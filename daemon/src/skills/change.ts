@@ -257,7 +257,10 @@ const MOST_CHARS = 1000;
  * them, except for its description: when others of them change, or a file that is no plain text, `isCut` says that there
  * is more. Of a skill that is new nothing is marked, for all of it is.
  */
-export function linesFor({ before, after, files, notes }: PlannedChange): { text: ProposedLine[]; isCut?: true } {
+export function linesFor({ before, after, files, notes }: PlannedChange): {
+  text: ProposedLine[];
+  isCut?: true;
+} {
   const isNew = before.size === 0;
   const paths = files.length === 0 ? [SKILL_FILE] : files.map((f) => nameIn(f.path));
   const words = (from: SkillFiles, path: string): string[] => {

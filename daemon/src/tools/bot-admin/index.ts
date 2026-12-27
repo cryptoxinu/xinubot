@@ -484,7 +484,12 @@ export function botAdmin(o: BotAdminParts): Tool {
 }
 
 const SUMMARY: Partial<Record<string, string>> = {
-  ...{ design: 'Working out a new bot with you', create: 'Making a bot', read: 'Reading the texts of a bot', export: 'Saving a bot as a file' },
+  ...{
+    design: 'Working out a new bot with you',
+    create: 'Making a bot',
+    read: 'Reading the texts of a bot',
+    export: 'Saving a bot as a file',
+  },
 };
 /**
  * Whether a file of a bot is read in this space. One that belongs to a space says so by its path or in its first lines;

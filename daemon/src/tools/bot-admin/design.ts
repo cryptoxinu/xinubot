@@ -11,13 +11,14 @@ import {
   noteAsked,
   requireMayAsk,
 } from '../../bots/designer/interview.ts';
+import type { JSONSchema } from '../../models/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { forAnswer, questionEnded } from '../cards/ask-owner.ts';
 import { facts } from '../files/parts.ts';
 import type { ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
-const text = (maxLength: number, description?: string) => ({
+const text = (maxLength: number, description?: string): JsonObject => ({
   ...{ type: 'string', minLength: 1, maxLength },
   ...(description === undefined ? {} : { description }),
 });
@@ -29,7 +30,7 @@ const MEANS: Record<Field, string> = {
   never: 'What it must never do',
   unasked: 'What it does without being asked, and when',
 };
-const fieldOf = (description: string) => ({
+const fieldOf = (description: string): JsonObject => ({
   ...{ type: 'object', description, additionalProperties: false },
   properties: {
     said: {
@@ -43,7 +44,7 @@ const fieldOf = (description: string) => ({
     open: { type: 'boolean', description: 'True: no guess is good enough, so it has to be asked' },
   },
 });
-export const DESIGN = {
+export const DESIGN: JSONSchema = {
   type: 'object',
   properties: {
     interview: text(64, 'The id that the first call for this bot gave'),
@@ -58,7 +59,7 @@ export const DESIGN = {
       properties: {
         prompt: text(1000),
         fields: {
-          ...{ type: 'array', minItems: 1, items: { type: 'string', enum: FIELDS } },
+          ...{ type: 'array', minItems: 1, items: { type: 'string', enum: [...FIELDS] } },
           description: 'All that the question is about',
         },
         options: { type: 'array', minItems: 2, maxItems: 6, uniqueItems: true, items: text(80) },

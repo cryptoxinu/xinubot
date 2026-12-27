@@ -117,8 +117,15 @@ function heardIn(r: Reader, i: Kept): Map<string, string> {
 }
 
 /** Where these very words stand, whatever the spaces between them. The wish for another bot is none for this one. */
-function placeOf(heard: ReadonlyMap<string, string>, words: string, but: readonly Place[] = []): Place | null {
-  const parts = words.trim().split(/\s+/).map((w) => RegExp.escape(w));
+function placeOf(
+  heard: ReadonlyMap<string, string>,
+  words: string,
+  but: readonly Place[] = [],
+): Place | null {
+  const parts = words
+    .trim()
+    .split(/\s+/)
+    .map((w) => RegExp.escape(w));
   if (parts.join('') === '') return null;
   const quote = new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
   for (const [id, text] of heard)
@@ -138,8 +145,8 @@ function known(r: Reader, id: string, i: Kept, now: number, own: Partial<Record<
   const heard = heardIn(r, i);
   const wish = wordsAt(heard, i.wish);
   const k: Known = {
-    ...{ interview: id, said: {}, defaults: {}, open: [] },
-    ...(wish === undefined ? {} : { wish }),
+    ...{ interview: id, ...(wish === undefined ? {} : { wish }) },
+    ...{ said: {}, defaults: {}, open: [] },
     questionsLeft: Math.max(0, MOST_ASKS - i.asked.length),
     ...(now - i.at > RESTS_MS ? { laidAside: true } : {}),
   };
@@ -197,7 +204,10 @@ export function fillIn(t: Tx, id: string, fields: Fields, o: In): Known & { notS
 }
 
 /** Refuses a question for what the owner has said, and the seventh one. */
-export function requireMayAsk({ said, open, questionsLeft, interview }: Known, about: readonly Field[]): void {
+export function requireMayAsk(
+  { said, open, questionsLeft, interview }: Known,
+  about: readonly Field[],
+): void {
   const refuse = (why: string, reason: string): never => {
     throw new XinuError('policy_blocked', `${why}. Show the draft, and let the owner correct it`, {
       ...{ reason, interview },
@@ -225,6 +235,7 @@ export function dropInterview(t: Tx, id: string, o: In): void {
 export function endInterview(t: Tx, id: string | undefined, { threadId, now }: In): void {
   const all = keptOf(t, threadId);
   const live = all.filter(([, i]) => now - i.at <= RESTS_MS);
-  const over = id === undefined ? (live.length === 1 ? live[0]?.[0] : undefined) : all.find(([x]) => x === id)?.[0];
+  const over =
+    id === undefined ? (live.length === 1 ? live[0]?.[0] : undefined) : all.find(([x]) => x === id)?.[0];
   if (over !== undefined) t.prepare('DELETE FROM meta WHERE key = ?').run([keyOf(over)]);
 }

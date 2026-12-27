@@ -354,7 +354,10 @@ test('design.fields: what the owner has said, in English and German, with right 
     const all = [...Object.keys(got.said), ...Object.keys(got.defaults), ...got.open].sort();
     assert.deepEqual(all, ['never', 'outcome', 'people', 'space', 'tools', 'unasked'], 'each stands once');
     assert.match(got.note, wrong ?? /^Ask/);
-    assert.match(got.note, open.length === 0 ? /Ask nothing.* what you took as a default/ : /Ask what it is for/);
+    assert.match(
+      got.note,
+      open.length === 0 ? /Ask nothing.* what you took as a default/ : /Ask what it is for/,
+    );
     await w.end();
   }
   const kept = x.read((r) =>
@@ -450,7 +453,11 @@ test('design.two: two wishes are two interviews, also in one run and after one o
   reply(x, 'The timetable');
   refusedWith(await asks(x, w, one.interview, 'Trips 7?', 'tools'), 'policy_blocked', /asked 6/);
   const crossed = await filled(x, w, { interview, fields: { tools: heard('The timetable') } });
-  assert.deepEqual([crossed.said, crossed.questionsLeft], [{}, 6], 'nor does an answer that was for the other');
+  assert.deepEqual(
+    [crossed.said, crossed.questionsLeft],
+    [{}, 6],
+    'nor does an answer that was for the other',
+  );
 
   await x.ask(w, await x.show(w, draft()), { interview: one.interview });
   assert.equal(said(await x.answer(w))['status'], 'created');

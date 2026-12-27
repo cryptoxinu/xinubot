@@ -201,9 +201,7 @@ export class SkillProposals {
     const skill: OfSkill = {
       ...{ folder, key, base: digestOrNone(before) },
       ...(isRetired ? { retire: true } : {}),
-      ...(ask.evidence === undefined
-        ? {}
-        : { pattern: patternOf(t, by, ask.evidence, this.#o.clock.now()) }),
+      ...(ask.evidence === undefined ? {} : { pattern: patternOf(t, by, ask.evidence, this.#o.clock.now()) }),
     };
     const title = lineFromName(ask.name);
     const reason = plainLine(ask.reason, 500);
