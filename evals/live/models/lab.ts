@@ -206,7 +206,7 @@ export async function liveLab(
     },
     request: (r) => ({
       ...{ threadId: 'thr_lab', chain: [], tools: [], system: [], messages: [], attempts },
-      policy: { spaces: ['personal'], dataClass: 'public', private: false },
+      policy: { spaces: ['personal'], dataClass: 'public', private: false, health: false },
       ...{ maxOutputTokens: 1_000, cacheTtl: 'short' },
       ...r,
     }),
