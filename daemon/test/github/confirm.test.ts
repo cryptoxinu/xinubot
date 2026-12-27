@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Credentials } from '../../src/connections/types.ts';
 import { GitHubClient } from '../../src/connectors/github/client.ts';
-import { githubConfirm } from '../../src/connectors/github/confirm.ts';
+import { githubConfirm, githubRecheck } from '../../src/connectors/github/confirm.ts';
+import type { State } from '../../src/connectors/github/watcher-state.ts';
 import { type GitHubWatch, githubLook } from '../../src/connectors/github/watcher.ts';
+import { XinuError } from '../../src/errors.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 
@@ -64,6 +66,7 @@ function start(...answers: unknown[]) {
       sent.push(q);
       assert.ok(answers.length, 'unexpected request');
       const answer = answers.shift();
+      if (answer instanceof Error) return Promise.reject(answer);
       const status = typeof answer === 'number' ? answer : 200;
       return Promise.resolve({ status, headers: {}, body: Buffer.from(JSON.stringify(answer)) });
     },
@@ -174,6 +177,89 @@ test('github.stale: a missing resource waits separately only if another firing c
   });
   await assert.rejects(start(404, { ...pull, state: 'closed' }).confirm(check, review), {
     code: 'not_found',
+  });
+});
+
+test('github.stale: a refused or unreadable resource waits alone, whichever is read first', async () => {
+  const large = new XinuError('unsupported', 'the answer is larger than what is read');
+  for (const bad of [451, 410, 422, { ...run, workflow_id: null }, large]) {
+    assert.deepEqual(await start(pull, bad).confirm(review, check), { keys: [review], later: [check] });
+    assert.deepEqual(await start(bad, pull).confirm(check, review), { keys: [review], later: [check] });
+  }
+  for (const bad of [451, { ...pull, requested_reviewers: null }, large]) {
+    assert.deepEqual(await start(run, successes(), bad).confirm(check, review), {
+      keys: [check],
+      later: [review],
+    });
+  }
+  // A list of successes that is not whole says nothing of the review beside it.
+  const partial = { ...successes(), total_count: 2 };
+  assert.deepEqual(await start(pull, run, partial).confirm(review, check), {
+    keys: [review],
+    later: [check],
+  });
+});
+
+test('github.stale: a refused resource beside one that is gone is unknown, never gone', async () => {
+  const closed = { ...pull, state: 'closed' };
+  await assert.rejects(start(451, closed).confirm(check, review), { code: 'provider_error', status: 451 });
+  await assert.rejects(start(closed, 451).confirm(review, check), { code: 'provider_error', status: 451 });
+});
+
+test('github.stale: an account or transport error after a refused resource stops the batch', async () => {
+  await assert.rejects(start(451, 401).confirm(check, review), { reason: 'expired' });
+  await assert.rejects(start(451, 403).confirm(check, review), { reason: 'more_access_needed' });
+  await assert.rejects(start(451, 429).confirm(check, review), { code: 'provider_capacity' });
+  await assert.rejects(start(pull, 503).confirm(review, check), { reason: 'server_unreachable' });
+  for (const code of ['timeout', 'tool_failed', 'policy_blocked'] as const)
+    await assert.rejects(start(pull, new XinuError(code, 'made up')).confirm(review, check), { code });
+  await assert.rejects(start(pull, new TypeError('made up')).confirm(review, check), TypeError);
+});
+
+test('github.stale: an account that goes away between two reads is not a missing resource', async () => {
+  const { client, sent } = start(pull);
+  const credentials: Credentials = {
+    ...c,
+    entry(name) {
+      if (sent.length > 0) throw new XinuError('not_found', 'there is no such account');
+      return c.entry(name);
+    },
+  };
+  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position), {
+    code: 'not_found',
+    message: 'there is no such account',
+  });
+  assert.equal(sent.length, 1);
+});
+
+test('github.stale: a stop during a refused read gives no partial answer', async () => {
+  const stop = new AbortController();
+  const client = {
+    review: () => Promise.resolve({ id: 31, number: 4, insider: true }),
+    failedRun: () => {
+      stop.abort();
+      return Promise.reject(new XinuError('provider_error', 'made up'));
+    },
+    hasLaterSuccess: () => assert.fail('nothing is read after the stop'),
+  };
+  const credentials = { ...c, signal: stop.signal };
+  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position), {
+    name: 'AbortError',
+  });
+});
+
+test('github.stale: at delivery a forgotten review is unknown and a withdrawn one is gone', () => {
+  const page = { items: [], etag: null, more: false, notRequested: [31] };
+  const { state } = githubLook(watch, position, { [repo]: { reviews: { ownerId: 7, page } } }, 300);
+  assert.deepEqual(githubRecheck(state, watch.account, [review, check]), { keys: [check] });
+  const forgotten = structuredClone(position) as State | null;
+  const place = forgotten?.places['11'];
+  assert.ok(forgotten && place);
+  place.asks = [];
+  assert.deepEqual(githubRecheck(forgotten, watch.account, [review]), { keys: [], unknown: true });
+  assert.deepEqual(githubRecheck(forgotten, watch.account, [review, check]), {
+    keys: [check],
+    unknown: true,
   });
 });
 

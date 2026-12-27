@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { ErrorCode, Json } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
@@ -79,7 +79,13 @@ async function stillAsked(
   return !(await client.hasLaterSuccess(c, name, run));
 }
 
-/** A missing resource can wait on its own. Account errors stop the entire confirmation. */
+/**
+ * A read of one resource that says nothing about the account: it is missing, refused (such as 451), unreadable or too
+ * large. Sign-in, access, rate limit and transport errors have codes of their own.
+ */
+const ONE_RESOURCE: readonly ErrorCode[] = ['not_found', 'provider_error', 'unsupported'];
+
+/** Such a resource can wait on its own. Any other error stops the entire confirmation. */
 export async function githubConfirm(
   client: GitHubConfirmationClient,
   c: Credentials,
@@ -103,7 +109,9 @@ export async function githubConfirm(
         later.push(key);
       } else if (answer) kept.push(key);
     } catch (error) {
-      if (!(error instanceof XinuError) || error.code !== 'not_found') throw error;
+      if (!(error instanceof XinuError) || !ONE_RESOURCE.includes(error.code)) throw error;
+      // An account that is gone says `not_found` as well. Its key is looked up again, which throws then.
+      c.entry('token');
       failure ??= error;
       later.push(key);
     }
