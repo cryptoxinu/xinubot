@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
 import { handleFrom } from '../../src/memory/people.ts';
+import { noteSpent } from '../../src/tools/calendar/number.ts';
 import {
   DANA,
   SERVICES,
@@ -295,6 +297,66 @@ each(
     await w.end();
   },
 );
+
+test('calendar.one_event, an earlier binding supplies neither a retry number nor a second-event warning', async (t) => {
+  const s = await sideOf(t, 'google');
+  const { x } = s;
+  const first = await x.atWork();
+  s.holds();
+  const old = x.actionOf(await done(x, first, 'create', { ...gym, another: true }));
+  await first.end();
+  assert.equal(old.state, 'unconfirmed');
+  x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run([]));
+  const w = await x.atWork();
+  const made = x.actionOf(await done(x, w, 'create', gym));
+  assert.equal(made.state, 'confirmed');
+  assert.notEqual(made.target['mark'], old.target['mark']);
+  const more = await x.tool(w, 'create', { ...gym, another: true });
+  assert.equal(x.actionOf(more).decision.rules.some((r) => r.ruleId === 'floor.second_one'), false);
+  assert.equal(factsOf(more)['done'], 'create', textOf(more));
+  await w.end();
+});
+
+for (const legacy of [false, true])
+  test(`calendar.one_event, spent numbers and late receipts stay with their binding, legacy ${legacy}`, async (t) => {
+    const s = await sideOf(t, 'google');
+    const { x, account } = s;
+    const first = await x.atWork();
+    const original = x.actionOf(await done(x, first, 'create', gym));
+    const mark = original.target['mark'] as string;
+    const owner = x.account(account);
+    s.remove('Gym');
+    const replacement = x.actionOf(await done(x, first, 'create', gym));
+    await first.end();
+    assert.equal(replacement.state, 'confirmed');
+    if (legacy) {
+      const sql = "UPDATE cursors SET stream = ? WHERE account_id = ? AND stream GLOB 'spent:*'";
+      x.tx((tx) => tx.prepare(sql).run([`spent:${mark}`, account]));
+    }
+    assert.match(textOf(await x.alone('create', gym)), /is in the calendar, so nothing was made/);
+
+    // The new calendar has the same name and no events. The first number is free again.
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run([]));
+    x.book(sam).entries.length = 0;
+    const w = await x.atWork();
+    s.holds();
+    const fresh = x.actionOf(await done(x, w, 'create', gym));
+    await w.end();
+    assert.equal(fresh.state, 'unconfirmed');
+    assert.equal(x.calendars.writes().at(-1)?.body['id'], x.calendars.writes()[0]?.body['id']);
+    // Even if a reply from the old calendar comes now, it cannot prove the new event was deleted.
+    if (legacy) x.tx((tx) => noteSpent(tx, owner, mark, replacement.id, x.clock.now()));
+    const behind = (event: unknown) => {
+      assert.ok(typeof event === 'string');
+      return x.read((r) => runsBehindKey(r, `cal:${account}:${event}:1:before:10`));
+    };
+    assert.deepEqual(behind(original.receipt?.ref['event']), [fresh.runId]);
+    assert.deepEqual(behind(replacement.receipt?.ref['event']), []);
+    s.release();
+    await soon(x, x.port('engine').lookAgain(fresh.id));
+    assert.equal(x.action(fresh.id).state, 'confirmed');
+    assert.deepEqual(x.action(fresh.id).receipt?.ref, original.receipt?.ref);
+  });
 
 each('calendar.one_event, recreation needs a known deletion or a reusable number', async (s, p) => {
   const { x } = s;

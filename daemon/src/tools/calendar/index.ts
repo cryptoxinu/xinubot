@@ -1,6 +1,7 @@
 import type { JsonObject, Labels, Receipt } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import {
+  type Agreed,
   type Answered,
   type CalendarEvent,
   SpentNumber,
@@ -165,15 +166,16 @@ export function calendarTool(p: CalendarParts): Tool {
    * was deleted since is used up at the service: that is written down first, and then the next one holds for this event.
    */
   const make = async (
-    ...[aim, a, key, o]: [Aim, Account, string, Parameters<typeof p.calendar.create>[4]]
+    ...[aim, a, key, o]: [Aim, Account, string, Agreed & { binding: number }]
   ): Promise<Wrote<CalendarEvent>> => {
-    const { mark, since, key: number } = read((r) => numberOf(r, a, aim, { id: key, at: p.clock.now() }));
+    const owner = { id: a.id, binding: o.binding };
+    const { mark, since, key: number } = read((r) => numberOf(r, owner, aim, { id: key, at: p.clock.now() }));
     try {
       return await p.calendar.create(a, aim.calendarId, wholeOf(aim), number, { ...o, since });
     } catch (e) {
       if (!(e instanceof SpentNumber)) throw e;
     }
-    p.store().tx((t) => noteSpent(t, a.id, number, key, p.clock.now()));
+    p.store().tx((t) => noteSpent(t, owner, number, key, p.clock.now()));
     p.log().info('calendar.number_spent', { action: key, isFirst: number === mark });
     return p.calendar.create(a, aim.calendarId, wholeOf(aim), nextNumber(number), { ...o, since });
   };

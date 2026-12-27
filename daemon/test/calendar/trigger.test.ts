@@ -945,10 +945,12 @@ for (const provider of ['google', 'microsoft'] as const)
     ]);
     // The key alone says it too, for a circle that goes through another automation.
     const moved = firings.find((f) => (f.event?.['event'] as JsonObject)['title'] === 'Moved');
-    assert.deepEqual(
-      x.read((r) => runsBehindKey(r, moved?.key ?? '')),
-      [run.ctx.run.id],
-    );
+    assert.ok(moved);
+    const behind = () => x.read((r) => [runsOf(r, moved), runsBehindKey(r, moved.key)]);
+    assert.deepEqual(behind(), [[run.ctx.run.id], [run.ctx.run.id]]);
+    // A matching event and time in the next account must still start the automation.
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run([]));
+    assert.deepEqual(behind(), [[], []]);
   });
 
 test('trigger.calendar, the calendars of the owner alone, and a whole day where its own calendar is', async (t) => {

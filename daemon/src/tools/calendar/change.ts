@@ -362,7 +362,7 @@ export class Planner {
         const own = args.attendees === undefined ? '' : await b.me(c);
         return { place, own, seen: aimSeen(await b.audience(c, place)) };
       },
-      { signal: ctx.signal },
+      { signal: ctx.signal, binding: a.binding },
     );
     const attendees = peopleOf(this.#p, ctx, args.attendees ?? [], { own });
     const after: EventDraft = {
@@ -393,7 +393,7 @@ export class Planner {
   ): Promise<Pick<Aim, 'mark' | 'beside'>> {
     const { calendar, store } = this.#p;
     const kind = kindOf(a.id, calendarId, after, calendar.zone());
-    const tries = store().readTx((r) => triesOf(r, a.id, kind));
+    const tries = store().readTx((r) => triesOf(r, a, kind));
     if (o.isAnother) return { mark: anotherOf(kind), ...(tries.some(isOpen) ? { beside: 'unsure' } : {}) };
     const marks = [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
     const free: string[] = [];
@@ -404,9 +404,12 @@ export class Planner {
       // Where the service takes a number once in each calendar, one that lies out of sight is no reason for it to refuse.
       let isMissed = false;
       if (sent.length > 0) {
-        const key = store().readTx((r) => numberNow(r, a.id, mark));
+        const key = store().readTx((r) => numberNow(r, a, mark));
         const since = Math.min(...sent.map((x) => x.at)) - APART_MS;
-        const found = await calendar.made(a, calendarId, after, key, since, { signal: o.signal });
+        const found = await calendar.made(a, calendarId, after, key, since, {
+          signal: o.signal,
+          binding: a.binding,
+        });
         // Whoever still waits to hear what became of the first one hears it now.
         if (found.is === 'there' || found.is === 'gone')
           for (const { id } of open) await this.#p.lookAgain(id);

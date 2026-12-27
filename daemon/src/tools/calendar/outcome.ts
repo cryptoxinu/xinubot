@@ -27,11 +27,16 @@ export interface OutcomeParts {
 }
 
 /** The number under which this new event was asked for, and since when somebody has tried that. */
-export function numberOf(r: Reader, a: Account, aim: Aim, action: { id: string; at: number }) {
+export function numberOf(
+  r: Reader,
+  a: Pick<Account, 'id' | 'binding'>,
+  aim: Aim,
+  action: { id: string; at: number },
+) {
   const mark = aim.mark ?? action.id;
-  const tries = triesOf(r, a.id, mark).filter((x) => x.mark === mark && hasGoneOut(x));
+  const tries = triesOf(r, a, mark).filter((x) => x.mark === mark && hasGoneOut(x));
   return {
-    ...{ mark, key: numberNow(r, a.id, mark), isSpent: isSpentBefore(r, a.id, mark, action) },
+    ...{ mark, key: numberNow(r, a, mark), isSpent: isSpentBefore(r, a, mark, action) },
     since: Math.min(action.at, ...tries.map((x) => x.at)) - APART_MS,
   };
 }
@@ -81,7 +86,8 @@ const done = (a: Account, ref: JsonObject, keep?: Applied['keep']): Seen => ({
 });
 
 async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went: number): Promise<Seen> {
-  const { key, since, isSpent } = p.read((r) => numberOf(r, a, aim, { id: action.id, at: went }));
+  const owner = { id: a.id, binding: action.binding };
+  const { key, since, isSpent } = p.read((r) => numberOf(r, owner, aim, { id: action.id, at: went }));
   if (isSpent) return done(a, { gone: true });
   const found = await p.calendar.made(a, aim.calendarId, wholeOf(aim), key, since, {
     binding: action.binding,

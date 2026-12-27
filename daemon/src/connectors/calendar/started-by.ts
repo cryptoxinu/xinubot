@@ -56,23 +56,25 @@ function oursOf(r: Reader, accountId: string): Ours {
   const ours: Ours = { made: new Map(), numbered: new Map(), moved: new Map(), answered: new Map() };
   const from = (what: string): Record<string, unknown>[] => r.prepare(`SELECT ${what}`).all([accountId]);
   const account = findRow(r, accountId);
-  const binding = account === null ? null : rootOf(r, account).binding;
-  const creates = (what: string): Record<string, unknown>[] =>
+  if (account === null) return ours;
+  const { binding } = rootOf(r, account);
+  const owner = { id: accountId, binding };
+  const current = (what: string): Record<string, unknown>[] =>
     r.prepare(`SELECT ${what} AND binding = ?2`).all([accountId, binding]);
-  for (const x of creates(
+  for (const x of current(
     `run_id, receipt ->> '$.ref.event' AS event FROM actions
        WHERE tool = 'calendar' AND operation = 'create' AND account = ?1 AND receipt ->> '$.ref.account' = ?1`,
   ))
     if (typeof x['event'] === 'string') put(ours.made, x['event'], runIn(x));
-  for (const x of creates(
+  for (const x of current(
     `run_id, ifnull(target ->> '$.mark', id) AS mark FROM actions
        WHERE tool = 'calendar' AND operation = 'create' AND account = ?1 AND dispatched_at IS NOT NULL
        AND receipt ->> '$.ref.event' IS NULL`,
   ))
-    for (const name of new Set(numbersOf(r, accountId, String(x['mark'])).flatMap(namesOf)))
+    for (const name of new Set(numbersOf(r, owner, String(x['mark'])).flatMap(namesOf)))
       put(ours.numbered, name, runIn(x));
-  for (const x of from(
-    `run_id, target FROM actions WHERE tool = 'calendar' AND operation = 'update' AND account = ?
+  for (const x of current(
+    `run_id, target FROM actions WHERE tool = 'calendar' AND operation = 'update' AND account = ?1
        AND state IN ('dispatched', 'unconfirmed', 'confirmed')`,
   )) {
     const aim = JSON.parse(String(x['target'])) as Partial<Aimed>;
