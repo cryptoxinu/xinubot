@@ -21,7 +21,8 @@ export function findModule(): DaemonModule {
   return {
     name: 'find',
     core: false,
-    requires: ['toolRegistry', 'spaceContext', 'retriever', 'roster', 'blobs'],
+    requires: ['toolRegistry', 'spaceContext', 'roster', 'blobs'],
+    wants: ['retriever'],
     wire(h) {
       const store = () => h.store;
       const { clock } = h;

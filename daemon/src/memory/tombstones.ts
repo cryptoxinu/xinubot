@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto';
 import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
+import { amountsIn, nameOf, predicateOf, secondOf } from './predicates.ts';
+import { lineOf } from './rivals.ts';
 import type { Key, Reader } from './types.ts';
 
 /** Ids and digests only: a tombstone never holds what it is about. */
@@ -8,6 +10,8 @@ export interface Match {
   refs: string[];
   keyDigests: string[];
   valueDigests: string[];
+  /** Of what the owner refused of corrections: for each of them the digests of its words, by which a new one is known. */
+  about?: string[][];
 }
 
 /** Without case and quotation marks, whichever way they are written. */
@@ -101,8 +105,8 @@ export function putTombstone(
  * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
  * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
  * other round and message of the space in which the same was said, as it would come back from there. With a row goes the
- * sentence that it was made of, also where that one still stands for what else it says. `askedIn`: the message in which
- * the owner asked for it, which may say something else too.
+ * sentence that it was made of, also where that one still stands for what else it says, and every sentence that says of
+ * it that it is over. `askedIn`: the message in which the owner asked for it, which may say something else too.
  */
 export function matchOf(
   r: Reader,
@@ -110,13 +114,14 @@ export function matchOf(
   { said = true, askedIn }: { said?: boolean; askedIn?: string | undefined } = {},
 ): Match {
   const digest = digests(r);
-  const facts = r
+  const named = r
     .prepare(
       `SELECT * FROM facts WHERE id IN (SELECT value FROM json_each($refs)) OR id IN (SELECT f.id FROM facts b
          JOIN facts f ON f.source_msg = b.source_msg AND f.predicate = b.predicate AND f.value <> '(none)'
          WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
     )
     .all({ refs: JSON.stringify(refs) });
+  const facts = [...named, ...endsOf(r, named)];
   const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
   const rounds = r
     .prepare(
@@ -155,6 +160,28 @@ export function saysForgotten(r: Reader, space: string): (text: string) => boole
     .filter(isKnownBy);
   return (text) => values.some((v) => holds(plain(text), v));
 }
+
+/** The sentences in which the owner said that one of these is no longer so, where they name it: they say it as well. */
+export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
+  const found = facts.flatMap((f) => {
+    const [key, value] = [String(f['predicate']), String(f['value'])];
+    if (value === '(none)' || isEnd(f)) return [];
+    // A medicine is named in the key, beside its dose.
+    const thing = predicateOf(key)?.many === true ? secondOf(key).replaceAll('_', ' ') : '';
+    const names = [value, nameOf(value), thing, ...amountsIn(value)].map(plain).filter((x) => x !== '');
+    return r
+      .prepare(
+        `SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?)) AND predicate GLOB 'status/said_*'`,
+      )
+      .all([JSON.stringify(lineOf(r, String(f['id'])))])
+      .filter((x) => names.some((name) => holds(plain(String(x['value'])), name)));
+  });
+  const own = new Set(facts.map((f) => String(f['id'])));
+  return [...new Map(found.map((x) => [String(x['id']), x])).values()].filter(
+    (x) => !own.has(String(x['id'])),
+  );
+}
+const isEnd = (f: Row): boolean => String(f['predicate']).startsWith('status/said_');
 
 const LEAST = 4;
 /** Long enough that the same words are the same thing. */

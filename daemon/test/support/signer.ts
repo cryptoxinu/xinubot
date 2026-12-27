@@ -109,7 +109,7 @@ export function putItem(
 ): void {
   t.prepare('DELETE FROM policy_items WHERE kind = ? AND key = ?').run([o.kind, o.key]);
   t.prepare(
-    `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-     VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+    `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, seq, created_at)
+     VALUES (?, ?, ?, ?, 'in_force', ?, ?, (SELECT ifnull(max(seq), 0) FROM events), ?)`,
   ).run([`${o.kind}:${o.key}`, o.kind, o.key, JSON.stringify(o.value), o.by ?? null, o.signature, o.at]);
 }

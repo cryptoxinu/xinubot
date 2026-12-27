@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import type { HomeView } from '../../../src/bots/home-repo.ts';
 import type { Action } from '../../../src/engine/types.ts';
 import { setWorkRules } from '../../../src/policy/registries.ts';
@@ -44,14 +45,14 @@ interface Day {
   view: () => HomeView | null;
   follows: () => Promise<AtWork>;
 }
-const takes = (p: PolicyTest, w: AtWork): void =>
+const takes = (p: PolicyTest, w: AtWork, plan: JsonObject = {}): void =>
   void p.tx((x) =>
     x
       .prepare(
         `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at)
-         VALUES (?, ?, 'primary', ?, 'chg_1', 1, '{}', ?)`,
+         VALUES (?, ?, 'primary', ?, 'chg_1', 1, ?, ?)`,
       )
-      .run([p.newId('trn'), w.run.id, TASK_ID, p.clock.now()]),
+      .run([p.newId('trn'), w.run.id, TASK_ID, JSON.stringify(plan), p.clock.now()]),
   );
 /** The owner starts the chat anew, while the clock shows this time. */
 const reset = (p: PolicyTest, thread: string, at: number): void =>
@@ -134,6 +135,29 @@ test('in force: "ask me before" asks for each act anew, quotes the rule, and a y
   assert.equal(p.service.done.length, 2);
 });
 
+test('in force: a value that the owner has not settled is named on the card of the first act, and one yes is enough', async (t) => {
+  const d = await day(t, taskWith(), { isTaken: false });
+  const { p, w } = d;
+  const airport = { name: 'home airport', value: 'Lisbon', from: 'memory' };
+  takes(p, w, { inputs: [{ ...airport, isOpen: true }], missing: [] });
+  assert.equal(await answer(d, look(KESTREL)), 'allow', 'what only looks goes by the newest');
+  const { decision, action } = await p.propose(w.ctx, d.posts('The first'));
+  assert.equal(decision.answer, 'ask');
+  const id = action?.id ?? '';
+  const { rule } = p.card(id).body;
+  assert.match(rule, /"Trips".* goes by Lisbon for "home airport".* not settled/);
+  p.decide(id, 'once');
+  assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+  assert.equal(await answer(d, d.posts('The second')), 'allow');
+  // The log holds none of the value.
+  const log = JSON.stringify(p.read((r) => r.prepare('SELECT * FROM policy_log').all([])));
+  assert.doesNotMatch(log, /Lisbon/);
+
+  const sure = await day(t, taskWith(), { isTaken: false });
+  takes(sure.p, sure.w, { inputs: [airport], missing: [] });
+  assert.equal(await answer(sure, sure.posts()), 'allow', 'nothing else asks');
+});
+
 test('in force: a site that is banned is not even read, and "only" these sites leaves out every other', async (t) => {
   const never = await day(t, taskWith('Never use Kestrel.'));
   assert.equal(await answer(never, look(KESTREL)), 'block');
@@ -193,13 +217,14 @@ test('in force: a rule that comes between the yes and the act still holds it bac
   assert.deepEqual(d.p.service.done, []);
 });
 
-test('in force: a step whose act was done in part does not count as done', async (t) => {
+test('in force: a step whose act was done in part, or that nobody has seen, does not count as done', async (t) => {
   const from = [{ messageId: 'msg_1', start: 0, end: 1 }];
   const steps = [{ n: 1, text: 'Book the cheapest at Kestrel', source: 'kestrel', from }];
   const { p, w, view } = await day(t, { ...taskWith(), steps });
   const rules = rulesOfTasks(view);
   for (const [ref, says] of [
     [{ part: true }, /by the record: perhaps done, nobody knows: 1/],
+    [{ unseen: true }, /by the record: perhaps done, nobody knows: 1/],
     [{}, /by the record: done: 1/],
   ] as const)
     p.tx((x) => {

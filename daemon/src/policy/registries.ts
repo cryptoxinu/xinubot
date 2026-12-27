@@ -263,6 +263,8 @@ export interface ServerTools {
   sourceOf(r: Reader, tool: string): string | null;
   /** Of `mcp:<server>[:<tool>]`, or of the source that `sourceOf` gave. Null for anything else and for what is gone. */
   wordsOf(r: Reader, ref: string): ServerWords | null;
+  /** What this tool takes, as the server says it now of the tool that the owner has signed. Null when there is no such tool. */
+  schemaOf(r: Reader, tool: string): JsonObject | null;
   /** Whether more is allowed with this value of an item `mcp:…` than without it. */
   loosens(key: string, value: Json): boolean;
 }
@@ -270,6 +272,12 @@ const serverTools = new Registry<'tools', ServerTools>('settings of the tools of
 export const registerServerTools = (s: ServerTools): void => serverTools.add('tools', s);
 /** Null in a daemon without connectors, which has no such tool either. */
 export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
+
+/** What the owner calls a bot. Null for one that is not there, or where nobody keeps bots. */
+type NameOfBot = (t: Tx, bot: string) => string | null;
+const botNames = new Registry<'names', NameOfBot>('names of bots');
+export const setBotNames = (fn: NameOfBot): void => botNames.add('names', fn);
+export const nameOfBot: NameOfBot = (t, bot) => botNames.get('names')?.(t, bot) ?? null;
 
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers

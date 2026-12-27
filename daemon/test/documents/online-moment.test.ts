@@ -252,11 +252,15 @@ test('online.undo: one that was done in part, or that nobody has seen, can be as
     if (r.method === 'POST' && when === 'after') isBroken = true;
     return isBroken && r.method === 'GET' ? { status: 500, body: '' } : null;
   };
-  const unseen = done(await y.undo(y.w, edit));
-  assert.match(unseen['why'] as string, /nobody has seen that it is there/);
+  const unseen = await y.unsure(y.undo(y.w, edit));
+  assert.ok(unseen === null || unseen.isError, unseen === null ? '' : words(unseen));
   isBroken = false;
   y.sheets.instead = () => null;
-  refusedWith(await y.undo(y.w, edit), 'conflict', /holds what it held before this edit already/);
+  await y.w.end();
+  y.w = await y.p.atWork({ mode: 'ask', thread: y.w.ctx.run.threadId });
+  // It is looked up first, and it was there.
+  refusedWith(await y.undo(y.w, edit), 'conflict', /this edit is undone already/);
+  assert.deepEqual([y.s.at('C2'), y.s.at('C3'), y.sent()], [3, 10, 2]);
 });
 
 test('online.undo: what no undo could put back is named before, and undo is not offered', async (t) => {
@@ -378,4 +382,7 @@ test('online.journal: an edit whose end nobody has seen is none of a file here, 
     });
   assert.deepEqual(looked, [], 'nobody looks for it on this Mac');
   assert.deepEqual([x.edits()[0]?.['state'], x.edits()[0]?.['online']], ['conflict', null]);
+  // Nothing is left that could say what came of it.
+  const { state } = await x.p.port('effects').reconcile(String(x.edits()[0]?.['action_id']));
+  assert.equal(state, 'unconfirmed');
 });

@@ -1,0 +1,173 @@
+# Whether new words of the owner end something known: sentences that an audit found to be taken for an end, or not to be,
+# each with somebody or something of its own, so that no line touches another. `over`: the words say it of all of it, now.
+- known: { say: Orla lives in Porto., subject: Orla, predicate: lives_in, value: Porto }
+  new: { say: Orla moved to York last week., subject: Orla, predicate: lives_in, value: York }
+  over: true
+- known: { say: Lena lives in Faro., subject: Lena, predicate: lives_in, value: Faro }
+  new: { say: Lena van Dijk moved to Leeds., subject: Lena, predicate: lives_in, value: Leeds }
+  over: false
+- known: { say: Mira wohnt in Ghent., subject: Mira, predicate: lives_in, value: Ghent }
+  new: { say: Mira aus Köln wohnt jetzt in Bonn., subject: Mira, predicate: lives_in, value: Bonn }
+  over: false
+- known: { say: Jonas wohnt in Graz., subject: Jonas, predicate: lives_in, value: Graz }
+  new: { say: Jonas ist nach Linz gezogen., subject: Jonas, predicate: lives_in, value: Linz }
+  over: true
+- known: { say: Pim works at Halden., subject: Pim, predicate: works_at, value: Halden }
+  new:
+    {
+      say: Pim left Halden at 5 pm.,
+      subject: Pim,
+      predicate: works_at,
+      value: '',
+      stance: denied,
+      span: Pim left Halden at 5 pm,
+    }
+  over: false
+- known: { say: Nadia works at Atlas., subject: Nadia, predicate: works_at, value: Atlas }
+  new:
+    {
+      say: Nadia no longer works at Atlas.,
+      subject: Nadia,
+      predicate: works_at,
+      value: '',
+      stance: denied,
+      span: Nadia no longer works at Atlas,
+    }
+  over: true
+- known: { say: Theo has his birthday on 5 May., subject: Theo, predicate: birthday, value: 5 May }
+  new:
+    {
+      say: I cancelled on Theo.,
+      subject: Theo,
+      predicate: birthday,
+      value: '',
+      stance: denied,
+      span: I cancelled on Theo,
+    }
+  over: false
+- known: { say: Ada hat am 9. Juni Geburtstag., subject: Ada, predicate: birthday, value: 9. Juni }
+  new:
+    {
+      say: Ich habe Ada abgesagt.,
+      subject: Ada,
+      predicate: birthday,
+      value: '',
+      stance: denied,
+      span: Ich habe Ada abgesagt,
+    }
+  over: false
+- known:
+    {
+      say: Members of the rowing club pay €12.,
+      subject: Members of the rowing club,
+      predicate: price,
+      value: €12,
+    }
+  new:
+    {
+      say: Members of the rowing club under 18 pay €6.,
+      subject: Members of the rowing club,
+      predicate: price,
+      value: €6,
+    }
+  over: false
+- known:
+    {
+      say: A lesson at the riding school costs €30.,
+      subject: the riding school,
+      predicate: price,
+      value: €30,
+    }
+  new:
+    {
+      say: The riding school takes €15 for half a lesson.,
+      subject: the riding school,
+      predicate: price,
+      value: €15,
+    }
+  over: false
+- known: { say: The sauna costs €9., subject: the sauna, predicate: price, value: €9 }
+  new: { say: The sauna costs €11 now., subject: the sauna, predicate: price, value: €11 }
+  over: true
+- known: { say: The review is on Monday., subject: the review, predicate: day, value: Monday }
+  new: { say: 'No, the review is on Tuesday.', subject: the review, predicate: day, value: Tuesday }
+  over: true
+- known:
+    { say: The choir meets in the old hall., subject: the choir, predicate: meets in, value: the old hall }
+  new:
+    {
+      say: 'If the roof leaks, the choir meets in the school.',
+      subject: the choir,
+      predicate: meets in,
+      value: the school,
+    }
+  over: false
+- known:
+    {
+      say: The book club meets at the library.,
+      subject: the book club,
+      predicate: meets in,
+      value: the library,
+    }
+  new:
+    {
+      say: The book club meets at the bakery for this week only.,
+      subject: the book club,
+      predicate: meets in,
+      value: the bakery,
+    }
+  over: false
+- known: { say: The shop opens at nine., subject: the shop, predicate: opens, value: nine }
+  new: { say: 'The shop opens at ten, right?', subject: the shop, predicate: opens, value: ten }
+  over: false
+- known: { say: The workshop is on 4 May., subject: the workshop, predicate: day, value: 4 May }
+  new:
+    {
+      say: The seminar is off.,
+      subject: the workshop,
+      predicate: day,
+      value: '',
+      stance: denied,
+      span: The seminar is off,
+    }
+  over: false
+- known: { say: The picnic is on 6 June., subject: the picnic, predicate: day, value: 6 June }
+  new:
+    {
+      say: The picnic is off.,
+      subject: the picnic,
+      predicate: day,
+      value: '',
+      stance: denied,
+      span: The picnic is off,
+    }
+  over: true
+- known: { say: Der Töpferkurs ist am Montag., subject: der Töpferkurs, predicate: day, value: Montag }
+  new:
+    {
+      say: Der Töpferkurs fällt aus.,
+      subject: der Töpferkurs,
+      predicate: day,
+      value: '',
+      stance: denied,
+      span: Der Töpferkurs fällt aus,
+    }
+  over: true
+- known: { say: Der Ausflug geht nach Oslo., subject: der Ausflug, predicate: goal, value: Oslo }
+  new:
+    {
+      say: 'Wir überlegen noch, den Ausflug nach Rom statt nach Oslo zu machen.',
+      subject: der Ausflug,
+      predicate: goal,
+      value: Rom,
+    }
+  over: false
+- known: { say: The van is parked in the yard., subject: the van, predicate: meets in, value: the yard }
+  new:
+    {
+      say: From May 2099 on the van is parked in the street.,
+      subject: the van,
+      predicate: meets in,
+      value: the street,
+    }
+  over: false

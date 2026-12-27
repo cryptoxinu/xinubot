@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { registerTodayPart } from '../attention/today-parts.ts';
-import { besideSkill } from '../bots/designer/interview.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
@@ -35,6 +34,7 @@ import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
 import type {} from './similar.ts';
 import { lacking } from './tools-here.ts';
 import { SandboxTrials, type Trials } from './trial.ts';
+import { taskFile } from '../tasks/teach/files.ts';
 import { NONE } from './types.ts';
 import { filesAt, isOffered, skillFolders, vouching } from './vouch.ts';
 
@@ -57,7 +57,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
   return {
     name: 'skills',
     core: false,
-    requires: ['toolRegistry', 'homeRepo', 'policy', 'workspace'],
+    requires: ['toolRegistry', 'homeRepo', 'policy'],
+    wants: ['workspace'],
     wire(h) {
       const store = (): Store => h.store;
       const made = new Library({
@@ -139,7 +140,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
             newId,
           }),
         sceptic: o.sceptic ?? sceptic(callParts(h, 'background'), (fn) => h.store.readTx(fn)),
-        refused: (t, p) => learning.refusedProposal(t, p),
+        refused: (t, evidence, pattern) => learning.refusedProposal(t, evidence, pattern),
       });
       h.provide('skillApplier', proposing);
 
@@ -147,8 +148,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillTool({
           ...{ library: made, store },
           tasks: () => h.optional('tasks'),
-          beside: (key, { threadId, runId }) =>
-            h.store.readTx((r) => besideSkill(r, key, { threadId, runId })),
+          isTask: (bot, name) =>
+            h.store.readTx((r) => h.port('homeRepo').view(r)?.read(taskFile(bot, name)) ?? null) !== null,
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made, proposals: proposing, learning }),

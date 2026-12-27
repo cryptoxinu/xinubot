@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import type { DaemonModule } from '../../host.ts';
+import { registerTurnHandler } from '../../runtime/module.ts';
+import { LOOP, registerHoldWords } from '../../scheduler/holds.ts';
+import { registerJob, registerTrigger } from '../../scheduler/registries.ts';
+import { watchedParts } from '../../scheduler/triggers/kinds.ts';
+import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
+import { RuleMaker } from './maker.ts';
+import { mountRules } from './routes.ts';
+import { forgetPresence } from './presence.ts';
+import { Runs } from './runner.ts';
+import { AWAY, NO_ANSWER, Still } from './still.ts';
+import { Starts } from './triggers.ts';
+import { whyHandler } from './why.ts';
+
+/** Rules for the home (L92b): each is an automation of L19 that code runs, and a card that says it in one sentence. */
+export function houseRulesModule(): DaemonModule {
+  let still: Still | null = null;
+  let follow = (): (() => void) => () => undefined;
+  return {
+    name: 'houseRules',
+    core: false,
+    requires: [],
+    wants: ['house', 'houseTalk', 'triggerHost', 'fire', 'fireLater', 'automations', 'sourceChanged'],
+    wire(h) {
+      const { clock } = h;
+      const store = () => h.store;
+      const log = () => h.log;
+      h.extend('devices', (d) =>
+        d.onRevoked((t, id, { approvalOnly }) => (approvalOnly ? undefined : forgetPresence(t, id))),
+      );
+      // No port is there yet while the modules are wired, and all of this works on the house itself.
+      h.extend('house', (house) => {
+        const talk = () => h.port('houseTalk');
+        const host = () => h.port('triggerHost');
+        // In a start without the scheduler no rule begins, and the house goes on by hand.
+        const areKept = (): boolean => h.optional('triggerHost') !== null;
+        const starts = new Starts({ house, clock, log, store, host, fire: () => h.port('fire') });
+        const runs = new Runs({
+          ...{ house, clock, store, host, fireLater: () => h.port('fireLater') },
+          up: () => h.optional('upRecord'),
+        });
+        const maker = new RuleMaker({
+          ...{ house, talk, clock, host },
+          automations: () => h.port('automations'),
+          changed: () => h.port('sourceChanged'),
+        });
+        const holds = new Still({ house, clock, log, store, host });
+        still = holds;
+
+        registerTrigger('house', {
+          ...watchedParts({ store, newArming: randomUUID, now: () => clock.now() }),
+          // What happens at home is the owner's own. It starts at once, as somebody stands in the dark until then.
+          ...{ firedBy: 'owner', immediate: true, keeps: true },
+        });
+        registerTriggerSource('house', starts.source);
+        registerJob('house', runs.run, runs.parts);
+        registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
+        registerHoldWords(AWAY, 'The server is not at home.');
+        registerHoldWords(NO_ANSWER, 'The house does not answer.');
+
+        house.acts.onNews((t, n) => {
+          if (areKept()) starts.heard(t, n);
+        });
+        house.onScene((t, group, cause) => {
+          if (areKept()) starts.sceneRan(t, group, cause);
+        });
+        house.onPlaced(() => {
+          if (areKept()) holds.look();
+        });
+        house.heldBy(holds.held);
+        h.provide('houseRules', maker);
+        registerTurnHandler(
+          'house_why',
+          41,
+          whyHandler({
+            ...{ house, talk, now: () => clock.now() },
+            ranBy: (r, id, there) => maker.ranBy(r, id, there),
+          }),
+        );
+        mountRules({ maker, starts, clock });
+        follow = () =>
+          h.store.onCommit((events) => {
+            if (events.some((e) => e.type === 'automation.changed')) holds.look();
+          });
+      });
+    },
+    async work(h, attempt) {
+      const [, scheduler] = await Promise.all([h.need('house'), h.need('scheduler')]);
+      if (attempt.signal.aborted || scheduler === 'off') return;
+      const unfollow = follow();
+      attempt.signal.addEventListener('abort', unfollow, { once: true });
+      still?.look();
+    },
+    stop() {
+      still?.close();
+      return Promise.resolve();
+    },
+  };
+}

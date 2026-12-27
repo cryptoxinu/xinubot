@@ -1,12 +1,11 @@
 import type { JsonObject, MessageBlock } from '@xinu/proto';
-import { onActionState, onLegOver, onRunOver } from '../engine/registry.ts';
+import { onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { setWorkRules } from '../policy/registries.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { isGuest } from '../store/guests.ts';
 import type { EventRow, Tx } from '../store/index.ts';
@@ -28,10 +27,9 @@ import {
   shownValue,
 } from './inputs/resolve.ts';
 import { valueIn } from './inputs/values.ts';
-import { noteOfPart, rulesForPart, rulesToGive, taskNote } from './note.ts';
+import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
-import { rulesOfTasks } from './rules/work.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -84,7 +82,8 @@ export function tasksModule(): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['homeRepo', 'memoryService', 'toolRegistry', 'policy'],
+    requires: ['homeRepo', 'toolRegistry', 'policy', 'taskRules'],
+    wants: ['memoryService'],
     wire(h) {
       const { clock } = h;
       const newId = idMaker(clock);
@@ -121,11 +120,6 @@ export function tasksModule(): DaemonModule {
       const ready = (): Promise<unknown> => h.need(NAME);
 
       const view = (r: Reader) => home().view(r);
-      const rules = rulesOfTasks(view);
-      setWorkRules(rules);
-      onActionState('*', '*', (t, a) => {
-        rules.acted(t, a, () => h.port('blobs').readNow(a.payloadBlob) ?? new Uint8Array(), clock.now());
-      });
       onRunOver((t, runId, over) => {
         closeRunOf(t, view, runId, over, clock.now());
       });
@@ -183,7 +177,6 @@ export function tasksModule(): DaemonModule {
         },
         { ms: FIRST_MS },
       );
-      h.provide('taskBlock', (r, runId) => rulesToGive(rules.given(r, runId, clock.now())));
       promptPart(
         'volatile',
         async ({ runId }) => {
@@ -203,7 +196,7 @@ export function tasksModule(): DaemonModule {
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
             // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
             // the owner has called into a talk does nothing of its work.
-            const above = isGuest(run) ? [] : rules.above(r, runId, clock.now());
+            const above = isGuest(run) ? [] : h.port('taskRules').above(r, runId, clock.now());
             return {
               task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),
@@ -263,7 +256,7 @@ export function tasksModule(): DaemonModule {
       h.provide('tasks', {
         close(ctx, said) {
           h.store.tx((t) => {
-            rules.close(t, ctx.runId, said, clock.now());
+            h.port('taskRules').close(t, ctx.runId, said, clock.now());
           });
         },
         async teach(ctx, ask) {
@@ -302,7 +295,10 @@ export function tasksModule(): DaemonModule {
           });
           if (row === null) return null;
           const inputs: JsonObject = Object.fromEntries(
-            row.inputs.map((i) => [i.name, { value: i.value, from: i.from }]),
+            row.inputs.map((i) => [
+              i.name,
+              { value: i.value, from: i.from, ...(i.isOpen === true ? { notSettled: true } : {}) },
+            ]),
           );
           const labels = labelsOfInputs(row.inputs, ctx.space);
           return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
@@ -319,7 +315,7 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing);
+            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -373,7 +369,10 @@ export function tasksModule(): DaemonModule {
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        const wanted = task.inputs.filter((i) => run.missing.includes(i.name));
+        // The question of code asked for these too. One of the bot was about something else.
+        const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
+        const names = [...run.missing, ...inDoubt.map((i) => i.name)];
+        const wanted = task.inputs.filter((i) => names.includes(i.name));
         const found = new Map(
           wanted.flatMap((i) => {
             const value = valueIn(i, answer, today);
@@ -399,7 +398,8 @@ export function tasksModule(): DaemonModule {
         }
         const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
         const after = h.store.tx((t) => {
-          const next = resolveInputs(t, task, ctx, [
+          const { bot, space, threadId, runId } = ctx;
+          const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
             ...run.inputs.filter((i) => i.from === 'answer'),
             ...known,
           ]);

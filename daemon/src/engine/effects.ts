@@ -25,6 +25,7 @@ import {
   LeaseLost,
   type NewAction,
   type Refusal,
+  isUnseen,
   unknownBy,
 } from './types.ts';
 
@@ -476,7 +477,8 @@ export class StoredEffects implements Effects {
       e.log.info('engine.late_result', { action: id, state: a.state });
       return a;
     }
-    if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
+    if ('receipt' in result && isUnseen(result.receipt)) e.states.unconfirm(t, id, 'unseen', null);
+    else if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
     else if ('notApplied' in result) e.states.fail(t, id, result.notApplied, null);
     else e.states.unconfirm(t, id, result.unknown, null);
     this.noteReceipt(t, id);

@@ -10,7 +10,7 @@ import type { NearSide } from '../../../src/house/ports.ts';
 import { PLACE } from '../../../src/house/simulated-host.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { until } from '../../support/model-lab.ts';
-import type { Turn } from '../../support/scripted-provider/script.ts';
+import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 
 export const view = async (d: WholeDaemon): Promise<HouseView> =>
@@ -39,7 +39,7 @@ export const act = async <T>(d: WholeDaemon, body: JsonObject): Promise<T> =>
 /** The daemon as it ships, and a simulated house beside it as `house simulate` starts one. */
 export async function withHouse(
   t: TestContext,
-  turns: Turn[] = [],
+  turns: Turn[] | ((seen: Seen) => Turn) = [],
   near?: NearSide,
   o: Parameters<typeof wholeDaemon>[2] = {},
 ): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void; comes: () => void }> {

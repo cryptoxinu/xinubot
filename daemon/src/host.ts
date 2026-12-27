@@ -22,7 +22,7 @@ export interface Host {
   readonly store: Store;
   /** In `wire` only, once for each port. */
   provide<K extends Port>(k: K, v: PortMap[K]): void;
-  /** From `reconcile` on, as `optional`. */
+  /** From `reconcile` on, as `optional`. Of a part that is not there it throws "Not available now". */
   port<K extends Port>(k: K): PortMap[K];
   optional<K extends Port>(k: K): PortMap[K] | null;
   /**
@@ -38,7 +38,9 @@ export interface Host {
   ready(module: string): boolean;
   /** The state of each module, with the sentence that says why one is off. */
   health(): Health[];
-  /** The module that registered this; null: nobody (R-143). */
+  /** The modules that this start is without: each could not be wired, or is not in the list and ought to be. */
+  without(): readonly string[];
+  /** The module that registered this, also when this start is without it; null: nobody (R-143). */
   moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null;
 }
 
@@ -51,8 +53,15 @@ export interface Try {
 
 export interface DaemonModule {
   name: string;
+  /**
+   * The daemon never starts without it. Any other module may fail while it is wired, or be missing: then the start goes on
+   * without it, and Health says so (R-664).
+   */
   core: boolean;
+  /** Ports of core modules alone: whoever needs one of another module names it in `wants`. */
   requires: Port[];
+  /** Ports of modules that may be off or missing. Whatever needs one then is not available, and the rest works. */
+  wants?: Port[];
   wire(h: Host): void;
   /** Core modules only: from local data, without the network. */
   reconcile?(h: Host): Promise<void>;
@@ -93,6 +102,8 @@ export interface StartOptions {
   clock: Clock;
   log: Logger;
   entries: readonly ModuleEntry[];
+  /** The modules that ought to be there, by name. One that is not in `entries` is off, and Health says so. */
+  expects?: readonly string[];
   steps: Steps;
   buildKind?: typeof BUILD_KIND;
 }
@@ -107,16 +118,27 @@ class Wiring implements Host {
   readonly log: Logger;
   readonly #release: boolean;
   readonly #ports = new Map<Port, { value: unknown; module: string }>();
-  readonly #extensions: { module: string; port: Port; fn: (p: never) => void }[] = [];
+  #extensions: { module: string; port: Port; fn: (p: never) => void }[] = [];
+  /** The ports that a module which was left out had provided. */
+  readonly #gone = new Map<Port, string>();
+  /** The modules that this start is without, and why. */
+  readonly left = new Map<string, XinuError>();
   #store: Store | null = null;
   #current: string | null = null;
+  readonly #expects: readonly string[];
+  #missing: readonly string[] = [];
   /** Set when the modules have been reconciled. */
   works: Works | null = null;
 
-  constructor(o: { clock: Clock; log: Logger; release: boolean }) {
+  constructor(o: { clock: Clock; log: Logger; release: boolean; expects?: readonly string[] }) {
     this.clock = o.clock;
     this.log = o.log;
     this.#release = o.release;
+    this.#expects = o.expects ?? [];
+  }
+
+  without(): readonly string[] {
+    return [...this.left.keys(), ...this.#missing];
   }
 
   get store(): Store {
@@ -144,8 +166,14 @@ class Wiring implements Host {
 
   port<K extends Port>(k: K): PortMap[K] {
     const p = this.optional(k);
-    if (p === null) throw new XinuError('unsupported', `nobody provides the port ${k}`);
-    return p;
+    if (p !== null) return p;
+    const module = this.#gone.get(k);
+    throw new XinuError(
+      'unsupported',
+      module === undefined
+        ? `Not available now: no part of this start provides ${k}`
+        : `Not available now: ${module} is off`,
+    );
   }
 
   optional<K extends Port>(k: K): PortMap[K] | null {
@@ -180,7 +208,8 @@ class Wiring implements Host {
   }
 
   moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null {
-    return what === 'port' ? (this.#ports.get(key as Port)?.module ?? null) : ownerIn(what, key);
+    if (what !== 'port') return ownerIn(what, key);
+    return this.#ports.get(key as Port)?.module ?? this.#gone.get(key as Port) ?? null;
   }
 
   #as(module: string, fn: () => unknown): void {
@@ -191,10 +220,38 @@ class Wiring implements Host {
         result.catch(() => undefined);
         throw new XinuError('invalid_argument', 'wiring must be synchronous');
       }
-    } catch (e) {
-      throw named(module, e);
     } finally {
       this.#current = null;
+    }
+  }
+
+  /**
+   * This start is without the module. Its ports go, so nobody works with half of it. What it has registered stays, as a
+   * floor or a check of its own must not fall away with it, and its routes and tools answer that it is off.
+   */
+  #leaveOut(module: string, e: unknown): void {
+    this.left.set(module, e instanceof XinuError ? e : new XinuError('tool_failed', sentence(e)));
+    for (const [k, p] of this.#ports)
+      if (p.module === module) {
+        this.#ports.delete(k);
+        this.#gone.set(k, module);
+      }
+    this.#extensions = this.#extensions.filter((x) => x.module !== module);
+    this.log.error('module.left_out', e, { module });
+  }
+
+  /** Until each module that is left has all that it requires. The start ends when a core module has not. */
+  #withoutMissing(modules: readonly DaemonModule[]): void {
+    for (let again = true; again;) {
+      again = false;
+      for (const m of modules) {
+        const missing = this.left.has(m.name) ? undefined : m.requires.find((k) => !this.#ports.has(k));
+        if (missing === undefined) continue;
+        const e = new XinuError('unsupported', `nobody provides the port ${missing} it needs`);
+        if (m.core) throw named(m.name, e);
+        this.#leaveOut(m.name, e);
+        again = true;
+      }
     }
   }
 
@@ -208,17 +265,25 @@ class Wiring implements Host {
         throw named(m.name, new XinuError('invalid_argument', 'only a core module may reconcile'));
       }
     }
-    for (const m of modules) this.#as(m.name, () => m.wire(this));
-    for (const m of modules) {
-      const missing = m.requires.find((k) => !this.#ports.has(k));
-      if (missing !== undefined) {
-        throw named(m.name, new XinuError('unsupported', `nobody provides the port ${missing} it needs`));
+    this.#missing = this.#expects.filter((name) => !names.has(name));
+    const byName = new Map(modules.map((m) => [m.name, m]));
+    const attempt = (m: DaemonModule, fn: () => unknown): void => {
+      try {
+        this.#as(m.name, fn);
+      } catch (e) {
+        if (m.core) throw named(m.name, e);
+        this.#leaveOut(m.name, e);
       }
+    };
+    for (const m of modules) attempt(m, () => m.wire(this));
+    this.#withoutMissing(modules);
+    for (const x of [...this.#extensions]) {
+      const [m, p] = [byName.get(x.module), this.#ports.get(x.port)];
+      if (m !== undefined && p !== undefined && !this.left.has(m.name))
+        attempt(m, () => x.fn(p.value as never));
     }
-    for (const { module, port, fn } of this.#extensions) {
-      const p = this.#ports.get(port);
-      if (p !== undefined) this.#as(module, () => fn(p.value as never));
-    }
+    // One that was left out just now may have had a port that another one requires.
+    this.#withoutMissing(modules);
     this.#store = store;
   }
 }
@@ -261,7 +326,8 @@ const reconcile = (host: Host, modules: readonly DaemonModule[]): Promise<void> 
 
 /**
  * The steps `wire` and `reconcile` alone, on a store that nobody else uses: what the test of a backup needs of a start.
- * Nothing serves, no module works, and the network is cut.
+ * Nothing serves, no module works, and the network is cut. A real start goes on without a part that is broken; this one
+ * ends, since a test may not look better than it is.
  */
 export async function rehearse(
   o: Pick<StartOptions, 'clock' | 'log' | 'entries'> & { store: Store },
@@ -269,6 +335,8 @@ export async function rehearse(
   const modules = o.entries.map((e) => e.module);
   const host = new Wiring({ clock: o.clock, log: o.log, release: BUILD_KIND === 'release' });
   host.wire(modules, o.store);
+  const [out] = host.left;
+  if (out !== undefined) throw named(...out);
   await reconcile(host, modules);
 }
 
@@ -305,7 +373,12 @@ export async function start(o: StartOptions): Promise<Running> {
     if (back !== undefined) undo.push(back);
   };
 
-  const host = new Wiring({ clock, log, release: (o.buildKind ?? BUILD_KIND) === 'release' });
+  const host = new Wiring({
+    clock,
+    log,
+    release: (o.buildKind ?? BUILD_KIND) === 'release',
+    expects: o.expects ?? [],
+  });
   await step('guard', () => steps.guard());
   await step('helper', () => keep(steps.helper()));
   await step('restore', () => keep(steps.restore()));
@@ -314,7 +387,7 @@ export async function start(o: StartOptions): Promise<Running> {
   await step('wire', () => host.wire(modules, store));
   await step('reconcile', () => reconcile(host, modules));
 
-  const works = new Works({ host, entries: o.entries });
+  const works = new Works({ host, entries: o.entries, left: host.left, expects: o.expects ?? [] });
   host.works = works;
   store.onCommit((events) => {
     if (events.some((e) => e.type === 'system.resumed')) works.begin({ paused: false });

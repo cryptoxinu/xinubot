@@ -31,10 +31,11 @@ export async function skillsIn(
   root: string,
   id: string,
   paths: readonly string[],
-  layout: Pick<Layout, 'skills' | 'commands'>,
+  layout: Pick<Layout, 'skills' | 'commands' | 'hooks'>,
 ): Promise<{ found: FoundSkill[]; skipped: Skipped[] }> {
   if (layout.skills.length + layout.commands.length > MAX_SKILLS)
     throw new XinuError('invalid_argument', `it brings more than ${MAX_SKILLS} skills`);
+  const hooks = new Set(layout.hooks);
   const found = new Map<string, FoundSkill>();
   const skipped: Skipped[] = [];
   const take = async (path: string, read: () => Promise<FoundSkill>): Promise<void> => {
@@ -50,7 +51,8 @@ export async function skillsIn(
   };
   for (const at of layout.skills)
     await take(at === '' ? SKILL_FILE : at, async () => {
-      const own = at === '' ? [...paths] : paths.filter((p) => p.startsWith(`${at}/`));
+      // A hook is no part of a skill, wherever it lies: nobody opens it once it is copied (rule 40).
+      const own = paths.filter((p) => (at === '' || p.startsWith(`${at}/`)) && !hooks.has(p));
       requireSize(own.length, 0);
       const files = new Map<string, Uint8Array>();
       let bytes = 0;

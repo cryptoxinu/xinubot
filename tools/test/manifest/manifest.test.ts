@@ -115,8 +115,8 @@ test('manifest.deletes: every operation of ours that changes something says whet
       ...['browser.act: by_call', 'calendar.delete: true', 'calendar.update: by_call', 'doc.create: by_call'],
       ...['doc.edit: by_call', 'doc.pdf: by_call', 'files_write.edit: by_call', 'files_write.move: by_call'],
       ...['files_write.trash: by_call', 'files_write.write: by_call', 'sheet.create: by_call'],
-      ...['sheet.edit: by_call', 'sheet.undo: by_call', 'slack.delete_own: true', 'tool_call.call: by_call'],
-      ...['tracker.remove: true', 'tracker.upsert: by_call'],
+      ...['sheet.edit: by_call', 'sheet.undo: by_call', 'slack.delete_own: true', 'system.remove: true'],
+      ...['tool_call.call: by_call', 'tracker.remove: true', 'tracker.upsert: by_call'],
     ],
   );
   assert.equal(says.get('memory.forget_request'), false, 'it only asks the owner');

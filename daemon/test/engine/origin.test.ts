@@ -41,6 +41,7 @@ const KINDS: Readonly<Record<TriggerKind, { owner: string; silent: string }>> = 
   ...{ file: { owner: 'owner', silent: 'others' }, tracker: { owner: 'owner', silent: 'others' } },
   ...{ calendar: { owner: 'owner', silent: 'others' }, bot: { owner: 'owner', silent: 'others' } },
   ...{ event_source: { owner: 'owner', silent: 'others' }, group: { owner: 'owner', silent: 'others' } },
+  house: { owner: 'owner', silent: 'others' },
 };
 test('origin.triggers: a kind that does not say who fires it is fired by others, and so is every one from outside', () => {
   for (const [kind, by] of Object.entries(KINDS)) {

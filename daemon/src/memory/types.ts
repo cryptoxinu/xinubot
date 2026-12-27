@@ -62,6 +62,10 @@ export interface NewFact extends Key {
   runId?: string;
   /** The row whose place it takes. No other row of the owner ends by it. */
   instead?: string;
+  /** Rows that may not hold beside it. They stay, and recall gives them together until that is settled. */
+  beside?: readonly string[];
+  /** The day from which it holds in their place, where the owner said that it does not yet. */
+  from?: string;
   /** A promise that the bot made, word for word in its own message: a row of its own, although no owner said it. */
   direct?: true;
 }
@@ -136,14 +140,33 @@ export interface RecallItem {
   /** Of a document whose text was not taken in whole. */
   partial?: true;
   unsettled?: Unsettled;
+  /** What it took the place of, the newest first. */
+  earlier?: Side[];
 }
-/** The owner was asked about this row and has not answered, so it is no certain fact. */
+/** One of several rows that speak of the same thing. */
+export interface Side {
+  /** Empty for what waits for the owner and is no row yet. */
+  ref: string;
+  /** Where it is another than that of the item. */
+  predicate?: string;
+  value: string;
+  /** When the owner said it, and the sentence, where this bot heard it. */
+  said: number;
+  words?: string;
+  /** The day from which it holds. */
+  from?: string;
+  /** When it ended. */
+  until?: number;
+}
+/** Nobody has said which of these holds, so none of them is a certain fact. */
 export interface Unsettled {
-  cardId: string;
-  /** On a card that is open; once more in the talk, as the card was closed without an answer; or that was done too. */
-  asks: 'card' | 'talk' | 'no';
+  /** The owner was asked: on a card that is open; once more in the talk, as it was closed without an answer; or both. */
+  cardId?: string;
+  asks?: 'card' | 'talk' | 'no';
   /** What was said, the newest first. Fewer than two: it may be over, or changed to what this bot may not know. */
-  sides: { value: string; since: number }[];
+  sides: Side[];
+  /** So many more were said and are not among these. */
+  more?: number;
 }
 export interface Retriever {
   search(q: RecallQuery): Promise<RecallItem[]>;

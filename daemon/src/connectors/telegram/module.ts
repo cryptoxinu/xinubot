@@ -50,9 +50,17 @@ export function telegramModule(o: {
     name: 'telegram',
     core: false,
     requires: [
-      ...(['connections', 'policy', 'policyChanges', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['quotas', 'audit', 'purger', 'revocationLedger', 'signals'] as const),
+      'policy',
+      'policyChanges',
+      'toolRegistry',
+      'redactor',
+      'quotas',
+      'audit',
+      'purger',
+      'revocationLedger',
+      'signals',
     ],
+    wants: ['connections', 'guardedDialer'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

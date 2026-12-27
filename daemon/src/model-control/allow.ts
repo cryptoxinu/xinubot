@@ -16,7 +16,8 @@ export function allowItems(
   q: Omit<ModelAllowRequest, 'clientOpId'>,
   now: number,
 ): Json[] {
-  const { profile, spaces, without = [], every, models = [], automatic, trainsNot, noExtraUse } = q;
+  const { profile, spaces, without = [], every, models = [], automatic } = q;
+  const { trainsNot, trainsNotIn, noExtraUse } = q;
   const wrong = (why: string, field: string): never => {
     throw new XinuError('invalid_argument', why, { field });
   };
@@ -31,6 +32,13 @@ export function allowItems(
   if (automatic !== undefined && models.length === 0) wrong('the models for Automatic are named', 'models');
   if (every === false && models.length === 0) wrong('without every model, at least one is named', 'models');
   if (noExtraUse === true && p.kind !== 'plan_login') wrong('only a plan has extra use', 'noExtraUse');
+  if (trainsNotIn !== undefined && (trainsNot !== undefined || p.kind === 'plan_login'))
+    wrong(
+      'what is said of training is for all of it or for some spaces, and of a plan for all',
+      'trainsNotIn',
+    );
+  if (trainsNotIn?.some((s) => !spaces.includes(s)) === true)
+    wrong('what is said of training is for a space that may use it', 'trainsNotIn');
   const allowed: Allowed = {
     models,
     ...(every === undefined ? {} : { every }),
@@ -49,7 +57,10 @@ export function allowItems(
   };
   const entries = new Map<string, JsonObject>([
     ...others.map((space) => [space, entryWith(signedAt(space), p, space, told)] as const),
-    ...spaces.map((space) => [space, entryWith(signedAt(space), p, space, allowed)] as const),
+    ...spaces.map((space) => {
+      const said = trainsNotIn === undefined ? {} : { trainsNot: trainsNotIn.includes(space) };
+      return [space, entryWith(signedAt(space), p, space, { ...allowed, ...said })] as const;
+    }),
     ...without.filter(uses).map((space) => [space, entryWithout(signedAt(space) as JsonObject, p)] as const),
   ]);
   return [...entries].flatMap(([space, value]): Json[] => {

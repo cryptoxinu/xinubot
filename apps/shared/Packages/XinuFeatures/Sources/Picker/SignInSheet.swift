@@ -285,11 +285,23 @@ struct SignInParts {
 
   @ViewBuilder private func questions(_ signIn: ModelSignIn) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      AnswerRow(
-        Text(address: Self.trainingAsk(signIn)),
-        line: Text(verbatim: underTraining(signIn)).exactly(),
-        isPicked: flow.doesNotTrain, prominentCheck: true, id: "sign_in.trains"
-      ) { flow.doesNotTrain.toggle() }
+      if signIn.paid == .plan || flow.picked.count < 2 {
+        AnswerRow(
+          Text(address: Self.trainingAsk(signIn)),
+          line: Text(verbatim: underTraining(signIn)).exactly(),
+          isPicked: flow.doesNotTrain, prominentCheck: true, id: "sign_in.trains"
+        ) { flow.doesNotTrain.toggle() }
+      } else {
+        // The word is stored for each space, and one can have it while the other has not.
+        ForEach(flow.picked, id: \.self) { space in
+          AnswerRow(
+            Text(address: Self.trainingAsk(signIn, from: space)),
+            line: Text(verbatim: underTraining(signIn, from: space)).exactly(),
+            isPicked: flow.confirmed.contains(space), prominentCheck: true,
+            id: "sign_in.trains.\(space)"
+          ) { if flow.confirmed.remove(space) == nil { flow.confirmed.insert(space) } }
+        }
+      }
       if let ask = signIn.extraUseAsk {
         let billing = PickerWords.billing(ask)
         AnswerRow(
@@ -304,15 +316,19 @@ struct SignInParts {
       font: Letters.second)
   }
 
-  static func trainingAsk(_ signIn: ModelSignIn) -> String {
-    signIn.trainingAsk ?? "\(signIn.address ?? signIn.vendorName) does not train on what I send"
+  /// `space`: where each space has a line of its own.
+  static func trainingAsk(_ signIn: ModelSignIn, from space: Slug? = nil) -> String {
+    let ask =
+      signIn.trainingAsk ?? "\(signIn.address ?? signIn.vendorName) does not train on what I send"
+    return space.map { "\(ask) from \(Words.space($0))" } ?? ask
   }
   /// Where to look, and what comes of leaving it open.
-  private func underTraining(_ signIn: ModelSignIn) -> String {
+  private func underTraining(_ signIn: ModelSignIn, from space: Slug? = nil) -> String {
+    let bots = space.map { "your bots in \(Words.space($0))" } ?? "your bots"
     let without =
       signIn.paid == .plan
       ? "Without a yes your bots do not use this plan."
-      : "Without this your bots send it only what is public."
+      : "Without this \(bots) send it only what is public."
     return [signIn.trainingWhere, without].compactMap(\.self).joined(separator: " ")
   }
 }

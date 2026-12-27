@@ -315,26 +315,89 @@ test('online.end: after a stop a value in the row of a neighbour is not told as 
   assert.equal(x.edits()[0]?.['state'], 'settled');
 });
 
-test('online.end: an edit that was taken and that nobody can read again stays unknown, whoever asks how often', async (t) => {
-  const x = await lab(t);
+/** The service takes the edit, and nobody can read the sheet again. The run ends, as nobody knows what came of it. */
+async function unseen(x: Lab, change: JsonObject): Promise<string> {
   x.sheets.instead = (r, when) => {
     if (r.method === 'POST' && when === 'after') x.runner.isOpen = false;
     return null;
   };
-  const answer = done(await x.edit(x.w, x.source, PIECES));
-  assert.equal(answer['state'], 'partial');
-  assert.match(answer['why'] as string, /nobody has seen that it is there/);
-  const id = String(x.edits()[0]?.['action_id']);
-  for (let n = 0; n < 2; n++) assert.equal(await lookedUp(x, id), 'unknown');
+  const end = await x.unsure(x.edit(x.w, x.source, change));
+  assert.ok(end === null || end.isError, end === null ? '' : words(end));
+  answers(x);
+  return String(x.edits().at(-1)?.['action_id']);
+}
+/** As it was kept before anybody wrote down whether it was seen: it is over, and nothing is left to compare with. */
+const asBefore = (x: OnlineLab): void =>
+  x.p.tx((tx) => {
+    tx.prepare(
+      "UPDATE doc_edits SET earlier = NULL, online = json_remove(online, '$.isUnseen', '$.base', '$.steps')",
+    ).run([]);
+  });
+/** "Check again" on the card of an outcome that nobody knows. */
+const looksAgain = async (x: OnlineLab, id: string): Promise<string> =>
+  (await x.p.port('effects').reconcile(id)).state;
+
+test('online.end: an edit that was taken and that nobody can read again stays unknown, whoever asks how often', async (t) => {
+  const x = await lab(t);
+  const id = await unseen(x, PIECES);
   const kept = (): unknown[] => {
     const [row] = x.edits();
     const { steps, base } = JSON.parse(String(row?.['online'])) as JsonObject;
     return [row?.['earlier'] === null, steps === undefined, base === undefined];
   };
+  for (let n = 0; n < 3; n++) assert.equal(await looksAgain(x, id), 'unconfirmed');
   assert.deepEqual(kept(), [false, false, false], 'what a look compares with is still there');
   x.runner.isOpen = true;
-  assert.equal(await lookedUp(x, id), 'applied');
+  assert.equal(await looksAgain(x, id), 'confirmed');
   assert.deepEqual([kept(), x.sent()], [[true, true, true], 1], 'and it goes with the last look');
+});
+
+test('online.end: an edit from before anybody wrote down whether it was seen is not known', async (t) => {
+  const x = await lab(t);
+  const id = await unseen(x, PIECES);
+  asBefore(x);
+  x.runner.isOpen = true;
+  assert.equal(x.edits()[0]?.['state'], 'settled');
+  for (let n = 0; n < 2; n++) assert.equal(await looksAgain(x, id), 'unconfirmed');
+  assert.equal(x.sent(), 1);
+});
+
+const other: JsonObject = {
+  ...{ op: 'append', table: { ...table, range: 'A1:E5' } },
+  rows: [{ Order: 'B-2', Pieces: { n: '1' }, Price: { n: '2' } }],
+};
+
+test('online.end: rows of which nobody knew whether they are there are looked for before they go out again', async (t) => {
+  const x = await lab(t);
+  const id = await unseen(x, append);
+  x.runner.isOpen = true;
+  await nextRun(x);
+  refusedWith(await x.edit(x.w, x.source, append), 'conflict', /looked up now, and it is there/);
+  assert.deepEqual([orders(x), x.sent(), x.p.action(id).state], [[...ALL, 'B-1'], 1, 'confirmed']);
+  // Whoever has heard that and wants them a second time gets them.
+  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done');
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-1'], 2]);
+});
+
+test('online.end: rows of which nobody can say whether they are there do not go out again, and others do', async (t) => {
+  const x = await lab(t);
+  await unseen(x, append);
+  asBefore(x);
+  x.runner.isOpen = true;
+  await nextRun(x);
+  for (let n = 0; n < 2; n++)
+    refusedWith(await x.edit(x.w, x.source, append), 'conflict', /nobody knows whether it did/);
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
+  assert.equal(done(await x.edit(x.w, x.source, other))['state'], 'done');
+  assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-2'], 2]);
+});
+
+test('online.end: rows that a look finds not there go out again', async (t) => {
+  const x = await lab(t);
+  const { actionId } = await lostBefore(x, append);
+  await nextRun(x);
+  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done');
+  assert.deepEqual([orders(x), x.sent(), x.p.action(actionId).state], [[...ALL, 'B-1'], 2, 'failed']);
 });
 
 /** The orders without a table that the workbook names: the row at the end of one has no way back. */

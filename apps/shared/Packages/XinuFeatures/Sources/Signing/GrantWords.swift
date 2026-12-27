@@ -149,7 +149,7 @@ enum GrantWords {
     let end = Words.moment(Date(millis: grant.notAfter), now: now)
     var pairs: [(String, String?)] = [
       ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
-      ("What", what(grant, target: target)),
+      ("What", what(grant, target: target)), ("Without you", withoutSend(grant)),
       ("Service", ActionWords.connector(target)),
       ("Where", place.prefix(1).uppercased() + place.dropFirst()),
       (
@@ -190,6 +190,14 @@ enum GrantWords {
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
     }
+  }
+
+  /// What a permission to send does, and what it does not. `proto/fixtures/access-words.json` holds it for both sides, and
+  /// a test of the daemon holds that file against what really goes out.
+  static let sends =
+    "A message that this covers goes out without your Send. A draft that Xinu Bot is unsure of still waits for you, and so does what always needs your signature."
+  private static func withoutSend(_ grant: GrantBody) -> String? {
+    grant.tool == "draft_message" && grant.operation == "send" ? sends : nil
   }
 
   /// The name of the number of the day, which the owner can change where it is drawn anew.

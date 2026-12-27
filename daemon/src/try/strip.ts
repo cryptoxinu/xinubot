@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { HELD_BY } from '../engine/rows.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { TRY_WANTED, forgottenIn } from './wanted.ts';
@@ -41,7 +42,7 @@ const META = [
   ...['host_calls', 'former_identity_keys', 'update_offer', 'update_night', 'update_state'],
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
-  ...['paused_by', 'expected_back_at'],
+  'expected_back_at',
   TRY_WANTED,
 ];
 
@@ -69,6 +70,7 @@ export function strip(db: SqlDriver): void {
     for (const { sql } of guards) db.exec(String(sql));
     db.prepare('DELETE FROM blobs WHERE refs = 0').run();
     db.prepare('DELETE FROM meta WHERE key IN (SELECT value FROM json_each(?))').run([JSON.stringify(META)]);
+    db.prepare('DELETE FROM meta WHERE key GLOB ?').run([`${HELD_BY}*`]);
     db.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run();
     // What the real bots are doing now is theirs. Here it would be done, and paid, a second time.
     db.prepare(

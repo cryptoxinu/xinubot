@@ -10,6 +10,7 @@ import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 // Whichever way work goes to another bot or run, all the owner's rules for it go along, or it does not go (R-376).
 
@@ -242,4 +243,29 @@ test('given-rules: into another space they go only with the yes of the owner, wh
   await d.settled(await d.approve(), 'needs_owner');
   await over(d, 1);
   for (const text of asked) assert.deepEqual(counts(text), [1, 1, 1]);
+});
+
+test('given-rules: nothing goes to anybody while the part that would tell its rules is missing', async (t) => {
+  const { d, tail } = await day(t);
+  const [filing, plain] = [await d.thread(), await d.thread()];
+  assert.equal(await d.ask(filing, 'Filing round, please.'), 'succeeded', tail());
+  assert.equal(await d.ask(plain, 'Good morning.'), 'succeeded', tail());
+  const runOf = (thread: string): string =>
+    String(d.rows('SELECT id FROM runs WHERE thread_id = ?', thread)[0]?.['id']);
+  const [ruled, free] = [runOf(filing), runOf(plain)];
+  const along = d.store.readTx((r) => d.host.port('taskBlock')(r, ruled)) ?? '';
+  for (const rule of RULES) assert.ok(along.includes(rule), rule);
+  await d.stop();
+  const next = await wholeDaemon(t, () => says('Hello.'), {
+    missing: 'tasks',
+    again: {
+      ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+      mac: { memory: d.mac.memory, vault: d.mac.vault },
+    },
+  });
+  const block = next.host.port('taskBlock');
+  next.store.readTx((r) => {
+    assert.throws(() => block(r, ruled), { code: 'policy_blocked', details: { reason: 'task_rules' } });
+    assert.equal(block(r, free), null, 'work without a rule goes on');
+  });
 });

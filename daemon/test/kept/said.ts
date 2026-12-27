@@ -96,6 +96,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     ),
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
+    'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
     'GET /entities': ['/entities?space=personal'],
     'GET /models': ['/models?provider=fake&spaces=personal'],

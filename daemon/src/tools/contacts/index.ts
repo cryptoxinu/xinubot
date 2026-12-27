@@ -11,11 +11,11 @@ import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
+import { forAnswer } from '../cards/ask-owner.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 
 export const CONTACTS_TOOL = 'contacts';
-const ANSWER_MS = 24 * 60 * 60_000;
 const TIMEOUT_MS = 120_000;
 const USUAL = 10;
 const MOST = 20;
@@ -223,7 +223,7 @@ export function contactsTool(p: ContactsParts): Tool {
     return {
       ...said({ status: 'waiting', cardId }),
       labels: own(ctx),
-      wait: { needs: 'question', shown: asked.shown, expiresAt: ctx.clock.now() + ANSWER_MS },
+      wait: { ...forAnswer(ctx), shown: asked.shown },
     };
   }
   /**

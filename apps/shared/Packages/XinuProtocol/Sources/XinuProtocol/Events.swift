@@ -164,12 +164,24 @@ public struct ActionStateChanged: Codable, Sendable, Equatable {
   public var state: ActionState
   public var receipt: Receipt?
   public var receiptLevel: ReceiptLevel?
+  public var ordered: OrderedBy?
 
-  public init(actionId: ActionId, state: ActionState, receipt: Receipt? = nil, receiptLevel: ReceiptLevel? = nil) {
+  public init(actionId: ActionId, state: ActionState, receipt: Receipt? = nil, receiptLevel: ReceiptLevel? = nil, ordered: OrderedBy? = nil) {
     self.actionId = actionId
     self.state = state
     self.receipt = receipt
     self.receiptLevel = receiptLevel
+    self.ordered = ordered
+  }
+}
+
+public struct OrderedBy: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var text: String
+
+  public init(messageId: MessageId, text: String) {
+    self.messageId = messageId
+    self.text = text
   }
 }
 
@@ -568,6 +580,94 @@ public struct AutomationChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A system that a bot has built (L41) has another version, state or health.
+public struct SystemChanged: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var version: Int
+  public var digest: String
+  public var state: State
+  public var health: Health
+
+  public init(bot: Slug, slug: Slug, version: Int, digest: String, state: State, health: Health) {
+    self.bot = bot
+    self.slug = slug
+    self.version = version
+    self.digest = digest
+    self.state = state
+    self.health = health
+  }
+
+  public enum State: OpenEnum {
+    case on
+    case paused
+    case held
+    case stopped
+    case removed
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .paused, .held, .stopped, .removed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "paused": self = .paused
+      case "held": self = .held
+      case "stopped": self = .stopped
+      case "removed": self = .removed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .paused: "paused"
+      case .held: "held"
+      case .stopped: "stopped"
+      case .removed: "removed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Health: OpenEnum {
+    case ok
+    case late
+    case failing
+    case held
+    case paused
+    case stopped
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .late, .failing, .held, .paused, .stopped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "late": self = .late
+      case "failing": self = .failing
+      case "held": self = .held
+      case "paused": self = .paused
+      case "stopped": self = .stopped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .late: "late"
+      case .failing: "failing"
+      case .held: "held"
+      case .paused: "paused"
+      case .stopped: "stopped"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A job on files of the owner (L50) has another state.
 public struct FileJobChanged: Codable, Sendable, Equatable {
   public var jobId: FileJobId
@@ -945,6 +1045,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
+    case systemChanged(SystemChanged)
     case filejobChanged(FileJobChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
@@ -1002,6 +1103,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
+      case .systemChanged: "system.changed"
       case .filejobChanged: "filejob.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
@@ -1080,6 +1182,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
+    case "system.changed": self.payload = .systemChanged(try values.decode(SystemChanged.self, forKey: .payload))
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
@@ -1145,6 +1248,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
+    case .systemChanged(let value): try values.encode(value, forKey: .payload)
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)

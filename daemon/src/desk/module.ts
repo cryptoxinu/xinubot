@@ -2,6 +2,7 @@ import { SPACES, isSpace } from '../bots/names.ts';
 import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { mayBegin } from '../engine/background.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { BigPieces } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -120,7 +121,8 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
       ready = new MacReady({
         ...{ clock: h.clock, log: h.log, life: () => life },
         word: (space) => store().readTx((r) => readyWord(r, space)),
-        isPaused: () => store().readTx(isPaused),
+        // It starts and airs the guest by itself, so it goes through the gate of all that nobody waits for.
+        mayBegin: () => mayBegin(h, 'desk-ready'),
         memory: () => h.port('bigPieces'),
         localTime: (at) => localTime(at, store().readTx(ownerZone)),
         onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),

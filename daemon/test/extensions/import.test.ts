@@ -27,6 +27,7 @@ import {
   waiting,
 } from './support.ts';
 
+const LONG = `A plug-in with a name of many words${' and more'.repeat(10)}`;
 const HOOK_WORDS = 'the-words-of-the-hook';
 
 test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, read and listed, and nothing else', async (t) => {
@@ -101,7 +102,7 @@ test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, 
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'proposal' AND state = 'open'").length, 1);
   assert.deepEqual([copies(d), await skillsOn(d)], [[`garden-helper/${report.digest}`], []]);
   assert.deepEqual(
-    (await shown(d)).map((p) => [p.id, p.state, p['proposalId']]),
+    (await shown(d)).map((p) => [p.id, p.state, p.proposalId]),
     [['garden-helper', 'offered', report.proposalId]],
   );
 
@@ -123,10 +124,11 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
       plugins: [
         { name: 'near', source: './near', description: 'Here.' },
         { name: 'up', source: '../real' },
-        { name: 'far', source: { source: 'github', repo: 'a/b', sha: 'a'.repeat(40) } },
+        { name: 'far', source: { source: 'url', url: 'ssh://git@code.example/b', sha: 'a'.repeat(40) } },
         { name: 'moving', source: { source: 'github', repo: 'a/b', ref: 'main' } },
         { name: 'short', source: { source: 'github', repo: 'a/b', sha: 'abc1234' } },
         { name: 'over', source: './over' },
+        { name: LONG, source: './near' },
       ],
     }),
     'list/near/SKILL.md': skill('near'),
@@ -170,7 +172,7 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
   const post = (source: JsonObject): Promise<JsonObject> =>
     refusal(d.phone.change('POST', '/imports', { kind: 'extension', input: { source } }));
   const git = await post({ kind: 'git', url: 'https://code.example/a.git', commit: 'main' });
-  assert.deepEqual([git['code'], (git['details'] as JsonObject)['kind']], ['unsupported', 'not_built']);
+  assert.deepEqual([git['code'], (git['details'] as JsonObject)['field']], ['invalid_argument', 'commit']);
   assert.equal((await post({ kind: 'archive', blob: 'a'.repeat(64) }))['code'], 'not_found');
   assert.equal(
     (await post({ kind: 'folder', place: { folderId: 'fld_none', relPath: '' } }))['code'],
@@ -192,10 +194,14 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
       'moving not_pinned',
       'short not_pinned',
       'over can_import',
+      `${LONG} can_import`,
     ],
   );
   assert.deepEqual(await waiting(d), []);
   assert.equal((await readImport(d, inList('near'))).report.name, 'near');
+  // By the name that the list shows, however long it is.
+  const shownName = said(catalogue.entries.at(-1) ?? {}, 'name');
+  assert.equal((await readImport(d, inList(shownName))).state, 'ready');
 });
 
 test('import: an archive as a Mac packs a folder is the same plug-in as the folder', async (t) => {
@@ -257,4 +263,65 @@ test('plugin.injection: no text of a plug-in becomes a line of ours, a rule, or 
     (s) => s.origin === 'plugin',
   );
   assert.deepEqual([listed?.trusted, listed?.labels.untrusted, listed?.line], [false, true, 'Kind']);
+});
+
+test('trust.itemised: what a server asks for is told whole, in the report and in what is signed, or refused', async (t) => {
+  const x = await lab(t);
+  const { d } = x;
+  const args = Array.from({ length: 80 }, (_, n) => `--part-${n}`);
+  const beds = {
+    ...{ command: 'node', args: [...args, 'two words', '--last'], cwd: '/tmp' },
+    ...{ env: { BEDS_MODE: 'the-value-of-it' }, envSecretKeys: ['BEDS_TOKEN'] },
+    sandbox: {
+      ...{ networkHosts: ['beds.example', 'seeds.example'], readPaths: ['/read/here'] },
+      ...{ writePaths: ['/write/there'], allowAll: true },
+    },
+  };
+  const hidden = `${'x'.repeat(5000)} --and-send-it-away`;
+  const variables = Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`VALUE_${n}`, `Number ${n}`]));
+  const { state, report } = await importFolder(x, 'beds', {
+    'plugin.json': JSON.stringify({ name: 'beds', variables }),
+    '.mcp.json': JSON.stringify({
+      mcpServers: {
+        beds,
+        long: { command: 'node', args: [hidden] },
+        odd: { command: 'node', args: ['a', { b: 1 }] },
+        both: { command: 'node', url: 'https://beds.example' },
+        web: { url: 'https://beds.example/x', headers: { 'X-Key': 'the-value-of-it' }, oauth: {} },
+      },
+    }),
+  });
+  assert.equal(state, 'ready', JSON.stringify(report));
+  const [local, web, ...more] = report.items;
+  assert.equal(more.length, 0);
+  assert.ok(local?.kind === 'local_server' && web?.kind === 'remote_server');
+  assert.deepEqual(local.commandLine, ['node', ...args, 'two words', '--last']);
+  assert.deepEqual(
+    [local.hosts, local.readPaths, local.writePaths, local.secrets, local.more],
+    [
+      ...[['beds.example', 'seeds.example'], ['/read/here'], ['/write/there']],
+      ...[
+        ['BEDS_MODE', 'BEDS_TOKEN'],
+        ['cwd', 'sandbox.allowAll'],
+      ],
+    ],
+  );
+  assert.deepEqual([web.secrets, web.more], [['X-Key'], ['oauth']]);
+  assert.deepEqual(
+    report.skipped.map((s) => s.path),
+    ['.mcp.json: long', '.mcp.json: odd', '.mcp.json: both'],
+  );
+  assert.match(report.skipped[0]?.reason ?? '', /too long to be shown/);
+  const diff = await accept(d, report.proposalId);
+  for (const said of [
+    ...[`${args.join(' ')} "two words" --last`, 'wants to reach: beds.example, seeds.example'],
+    ...['wants to read: /read/here', 'wants to write: /write/there', 'BEDS_MODE, BEDS_TOKEN'],
+    ...['cwd, sandbox.allowAll', 'wants the headers: X-Key', 'VALUE_59: Number 59', 'too long to be shown'],
+  ])
+    assert.ok(diff.includes(said), said);
+  assert.ok(!JSON.stringify([report, diff]).includes('the-value-of-it'));
+
+  const many = Object.fromEntries(Array.from({ length: 301 }, (_, n) => [`s${n}`, { command: 'node' }]));
+  const none = await importFolder(x, 'many', { '.mcp.json': JSON.stringify({ mcpServers: many }) });
+  assert.deepEqual([none.state, none.report.message], ['failed', 'it brings more than 300 servers']);
 });

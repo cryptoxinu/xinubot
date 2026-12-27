@@ -35,7 +35,7 @@ async function two(t: TestContext) {
     assert.equal((await x.view(id)).words, 'working');
     return id;
   };
-  return { x, desk, add, connected };
+  return { x, one, desk, add, connected };
 }
 const programIn = ({ url }: { url: string }): string | null => new URL(url).searchParams.get('client_id');
 
@@ -77,4 +77,82 @@ test('directory.registration: a sign-in that is not signed ends nothing of a con
   await until('the row is gone', () => x.row(notes)['id'] === undefined);
   assert.equal((await x.check(tasks)).status, 'connected');
   assert.equal((await x.view(tasks)).words, 'working');
+});
+
+/** Both wait for their signature, as the same program at the same place. */
+async function bothWait(t: TestContext) {
+  const l = await two(t);
+  const { x, desk, add } = l;
+  const [tasks, notes] = [await add(TASKS), await add(NOTES)];
+  for (const id of [tasks, notes]) {
+    assert.equal((await x.signIn(id, desk.auth, sam)).status, 'connected');
+    await x.rest();
+  }
+  assert.equal(desk.registered.length, 1);
+  return { ...l, tasks, notes };
+}
+const isGone = (x: Awaited<ReturnType<typeof two>>['x'], id: string): Promise<void> =>
+  until('the row is gone', () => x.row(id)['id'] === undefined);
+
+test('directory.shared: one that is declined ends nothing while another waits as the same program', async (t) => {
+  const { x, desk, tasks, notes } = await bothWait(t);
+  await x.decline(notes);
+  await isGone(x, notes);
+  assert.equal(desk.auth.alive(sam).length, 2);
+  assert.equal((await x.check(tasks)).status, 'connected');
+  await x.sign(tasks);
+  assert.equal((await x.view(tasks)).words, 'working');
+  assert.equal((await x.check(tasks)).status, 'connected');
+  // What was declined stays at the service from now on, and the page of the one that works says so.
+  assert.notEqual(x.mcp(tasks).account.connection?.left, undefined);
+});
+
+test('directory.shared: once nothing came of any of them, the access of all of them is ended', async (t) => {
+  const { x, desk, tasks, notes } = await bothWait(t);
+  await x.decline(notes);
+  await isGone(x, notes);
+  assert.equal(desk.auth.alive(sam).length, 2);
+  await x.decline(tasks);
+  await isGone(x, tasks);
+  await until('all access has ended', () => desk.auth.alive(sam).length === 0);
+});
+
+test('directory.shared: a connection that is removed waits for one that is about to work as the same program', async (t) => {
+  const { x, desk, add, connected } = await two(t);
+  const tasks = await connected(await add(TASKS));
+  const notes = await add(NOTES);
+  assert.equal((await x.signIn(notes, desk.auth, sam)).status, 'connected');
+  await x.rest();
+  await x.route('DELETE /accounts/{id}', { params: { id: tasks }, body: {} });
+  await x.rest();
+  assert.equal(desk.auth.alive(sam).length, 2);
+  await x.sign(notes);
+  assert.equal((await x.check(notes)).status, 'connected');
+  await x.clock.advance(5 * 60_000);
+  await isGone(x, tasks);
+  assert.equal((await x.check(notes)).status, 'connected');
+});
+
+test('directory.shared: access that ended with another one while somebody signed in is not said to work', async (t) => {
+  const { x, one, desk, add, connected } = await two(t);
+  const [tasks, notes] = [await add(TASKS), await add(NOTES)];
+  assert.equal((await x.signIn(notes, desk.auth, sam)).status, 'connected');
+  await x.rest();
+  // The service takes its time to end the first one, and it ends the second with it.
+  const held = Promise.withResolvers<undefined>();
+  desk.auth.beforeRevocation = () => held.promise;
+  await x.decline(notes);
+  await until('the service is asked', () => desk.auth.count.revocations === 1);
+  const second = x.signIn(tasks, desk.auth, sam);
+  const met = assert.rejects(second, refused('expired'));
+  // It has been shown to work, and only then the access of both is over.
+  const shown = () => one.messages.some((m) => m.method === 'tools/list' && 'authorization' in m.headers);
+  await until('the second has been tried', shown);
+  held.resolve(undefined);
+  await met;
+  await x.rest();
+  assert.equal((await x.view(tasks)).next, 'sign_in');
+  assert.equal(await x.sheet(tasks), null);
+  desk.auth.beforeRevocation = () => Promise.resolve();
+  await connected(tasks);
 });

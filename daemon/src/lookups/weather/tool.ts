@@ -5,7 +5,7 @@ import type { Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { webResult } from '../../web/results.ts';
 import { CANNOT, answered, askFirst } from '../first-ask.ts';
 import { lookupFacts, townAsItLeaves } from '../leaving.ts';
-import { LOOKS_UP, type LookupParts, answerWith, object, unitsFor } from '../parts.ts';
+import { LOOKS_UP, type LookupParts, answerWith, askerOf, object, unitsFor } from '../parts.ts';
 import { SERVICES } from '../services.ts';
 import { UNITS, type Units } from '../units.ts';
 import { clockAt, dayAnswer, dayFacts, nowFacts, weatherView } from './answer.ts';
@@ -45,9 +45,11 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
 
   const named = async (text: string, keep: boolean, ctx: ToolContext): Promise<Where | null> => {
     const name = townAsItLeaves(p.redactor(), ctx.threadId, text);
-    const [first, ...others] = await p.forecast.towns(name, { space: ctx.space, signal: ctx.signal });
+    const who = askerOf(p, ctx);
+    const [first, ...others] = await p.forecast.towns(name, who);
     if (first === undefined) return null;
-    if (keep)
+    // The usual town is every talk's. One that is named in a private talk stays there.
+    if (keep && who.audience === 'space')
       p.store().tx((t) => {
         const { lat, lon, within } = first;
         p.services().keep(t, 'weather', { town: { name: first.name, within, lat, lon } });
@@ -58,7 +60,7 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
   /** From here on the switch is on. */
   async function look(args: WeatherArgs, ctx: ToolContext, where: Where): Promise<ToolResult> {
     const units = unitsFor(p, 'weather', args.units);
-    const f = await p.forecast.at(where.point, { space: ctx.space, signal: ctx.signal });
+    const f = await p.forecast.at(where.point, askerOf(p, ctx));
     const now = ctx.clock.now();
     const days = daysAsked(f, args, now).map((d) => dayAnswer(f, d, now));
     const { credit } = SERVICES.weather;
