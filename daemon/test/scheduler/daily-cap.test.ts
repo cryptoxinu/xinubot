@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { Trigger } from '../../src/scheduler/automation.ts';
+import type { JsonObject } from '@xinu/proto';
+import { type Trigger, runsADay } from '../../src/scheduler/automation.ts';
 import { rest } from '../support/engine-start.ts';
 import { HOUR, MINUTE, id } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { Feed, triggersLab, watches } from '../support/triggers-lab.ts';
 
-const from = (name: string): Trigger => ({
-  ...{ kind: 'event_source', source: { type: 'registered', name, params: {} } },
+const from = (name: string, params: JsonObject = {}): Trigger => ({
+  ...{ kind: 'event_source', source: { type: 'registered', name, params } },
   ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
 });
 /** Its money is enough for a hundred runs, so only the count can stop it. */
@@ -111,6 +112,29 @@ test('github.many: a group with a notice in it is one automation with five runs,
     await lab.pass(2 * MINUTE, MINUTE);
   }
   assert.deepEqual([x.runs(), x.last()], [5, LEFT_OUT]);
+});
+
+test('github.options: the number that the owner signed holds, in a group the smallest, and any other is none', async (t) => {
+  const x = await start(t);
+  const { lab } = x;
+  const signed = (maxRunsPerDay: number): Trigger => from('github', { selection: { maxRunsPerDay } });
+  await lab.make(watches('check', signed(1), cheap));
+  await x.comes(2);
+  assert.deepEqual([x.runs(), x.last()], [1, LEFT_OUT]);
+  assert.match(x.told().join(), /has had its one run for today\. One more notice came/);
+  await lab.make(watches('check', signed(7), cheap));
+  await x.comes(7);
+  assert.deepEqual([x.runs(), x.last()], [7, LEFT_OUT]);
+
+  const group: Trigger = { kind: 'group', any: [signed(7), signed(3), from('places')] };
+  await lab.make(watches('more', group, cheap));
+  for (let n = 1; n <= 4; n++) {
+    x.other.add(`car:${n}`);
+    await lab.tell('registered:places');
+    await lab.pass(2 * MINUTE, MINUTE);
+  }
+  assert.equal(x.runs('primary', 'more'), 3);
+  for (const wrong of [0, 1.5, 21, 1000]) assert.equal(runsADay(signed(wrong)), 5, String(wrong));
 });
 
 test('github.many: what is folded into one run takes one place', async (t) => {

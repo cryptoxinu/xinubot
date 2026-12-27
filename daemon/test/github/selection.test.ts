@@ -4,6 +4,7 @@ import { changeRow, insertRow, type RowPatch, signInOf } from '../../src/connect
 import type { Connections } from '../../src/connections/service.ts';
 import { GITHUB_NOTICES } from '../../src/connectors/github/descriptor.ts';
 import {
+  type GitHubChoices,
   githubSelection,
   prepareGitHubSelection,
   type GitHubSelectionParts,
@@ -30,7 +31,8 @@ test('github.selection: only the exact signed fields and distinct names and ids 
     [],
     {},
     { ...selection, extra: true },
-    { ...selection, maxRunsPerDay: 6 },
+    ...[0, -1, 1.5, 21, '5', null].map((maxRunsPerDay) => ({ ...selection, maxRunsPerDay })),
+    ...[false, null, 'yes', undefined].map((everyonesChecks) => ({ ...selection, everyonesChecks })),
     { ownerId: 7, repos: selection.repos },
     ...[0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '7'].flatMap((id) => [
       { ...selection, ownerId: id },
@@ -54,6 +56,14 @@ test('github.selection: only the exact signed fields and distinct names and ids 
     ].map((entry) => ({ ...selection, repos: { [first]: entry } })),
   ])
     assert.throws(() => githubSelection(value), refused);
+});
+
+test('github.options: the owner may sign one to twenty runs a day, and the failed checks of everybody', () => {
+  for (const maxRunsPerDay of [1, 5, 20])
+    assert.deepEqual(githubSelection({ ...selection, maxRunsPerDay }), { ...selection, maxRunsPerDay });
+  const everyones = { ...selection, everyonesChecks: true };
+  assert.deepEqual(githubSelection(everyones), everyones);
+  assert.ok(!Object.hasOwn(githubSelection(selection), 'everyonesChecks'));
 });
 
 test('github.selection: a field that is inherited, hidden, computed or named by a symbol is refused', () => {
@@ -129,7 +139,8 @@ function setup(t: TestContext, kind = GITHUB_NOTICES) {
     },
   };
   const params: GitHubParams = { account, repos: [first, second], what: ['review_asked'] };
-  const prepare = (input = params, here = space) => prepareGitHubSelection(parts, input, here, caller.signal);
+  const prepare = (input = params, here = space, choices?: GitHubChoices) =>
+    prepareGitHubSelection(parts, input, here, caller.signal, choices);
   const update = (patch: RowPatch) => store.tx((tx) => changeRow(tx, clock, account, patch));
   return { store, update, params, prepare, calls, requests, answers, caller };
 }
@@ -144,6 +155,16 @@ test('github.selection: only the dedicated sign-in supplies the owner and reposi
     repos: { [first]: repo, [second]: { id: 12, defaultBranch: 'release/v2' } },
   });
   store.tx((tx) => prepared.recheck(tx));
+});
+
+test('github.options: what the owner chose is looked up with the repositories, and nothing else changes', async (t) => {
+  const { prepare } = setup(t);
+  const chosen = { maxRunsPerDay: 12, everyonesChecks: true } as const;
+  const { selection: found } = await prepare(undefined, undefined, chosen);
+  assert.deepEqual(found, {
+    ...{ ownerId: 7, ...chosen },
+    repos: { [first]: repo, [second]: { id: 12, defaultBranch: 'release/v2' } },
+  });
 });
 
 test('github.selection: refuse supplied metadata and invalid names before borrowing credentials', async (t) => {

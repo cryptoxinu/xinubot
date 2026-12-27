@@ -161,6 +161,7 @@ test('github.access: a different account, space, owner or repository selection c
     null,
     { ...approved, account: 'another' },
     { ...approved, what: ['check_failed'] },
+    { ...approved, everyonesChecks: true },
     { ...approved, space: 'personal' },
     { ...approved, owner: { id: 8 } },
     { ...approved, repos: { [other]: metadata } },

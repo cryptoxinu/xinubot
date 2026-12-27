@@ -14,7 +14,7 @@ type Firing = { owner: number; repo: number; id: number } & (
 );
 
 /** The account itself may contain colons. Match the exact keys of githubLook. */
-function firingOf(account: string, key: string): Firing | null {
+export function firingOf(account: string, key: string): Firing | null {
   const prefix = `github:${account}:`;
   if (!key.startsWith(prefix)) return null;
   const [ownerId, repoId, kind, ...fields] = key.slice(prefix.length).split(':');
@@ -87,7 +87,7 @@ async function stillAsked(
     run.id !== id ||
     run.attempt !== firing.attempt ||
     run.headRepoId !== repo.id ||
-    (run.actorId !== owner.id && run.branch !== repo.defaultBranch)
+    (watch.everyonesChecks !== true && run.actorId !== owner.id && run.branch !== repo.defaultBranch)
   )
     return false;
   return !(await client.hasLaterSuccess(c, name, run));

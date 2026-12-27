@@ -127,6 +127,18 @@ test('github.stale: a different attempt, a finished recovery or a fork stops bef
   }
 });
 
+test('github.options: the failed check of a colleague goes on only where the checks of everybody were signed', async () => {
+  const of = async (more: Partial<GitHubWatch>, change: object) => {
+    const { client, clock } = start({ ...run, ...change }, successes());
+    return githubConfirm(client, c, { ...watch, ...more }, [check], position, clock);
+  };
+  const colleague = { actor: { id: 9 } };
+  assert.deepEqual(await of({}, colleague), { keys: [] });
+  assert.deepEqual(await of({ everyonesChecks: true }, colleague), { keys: [check] });
+  const fork = { ...colleague, head_repository: { id: 12 } };
+  assert.deepEqual(await of({ everyonesChecks: true }, fork), { keys: [] });
+});
+
 test('github.stale: a later green run drops just that check, even with a lower run id', async () => {
   const { confirm } = start(run, successes({ ...green, id: 49 }), pull);
   assert.deepEqual(await confirm(check, review), { keys: [review] });

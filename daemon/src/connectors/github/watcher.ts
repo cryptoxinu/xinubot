@@ -30,6 +30,8 @@ export interface GitHubWatch {
   owner: { id: number };
   repos: Readonly<Record<string, { id: number; defaultBranch: string }>>;
   what: readonly ('check_failed' | 'review_asked')[];
+  /** Also failed checks of others outside the default branch. Never those of a fork. */
+  everyonesChecks?: true;
   /**
    * Of a look: the requests whose marks outlive an eviction and their month. As text a map is always the same, so
    * it changes nothing that a validator is bound to.
@@ -137,6 +139,7 @@ interface Here {
   name: string;
   repo: { id: number; defaultBranch: string };
   owner: number;
+  isEveryones: boolean;
   labels: Labels;
   prefix: string;
   now: number;
@@ -158,7 +161,8 @@ function checks(h: Here, pages: GitHubPages): boolean {
     const first = observe(place, status, now);
     for (const item of page.items) {
       const { id, attempt, headRepoId, actorId, branch } = item;
-      if (headRepoId !== repo.id || (actorId !== owner && branch !== repo.defaultBranch)) continue;
+      if (headRepoId !== repo.id) continue;
+      if (!h.isEveryones && actorId !== owner && branch !== repo.defaultBranch) continue;
       const prior = seen.get(id)?.[1] ?? 0;
       // The summary may answer for another run. Its count must not become this run's own.
       seen.set(id, [id, Math.max(attempt, prior), now, null]);
@@ -316,7 +320,19 @@ export function githubLook(
     open.set(repo.id, pulls);
     const place = recent(was[repo.id], now, pages, owner.id, pulls);
     const prefix = `github:${account}:${owner.id}:${repo.id}`;
-    const here = { name, repo, owner: owner.id, labels, prefix, now, place, firings, open: pulls };
+    const isEveryones = watch.everyonesChecks === true;
+    const here = {
+      name,
+      repo,
+      owner: owner.id,
+      isEveryones,
+      labels,
+      prefix,
+      now,
+      place,
+      firings,
+      open: pulls,
+    };
     if (what.includes('check_failed') && checks(here, pages)) gaps.add(name);
     const requests = pages.reviews;
     if (what.includes('review_asked') && requests?.ownerId === owner.id) {

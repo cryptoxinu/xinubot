@@ -293,9 +293,20 @@ export const hasGitHubNotices = (t: Trigger): boolean =>
     ? t.any.some(hasGitHubNotices)
     : t.kind === 'event_source' && t.source.type === 'registered' && t.source.name === 'github';
 /** Notices come from what others do, and cheap runs would let any number of them through its money. */
-const NOTICE_RUNS_A_DAY = 5;
+export const NOTICE_RUNS = { usual: 5, most: 20 } as const;
+export const isNoticeRuns = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= NOTICE_RUNS.most;
+/** What the owner has signed with the repositories. Anything else is no number of theirs, and the usual one holds. */
+function noticeRunsOf(t: Trigger): number {
+  if (t.kind === 'group') return Math.min(...t.any.map(noticeRunsOf));
+  if (!hasGitHubNotices(t) || t.kind !== 'event_source' || t.source.type !== 'registered') return Infinity;
+  const { selection } = t.source.params;
+  const isGiven = typeof selection === 'object' && selection !== null && !Array.isArray(selection);
+  const n = isGiven ? selection['maxRunsPerDay'] : undefined;
+  return isNoticeRuns(n) ? n : NOTICE_RUNS.usual;
+}
 /** So many runs of a model it may begin in a day of the owner, whatever they cost. */
-export const runsADay = (t: Trigger): number => (hasGitHubNotices(t) ? NOTICE_RUNS_A_DAY : Infinity);
+export const runsADay = (t: Trigger): number => noticeRunsOf(t);
 
 /** Reads what a file, the tool or the app says, and refuses what has not the form. Whether it may run is asked elsewhere. */
 export function readAutomation(v: unknown): Automation {

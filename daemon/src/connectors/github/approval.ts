@@ -24,8 +24,12 @@ export function githubApproval(p: Parts, r: Reader, w: GitHubEventWatch): GitHub
   const leaf = leavesOf(j.a.trigger)[w.member];
   if (leaf?.kind !== 'event_source' || !same(leaf, w.trigger) || !same(j.a, w.a)) return null;
   try {
-    const { account, what, selection } = githubParams(leaf);
-    return { account, space: s.space, owner: { id: selection.ownerId }, repos: selection.repos, what };
+    const { account, what, selection, everyonesChecks } = githubParams(leaf);
+    const { ownerId, repos } = selection;
+    return {
+      ...{ account, space: s.space, owner: { id: ownerId }, repos, what },
+      ...(everyonesChecks ? { everyonesChecks } : {}),
+    };
   } catch (error) {
     if (error instanceof XinuError) return null;
     throw error;

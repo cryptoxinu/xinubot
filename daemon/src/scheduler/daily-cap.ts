@@ -32,8 +32,10 @@ export function hadItsDay(r: Reader, id: AutomationId, a: Pick<Automation, 'trig
   const most = runsADay(a.trigger);
   return most !== Infinity && begunToday(r, id, now) >= most;
 }
-export const dayWords = (a: Pick<Automation, 'trigger'>): string =>
-  `has had its ${runsADay(a.trigger)} runs for today.`;
+export function dayWords(a: Pick<Automation, 'trigger'>): string {
+  const most = runsADay(a.trigger);
+  return `has had its ${most === 1 ? 'one run' : `${most} runs`} for today.`;
+}
 
 const isOpen = (r: Reader, card: string): boolean =>
   r.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]) !== undefined;

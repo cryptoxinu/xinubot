@@ -94,7 +94,10 @@ const empty = () => [
   reply([], 'W/"three"'),
 ];
 
-function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll does not confirm')) {
+function setup(
+  confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll does not confirm'),
+  more: Pick<GitHubSourceParts, 'read' | 'select'> = {},
+) {
   const clock = new FakeClock();
   const owner = { id: 7 };
   const sent: Ask[] = [];
@@ -130,6 +133,7 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
   const source = githubSource({
     clock,
     confirm,
+    ...more,
     store: () => ({ readTx: (fn) => fn(reader) }),
     account: ({ account, repos }, w, end, use) => {
       borrowed.push(w);
@@ -429,4 +433,124 @@ test('github.source: even full lists for twenty repositories fit the watcher bud
   assert.ok(Buffer.byteLength(JSON.stringify(missing.state)) <= 64 * 1024);
   assert.deepEqual(missing.firings, []);
   assert.equal(missing.gaps.length, 20);
+});
+
+test('github.source: a run is given what was read of the firings that go on, labelled as outside and private', async () => {
+  const asked: unknown[] = [];
+  const kept = 'github:connection:7:11:run:8:1';
+  const details = { [kept]: { what: 'check_failed', log: 'words from outside' } };
+  const { source } = setup(
+    async (_client, _c, _watch, _keys, _position, clock) => {
+      await (clock as FakeClock).advance(6000);
+      return { keys: [kept] };
+    },
+    {
+      read(client, c, watch, keys, ms) {
+        assert.ok(client instanceof GitHubClient);
+        assert.equal(c.signal, signal);
+        asked.push([Object.keys(watch.repos), keys, ms]);
+        return Promise.resolve(details);
+      },
+    },
+  );
+  assert.deepEqual(await source.confirm(watching(), [kept, 'another'], signal), {
+    keys: [kept],
+    as: details,
+    labels: { spaces: ['work'], private: true, untrusted: true, privateSources: ['connection'] },
+  });
+  assert.deepEqual(asked, [[[repo], [kept], 20_000]]);
+});
+
+test('github.source: nothing is read for firings that are over, or when the time for it is gone', async () => {
+  const read = () => assert.fail('nothing to read');
+  const none = setup(() => Promise.resolve({ keys: [], unknown: true }), { read });
+  assert.deepEqual(await none.source.confirm(watching(), ['one'], signal), { keys: [], unknown: true });
+  const late = setup(
+    async (_client, _c, _watch, keys, _position, clock) => {
+      await (clock as FakeClock).advance(25_000);
+      return { keys: [...keys] };
+    },
+    { read },
+  );
+  assert.deepEqual(await late.source.confirm(watching(), ['one'], signal), { keys: ['one'] });
+});
+
+const looked = { ownerId: 7, repos: { [repo]: { id: 11, defaultBranch: 'main' } } };
+function preparing() {
+  const asked: unknown[] = [];
+  const x = setup(undefined, {
+    select(params, space, end, choices) {
+      assert.equal(end, signal);
+      asked.push([params, space, choices]);
+      const selection = { ...looked, maxRunsPerDay: 5, ...choices };
+      return Promise.resolve({ selection, recheck: () => undefined });
+    },
+  });
+  const prepare = (params: JsonObject) => {
+    const { trigger } = watching();
+    const source = { ...trigger.source, params } as ByEvent['source'];
+    return x.source.prepare?.({ ...trigger, source }, 'work', signal) ?? assert.fail('it prepares nothing');
+  };
+  return { prepare, asked };
+}
+
+test('github.prepare: the repositories are looked up again, and of an earlier selection only the choices count', async () => {
+  const { prepare, asked } = preparing();
+  const chosen = { account: 'connection', repos: [repo], what: 'review_asked' };
+  const plain = await prepare(chosen);
+  assert.deepEqual(plain.params, { ...chosen, selection: { ...looked, maxRunsPerDay: 5 } });
+  const choices = { maxRunsPerDay: 9, everyonesChecks: true };
+  const first = await prepare({ ...chosen, ...choices });
+  assert.deepEqual(first.params, { ...chosen, selection: { ...looked, ...choices } });
+  const claimed = { ...choices, ownerId: 1, repos: { [repo]: { id: 99, defaultBranch: 'other' } } };
+  const again = await prepare({ ...chosen, selection: claimed });
+  assert.deepEqual(again.params, first.params);
+  const back = await prepare({ ...chosen, selection: claimed, maxRunsPerDay: 2, everyonesChecks: false });
+  assert.deepEqual(back.params, { ...chosen, selection: { ...looked, maxRunsPerDay: 2 } });
+  assert.deepEqual(asked, [
+    [chosen, 'work', {}],
+    [chosen, 'work', choices],
+    [chosen, 'work', choices],
+    [chosen, 'work', { maxRunsPerDay: 2 }],
+  ]);
+});
+
+test('github.prepare: a wrong number or choice is refused before anything is read, and so is all of it while off', async () => {
+  const { prepare, asked } = preparing();
+  const chosen = { account: 'connection', repos: [repo], what: 'review_asked' };
+  for (const wrong of [
+    { maxRunsPerDay: 0 },
+    { maxRunsPerDay: 21 },
+    { maxRunsPerDay: '5' },
+    { everyonesChecks: 'yes' },
+    { selection: { maxRunsPerDay: 100 } },
+  ])
+    await assert.rejects(prepare({ ...chosen, ...wrong }), { code: 'invalid_argument' });
+  assert.deepEqual(asked, []);
+  const { source } = setup();
+  await assert.rejects(source.prepare?.(watching().trigger, 'work', signal) ?? Promise.resolve(), {
+    code: 'unsupported',
+  });
+});
+
+test('github.sheet: the owner reads what is followed, how often, how far back, and what a model is given', () => {
+  const { source, reader } = setup();
+  const words = (params: JsonObject): string => source.describe?.(reader, watching(params).trigger) ?? '';
+  const usual = words({ repos: [repo, other] });
+  for (const part of [
+    'when a check of yours fails, or one on the default branch, or when somebody inside asks for your review',
+    'in sample/project, example/other',
+    'every 5 minutes',
+    'the newest 1,000 are seen',
+    'at most 5 times a day',
+    'the end of the log and the change',
+  ])
+    assert.ok(usual.includes(part), `${part} / ${usual}`);
+  const selection = { ...looked, maxRunsPerDay: 1, everyonesChecks: true };
+  const all = words({ what: 'check_failed', selection });
+  assert.match(all, /when a check fails on any branch, in sample/);
+  assert.match(all, /at most once a day/);
+  assert.doesNotMatch(all, /review/);
+  assert.match(words({ what: 'review_asked' }), /and is given the change$/);
+  assert.equal(words({ selection: null }), 'when GitHub has a notice');
 });

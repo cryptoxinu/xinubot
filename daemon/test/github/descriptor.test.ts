@@ -34,7 +34,7 @@ async function start(t: TestContext, ...answers: number[]) {
   const x = await connectionsStart(t, {
     fakes: false,
     more(h) {
-      githubNoticesModule({ enabled: true, http }).wire(h);
+      githubNoticesModule({ isOpen: true, http }).wire(h);
     },
   });
   const row = (id: string) => x.read((r) => rowOf(r, id));

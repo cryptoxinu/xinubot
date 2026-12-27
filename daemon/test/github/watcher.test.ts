@@ -164,6 +164,18 @@ test('github.scope: only selected repositories, the signed reviewer and the requ
   assert.deepEqual(githubLook(replaced, baseline(), both, start + 1).firings, []);
 });
 
+test('github.options: with everyones checks a colleague on a branch counts, and a fork still does not', () => {
+  const failure = page<GitHubRun>(
+    { ...run(1), actorId: 9 },
+    { ...run(2), actorId: null },
+    { ...run(3), actorId: 9, headRepoId: 12 },
+  );
+  const firingsOf = (of: GitHubWatch) =>
+    idsOf(githubLook(of, baseline(), { [repo]: { failure } }, start + 100).firings);
+  assert.deepEqual(firingsOf(watch), []);
+  assert.deepEqual(firingsOf({ ...watch, everyonesChecks: true }), [1, 2]);
+});
+
 test('github.stranger: default branch or owner only, with no outside words saved or sent', () => {
   const words = { title: 'foreign words', branch: 'foreign words', body: 'foreign words' };
   const found = look(baseline(), {

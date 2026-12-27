@@ -3,6 +3,7 @@ import type { Connections } from '../../connections/service.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import { NOTICE_RUNS, isNoticeRuns } from '../../scheduler/automation.ts';
 import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { GitHubClient } from './client.ts';
@@ -13,8 +14,13 @@ import type { GitHubParams } from './source.ts';
 export type GitHubSelection = {
   ownerId: number;
   repos: Record<string, { id: number; defaultBranch: string }>;
-  maxRunsPerDay: 5;
+  /** So many runs of a model at most in a day of the owner. */
+  maxRunsPerDay: number;
+  /** Also failed checks that others have started on their own branches of the same repository. Left out: no. */
+  everyonesChecks?: true;
 };
+/** What the owner may say beside the names. Left out, it is as usual. */
+export type GitHubChoices = Partial<Pick<GitHubSelection, 'maxRunsPerDay' | 'everyonesChecks'>>;
 
 export interface GitHubSelectionParts {
   clock: Clock;
@@ -62,7 +68,11 @@ function namesOf(value: unknown): string[] {
 /** Parse the signed data only. A proposal must resolve its own selection from the connection. */
 export function githubSelection(value: unknown): GitHubSelection {
   const data = record(value);
-  if (Object.keys(data).length !== 3 || data['maxRunsPerDay'] !== 5) invalid();
+  const { maxRunsPerDay } = data;
+  // One form alone for each meaning, as it is this form that is signed.
+  const hasChecks = Object.hasOwn(data, 'everyonesChecks');
+  if (hasChecks && data['everyonesChecks'] !== true) invalid();
+  if (Object.keys(data).length !== (hasChecks ? 4 : 3) || !isNoticeRuns(maxRunsPerDay)) invalid();
   const ownerId = id(data['ownerId']);
   const entries = record(data['repos']);
   const repos: GitHubSelection['repos'] = {};
@@ -84,7 +94,7 @@ export function githubSelection(value: unknown): GitHubSelection {
     ids.add(repoId);
     repos[name] = { id: repoId, defaultBranch: branch };
   }
-  return { ownerId, repos, maxRunsPerDay: 5 };
+  return { ownerId, repos, maxRunsPerDay, ...(hasChecks ? { everyonesChecks: true } : {}) };
 }
 
 function current(r: Reader, account: string, space: string) {
@@ -102,7 +112,8 @@ export async function prepareGitHubSelection(
   params: GitHubParams,
   space: string,
   signal: AbortSignal,
-): Promise<{ selection: GitHubSelection; recheck(r: Reader): void }> {
+  { maxRunsPerDay = NOTICE_RUNS.usual, everyonesChecks }: GitHubChoices = {},
+): Promise<{ selection: GitHubSelection; recheck: (r: Reader) => void }> {
   signal.throwIfAborted();
   if (Object.keys(record(params)).some((key) => !['account', 'repos', 'what'].includes(key))) invalid();
   const { account } = params;
@@ -125,7 +136,10 @@ export async function prepareGitHubSelection(
         repos[name] = await client.repository(credentials, name);
       }
       underway.throwIfAborted();
-      return githubSelection({ ownerId, repos, maxRunsPerDay: 5 });
+      return githubSelection({
+        ...{ ownerId, repos, maxRunsPerDay },
+        ...(everyonesChecks === undefined ? {} : { everyonesChecks }),
+      });
     },
     signal,
     signIn,

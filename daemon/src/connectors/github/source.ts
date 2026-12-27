@@ -1,10 +1,10 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { during } from '../../connections/calls.ts';
 import type { Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import type { Trigger } from '../../scheduler/automation.ts';
+import { NOTICE_RUNS, type Trigger, isNoticeRuns } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import { openKeys } from '../../scheduler/occurrences.ts';
@@ -14,7 +14,8 @@ import type { Store } from '../../store/index.ts';
 import type { GitHubClient } from './client.ts';
 import { type GitHubTurn, type githubConfirm, githubOpen, githubRecheck } from './confirm.ts';
 import { githubPoll } from './poll.ts';
-import { type GitHubSelection, githubSelection } from './selection.ts';
+import type { GitHubDetails } from './reader.ts';
+import { type GitHubChoices, type GitHubSelection, githubSelection } from './selection.ts';
 import type { Open } from './watcher-state.ts';
 import { type GitHubLook, type GitHubWatch, githubCarry } from './watcher.ts';
 
@@ -25,6 +26,7 @@ export interface GitHubParams {
   account: string;
   repos: readonly string[];
   what: GitHubWatch['what'];
+  everyonesChecks?: true;
 }
 
 export interface GitHubAccess {
@@ -45,7 +47,26 @@ export interface GitHubSourceParts {
     use: (access: GitHubAccess) => Promise<T>,
   ): Promise<T>;
   confirm: typeof githubConfirm;
+  /** What the run is given of the firings that go on. Left out: only which they are. */
+  read?(
+    client: GitHubClient,
+    c: Credentials,
+    watch: GitHubWatch,
+    keys: readonly string[],
+    ms: number,
+  ): Promise<GitHubDetails>;
+  /** Which repositories the names stand for, read before the owner is shown them. */
+  select?(
+    params: GitHubParams,
+    space: string,
+    signal: AbortSignal,
+    choices: GitHubChoices,
+  ): Promise<{ selection: GitHubSelection; recheck: (r: Reader) => void }>;
 }
+
+/** The scheduler waits half a minute for the whole answer. What was read by then goes along. */
+const READ_UNTIL_MS = 26_000;
+const LEAST_READ_MS = 2000;
 
 interface GitHubSource extends TriggerSource<ByEvent> {
   poll(w: GitHubEventWatch, state: Json, signal: AbortSignal): Promise<GitHubLook>;
@@ -110,7 +131,8 @@ export function githubParams({ source, filter }: ByEvent): GitHubParams & { sele
     !repos.every((name) => Object.hasOwn(selection.repos, name))
   )
     refuse('.params.selection', 'the repositories that were looked up are not the chosen ones');
-  return { account, repos, what: events, selection };
+  const { everyonesChecks } = selection;
+  return { account, repos, what: events, selection, ...(everyonesChecks ? { everyonesChecks } : {}) };
 }
 
 /** An arming never fails for what the first look will say. */
@@ -134,10 +156,18 @@ function selected(params: GitHubParams, space: string, access: GitHubAccess): Gi
     ids.add(repo.id);
     repos[name] = repo;
   }
-  return { account: params.account, space, owner: access.owner, repos, what: params.what };
+  const { account, what, everyonesChecks } = params;
+  return {
+    account,
+    space,
+    owner: access.owner,
+    repos,
+    what,
+    ...(everyonesChecks ? { everyonesChecks } : {}),
+  };
 }
 
-/** Deliberately unregistered. Polling and confirmation each borrow the current sign-in. */
+/** Polling and confirmation each borrow the current sign-in. */
 export function githubSource(parts: GitHubSourceParts): GitHubSource {
   const poll = githubPoll();
   const turns = new Map<string, GitHubTurn>();
@@ -163,6 +193,38 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
   }
   return {
     everyMinutes: () => 5,
+    async prepare({ source }, space, signal) {
+      if (parts.select === undefined) throw new XinuError('unsupported', 'GitHub notices are switched off');
+      const { selection: before, maxRunsPerDay, everyonesChecks, ...params } = source.params;
+      // Of what was looked up before only the owner's choices count. Which repositories there are is read again.
+      const kept = typeof before === 'object' && !Array.isArray(before) ? before : null;
+      const runs = maxRunsPerDay ?? kept?.['maxRunsPerDay'];
+      const everyones = everyonesChecks ?? kept?.['everyonesChecks'];
+      if (runs !== undefined && !isNoticeRuns(runs))
+        refuse('.params.maxRunsPerDay', `choose 1 to ${NOTICE_RUNS.most} runs a day`);
+      if (everyones !== undefined && typeof everyones !== 'boolean')
+        refuse('.params.everyonesChecks', 'say true or false');
+      const { selection, recheck } = await parts.select(params as unknown as GitHubParams, space, signal, {
+        ...(runs === undefined ? {} : { maxRunsPerDay: runs }),
+        ...(everyones === true ? { everyonesChecks: true } : {}),
+      });
+      return { params: { ...params, selection: selection as unknown as JsonObject }, recheck };
+    },
+    describe(_, trigger) {
+      const signed = readable(trigger);
+      if (signed === null) return 'when GitHub has a notice';
+      const { repos, what, everyonesChecks, selection } = signed;
+      const checks = everyonesChecks
+        ? 'when a check fails on any branch'
+        : 'when a check of yours fails, or one on the default branch';
+      const events = [
+        ...(what.includes('check_failed') ? [checks] : []),
+        ...(what.includes('review_asked') ? ['when somebody inside asks for your review'] : []),
+      ];
+      const { maxRunsPerDay: n } = selection;
+      const given = `${what.includes('check_failed') ? 'the end of the log and ' : ''}the change`;
+      return `${events.join(', or ')}, in ${repos.join(', ')}. GitHub is asked every 5 minutes, and of each of its lists the newest 1,000 are seen. A model looks at most ${n === 1 ? 'once' : `${n} times`} a day, and is given ${given}`;
+    },
     check(_, w) {
       githubParams(w.trigger);
     },
@@ -184,14 +246,23 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
         return poll(w, access, { ...watch, open }, state, clock.now(), clock.elapsed() - began);
       });
     },
-    confirm: (w, keys, signal) =>
-      using(w, signal, ({ client, credentials }, watch) => {
+    confirm(w, keys, signal) {
+      const began = parts.clock.elapsed();
+      return using(w, signal, async ({ client, credentials }, watch) => {
         const position = parts.store().readTx((r) => positionOf(r, w, watch.account));
         const place = placeOf(w);
         const turn = turns.get(place) ?? {};
         turns.set(place, turn);
-        return parts.confirm(client, credentials, watch, keys, position, parts.clock, turn);
-      }),
+        const found = await parts.confirm(client, credentials, watch, keys, position, parts.clock, turn);
+        const ms = READ_UNTIL_MS - (parts.clock.elapsed() - began);
+        if (parts.read === undefined || found.keys.length === 0 || ms < LEAST_READ_MS) return found;
+        const as = await parts.read(client, credentials, watch, found.keys, ms);
+        const labels: Labels = {
+          ...{ spaces: [w.space], private: true, untrusted: true, privateSources: [watch.account] },
+        };
+        return { ...found, as, labels };
+      });
+    },
     recheck(r, w, keys) {
       const { account } = githubParams(w.trigger);
       return githubRecheck(positionOf(r, w, account), account, keys);

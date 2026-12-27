@@ -48,6 +48,28 @@ export interface GitHubPage<T> {
   notRequested?: readonly number[];
 }
 
+/** A job that failed, for whoever looks at its log. */
+export interface GitHubJob {
+  id: number;
+  name: string;
+  /** The names of the steps that failed. */
+  steps: string[];
+}
+/** What a failed run was of. All of it is text from outside. */
+export interface GitHubRunAbout {
+  workflow: string;
+  title: string;
+  /** The pull request of the same repository that it checked, if there is one. */
+  pullNumber: number | null;
+}
+export interface GitHubChange {
+  title: string;
+  description: string;
+  files: { name: string; status: string; patch: string }[];
+  /** GitHub names more files than were read. */
+  more: boolean;
+}
+
 /** The time that all reads of one look share. */
 export interface GitHubLimit {
   /** Ends when no time is left. */
@@ -85,7 +107,15 @@ interface Bounds {
   ms?: number | undefined;
 }
 
-/** A connection of its own. No general address, method, next-page link or redirect goes through this client. */
+/** Where GitHub keeps the logs of its runners. The address is good for a minute and names the job by itself. */
+const LOG_HOSTS = ['.blob.core.windows.net', '.actions.githubusercontent.com'];
+/** The end of a log says why it failed. */
+const LOG_BYTES = 128 * 1024;
+
+/**
+ * A connection of its own. No general address, method or next-page link goes through this client. It follows one
+ * redirect, that of a log, to the stores of GitHub alone and without the token.
+ */
 export class GitHubClient {
   readonly #http: Pick<Http, 'ask'>;
   readonly #clock: Clock;
@@ -210,6 +240,76 @@ export class GitHubClient {
     throw unreadable();
   }
 
+  // -- What a run of a model is given to read
+
+  /** The jobs of this attempt that failed. */
+  async failedJobs(c: Credentials, repo: string, runId: number, attempt: number): Promise<GitHubJob[]> {
+    requireId(runId);
+    requireId(attempt);
+    const path = `${this.#path(repo)}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=${PER_PAGE}`;
+    const jobs = page(record(jsonOf((await this.#get(c, path)).body))['jobs']);
+    const hasFailed = (row: JsonObject) => ['failure', 'timed_out'].includes(textIn(row, 'conclusion'));
+    return jobs.filter(hasFailed).map((job) => {
+      const steps = Array.isArray(job['steps']) ? job['steps'].map(record) : [];
+      return {
+        ...{ id: id(job['id']), name: textIn(job, 'name') },
+        steps: steps.filter(hasFailed).map((step) => textIn(step, 'name')),
+      };
+    });
+  }
+
+  async runAbout(c: Credentials, repo: string, runId: number): Promise<GitHubRunAbout> {
+    requireId(runId);
+    const row = record(jsonOf((await this.#get(c, `${this.#path(repo)}/actions/runs/${runId}`)).body));
+    const [pull] = Array.isArray(row['pull_requests']) ? row['pull_requests'] : [];
+    return {
+      ...{ workflow: textIn(row, 'name'), title: textIn(row, 'display_title') },
+      pullNumber: pull === undefined ? null : id(record(pull)['number']),
+    };
+  }
+
+  /** The words of a pull request and its first files. */
+  async change(c: Credentials, repo: string, pullNumber: number): Promise<GitHubChange> {
+    requireId(pullNumber);
+    const path = `${this.#path(repo)}/pulls/${pullNumber}`;
+    const row = record(jsonOf((await this.#get(c, path)).body));
+    const files = page(jsonOf((await this.#get(c, `${path}/files?per_page=${PER_PAGE}`)).body));
+    const count = row['changed_files'];
+    return {
+      ...{ title: textIn(row, 'title'), description: textIn(row, 'body') },
+      files: files.map((file) => ({
+        ...{ name: textIn(file, 'filename'), status: textIn(file, 'status') },
+        // A file that is not text, or that is very large, has none.
+        patch: textIn(file, 'patch'),
+      })),
+      more: typeof count === 'number' && count > files.length,
+    };
+  }
+
+  /** The end of the log of one job. */
+  async logEnd(c: Credentials, repo: string, jobId: number): Promise<string> {
+    requireId(jobId);
+    const got = await this.#ask(c, `${this.#path(repo)}/actions/jobs/${jobId}/logs`, {}, () => false);
+    if (got.status !== 302) this.#refuse(got);
+    const url = logAddress(got.headers.location);
+    const piece = (range: string): Promise<Got> =>
+      this.#http.ask({
+        ...{ url, method: 'GET', signal: signalOf(c), asker: { credentialId: 'github-log' } },
+        ...{ totalMs: ANSWER_MS, maxBytes: MOST_BYTES, headers: { range } },
+        wants: (status) => status === 200 || status === 206,
+      });
+    // The store counts from the beginning alone, so its length is asked first.
+    const first = await piece('bytes=0-0');
+    // An empty log has no first byte.
+    if (first.status === 416) return '';
+    if (first.status === 200) return endOf(first.body);
+    const size = Number(/^bytes 0-0\/(\d+)$/.exec(first.headers['content-range'] ?? '')?.[1]);
+    if (first.status !== 206 || !Number.isSafeInteger(size)) throw unreadable();
+    const { status, body } = await piece(`bytes=${Math.max(0, size - LOG_BYTES)}-`);
+    if (status !== 206 && status !== 200) throw unreadable();
+    return endOf(body);
+  }
+
   #path(repo: string): string {
     if (!this.#repos.has(repo)) throw new XinuError('policy_blocked', 'this repository was not chosen');
     return `/repos/${repo}`;
@@ -217,29 +317,42 @@ export class GitHubClient {
 
   // ApiReader.json accepts objects only and does not expose 304 or the headers a watcher needs.
   async #get(c: Credentials, path: string, etag?: string | null, bounds: Bounds = {}): Promise<Got> {
-    const own = c.signal ?? new AbortController().signal;
+    const got = await this.#ask(c, path, bounds, (status) => status === 200, etag);
+    if (got.status === 200 || (got.status === 304 && tag(etag) !== null)) return got;
+    return this.#refuse(got);
+  }
+
+  #ask(
+    c: Credentials,
+    path: string,
+    bounds: Bounds,
+    wants: (status: number) => boolean,
+    etag?: string | null,
+  ): Promise<Got> {
+    const own = signalOf(c);
     const signal = bounds.signal ? AbortSignal.any([own, bounds.signal]) : own;
     if (signal.aborted) throw new XinuError('paused', 'what used this account was ended');
     const token = c.entry('token')?.trim();
     if (!token) throw new ConnectionError('key_missing');
     if (!/^github_pat_\w{1,256}$/.test(token)) throw new ConnectionError('key_rejected');
     const previous = tag(etag);
-    const got = await this.#http.ask({
+    return this.#http.ask({
       url: new URL(ORIGIN + path),
       method: 'GET',
       signal,
       asker: { credentialId: 'github-notices' },
       totalMs: Math.min(ANSWER_MS, bounds.ms ?? ANSWER_MS),
       maxBytes: MOST_BYTES,
-      wants: (status) => status === 200,
+      wants,
       headers: {
         accept: 'application/vnd.github+json',
         authorization: `Bearer ${token}`,
         ...(previous === null ? {} : { 'if-none-match': previous }),
       },
     });
-    const { status, headers } = got;
-    if (status === 200 || (status === 304 && previous !== null)) return got;
+  }
+
+  #refuse({ status, headers }: Got): never {
     if (status === 401) throw new ConnectionError('expired');
     if (status === 404) throw new XinuError('not_found', 'GitHub could not find this resource');
     if (status === 403 || status === 429) {
@@ -256,6 +369,16 @@ export class GitHubClient {
     throw new ProviderRefused({ status, codes: [] }, 'GitHub');
   }
 }
+
+const signalOf = (c: Credentials): AbortSignal => c.signal ?? new AbortController().signal;
+function logAddress(location: string | undefined): URL {
+  const url = location !== undefined && URL.canParse(location) ? new URL(location) : null;
+  const isGitHubs =
+    url?.protocol === 'https:' && url.port === '' && LOG_HOSTS.some((host) => url.hostname.endsWith(host));
+  if (url === null || !isGitHubs) throw unreadable();
+  return url;
+}
+const endOf = (body: Buffer): string => body.subarray(-LOG_BYTES).toString('utf8');
 
 function requireId(value: number): void {
   if (!Number.isSafeInteger(value) || value < 1)

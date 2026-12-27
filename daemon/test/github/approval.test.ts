@@ -96,8 +96,18 @@ test('github.approval: the bot, slug, space, group member and entire leaf must m
     { trigger: other({ ownerId: 8 }) },
     { trigger: other({ repos: { [repo]: { id: 12, defaultBranch: 'main' } } }) },
     { trigger: other({ repos: { [repo]: { id: 11, defaultBranch: 'next' } } }) },
+    { trigger: other({ maxRunsPerDay: 6 }) },
+    { trigger: other({ everyonesChecks: true }) },
   ];
   for (const change of changes) assert.equal(check({ ...w, ...change }), null, JSON.stringify(change));
+});
+
+test('github.options: the checks of everybody are followed only where they were signed', async (t) => {
+  const { lab, check } = await setup(t);
+  const everyones = watch({ ...chosen, selection: { ...selection, everyonesChecks: true } });
+  await lab.make(everyones.a);
+  assert.deepEqual(check(everyones), { ...approved, everyonesChecks: true });
+  assert.equal(check(watch()), null);
 });
 
 test('github.approval: a signature for one automation says nothing of another with the same trigger', async (t) => {
@@ -140,7 +150,7 @@ test('github.approval: a signature alone cannot supply missing or invalid select
   const { lab, check } = await setup(t);
   const invalid: JsonObject[] = [
     chosen,
-    { ...chosen, selection: { ...selection, maxRunsPerDay: 6 } },
+    { ...chosen, selection: { ...selection, maxRunsPerDay: 21 } },
     { ...chosen, repos: ['other/project'], selection },
     { ...chosen, what: 'push', selection },
   ];

@@ -50,9 +50,9 @@ function repositories(names: readonly string[], approved: GitHubWatch['repos']):
   return repos;
 }
 
-/** Whether the signed watch is of this account and place, and of just these events. */
+/** Whether the signed watch is of this account and place, and of just these events and checks. */
 const covers = (
-  { account, space, owner, what }: GitHubWatch,
+  { account, space, owner, what, everyonesChecks }: GitHubWatch,
   params: GitHubParams,
   here: string,
   ownerId: number,
@@ -60,6 +60,7 @@ const covers = (
   account === params.account &&
   space === here &&
   owner.id === ownerId &&
+  everyonesChecks === params.everyonesChecks &&
   what.length === params.what.length &&
   what.every((event) => params.what.includes(event));
 

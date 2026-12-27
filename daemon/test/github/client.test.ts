@@ -597,3 +597,107 @@ test('github.client: no redirects, error bodies or retries past a rate limit', a
   assert.equal(sent.length, 6);
   assert.ok(sent.every((q) => q.wants?.(403, {}) === false));
 });
+
+const LOG = 'https://sample.blob.core.windows.net/logs/8.txt?sig=made-up';
+const sentTo = (location: string): Got => ({ status: 302, headers: { location }, body: Buffer.alloc(0) });
+const piece = (text: string, range: string, status = 206): Got => ({
+  ...{ status, headers: { 'content-range': `bytes ${range}` }, body: Buffer.from(text) },
+});
+
+test('github.log: the end of the log comes from the store of GitHub, and the token never goes there', async () => {
+  const { client, sent } = start(
+    sentTo(LOG),
+    piece('x', '0-0/200000'),
+    piece('the end', '68928-199999/200000'),
+  );
+  assert.equal(await client.logEnd(c, repo, 8), 'the end');
+  const [first, ...others] = sent;
+  assert.equal(first?.url.href, 'https://api.github.com/repos/sample/project/actions/jobs/8/logs');
+  assert.equal(first.headers?.['authorization'], `Bearer ${key}`);
+  assert.deepEqual(
+    others.map((q) => [q.url.href, q.method, q.headers]),
+    [
+      [LOG, 'GET', { range: 'bytes=0-0' }],
+      [LOG, 'GET', { range: 'bytes=68928-' }],
+    ],
+  );
+  assert.ok(!JSON.stringify(others).includes('made_up'));
+});
+
+test('github.log: a short log, an empty one, and a store that knows no ranges', async () => {
+  const short = start(sentTo(LOG), piece('a', '0-0/3'), piece('abc', '0-2/3'));
+  assert.equal(await short.client.logEnd(c, repo, 8), 'abc');
+  assert.equal(short.sent.at(-1)?.headers?.['range'], 'bytes=0-');
+  assert.equal(await start(sentTo(LOG), piece('', '*/0', 416)).client.logEnd(c, repo, 8), '');
+  const whole = 'x'.repeat(200_000) + 'the end';
+  const read = await start(sentTo(LOG), { ...piece(whole, ''), status: 200 }).client.logEnd(c, repo, 8);
+  assert.equal(read.length, 128 * 1024);
+  assert.ok(read.endsWith('the end'));
+});
+
+test('github.log: it is followed to no other place, and not twice', async () => {
+  for (const place of [
+    'https://example.com/8.txt',
+    'https://blob.core.windows.net.example.com/8.txt',
+    'https://sample-blob.core.windows.net/8.txt',
+    'http://sample.blob.core.windows.net/8.txt',
+    'https://sample.blob.core.windows.net:8443/8.txt',
+    'https://api.github.com/user',
+    '/user',
+    '',
+  ]) {
+    const { client, sent } = start(sentTo(place));
+    await assert.rejects(client.logEnd(c, repo, 8), { code: 'provider_error' }, place);
+    assert.equal(sent.length, 1, place);
+  }
+  const again = start(sentTo(LOG), sentTo('https://sample.blob.core.windows.net/other'));
+  await assert.rejects(again.client.logEnd(c, repo, 8), { code: 'provider_error' });
+  assert.equal(again.sent.length, 2);
+  await assert.rejects(start(reply({}, {}, 404)).client.logEnd(c, repo, 8), { code: 'not_found' });
+  await assert.rejects(start(reply({}, {}, 200)).client.logEnd(c, repo, 8), { code: 'provider_error' });
+  await assert.rejects(start().client.logEnd(c, 'sample/other', 8), { code: 'policy_blocked' });
+});
+
+test('github.read: the failed jobs of just this attempt, the run, and the change with its files', async () => {
+  const job = (id: number, conclusion: string) => ({
+    ...{ id, name: `job ${id}`, conclusion },
+    steps: [
+      { name: 'install', conclusion: 'success' },
+      { name: 'test', conclusion },
+    ],
+  });
+  const { client, sent } = start(
+    reply({ jobs: [job(1, 'success'), job(2, 'failure'), job(3, 'timed_out')] }),
+    reply({ name: 'Checks', display_title: 'Add a page', pull_requests: [{ number: 4 }] }),
+    reply({ name: 'Checks', display_title: 'Add a page', pull_requests: [] }),
+    reply({ title: 'Add a page', body: null, changed_files: 3 }),
+    reply([
+      { filename: 'a.ts', status: 'modified', patch: '+one' },
+      { filename: 'b.png', status: 'added' },
+    ]),
+  );
+  assert.deepEqual(await client.failedJobs(c, repo, 30, 2), [
+    { id: 2, name: 'job 2', steps: ['test'] },
+    { id: 3, name: 'job 3', steps: ['test'] },
+  ]);
+  const about = { workflow: 'Checks', title: 'Add a page' };
+  assert.deepEqual(await client.runAbout(c, repo, 30), { ...about, pullNumber: 4 });
+  assert.deepEqual(await client.runAbout(c, repo, 30), { ...about, pullNumber: null });
+  assert.deepEqual(await client.change(c, repo, 4), {
+    ...{ title: 'Add a page', description: '', more: true },
+    files: [
+      { name: 'a.ts', status: 'modified', patch: '+one' },
+      { name: 'b.png', status: 'added', patch: '' },
+    ],
+  });
+  const at = 'https://api.github.com/repos/sample/project';
+  assert.deepEqual(
+    sent.map((q) => q.url.href),
+    [
+      `${at}/actions/runs/30/attempts/2/jobs?per_page=100`,
+      ...[`${at}/actions/runs/30`, `${at}/actions/runs/30`],
+      ...[`${at}/pulls/4`, `${at}/pulls/4/files?per_page=100`],
+    ],
+  );
+  assert.ok(sent.every((q) => q.method === 'GET' && q.body === undefined));
+});
