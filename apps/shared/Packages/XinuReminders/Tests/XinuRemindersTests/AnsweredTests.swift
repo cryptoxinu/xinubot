@@ -159,13 +159,64 @@ import XinuSync
     let waits = notifier.state.withLock { $0.scheduled }
     #expect(waits.map(\.notice.id) == [FiringNotice.id(of: later)])
     #expect(waits.first?.time == .at(now + 3600))
-    #expect(waits.first?.notice.body == "Water the plants" && waits.first?.notice.rings == true)
-    #expect(waits.first?.notice.url == named.url, "it can be answered again")
+    // The words on a delivered notice were allowed then. An action cannot vouch for them now.
+    let plain = HeldReminders.notice(named, id: FiringNotice.id(of: later), nil)
+    #expect(waits.first?.notice == plain)
+    #expect(plain.rings && plain.category == ReminderNotices.category.id && plain.url == named.url)
     // Another word on the same firing takes the place of the first.
     #expect(await ReminderNotices.atOnce(reply("tomorrow"), notifier, now: now)?.count == 1)
-    #expect(notifier.pending().count == 1)
+    let tomorrow = notifier.state.withLock { $0.scheduled }
+    #expect(tomorrow.map(\.notice) == [plain])
+    #expect(tomorrow.first?.time == Answered.time("tomorrow", from: now, in: .current))
     #expect(await ReminderNotices.atOnce(reply("done"), notifier, now: now) == [])
     #expect(notifier.pending().isEmpty)
+  }
+
+  @Test func offlineWithdrawalKeepsTheFiringAndSnoozeAtTheirOriginalTimes() async throws {
+    let notifier = TestNotifier()
+    let now = Date()
+    let clock = try #require(Answered.time("tomorrow", from: now, in: calendar))
+    let later = FiringNotice.id(of: "\(named.firing):later")
+    let other = Notice(id: "other", title: "Other", body: "Unchanged")
+    notifier.schedule(HeldReminders.notice(named, id: named.id, "Water", version: 7), clock)
+    notifier.schedule(HeldReminders.notice(named, id: later, "Water"), .at(now + 600))
+    notifier.schedule(other, .at(now + 60))
+    notifier.schedule(HeldReminders.notice(named, id: "rem_rung", "Water"), .at(now))
+    notifier.ring("rem_rung")
+
+    await notifier.hidePreviews(forPending: FiringNotice.prefix)
+    let waiting = notifier.state.withLock { $0.scheduled }
+    #expect(waiting.count == 3)
+    let held = try #require(waiting.first { $0.notice.id == named.id })
+    #expect(held.notice == HeldReminders.notice(named, id: named.id, nil, version: 7))
+    #expect(held.time == clock)
+    let snooze = try #require(waiting.first { $0.notice.id == later })
+    #expect(snooze.notice == HeldReminders.notice(named, id: later, nil))
+    #expect(snooze.time == .at(now + 600))
+    #expect(waiting.contains { $0.notice == other })
+    #expect(notifier.delivered() == ["rem_rung"])
+  }
+
+  @MainActor @Test func aSnoozeRechecksConsentWhenSchedulingFinishes() async throws {
+    let notifier = TestNotifier()
+    let now = Date()
+    let mutation = try #require(ReminderNotices.mutation(reply("hour")))
+    let answer = try #require(Answered(mutation, said: now))
+    let later = try #require(answer.standIn)
+    await HeldReminders.take(
+      answer, on: notifier, now: now, words: "Water the plants",
+      showsPreviews: { notifier.pending().isEmpty })
+    let waiting = notifier.state.withLock { $0.scheduled }
+    #expect(waiting.map(\.notice) == [HeldReminders.notice(named, id: later, nil)])
+    #expect(waiting.first?.time == .at(now + 3600))
+  }
+
+  @Test func aRefusedReplacementDoesNotLeavePrivateWordsPending() async {
+    let notifier = RefusingNotifier()
+    notifier.base.schedule(HeldReminders.notice(named, id: named.id, "Water"), .at(Date() + 60))
+    await notifier.hidePreviews(forPending: FiringNotice.prefix)
+    #expect(notifier.base.pending().isEmpty)
+    #expect(notifier.base.state.withLock { $0.withdrawn } == [named.id])
   }
 
   @Test func theClockOfTheDeviceCountsForATimeOfTheOwner() throws {
@@ -210,4 +261,21 @@ import XinuSync
     let open = HeldReminders.notice(named, id: named.id, "Water the plants")
     #expect(open.body == "Water the plants" && open.level == .timeSensitive && open.rings)
   }
+}
+
+private struct RefusingNotifier: Notifier {
+  let base = TestNotifier()
+  func register() -> PushRegistration? { nil }
+  func show(_ notice: Notice) { base.show(notice) }
+  func schedule(_ notice: Notice, _ time: NoticeTime) throws {
+    #expect(notice.title == Notice.plainTitle && notice.body == Notice.plainBody)
+    throw CancellationError()
+  }
+  func withdraw(_ ids: [String]) { base.withdraw(ids) }
+  func delivered() -> [String] { base.delivered() }
+  func pending() -> [String] { base.pending() }
+  func own() -> [OwnNotice] { base.own() }
+  func setBadge(_ count: Int) { base.setBadge(count) }
+  func set(categories: [NoticeCategory]) { base.set(categories: categories) }
+  func replies() -> AsyncStream<NoticeReply> { base.replies() }
 }

@@ -9,6 +9,7 @@ public final class LocalNotices: Sendable {
   private static let actionKey = "xinu.action"
   private static let overKey = "xinu.over"
   private static let versionKey = "xinu.version"
+  private static let deadlineKey = "xinu.deadline"
   private let answers = NoticeReplies()
   private var center: UNUserNotificationCenter { .current() }
 
@@ -83,8 +84,17 @@ public final class LocalNotices: Sendable {
   }
 
   public func schedule(_ notice: Notice, at date: Date) async throws {
-    let wait = max(date.timeIntervalSinceNow, 1)
-    try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
+    try await center.add(Self.request(notice, at: date, now: Date()))
+  }
+
+  /// Keep the deadline. Reusing the original interval after a change would restart the countdown.
+  static func request(_ notice: Notice, at date: Date, now: Date) -> UNNotificationRequest {
+    let content = Self.content(of: notice)
+    content.userInfo[deadlineKey] = date.timeIntervalSinceReferenceDate
+    let wait = max(date.timeIntervalSince(now), 1)
+    return UNNotificationRequest(
+      identifier: notice.id, content: content,
+      trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
   }
 
   /// When the clock of the device shows it, also after the owner took the device to another zone.
@@ -158,19 +168,55 @@ public final class LocalNotices: Sendable {
   }
 
   public func own() async -> [OwnNotice] {
+    let shown = await center.deliveredNotifications().compactMap {
+      Self.own($0.request, hasRung: true)
+    }
     let waiting = await center.pendingNotificationRequests().compactMap {
       Self.own($0, hasRung: false)
     }
-    return await center.deliveredNotifications().compactMap { Self.own($0.request, hasRung: true) }
-      + waiting
+    return shown + waiting
   }
 
   /// What came from the daemon has no trigger of this device: a push has its own, and what a Mac shows at once has none.
   static func own(_ request: UNNotificationRequest, hasRung: Bool) -> OwnNotice? {
     guard let trigger = request.trigger, !(trigger is UNPushNotificationTrigger) else { return nil }
-    return OwnNotice(
-      id: request.identifier, url: address(in: request.content),
-      version: request.content.userInfo[versionKey] as? Int, hasRung: hasRung)
+    let content = request.content
+    let version = content.userInfo[versionKey] as? Int
+    let url = address(in: content)
+    if hasRung {
+      return OwnNotice(id: request.identifier, url: url, version: version, hasRung: true)
+    }
+    let level: Notice.Level =
+      switch content.interruptionLevel {
+      case .timeSensitive: .timeSensitive
+      case .passive: .passive
+      default: .active
+      }
+    let notice = Notice(
+      id: request.identifier, title: content.title, body: content.body,
+      category: content.categoryIdentifier.isEmpty ? nil : content.categoryIdentifier,
+      level: level, rings: content.sound != nil, url: url,
+      group: content.threadIdentifier.isEmpty ? nil : content.threadIdentifier,
+      actionId: actionId(in: content), comesOverApp: comesOverApp(content), version: version)
+    return OwnNotice(pending: notice, at: time(of: request, trigger: trigger))
+  }
+
+  private static func time(of request: UNNotificationRequest, trigger: UNNotificationTrigger)
+    -> NoticeTime?
+  {
+    if let clock = trigger as? UNCalendarNotificationTrigger { return .clock(clock.dateComponents) }
+    guard let interval = trigger as? UNTimeIntervalNotificationTrigger else { return nil }
+    if let end = request.content.userInfo[deadlineKey] as? Double, end.isFinite {
+      return .at(Date(timeIntervalSinceReferenceDate: end))
+    }
+    // Older timers encode the end and duration in their last two fields.
+    if request.identifier.hasPrefix(Notice.timers) {
+      let parts = request.identifier.split(separator: ":", omittingEmptySubsequences: false)
+      if parts.count == 5, let end = Double(parts[3]), end.isFinite {
+        return .at(Date(timeIntervalSince1970: end))
+      }
+    }
+    return interval.nextTriggerDate().map(NoticeTime.at)
   }
 
   public func setBadge(_ count: Int) async { try? await center.setBadgeCount(count) }

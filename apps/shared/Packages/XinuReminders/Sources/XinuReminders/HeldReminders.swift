@@ -71,9 +71,9 @@ public enum HeldReminders: WakeWork {
       else { continue }
       let words = [firing.text, firing.unchecked].compactMap(\.self).joined(separator: "\n")
       do {
-        try await notifier.schedule(
-          notice(named, id: named.id, workspace.showsPreviews ? words : nil, version: list.seq),
-          time)
+        try await schedule(
+          named, id: named.id, words: words, version: list.seq, at: time, on: notifier,
+          showsPreviews: { workspace.showsPreviews })
       } catch {
         log.error("a reminder was not taken by the system")
         continue
@@ -128,13 +128,26 @@ public enum HeldReminders: WakeWork {
       rings: true, url: named.url, comesOverApp: true, version: version)
   }
 
+  /// A request still on its way to the system can miss the sweep when previews are turned off.
+  @MainActor private static func schedule(
+    _ named: FiringNotice, id: String, words: String?, version: Int? = nil,
+    at time: NoticeTime, on notifier: any Notifier, showsPreviews: @MainActor () -> Bool
+  ) async throws {
+    let preview = showsPreviews() ? words : nil
+    try await notifier.schedule(notice(named, id: id, preview, version: version), time)
+    if preview != nil, !showsPreviews() {
+      await notifier.hidePreviews(forPending: id)
+      guard await notifier.pending().contains(id) else { throw CancellationError() }
+    }
+  }
+
   /// What the owner said to one changes the notices of this device before the Mac knows. Returns the one that stands in
   /// for the Mac's until then.
   @discardableResult
-  static func take(
-    _ answered: Answered, as shown: @Sendable (FiringNotice) -> Notice, on notifier: any Notifier,
-    now: Date,
-    calendar: Calendar = .current
+  @MainActor static func take(
+    _ answered: Answered, on notifier: any Notifier, now: Date,
+    calendar: Calendar = .current, words: String? = nil,
+    showsPreviews: @MainActor () -> Bool = { false }
   ) async -> String? {
     let parts = answered.route.split(separator: "/").map(String.init)
     guard let firing = answered.firing, let standIn = answered.standIn, parts.count == 5 else {
@@ -147,13 +160,9 @@ public enum HeldReminders: WakeWork {
     }
     await notifier.withdraw([named.id, standIn] + over.map(\.id))
     guard let time = answered.again(in: calendar), isAhead(time, now, calendar) else { return nil }
-    let notice = shown(named)
     do {
-      try await notifier.schedule(
-        Notice(
-          id: standIn, title: notice.title, body: notice.body, category: notice.category,
-          level: notice.level, rings: notice.rings, url: notice.url,
-          comesOverApp: notice.comesOverApp), time)
+      try await schedule(
+        named, id: standIn, words: words, at: time, on: notifier, showsPreviews: showsPreviews)
       return standIn
     } catch {
       log.error("a reminder that was put off was not taken by the system")
@@ -178,15 +187,15 @@ public enum HeldReminders: WakeWork {
     {
       words = body.text
     }
-    // Without them it came from a notice, and what that said is in the one that stands in for it.
+    // An answer from a notice already has a stand-in timed from the tap.
     if words == nil, let standIn = answered.standIn,
       await workspace.notices.pending().contains(standIn)
     {
       return
     }
-    let shown = workspace.showsPreviews ? words : nil
     await take(
-      answered, as: { notice($0, id: $0.id, shown) }, on: workspace.notices, now: workspace.now())
+      answered, on: workspace.notices, now: workspace.now(), words: words,
+      showsPreviews: { workspace.showsPreviews })
   }
 }
 
@@ -208,6 +217,10 @@ public struct HoldsReminders: ViewModifier {
   public func body(content: Content) -> some View {
     content
       .task {
+        // On opening offline, finish any preview withdrawal interrupted when the app last closed.
+        if !workspace.showsPreviews {
+          await workspace.notices.hidePreviews(forPending: FiringNotice.prefix)
+        }
         for await items in workspace.store.observeOutbox() {
           let mine = items.filter { Answered($0) != nil }
           for item in mine where !waiting.contains(item.id) {
@@ -221,7 +234,7 @@ public struct HoldsReminders: ViewModifier {
           isLive: workspace.link.isLive, changes: workspace.news.automations,
           showsWords: workspace.showsPreviews, waiting: waiting)
       ) {
-        // Without a link it comes again when there is one, and until then the device has what it held.
+        // Workspace removes previews locally, whether or not the list can be read again.
         if workspace.link.isLive { await HeldReminders.follow(workspace) }
       }
   }

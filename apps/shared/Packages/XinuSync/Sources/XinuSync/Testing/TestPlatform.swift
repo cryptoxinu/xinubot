@@ -78,11 +78,9 @@
       }
     }
     public func own() -> [OwnNotice] {
-      let one = { (notice: Notice, hasRung: Bool) in
-        OwnNotice(id: notice.id, url: notice.url, version: notice.version, hasRung: hasRung)
-      }
       return state.withLock { state in
-        state.scheduled.map { one($0.notice, false) } + state.rung.map { one($0, true) }
+        state.scheduled.map { OwnNotice(pending: $0.notice, at: $0.time) }
+          + state.rung.map { OwnNotice(id: $0.id, url: $0.url, version: $0.version, hasRung: true) }
       }
     }
     public func delivered() -> [String] { state.withLock { $0.shown } }

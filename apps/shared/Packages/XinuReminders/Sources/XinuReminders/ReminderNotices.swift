@@ -41,14 +41,9 @@ public enum ReminderNotices: NoticeKind {
     guard let mutation = mutation(reply), let answered = Answered(mutation, said: now) else {
       return nil
     }
-    let standIn = await HeldReminders.take(
-      answered,
-      as: { named in
-        Notice(
-          id: named.id, title: reply.title ?? Notice.plainTitle,
-          body: reply.body ?? Notice.plainBody, category: category.id, level: .timeSensitive,
-          rings: true, url: named.url, comesOverApp: true)
-      }, on: notifier, now: now)
+    // An action can wake the app without a workspace. The old notice cannot tell us whether
+    // previews are still allowed.
+    let standIn = await HeldReminders.take(answered, on: notifier, now: now)
     return standIn.map { [$0] } ?? []
   }
 }

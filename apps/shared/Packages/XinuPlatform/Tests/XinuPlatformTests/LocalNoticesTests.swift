@@ -62,6 +62,36 @@ import UserNotifications
       == nil)
 }
 
+@Test func aPlainReplacementKeepsTheDeadlineAndActions() throws {
+  let place = try #require(URL(string: "xinubot://reminder"))
+  let notice = Notice(
+    id: "rem_1", title: "A reminder", body: "Water the plants", category: "reminder",
+    level: .timeSensitive, rings: true, url: place, comesOverApp: true, version: 7)
+  let due = Date(timeIntervalSince1970: 1_900_000_000.25)
+  let request = LocalNotices.request(notice, at: due, now: due - 3600)
+  let waiting = try #require(LocalNotices.own(request, hasRung: false))
+  #expect(waiting.time == .at(due))
+  #expect(
+    waiting.plain
+      == Notice(
+        id: "rem_1", title: Notice.plainTitle, body: Notice.plainBody, category: "reminder",
+        level: .timeSensitive, rings: true, url: place, comesOverApp: true, version: 7))
+  let parts = DateComponents(year: 2029, month: 3, day: 20, hour: 9, minute: 1, second: 30)
+  let local = UNNotificationRequest(
+    identifier: notice.id, content: LocalNotices.content(of: notice),
+    trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+  #expect(LocalNotices.own(local, hasRung: false)?.time == .clock(parts))
+}
+
+@Test func anOlderTimerAlreadyNamesItsDeadline() throws {
+  let timer = Notice(id: "timer:view:fold:1900000000:60", title: "Bake", body: "Fold")
+  let request = UNNotificationRequest(
+    identifier: timer.id, content: LocalNotices.content(of: timer),
+    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false))
+  let waiting = try #require(LocalNotices.own(request, hasRung: false))
+  #expect(waiting.time == .at(Date(timeIntervalSince1970: 1_900_000_000)))
+}
+
 /// The system can keep an attachment beyond the moment the phone or Mac locks.
 @Test func aPictureNeedsBothPreviewChoices() throws {
   let picture = try noticePNG()

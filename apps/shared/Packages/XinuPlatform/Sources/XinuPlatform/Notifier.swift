@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Synchronization
 
 /// Where the push service of the system finds this app. The key that seals what is sent there is the pairing's.
@@ -78,12 +79,33 @@ public struct OwnNotice: Sendable, Equatable {
   public let version: Int?
   /// It has come and still stands on the screen.
   public let hasRung: Bool
+  /// Only a pending preview needs a replacement. Never carry its original words back to the app.
+  let plain: Notice?
+  let time: NoticeTime?
 
   public init(id: String, url: URL?, version: Int?, hasRung: Bool) {
     self.id = id
     self.url = url
     self.version = version
     self.hasRung = hasRung
+    plain = nil
+    time = nil
+  }
+
+  public init(pending notice: Notice, at time: NoticeTime?) {
+    id = notice.id
+    url = notice.url
+    version = notice.version
+    hasRung = false
+    self.time = time
+    if notice.title == Notice.plainTitle, notice.body == Notice.plainBody, notice.picture == nil {
+      plain = nil
+    } else {
+      plain = Notice(
+        id: notice.id, title: Notice.plainTitle, body: Notice.plainBody, category: notice.category,
+        level: notice.level, rings: notice.rings, url: notice.url, group: notice.group,
+        actionId: notice.actionId, comesOverApp: notice.comesOverApp, version: notice.version)
+    }
   }
 }
 
@@ -186,6 +208,29 @@ public protocol Notifier: Sendable {
 extension Notifier {
   public func show(preparing notice: @Sendable () -> Notice) async { await show(notice()) }
   public func own() async -> [OwnNotice] { [] }
+
+  /// Replace in place, even offline. A notice may have rung or been answered while another was
+  /// being replaced. If the system refuses a replacement, don't leave the private one pending.
+  public func hidePreviews(forPending prefix: String) async {
+    let previews = await own().filter { !$0.hasRung && $0.id.hasPrefix(prefix) && $0.plain != nil }
+    for old in previews {
+      // Snoozing again reuses the very same id with a different deadline.
+      guard let current = await own().first(where: { !$0.hasRung && $0.id == old.id }),
+        let plain = current.plain
+      else { continue }
+      if let time = current.time {
+        do {
+          try await schedule(plain, time)
+          continue
+        } catch {
+          Logger(subsystem: "xinu-bot", category: "notices").error(
+            "a pending notice could not be replaced without its preview")
+        }
+      }
+      await withdraw([old.id])
+    }
+  }
+
   /// Those of them that this device set by itself from a list that is older than `version`. One from a newer list is right,
   /// however late this word comes, and so is what the daemon sent under the same id.
   public func withdraw(_ ids: [String], setBefore version: Int) async {
