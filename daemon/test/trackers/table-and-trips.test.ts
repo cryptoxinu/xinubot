@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json, JsonObject, RecordHistoryAnswer, TrackerPage } from '@xinu/proto';
+import { Refused } from '../support/scripted-client.ts';
+import { type TrackerDay, trackerDay } from './support/day.ts';
+import { shippedTracker } from './support/lab.ts';
+
+// What the table and the trips of the apps stand on (L25, rules 29 to 32), as a paired phone gets it over HTTP.
+
+const TABLE = '/trackers/personal/pipeline';
+const TRIPS = '/trackers/personal/trips';
+
+const pageOf = async (d: TrackerDay, path: string): Promise<TrackerPage> =>
+  (await d.phone.call('GET', path)) as unknown as TrackerPage;
+const historyOf = async (d: TrackerDay, id: string): Promise<RecordHistoryAnswer> =>
+  (await d.phone.call('GET', `/records/${id}/history`)) as unknown as RecordHistoryAnswer;
+const add = async (d: TrackerDay, path: string, values: JsonObject): Promise<string> => {
+  const { id } = await d.phone.change('POST', `${path}/records`, { op: { type: 'upsert', values } });
+  return typeof id === 'string' ? id : assert.fail('nothing was written');
+};
+const edit = (d: TrackerDay, recordId: string, rev: number, values: JsonObject): Promise<JsonObject> =>
+  d.phone.change('POST', `${TABLE}/records`, { op: { type: 'upsert', recordId, rev, values } });
+/** What the daemon says to a change that it does not make. */
+const refusal = async (change: Promise<JsonObject>): Promise<JsonObject> => {
+  try {
+    await change;
+  } catch (e) {
+    if (e instanceof Refused) return e.answer.body;
+    throw e;
+  }
+  return assert.fail('it was taken');
+};
+
+test('daemon.table: a stale edit changes nothing and brings the other value, and a view names its columns and rows', async (t) => {
+  const d = await trackerDay(t, []);
+  d.tracker('pipeline');
+  const late = { firm: 'Alder Partners', stage: 'lead', next_step_due: '2026-03-04' };
+  const alder = await add(d, TABLE, { ...late, amount: { minor: 25_000_000, currency: 'EUR' } });
+  await add(d, TABLE, { firm: 'Lantern Fund', stage: 'contacted' });
+
+  // Another device was faster. The phone still shows revision 1.
+  assert.deepEqual(await edit(d, alder, 1, { stage: 'meeting' }), { id: alder, rev: 2, change: 'changed' });
+  const [before, past] = [await pageOf(d, TABLE), await historyOf(d, alder)];
+  const said = await refusal(edit(d, alder, 1, { stage: 'passed' }));
+  assert.equal(said['code'], 'conflict');
+  const details = said['details'] as JsonObject;
+  assert.deepEqual(
+    { ...details, data: (details['data'] as JsonObject)['stage'] },
+    { reason: 'changed_since', id: alder, rev: 2, data: 'meeting', removed: false },
+  );
+  assert.deepEqual(await pageOf(d, TABLE), before);
+  assert.deepEqual(await historyOf(d, alder), past);
+
+  // The owner has seen both and takes their own. Undo brings the other one back.
+  assert.deepEqual(await edit(d, alder, 2, { stage: 'passed' }), { id: alder, rev: 3, change: 'changed' });
+  await d.phone.change('POST', `/records/${alder}/undo`, { rev: 3 });
+  const { rows, fields, views } = await pageOf(d, TABLE);
+  assert.deepEqual(
+    rows.map((r) => [r.data['firm'], r.data['stage'], r.rev, r.origin]),
+    [
+      ['Alder Partners', 'meeting', 4, 'owner'],
+      ['Lantern Fund', 'contacted', 1, 'owner'],
+    ],
+  );
+  assert.deepEqual(fields.find((f) => f.name === 'stage')?.options, [
+    ...['lead', 'contacted', 'meeting', 'diligence', 'committed', 'passed'],
+  ]);
+  assert.deepEqual(views, ['overdue']);
+  const view = await pageOf(d, `${TABLE}?view=overdue`);
+  assert.deepEqual([view.columns, view.rows.map((r) => r.id)], [['firm', 'next_step_due'], [alder]]);
+});
+
+test('daemon.trip_zones: a trip over a change of the clocks comes in its true order, each time with its own zone', async (t) => {
+  const d = await trackerDay(t, []);
+  d.tracker('trips', Object.values(shippedTracker('personal', 'trips'))[0]);
+  // New York turns its clocks back on this night: 01:30 is still summer time, and 02:10 is not.
+  const at = (hour: string, timeZone: string): Json => ({ local: `2035-11-04T${hour}`, timeZone });
+  const [york, london] = ['America/New_York', 'Europe/London'];
+  const parts: [string, string, string, string][] = [
+    ['late bus', '02:10', '02:40', york],
+    ['early train', '05:45', '06:30', london],
+    ['night bus', '01:30', '01:50', york],
+    ['second train', '06:50', '07:30', london],
+  ];
+  for (const [service, start, end, zone] of parts)
+    await add(d, TRIPS, {
+      ...{ trip: 'Two cities', kind: 'other', provider: 'Example Lines', status: 'booked', service },
+      ...{ start: at(start, zone), end: at(end, zone) },
+    });
+  const { rows } = await pageOf(d, `${TRIPS}?view=upcoming`);
+  assert.deepEqual(
+    rows.map((r) => [r.data['service'], r.data['start']]),
+    [
+      ['night bus', at('01:30', york)],
+      ['early train', at('05:45', london)],
+      ['second train', at('06:50', london)],
+      ['late bus', at('02:10', york)],
+    ],
+  );
+});
