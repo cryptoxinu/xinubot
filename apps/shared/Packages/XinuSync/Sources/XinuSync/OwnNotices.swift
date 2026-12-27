@@ -6,8 +6,9 @@ import XinuStore
 /// The notices that this device sets for itself, so that they come without a push and without a network. There are two
 /// at most: the system holds 64 for an app, and most of those belong to the reminders.
 struct OwnNotices: Sendable {
-  static let quietId = "own.quiet-host"
-  static let buildId = "own.build"
+  static let prefix = "own."
+  static let quietId = prefix + "quiet-host"
+  static let buildId = prefix + "build"
   /// So long after the last contact, when the Mac did not say when it will be back.
   static let longestQuiet: TimeInterval = 26 * 60 * 60
   /// So long after the moment that it did name.

@@ -81,7 +81,7 @@ public final class Workspace {
   @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
-  @ObservationIgnored private var lastTimerChange: Task<Void, Never>?
+  @ObservationIgnored private var lastNoticeChange: Task<Void, Never>?
   @ObservationIgnored private let buildEnds: Date?
   /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
   public let keepsData: Bool
@@ -193,7 +193,10 @@ public final class Workspace {
   func open(isInFront: Bool = true) async {
     // A previous run may have ended after saving the preference but before replacing the notices.
     if isInFront && !showsPreviews {
-      orderTimers { [notices] in await notices.hidePreviews(forPending: Notice.timers) }
+      orderNotices { [notices] in
+        await notices.hidePreviews(forPending: OwnNotices.prefix)
+        await notices.hidePreviews(forPending: Notice.timers)
+      }
     }
     let ownerState = ownerState
     let store = store
@@ -218,7 +221,9 @@ public final class Workspace {
       // So that one can be taken back later without a connection.
       await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
-      await ownNotices.build(ends: buildEnds, now: now())
+      await orderNotices { [self] in
+        await ownNotices.build(ends: buildEnds, now: now())
+      }.value
       noticePermission = await notices.permission()
     }
     await connection.open()
@@ -239,9 +244,11 @@ public final class Workspace {
           guard let self else { return }
           lastContact = link.lastContact.map(Date.init(millis:))
           guard let lastContact else { continue }
-          isSetFor = await ownNotices.contact(
-            at: lastContact, nextExpected: link.nextExpectedAt.map(Date.init(millis:)),
-            isSetFor: isSetFor)
+          isSetFor = await orderNotices { [ownNotices, isSetFor] in
+            await ownNotices.contact(
+              at: lastContact, nextExpected: link.nextExpectedAt.map(Date.init(millis:)),
+              isSetFor: isSetFor)
+          }.value
         }
       },
       Task { [weak self] in
@@ -562,8 +569,9 @@ public final class Workspace {
     try change { $0.previews = previews }
     showsPreviews = previews
     if !previews {
-      orderTimers { [notices] in
+      orderNotices { [notices] in
         async let reminders: Void = notices.hidePreviews(forPending: FiringNotice.prefix)
+        await notices.hidePreviews(forPending: OwnNotices.prefix)
         await notices.hidePreviews(forPending: Notice.timers)
         await reminders
       }
@@ -571,23 +579,23 @@ public final class Workspace {
     }
   }
 
-  /// A change of previews must see a start already under way, and must not put back a stopped timer.
+  /// A preview change must follow pending writes and must not put back a stopped timer.
   @discardableResult
-  private func orderTimers<Result: Sendable>(
+  private func orderNotices<Result: Sendable>(
     _ work: @escaping @MainActor () async -> Result
   ) -> Task<Result, Never> {
-    let next = Task { [lastTimerChange] in
-      await lastTimerChange?.value
+    let next = Task { [lastNoticeChange] in
+      await lastNoticeChange?.value
       return await work()
     }
-    lastTimerChange = Task { _ = await next.value }
+    lastNoticeChange = Task { _ = await next.value }
     return next
   }
 
   public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
     if noticePermission == .notAsked { await allowNotices() }
     guard noticePermission == .allowed else { return false }
-    return await orderTimers { [self] in
+    return await orderNotices { [self] in
       guard !isClosed else { return false }
       let words: Bool
       do {
@@ -611,11 +619,11 @@ public final class Workspace {
 
   public func silence(_ ids: [String]) async {
     guard !ids.isEmpty else { return }
-    await orderTimers { [notices] in await notices.withdraw(ids) }.value
+    await orderNotices { [notices] in await notices.withdraw(ids) }.value
   }
 
   public func ringing() async -> [String] {
-    await orderTimers { [notices] in
+    await orderNotices { [notices] in
       await notices.pending().filter { $0.hasPrefix(Notice.timers) }
     }.value
   }
