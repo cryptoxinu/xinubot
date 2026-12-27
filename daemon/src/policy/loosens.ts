@@ -13,6 +13,7 @@ import {
   toolsUnset,
 } from './settings.ts';
 import { MAIL_KEYS } from './mail-items.ts';
+import { TELEGRAM_KEYS } from './telegram-items.ts';
 import { serverToolsRule } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL, countingItems, countingValue } from './signed-items.ts';
 
@@ -95,7 +96,7 @@ function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: (
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);
   if (isLocalOnlyKey(key)) return after !== true && before === true;
   // Switching it off holds at once, also while Xinu Host is silent.
-  if (key.startsWith(MAIL_KEYS)) return after !== null;
+  if (key.startsWith(MAIL_KEYS) || key.startsWith(TELEGRAM_KEYS)) return after !== null;
   if (key.startsWith('mcp:')) return serverToolsRule()?.loosens(key, after) ?? true;
   return true;
 }

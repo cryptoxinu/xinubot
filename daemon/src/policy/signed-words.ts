@@ -10,6 +10,7 @@ import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -102,6 +103,8 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   }
   const mail = mailSwitchIn(key);
   if (mail !== null) return ofMail(r, mail, value);
+  const telegram = setupIn(key);
+  if (telegram !== null) return ofTelegram(r, telegram, value);
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
@@ -148,6 +151,17 @@ function ofMail(
         'Whoever writes to you can bring that about.',
       ]
     : [`New mail in the account ${name} starts no work any more. Reading it and the morning card go on.`];
+}
+
+/** What the bot of a Telegram connection reads and does, for the one connection that is named. */
+function ofTelegram(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null ? ['What was signed for a Telegram bot that is gone counts no more.'] : null;
+  const name = `${quote(row.label)} in ${capital(row.space)}`;
+  return value === null
+    ? [`Nothing more is read from the Telegram connection ${name}, and nothing goes out from it.`]
+    : [SETUP_WORDS, `This is for the Telegram connection ${name}.`];
 }
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
