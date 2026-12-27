@@ -365,6 +365,8 @@ export class RecordStore {
     if (figure && row !== null && directChange && (!isApproved(was) || isApproved(wanted)))
       requireNoPendingFigure(t, row);
     const record = this.#put(t, c, { ...w, take, evidence, row }, way);
+    // What the owner says changes a row of it, so they go on with it. A new row says so whoever writes it.
+    if (record.change === 'changed' && w.said !== undefined) bringBack(t, c, this.#p.clock.now());
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
     const from = w.runId === undefined ? {} : { runId: w.runId };
     if (figure && (record.change !== 'unchanged' || waiting.length > 0)) {
