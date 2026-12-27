@@ -67,6 +67,17 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
   );
   assert.deepEqual(open.sort(), [...ANEW, ...PUBLIC].sort(), 'say in try/strip.ts whether the table goes');
   for (const table of Object.keys(GOES)) assert.ok(table in inventory.tables, table);
+  // They hold no key in a column of such a name. That they go was decided one by one, so it stands here a second time.
+  for (const table of [
+    'alarms',
+    'extensions',
+    'import_parts',
+    'online_reads',
+    'host_state',
+    'vault_keys',
+    'vault_asks',
+  ])
+    assert.ok(table in GOES, table);
 });
 
 test('try.copy: a try-out has what the owner has said, and nothing by which it could reach anybody', async (t) => {
@@ -97,6 +108,7 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   const all = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
   assert.equal(all('SELECT id FROM threads').length, d.rows('SELECT id FROM threads').length);
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
+  assert.deepEqual(all('SELECT 1 FROM alarms'), []);
   const guards = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
   assert.deepEqual(all(guards), d.rows(guards));
   // By these it knows what the owner has signed. How each came in is not there.
