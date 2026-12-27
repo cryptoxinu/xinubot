@@ -16,7 +16,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   /// Of the demo, which has a client of its own.
   private var shown: MacPresence?
   var presence: MacPresence { shown ?? standing }
-  @ObservationIgnored private lazy var standing = MacPresence(
+  @ObservationIgnored private lazy var standing: MacPresence = MacPresence(
     client: client, desk: window,
     options: Self.isOnlyShown
       ? MacOptions(defaults: nil, login: .none) : MacOptions(defaults: .standard, login: .system))

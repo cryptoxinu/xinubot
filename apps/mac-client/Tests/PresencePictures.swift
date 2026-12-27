@@ -13,7 +13,7 @@ import XinuProtocol
 /// usual size and of the largest. The pictures go into the folder of `XINU_PICTURES`. Without one nothing is drawn, for
 /// the panels are seen on the screen meanwhile.
 extension WindowTests {
-  private static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"].flatMap {
+  private nonisolated static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"].flatMap {
     $0.isEmpty ? nil : URL(filePath: $0).appending(path: "presence")
   }
 
@@ -27,11 +27,11 @@ extension WindowTests {
     for (size, letters) in [(CGFloat(1), "usual"), (2, "largest")] {
       TextSize.shared.show(size)
       for (look, light) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-        let window = try #require(window(), "\(name) is not there", sourceLocation: place)
-        window.appearance = NSAppearance(named: look)
-        window.contentView?.layoutSubtreeIfNeeded()
+        let shown = try #require(window(), "\(name) is not there", sourceLocation: place)
+        shown.appearance = NSAppearance(named: look)
+        shown.contentView?.layoutSubtreeIfNeeded()
         try await app.settle(.milliseconds(700))
-        let image = try #require(WindowPicture.image(of: window), sourceLocation: place)
+        let image = try #require(WindowPicture.image(of: shown), sourceLocation: place)
         let data = try #require(
           NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         try data.write(to: folder.appending(path: "\(name)-\(letters)-\(light).png"))
@@ -50,7 +50,7 @@ extension WindowTests {
     return window
   }
 
-  @Test(.enabled(if: folder != nil)) func picturesOfTheMenu() async throws {
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheMenu() async throws {
     defer { FloatingPanel.isUnseen = true }
     for (scene, name) in [("quiet", "menu-nothing"), ("mac.work", "menu-several")] {
       let app = try await TestWindow(scene)
@@ -73,7 +73,7 @@ extension WindowTests {
     }
   }
 
-  @Test(.enabled(if: folder != nil)) func picturesOfTheQuickQuestion() async throws {
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheQuickQuestion() async throws {
     defer { FloatingPanel.isUnseen = true }
     let app = try await TestWindow()
     let presence = try await presence(app, isUnseen: false)
@@ -123,7 +123,7 @@ extension WindowTests {
     try await shoot("quick-answer", app) { panel.panel.window }
   }
 
-  @Test(.enabled(if: folder != nil)) func picturesOfTheKeysAndTheOptions() async throws {
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheKeysAndTheOptions() async throws {
     let app = try await TestWindow()
     let keys = plain(
       KeySheet(desk: app.desk, options: MacOptions(defaults: nil, login: .none), isOpen: true))
@@ -136,7 +136,7 @@ extension WindowTests {
     try await shoot("options", app) { options }
   }
 
-  @Test(.enabled(if: folder != nil)) func picturesOfWindowsOfTheirOwn() async throws {
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfWindowsOfTheirOwn() async throws {
     let app = try await TestWindow()
     let presence = try await presence(app)
     defer { presence.stop() }
