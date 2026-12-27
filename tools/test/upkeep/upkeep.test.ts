@@ -81,6 +81,7 @@ test('upkeep.issue: only names, versions and days get through, and each of them 
     'action',
     'swift',
     'program',
+    'held',
   ] as const;
   const things = kinds.map((kind): Thing => ({ ...newer, kind, name: `its-${kind}` }));
   const words = wordsOf(listOf({ things })) ?? '';
@@ -305,6 +306,14 @@ test('upkeep.look: an answer without days that can be read is named, and is not 
     ['node', 'nodejs.org/dist/index.json', nodes.map((one) => ({ ...one, date: 'soon' }))],
     ['one/act', 'one/act/releases?per_page=100&page=1', [{ ...release('v7.1.0', 10), published_at: null }]],
     ['one/act', 'one/act/releases?per_page=100&page=1', [{ tag_name: 'v7.1.0', published_at: ago(10) }]],
+    // Days that are not in the calendar. `Date` alone takes some of them for one of the next month.
+    ...['2026-02-31', '2026-11-31T10:00:00Z', '2026-02-29T10:00:00.000Z', '2026-13-01'].flatMap(
+      (at): [string, string, unknown][] => [
+        ['@some/thing', '@some%2fthing', { time: { '1.9.0': ago(50), '1.10.0': at } }],
+        ['node', 'nodejs.org/dist/index.json', nodes.map((one) => ({ ...one, date: at }))],
+        ['one/act', 'one/act/releases?per_page=100&page=1', [release('v7.1.0', 0, { published_at: at })]],
+      ],
+    ),
   ];
   for (const [name, page, answer] of forms) {
     const ask = asks({ ...PAGES, [page]: answer });
@@ -313,6 +322,102 @@ test('upkeep.look: an answer without days that can be read is named, and is not 
     assert.ok(unread.includes(name), what);
     assert.ok(!things.some((t) => t.name === name), what);
   }
+});
+
+test('upkeep.look: a day in our own files that is not in the calendar is named as well', async () => {
+  const ours: Have = {
+    ...have,
+    programs: [{ ...server, allMarkedFirstTry: '2026-02-31' }],
+    ends: [{ name: 'old-model', have: 'listed', on: '2026-02-31' }],
+    read: [{ file: 'data/a.json', on: '2026-02-31' }],
+  };
+  const { things, unread } = await lookAround({ have: ours, ask: asks(), faults, now: NOW });
+  assert.deepEqual(unread.sort(), ['data/a.json', 'model-server', 'old-model', 'silent']);
+  assert.deepEqual(
+    things.filter((t) => unread.includes(t.name) && t.kind !== 'fault'),
+    [],
+  );
+});
+
+test('upkeep.look: a first try is named by no source, whatever it calls it', async () => {
+  const [, ...calm] = PAGES['nodejs.org/dist/index.json'] as object[];
+  const other = {
+    ...PAGES,
+    // Old enough, newer than all else, and with a repair of a fault that the full one of today would have too.
+    'nodejs.org/dist/index.json': [
+      { version: 'v26.4.0-rc.1', date: on(20), security: true },
+      ...calm.map((one) => ({ ...one, security: false })),
+    ],
+    'one/act/releases?per_page=100&page=1': [release('v7.2.0-rc.1', 20), release('v7.1.0', 10)],
+    '@some%2fthing': { time: { '1.11.0-rc.1': ago(20), '1.10.0': ago(9) } },
+    'main/README.md': 'Ask for `ubuntu-24.04`, `ubuntu-26.04-beta`, `macos-25` or `xcode-27`.',
+    'xcode-27-arm64-Readme.md': '/Applications/Xcode_27.2.app /Applications/Xcode_27.3_beta.app',
+  };
+  const { things, unread } = await lookAround({ have, ask: asks(other), faults, now: NOW });
+  const named = things.flatMap((t) => (t.newest === undefined ? [] : [`${t.name} ${t.newest}`]));
+  assert.deepEqual(named.sort(), [
+    '@some/thing 1.10.0',
+    'model-server 200',
+    'node 26.2.0',
+    'one/act 7.1.0',
+    'two/db 7.10.0',
+  ]);
+  assert.ok(!things.some((t) => t.kind === 'fault' && t.name === 'node'));
+  assert.deepEqual(unread, ['silent']);
+  // Where there is nothing else, that is not "nothing new".
+  const alone = { ...PAGES, 'nodejs.org/dist/index.json': [{ version: 'v26.4.0-rc.1', date: on(20) }] };
+  assert.ok((await lookAround({ have, ask: asks(alone), faults, now: NOW })).unread.includes('node'));
+});
+
+test('upkeep.held: what waits for a stated reason is named and keeps no issue open, for 90 days or until a fault', async () => {
+  const calm: Have = {
+    ...{ ...have, node: '26.2.0', systems: ['ubuntu-26.04'], actions: [], swift: [], ends: [], read: [] },
+    packages: [{ name: '@some/thing', have: '1.10.0' }],
+  };
+  const pages = {
+    ...PAGES,
+    'nodejs.org/dist/index.json': [{ version: 'v26.2.0', date: on(20), security: false }],
+    [TRIES]: [release('b300', 8, early)],
+  };
+  const { send, there } = issues();
+  const holds = (days: number) => ({ ...marksAll, held: { why: 'It was measured.', looked: on(days) } });
+  const month = async (program: Have['programs'][number], more: Partial<Have> = {}, faulty = false) => {
+    const found = faulty ? [{ name: 'model-server', have: 'b100' }] : [];
+    const list = await lookAround({
+      ...{ have: { ...calm, programs: [program], ...more }, ask: asks(pages), now: NOW },
+      faults: () => Promise.resolve(found),
+    });
+    return writeIssue(send, readList(JSON.stringify(list)));
+  };
+  const text = (): string => there[0]?.body ?? '';
+  const line = /^- `model-server` `b100`: held until (\S+)\. `300` is out\.$/m;
+  assert.equal(await month(holds(1)), 'nothing is left to do', 'and what is held alone writes none');
+  assert.equal(there.length, 0);
+  // Without a stated reason it keeps the issue open, as before.
+  assert.equal(await month(marksAll), 'written');
+  assert.match(text(), /## Can wait[^#]*### Programs that come along\s+- `model-server`/);
+  assert.equal(await month(holds(1)), 'closed, as nothing is left to do');
+  assert.equal(there[0]?.state, 'closed');
+  assert.equal(line.exec(text())?.[1], on(-89), 'the last text names it');
+  assert.doesNotMatch(text(), /## Can wait|## Needed now/);
+  // Beside other work it is named too, and that work alone keeps the issue open.
+  const other = { packages: [{ name: '@some/thing', have: '1.9.0' }] };
+  assert.equal(await month(holds(89), other), 'brought up to date');
+  assert.equal(there[0]?.state, 'open');
+  assert.match(text(), /`@some\/thing` `1\.9\.0`/);
+  assert.match(text(), line);
+  assert.equal(await month(holds(89)), 'closed, as nothing is left to do');
+  // It ends by itself.
+  assert.equal(await month(holds(90)), 'brought up to date');
+  assert.match(text(), /## Can wait[^#]*### Programs that come along\s+- `model-server`/);
+  assert.equal(await month(holds(1)), 'closed, as nothing is left to do');
+  assert.equal(await month(holds(1), {}, true), 'brought up to date');
+  assert.match(text(), /## Needed now\s+- `model-server` `b100` has a published fault\./);
+  assert.match(text(), /## Can wait[^#]*### Programs that come along\s+- `model-server`/);
+  // Nobody can say how long it still holds.
+  const undated = { ...marksAll, held: { why: 'It was measured.', looked: '2026-02-31' } };
+  await month(undated);
+  assert.match(text(), /## Not known[^#]*`model-server`/);
 });
 
 test('upkeep.look: it reads all that this repository stands on', () => {
@@ -332,6 +437,13 @@ test('upkeep.look: it reads all that this repository stands on', () => {
     [['llama-server', 'ggml-org/llama.cpp']],
   );
   for (const { allMarkedFirstTry: seen } of ours.programs) assert.ok(seen === undefined || isDay(seen), seen);
+  // Whatever is held says why, and since when somebody last looked at that.
+  const held = ours.programs.flatMap((p) => (p.held === undefined ? [] : [{ name: p.name, ...p.held }]));
+  assert.deepEqual(
+    held.map((h) => h.name),
+    ['llama-server'],
+  );
+  for (const { why, looked } of held) assert.ok(why.length > 20 && isDay(looked), looked);
 });
 
 test('upkeep.apart: the job that looks writes nothing, and the one that writes installs nothing', () => {

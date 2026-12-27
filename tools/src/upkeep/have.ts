@@ -11,6 +11,7 @@ export interface Pinned {
   have: string;
   /** The day on which its maker was seen to mark every release as a first try. Then the mark says nothing. */
   allMarkedFirstTry?: string;
+  held?: NonNullable<PinnedTool['held']>;
 }
 interface Ends {
   on: string;
@@ -70,11 +71,15 @@ export function haveOf(root: string): Have {
         : [{ name: repository, repository, have: version }];
     });
   const tools = json<PinnedTool[]>('tools/pinned-tools.json').flatMap(
-    ({ name, version, url, allMarkedFirstTry: seen }) => {
+    ({ name, version, url, allMarkedFirstTry: seen, held }) => {
       const repository = repositoryIn(url);
       if (repository === undefined) return [];
       return [
-        { name, repository, have: version, ...(seen === undefined ? {} : { allMarkedFirstTry: seen }) },
+        {
+          ...{ name, repository, have: version },
+          ...(seen === undefined ? {} : { allMarkedFirstTry: seen }),
+          ...(held === undefined ? {} : { held }),
+        },
       ];
     },
   );
