@@ -326,6 +326,78 @@
       "lane": "L50a"
     },
     {
+      "rowId": "compose.start",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.write",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "write",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.set_field",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "set_field",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.render",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "render",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.versions",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "versions",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.compare",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "compare",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.restore",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "restore",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51a"
+    },
+    {
+      "rowId": "compose.deliver",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "deliver",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L51a"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",
