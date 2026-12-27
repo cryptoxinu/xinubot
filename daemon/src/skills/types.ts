@@ -30,6 +30,11 @@ export interface About {
   when: string[];
   notFor: string[];
   body: string;
+  /**
+   * No bot can change its text: it comes with the program, or the owner taught it. Then the words of its steps count too.
+   * Of any other skill they only part two that are as good, so that one tap on an edit never gives it more use.
+   */
+  isFixed?: true;
 }
 
 /** What a source knows of a skill beyond the contract. */
