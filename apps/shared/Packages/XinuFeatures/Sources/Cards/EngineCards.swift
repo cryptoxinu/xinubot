@@ -399,8 +399,27 @@ public enum NoticeModule: CardModule {
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)
+    case .importFolder:
+      guard case .string(let space)? = place.values?["space"] else { return nil }
+      var into: Slug?
+      if case .string(let bot)? = place.values?["into"] { into = bot }
+      return open(ImportSurface.picker(space: space, into: into))
+    case .importList:
+      guard case .string(let id)? = place.values?["import"] else { return nil }
+      return open(ImportSurface.list(id))
     case .unknown: return nil
     }
+  }
+  private static func open(_ route: SurfaceRoute) -> ActionEffect {
+    .open(surface: route.surface, route.parameters)
+  }
+  /// The picker that the owner has just asked for in this chat.
+  private static func asksForFolder(_ model: NoticeCard) -> SurfaceRoute? {
+    guard model.opens?.place == .importFolder,
+      case .open(let surface, let parameters)? =
+        model.opens.flatMap(way)
+    else { return nil }
+    return SurfaceRoute(surface: surface, parameters: parameters)
   }
   /// It says so where the button would stand.
   static func isUnknown(_ model: NoticeCard) -> Bool {
@@ -422,6 +441,10 @@ public enum NoticeModule: CardModule {
           .fixedSize(horizontal: false, vertical: true)
       }
     }
+    .modifier(
+      OpensPicker(
+        card: context.card, route: asksForFolder(model), stage: context.stage,
+        isWanted: context.isInTalk && context.isOpen))
   }
 
   public static func detail(_ model: NoticeCard, _ context: CardContext) -> some View {

@@ -135,6 +135,8 @@
     public var memory = FakeMemory()
     /// The bots that ship, and the one that the owner has wished for.
     public var newBots = FakeBots()
+    /// An earlier assistant that comes over.
+    public var imports = FakeImports()
     var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -204,7 +206,7 @@
     public private(set) var link: LinkView?
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
-    private var blobs: [Sha256: Data] = [:]
+    public private(set) var blobs: [Sha256: Data] = [:]
     /// Of large files, until they are joined.
     public private(set) var parts: [Sha256: Data] = [:]
     /// Each upload that was taken, also when the same bytes came before.
@@ -763,6 +765,8 @@
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
+      case (_, "imports", _):
+        return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
@@ -853,7 +857,7 @@
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
         return try json(
-          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers))
+          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting))
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
@@ -1006,6 +1010,8 @@
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
         return try makeBot(fields, by: device)
+      case ("proposals", "resolve") where imports.holds(words[1]):
+        return try answerImported(words[1], fields, by: device)
       case ("proposals", "resolve") where shippedOffers.contains { $0.id == words[1] }:
         if signedProposals.contains(words[1]), fields["decision"] == .string("accept") {
           guard fields["authority"] != nil else { throw refusal(.needsApproval) }
@@ -1811,6 +1817,10 @@
     /// When each of them was signed, in the order in which they began.
     public internal(set) var signedAt: [Millis] = []
     var now = 0
+  }
+
+  extension Workspace {
+    var usesFakeTransport: Bool { way is FakeTransport }
   }
 
   private struct FakeTransport: Transport {

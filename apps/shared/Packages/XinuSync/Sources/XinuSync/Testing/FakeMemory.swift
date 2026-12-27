@@ -39,6 +39,9 @@
     public var things: [Thing] = []
     public var lines: [JSONObject] = []
     public var said: [JSONObject] = []
+    /// Conversations with an earlier assistant, each as the route gives one.
+    public var earlier: [JSONObject] = []
+    public var oldChats: JSONObject?
     public var pageSize = 50
     private var before: [String: (ref: String, knownTo: [Slug]?)] = [:]
     private var count = 0
@@ -58,6 +61,8 @@
       var next: String?
       var known: [Thing]?
       var said: [JSONObject]?
+      var earlier: [JSONObject]?
+      var oldChats: JSONObject?
     }
 
     fileprivate func page(_ query: (String) -> String?) -> Page {
@@ -70,13 +75,14 @@
           said: said.filter {
             guard case .string(let text)? = $0["text"] else { return false }
             return isMatch(text) && (bot == nil || $0["bot"] == .string(bot ?? ""))
-          })
+          },
+          earlier: earlier.filter { isMatch(String(describing: $0)) })
       }
       let start = query("before").flatMap { ref in all.firstIndex { $0.ref == ref } } ?? 0
       let end = min(all.count, start + pageSize)
       return Page(
         items: Array(all[start..<end]), lines: start == 0 && !lines.isEmpty ? lines : nil,
-        next: end < all.count ? all[end].ref : nil)
+        next: end < all.count ? all[end].ref : nil, oldChats: start == 0 ? oldChats : nil)
     }
 
     private mutating func id(_ prefix: String) -> String {
@@ -138,6 +144,12 @@
   extension FakeDaemon {
     func known(_ query: (String) -> String?) throws -> Data {
       guard query("space") != nil else { throw refusal(.invalidArgument) }
+      if let chat = query("chat") {
+        guard let talk = memory.earlier.first(where: { $0["ref"] == .string(chat) }) else {
+          throw refusal(.notFound)
+        }
+        return try json(talk)
+      }
       return try json(memory.page(query))
     }
 

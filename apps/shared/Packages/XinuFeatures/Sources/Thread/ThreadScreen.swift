@@ -98,7 +98,7 @@ public struct ThreadScreen: View {
       }
       .background(Tint.canvas)
       .dropDestination(for: URL.self) { urls, _ in
-        dropped = urls.filter(\.isFileURL)
+        drop(urls.filter(\.isFileURL))
       }
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .readsModels(
@@ -121,6 +121,18 @@ public struct ThreadScreen: View {
         try? await Task.sleep(for: .seconds(1))
         if !Task.isCancelled { await model.readToTheEnd() }
       }
+  }
+
+  /// An earlier assistant comes over into the space of this talk. Anything else goes along with the next message.
+  private func drop(_ files: [URL]) {
+    if workspace.canImportAssistant,
+      let space = model.content.thread?.space,
+      let old = ImportSurface.assistant(in: files)
+    {
+      stage.surface = ImportSurface.dropped(old, space: space)
+    } else {
+      dropped = files
+    }
   }
 
   private struct ReadKey: Equatable {

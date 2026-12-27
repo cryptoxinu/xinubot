@@ -1,4 +1,3 @@
-import { statfsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ProposalRecord } from '@xinu/proto';
 import { HealthReports } from '../engine/health.ts';
@@ -26,12 +25,14 @@ import { askForAudiences } from './designer/audience.ts';
 import { type DraftParts, draftPreview } from './designer/draft.ts';
 import { onlyTheNewest } from './designer/newer.ts';
 import { openTalk, tellSilence } from './designer/opening.ts';
+import { FREE_DISK, freeAt } from './disk-room.ts';
 import { takeBackBots } from './disowned.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
 import { applierOfFiles, lapseStale } from './file-proposals.ts';
 import { homeWords } from './home-words.ts';
 import { type Check, Home, type HomeFile } from './home-repo.ts';
+import { ImportLists } from './import/list.ts';
 import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
 import { type Makers, onBotCreated } from './new-bot.ts';
@@ -45,13 +46,6 @@ import { Roster } from './roster.ts';
 import { seed } from './seed.ts';
 import { SpaceContexts } from './space-context.ts';
 import { readProviders, readSharing } from './space-files.ts';
-
-/** Under this nothing new is written into `home/` (rule 8). */
-const FREE_DISK = 5 * 1024 ** 3;
-const freeAt = (folder: string): number => {
-  const disk = statfsSync(folder);
-  return disk.bavail * disk.bsize;
-};
 
 /** `state_reason` of a run whose bot is this by now. Of one at work, the space of the run is not its own any more. */
 const ENDS_AS = {
@@ -273,7 +267,8 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     ...{ store, queue, words },
     heard: async () => h.optional('hostRules')?.heard(),
   });
-  mountImports({ imports });
+  const lists = new ImportLists({ imports, queue, memory: () => h.port('oldMemory'), home: repo });
+  mountImports({ imports, lists });
   registerSystemJob('bots.outside_edits', 'every@1m', () =>
     Promise.try(() => {
       if ((h.optional('presence')?.active().length ?? 0) > 0 || outside.isWaiting) return look();

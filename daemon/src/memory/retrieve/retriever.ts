@@ -9,6 +9,7 @@ import { bears } from '../pass/evidence.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
+import { OLD_CHAT } from '../old-chats.ts';
 import { fitting, labelled } from './block.ts';
 import { careWords, caredFor } from './care.ts';
 import {
@@ -69,6 +70,7 @@ const TRUST: Readonly<Record<Origin, number>> = {
   untrusted: 0.92,
 };
 const MOST_DOCUMENTS = 2;
+const MOST_OLD_CHATS = 4;
 
 export interface Found {
   items: RecallItem[];
@@ -190,6 +192,7 @@ export class HybridRetriever implements Retriever {
       ...(q.onBehalfOf === undefined ? {} : { onBehalfOf: q.onBehalfOf }),
       ...(q.kinds === undefined ? {} : { kinds: q.kinds }),
       ...(q.asOf === undefined ? {} : { asOf: q.asOf }),
+      ...(q.past === true && !auto ? { past: true as const } : {}),
       rounds: rounds ?? { threads: [threadId], before: sessionStart(r, threadId) },
     };
     const mine = this.#rows(r, reach);
@@ -422,14 +425,17 @@ export class HybridRetriever implements Retriever {
    */
   #settled(c: Context, all: readonly Candidate[], first: number): Candidate[] {
     const out = new Map<string, Candidate>();
-    let documents = 0;
+    let [documents, oldChats] = [0, 0];
     for (const [n, one] of all.entries()) {
       if (!one.knows && !this.#isMeant(c, one.item)) continue;
       for (const now of this.#current(c, one)) {
         const { item } = now;
         if (out.has(item.ref)) continue;
         if (item.subject === undefined && [...out.values()].some((o) => repeats(item, o.item))) continue;
-        if (item.kind === 'document' && c.q.kinds === undefined && ++documents > MOST_DOCUMENTS) continue;
+        if (isOld(item)) {
+          if (++oldChats > MOST_OLD_CHATS) continue;
+        } else if (item.kind === 'document' && c.q.kinds === undefined && ++documents > MOST_DOCUMENTS)
+          continue;
         // Of the kept places, none is for what is not a decision, a promise or a preference.
         if (n < first && item.subject === undefined) continue;
         out.set(item.ref, now);
@@ -452,7 +458,8 @@ export class HybridRetriever implements Retriever {
   /** What stands in the place of a text that states what is no longer so: the facts in force, or nothing. */
   #current({ r, q, reach }: Context, one: Candidate): Candidate[] {
     const { item } = one;
-    if (item.subject !== undefined || q.asOf !== undefined) return [one];
+    // An old talk tells of its own day, with the day beside it.
+    if (item.subject !== undefined || q.asOf !== undefined || isOld(item)) return [one];
     const text = plain(item.value);
     const inPlaceOf = (closed: Row): Row[] =>
       r
@@ -487,6 +494,7 @@ export class HybridRetriever implements Retriever {
     return next.length === 0 ? [one] : given(next);
   }
 }
+const isOld = (i: RecallItem): boolean => i.kind === 'document' && i.sourceId.startsWith(OLD_CHAT);
 /** The facts that came from the messages of a round, given by its first one, and that another has replaced since. */
 const ENDED_OF_ROUND = `SELECT f.id, f.value FROM messages first JOIN messages m ON m.run_id = first.run_id
   JOIN facts f ON f.source_msg = m.id

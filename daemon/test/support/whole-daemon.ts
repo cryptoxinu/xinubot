@@ -199,6 +199,7 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    importer?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
@@ -359,6 +360,7 @@ export async function wholeDaemon(
             redactor,
             address,
             hookPort: 0,
+            importer: o.importer === true,
             connections: { directory: o.directory },
             ...(web === undefined ? {} : { web }),
           },

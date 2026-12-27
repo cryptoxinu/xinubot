@@ -1314,7 +1314,7 @@ public struct NoticeRaise: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1328,13 +1328,17 @@ public struct NoticePlace: Codable, Sendable, Equatable {
 
   public enum Place: OpenEnum {
     case connectionSheet
+    case importFolder
+    case importList
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList]
 
     public init(rawValue: String) {
       switch rawValue {
       case "connection_sheet": self = .connectionSheet
+      case "import_folder": self = .importFolder
+      case "import_list": self = .importList
       default: self = .unknown(rawValue)
       }
     }
@@ -1342,6 +1346,8 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .connectionSheet: "connection_sheet"
+      case .importFolder: "import_folder"
+      case .importList: "import_list"
       case .unknown(let value): value
       }
     }

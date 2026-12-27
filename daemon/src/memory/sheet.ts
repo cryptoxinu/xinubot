@@ -3,10 +3,11 @@ import { ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import { dayIn } from './dates.ts';
 import { knownLines } from './known-lines.ts';
+import { isOldChat, oldChat, oldChatsOf, searchOldChats } from './old-chats.ts';
 import { factOf } from './ledger.ts';
 import { spoken } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
-import type { Stems } from './retrieve/stems.ts';
+import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
 import { HIDDEN, between } from './tombstones.ts';
 import type { Fact, Reader } from './types.ts';
 
@@ -19,6 +20,8 @@ export interface SheetQuery {
   bot: string | null;
   q?: string;
   before?: string;
+  /** One conversation with an earlier assistant, from `before` on. */
+  chat?: string;
 }
 
 /**
@@ -26,6 +29,7 @@ export interface SheetQuery {
  * forgotten and can come back, and what no bot is shown, each with its mark.
  */
 export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuery): JsonObject {
+  if (q.chat !== undefined) return oldChat(r, { ref: q.chat, space: q.space, after: Number(q.before ?? -1) });
   const words = (q.q ?? '').trim();
   if (words === '') return page(r, q);
   const today = dayIn(p.clock.now(), ownerZone(r));
@@ -45,7 +49,34 @@ export function sheet(r: Reader, p: { stems: Stems; clock: Clock }, q: SheetQuer
       for (const f of facts(r, q, { match, limit: PAGE })) if (!known.has(f.id)) known.set(f.id, item(r, f));
     if (said.size < ROUNDS) for (const [id, round] of rounds(r, q, match)) said.set(id, round);
   }
-  return { known: [...known.values()].slice(0, PAGE), said: [...said.values()].slice(0, ROUNDS) };
+  const earlier = earlierWith(r, p.stems, { ...q, words, today });
+  return {
+    ...{ known: [...known.values()].slice(0, PAGE), said: [...said.values()].slice(0, ROUNDS) },
+    ...(earlier.length === 0 ? {} : { earlier }),
+  };
+}
+
+/** What was said to an earlier assistant is measured against its own kind: a word that is rare there finds it. */
+function earlierWith(
+  r: Reader,
+  stems: Stems,
+  q: SheetQuery & { words: string; today: string },
+): JsonObject[] {
+  if (oldChatsOf(r, q.space) === null) return [];
+  const rows = r
+    .prepare(
+      `SELECT group_concat(n * 2 + 1) AS codes FROM chunks WHERE kind = 'document' AND space = ? AND ${isOldChat('path')}`,
+    )
+    .get([q.space]);
+  const seen = new Visible(numbersIn(rows?.['codes']));
+  const asked = searches(
+    questionOf(r, stems, { text: q.words, space: q.space, today: q.today, seen }),
+    false,
+  );
+  return searchOldChats(r, {
+    ...{ space: q.space, matches: asked.map((s) => s.match) },
+    words: wordsOf(q.words).filter((w) => !isStop(w)),
+  });
 }
 
 function page(r: Reader, q: SheetQuery): JsonObject {
@@ -54,8 +85,10 @@ function page(r: Reader, q: SheetQuery): JsonObject {
   const shown = rows.slice(0, PAGE);
   const lines =
     q.before === undefined ? knownLines(r, q).map((l): JsonObject => ({ ...l, undo: { ...l.undo } })) : [];
+  const oldChats = q.before === undefined ? oldChatsOf(r, q.space) : null;
   return {
     items: shown.map((f) => item(r, f)),
+    ...(oldChats === null ? {} : { oldChats }),
     ...(lines.length === 0 ? {} : { lines }),
     ...(rows.length > PAGE ? { next: String(shown.at(-1)?.n) } : {}),
   };

@@ -33,6 +33,9 @@ public typealias ViewId = String
 
 public typealias ProposalId = String
 
+/// One message of a talk with an earlier assistant (L15b).
+public typealias OldMessageId = String
+
 public typealias TombstoneId = String
 
 public typealias StyleEventId = String

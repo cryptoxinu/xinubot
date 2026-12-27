@@ -6,7 +6,7 @@ import type { Tx } from '../store/index.ts';
 import type { Edits } from './edits.ts';
 import { spacesOfFiles } from './file-spaces.ts';
 import { diffOf, merged, wishOf } from './git/lines.ts';
-import { kindOf } from './home-paths.ts';
+import { botOf, kindOf } from './home-paths.ts';
 import type { HomeChange, HomeFile, HomeRepo } from './home-repo.ts';
 import { needsKey } from './needs-proposal.ts';
 import type { Accepted, Proposal, ProposalApplier, ProposalDraft, ProposalQueue } from './proposals.ts';
@@ -128,7 +128,8 @@ function textsNow(t: Tx, home: HomeRepo, p: Proposal, editedText: string | undef
 /** Whose words the file has now. What came from outside stays marked, unless the owner wrote it anew. */
 function originOf(p: Proposal, o: Accepted): Origin {
   if (o.editedText !== undefined || isFromDisk(p)) return 'owner';
-  return p.tainted ? 'untrusted' : p.origin;
+  // An import says more than "from outside", and counts as little.
+  return p.tainted && p.origin !== 'imported' ? 'untrusted' : p.origin;
 }
 
 /** The signature on this proposal, when what is written is what it showed and nothing was merged into it. */
@@ -143,10 +144,19 @@ function signedText(p: Proposal, o: Accepted, files: readonly HomeFile[]): Pick<
 }
 
 /** An automation that nobody has switched on yet: the lane that runs them (L19a) replaces this. */
-const switchedOff = ({ path, text }: HomeFile): HomeFile =>
+const switchedOff = ({ path, text }: HomeFile, origin: Origin): HomeFile =>
   text !== null && kindOf(path) === 'automation' && path.endsWith('/automation.json')
-    ? { path, text: jobOff(text, 'bot') }
+    ? { path, text: jobOff(text, origin === 'imported' ? 'imported' : 'bot') }
     : { path, text };
+
+/** What an import brought for its bot waits for that bot (L15, rule 12). */
+function requireItsBot(r: Reader, home: HomeRepo, p: Proposal): void {
+  const bot = p.origin === 'imported' ? botOf(p.target) : null;
+  if (bot !== null && (home.view(r)?.read(`bots/${bot}/BOT.yaml`) ?? null) === null)
+    throw new XinuError('conflict', 'the bot that this belongs to is not there yet; take the bot first', {
+      ...{ reason: 'bot_first', bot },
+    });
+}
 
 /** Takes the files of a proposal into `home/` in one commit. What gives a bot more is staged and not done. */
 export const applierOfFiles = (
@@ -155,12 +165,13 @@ export const applierOfFiles = (
 ): ProposalApplier => ({
   kind,
   apply(t, p, accepted) {
+    requireItsBot(t, o.home(), p);
     const files = textsNow(t, o.home(), p, accepted.editedText);
     const { commit, pendingId } = o.edits.apply(t, {
       ...{ verb: 'accept', origin: originOf(p, accepted), proposalId: p.id },
       ...signedText(p, accepted, files),
       actor: { kind: 'owner', deviceId: accepted.deviceId },
-      files: kind === 'automation' ? files.map(switchedOff) : files,
+      files: kind === 'automation' ? files.map((f) => switchedOff(f, p.origin)) : files,
     });
     return { ...(commit === undefined ? {} : { commit }), ...(pendingId === undefined ? {} : { pendingId }) };
   },

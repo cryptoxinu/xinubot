@@ -9,6 +9,7 @@ import { documentRows } from '../../documents/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
@@ -427,8 +428,14 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },
     ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
-    remove: `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state)
-             WHERE id = :key`,
+    remove: purgeImports,
+  },
+  // What was said to an earlier assistant and by it (L15b). With its import all of it goes, and an empty row stays in the
+  // place of a single message, so that no later import brings it back.
+  {
+    ...{ name: 'imported_chats.text', table: 'imported_chats', kind: 'message', ids: 'och_', key: 'x.id' },
+    ...{ at: 'coalesce(x.said_at, x.created_at)', says: 'x.text' },
+    ...{ goes: MESSAGES_THAT_GO, remove: "UPDATE imported_chats SET text = '' WHERE id = :key" },
   },
   // What set an automation off: an event from outside, with its words.
   {

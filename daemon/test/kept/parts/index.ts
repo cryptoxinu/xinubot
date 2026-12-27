@@ -4,6 +4,7 @@ import { bots } from './bots.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
+import { earlier } from './earlier.ts';
 import { errands } from './errands.ts';
 import { fileJobs } from './file-jobs.ts';
 import { files } from './files.ts';
@@ -52,7 +53,7 @@ export const PARTS: readonly Part[] = [
     vault,
     connection,
   ],
-  ...[imports, house, trackers, followed, followedOnline, switches, drafts, automations],
+  ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
   ...[reminders, limits, longWork, schedule, mail, errands],
   ...MIDDLE,
 ];

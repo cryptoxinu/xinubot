@@ -38,6 +38,9 @@ export type ViewId = string;
 
 export type ProposalId = string;
 
+/** One message of a talk with an earlier assistant (L15b). */
+export type OldMessageId = string;
+
 export type TombstoneId = string;
 
 export type StyleEventId = string;
@@ -2736,9 +2739,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). */
 export interface NoticePlace {
-  place: "connection_sheet";
+  place: "connection_sheet" | "import_folder" | "import_list";
   id?: string;
   values?: JsonObject;
 }
@@ -4192,6 +4195,92 @@ export interface ImportAnswer {
   report: Json;
 }
 
+export interface ImportListQuery {
+  after?: string;
+}
+
+/** What holds today in the place of an imported line. */
+export interface ImportedAgainst {
+  factId: FactId;
+  text: string;
+}
+
+/** One thing that the earlier assistant knew. `ticked`: whether it is ticked from the start. Of the lines with the same `about` at most one can be kept. */
+export interface ImportedLine {
+  proposalId: ProposalId;
+  kind: "fact" | "note";
+  text: string;
+  isCut?: boolean;
+  source: string;
+  part?: string;
+  bot?: string;
+  ticked: boolean;
+  sensitive?: boolean;
+  about?: string;
+  contradicts?: ImportedAgainst;
+  notes: string[];
+}
+
+export type ImportedState = "open" | "accepted" | "rejected";
+
+export interface ImportedBot {
+  proposalId: ProposalId;
+  state: ImportedState;
+  slug: Slug;
+  name: string;
+  into?: boolean;
+  brings: number;
+  notes: string[];
+}
+
+/** A task, a routine, or who somebody is. Each has its own yes. `when`: of a routine, in words. `waitsFor`: the bot that has to be taken first. */
+export interface ImportedWork {
+  proposalId: ProposalId;
+  state: ImportedState;
+  name: string;
+  text: string;
+  when?: string;
+  bot?: Slug;
+  waitsFor?: Slug;
+  notes: string[];
+}
+
+/** The old conversations that an import has found: one line of the list, ticked from the start. `kept` and `leftOut`: of the import that keeps them. */
+export interface ImportedChats {
+  count: number;
+  from?: Millis;
+  to?: Millis;
+  state: "open" | "reading" | "kept" | "failed";
+  importId?: string;
+  kept?: number;
+  leftOut?: number;
+}
+
+/** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */
+export interface ImportList {
+  importId: string;
+  state: "reading" | "ready" | "failed";
+  kept: number;
+  known: ImportedLine[];
+  next?: string;
+  conversations?: ImportedChats;
+  bots: ImportedBot[];
+  tasks: ImportedWork[];
+  routines: ImportedWork[];
+  people: ImportedWork[];
+}
+
+export interface ImportKeepRequest {
+  clientOpId: ClientOpId;
+  proposalIds: ProposalId[];
+  conversations?: boolean;
+}
+
+export interface ImportKept {
+  kept: number;
+  importId?: string;
+}
+
 export interface ExtensionsAnswer {
   extensions: Json[];
 }
@@ -4257,6 +4346,7 @@ export interface MemorySearchQuery {
   space?: Slug;
   bot?: Slug;
   before?: string;
+  chat?: string;
   places?: number;
   refs?: string;
 }
@@ -7393,6 +7483,9 @@ export const ROUTES = {
   "POST /home/revert": {"method":"POST","path":"/home/revert","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /imports": {"method":"POST","path":"/imports","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /imports/{id}": {"method":"GET","path":"/imports/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /imports/{id}/list": {"method":"GET","path":"/imports/{id}/list","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /imports/{id}/keep": {"method":"POST","path":"/imports/{id}/keep","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /imports/{id}/stop": {"method":"POST","path":"/imports/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /extensions": {"method":"GET","path":"/extensions","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "DELETE /extensions/{id}": {"method":"DELETE","path":"/extensions/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /proposals": {"method":"GET","path":"/proposals","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

@@ -101,6 +101,8 @@ export interface RecallQuery {
   maxTokens: number;
   kinds?: RecallKind[];
   purpose: 'auto' | 'tool';
+  /** Also what was said to an earlier assistant (R-518): only where the owner asks about the past. */
+  past?: true;
   /** A run that another bot started: only what both may read. */
   onBehalfOf?: string;
   /** The owner's own typed or spoken words of an attended turn. */

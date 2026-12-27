@@ -26,6 +26,7 @@ export interface WorldOptions {
   mail: string;
   /** The module of this name never ends its start. */
   hangs?: string;
+  importer?: true;
   /** A fault that `can_fail` has put in. */
   plant?: Plant;
 }
@@ -110,5 +111,12 @@ process.on('message', (m: Asked) => {
 process.on('disconnect', () => process.exit(4));
 
 const toTrash = trashIn(o.data);
-await runProgram({ dir: dataDir(o.data), address: { port: o.port }, toTrash, clock, entries });
+await runProgram({
+  dir: dataDir(o.data),
+  address: { port: o.port },
+  toTrash,
+  clock,
+  entries,
+  outside: { importer: o.importer === true },
+});
 process.send?.({ ready: true } satisfies Told);

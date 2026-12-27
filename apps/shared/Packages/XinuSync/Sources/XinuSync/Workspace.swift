@@ -59,6 +59,16 @@ public final class Workspace {
   /// New devices of which the daemon takes no "It was me" from this one, and why. A "no" it always takes.
   public private(set) var notByMe: [DeviceId: String] = [:]
   @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
+  /// Xinu Host is on this very Mac, so what lies in a folder here can be read there too.
+  public var isOnHost: Bool { hasHost() }
+  /// Only the demo daemon accepts a folder until the importer passes its release checks.
+  public var canImportAssistant: Bool {
+    #if DEBUG
+      usesFakeTransport
+    #else
+      false
+    #endif
+  }
   @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false

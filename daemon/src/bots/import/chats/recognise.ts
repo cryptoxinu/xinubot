@@ -1,0 +1,247 @@
+import { othersFirst } from '../../../clock.ts';
+
+export type Speaker = 'owner' | 'assistant';
+export interface OldMessage {
+  who: Speaker;
+  text: string;
+  /** Null when the file does not say it. */
+  at: number | null;
+}
+/** One conversation, with only what the two have said to each other. */
+export interface OldChat {
+  /** As the file calls it. */
+  id?: string;
+  said: OldMessage[];
+  /** What else stood in it: text of the system, calls of tools and what they gave, attachments. */
+  dropped: number;
+}
+type Fields = Readonly<Record<string, unknown>>;
+
+const OWNER = new Set(['user', 'human', 'owner', 'me', 'you']);
+const ASSISTANT = new Set(['assistant', 'ai', 'bot', 'model', 'agent']);
+const WHO = ['role', 'sender', 'speaker', 'author', 'from'];
+const WORDS = ['content', 'text', 'message', 'body'];
+const WHEN = ['timestamp', 'created_at', 'createdAt', 'create_time', 'sent_at', 'time', 'date', 'ts'];
+const CHAT_IDS = ['conversation_id', 'conversationId', 'session_id', 'sessionId', 'chat_id', 'chatId'];
+const MESSAGES = ['messages', 'chat_messages', 'turns', 'entries', 'history'];
+const CHATS = ['conversations', 'chats', 'sessions', 'data'];
+const PLAIN_PARTS = new Set(['text', 'input_text', 'output_text']);
+const AT_ONCE = 500;
+
+const isFields = (v: unknown): v is Fields => typeof v === 'object' && v !== null && !Array.isArray(v);
+const firstOf = (o: Fields, names: readonly string[]): unknown =>
+  names.map((n) => o[n]).find((v) => v !== undefined && v !== null);
+
+/** `null`: somebody else, such as the system or a tool. `undefined`: nothing here says who speaks. */
+function speakerOf(name: string, names: ReadonlySet<string>): Speaker | null {
+  const said = name.trim().toLowerCase();
+  if (OWNER.has(said)) return 'owner';
+  return ASSISTANT.has(said) || names.has(said) ? 'assistant' : null;
+}
+function whoOf(o: Fields, names: ReadonlySet<string>): Speaker | null | undefined {
+  const said = firstOf(o, WHO);
+  const name = isFields(said) ? firstOf(said, ['role', 'name', 'type']) : said;
+  if (typeof name === 'string') return speakerOf(name, names);
+  // Some call an entry by who has said it.
+  const kind = typeof o['type'] === 'string' ? speakerOf(o['type'], names) : null;
+  return kind ?? undefined;
+}
+
+const [EARLIEST, SECONDS] = [Date.UTC(2000, 0), 100_000_000_000];
+/** A moment as such files write it: words, seconds or milliseconds. */
+export function momentOf(v: unknown): number | null {
+  const n = typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : v;
+  const at =
+    typeof n === 'number' ? (n < SECONDS ? n * 1_000 : n) : typeof n === 'string' ? Date.parse(n) : NaN;
+  return Number.isFinite(at) && at >= EARLIEST && at < 8.64e15 ? Math.round(at) : null;
+}
+
+/** The words of a message, and how many parts of it are none. */
+function wordsOf(v: unknown, depth = 0): { text: string; dropped: number } {
+  if (typeof v === 'string') return { text: v, dropped: 0 };
+  if (depth > 3 || v === undefined || v === null) return { text: '', dropped: v == null ? 0 : 1 };
+  if (Array.isArray(v)) {
+    const all = v.map((part) => wordsOf(part, depth + 1));
+    return {
+      text: all
+        .map((x) => x.text)
+        .filter((x) => x !== '')
+        .join('\n'),
+      dropped: all.reduce((n, x) => n + x.dropped, 0),
+    };
+  }
+  if (!isFields(v)) return { text: '', dropped: 1 };
+  if (typeof v['type'] === 'string' && !PLAIN_PARTS.has(v['type'])) return { text: '', dropped: 1 };
+  const inner = v['text'] ?? v['parts'] ?? v['content'];
+  return inner === undefined ? { text: '', dropped: 1 } : wordsOf(inner, depth + 1);
+}
+
+/** `null`: the entry is no message. Otherwise what was said in it, if one of the two has said anything. */
+function messageOf(
+  o: unknown,
+  names: ReadonlySet<string>,
+  at: number | null = null,
+): { said: OldMessage | null; dropped: number } | null {
+  if (!isFields(o)) return null;
+  const when = momentOf(firstOf(o, WHEN)) ?? at;
+  // An envelope around the message itself.
+  if (isFields(o['message']) && whoOf(o['message'], names) !== undefined)
+    return messageOf(o['message'], names, when);
+  const who = whoOf(o, names);
+  const words = firstOf(o, WORDS);
+  if (who === undefined || words === undefined) return null;
+  if (who === null) return { said: null, dropped: 1 };
+  const { text, dropped } = wordsOf(words);
+  const calls = Array.isArray(o['tool_calls']) ? o['tool_calls'].length : 0;
+  const more = dropped + calls + (Array.isArray(o['attachments']) ? o['attachments'].length : 0);
+  return text.trim() === ''
+    ? { said: null, dropped: Math.max(more, 1) }
+    : { said: { who, text: text.trim(), at: when }, dropped: more };
+}
+
+const idOf = (o: Fields, names: readonly string[]): string | undefined => {
+  const id = firstOf(o, names);
+  return typeof id === 'string' || typeof id === 'number' ? String(id) : undefined;
+};
+function add(chat: OldChat, entry: unknown, names: ReadonlySet<string>, at: number | null = null): boolean {
+  const m = messageOf(entry, names, at);
+  chat.dropped += m === null ? 1 : m.dropped;
+  if (m?.said != null) chat.said.push(m.said);
+  return m !== null;
+}
+
+/** An object that holds the messages of one conversation. */
+function chatIn(o: unknown, names: ReadonlySet<string>): OldChat | null {
+  if (!isFields(o)) return null;
+  const all = MESSAGES.map((n) => o[n]).find((v) => Array.isArray(v)) as unknown[] | undefined;
+  if (all === undefined) return null;
+  const id = idOf(o, ['id', 'uuid', ...CHAT_IDS]);
+  const chat: OldChat = { ...(id === undefined ? {} : { id }), said: [], dropped: 0 };
+  const at = momentOf(firstOf(o, WHEN));
+  const known = all.map((m) => add(chat, m, names, at)).filter((is) => is).length;
+  return all.length > 0 && known === 0 ? null : chat;
+}
+
+/** A list of messages, a list of conversations, or one conversation. */
+function inJson(value: unknown, names: ReadonlySet<string>): OldChat[] | null {
+  const list = Array.isArray(value)
+    ? (value as unknown[])
+    : isFields(value)
+      ? (CHATS.map((n) => value[n]).find((v) => Array.isArray(v)) as unknown[] | undefined)
+      : undefined;
+  if (list === undefined) {
+    const one = chatIn(value, names);
+    return one === null ? null : [one];
+  }
+  const chats = list.map((x) => chatIn(x, names));
+  if (chats.some((c) => c !== null)) return chats.filter((c) => c !== null);
+  const chat: OldChat = { said: [], dropped: 0 };
+  const known = list.map((m) => add(chat, m, names)).some((is) => is);
+  return known ? [chat] : null;
+}
+
+/** One entry on each line: a message, or a whole conversation. */
+async function inLines(text: string, names: ReadonlySet<string>): Promise<OldChat[] | null> {
+  const chats = new Map<string, OldChat>();
+  const whole: OldChat[] = [];
+  let known = false;
+  let own = '';
+  let lost = 0;
+  for (let at = 0, n = 0; at < text.length; n++) {
+    const end = text.indexOf('\n', at);
+    const line = text.slice(at, end < 0 ? text.length : end).trim();
+    at = end < 0 ? text.length : end + 1;
+    if (n % AT_ONCE === AT_ONCE - 1) await othersFirst();
+    if (line === '') continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      lost++;
+      continue;
+    }
+    const all = chatIn(entry, names);
+    if (all !== null) {
+      whole.push(all);
+      known = true;
+      continue;
+    }
+    // The first line of some names the conversation that all the others are of.
+    if (isFields(entry) && entry['type'] === 'session') own = idOf(entry, ['id', ...CHAT_IDS]) ?? own;
+    const id = (isFields(entry) ? idOf(entry, CHAT_IDS) : undefined) ?? own;
+    const chat = chats.get(id) ?? { ...(id === '' ? {} : { id }), said: [], dropped: 0 };
+    chats.set(id, chat);
+    if (add(chat, entry, names)) known = true;
+  }
+  const all = [...whole, ...chats.values()];
+  const [first] = all;
+  if (first !== undefined) first.dropped += lost;
+  return known ? all : null;
+}
+
+const TIME = String.raw`\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?`;
+/** `**User:** Good morning`, `## Assistant (2026-03-01 09:00)`, `[2026-03-01 09:00] User: Good morning`. */
+const TURN = new RegExp(
+  String.raw`^(?<head>#{1,6} +)?(?:[[(](?<before>${TIME})[\])] *)?(?<bold>\*\*|__)?(?<name>\p{L}[\p{L}\p{N} _-]{0,30})` +
+    String.raw`(?:\k<bold>)?(?: *[[(](?<after>${TIME})[\])])?(?<colon> *:(?:\k<bold>)?)?(?<rest>.*)$`,
+  'u',
+);
+const OTHERS = new Set([
+  'system',
+  'developer',
+  'tool',
+  'tool call',
+  'tool result',
+  'tool output',
+  'function',
+]);
+const FENCE = /^ {0,3}(?:```|~~~)/;
+
+/** A transcript, with who speaks at the start of a line. */
+function inMarkdown(text: string, names: ReadonlySet<string>): OldChat[] | null {
+  const chat: OldChat = { said: [], dropped: 0 };
+  let open: { who: Speaker | null; at: number | null; lines: string[] } | null = null;
+  let isCode = false;
+  const close = (): void => {
+    const words = open?.lines.join('\n').trim() ?? '';
+    if (open?.who != null && words !== '') chat.said.push({ who: open.who, text: words, at: open.at });
+    else if (open?.who === null) chat.dropped++;
+  };
+  for (const line of text.split('\n')) {
+    if (FENCE.test(line)) isCode = !isCode;
+    const turn = isCode ? undefined : TURN.exec(line.trimEnd())?.groups;
+    const { name = '', rest = '', head, colon, before, after } = turn ?? {};
+    const isMark = colon !== undefined || (head !== undefined && rest.trim() === '');
+    const said = name.trim().toLowerCase();
+    const who = isMark && turn !== undefined ? speakerOf(said, names) : null;
+    if (who === null && !(isMark && OTHERS.has(said))) {
+      open?.lines.push(line);
+      continue;
+    }
+    close();
+    open = { who, at: momentOf(before ?? after), lines: [rest] };
+  }
+  close();
+  const speaks = (who: Speaker): boolean => chat.said.some((m) => m.who === who);
+  return speaks('owner') && speaks('assistant') ? [chat] : null;
+}
+
+/**
+ * The conversations of a file, or null when nothing in it looks like one: then nobody guesses. `names`: what the bots of
+ * the old assistant were called, as some write that and not "assistant".
+ */
+export async function chatsIn(
+  path: string,
+  text: string,
+  names: ReadonlySet<string>,
+): Promise<OldChat[] | null> {
+  const plain = text.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
+  if (/\.md$/i.test(path)) return inMarkdown(plain, names);
+  if (/\.jsonl$/i.test(path)) return await inLines(plain, names);
+  try {
+    return inJson(JSON.parse(plain), names);
+  } catch {
+    // Some write one entry on each line and call it `.json` all the same.
+    return await inLines(plain, names);
+  }
+}
