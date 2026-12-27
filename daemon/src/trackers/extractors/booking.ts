@@ -100,7 +100,8 @@ const RETURN_LABEL =
   /\b(?:return|drop[ -]?off|rückgabe|devolución|restitution|riconsegna|devolução|inleveren)\b/u;
 const AT_PLACE = /^(?: (?:location|place|desk))?(?: (?:is|changed to|moved to|now at|at|to))? ?[:,-]?\s?$/u;
 const RETURN_INSTRUCTION =
-  /(?:^|\n)(?:return|drop[ -]?off) (?:your|the) (?:rental )?(?:car|vehicle) (?:at|to) $/u;
+  /(?:^|\n|[.!?;] )(?:return|drop[ -]?off) (?:your|the) (?:rental )?(?:car|vehicle) (?:at|to) $/u;
+const PICKUP_PLACE = /(?:the )?pick[ -]?up (?:location|place|desk)(?=[.!;]|$)/mu;
 const SAME_DESK =
   /(?:^|[.!?;] )(?:return|drop[ -]?off)(?: location)?:? (?:to |at |same (?:location )?as )(?:the )?pick[ -]?up\b/mu;
 
@@ -108,6 +109,8 @@ const SAME_DESK =
 function namesReturn(text: string, place: string, end: When | null): boolean {
   const all = linesOf(text).map(folded).join('\n');
   if (SAME_DESK.test(all)) return true;
+  const pickups = all.split(PICKUP_PLACE);
+  if (pickups.slice(0, -1).some((before) => RETURN_INSTRUCTION.test(before))) return true;
   const parts = all.split(folded(place));
   // An unlabelled timetable can give the return hour between the two mentions of the place.
   return parts.slice(0, -1).some((before, i) => {

@@ -43,6 +43,14 @@ test('trips.reader: a car can come back to the same desk only when the mail says
   assert.equal(read('Pick-up: Lisbon Airport. Return the car to Porto. Lisbon Airport desk closed.'), null);
   assert.equal(read('Pick-up: Lisbon Airport. Return to the pick-up location.'), rental.startPlace);
   assert.equal(read('Pick-up: Lisbon Airport\nDrop-off: same as pickup.'), rental.startPlace);
+  assert.equal(read('Pick-up: Lisbon Airport. Return the car to the pick-up location.'), rental.startPlace);
+  assert.equal(
+    read('Pick-up: Lisbon Airport\nDrop off your rental vehicle at the pickup desk.'),
+    rental.startPlace,
+  );
+  assert.equal(read('Pick-up: Lisbon Airport. Do not return the car to the pick-up location.'), null);
+  assert.equal(read('Pick-up: Lisbon Airport. Return the car to the pick-up location or Porto.'), null);
+  assert.equal(read('Pick-up: Lisbon Airport. Return the car at the pick-up time.'), null);
 });
 
 test('reminders.return: a rental changed from Porto to the pick-up desk goes back to Lisbon', async (t) => {
