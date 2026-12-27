@@ -125,7 +125,7 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   turns.push(call('draft_message', letter), says('It is on the card.'));
   assert.equal(await d.ask(talk, 'Answer Dana that the plan comes tomorrow.'), 'succeeded');
   const { cardId } = draft();
-  assert.deepEqual(turns, []);
+  assert.equal(turns.length, 0);
   turns.push(send());
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder);
