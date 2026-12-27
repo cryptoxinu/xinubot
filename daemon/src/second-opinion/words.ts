@@ -137,7 +137,7 @@ const BACK: ReadonlySet<string> = new Set<string>([
 const THING = '(?:second opinion|zweite meinung|zweitmeinung)';
 const IT = `(?:(?:the|that|this|your|my|any|a|another|die|diese|deine|meine|eine) )?${THING}(?: ${FROM})?(?: ${OF_IT})?`;
 const NOT = "(?:do not|don't|dont|never|no need to|not)";
-const ENDING = `(?:stop|stopping|cancel|cancell?ing|drop|dropping|forget|skip|skipping|undo|abort|scrap|withdraw|revoke|leave|leave out|call off|take back|no|not|without|no more|no need for|stopp|stoppe|storniere|vergiss|streich|streiche|lass|brich|keine|ohne|hol keine)`;
+const ENDING = `(?:stop|stopping|cancel|cancell?ing|drop|dropping|forget|forget about|skip|skipping|undo|abort|scrap|withdraw|revoke|leave|leave out|call off|take back|no|not|without|no more|no need for|stopp|stoppe|storniere|vergiss|streich|streiche|lass|brich|keine|ohne|hol keine)`;
 const ENDED = `(?:(?:is|be|to be|ist|wird) )?(?:cancell?ed|stopped|dropped|withdrawn|off|not needed|no longer needed|unnecessary|ab|abbrechen|absagen|stoppen|stornieren|streichen|vergessen|weglassen|sein|sein lassen|bleiben lassen|weg|nicht|doch nicht|nicht mehr|nicht nötig|unnötig|abgebrochen|gestoppt|storniert)`;
 const WITHDRAWS = new RegExp(
   `^(?:(?:(?:no|actually|wait|nein) )?(?:${[
@@ -193,7 +193,7 @@ function endsBack(lines: readonly string[], at: number): boolean {
 
 const DENIES =
   /(?<!\p{L})(?:cancel\p{L}*|stop\p{L}*|drop|dropping|forget|skip|skipping|undo|abort|scrap|withdraw|revoke|no|not|never|dont|\p{L}+n't|without|brich|vergiss|stornier\p{L}*|streich\p{L}*|lass|kein\p{L}*|nicht|ohne)(?!\p{L})/u;
-const DENIED = new RegExp(`^(?:${DENIES.source})`, 'u');
+const DENIED = new RegExp(`^(?:(?:i|we) )?(?:do )?(?:${DENIES.source})`, 'u');
 const NAMES_WISH = new RegExp(`${THING}|ask(?:ing)? ${OTHER}`, 'g');
 /** A line that ends so goes on in the next one. */
 const GOES_ON =
