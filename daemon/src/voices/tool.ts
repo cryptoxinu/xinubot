@@ -36,11 +36,11 @@ const SCHEMA = {
         },
       },
     },
-    brief: { type: 'string', description: 'what it must achieve' },
-    points: { ...TEXTS, description: 'facts to include' },
+    brief: TEXT,
+    points: TEXTS,
     verbatim: TEXTS,
     subject: TEXT,
-    thread: { type: 'object', description: 'the ref a read gave' },
+    thread: { type: 'object', description: 'ref from read' },
     attachments: { type: 'array', items: { type: 'object' } },
     replaces: {
       type: 'object',
@@ -48,7 +48,7 @@ const SCHEMA = {
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
-    desk: { type: 'string', description: 'Only as given by the trips tracker, for review.' },
+    desk: { type: 'string', description: 'Trips tracker value only. Set intent to review.' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -185,7 +185,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      'Write to, tell or answer somebody for the owner, as the owner would: a mail, a Slack message or a text. Give the aim and the facts, no wording. It makes a draft for the owner.',
+      "Write to, tell or answer someone by mail, Slack or text. Give only the goal and facts for a draft in the owner's voice.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
