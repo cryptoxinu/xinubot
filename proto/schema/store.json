@@ -2581,13 +2581,20 @@
       "columns": {
         "kind": { "type": "text", "mark": "metadata" },
         "day": { "type": "text", "mark": "metadata" },
-        "value": { "type": "integer", "mark": "content" },
+        "value": { "type": "integer", "optional": true, "mark": "content" },
         "unit": { "type": "text", "mark": "metadata" },
         "read_at": { "type": "integer", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["kind", "day"]
+    },
+    "health_runs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
     },
     "pushes": {
       "columns": {

@@ -492,8 +492,9 @@
       "description": "kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["kinds", "holds"],
+      "required": ["revision", "kinds", "holds"],
       "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
         "kinds": { "type": "array", "items": { "$ref": "#/$defs/HealthKind" }, "maxItems": 4 },
         "holds": { "type": "boolean" },
         "first": { "$ref": "#/$defs/OwnDay" }

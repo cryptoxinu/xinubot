@@ -639,19 +639,7 @@
           "type": "array",
           "items": { "$ref": "entities.json#/$defs/VaultChip" },
           "maxItems": 200
-        },
-        "health": { "$ref": "#/$defs/HealthSpan" }
-      }
-    },
-    "HealthSpan": {
-      "description": "Which days of the owner's own numbers an app draws here. It asks `GET /health-days` each time; no number stands in the card.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kinds", "from", "to"],
-      "properties": {
-        "kinds": { "$ref": "common.json#/$defs/HealthKinds" },
-        "from": { "$ref": "common.json#/$defs/OwnDay" },
-        "to": { "$ref": "common.json#/$defs/OwnDay" }
+        }
       }
     },
     "NoticeOther": {

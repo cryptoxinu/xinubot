@@ -745,11 +745,13 @@ public typealias HealthKinds = [HealthKind]
 
 /// kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.
 public struct HealthState: Codable, Sendable, Equatable {
+  public var revision: Int
   public var kinds: [HealthKind]
   public var holds: Bool
   public var first: OwnDay?
 
-  public init(kinds: [HealthKind], holds: Bool, first: OwnDay? = nil) {
+  public init(revision: Int, kinds: [HealthKind], holds: Bool, first: OwnDay? = nil) {
+    self.revision = revision
     self.kinds = kinds
     self.holds = holds
     self.first = first

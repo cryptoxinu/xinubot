@@ -1547,6 +1547,7 @@ public struct OwnerLinkRelay: Codable, Sendable, Equatable {
 public struct OwnerHealthKinds: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
+  public var revision: Int
   public var expiresAt: Int
   public var epoch: Int
   public var deviceId: String
@@ -1554,9 +1555,10 @@ public struct OwnerHealthKinds: Codable, Sendable, Equatable {
   public var kinds: [Kinds]
   public var from: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, kinds: [Kinds], from: String? = nil) {
+  public init(revision: Int, expiresAt: Int, epoch: Int, deviceId: String, nonce: String, kinds: [Kinds], from: String? = nil) {
     self.v = 1
     self.kind = "health_kinds"
+    self.revision = revision
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
@@ -1566,16 +1568,18 @@ public struct OwnerHealthKinds: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, kinds, from
+    case v, kind, revision, expiresAt, epoch, deviceId, nonce, kinds, from
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "kinds", "from"])
+    try decoder.allowOnly(["v", "kind", "revision", "expiresAt", "epoch", "deviceId", "nonce", "kinds", "from"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
     self.kind = try values.decode(String.self, forKey: .kind)
     try decoder.require(self.kind == "health_kinds", "kind")
+    self.revision = try values.decode(Int.self, forKey: .revision)
+    try decoder.require((0...9007199254740991).contains(self.revision), "revision")
     self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
     try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
     self.epoch = try values.decode(Int.self, forKey: .epoch)

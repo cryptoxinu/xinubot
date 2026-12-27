@@ -392,7 +392,6 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "GrantRenewalCard": GrantRenewalCard.self,
   "NoticeAction": NoticeAction.self,
   "NoticeCard": NoticeCard.self,
-  "HealthSpan": HealthSpan.self,
   "NoticeOther": NoticeOther.self,
   "NoticeRaise": NoticeRaise.self,
   "NoticePlace": NoticePlace.self,

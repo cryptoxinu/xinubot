@@ -4130,11 +4130,12 @@
       }
     },
     "HealthDaysReport": {
-      "description": "What the phone read at readAt, by the days of zone.",
+      "description": "What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "zone", "readAt", "days"],
+      "required": ["clientOpId", "revision", "zone", "readAt", "days"],
       "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "zone": { "type": "string", "maxLength": 64 },
         "readAt": { "$ref": "common.json#/$defs/Millis" },

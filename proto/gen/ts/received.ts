@@ -189,6 +189,7 @@ export type HealthKinds = HealthKind[];
 
 /** kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again. */
 export interface HealthState {
+  revision: number;
   kinds: HealthKind[];
   holds: boolean;
   first?: OwnDay;
@@ -2195,14 +2196,6 @@ export interface NoticeCard {
   opens?: NoticePlace;
   other?: NoticeOther;
   chips?: VaultChip[];
-  health?: HealthSpan;
-}
-
-/** Which days of the owner's own numbers an app draws here. It asks `GET /health-days` each time; no number stands in the card. */
-export interface HealthSpan {
-  kinds: HealthKinds;
-  from: OwnDay;
-  to: OwnDay;
 }
 
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
@@ -5236,8 +5229,9 @@ export interface HealthReading {
   value?: number;
 }
 
-/** What the phone read at readAt, by the days of zone. */
+/** What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused. */
 export interface HealthDaysReport {
+  revision: number;
   clientOpId: ClientOpId;
   zone: string;
   readAt: Millis;
@@ -7494,7 +7488,6 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
-  "HealthSpan": HealthSpan;
   "NoticeOther": NoticeOther;
   "NoticeRaise": NoticeRaise;
   "NoticePlace": NoticePlace;

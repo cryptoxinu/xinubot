@@ -7839,14 +7839,16 @@ public struct HealthReading: Codable, Sendable, Equatable {
   }
 }
 
-/// What the phone read at readAt, by the days of zone.
+/// What the phone read at readAt, by the days of zone. revision: of the switch when it was read; an older one is refused.
 public struct HealthDaysReport: Codable, Sendable, Equatable {
+  public var revision: Int
   public var clientOpId: ClientOpId
   public var zone: String
   public var readAt: Millis
   public var days: [HealthReading]
 
-  public init(clientOpId: ClientOpId, zone: String, readAt: Millis, days: [HealthReading]) {
+  public init(revision: Int, clientOpId: ClientOpId, zone: String, readAt: Millis, days: [HealthReading]) {
+    self.revision = revision
     self.clientOpId = clientOpId
     self.zone = zone
     self.readAt = readAt
