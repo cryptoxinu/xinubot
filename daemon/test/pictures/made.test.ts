@@ -289,7 +289,12 @@ test('made.purge: with its card the words go, and with them the picture', async 
     authority: d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject,
   });
   await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === 1);
-  assert.deepEqual([made(d), cards(d)], [[], []]);
+  assert.deepEqual(made(d), []);
+  // As of every card that is purged, only the mark of it stays.
+  assert.deepEqual(
+    cards(d).map((c) => Object.keys(c)),
+    [['purged']],
+  );
   assert.deepEqual(d.rows('SELECT sha256 FROM blobs WHERE sha256 = ?', blob), []);
 });
 
