@@ -57,6 +57,7 @@ import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { type LookupOptions, lookupModule } from './tasks/lookup/module.ts';
 import { tasksModule } from './tasks/module.ts';
 import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
@@ -106,6 +107,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: a Chrome without a window. */
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** For tests: what is known of their sites. */
+  lookup?: Pick<LookupOptions, 'sites'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -166,7 +169,13 @@ export const modules = (o: {
     // Trackers that stay in step with a sheet that the owner keeps (L94).
     ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
-    ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
+    // The places of such a task are looked up and compared (L89d). Its end of a run comes before that of the task.
+    ...(o.waits === undefined
+      ? [
+          { module: lookupModule({ ...o.lookup, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+          { module: tasksModule() },
+        ]
+      : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.

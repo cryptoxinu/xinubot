@@ -45,6 +45,10 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_examples', columns: ['x.wish'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
   {
+    ...{ table: 'task_offers', columns: ['x.kind', 'x.fields', 'x.total', 'x.cash', 'x.link'] },
+    ...{ at: 'x.seen_at', thread: 'r.thread_id', join: 'JOIN runs r ON r.id = x.run_id' },
+  },
+  {
     table: 'doc_edits',
     columns: ['x.path', 'x.diff', 'x.online'],
     at: 'x.created_at',
