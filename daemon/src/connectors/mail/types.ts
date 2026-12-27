@@ -116,6 +116,8 @@ export interface Leaving {
 export interface ListFacts {
   /** As the sender writes it. */
   name: string;
+  /** Of the identifier in brackets, when there is one unambiguous List-ID. */
+  listIdDigest: string | null;
   /** Null: there is no safe way. */
   leave: Leaving | null;
 }

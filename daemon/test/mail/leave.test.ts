@@ -11,7 +11,7 @@ import { XinuError } from '../../src/errors.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import type { Called } from '../../src/tools/types.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { type AtWork, until } from '../support/engine-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
@@ -91,6 +91,16 @@ test('leave.header: the one https address of the one header is taken, and whatev
   assert.doesNotMatch(named('A\r\n B\u202e <x.example>') ?? '', /[\r\n\u202e]/);
   assert.equal(read({ 'List-Id': [] })?.name, '');
   assert.equal(read({ 'List-Id': [], 'List-Unsubscribe': [] }), null, 'it is of no list');
+});
+
+test('leave.header: one list identifier survives changes of name and is kept only as a digest', () => {
+  const digest = (id: string | string[]) => read({ 'List-Id': id })?.listIdDigest;
+  const news = digest('News <news.example.com>');
+  assert.match(news ?? '', /^[0-9a-f]{64}$/);
+  assert.equal(digest('<NEWS.example.com>'), news);
+  assert.notEqual(digest('News <offers.example.com>'), news);
+  for (const id of [[], ['<a.example>', '<b.example>'], 'News', 'News <>', '<a.example> <b.example>'])
+    assert.equal(digest(id), null);
 });
 
 /** A stranger hands on a real mail of a firm, adds both lines and signs them. Both signatures are right. */
@@ -374,6 +384,7 @@ both('leave.changed: what is not as the owner saw it any more goes nowhere', asy
   x.web.set('news.example.com/other', {});
   const changes: ((m: Mail) => void)[] = [
     (m) => (m.headers = put(x, p, { 'List-Unsubscribe': '<https://news.example.com/other>' }).headers),
+    (m) => (m.headers = put(x, p, { 'List-Id': 'News of the firm <other.example.com>' }).headers),
     (m) => (m.folder = 'spam'),
     (m) => (m.headers = []),
     (m) => x.box(sam).remove(m.id),
@@ -408,6 +419,17 @@ both(
     await x.clock.advance(10 * 60_000);
     assert.equal(there(x).length, 1);
     await w.end();
+    const card = await review(x, id, put(x, p));
+    assert.match(card, /It is unclear whether this list received your request/);
+    assert.doesNotMatch(card, /You asked this list before/);
+    assert.equal(there(x).length, 1);
+    // A fresh approval can succeed without changing what is known about the earlier attempt.
+    answers(x, { status: 202 });
+    await review(x, id, put(x, p), 'once');
+    const bothAttempts = await review(x, id, put(x, p));
+    assert.match(bothAttempts, /It is unclear whether this list received your request/);
+    assert.match(bothAttempts, /You asked this list before/);
+    assert.equal(there(x).length, 2);
   },
 );
 
@@ -446,38 +468,131 @@ both(
 const cardOf = async (x: MailTest, c: Called): Promise<string> =>
   new TextDecoder().decode(await readBlob(x.port('blobs'), actionOf(x, c).payloadBlob));
 
-both(
-  'leave.card: the owner sees an outside destination, spam and previous requests',
-  async (x, id, p) => {
-    const text = async (m: Mail, answer: 'once' | 'deny'): Promise<string> => {
-      const w = await x.atWork();
-      const c = await leave(x, w, id, m);
-      const card = await cardOf(x, c);
-      await says(x, w, c, answer);
-      await w.end();
-      return card;
-    };
-    answers(x, {});
-    const foreign = /chose a destination outside/;
-    const spam = /is in spam/;
-    const before = /asked this list before/;
-    const own = await text(put(x, p), 'deny');
-    for (const no of [foreign, spam, before]) assert.doesNotMatch(own, no);
+async function review(x: MailTest, id: string, m: Mail, answer: 'once' | 'deny' = 'deny'): Promise<string> {
+  const w = await x.atWork();
+  const c = await leave(x, w, id, m);
+  assert.equal(c.wait?.needs, 'approval', textOf(c));
+  const card = await cardOf(x, c);
+  await says(x, w, c, answer);
+  await w.end();
+  return card;
+}
 
-    const other = put(x, p, { 'List-Unsubscribe': '<https://other.example.net/leave?u=sam>' });
-    const card = await text(other, 'deny');
-    assert.match(card, /goes to:\n {4}other\.example\.net\n/);
-    assert.match(card, /The sender chose a destination outside example\.com\./);
-    assert.doesNotMatch(card, /\/leave|u=sam/);
-    assert.ok(x.web.asked.every((a) => a.host !== 'other.example.net'));
-    assert.match(await text(put(x, p, {}, { folder: 'spam' }), 'deny'), spam);
-    // Only a request to this list should appear on the next card.
-    assert.doesNotMatch(await text(put(x, p), 'once'), before);
-    assert.match(await text(put(x, p), 'deny'), /You asked this list before, on \d{4}-\d\d-\d\d\./);
-    assert.doesNotMatch(
-      await text(put(x, p, { 'List-Id': '"Offers" <offers.example.com>' }), 'deny'),
-      before,
-    );
-    assert.equal(there(x).length, 1);
+both('leave.history: a crash after dispatch can precede the request', async (x, id, p) => {
+  answers(x, {});
+  const w = await x.atWork();
+  const c = await leave(x, w, id, put(x, p));
+  const action = actionOf(x, c);
+  const kill = x.killAt('after_dispatch_commit');
+  const interrupted = says(x, w, c).catch((error: unknown) => {
+    if (!kill.happened()) throw error;
+  });
+  await Promise.race([interrupted, until('dispatch committed', kill.happened)]);
+  await kill.restarted();
+  await x.f.host?.need('mail');
+  assert.equal(x.action(action.id).state, 'unconfirmed');
+  const card = await review(x, id, put(x, p));
+  assert.match(card, /It is unclear whether this list received your request/);
+  assert.doesNotMatch(card, /You asked this list before/);
+  assert.deepEqual(there(x), []);
+});
+
+both(
+  'leave.history: the same sender can run several lists, rename one or omit its name',
+  async (x, id, p) => {
+    answers(x, { status: 202 });
+    const card = (name: string | string[], answer: 'once' | 'deny' = 'deny') =>
+      review(x, id, put(x, p, { 'List-Id': name }), answer);
+    const before = /You asked this list before/;
+    await card('News <news.example.com>', 'once');
+    assert.doesNotMatch(await card('News <offers.example.com>'), before);
+    assert.match(await card('New title <news.example.com>'), before);
+    assert.match(await card('<news.example.com>'), before);
+    assert.doesNotMatch(await card('<offers.example.com>'), before);
+    const unnamed = put(x, p, { 'List-Id': [] });
+    await review(x, id, unnamed, 'once');
+    assert.match(await review(x, id, unnamed), /You asked to leave using this message/);
+    assert.doesNotMatch(await card([]), /You asked|same name|unclear/);
+    assert.equal(there(x).length, 2);
   },
 );
+
+both('leave.history: old targets give evidence of a name, never proof of list identity', async (x, id, p) => {
+  answers(x, {});
+  const w = await x.atWork();
+  const c = await leave(x, w, id, put(x, p));
+  await says(x, w, c);
+  const a = actionOf(x, c);
+  assert.equal(a.state, 'confirmed');
+  await w.end();
+  const { sender, listName, listIdDigest, ...rest } = a.target;
+  assert.ok(listIdDigest);
+  for (const fields of [
+    { from: sender, list: listName },
+    { sender, listName },
+  ]) {
+    x.tx((t) =>
+      t
+        .prepare('UPDATE actions SET target = ? WHERE id = ?')
+        .run([JSON.stringify({ ...rest, ...fields }), a.id]),
+    );
+    const card = await review(x, id, put(x, p));
+    assert.match(card, /You asked a list with the same name and sender to take you off on \d{4}-\d\d-\d\d/);
+    assert.doesNotMatch(card, /You asked this list before/);
+    assert.doesNotMatch(
+      await review(x, id, put(x, p, { 'List-Id': 'Offers <offers.example.com>' })),
+      /same name/,
+    );
+  }
+  assert.equal(there(x).length, 1);
+});
+
+both('leave.history: an approval from before list identifiers were kept cannot be used', async (x, id, p) => {
+  answers(x, {});
+  const mail = x
+    .port('toolRegistry')
+    .all()
+    .find((tool) => tool.name === 'mail');
+  if (mail?.facts === undefined) assert.fail('missing mail facts');
+  const facts = mail.facts.bind(mail);
+  // Sign the old target with today's disclosure, so the payload check alone cannot stop it.
+  mail.facts = async (...args) => {
+    const found = await facts(...args);
+    const target = { ...found.target };
+    delete target['listIdDigest'];
+    return { ...found, target };
+  };
+  try {
+    const w = await x.atWork();
+    const c = await leave(x, w, id, put(x, p));
+    assert.equal(actionOf(x, c).target['listIdDigest'], undefined);
+    assert.match(textOf(await says(x, w, c)), /nothing went out/i);
+    assert.deepEqual(there(x), []);
+    await w.end();
+  } finally {
+    mail.facts = facts;
+  }
+});
+
+both('leave.card: the owner sees an outside destination, spam and previous requests', async (x, id, p) => {
+  const text = (m: Mail, answer: 'once' | 'deny') => review(x, id, m, answer);
+  answers(x, {});
+  const foreign = /chose a destination outside/;
+  const spam = /is in spam/;
+  const before = /asked this list before/;
+  const own = await text(put(x, p), 'deny');
+  for (const no of [foreign, spam, before]) assert.doesNotMatch(own, no);
+
+  const other = put(x, p, { 'List-Unsubscribe': '<https://other.example.net/leave?u=sam>' });
+  const card = await text(other, 'deny');
+  assert.match(card, /goes to:\n {4}other\.example\.net\n/);
+  assert.match(card, /The sender chose a destination outside example\.com\./);
+  assert.doesNotMatch(card, /\/leave|u=sam/);
+  assert.ok(x.web.asked.every((a) => a.host !== 'other.example.net'));
+  assert.match(await text(put(x, p, {}, { folder: 'spam' }), 'deny'), spam);
+  // Only a request to this list should appear on the next card.
+  assert.doesNotMatch(await text(put(x, p), 'once'), before);
+  assert.match(await text(put(x, p), 'deny'), /You asked this list before, on \d{4}-\d\d-\d\d\./);
+  assert.doesNotMatch(await text(put(x, p, { 'List-Id': '"Offers" <offers.example.com>' }), 'deny'), before);
+  assert.equal(there(x).length, 1);
+});

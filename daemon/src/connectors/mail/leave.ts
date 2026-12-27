@@ -20,16 +20,28 @@ export function listOf(
   { from, authenticated }: Pick<Head, 'from' | 'authenticated'>,
   says: (lines: readonly HeaderLine[]) => string | undefined,
 ): ListFacts | null {
-  const [id] = valuesOf(lines, 'list-id');
+  const [id, ...others] = valuesOf(lines, 'list-id');
   if (id === undefined && valuesOf(lines, 'list-unsubscribe').length === 0) return null;
   const way = wayIn(lines);
-  const name = nameIn(id ?? '');
-  if (way === null || from === null || authenticated !== 'pass') return { name, leave: null };
+  const list = { name: nameIn(id ?? ''), listIdDigest: others.length === 0 ? digestOf(id ?? '') : null };
+  if (way === null || from === null || authenticated !== 'pass') return { ...list, leave: null };
   const signers = signersOf(lines, says(lines), domainOf(from.handle.value));
-  if (signers.length === 0) return { name, leave: null };
+  if (signers.length === 0) return { ...list, leave: null };
   // When a provider's finding matches several signatures, all must agree before we omit the warning.
   const isSenders = signers.some((group) => group.every((by) => signsFor(by, way.host)));
-  return { name, leave: { ...way, isSenders } };
+  return { ...list, leave: { ...way, isSenders } };
+}
+
+/** Compare the full identifier without its display name, before any masking or shortening for the card. */
+function digestOf(value: string): string | null {
+  const id = /^[^<>]*<([^<>\s]+)>\s*$/.exec(value)?.[1];
+  if (
+    id === undefined ||
+    !id.includes('.') ||
+    !id.split('.').every((s) => /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+$/i.test(s))
+  )
+    return null;
+  return createHash('sha256').update(id.toLowerCase()).digest('hex');
 }
 
 /** `News of the firm <news.firm.example>`: the words, or what stands in the brackets when there are none. */

@@ -32,6 +32,7 @@ interface Target {
   messageId: string;
   sender: string;
   listName: string;
+  listIdDigest: string | null;
   host: string;
   addressDigest: string;
 }
@@ -61,7 +62,8 @@ async function look(p: MailToolParts, ref: MailRef, ctx: ToolContext): Promise<F
     ...{ account, leave, inSpam: w.spam },
     target: {
       ...{ account: account.id, threadId, messageId, sender: from.handle.value },
-      ...{ listName: p.mask(list.name).text, host: leave.host, addressDigest: leave.digest },
+      ...{ listName: p.mask(list.name).text, listIdDigest: list.listIdDigest },
+      ...{ host: leave.host, addressDigest: leave.digest },
     },
   };
 }
@@ -70,7 +72,6 @@ async function look(p: MailToolParts, ref: MailRef, ctx: ToolContext): Promise<F
 function cardText(p: MailToolParts, found: Found, stepId: string): string {
   const { account, target, leave, inSpam } = found;
   const { sender, listName, host } = target;
-  const asked = askedOn(p, target, stepId);
   return [
     'Ask a mailing list to take you off',
     `The list, as it calls itself:\n    ${listName === '' ? '(no name)' : listName}`,
@@ -79,27 +80,64 @@ function cardText(p: MailToolParts, found: Found, stepId: string): string {
     `The request goes to:\n    ${host}`,
     ...(leave.isSenders ? [] : [`The sender chose a destination outside ${domainOf(sender)}.`]),
     ...(inSpam ? ['This message is in spam.'] : []),
-    ...(asked === null ? [] : [`You asked this list before, on ${asked}.`]),
+    ...history(p, found, stepId),
     'The site sees your home IP address and learns that someone reads this mailbox.',
   ].join('\n');
 }
 
 /**
- * The destination can change with each message. Match past requests by mailbox, sender and list name.
- * Exclude this step because it already has a row when we check the card again at dispatch.
+ * The destination can change with each message. Without a List-ID only the same mail is a match.
+ * Older targets lack the digest field altogether. Their names are clues only, never approval data.
+ * Dispatch precedes the HTTP call, so keep uncertain attempts separate and exclude this step on recheck.
  */
-function askedOn(p: MailToolParts, { account, sender, listName }: Target, stepId: string): string | null {
+function history(p: MailToolParts, { account, target }: Found, stepId: string): string[] {
+  const { sender, listIdDigest, listName, messageId, threadId } = target;
   return p.store().readTx((r) => {
-    const row = r
+    const rows = r
       .prepare(
-        `SELECT max(dispatched_at) AS at FROM actions
-         WHERE tool = 'mail' AND operation = ? AND account = ? AND step_id <> ?
-           AND state IN ('dispatched', 'confirmed', 'unconfirmed')
-           AND json_extract(target, '$.sender') = ? AND json_extract(target, '$.listName') = ?`,
+        `WITH prior AS (
+           SELECT dispatched_at, state = 'confirmed' AS confirmed,
+             CASE
+               WHEN json_extract(target, '$.listIdDigest') = :listIdDigest THEN 'list'
+               WHEN :listIdDigest IS NULL AND json_extract(target, '$.listIdDigest') IS NULL
+                 AND json_extract(target, '$.threadId') = :threadId
+                 AND json_extract(target, '$.messageId') = :messageId THEN 'message'
+               WHEN json_type(target, '$.listIdDigest') IS NULL AND :listName <> ''
+                 AND coalesce(json_extract(target, '$.listName'), json_extract(target, '$.list')) = :listName
+                 THEN 'name'
+             END AS matched
+           FROM actions WHERE tool = 'mail' AND operation = :operation AND account = :account
+             AND binding = :binding AND step_id <> :stepId AND dispatched_at IS NOT NULL
+             AND state IN ('dispatched', 'confirmed', 'unconfirmed')
+             AND coalesce(json_extract(target, '$.sender'), json_extract(target, '$.from')) = :sender
+         )
+         SELECT matched, confirmed, max(dispatched_at) AS at FROM prior WHERE matched IS NOT NULL
+         GROUP BY matched, confirmed ORDER BY at DESC, matched, confirmed DESC`,
       )
-      .get([LEAVE, account, stepId, sender, listName]);
-    const at = row?.['at'] ?? null;
-    return at === null ? null : dayOf(Number(at), ownerZone(r)).name;
+      .all({
+        operation: LEAVE,
+        account: account.id,
+        binding: account.binding,
+        stepId,
+        sender,
+        listIdDigest,
+        listName,
+        messageId,
+        threadId,
+      });
+    if (rows.length === 0) return [];
+    const zone = ownerZone(r);
+    return rows.map((row) => {
+      const day = dayOf(Number(row['at']), zone).name;
+      if (row['matched'] === 'name')
+        return row['confirmed'] === 1
+          ? `You asked a list with the same name and sender to take you off on ${day}. It may be a different list.`
+          : `A request from ${day} may not have reached a list with the same name and sender. It may be a different list.`;
+      if (row['confirmed'] !== 1) return `It is unclear whether this list received your request from ${day}.`;
+      return row['matched'] === 'message'
+        ? `You asked to leave using this message on ${day}.`
+        : `You asked this list before, on ${day}.`;
+    });
   });
 }
 
