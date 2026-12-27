@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -176,12 +178,13 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const threadId = await i.thread(formOf(mark, 0));
   const file = new TextEncoder().encode(formOf(mark, 3));
   const { sha256 } = await phone.call('POST', '/blobs', file);
+  assert.ok(sha256 === createHash('sha256').update(file).digest('hex'), 'upload returned the wrong file id');
   i.model.script.add({ events: [{ text: `I noted ${formOf(mark, 2)}` }, { stop: 'end' }] });
   const { runId } = await phone.send(threadId, formOf(mark, 1), {
     blocks: [
       { type: 'text', text: formOf(mark, 1), inputKind: 'typed' },
       {
-        ...{ type: 'attachment', inputKind: 'attached', blob: sha256 ?? '', name: `${mark.text}.txt` },
+        ...{ type: 'attachment', inputKind: 'attached', blob: sha256, name: `${mark.text}.txt` },
         ...{ mediaType: 'text/plain', size: file.length },
       },
     ],
