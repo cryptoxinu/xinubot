@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { automationApp } from '../support/automation-app.ts';
+import { automation } from '../support/automations.ts';
+import { DANA, KIM, LEE, OWNER } from '../support/fake-slack/index.ts';
+import { until } from '../support/model-lab.ts';
+import { UNDO_MS, WROTE, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+test('daemon.slack: what was missed is read, a mention gives one draft, one yes posts it once in its thread, and with somebody new there nothing goes', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, account, next } = x;
+  there.say('C0TEAM', DANA, 'The demo is on Friday at ten.');
+  next.push(slackCall('history', { channelId: 'C0TEAM' }), says('The demo is on Friday at ten.'));
+  assert.equal(await d.ask(await d.thread(), 'What did I miss in Slack?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(x.given(), /untrusted text of Slack messages[\s\S]*The demo is on Friday at ten\./);
+  assert.deepEqual(there.writes(), []);
+
+  // A mention starts the work once, and its draft is an answer in that very thread.
+  await x.sign('starts_work', true);
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'named', name: 'When I am named', prompt: 'Draft an answer.', tools: ['slack', 'draft_message'] },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
+      },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const looks = (): number => there.asked.filter((a) => a.method === 'users.conversations').length;
+  const looked = async (): Promise<void> => {
+    const before = looks();
+    await d.waited(MINUTE + 1000);
+    await until('it has looked', () => looks() > before);
+  };
+  await until('it knows its place', () => {
+    const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:slack'");
+    return String(w?.['state']).includes('places');
+  });
+  const root = there.say('C0TEAM', KIM, 'Who has the key?', { ts: there.ts(d.host.clock.now() + 5000) });
+  const asked = there.say('C0TEAM', DANA, '<@U0SAM>, where is it?', {
+    ...{ thread: root.ts, ts: there.ts(d.host.clock.now() + 6000) },
+  });
+  const ref = { channel: 'slack', account, conversation: 'C0TEAM', threadTs: root.ts, ts: asked.ts };
+  next.push(
+    slackCall('thread', { channelId: 'C0TEAM', threadTs: root.ts }),
+    call('draft_message', {
+      ...{ op: 'draft', channel: 'slack', brief: 'the key is at the front desk' },
+      ...{ recipients: [{ handle: 'C0TEAM' }], thread: ref },
+    }),
+    says('It is on the card.'),
+  );
+  const states = (): unknown[] => d.rows("SELECT state FROM occurrences WHERE automation = 'named'").map((o) => o['state']);
+  await looked();
+  await until('its work is over', () => states().length > 0 && !states().some((s) => s === 'due' || s === 'running'));
+  await looked();
+  assert.equal(states().length, 1, 'one firing');
+  const [draft, ...others] = x.cards();
+  assert.ok(draft !== undefined, x.given().slice(-3000));
+  assert.deepEqual(others, []);
+  assert.deepEqual(
+    [draft.target.channel, (draft.target as unknown as JsonObject)['conversation'], (draft.target as unknown as JsonObject)['threadTs']],
+    ['slack', 'C0TEAM', root.ts],
+  );
+  assert.deepEqual(there.writes(), [], 'nothing is posted before a yes');
+
+  // Signed in to read, the draft says that it cannot go. The right to post comes with a second consent.
+  await assert.rejects(x.tap(draft), /unsupported/);
+  assert.equal(x.now(draft).canSend, 'out_of_scope');
+  await x.mayPost();
+  await x.send(x.now(draft));
+  assert.equal(there.posted.length, 1, JSON.stringify([d.rows('SELECT state, state_reason FROM actions'), there.writes()]));
+  const [sent] = there.posted;
+  assert.deepEqual([sent?.room, sent?.post.thread, sent?.post.text], ['C0TEAM', root.ts, WROTE]);
+  const { body = {} } = sent?.post ?? {};
+  assert.deepEqual(
+    [body['unfurl_links'], body['unfurl_media'], body['reply_broadcast']],
+    [false, false, undefined],
+  );
+  await until('the card says so', () => x.now(draft).state === 'sent');
+  await assert.rejects(x.tap(x.now(draft)));
+  await d.waited(UNDO_MS + 500);
+  assert.equal(there.posted.length, 1, 'a second yes posts nothing');
+
+  // Somebody of another company joins between the yes and the post.
+  const second = await x.draft('C0TEAM', { ts: root.ts });
+  await x.tap(second);
+  there.rooms.get('C0TEAM')?.members.push(LEE);
+  await d.waited(UNDO_MS + 500);
+  await until('the owner is told', () => x.notices('slack_audience_changed').length === 1);
+  assert.match(x.notices('slack_audience_changed')[0] ?? '', /Lee Birch joined, as a guest or from another company/);
+  assert.equal(there.posted.length, 1);
+  assert.notEqual(x.now(second).state, 'sent');
+});
+
+test('slack.first_post: until the owner has posted there once bots only read, and that one yes opens this conversation and no other', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, next } = x;
+  await x.mayPost();
+  const said = there.say('C0TEAM', DANA, 'Is it done?');
+  const other = there.say('C0PLAN', DANA, 'And this?');
+  const react = (channelId: string, ts: string) => slackCall('react', { channelId, ts, emoji: 'thumbsup' });
+  next.push(react('C0TEAM', said.ts), says('I may not react there yet.'));
+  await d.ask(await d.thread(), 'React to Dana');
+  assert.match(x.given(), /may not write in this conversation until the owner has sent a first message/);
+  assert.deepEqual(there.writes(), []);
+
+  await x.send(await x.draft('C0TEAM', { ts: said.ts }));
+  assert.equal(there.posted.length, 1);
+  const access = (): unknown =>
+    JSON.parse(String(d.rows('SELECT config FROM accounts WHERE id = ?', x.account)[0]?.['config']))['conversations'];
+  await until('it is written down', () => JSON.stringify(access()).includes('write'));
+  assert.deepEqual(
+    (access() as { id: string; access: string }[]).map((c) => [c.id, c.access]),
+    [['C0TEAM', 'write']],
+  );
+  next.push(react('C0TEAM', said.ts), says('Done.'));
+  const state = await d.ask(await d.thread(), 'React to Dana with a thumb');
+  if (state === 'needs_owner') {
+    const run = await d.approve();
+    await d.settled(run);
+  }
+  assert.deepEqual(
+    there.reactions.map((r) => [r.room, r.ts, r.name, r.user]),
+    [['C0TEAM', said.ts, 'thumbsup', OWNER]],
+  );
+  next.push(react('C0PLAN', other.ts), says('Not there.'));
+  await d.ask(await d.thread(), 'React in planning as well');
+  assert.equal(there.reactions.length, 1);
+});
+
+test('slack.post_once: an answer that was lost is looked for by its mark, and nothing is posted a second time', async (t) => {
+  const x = await slackDaemon(t);
+  const { there } = x;
+  await x.mayPost();
+  const said = there.say('D0DANA', DANA, 'Where is the key?');
+  const first = await x.draft('D0DANA', { ts: said.ts });
+  there.thenSays.push({ stall: 'cut' });
+  await x.tap(first);
+  await x.d.waited(UNDO_MS + 500);
+  await until('it was found', () => x.now(first).state === 'sent');
+  assert.equal(there.posted.length, 1);
+  assert.equal(there.writes().length, 1);
+
+  // Slack takes no mark from this token and says so: nothing was posted, and the same words go once without it.
+  there.takesNoMark = true;
+  await x.send(await x.draft('D0DANA', { ts: said.ts }));
+  assert.deepEqual([there.posted.length, there.posted[1]?.post.metadata], [2, undefined]);
+
+  // An answer is lost and there is no mark: nobody knows, and it is not posted again.
+  there.thenSays.push({ stall: 'cut' });
+  const third = await x.draft('D0DANA', { ts: said.ts });
+  await x.tap(third);
+  await x.d.waited(UNDO_MS + 500);
+  await until('it was tried', () => there.posted.length === 3);
+  await x.d.waited(HOUR);
+  assert.equal(there.posted.length, 3);
+  assert.notEqual(x.now(third).state, 'sent');
+});
+
+test('slack.delete_own: a post of a bot can be taken back for an hour, and nobody else’s ever', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, next } = x;
+  await x.mayPost();
+  const said = there.say('C0TEAM', DANA, 'Where is the key?');
+  const own = there.say('C0TEAM', OWNER, 'I wrote this myself.');
+  await x.send(await x.draft('C0TEAM', { ts: said.ts }));
+  await x.send(await x.draft('C0TEAM', { ts: said.ts }), 'Another text of the same day.');
+  const [one, two] = there.posted.map((p) => p.post.ts);
+  assert.ok(one !== undefined && two !== undefined, JSON.stringify(there.posted));
+  const takeBack = async (ts: string): Promise<void> => {
+    next.push(slackCall('delete_own', { channelId: 'C0TEAM', ts }), says('Done.'));
+    const state = await d.ask(await d.thread(), 'Take that message in Slack back');
+    if (state === 'needs_owner') await d.settled(await d.approve());
+  };
+  for (const ts of [said.ts, own.ts]) await takeBack(ts);
+  assert.deepEqual(there.deleted, []);
+  assert.match(x.given(), /only a message that a bot has posted here can be taken back/);
+  d.later(55 * MINUTE);
+  await takeBack(one);
+  assert.deepEqual(there.deleted, [{ room: 'C0TEAM', ts: one }]);
+  d.later(6 * MINUTE);
+  await takeBack(two);
+  assert.equal(there.deleted.length, 1);
+  assert.match(x.given(), /more than an hour ago/);
+});
+
+test('slack.connect: without a sign-in nothing is asked of Slack, and the bot says what is missing', async (t) => {
+  const { d, web, next } = await slackDaemon(t, { isConnected: false });
+  next.push(slackCall('channels', {}), says('Slack is not connected.'));
+  await d.ask(await d.thread(), 'What did I miss in Slack?');
+  await d.waited(10 * MINUTE);
+  assert.deepEqual(
+    web.asked.filter((a) => a.host.endsWith('slack.com')),
+    [],
+  );
+  assert.match(d.script.seen.map((s) => JSON.stringify(s)).join(''), /No Slack account is connected in this space/);
+});

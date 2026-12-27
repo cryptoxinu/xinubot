@@ -6,6 +6,7 @@ import type { Account } from '../../src/connections/types.ts';
 import { type SlackPort, slackModule } from '../../src/connectors/slack/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import type { GateOutput } from '../../src/scheduler/registries.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
 import { slackConversationKey, slackStartsKey } from '../../src/policy/slack-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -43,6 +44,8 @@ export async function slackStart(t: TestContext): Promise<SlackTest> {
     slack: 'ships',
     more(h) {
       got = wireTools(h);
+      // The writer of drafts is not here, and says this of what it sends.
+      registerFacts('draft_message', '*', []);
       h.provide('refusedSearches', {
         refuse: (runId, account, query, reason) =>
           void refusedSearches.push({ runId, account, query, reason }),
