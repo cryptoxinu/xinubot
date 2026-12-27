@@ -18,8 +18,7 @@ type Saved = Record<string, Previous>;
 type Checkpoint = { position: Json; retry: Record<string, number>; turn?: number };
 /** A list whose first page was read. */
 type Reading = { name: string; id: string; place: number } & (
-  | { kind: GitHubFailure; list: GitHubList<GitHubRun> }
-  | { kind: 'reviews'; list: GitHubList<GitHubReview> }
+  { kind: GitHubFailure; list: GitHubList<GitHubRun> } | { kind: 'reviews'; list: GitHubList<GitHubReview> }
 );
 
 /**
@@ -41,7 +40,7 @@ async function shareOut(
   const ring = [...partial.slice(first), ...partial.slice(0, first)];
   const reads = { left };
   let through = 0;
-  for (let queue = ring; queue.length && reads.left > 0; ) {
+  for (let queue = ring; queue.length && reads.left > 0;) {
     const again: Reading[] = [];
     for (const r of queue) {
       if (reads.left <= 0) break;

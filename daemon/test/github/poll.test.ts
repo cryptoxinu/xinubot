@@ -75,7 +75,7 @@ function setup(repos: string[], what: GitHubWatch['what'], answer: Answer) {
   let now = 0;
   return {
     /** One look from the position of the last one, with what it asked for. */
-    async look() {
+    look: async () => {
       sent.length = 0;
       now += 300_000;
       const client = new GitHubClient({ http, clock, repos });
@@ -128,7 +128,18 @@ test('github.poll: three spare reads go round until every repository was read wh
     const { asked, gaps } = await look();
     assert.equal(asked.length, 60);
     assert.ok(asked.slice(0, 57).every((q) => q.page === 1));
-    for (const name of repos) if (!gaps.includes(name)) whole.add(name);
+    // The spare reads finish one list and start the next. A warning can outlive a complete
+    // read when a request on the second page has no creation date.
+    const [second, check, started] = asked.slice(57);
+    assert.ok(second && check && started);
+    assert.equal(second.page, 2);
+    assert.equal(check.name, second.name);
+    assert.equal(check.page, 1);
+    assert.equal(started.page, 2);
+    assert.notEqual(started.name, second.name);
+    assert.ok(gaps.includes(started.name));
+    if (n === 0) assert.ok(!gaps.includes(second.name));
+    whole.add(second.name);
   }
   assert.equal(whole.size, repos.length);
 });

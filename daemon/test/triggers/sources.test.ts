@@ -328,7 +328,8 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
       .read((r) => r.prepare("SELECT state FROM cards WHERE kind = 'text' ORDER BY id").all([]))
       .map((c) => c['state']);
   const last = () => [lab.all('car').at(-1)?.state, lab.all('car').at(-1)?.reason];
-  const deliveries = () => lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM deliveries').get([]))?.['n'];
+  const deliveries = () =>
+    lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM deliveries').get([]))?.['n'];
   lab.b.worker.usual = tells('Bring the car back by six.');
   car.holds = forgets();
   car.add('rental');

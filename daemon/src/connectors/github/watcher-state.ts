@@ -105,8 +105,7 @@ export function ageless(place: Place, list: List, kind: Kind, created: number): 
   const expired = place.expired?.[kind];
   // An unknown creation is NaN, which is after nothing.
   return (
-    (began !== undefined && !(created > began)) ||
-    (expired !== undefined && !(created > expired + LOOK_MS))
+    (began !== undefined && !(created > began)) || (expired !== undefined && !(created > expired + LOOK_MS))
   );
 }
 
