@@ -214,10 +214,7 @@ test('slack.post_once: an answer that was lost is looked for by its mark, and no
   const { level, ref } = JSON.parse(String(row?.['receipt'])) as { level: string; ref: JsonObject };
   assert.deepEqual(
     [level, ref['ts'], ref['by'], ref['permalink']],
-    [
-      ...['read_back', post?.post.ts, 'lookup'],
-      `${SITE}/archives/D0DANA/p${post?.post.ts.replace('.', '')}?thread_ts=${said.ts}&cid=D0DANA`,
-    ],
+    ['read_back', post?.post.ts, 'lookup', `${SITE}/archives/D0DANA/p${post?.post.ts.replace('.', '')}`],
   );
 
   // Slack takes no mark from this token and says so: nothing was posted, and the same words go once without it.
@@ -286,7 +283,8 @@ test('slack.delete_own: a post that had to be looked for can be taken back too, 
 
   // Slack shows the thread to nobody for 50 minutes, so the next one is found only then.
   const looks = (): number =>
-    there.asked.filter((a) => a.method === 'conversations.replies' && 'include_all_metadata' in a.args).length;
+    there.asked.filter((a) => a.method === 'conversations.replies' && 'include_all_metadata' in a.args)
+      .length;
   const before = looks();
   const s = await x.draft('C0TEAM', { ts: said.ts });
   there.refuse({ error: 'not_allowed' }, { times: 1000, when: /replies/ });

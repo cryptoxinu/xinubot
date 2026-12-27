@@ -23,7 +23,14 @@ import {
   recheck,
 } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
-import { OWN_STATE_BYTES, type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
+import {
+  OWN_STATE_BYTES,
+  type ReadPage,
+  type Scripts,
+  checkState,
+  gateOutput,
+  scriptOutput,
+} from './scripts.ts';
 
 /** A job of ours that has not ended after this has failed. */
 const JOB_MS = 5 * 60_000;

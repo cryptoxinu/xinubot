@@ -174,7 +174,8 @@ test('slack.poll_fallback: a new reply starts the work once, however much was wr
   const now = x.clock.now();
   const old = x.there.say('C0TEAM', DANA, 'Who has the key?', { at: now - 6 * DAY });
   // A look reads the newest 200 of them, and goes back to 1,000 others.
-  for (let n = 0; n < 2000; n += 1) x.there.say('C0TEAM', KIM, `Number ${n}`, { at: now - 5 * DAY + n * MINUTE });
+  for (let n = 0; n < 2000; n += 1)
+    x.there.say('C0TEAM', KIM, `Number ${n}`, { at: now - 5 * DAY + n * MINUTE });
   assert.deepEqual(await w.look(), [], 'none of them is news');
   const said = x.there.say('C0TEAM', DANA, 'Still nobody?', { thread: old.ts });
   const key = `slack:${account}:C0TEAM:${said.ts}`;
@@ -187,10 +188,7 @@ test('slack.poll_fallback: a new reply starts the work once, however much was wr
   posts.splice(0, posts.length, ...posts.filter((p) => !p.text.startsWith('Number')));
   await w.look();
   await w.look();
-  assert.deepEqual(
-    [...new Set(w.got.map((f) => f.key))],
-    [key, `slack:${account}:C0TEAM:${next.ts}`],
-  );
+  assert.deepEqual([...new Set(w.got.map((f) => f.key))], [key, `slack:${account}:C0TEAM:${next.ts}`]);
   assert.deepEqual(noticesOf(x), []);
 });
 

@@ -248,8 +248,7 @@ export class SlackConnector {
     o: ReadOptions = {},
   ): Promise<{ all: Read[]; upTo: string | null }> {
     const first = await this.#replies(c, a, of, threadTs, o);
-    if (first.isWhole)
-      return { all: await this.read(c, a, of, first.items.filter(isSaid), o), upTo: null };
+    if (first.isWhole) return { all: await this.read(c, a, of, first.items.filter(isSaid), o), upTo: null };
     // Slack gives the oldest first, so what is new is asked for by itself.
     const fresh = await this.#replies(c, a, of, threadTs, { ...o, after });
     const upTo = fresh.isWhole ? null : fresh.items.map((m) => textIn(m, 'ts')).reduce(newestOf, after);
