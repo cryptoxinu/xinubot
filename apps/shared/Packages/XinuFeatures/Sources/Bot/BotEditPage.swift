@@ -12,6 +12,8 @@ struct BotEditPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var editor: BotEditor
+  @State private var preparing = false
+  @State private var missing = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(_ bot: Slug, workspace: Workspace, stage: Stage, go: @escaping (Place) -> Void) {
@@ -30,6 +32,15 @@ struct BotEditPage: View {
             BotEnded(end: end, editor: editor, isLive: workspace.link.isLive)
           } else {
             FileRead(model: editor.settings, workspace: workspace) {
+              VStack(spacing: Space.s) {
+                Avatar(editor.face, size: Size.Avatar.page, pictureMissing: $missing)
+                BotPicturePicker(
+                  workspace: workspace, picture: $editor.picture, preparing: $preparing,
+                  missing: missing
+                )
+                .disabled(editor.settings.isBusy || editor.settings.conflict != nil)
+              }
+              .frame(maxWidth: .infinity)
               who
               most
               texts
@@ -50,6 +61,7 @@ struct BotEditPage: View {
         if editor.end == nil {
           if editor.hasName {
             FileSave(model: editor.settings, workspace: workspace)
+              .disabled(preparing)
           } else if editor.settings.file != nil {
             FootLine(Text("It needs a name."), isDanger: true, id: "bot.edit.no_name") {
               EmptyView()

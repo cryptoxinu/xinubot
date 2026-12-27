@@ -7,24 +7,32 @@ public struct BotFace: Sendable, Equatable {
   public let name: String
   public let shape: AvatarShape
   public let colour: AvatarColour
+  public let picture: Sha256?
 
   public init(_ bot: BotRecord) {
-    self.init(slug: bot.slug, name: bot.name, shape: bot.look?.shape, colour: bot.look?.colour)
+    self.init(
+      slug: bot.slug, name: bot.name, shape: bot.look?.shape, colour: bot.look?.colour,
+      picture: bot.look?.gone == true ? nil : bot.look?.picture)
   }
 
   /// Names that are not known, and those that are missing, give the look that the slug stands for.
-  public init(slug: Slug, name: String, shape: String? = nil, colour: String? = nil) {
+  public init(
+    slug: Slug, name: String, shape: String? = nil, colour: String? = nil, picture: Sha256? = nil
+  ) {
     let standing = Self.standing(for: slug)
     self.init(
       slug: slug, name: name, shape: shape.flatMap(AvatarShape.init) ?? standing.shape,
-      colour: colour.flatMap(Self.colour) ?? standing.colour)
+      colour: colour.flatMap(Self.colour) ?? standing.colour, picture: picture)
   }
 
-  public init(slug: Slug, name: String, shape: AvatarShape, colour: AvatarColour) {
+  public init(
+    slug: Slug, name: String, shape: AvatarShape, colour: AvatarColour, picture: Sha256? = nil
+  ) {
     self.slug = slug
     self.name = name
     self.shape = shape
     self.colour = colour
+    self.picture = picture
   }
 
   /// The app itself, for what no bot said.

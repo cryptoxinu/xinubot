@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Testing
 import XinuCards
 import XinuDemo
@@ -122,5 +123,32 @@ import XinuSync
     #expect(
       BotEditWords.left(.init(facts: 1, automations: 0, threads: 12))
         == "It has 1 thing it knows, no automations, and 12 talks.")
+  }
+
+  @Test func aPictureChangesOnlyItsOwnLineAndUsesTheFileRevision() async throws {
+    let (demo, _, _, editor) = try await opened("mara")
+    let path = HomePath.settings("mara")
+    let old = String(repeating: "a", count: 64)
+    let new = String(repeating: "b", count: 64)
+    let before = "name: Mara\nlook:\n  shape: gem\n  colour: teal\n  picture: \(old)\n# Yours\n"
+    await demo.daemon.turn { $0.home.write(path, before, at: 1) }
+    await editor.read()
+    #expect(editor.face.picture == old && editor.face.shape == .gem)
+    editor.set("name", "Marina")
+    let renamed = before.replacing("Mara", with: "Marina")
+    #expect(editor.settings.draft == renamed && editor.picture == old)
+    editor.picture = new
+    #expect(editor.settings.draft == renamed.replacing(old, with: new))
+    #expect(await editor.settings.save())
+    #expect(editor.picture == new)
+    editor.picture = nil
+    #expect(editor.settings.draft == renamed.replacing("  picture: \(old)\n", with: ""))
+    await demo.daemon.turn { $0.home.write(path, before, at: 2) }
+    #expect(await !editor.settings.save())
+    #expect(editor.settings.conflict?.theirs == before)
+    #expect(await file(demo, "mara") == before)
+    await editor.settings.keepMine()
+    #expect(editor.picture == nil && editor.settings.conflict == nil)
+    #expect(await file(demo, "mara") == renamed.replacing("  picture: \(old)\n", with: ""))
   }
 }

@@ -92,7 +92,8 @@ struct NewBotPage: View {
     return Maker(
       NewBotModel.wish(from: starter, bots: roster.faces), isNaming: starter != nil,
       role: starter?.role, suggestions: starter == nil ? Self.jobs : [], problem: model.problem,
-      isBusy: model.isBusy || stage.signing != nil, isLive: workspace.link.isLive
+      isBusy: model.isBusy || stage.signing != nil, isLive: workspace.link.isLive,
+      workspace: workspace
     ) {
       begin(nil)
     } make: { wish in

@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Observation
 import XinuCards
 import XinuProtocol
@@ -85,6 +86,26 @@ final class BotEditor {
   }
 
   // MARK: Its settings
+
+  var picture: Sha256? {
+    get {
+      guard case .string(let digest)? = settings.value("look", "picture") else { return nil }
+      return digest
+    }
+    set {
+      guard newValue != picture else { return }
+      settings.set(["look", "picture"], to: newValue.map(JSONValue.string))
+    }
+  }
+
+  var face: BotFace {
+    func field(_ key: String) -> String? {
+      if case .string(let value)? = settings.value("look", key) { value } else { nil }
+    }
+    return BotFace(
+      slug: bot, name: name, shape: field("shape") ?? detail?.bot.look?.shape,
+      colour: field("colour") ?? detail?.bot.look?.colour, picture: picture)
+  }
 
   var attention: Attention {
     guard case .string(let word)? = settings.value("attention", "most") else { return .notify }

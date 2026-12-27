@@ -1,7 +1,9 @@
 import Foundation
+import ImageIO
 import Look
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 import XinuDemo
 import XinuProtocol
 import XinuSigning
@@ -120,6 +122,108 @@ import XinuSync
   }
 
   // MARK: The way
+
+  @Test func onlyThePictureFromTheHelperIsOfferedAndSigned() async throws {
+    let (demo, workspace) = try await open()
+    let source = DemoPictures.photo(1, width: 300, height: 200, type: .png)
+    let cleaned = DemoPictures.photo(2, width: 64, height: 64)
+    let digest = sha256Hex(cleaned)
+    await demo.daemon.turn { daemon in
+      daemon.keep(cleaned)
+      daemon.beside = { method, path, _ in
+        guard method == "POST", path == "/bot-pictures" else { return nil }
+        return try JSONEncoder().encode(BlobAnswer(sha256: digest, size: cleaned.count))
+      }
+    }
+    let item = PickedItem(PickedFile(data: source, name: "Mine.png", type: .png))
+    var wish = pantry()
+    wish.picture = try await BotPicture.prepare(item, in: workspace)
+    let seen = await demo.daemon.seen
+    let upload = try #require(seen.last { $0.path == "/blobs" })
+    let request = try #require(seen.last { $0.path == "/bot-pictures" })
+    let fields = try JSONDecoder().decode(BotPictureRequest.self, from: request.body)
+    #expect(!fields.clientOpId.isEmpty && fields.blob == sha256Hex(upload.body))
+    #expect(upload.body != source && fields.blob != digest)
+    let jpeg = try #require(CGImageSourceCreateWithData(upload.body as CFData, nil))
+    #expect(CGImageSourceGetType(jpeg) as String? == UTType.jpeg.identifier)
+    let notes = try #require(CGImageSourceCopyPropertiesAtIndex(jpeg, 0, nil) as? [CFString: Any])
+    #expect(notes[kCGImagePropertyGPSDictionary] == nil)
+    #expect(upload.body.range(of: Data(DemoPictures.takenAt.utf8)) == nil)
+    #expect(wish.picture == digest && wish.look.picture == digest)
+    #expect(seen.contains { $0.path == "/blobs/\(digest)" })
+    let model = NewBotModel(workspace)
+    let body = try #require(await model.ask(for: wish, from: nil))
+    let preview = await sheet(body, workspace)
+    #expect(preview.newBot?.picture == digest && preview.botPicture != nil && preview.canSign)
+    await preview.sign()
+    let bot = try #require(await demo.daemon.bots.first { $0.slug == "pantry" })
+    #expect(BotFace(bot).picture == digest)
+  }
+
+  @Test func aMissingOrSubstitutedPictureCannotBeSigned() async throws {
+    let (demo, workspace) = try await open()
+    let model = NewBotModel(workspace)
+    var wish = pantry()
+    let digest = sha256Hex("missing")
+    wish.picture = digest
+    let body = try #require(await model.ask(for: wish, from: nil))
+    #expect(await sheet(body, workspace).canSign == false)
+    await demo.daemon.keep(DemoPictures.photo(3, width: 64, height: 64), as: digest)
+    #expect(await sheet(body, workspace).canSign == false)
+    wish.picture = nil
+    let changed = try #require(await model.ask(for: wish, from: nil))
+    #expect(body != changed)
+    #expect(await sheet(changed, workspace).canSign)
+  }
+
+  /// A device that did not choose the picture gets it from the change on the card alone.
+  @Test func theCardLoadsItsSignedPictureWithoutALocalUpload() async throws {
+    let (demo, workspace) = try await open()
+    let jpeg = DemoPictures.photo(3, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    await demo.daemon.keep(jpeg)
+    var wish = pantry()
+    wish.picture = digest
+    let body = try #require(await NewBotModel(workspace).ask(for: wish, from: nil))
+    let proposal = try #require(await demo.daemon.newBots.waiting)
+    let cards = await demo.daemon.cards
+    let card = try #require(
+      cards.first {
+        if case .proposal(let suggestion) = $0.body { return suggestion.proposalId == proposal.id }
+        return false
+      })
+    let model = SigningModel(SigningItem(request: .owner(body), card: card), workspace: workspace) {
+    }
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.newBot?.picture == digest && model.botPicture != nil && model.canSign)
+    #expect(await demo.daemon.seen.contains { $0.path == "/blobs/\(digest)" })
+  }
+
+  @Test func onlyTheLookInTheSignedSettingsNamesThePicture() throws {
+    let digest = sha256Hex("picture")
+    let text = Self.text().replacing("+1,4", with: "+1,7")
+      .replacing("+look:", with: "+other:\n+  picture: elsewhere\n+look:\n+  picture: '\(digest)'")
+    let shown = try #require(NewBotText(text))
+    #expect(shown.picture == digest && shown.settings == ["other:", "  picture: elsewhere"])
+    #expect(NewBotText(text.replacing(digest, with: "https://example.com")) == nil)
+    #expect(NewBotText(text.replacing("+other:", with: "+look:")) == nil)
+  }
+
+  @Test func aFileThatOnlyClaimsToBeAPictureNeverLeaves() async throws {
+    let (demo, workspace) = try await open()
+    let item = PickedItem(PickedFile(data: Data("not a photo".utf8), name: "Mine.jpg", type: .jpeg))
+    await #expect(throws: PickedItem.Unreadable.self) {
+      try await BotPicture.prepare(item, in: workspace)
+    }
+    #expect(await !demo.daemon.seen.contains { $0.path == "/blobs" || $0.path == "/bot-pictures" })
+  }
+
+  @Test func aPictureTooLargeToDrawIsRefusedBeforeUpload() async throws {
+    var data = DemoPictures.clearPNG(width: 4, height: 4)
+    data.count = 20_000_001
+    await #expect(throws: WorkspaceError.tooLarge) { try await Preparation.botPicture(data) }
+  }
 
   @Test func aWishBecomesABotThatOneTalksTo() async throws {
     let (demo, workspace) = try await open()

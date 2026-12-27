@@ -50,8 +50,13 @@ final class NewBotModel {
       let answer = try await workspace.ask(
         for: BotWish(
           name: wish.name, job: wish.job, starter: starter?.slug,
-          look: NewBotLook(shape: wish.shape.rawValue, colour: wish.colour.rawValue),
+          look: NewBotLook(
+            shape: wish.shape.rawValue, colour: wish.colour.rawValue, picture: wish.picture),
           spaces: wish.spaces))
+      guard let proposed = NewBotText(answer.proposal.diff), proposed.picture == wish.picture else {
+        problem = .init(words: "The picture changed. Choose it again before signing.", wish: wish)
+        return nil
+      }
       asked = (wish, starter?.slug, answer)
       return answer.proposal.yes
     } catch is CancellationError { return nil } catch {

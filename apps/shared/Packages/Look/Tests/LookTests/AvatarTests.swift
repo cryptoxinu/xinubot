@@ -1,10 +1,44 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import Look
 
 @Suite struct AvatarTests {
+  /// A black picture has no light eyes. Its frame follows the very same pose as the ordinary face.
+  @MainActor @Test(arguments: AvatarState.allCases)
+  func thePictureFillsOnlyTheFrame(_ state: AvatarState) throws {
+    let face = BotFace(
+      slug: "mara", name: "Mara", shape: .egg, colour: .teal,
+      picture: String(repeating: "a", count: 64))
+    let black = try #require(ImageRenderer(content: Color.black.frame(width: 80, height: 40)).whole)
+    let pose = Pose.at(state, step: face.shape.step, time: 0.12)
+    func pixels(_ picture: Image?) throws -> [UInt8] {
+      let figure = AvatarFigure(
+        look: face, isAsleep: state == .asleep, pose: pose, picture: picture)
+      let rendered = try #require(
+        ImageRenderer(content: figure.frame(width: 100, height: 100)).whole)
+      let bytes = try #require(rendered.dataProvider?.data)
+      return Array(bytes as Data)
+    }
+    let actual = try pixels(Image(decorative: black, scale: 1))
+    let fallback = try pixels(nil)
+    let centre = (50 * 100 + 50) * 4
+    try #require(actual.count == 100 * 100 * 4 && fallback.count == actual.count)
+    #expect(actual[3] == 0 && actual[centre + 3] == 255)
+    #expect(fallback[centre + 3] == 255 && fallback != actual)
+    var differs = 0
+    var light = 0
+    for pixel in stride(from: 0, to: actual.count, by: 4) {
+      if (actual[pixel + 3] > 127) != (fallback[pixel + 3] > 127) { differs += 1 }
+      if actual[pixel] > 8 || actual[pixel + 1] > 8 || actual[pixel + 2] > 8 { light += 1 }
+    }
+    #expect(differs < 100)
+    #expect(light == 0)
+    if state != .idle { #expect(state.word != nil) }
+  }
+
   @Test(arguments: AvatarShape.allCases) func aShapeFillsItsBoxAndHoldsItsEyes(shape: AvatarShape) {
     let bounds = shape.path.boundingRect
     #expect(bounds.width > 50 && bounds.height > 50)

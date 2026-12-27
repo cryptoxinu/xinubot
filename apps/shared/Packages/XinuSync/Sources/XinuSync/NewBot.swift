@@ -21,6 +21,28 @@ public struct BotWish: Sendable, Equatable {
 }
 
 extension Workspace {
+  /// The first upload is temporary. Only the copy the helper drew can belong to a bot.
+  public func prepareBotPicture(jpeg: Data) async throws -> BlobAnswer {
+    guard jpeg.count <= Self.largestFile else { throw WorkspaceError.tooLarge }
+    let data = try await engine.provenForFiles().send("POST", "/blobs", jpeg, type: "image/jpeg")
+    let upload = try JSONDecoder().decode(BlobAnswer.self, from: data)
+    guard upload.size == jpeg.count, upload.sha256 == sha256Hex(jpeg) else {
+      throw WorkspaceError.wrongBytes
+    }
+    try Task.checkCancellation()
+    return try await now(
+      Mutation(kind: .other, route: "POST /bot-pictures", body: ["blob": .string(upload.sha256)]),
+      reading: BlobAnswer.self)
+  }
+
+  /// Check the name before using it as a path, and check even a cached copy before showing it for signing.
+  @concurrent nonisolated public func botPicture(_ digest: Sha256) async throws -> Data {
+    guard digest.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw DaemonError.unreadable }
+    let bytes = try await unaskedBlob(digest)
+    guard sha256Hex(bytes) == digest else { throw WorkspaceError.wrongBytes }
+    return bytes
+  }
+
   public func ask(for wish: BotWish) async throws -> NewBotAnswer {
     var body: JSONObject = [
       "name": .string(wish.name), "look": try json(wish.look),

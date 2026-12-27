@@ -36,6 +36,8 @@ final class SigningModel {
 
   let item: SigningItem
   private(set) var content: Content = .loading
+  /// The verified copy stays on the sheet through signing, even if the connection goes away.
+  private(set) var botPicture: Image?
   private(set) var isSigning = false
   private(set) var isDone = false
   /// Another number is being drawn. What is shown until then is not signed.
@@ -413,7 +415,7 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(.automation(let automation)): await showAutomations(automation)
-    case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .owner(let body): await showOwner(body, change: change(of: body))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
@@ -505,10 +507,32 @@ final class SigningModel {
       guard sha256Hex(asked.diff) == proposal.diffDigest else {
         return refuse("The text of this suggestion is not the one that would be signed.")
       }
-      show(.owner(.proposal(proposal), change: asked.diff))
+      await showOwner(.proposal(proposal), change: asked.diff)
     } catch {
       if await wasNotRead(error, wasLive: wasLive) { await showSuggestion(proposal) }
     }
+  }
+
+  /// A proposal opened from a talk and one opened by the maker show the same verified bytes.
+  private func showOwner(_ body: OwnerBody, change: String?) async {
+    if case .proposal = body, let change, Self.needsPicture(change) {
+      guard let digest = NewBotText(change)?.picture else {
+        return refuse("The bot’s picture could not be verified.")
+      }
+      do {
+        botPicture = try await BotPicture.image(digest, in: workspace)
+      } catch {
+        return refuse("The bot’s picture is unavailable. Try opening this again.")
+      }
+    }
+    show(.owner(body, change: change))
+  }
+
+  /// Older imports show their entire change as plain text. A picture in a new bot needs a verified preview.
+  private static func needsPicture(_ change: String) -> Bool {
+    guard NewBotText.begins(change) else { return false }
+    if let bot = NewBotText(change) { return bot.picture != nil }
+    return change.contains("\n+  picture:")
   }
 
   /// Everything that each version does, as the Mac says it. Only the number of exactly that version is signed.
@@ -740,7 +764,10 @@ final class SigningModel {
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
-      case .proposal, .policy: return change != nil
+      case .proposal:
+        guard let change else { return false }
+        return botPicture != nil || !Self.needsPicture(change)
+      case .policy: return change != nil
       default: return true
       }
     case .loading, .keys, .refused: return false

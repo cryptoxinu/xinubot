@@ -127,7 +127,7 @@ struct SigningPage: View {
     case .owner(let body, let change, let words, let connector):
       StrangeWarnings(strange: model.strange)
       if let bot = model.newBot, let change {
-        NewBotToSign(bot: bot, change: change)
+        NewBotToSign(bot: bot, change: change, picture: model.botPicture)
       } else {
         OwnerPage(
           request: body, change: change, words: words, connector: connector, account: model.account,

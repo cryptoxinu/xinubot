@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuSync
 
 /// A new bot in two steps: how it looks, then its name and its job in one sentence. It only collects; `make` gets what
 /// the owner chose. One that begins as a starter has a look already, so it begins with the name.
@@ -10,12 +11,15 @@ public struct Maker: View {
   public struct Wish: Equatable, Sendable {
     public var shape = AvatarShape.bloom
     public var colour = AvatarColour.honey
+    var picture: Sha256?
     public var name = ""
     public var job = ""
     public var spaces: [Slug] = ["personal"]
 
     public init() {}
-    var look: BotFace { BotFace(slug: "", name: name, shape: shape, colour: colour) }
+    var look: BotFace {
+      BotFace(slug: "", name: name, shape: shape, colour: colour, picture: picture)
+    }
   }
 
   /// Why the last wish was not taken. It stands there until the owner changes the wish.
@@ -32,6 +36,9 @@ public struct Maker: View {
   private let problem: Problem?
   private let isBusy: Bool
   private let isLive: Bool
+  private let workspace: Workspace?
+  @State private var preparing = false
+  @State private var missing = false
   private let startsWithName: Bool
   private let close: () -> Void
   private let make: (Wish) -> Void
@@ -56,7 +63,8 @@ public struct Maker: View {
 
   init(
     _ wish: Wish, isNaming: Bool, role: String?, suggestions: [String], problem: Problem?,
-    isBusy: Bool, isLive: Bool, close: @escaping () -> Void, make: @escaping (Wish) -> Void
+    isBusy: Bool, isLive: Bool, workspace: Workspace? = nil, close: @escaping () -> Void,
+    make: @escaping (Wish) -> Void
   ) {
     _wish = State(initialValue: wish)
     _isNaming = State(initialValue: isNaming)
@@ -66,6 +74,7 @@ public struct Maker: View {
     self.problem = problem
     self.isBusy = isBusy
     self.isLive = isLive
+    self.workspace = workspace
     self.close = close
     self.make = make
   }
@@ -92,11 +101,17 @@ public struct Maker: View {
     GeometryReader { room in
       ScrollView {
         VStack(spacing: Space.xl) {
-          Avatar(wish.look, state: state, size: Size.Avatar.maker).padding(
-            .top, Space.xxl + Space.l)
+          Avatar(wish.look, state: state, size: Size.Avatar.maker, pictureMissing: $missing)
+            .padding(.top, Space.xxl + Space.l)
+          if let workspace {
+            BotPicturePicker(
+              workspace: workspace, picture: $wish.picture, preparing: $preparing, missing: missing
+            )
+            .padding(.horizontal, Space.page)
+          }
           Spacer(minLength: 0)
           ShapePicker($wish.shape, colour: wish.colour)
-          ColourPicker($wish.colour)
+          if wish.picture == nil { ColourPicker($wish.colour) }
         }
         .frame(minHeight: room.size.height)
       }
@@ -105,10 +120,12 @@ public struct Maker: View {
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
         RoundButton("Close", "xmark", id: "maker.close") { startsWithName ? turn(true) : close() }
+          .disabled(startsWithName && preparing)
       }
     }
     .safeAreaInset(edge: .bottom, spacing: Space.xl) {
       StepButtons { Pill("Next", size: .large, id: "maker.next") { turn(true) } }
+        .disabled(preparing)
     }
   }
 

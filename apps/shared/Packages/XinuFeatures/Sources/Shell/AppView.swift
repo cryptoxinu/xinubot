@@ -197,6 +197,12 @@ struct WorkspaceView: View {
     .environment(rooms)
     .environment(kept)
     .environment(\.codeScanner, scanner)
+    .environment(
+      \.avatarPictures,
+      AvatarPictures(isLive: workspace.link.isLive) { [workspace] digest in
+        try? await BotPicture.image(digest, in: workspace)
+      }
+    )
     .environment(\.avatarsHoldStill, holdsStill || Self.isAtRest(workspace, roster))
   }
 

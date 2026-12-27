@@ -57,10 +57,11 @@
         job.isEmpty ? nil : job,
       ].compactMap(\.self).joined(separator: "\n\n")
       let root = "bots/\(slug)"
+      let picture = wish.look.picture.map { "\n  picture: \($0)" } ?? ""
       var files = [
         (
           "\(root)/BOT.yaml",
-          "name: \(wish.name)\nlook:\n  shape: \(wish.look.shape)\n  colour: \(wish.look.colour)"
+          "name: \(wish.name)\nlook:\n  shape: \(wish.look.shape)\n  colour: \(wish.look.colour)\(picture)"
         ),
         ("\(root)/SOUL.md", soul),
       ]
@@ -107,7 +108,7 @@
       newBots.waiting = new
       newBots.bot = BotRecord(
         slug: slug, name: wish.name, state: .active, primary: false, spaces: wish.spaces,
-        look: BotLook(shape: wish.look.shape, colour: wish.look.colour))
+        look: BotLook(shape: wish.look.shape, colour: wish.look.colour, picture: wish.look.picture))
       // It stands in a talk of its space, as everything that waits.
       if let talk = threads.first(where: { $0.space == space && $0.archivedAt == nil }) {
         add(

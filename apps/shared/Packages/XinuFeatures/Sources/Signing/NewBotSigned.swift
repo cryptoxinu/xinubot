@@ -77,12 +77,27 @@ enum NewBotWords {
 
 struct NewBotFacts: View {
   let bot: NewBotText
+  var picture: Image?
+  @State private var missing = false
 
   var body: some View {
+    let face = BotFace(
+      slug: bot.slug, name: bot.name, shape: bot.shape, colour: bot.colour, picture: bot.picture)
     Facts {
-      SignedFact(
-        "Name", bot.name,
-        bot: BotFace(slug: bot.slug, name: bot.name, shape: bot.shape, colour: bot.colour))
+      SignedFact("Name", bot.name, bot: bot.picture == nil ? face : nil)
+      if bot.picture != nil {
+        FactRow(Text("Picture")) {
+          if let picture {
+            AvatarFigure(face, state: .idle, picture: picture)
+              .frame(width: Size.Avatar.sheet, height: Size.Avatar.sheet)
+              .accessibilityHidden(true)
+          } else {
+            Avatar(face, size: Size.Avatar.sheet, pictureMissing: $missing)
+            if missing { Text("Picture unavailable") }
+          }
+        }
+        .accessibilityIdentifier("new_bot.picture")
+      }
       if let role = bot.role { SignedFact("What it is", role) }
       SignedFact("Works in", NewBotWords.spaces(bot.spaces))
       SignedFact("May ask to use", NewBotWords.tools(bot.tools))
@@ -144,13 +159,14 @@ struct ProposalText: View {
 struct NewBotToSign: View {
   let bot: NewBotText
   let change: String
+  var picture: Image?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       SheetQuestion(question: "\(NewBotWords.act)?")
       Text("Your rules hold for it as for every bot. It has no permissions of its own yet.")
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
-      NewBotFacts(bot: bot).padding(.top, Space.l)
+      NewBotFacts(bot: bot, picture: picture).padding(.top, Space.l)
       NewBotPassage(job: bot.job)
       if let also = NewBotWords.also(bot) {
         SheetWarning(marked: "\(also) Read all of it below.")

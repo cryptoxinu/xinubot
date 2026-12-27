@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// A bot: one shape in one colour with two eyes, in the pose of what it does. VoiceOver hears the state as a word from
+/// A bot in the pose of what it does. VoiceOver hears the state as a word from
 /// the row or the header around it.
 public struct Avatar: View {
   private let look: BotFace
   private let state: AvatarState
   private let isHead: Bool
   private let base: CGFloat
+  private let missing: Binding<Bool>?
+  @Environment(\.avatarPictures) private var pictures
+  @State private var loaded: (digest: String, image: Image)?
   @ScaledMetric private var grown: CGFloat
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.avatarsHoldStill) private var holdStill
@@ -22,11 +25,12 @@ public struct Avatar: View {
   /// `isHead` is for the header of a chat, where the one bot on the screen may breathe at any size.
   public init(
     _ look: BotFace, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
-    isHead: Bool = false
+    isHead: Bool = false, pictureMissing: Binding<Bool>? = nil
   ) {
     self.look = look
     self.state = state
     self.isHead = isHead
+    missing = pictureMissing
     base = size
     _grown = ScaledMetric(wrappedValue: size, relativeTo: .body)
   }
@@ -36,9 +40,23 @@ public struct Avatar: View {
     let moves =
       (state.movesEverywhere || ((isHead || base >= Self.breathes) && state != .asleep))
       && isSeen && phase != .background && !holds && !savesPower
-    MovingFigure(look: look, state: state, moves: moves, holds: holds)
+    let picture = loaded?.digest == look.picture ? loaded?.image : nil
+    MovingFigure(look: look, picture: picture, state: state, moves: moves, holds: holds)
       .frame(width: side, height: side)
       .accessibilityHidden(true)
+      .task(id: Request(digest: look.picture, live: pictures?.isLive == true)) {
+        missing?.wrappedValue = false
+        guard let digest = look.picture else {
+          loaded = nil
+          return
+        }
+        guard loaded?.digest != digest else { return }
+        loaded = nil
+        let image = await pictures?.load(digest)
+        guard !Task.isCancelled else { return }
+        loaded = image.map { (digest, $0) }
+        missing?.wrappedValue = image == nil
+      }
       .onAppear { isSeen = true }
       .onDisappear { isSeen = false }
       .onReceive(
@@ -48,9 +66,26 @@ public struct Avatar: View {
   }
 
   private var side: CGFloat { min(grown, base * Self.mostGrowth) }
+
+  private struct Request: Equatable {
+    let digest: String?
+    let live: Bool
+  }
+}
+
+/// Only the open workspace knows how to read its own pictures. A missing one is tried again on reconnect.
+public struct AvatarPictures: Sendable {
+  let isLive: Bool
+  let load: @Sendable (String) async -> Image?
+
+  public init(isLive: Bool, load: @escaping @Sendable (String) async -> Image?) {
+    self.isLive = isLive
+    self.load = load
+  }
 }
 
 extension EnvironmentValues {
+  @Entry public var avatarPictures: AvatarPictures?
   /// For pictures, widgets and tests: every avatar keeps the still pose of its state.
   @Entry public var avatarsHoldStill = false
 }
@@ -93,6 +128,7 @@ struct Stance {
 /// One clock for all parts of one avatar.
 private struct MovingFigure: View {
   let look: BotFace
+  let picture: Image?
   let state: AvatarState
   let moves: Bool
   let holds: Bool
@@ -113,7 +149,8 @@ private struct MovingFigure: View {
     ) { context in
       AvatarFigure(
         look: look, isAsleep: state == .asleep,
-        pose: stance.pose(state, at: context.date, step: look.shape.step, moves: moves))
+        pose: stance.pose(state, at: context.date, step: look.shape.step, moves: moves),
+        picture: picture)
     }
     .onChange(of: state) { old, _ in
       stance.turns(from: old, at: Date(), step: look.shape.step, moves: moves, holds: holds)
@@ -134,17 +171,19 @@ public struct AvatarFigure: View {
   private let look: BotFace
   private let isAsleep: Bool
   private let pose: Pose
+  private let picture: Image?
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
 
-  public init(look: BotFace, isAsleep: Bool = false, pose: Pose) {
+  public init(look: BotFace, isAsleep: Bool = false, pose: Pose, picture: Image? = nil) {
     self.look = look
     self.isAsleep = isAsleep
     self.pose = pose
+    self.picture = picture
   }
 
-  public init(_ look: BotFace, state: AvatarState) {
-    self.init(look: look, isAsleep: state == .asleep, pose: .still(state))
+  public init(_ look: BotFace, state: AvatarState, picture: Image? = nil) {
+    self.init(look: look, isAsleep: state == .asleep, pose: .still(state), picture: picture)
   }
 
   public var body: some View {
@@ -152,14 +191,23 @@ public struct AvatarFigure: View {
     GeometryReader { place in
       let unit = min(place.size.width, place.size.height) / AvatarShape.box
       ZStack {
-        BodyShape(shape: shape)
-          .fill(isAsleep ? Tint.asleep : look.colour.body)
-          .scaleEffect(pose.growth)
-          .rotationEffect(.degrees(pose.turn))
-        Eyes(shape: shape, stretch: pose.eyeHeight, lid: pose.lid)
-          .fill(isAsleep ? Tint.eye : look.colour.eyes(scheme, contrast))
-          .offset(
-            x: pose.eyeX * unit * shape.eyeScale, y: pose.eyeY * unit * shape.eyeScale)
+        if let picture {
+          // Turn only the frame. A face stays upright even when its shape turns by whole steps.
+          picture.resizable().scaledToFill()
+            .frame(width: place.size.width, height: place.size.height)
+            .grayscale(isAsleep ? 1 : 0)
+            .mask { BodyShape(shape: shape).rotationEffect(.degrees(pose.turn)) }
+            .scaleEffect(pose.growth)
+        } else {
+          BodyShape(shape: shape)
+            .fill(isAsleep ? Tint.asleep : look.colour.body)
+            .scaleEffect(pose.growth)
+            .rotationEffect(.degrees(pose.turn))
+          Eyes(shape: shape, stretch: pose.eyeHeight, lid: pose.lid)
+            .fill(isAsleep ? Tint.eye : look.colour.eyes(scheme, contrast))
+            .offset(
+              x: pose.eyeX * unit * shape.eyeScale, y: pose.eyeY * unit * shape.eyeScale)
+        }
       }
       .scaleEffect(x: pose.width, y: pose.height)
       .offset(y: pose.lift * unit)

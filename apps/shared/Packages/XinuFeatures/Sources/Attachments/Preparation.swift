@@ -141,7 +141,18 @@ enum Preparation {
     return max(1, Int(Double(long) * share))
   }
 
-  private static func still(_ source: CGImageSource, _ index: Int) -> Data? {
+  /// A bot needs only a still. Leave the time behind too, before even the temporary upload.
+  @concurrent nonisolated static func botPicture(_ data: Data) async throws -> Data {
+    guard let facts = PictureFacts(data) else { throw PickedItem.Unreadable() }
+    guard facts.isDrawn(bytes: data.count) else { throw WorkspaceError.tooLarge }
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let copy = still(source, CGImageSourceGetPrimaryImageIndex(source), keepsTime: false)
+    else { throw PickedItem.Unreadable() }
+    return copy
+  }
+
+  private static func still(_ source: CGImageSource, _ index: Int, keepsTime: Bool = true) -> Data?
+  {
     let about = notes(source, index)
     guard
       let width = about[kCGImagePropertyPixelWidth] as? Int,
@@ -155,7 +166,7 @@ enum Preparation {
       kCGImageSourceThumbnailMaxPixelSize: side(width, height),
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
-      .flatMap(onWhite).flatMap { jpeg($0, taken: taken(about)) }
+      .flatMap(onWhite).flatMap { jpeg($0, taken: keepsTime ? taken(about) : [:]) }
   }
 
   /// Every page as a JPEG, on paper of its own size. Nil when one cannot be read, or when all are too much to be sent.
