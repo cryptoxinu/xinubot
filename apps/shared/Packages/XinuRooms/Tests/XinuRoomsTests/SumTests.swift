@@ -48,6 +48,12 @@ import XinuProtocol
     #expect(lamp.map(HouseWords.state) == "On · try it")
     house.change("Big lamp") { $0.untried = nil }
     #expect(house.view.parts.first { $0.name == "Big lamp" }.map(HouseWords.state) == "On · 62%")
+    house.change("Big lamp") {
+      ($0.limits.unsaid, $0.class, $0.untried) = (true, .guarded, true)
+    }
+    let unsaid = house.view.parts.first { $0.name == "Big lamp" }
+    #expect(unsaid.map(HouseWords.state) == "On · say what it moves")
+    #expect(unsaid?.flip == nil && unsaid?.safer == nil)
   }
 
   /// Nothing sees who stands under the door, so nobody is offered to close it. A gate that knows can be closed.

@@ -34,6 +34,7 @@ export class HostRoom {
   #late = false;
   /** The owner has heard that nothing is answered now. Once is enough until there is room again. */
   #saidNone = false;
+  #isClearing = false;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -103,8 +104,12 @@ export class HostRoom {
   #tell(before: Room): void {
     const e = this.#e;
     if (this.#room === 'enough') this.#saidNone = false;
+    // What can go goes first. The owner hears of a disk that is nearly full only when that was not enough.
+    const clears = before === 'enough' && e.h.optional('makesRoom') !== null;
     // The first notice says that questions are answered, so a disk that fills up further needs one more.
-    const isNews = before === 'enough' || (this.#room === 'none' && !this.#saidNone);
+    const isNews =
+      (before === 'enough' && !(clears && this.#room === 'low')) ||
+      (this.#room === 'none' && !this.#saidNone);
     try {
       e.store.tx((t) => {
         e.health.report(t, 'disk', STATES[this.#room], WORDS[this.#room]);
@@ -113,6 +118,27 @@ export class HostRoom {
       this.#saidNone ||= this.#room === 'none';
     } catch (error) {
       e.log.error('engine.disk', error);
+    }
+    if (clears) void this.#clear();
+  }
+
+  /** Beside everything else: no run waits for it. */
+  async #clear(): Promise<void> {
+    const e = this.#e;
+    const room = e.h.optional('makesRoom');
+    if (room === null || this.#isClearing) return;
+    this.#isClearing = true;
+    try {
+      await room.clear();
+      await this.look();
+      if (this.#room !== 'low') return;
+      const largest = await room.largest();
+      const text = [WORDS.low, ...(largest.length > 0 ? [MOST, ...largest] : [])].join('\n');
+      e.store.tx((t) => putNotice(t, { code: 'disk_low', text }));
+    } catch (error) {
+      e.log.error('engine.disk', error);
+    } finally {
+      this.#isClearing = false;
     }
   }
 }
@@ -123,6 +149,8 @@ const WORDS: Readonly<Record<Room, string>> = {
   low: 'The disk is nearly full. Xinu Bot answers your questions, but makes no files and opens no web pages.',
   none: 'The disk is full. Xinu Bot starts nothing new until there is room.',
 };
+
+const MOST = 'What was not needed any more is gone already. This takes the most room:';
 
 /** The one line about the disk in the answer to the owner, written by code (rule 25). */
 export function sayLowDisk(t: Tx, threadId: string, runId: string): void {

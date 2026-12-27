@@ -56,9 +56,6 @@ describe('typing a login', { skip: noChrome }, () => {
   before(async () => {
     x = await browserLab(ends, { ads: [] });
     fill = new Fill({ browser: x.browser, clock: systemClock });
-    x.connections.onSignedIn = (id, t) => {
-      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-    };
   });
   beforeEach(async () => {
     [isIn, given] = [false, []];

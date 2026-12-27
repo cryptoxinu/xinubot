@@ -125,7 +125,8 @@ These are the rules every lane is judged against. They come from the failures fo
   never script text from a model.
 - Namespaces, each with one switch, turned on by the "Grant" click that raises the system's own prompt, and each
   reported in a permission health check:
-  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read), Notes (create and append).
+  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read). Notes are read on the owner's
+    own Mac (R-640).
   - `files`: the folders the owner chose. A request is a folder id and a relative path; the helper resolves the path
     inside that folder, and a model never supplies an absolute path.
   - `desktop.*`: observe (accessibility tree, screenshot), act (click, type, key, scroll, drag, set value), apps and
@@ -402,21 +403,22 @@ interface AgentRuntime {
 ```
 
 - **Native lane.** xinud's own loop on a small provider library, used with API keys: Anthropic, OpenAI, Google, and any
-  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job. It reads provider catalogues rather
-  than hard-coding third-party model ids, and fails over along a per-bot chain on capacity errors.
+  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job that no plan has a signed leave for
+  (R-637). It reads provider catalogues rather than hard-coding third-party model ids, and fails over along a per-bot
+  chain on capacity errors.
 - **Capabilities.** Every route must do text, tool calls and streaming. Images, caching, native search and reasoning are
   optional: they are used and tested only where the model advertises them and are otherwise reported as unsupported.
 - **Runtime lane.** Runs a vendor's own unmodified runtime as a child process on the owner's own subscription login, for
-  owner-initiated interactive turns only. Claude Code is driven through its SDK (L39) and Codex through its `app-server`
-  (L32, opened on 2026-12-25 at the owner's request, R-565); both share one engine, one tool gate and one tool executor.
-  Any other vendor (Antigravity) would come over the Agent Client Protocol, and only when a real task has failed without
-  it (R-126). A vendor program is used only if spike E2 shows that
-  its tool list can be read or fixed by configuration and that the installed copy can be selected; each vendor's terms
-  are read first, and each adapter passes its own gate. The runtime's built-in tools are switched off; it reaches the
-  world only through Xinu's MCP server, with a run token that changes every turn, so the same rules and audit apply.
-  Steering such a run means cancelling and prompting again. A vendor's computer-use tools load only in a desktop
-  session, which has its own prefix budget. At most two live sessions on the host; an idle session is stopped and
-  resumed on demand.
+  the owner's own messages, and for unattended work only under the owner's signed leave for that plan (R-637). Claude
+  Code is driven through its SDK (L39) and Codex through its `app-server` (L32, opened on 2026-12-25 at the owner's
+  request, R-565); both share one engine, one tool gate and one tool executor. Google's Antigravity comes over the Agent
+  Client Protocol, opened on 2026-12-27 (R-638). Any vendor after these comes the same way, and only when a real task
+  has failed without it (R-126). A vendor program is used only if spike E2 shows that its tool list can be read or fixed
+  by configuration and that the installed copy can be selected; each vendor's terms are read first, and each adapter
+  passes its own gate. The runtime's built-in tools are switched off; it reaches the world only through Xinu's MCP
+  server, with a run token that changes every turn, so the same rules and audit apply. Steering such a run means
+  cancelling and prompting again. A vendor's computer-use tools load only in a desktop session, which has its own prefix
+  budget. At most two live sessions on the host; an idle session is stopped and resumed on demand.
 - **Per bot:** `model.primary`, `model.fallback[]`, `model.background`, `model.writing`. Starter bots talk with the
   provider's middle model and write messages to other people with the strongest one the owner has (R-117). "Use the
   stronger model" in the thread header changes the talking model for one thread or one bot and says what that does to
@@ -1141,7 +1143,7 @@ owner interventions.
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
   money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
   inside a money sheet the owner signs. A bank is only read.
-- Phone calls and joining meetings.
+- Phone calls to private people or without a signature for that call (R-643), and joining meetings.
 - Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
 - Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
 - Reading or scripting Apple Passwords, or reading an exported password file. Signing in to a bank without the owner
@@ -1320,6 +1322,6 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).
-- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the
-  phones he named, for 30 days. No picture of any camera passes through at all (R-485). Two installations on one host never share a house
-  (R-486).
+- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the phones he
+  named, for 30 days. A camera's picture passes only while the owner looks at it, and nothing of it is kept (R-639). Two
+  installations on one host never share a house (R-486).

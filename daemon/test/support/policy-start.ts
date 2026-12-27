@@ -25,9 +25,7 @@ import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../sr
 import { idMaker } from '../../src/ids.ts';
 import { OwnerSignedBodies } from '../../src/gateway/owner-signed.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
-import { putMandate } from '../../src/policy/mandates/commit.ts';
-import { MANDATE_MS } from '../../src/policy/mandates/draw.ts';
-import { digestOf, everydayOf, termRows } from '../../src/policy/mandates/rows.ts';
+import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import { modeOf } from '../../src/policy/settings.ts';
@@ -50,7 +48,7 @@ import { Counting } from './counting.ts';
 import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
-import { signSheet } from './mandates.ts';
+import { signEveryday, signSheet } from './mandates.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
@@ -508,8 +506,7 @@ export async function policyStart(
     grant({ tool, operation, subject, ...more }, by = p.phone) {
       const now = clock.now();
       const { bot = 'primary', space = 'work', scope } = more;
-      const mandate = read((r) => everydayOf(r, bot, space));
-      const mandateId = mandate?.id ?? newId('mnd');
+      const mandateId = read((r) => everydayOf(r, bot, space))?.id ?? newId('mnd');
       const body: GrantBody = {
         ...mint({
           ...{ grantId: newId('grt'), tool, operation, subject, bot: 'primary', space: 'work' },
@@ -522,36 +519,7 @@ export async function policyStart(
       tx((t) => {
         putGrant(t, port('audit'), by.authority('grant', body), body, now);
         if (scope === 'task') return;
-        // The sheet on which it stands, with what stood there before.
-        const [revision, most] = [mandate?.revision ?? 0, 1_000_000_000_000];
-        const sheet: MandateBody = {
-          ...{
-            v: 1,
-            kind: 'mandate',
-            pendingId: newId('prp'),
-            mandateId,
-            version: (mandate?.version ?? 0) + 1,
-          },
-          ...{
-            baseRevision: revision,
-            bot,
-            space,
-            everyday: true,
-            purpose: 'What a test allows.',
-            purposeBy: 'owner',
-          },
-          ...{ reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 } },
-          ...{ balance: { modelDayMicro: most, modelMonthMicro: most }, report: 'brief', awayDays: 3 },
-          ...{ grants: termRows(t, mandateId).map(digestOf), notAfter: now + MANDATE_MS, epoch: epochOf(t) },
-          ...{ expiresAt: now + HOUR, deviceId: p.phone.deviceId, nonce: newNonce() },
-        };
-        putMandate(
-          t,
-          { pendingId: sheet.pendingId, sheet: p.phone.sign(sheet), terms: [] },
-          sheet,
-          revision,
-          now,
-        );
+        signEveryday(t, p.phone, { mandateId, bot, space, now, newId });
       });
       return body.grantId;
     },

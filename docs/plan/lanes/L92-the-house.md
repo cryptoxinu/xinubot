@@ -144,7 +144,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 | A card, an approval or a notice with a button for a guarded act that text from outside asked for | nobody (rule 106) |
 | A screen of settings for a device; a form | nobody (R-474) |
 | A bot's view with a tile that acts | nobody; a view reads the source `house` |
-| A camera's picture, clip or sound, in any form | not built (R-485) |
+| A camera's picture or sound | L92k, for the owner's own look alone (R-639); a clip: nobody |
 | Bluetooth, Zigbee, Z-Wave or Thread radios at the host | not built (R-465) |
 | Installing or running Home Assistant; a HomeKit helper | not built (R-461); E27 on his word |
 | A port scan or any request to a device that did not announce itself | nobody (SEC-432) |
@@ -263,7 +263,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     or he raised (a plug that heats). No request, tool parameter or name sets a class.
 17. **A tap.** `POST /house/act` checks the class. `open` and `safer`: the act goes to the process at once, the log
     row is written with the cause `you:<device>` and the phone's `tTap`, and the answer comes when the device
-    confirmed or after 3 seconds. `guarded`: without `house_act` the answer is `house_refused`; before L92c always.
+    confirmed or after 3 seconds. A thing at home with a program of its own (R-631) has 6 seconds, as that may have to
+    start; after 3 the answer says that it is under way. `guarded`: without `house_act` the answer is `house_refused`; before L92c always.
     `POST /house/read` reads one part once, for "Check again".
 18. **A value, never a toggle.** Every request names the value wanted. The process sets it; a second equal
     request changes nothing.
@@ -495,6 +496,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     of a maker that act counts for all that the account has at that moment. What comes later is tried by itself. An act
     that only the next look shows to be done counts too, when its maker had taken it and the thing was seen to be something
     else before (CHANGES 1222). One that failed or that nobody answered never does, whatever is read later (CHANGES 1221).
+    Before that, the owner says what it moves (R-631, point 18): while only a bot has said it, nobody operates it. What a
+    good list of its account no longer names is not operated either.
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
     in with your Halden account, but Halden may block that.") with "Leave it" as the main button and "Use my

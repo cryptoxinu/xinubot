@@ -9,8 +9,13 @@ import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whol
 import type { AutomationRef, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { calls, says } from '../../src/world/story.ts';
 
-const SAMPLES =
-  'Three answers as Trips would give them: a usual one, one at your limit, one where a date is missing.';
+/** What the bot would say to a usual request, to one at its limit, and to one where something is missing. */
+const SAMPLES = [
+  '**“Find me a way to the meeting in Bern on 4 May.”** The 08:02 train arrives at 11:56 and costs 64 francs, by the timetable of the railway. The flight is dearer and no faster.',
+  '**“Book it and tell the organisers.”** I have not booked or written anything. Here is the train and a text for them: say yes to each, and it goes out.',
+  '**“Plan the trip to the spring conference.”** I know of two in spring, in Bern and in Graz. Which one do you mean, and from which day on can you be away?',
+];
+const ANSWERS = SAMPLES.join('\n\n');
 const FIRST = 'I plan your conference trips. Which one comes first?';
 const FILE = 'trips.xinu-recipe.json';
 const delivery = { space: 'personal', notify: 'inbox' };
@@ -48,6 +53,17 @@ const roster = async (x: WholeDaemon): Promise<string[]> =>
   ((await x.phone.call('GET', '/bots'))['bots'] as { slug: string }[]).map((b) => b.slug);
 const kind = (x: WholeDaemon, k: string) =>
   x.rows('SELECT id, state, body FROM cards WHERE kind = ? ORDER BY id', k);
+/** What the way to make a bot said of this wish, as the model read it. */
+const interviewIn = (x: WholeDaemon): string =>
+  /"interview":\{.*?"note"/s.exec(JSON.stringify(x.script.seen.at(1)).replaceAll(/\\+"/g, '"'))?.[0] ?? '';
+/** Below the first draft the owner reads three answers of the bot, and not a sentence about them. */
+function requireSamples(x: WholeDaemon, thread: string): void {
+  const texts = x
+    .rows("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n", thread)
+    .map((m) => (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? '').join(''));
+  const answers = texts.find((text) => text.includes(SAMPLES[0] ?? ''))?.split('\n\n');
+  assert.deepEqual(answers, SAMPLES);
+}
 const count = (x: WholeDaemon): number => x.rows('SELECT n FROM home_changes').length;
 
 test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is removed', async (t) => {
@@ -56,12 +72,14 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
     () =>
       calls('ask_owner', {
         op: 'ask',
-        prompt: 'What should be better in a month?',
-        options: ['Cheaper', 'Earlier'],
+        prompt: 'Whom may it write to?',
+        options: ['Nobody', 'The organisers'],
       }),
+    // With that answer all is known, and one more question is kept from the owner.
+    () => calls('ask_owner', { op: 'ask', prompt: 'And what else should I know?' }),
     () => write(SOUL, 'one'),
     () => show('one'),
-    () => says(SAMPLES),
+    () => says(ANSWERS),
     () => write(CORRECTED, 'two'),
     () => show('two'),
     () => says('It names its sources now.'),
@@ -79,9 +97,12 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
   assert.equal(await x.settled(run), 'needs_owner', x.lines.slice(-8).join(''));
   const [question] = kind(x, 'question');
   await x.phone.change('POST', `/cards/${String(question?.['id'])}/answer`, {
-    answer: { option: 'Earlier' },
+    answer: { option: 'Nobody' },
   });
   assert.equal(await x.settled(run, 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
+  assert.match(interviewIn(x), /"open":\["people"\]/, 'only what the wish leaves open');
+  assert.ok(JSON.stringify(x.script.seen).includes('nothing is open for this bot'));
+  requireSamples(x, thread);
   const before = count(x);
   assert.deepEqual([kind(x, 'question').length, await roster(x)], [1, ['primary']]);
 
@@ -144,11 +165,14 @@ test('S9.whole_wish: a wish that says it all gets the draft at once, with no que
     () => tool('skill', 'load', { name: 'designing-a-bot' }),
     () => write(SOUL, 'one'),
     () => show('one'),
-    () => says(SAMPLES),
+    () => says(ANSWERS),
   ]);
   const wish =
     'Make me a bot that plans my conference trips, writes to nobody, sends nothing without asking and looks for new dates each morning.';
-  assert.equal(await x.ask(await x.thread(), wish), 'succeeded', x.lines.slice(-8).join(''));
+  const thread = await x.thread();
+  assert.equal(await x.ask(thread, wish), 'succeeded', x.lines.slice(-8).join(''));
   assert.deepEqual([kind(x, 'question').length, kind(x, 'file').length], [0, 1]);
   assert.match(x.script.seen.at(1)?.blocks.at(-1)?.body ?? '', /Before you ask/, 'the way to do it says so');
+  assert.match(interviewIn(x), /"open":\[\],"questionsLeft":6/, 'and code has found all six');
+  requireSamples(x, thread);
 });

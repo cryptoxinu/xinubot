@@ -8,6 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
+import { keepIn, keepingLeg, keepingRuns, shareOf } from './legs.ts';
 import { legOf } from './limits.ts';
 import { beganAll, isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
@@ -20,6 +21,7 @@ import {
   UNATTENDED,
   ofAutomation,
   held,
+  kept,
   ofBot,
   ofMandate,
   ofTree,
@@ -33,11 +35,11 @@ import {
   type Doubt,
   type StoredPeriod,
   attendedTime,
-  countingTime,
+  beganBoth,
   isSetBack,
   openPeriods,
   periodAt,
-  timeFor,
+  periodsNow,
 } from './periods.ts';
 import { noteWrongClock } from './wrong-clock.ts';
 import type { Period } from './zone.ts';
@@ -73,6 +75,26 @@ export const runLimit = (r: Reader, run: Run): number =>
   Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
 const above = (r: Reader, run: Run): Run | null =>
   run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
+/** The runs whose reserved money this one works with: its own, and that of each one above it. */
+function lineOf(r: Reader, run: Run): string[] {
+  const ids: string[] = [];
+  for (let up: Run | null = run; up !== null; up = above(r, up)) ids.push(up.id);
+  return ids;
+}
+/**
+ * What this run may still take of today: less what is spent, and what others keep. Null: a request of no run, for which
+ * all of them are others. Without a limit for the day, no end.
+ */
+export function leftToday(r: Reader, run: Run | null, now: number): number {
+  const day = ceilingOf(r, 'day');
+  if (day === null) return Infinity;
+  const today = { ...ALL, period: periodsNow(r, now, run?.attended).day };
+  return Math.max(0, day - spent(r, today) - kept(r, today, run === null ? [] : lineOf(r, run)));
+}
+
+/** In which leg the long work is that this run is, or that stands above it. */
+const legAbove = (r: Reader, run: Run): number | null =>
+  lineOf(r, run).flatMap((id) => readRun(r, id).leg ?? [])[0] ?? null;
 
 /** The limits of the whole system, as far as the owner has set them. */
 export function systemLimits(r: Reader, day: InTime, month: InTime): Limit[] {
@@ -109,8 +131,7 @@ export function mandateLimits(r: Reader, id: string, day: StoredPeriod, month: S
 
 /** What is left under a mandate: less what is settled and held, under whichever limit is the tightest (rule 28). */
 export function mandateLeft(r: Reader, id: string, now: number): MandateLeft & { decides: LimitName } {
-  const at = attendedTime(r, now);
-  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  const { day, month } = periodsNow(r, now);
   const { bot, everyday } = readMandate(r, id);
   const all = [
     // The everyday one has no amount of its own.
@@ -129,13 +150,15 @@ export function mandateLeft(r: Reader, id: string, now: number): MandateLeft & {
   const monthMicro = !isSet || months === undefined ? 0 : left(months);
   return {
     ...{ dayMicro: !isSet || days === undefined ? 0 : Math.min(left(days), monthMicro), monthMicro },
-    heldMicro: held(r, ofMandate(id)),
+    heldMicro: held(r, ofMandate(id)) + kept(r, ofMandate(id)),
     decides: isSet ? (least(all)?.name ?? 'day') : ceilingOf(r, 'day') === null ? 'day' : 'month',
   };
 }
-/** `isKnown`: what is known counts, for the owner is there. */
-const usedOf = (r: Reader, l: Limit, isKnown = false): number =>
-  l.unsure !== undefined && !isKnown ? Math.max(l.ceiling, spent(r, l.money)) : spent(r, l.money);
+/** `isKnown`: what is known counts, for the owner is there. `line`: what these runs keep is no money of others. */
+function usedOf(r: Reader, l: Limit, isKnown = false, line: readonly string[] = []): number {
+  const used = spent(r, l.money) + kept(r, l.money, line);
+  return l.unsure !== undefined && !isKnown ? Math.max(l.ceiling, used) : used;
+}
 const botLimit = (r: Reader, bot: string, day: InTime): Limit[] => {
   const ceiling = ceilingOf(r, `bot_day:${bot}`);
   if (ceiling === null) return [];
@@ -169,8 +192,7 @@ export function waitsFor(
   now: number,
 ): LimitName | 'clock' | null {
   if (isSetBack(r, now)) return 'clock';
-  const at = countingTime(r, now);
-  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  const { day, month } = periodsNow(r, now, false);
   for (const name of ['day', 'month'] as const) if (ceilingOf(r, name) === null) return name;
   const all = [
     ...automationLimit(r, a.bot, a.slug, day),
@@ -201,7 +223,7 @@ export class Budgets implements Budget {
   }
   /** The time by which the money of this run counts: that of the clock, unless it was set back. */
   #now(r: Reader, run: Run): number {
-    return timeFor(r, this.#e.clock.now(), run.attended);
+    return periodsNow(r, this.#e.clock.now(), run.attended).at;
   }
 
   /** Every limit that a request of this run at that time counts under, the narrowest first. */
@@ -238,8 +260,17 @@ export class Budgets implements Budget {
     return markOf(row === undefined ? 'normal' : row['priority']);
   }
 
-  /** Why a request of this size may not go out at that time; null when it may. */
-  #refusal(r: Reader, run: Run, amount: number, at: number, quiet = false): Refused | null {
+  /**
+   * Why a request of this size may not go out at that time; null when it may. `inTime`: only what holds for a day or a
+   * month is looked at.
+   */
+  #refusal(
+    r: Reader,
+    run: Run,
+    amount: number,
+    at: number,
+    { quiet = false, inTime = false }: { quiet?: boolean; inTime?: boolean } = {},
+  ): Refused | null {
     // Quiet work of a talk has the money of unattended work, but is as sure as the talk: what the owner says is read on
     // the day they say it, or never as well.
     const here = run.attended;
@@ -259,8 +290,11 @@ export class Budgets implements Budget {
       return { ok: false, limit: name, scope, spent: 0, ceiling: 0 };
     }
     const mark = quiet ? 100 : this.#mark(r, run);
+    // Quiet work is no part of the leg, so it takes nothing of what that keeps.
+    const line = quiet ? [] : lineOf(r, run);
     for (const l of this.#limits(r, run, at, quiet)) {
-      const now = usedOf(r, l, here);
+      if (inTime && l.money.period === undefined) continue;
+      const now = usedOf(r, l, here, line);
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
@@ -282,6 +316,45 @@ export class Budgets implements Budget {
   refusal(r: Reader, runId: string, amount: number): Refused | null {
     const run = readRun(r, runId);
     return this.#refusal(r, run, amount, this.#now(r, run));
+  }
+
+  /** What the leg under way may still cost in the day and the month of now. */
+  restOf(r: Reader, run: Run): number {
+    return shareOf(r, run, beganBoth(periodsNow(r, this.#e.clock.now(), run.attended))).rest;
+  }
+  /**
+   * Lets the leg under way keep its money for the day and the month of now, or says which limit has no room for that.
+   * `again`: it kept nothing for a while, so others may have taken it.
+   */
+  keep(
+    t: Tx,
+    run: Run,
+    { again = false, now = this.#e.clock.now() }: { again?: boolean; now?: number } = {},
+  ): Refused | null {
+    const leg = keepingLeg(t, run);
+    const periods = periodsNow(t, now, run.attended);
+    const from = beganBoth(periods);
+    const isThere = leg?.reserved?.from === from;
+    if (leg === null || (isThere && !again)) return null;
+    const { micro, rest } = shareOf(t, run, from);
+    // The limit of the run itself is looked at with each of its requests.
+    const no = rest === 0 ? null : this.#refusal(t, run, rest, periods.at, { inTime: true });
+    if (no !== null || isThere) return no;
+    openPeriods(t, now, run.attended);
+    keepIn(t, run, { micro, from });
+    return null;
+  }
+  /** At the start of a day or a month, before anything is let out in it: who was at work first keeps money first. */
+  keepAll(t: Tx, now = this.#e.clock.now()): void {
+    for (const id of keepingRuns(t)) this.keep(t, readRun(t, id), { now });
+  }
+  /** Whether a leg under way keeps nothing yet for the day and the month of now. */
+  isStale(r: Reader): boolean {
+    return keepingRuns(r).some((id) => {
+      const run = readRun(r, id);
+      const from = beganBoth(periodsNow(r, this.#e.clock.now(), run.attended));
+      return keepingLeg(r, run)?.reserved?.from !== from;
+    });
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -357,9 +430,14 @@ export class Budgets implements Budget {
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
     const quiet = isQuiet(q.stepId);
-    const open = openPeriods(t, this.#e.clock.now(), run.attended);
+    const moment = this.#e.clock.now();
+    const open = openPeriods(t, moment, run.attended);
     const { at: now } = open;
-    const no = this.#refusal(t, run, q.amountMicro, now, quiet);
+    this.keepAll(t, moment);
+    // Its own next request waits until its leg can keep what it needs. One of a run below it needs only room for itself.
+    const no =
+      this.#refusal(t, run, q.amountMicro, now, { quiet }) ??
+      (mode === 'beside' || quiet || q.amountMicro === 0 ? null : this.keep(t, run, { now: moment }));
     if (no !== null) {
       // A second opinion explains its own refusal. The run it counts against may already have ended.
       if (mode === 'run') this.#reached(t, run, no);
@@ -379,8 +457,8 @@ export class Budgets implements Budget {
     const id = `rsv_${randomUUID()}`;
     t.prepare(
       `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
-         profile, request_bytes, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
+         profile, request_bytes, leg, state, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
     ).run([
       ...[
         id,
@@ -390,7 +468,7 @@ export class Budgets implements Budget {
         JSON.stringify(this.#limits(t, run, now, quiet).map((l) => l.scope)),
       ],
       ...[q.amountMicro, q.priceVersion, q.provider ?? null, q.model ?? null, q.profile ?? null],
-      ...[q.requestBytes ?? null, now],
+      ...[q.requestBytes ?? null, quiet ? null : legAbove(t, run), now],
     ]);
     return { ok: true, id };
   }
@@ -526,7 +604,8 @@ export class Budgets implements Budget {
 
   #warn(t: Tx, run: Run, quiet: boolean): void {
     for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
-      const now = usedOf(t, l, true);
+      // The owner is warned of what was spent, not of what a leg may come to spend.
+      const now = spent(t, l.money);
       if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }

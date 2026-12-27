@@ -1,7 +1,8 @@
-import type { Json, Operation, TaskAnswer, TaskRecord, TasksPage, TasksQuery } from '@xinu/proto';
+import type { Json, TaskAnswer, TaskCancelRequest, TaskRecord, TasksPage, TasksQuery } from '@xinu/proto';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import { Visibility, hidden } from '../private.ts';
+import { requireSeen } from '../seen.ts';
 
 export interface TaskRoutes {
   /** Older than `after`, the newest first. */
@@ -33,11 +34,13 @@ export function mountTasks(o: TaskRoutes): void {
     },
   });
   // Only the id is kept with the operation, so that a purge has one place to take the words from.
-  mount<RouteInput<Operation>, { id: string }>('POST /tasks/{id}/cancel', {
-    handle(t, { params }, c) {
+  mount<RouteInput<TaskCancelRequest>, { id: string }>('POST /tasks/{id}/cancel', {
+    handle(t, { params, body }, c) {
       const task = o.find(t, params['id'] ?? '');
       if (task === null || !new Visibility(t, c.deviceId).object({ task: task as unknown as Json }))
         return hidden('task');
+      // A task that went to another bot meanwhile keeps its id, and the owner has not said that this one is to stop.
+      requireSeen(body.seen, { toBot: task.toBot, state: task.state });
       o.cancel(t, task.id, c.deviceId);
       return { status: 200, response: { id: task.id } };
     },

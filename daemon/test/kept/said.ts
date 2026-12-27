@@ -12,10 +12,14 @@ import { tripOf } from './parts/tasks.ts';
 export type Said = { route: string; body: JsonObject } | { event: JsonObject };
 
 export const LATER = 'no part of this version does this yet';
+const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
+  'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
   'GET /pair/status': 'only for a device that is not paired yet',
-  'GET /extensions': LATER,
+  'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
+  'GET /vault/items/{id}/words': NO_VAULT_KEY,
+  'GET /vault/locks': NO_VAULT_KEY,
 };
 
 const raw = readRaw(join(import.meta.dirname, '../../..'));
@@ -70,6 +74,10 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /state': ['/state?after=0'],
     'GET /threads/{id}/events': of('SELECT id FROM threads', (id) => `/threads/${id}/events`),
     'GET /threads/{id}/file': of('SELECT id FROM threads', (id) => `/threads/${id}/file`),
+    'GET /messages/{id}/links': of(
+      "SELECT id FROM messages WHERE role = 'bot'",
+      (id) => `/messages/${id}/links`,
+    ),
     'GET /devices/{id}/work': of('SELECT id FROM devices', (id) => `/devices/${id}/work`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
     'GET /views/{id}/revs': of('SELECT id FROM views', (id) => `/views/${id}/revs`),
@@ -82,8 +90,14 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /library/files': ['/library/files?space=personal'],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
+    'GET /vault/items/{id}': of(
+      "SELECT id FROM vault_items WHERE state <> 'removed'",
+      (id) => `/vault/items/${id}`,
+    ),
+    'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
+    'GET /entities': ['/entities?space=personal'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };

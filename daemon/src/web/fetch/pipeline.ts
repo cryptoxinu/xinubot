@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
+import type { Audience } from '../../engine/automation-visibility.ts';
 import { XinuError } from '../../errors.ts';
 import { isControlSite } from '../../policy/hard-blocks.ts';
 import type { Clock } from '../../ports.ts';
@@ -57,6 +58,11 @@ export type Fetched =
   | { status: 'not_read'; reason: Unread; until?: number }
   | { status: 'error'; error: XinuError };
 type Kept = { page: Page } | { gone: number };
+/** What all get that wait for one request. */
+interface Flown {
+  read: Fetched;
+  mayKeep: boolean;
+}
 interface Rest {
   status: number;
   until: number;
@@ -65,6 +71,8 @@ interface Rest {
 export interface FetchOrder {
   space: string;
   url: string;
+  /** Who may be told that this page was read. Whoever cannot say it says `nobody`. */
+  audience: Audience;
   runId?: string;
   signal: AbortSignal;
   maxAgeMs?: number;
@@ -108,8 +116,11 @@ export function openable(given: string): URL {
 export class PageFetcher {
   readonly #p: { http: Http; cache: WebCache; clock: Clock; extractor: Extractor };
   readonly #gate = new Gate(AT_ONCE);
-  /** Told of every page that was opened and read, and that may be kept. */
-  onRead: ((o: FetchOrder, page: Page) => void) | null = null;
+  /**
+   * Told of every page that somebody got and that may be kept, for each who asked. `isKept`: it was there already, or came
+   * for another one at the same time.
+   */
+  onRead: ((o: FetchOrder & { isKept: boolean }, page: Page) => void) | null = null;
 
   constructor(p: { http: Http; cache: WebCache; clock: Clock; extractor: Extractor }) {
     this.#p = p;
@@ -132,6 +143,7 @@ export class PageFetcher {
       if (kept !== null) {
         if ('gone' in kept.value) throw gone(kept.value.gone);
         mayEnd(kept.value.page);
+        this.onRead?.({ ...o, isKept: true }, kept.value.page);
         return { status: 'ok', page: kept.value.page, cached: true, retrievedAt: kept.fetchedAt };
       }
       const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
@@ -144,7 +156,9 @@ export class PageFetcher {
       // of the owner keeps from where it may lead.
       const held = o.mayGo === undefined ? {} : { heldFor: o.runId ?? 'owner' };
       const flight = { ...key, reader: o.reader !== undefined, ...held };
-      const read = await cache.shared(flight, o.signal, async (signal): Promise<Fetched> => {
+      let isMine = false;
+      const { read, mayKeep } = await cache.shared(flight, o.signal, async (signal): Promise<Flown> => {
+        isMine = true;
         const keys = ['all:', `run:${o.runId ?? 'owner'}`, `host:${url.hostname}`];
         const got = await this.#gate.in(keys, signal, async () => {
           // While it waited for its turn, another page may have been told that the site wants rest.
@@ -153,14 +167,22 @@ export class PageFetcher {
         });
         if (!('page' in got))
           return {
-            ...{ status: 'not_read', reason: got.unread },
-            ...(got.until === undefined ? {} : { until: got.until }),
+            read: {
+              ...{ status: 'not_read', reason: got.unread },
+              ...(got.until === undefined ? {} : { until: got.until }),
+            },
+            mayKeep: false,
           };
         cache.put(key, { value: { page: got.page } satisfies Kept, labels: FROM_WEB, ttl: got.ttl });
-        if (got.ttl > 0) this.onRead?.(o, got.page);
-        return { status: 'ok', page: got.page, cached: false, retrievedAt: clock.now() };
+        return {
+          read: { status: 'ok', page: got.page, cached: false, retrievedAt: clock.now() },
+          mayKeep: got.ttl > 0,
+        };
       });
-      if (read.status === 'ok') mayEnd(read.page);
+      if (read.status === 'ok') {
+        mayEnd(read.page);
+        if (mayKeep) this.onRead?.({ ...o, isKept: !isMine }, read.page);
+      }
       return read;
     } catch (e) {
       if (o.signal.aborted) throw e;

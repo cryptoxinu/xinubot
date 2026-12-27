@@ -92,6 +92,27 @@ test('trips.gaps: a closed desk, a car that waits in vain, two things at once an
   assert.deepEqual(problems([late, bed, car({ status: 'cancelled' }), back]), []);
 });
 
+test('trips.zones: two stays over the date line are compared at one moment and not by their two calendars', () => {
+  const [AKL, HNL] = ['Pacific/Auckland', 'Pacific/Honolulu'];
+  const room = (provider: string, start: [string, string], end: [string, string]): Segment =>
+    segment({ kind: 'hotel', provider, start: when(...start), end: when(...end) });
+  const two = 'Two places to sleep in one night: Kauri House and Palm House.';
+  const kauri = (out: string): Segment => room('Kauri House', ['2027-05-01T15:00', AKL], [out, AKL]);
+  const palm = (from: string): Segment => room('Palm House', [from, HNL], ['2027-05-06T11:00', HNL]);
+  // Out at six on the 3rd is still the 2nd in Honolulu, and the next room is taken that evening.
+  assert.deepEqual(problems([kauri('2027-05-03T06:00'), palm('2027-05-02T21:00')]), []);
+  assert.deepEqual(problems([kauri('2027-05-03T00:00'), palm('2027-05-02T00:00')]), []);
+  // These really share a night, also where the two calendars show one date for the end and the beginning.
+  assert.deepEqual(problems([kauri('2027-05-04T10:00'), palm('2027-05-02T21:00')]), [two]);
+  assert.deepEqual(
+    problems([
+      room('Palm House', ['2027-05-01T15:00', HNL], ['2027-05-03T11:00', HNL]),
+      room('Kauri House', ['2027-05-03T15:00', AKL], ['2027-05-06T11:00', AKL]),
+    ]),
+    ['Two places to sleep in one night: Palm House and Kauri House.'],
+  );
+});
+
 test('trips.desk: closing follows the local clock through both clock changes and midnight', () => {
   const desk = (landing: string, pickup: string, hours = '08:00 - 20:00') => {
     const plane = { ...back, start: null, end: when(landing, NY) };

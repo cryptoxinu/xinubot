@@ -166,5 +166,7 @@ test('daemon.trackers: a table card names the rows behind it, and only rows of t
   assert.equal(await d.ask(await d.thread(), 'Show me the pipeline'), 'succeeded');
   const cards = d.rows("SELECT body FROM cards WHERE kind = 'table'").map((c) => String(c['body']));
   assert.equal(cards.length, 1);
-  assert.partialDeepStrictEqual(JSON.parse(cards[0] ?? ''), { tracker: 'pipeline', records: ids });
+  assert.partialDeepStrictEqual(JSON.parse(cards[0] ?? ''), {
+    ...{ tracker: 'pipeline', space: 'personal', records: ids },
+  });
 });

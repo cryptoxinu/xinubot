@@ -113,8 +113,10 @@ extension HousePart {
 
 extension HousePart {
   /// The one act that only makes things safer: it needs no signature. It is offered where a tap does not switch, so no
-  /// thing has two ways off. Nil when it is so already.
+  /// thing has two ways off. Nil when it is so already, and while nobody has said what the thing moves: "off" may be
+  /// the button that opens a garage.
   var safer: (words: String, setting: HouseSetting)? {
+    if limits.unsaid == true { return nil }
     func act(_ words: String, _ ability: HouseAbility, _ value: JSONValue) -> (
       String, HouseSetting
     )? {

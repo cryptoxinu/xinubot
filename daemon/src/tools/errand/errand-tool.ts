@@ -8,7 +8,7 @@ import type { Said } from '../../errands/outcome.ts';
 import type { ErrandParts } from '../../errands/parts.ts';
 import { TOOL, keyOf } from '../../errands/parts.ts';
 import { shownErrand, shownMap, shownPlan } from '../../errands/words-of.ts';
-import { isProvedUndone } from '../../errands/fill.ts';
+import { isProvedUndone, isSentByItself } from '../../errands/fill.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import { result } from '../browser/browser-tool.ts';
 import { NONE } from '../labels.ts';
@@ -106,8 +106,8 @@ export function errandTool(o: ErrandToolParts): Tool {
 
   const fill = async ({ errandId }: IdArgs, ctx: ToolContext): Promise<ToolResult> => {
     const { e, done, asks } = await errands.fill(errandId, ctx);
-    const why = errands.ownersPart(done.look, e.plan);
-    const isFull = done.fields.every((x) => x.now === 'matches');
+    const why = done.sendsItself === true ? (done.stopped ?? '') : errands.ownersPart(done.look, e.plan);
+    const isFull = done.sendsItself === true || done.fields.every((x) => x.now === 'matches');
     const facts = {
       ...{ errandId, map: shownMap(done.look.map, done.fields), problems: done.problems },
       ...(done.stopped === undefined ? {} : { stopped: done.stopped }),
@@ -118,7 +118,18 @@ export function errandTool(o: ErrandToolParts): Tool {
     return { ...say(ctx, { ...facts, state: over.state, note: why }), ...receipt(ctx, e) };
   };
   const operate = async (a: OperateArgs, ctx: ToolContext): Promise<ToolResult> => {
-    const { look, outline, now: is } = await errands.operate(a, ctx);
+    const worked = await errands.operate(a, ctx).catch((error: unknown) => {
+      if (!isSentByItself(error)) throw error;
+      return error.message;
+    });
+    if (typeof worked === 'string') {
+      const over = errands.handOver(a.errandId, worked);
+      return {
+        ...say(ctx, { errandId: a.errandId, state: over.state, note: worked }),
+        ...receipt(ctx, over),
+      };
+    }
+    const { look, outline, now: is } = worked;
     const { snapshotId } = look.map;
     const e = errands.mine(a.errandId, ctx);
     return {
@@ -137,7 +148,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     const e = errands.mine(a.errandId, ctx);
     if (is === 'unclear')
       throw new XinuError('tool_failed', 'nobody knows what the site made of it', {
-        ...{ applied: 'unknown', because: 'the page after it could not be read' },
+        ...{ applied: 'unknown', because: 'the page after it does not say whether it was taken' },
       });
     if (is === 'sent' && said !== undefined) return sent(e, said, ctx);
     const why = look === null ? null : errands.ownersPart(look, e.plan);

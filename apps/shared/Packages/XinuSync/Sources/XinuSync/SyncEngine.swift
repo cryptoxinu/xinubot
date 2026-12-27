@@ -44,9 +44,12 @@ public actor SyncEngine {
   private let live: LiveTexts
   private let news: News
   private let house: HouseFeed
+  private let whereabouts: (any Whereabouts)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
+  /// Called when the daemon says that the try-out is not there for this device.
+  private let onTryOutEnd: @Sendable (TryOutEnd) async -> Void
   private let clock: any Clock<Duration>
 
   /// The wait before the next try.
@@ -83,9 +86,11 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
+    house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
+    clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
-    onRevoked: @escaping @Sendable () async -> Void
+    onRevoked: @escaping @Sendable () async -> Void,
+    onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) {
     self.store = store
     self.daemon = daemon
@@ -93,11 +98,13 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.whereabouts = whereabouts
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
+    self.onTryOutEnd = onTryOutEnd
   }
 
   // MARK: State
@@ -334,6 +341,10 @@ public actor SyncEngine {
       set(.revoked)
       await onRevoked()
       return true
+    case DaemonError.refused(let body) where daemon.isTryOut && body.tryOutEnd != nil:
+      set(.daemonDown)
+      if let end = body.tryOutEnd { await onTryOutEnd(end) }
+      return true
     case DaemonError.tooOld(let side): await say(tooOld: side, isProven: true)
     case DaemonError.refused(let body) where body.tooOld != nil:
       if let side = body.tooOld { await say(tooOld: side, isProven: true) }
@@ -349,6 +360,8 @@ public actor SyncEngine {
   }
 
   private func connect(_ connected: () -> Void) async throws {
+    // From an earlier connection or start that ended before the snapshot was in.
+    if try await store.link().needsSnapshot { await news.lostTrack() }
     // What answers at this address now can be another one than before.
     isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
@@ -446,7 +459,7 @@ public actor SyncEngine {
     var link = try await store.link()
     do {
       try await read(&link)
-    } catch DaemonError.refused(let body) where body.code == .conflict {
+    } catch DaemonError.refused(let body) where body.code == .conflict && !daemon.isTryOut {
       // A restored daemon takes nothing from this device before its ledger, an empty list included.
       try await bringLedger()
       try await read(&link)
@@ -490,6 +503,7 @@ public actor SyncEngine {
         throw DaemonError.refused(.snapshotNeeded)
       }
     }
+    await news.keptTrack()
     try await fillNumbers()
   }
 
@@ -515,6 +529,7 @@ public actor SyncEngine {
 
   /// One cut through everything, in parts. Nothing is stored before the last of them is here.
   private func readSnapshot(_ link: Link, _ tries: inout Int) async throws {
+    await news.lostTrack()
     guard tries < Self.snapshotTries else { throw DaemonError.refused(.snapshotNeeded) }
     tries += 1
     var snapshot = try Lenient.snapshot(
@@ -529,6 +544,9 @@ public actor SyncEngine {
     try await forget(snapshot.missed.flatMap(\.refs))
     await withdraw(snapshot.missed.flatMap { $0.reworded ?? [] })
     try await store.replace(with: snapshot)
+    // The number before the first answer of a Mac is 0, and then nothing was read of it yet.
+    await news.caughtUp(
+      snapshot.missed, isReplaced: link.epoch != 0 && link.epoch != snapshot.epoch)
     numbered = []
     // The events that would have told the number are not read any more.
     await notifier.setBadge(snapshot.inbox.badge)
@@ -587,6 +605,7 @@ public actor SyncEngine {
       // The daemon proved itself in the greeting and at the opening of this stream.
       if let side = error.tooOld { throw DaemonError.tooOld(side) }
       guard error.code == .snapshotRequired else { throw DaemonError.unsigned(error) }
+      await news.lostTrack()
       try await store.askForSnapshot()
       throw DaemonError.refused(.snapshotNeeded)
     }
@@ -594,7 +613,7 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now":
+    case "message.delta", "state.changed", "house.now", "place.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -613,8 +632,19 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // The owner may have to allow it first, and the stream goes on meanwhile.
+    case .placeAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
+  }
+
+  /// Says where this device is, for this one question. Without an answer the Mac waits for a while and asks in words, so
+  /// one that gets lost is not sent again.
+  private func answer(_ ask: PlaceAsked) async {
+    let here = await whereabouts?.now()?.rounded
+    let answer = PlaceAnswer(
+      askId: ask.askId, place: here.map { PhonePoint(lat: $0.lat, lon: $0.lon) })
+    let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
@@ -838,6 +868,7 @@ public actor SyncEngine {
       return true
     }
     if body.needsSnapshot {
+      await news.lostTrack()
       try? await store.askForSnapshot()
       reconnect()
       return true
@@ -1028,6 +1059,11 @@ extension ErrorBody {
       return nil
     }
     return Int(limit)
+  }
+
+  /// The vault's key changes only once the update of the Mac has settled.
+  public var waitsForUpdate: Bool {
+    code == .conflict && details?["reason"] == .string("update_unsettled")
   }
 
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.

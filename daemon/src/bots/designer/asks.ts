@@ -1,39 +1,37 @@
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { askedIn } from './fields.ts';
+import { MOST_ASKS, filledIn, interviewOf } from './interview.ts';
 
-/** Six is the most that the owner is asked before they see a draft (rules 23 and 36). */
-const MOST_ASKS = 6;
-/** The key of its setting: by that a loaded skill is noted. */
-const SKILL = 'skill:builtin:designing-a-bot';
-const DAY_MS = 24 * 60 * 60_000;
+const refuse = (why: string, reason: string): never => {
+  throw new XinuError('policy_blocked', why, { reason });
+};
+const DRAFT = 'show the draft, and let the owner correct it';
 
 /**
- * Refuses the seventh question on the way to a new bot. It counts in this chat from when the way to make one was loaded,
- * and begins anew with the next bot, or after a day.
+ * Refuses the seventh question on the way to a new bot, whichever day and run it is asked in, and before that each one
+ * whose answer is known. It begins anew with the next bot.
  */
-export function requireFewAsks(r: Reader, o: { threadId: string; now: number }): void {
-  const made = r
-    .prepare(
-      `SELECT max(c.created_at) AS at FROM home_changes c JOIN runs r ON r.id = c.run_id
-       WHERE r.thread_id = ? AND c.verb = 'create'`,
-    )
-    .get([o.threadId]);
-  const since = Math.max(Number(made?.['at'] ?? 0), o.now - DAY_MS);
-  const loaded = r
-    .prepare(
-      `SELECT min(l.created_at) AS at FROM skill_loads l JOIN runs r ON r.id = l.run_id
-       WHERE r.thread_id = ? AND l.skill = ? AND l.created_at >= ?`,
-    )
-    .get([o.threadId, SKILL, since]);
-  const from = loaded?.['at'];
-  if (from === null || from === undefined) return;
-  const asked = r
-    .prepare("SELECT count(*) AS n FROM cards WHERE thread_id = ? AND kind = 'question' AND created_at >= ?")
-    .get([o.threadId, from]);
-  if (Number(asked?.['n']) >= MOST_ASKS)
-    throw new XinuError(
-      'policy_blocked',
-      `you have asked ${MOST_ASKS} questions for this bot, and that is the most. Fill what is open with your best guess, show the draft, and let the owner correct it`,
-      { reason: 'enough_asked' },
+export function requireFewAsks(r: Reader, o: { threadId: string; runId: string; prompt: string }): void {
+  const interview = interviewOf(r, o);
+  if (interview === null) return;
+  if (interview.asked >= MOST_ASKS)
+    refuse(
+      `you have asked ${MOST_ASKS} questions for this bot, and that is the most. Fill what is open with your best guess, ${DRAFT}`,
+      'enough_asked',
+    );
+  // A later run may ask about something else in between. One that has loaded the way to make a bot asks for the bot.
+  if (!interview.isLoaded) return;
+  const { open } = filledIn(r, o, interview);
+  if (open.length === 0)
+    refuse(
+      `nothing is open for this bot: the owner has said it, or it is taken as the skill says. Ask nothing, ${DRAFT}`,
+      'nothing_open',
+    );
+  const asked = askedIn(o.prompt);
+  if (asked.length > 0 && !asked.some((f) => open.includes(f)))
+    refuse(
+      `that is known already (${asked.join(', ')}). Open is only: ${open.join(', ')}. Ask for that, or ${DRAFT}`,
+      'known_already',
     );
 }

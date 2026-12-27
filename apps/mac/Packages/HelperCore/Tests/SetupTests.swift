@@ -49,7 +49,7 @@ import XinuProtocol
     inputs.permissions = [
       .init(name: "apple.calendar", switchOn: true, permission: .missing),
       .init(name: "apple.contacts", switchOn: true, permission: .ok),
-      .init(name: "apple.notes", switchOn: false, permission: .missing),
+      .init(name: "apple.messages", switchOn: false, permission: .missing),
     ]
     let left = setupSteps(inputs, startsAtLogin: true).filter { !$0.isDone }
     #expect(left.map(\.id) == ["permissions"] && left.first?.sentence == "Still missing: Calendar.")

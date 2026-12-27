@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ReleaseEntry } from '../../../proto/gen/ts/index.ts';
 import { because } from '../../../daemon/src/update/release.ts';
-import { type Asked, type CheckRun, checkRelease } from '../../update/release-check.ts';
+import { type AskedOfBuild, type CheckRun, checkBuild, gateWrong } from '../../update/release-check.ts';
 
 const COMMIT = 'c0'.repeat(20);
 const IMAGE = Buffer.alloc(300_000, 7);
@@ -23,8 +23,7 @@ interface Change {
   /** Of the chat app. Null: release.json does not name it. */
   client?: Partial<ReleaseEntry> | null;
   clientImage?: Buffer;
-  mac?: CheckRun[];
-  asked?: Partial<Asked>;
+  asked?: Partial<AskedOfBuild>;
 }
 /** The files as `host_app` lays them, with one thing changed, and the lines that fail then. */
 async function wrongOf(t: TestContext, change: Change = {}): Promise<Record<string, string>> {
@@ -43,9 +42,8 @@ async function wrongOf(t: TestContext, change: Change = {}): Promise<Record<stri
   writeFileSync(join(folder, 'Xinu-Bot.dmg.sigstore.json'), 'the proof');
   writeFileSync(join(folder, 'Xinu-Host.dmg'), change.image ?? IMAGE);
   writeFileSync(join(folder, 'Xinu-Host.dmg.sigstore.json'), 'the proof');
-  const lines = await checkRelease({
+  const lines = await checkBuild({
     ...{ folder, repository: 'example/xinubot', tag: 'mac-v1.2.0', commit: COMMIT },
-    runsOf: (gate) => Promise.resolve(gate === 'mac' ? (change.mac ?? [run()]) : [run()]),
     // The claim is what an installed Xinu Host makes of the entry. The check itself is of `provenance.test.ts`.
     proves(proof, claimed) {
       const signer =
@@ -54,7 +52,7 @@ async function wrongOf(t: TestContext, change: Change = {}): Promise<Record<stri
     },
     ...change.asked,
   });
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 3);
   return Object.fromEntries(lines.flatMap((l) => (l.wrong === undefined ? [] : [[l.what, l.wrong]])));
 }
 const LIST = 'release.json is of this tag and commit';
@@ -67,19 +65,16 @@ test('release_check: a release that an installed Xinu Host takes passes every li
   // A draft was red on this commit before it was marked ready, and another app may say what it likes.
   const before = run({ conclusion: 'failure', started_at: '2027-01-01T00:00:00Z' });
   const other = run({ conclusion: 'failure', started_at: '2027-01-03T00:00:00Z', app: { slug: 'other' } });
-  assert.deepEqual(await wrongOf(t, { mac: [before, run(), other] }), {});
+  assert.equal(gateWrong([before, run(), other]), undefined);
 });
 
 test('release_check: each line broken alone is named', async (t) => {
-  const mac = 'the check "mac" of the commit';
-  assert.deepEqual(await wrongOf(t, { mac: [] }), { [mac]: 'it never ran on this commit' });
-  assert.deepEqual(await wrongOf(t, { mac: [run({ app: { slug: 'other' } })] }), {
-    [mac]: 'it never ran on this commit',
-  });
+  assert.equal(gateWrong([]), 'it never ran on this commit');
+  assert.equal(gateWrong([run({ app: { slug: 'other' } })]), 'it never ran on this commit');
   const waits = run({ status: 'queued', conclusion: null, started_at: null });
-  assert.deepEqual(await wrongOf(t, { mac: [run(), waits] }), { [mac]: 'it has not ended yet' });
+  assert.equal(gateWrong([run(), waits]), 'it has not ended yet');
   const red = run({ conclusion: 'failure', started_at: '2027-01-03T00:00:00Z' });
-  assert.deepEqual(await wrongOf(t, { mac: [run(), red] }), { [mac]: 'it ended with failure' });
+  assert.equal(gateWrong([run(), red]), 'it ended with failure');
 
   assert.deepEqual(await wrongOf(t, { entry: { version: '1.3.0' } }), {
     [LIST]: 'it names version 1.3.0',

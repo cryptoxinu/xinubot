@@ -6,6 +6,8 @@ import type {
   VaultEnvelope,
   VaultHint,
   VaultKnown,
+  VaultSettleItem,
+  VaultSettled,
   VaultWrap,
 } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
@@ -16,8 +18,10 @@ import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
 import { addressIn } from '../policy/named-sites.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
+import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
+import { mayWrite } from './rekey.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -25,6 +29,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
 /** Where the owner gave it: a message, or the answer to a card. */
 export type Source = { messageId: string } | { cardId: string };
+export const sourceOf = ({ messageId, cardId }: { messageId?: string; cardId?: string }): Source =>
+  messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 export const sourceId = (s: Source): string => ('messageId' in s ? s.messageId : s.cardId);
 
 const KEPT_VERSIONS = 10;
@@ -253,6 +259,21 @@ export const keepsLogin = (r: Reader, o: { space: string; bot: string; site: str
 
 const row = (r: Reader, item: string): Row | undefined =>
   r.prepare("SELECT * FROM vault_items WHERE id = ? AND state <> 'removed'").get([item]);
+/** Whether a device gave this version of which the owner has still to say that it is theirs (R-541). */
+export const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' | 'version'>): boolean =>
+  r
+    .prepare('SELECT 1 FROM vault_versions WHERE item_id = ? AND version = ? AND held_by IS NOT NULL')
+    .get([item, version]) !== undefined;
+/** What came of it: such a version waits beside the one in force, and what others gave is only offered, also from there. */
+const cameAs = (r: Reader, s: SealedItem): How | 'offered' => {
+  if (isOffered(s)) return 'offered';
+  return s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how;
+};
+
+/** The same for what the owner is told: what waits for their word about a device has replaced nothing. */
+export const asTold = (r: Reader, items: readonly SealedItem[]): SealedItem[] =>
+  items.map((s) => (isHeldUp(r, s) ? { ...s, how: 'pending' } : s));
+
 /** What an item shows, with what was learnt of it since. */
 function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; plain: object; places: string } {
   const old = row(r, s.item);
@@ -286,13 +307,22 @@ export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultH
 
 /**
  * Writes what a message brought, in the message's own transaction and before the message, which then carries the chips.
- * The takes come after it, as they name it: `noteTakes`.
+ * The takes come after it, as they name it: `noteTakes`. `heldBy`: the device that gave it, while the owner is still asked
+ * about that device. Such a value changes nothing of an item that is there. It is kept beside the one in force until the
+ * owner has answered: `countsNow` or `throwAway`.
  */
 export function writeItems(
   t: Tx,
-  o: { space: string; items: readonly SealedItem[]; stamp: string | null; clock: Clock; audit: AuditSink },
+  o: {
+    space: string;
+    items: readonly SealedItem[];
+    stamp: string | null;
+    heldBy?: string | undefined;
+    clock: Clock;
+    audit: AuditSink;
+  },
 ): VaultChip[] {
-  const { items, clock } = o;
+  const { items, clock, heldBy } = o;
   if (items.length === 0) return [];
   const kinds = [...new Set(items.map((s) => s.kind))];
   if (o.stamp !== null && stamp(candidates(t, o.space, kinds)) !== o.stamp) moved();
@@ -310,35 +340,36 @@ export function writeItems(
         ...[s.item, o.space, s.kind, clean, s.person ?? null, places, ...shows],
         ...[s.envelope?.owner === undefined ? 'provisional' : 'in_force', at, at],
       ]);
-    } else if (!isOffered(s)) {
+    } else if (heldBy === undefined && !isOffered(s)) {
       t.prepare(
         'UPDATE vault_items SET title = ?, person = ifnull(person, ?), places = ?, updated_at = ? WHERE id = ?',
       ).run([clean, s.person ?? null, places, at, s.item]);
     }
     if (s.how !== 'same') {
       if (s.envelope === undefined) throw new XinuError('tool_failed', 'a version came without its envelope');
+      if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
-        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at,
+           held_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
         ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
+        ...[s.how === 'new' ? null : (heldBy ?? null)],
       ]);
     }
-    if (s.how === 'version' && !isOffered(s)) inForce(t, s.item, s.version);
-    if (s.how === 'pending' && !isOffered(s))
+    const what = cameAs(t, s);
+    if (what === 'version') inForce(t, s.item, s.version);
+    if (what === 'pending')
       t.prepare("UPDATE vault_items SET state = 'pending_same' WHERE id = ?").run([s.item]);
     prune(t, s.item);
-    const body = { item: s.item, kind: s.kind, by: s.by, what: howOf(s), version: s.version };
+    const body = { item: s.item, kind: s.kind, by: s.by, what, version: s.version };
     o.audit.append(t, { kind: 'vault', body });
   }
   FAULT: fault('vault.items_written');
   return items.map((s) => chip(t, s.item) ?? moved());
 }
-
-/** How it is told: what is only offered is no new version yet. */
-const howOf = (s: SealedItem): How | 'offered' => (isOffered(s) ? 'offered' : s.how);
 
 /** Makes a version the one in force, with what it showed. */
 export function inForce(t: Tx, item: string, version: number): void {
@@ -350,6 +381,123 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
+}
+
+/** Makes the version in force of an item the newest of these, and tells the clients. */
+function putInForce(t: Tx, item: string, version: number, clock: Clock): void {
+  inForce(t, item, version);
+  t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([clock.now(), item]);
+  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+}
+
+/**
+ * The owner has said that this device is theirs. The newest value that it gave for an item counts from now on, unless the
+ * owner gave a later one. One that this Mac could not compare waits on, as it would from any device of the owner, and one
+ * from other people's words stays on offer.
+ */
+export function countsNow(t: Tx, device: string, o: { audit: AuditSink; clock: Clock }): void {
+  const given = t
+    .prepare(
+      `SELECT i.id, i.kind, max(v.version) AS version FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
+       WHERE v.held_by = ? AND v.offered IS NOT 1 AND v.version > i.version AND EXISTS (SELECT 1 FROM vault_takes k
+         WHERE k.item_id = v.item_id AND k.version = v.version AND k.how = 'version')
+       GROUP BY i.id ORDER BY i.id`,
+    )
+    .all([device]);
+  t.prepare('UPDATE vault_versions SET held_by = NULL WHERE held_by = ?').run([device]);
+  for (const x of given) {
+    const [item, version] = [String(x['id']), Number(x['version'])];
+    putInForce(t, item, version, o.clock);
+    o.audit.append(t, {
+      kind: 'vault',
+      body: { item, kind: String(x['kind']), by: 'owner', what: 'version', version },
+    });
+  }
+  for (const its of withNames(t, [device])) {
+    const [item, { [device]: name = {}, ...others }] = [String(its['id']), namesOf(its)];
+    keepNames(t, item, others);
+    // A name that the owner gave is nobody's to change.
+    const title = its['title_by'] === 'owner' ? undefined : name.title;
+    if (title === undefined && name.person === undefined) continue;
+    nameIt(t, its, { title, person: name.person }, o.clock);
+    o.audit.append(t, {
+      kind: 'vault',
+      body: { item, kind: String(its['kind']), by: 'owner', what: 'renamed' },
+    });
+  }
+}
+
+/** The owner has said that these devices were never theirs: the values and names that waited are gone. For how many? */
+export function throwAway(
+  t: Tx,
+  devices: readonly string[],
+  o: { audit: AuditSink; clock: Clock },
+): { values: number; names: number } {
+  const held = 'held_by IN (SELECT value FROM json_each(?))';
+  const given = t
+    .prepare(
+      `SELECT id, kind, version FROM vault_items WHERE id IN (SELECT item_id FROM vault_versions WHERE ${held}) ORDER BY id`,
+    )
+    .all([JSON.stringify(devices)]);
+  t.prepare(`DELETE FROM vault_versions WHERE ${held}`).run([JSON.stringify(devices)]);
+  // The same one as before. Only what waited beside it is no more.
+  for (const x of given) inForce(t, String(x['id']), Number(x['version']));
+  const named = withNames(t, devices);
+  for (const x of named)
+    keepNames(
+      t,
+      String(x['id']),
+      Object.fromEntries(Object.entries(namesOf(x)).filter(([device]) => !devices.includes(device))),
+    );
+  for (const x of new Map([...given, ...named].map((x) => [x['id'], x])).values()) {
+    const [item, kind, version] = [String(x['id']), String(x['kind']), Number(x['version'])];
+    o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'thrown_away', version } });
+  }
+  return { values: given.length, names: named.length };
+}
+
+/** The names that devices gave while the owner was still asked about them, by the device (R-541). */
+type HeldNames = Record<string, Pick<Rename, 'title' | 'person'>>;
+const namesOf = (its: Row): HeldNames =>
+  its['held_names'] === null ? {} : parsed<HeldNames>(its['held_names']);
+const withNames = (r: Reader, devices: readonly string[]): Row[] =>
+  r
+    .prepare(
+      `SELECT * FROM vault_items i WHERE EXISTS (SELECT 1 FROM json_each(i.held_names)
+         WHERE key IN (SELECT value FROM json_each(?))) ORDER BY id`,
+    )
+    .all([JSON.stringify(devices)]);
+function keepNames(t: Tx, item: string, names: HeldNames): void {
+  const left = Object.entries(names).filter(([, n]) => n.title !== undefined || n.person !== undefined);
+  t.prepare('UPDATE vault_items SET held_names = ? WHERE id = ?').run([
+    ...[left.length === 0 ? null : JSON.stringify(Object.fromEntries(left)), item],
+  ]);
+}
+
+/** Names an item, and tells the clients. What waited in the place of these names has been overtaken. */
+function nameIt(
+  t: Tx,
+  its: Row,
+  { title, person }: { title?: string | undefined; person?: string | undefined },
+  clock: Clock,
+): VaultChip {
+  const item = String(its['id']);
+  t.prepare(
+    `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
+       person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,
+  ).run([title ?? null, person ?? null, clock.now(), item]);
+  const waiting = Object.entries(namesOf(row(t, item) ?? its)).map(([device, n]) => [
+    device,
+    {
+      ...(title !== undefined || n.title === undefined ? {} : { title: n.title }),
+      ...(person !== undefined || n.person === undefined ? {} : { person: n.person }),
+    },
+  ]);
+  keepNames(t, item, Object.fromEntries(waiting) as HeldNames);
+  const shown = chip(t, item) ?? moved();
+  const version = Number(row(t, item)?.['version']);
+  t.append({ type: 'vault.changed', payload: { chip: shown, version } });
+  return shown;
 }
 
 /** Ten are kept, whatever their age the one in force, and each that a message or a card still names. */
@@ -380,7 +528,7 @@ export function noteTakes(
     t.append({
       ...{ type: 'vault.saved', threadId: o.threadId },
       payload: {
-        ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: howOf(s) },
+        ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: cameAs(t, s) },
         ...{ ...o.source, ...s.at },
       },
     });
@@ -422,27 +570,29 @@ function joined(...lists: readonly (readonly SeenBy[])[]): SeenBy[] {
 
 const nothingThere = (): XinuError =>
   new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
-/** Until L81 lets a device open an item, the words can only be typed again: in the chat, or in the file they stood in. */
-export const tooLate = (isInFile: boolean): XinuError =>
-  new XinuError(
-    'needs_device',
-    isInFile
-      ? 'The 10 minutes to undo this are over, and it stays in the vault. Open the file, write the words there again, and tap Undo on the new line within 10 minutes.'
-      : 'The 10 minutes to undo this are over, and it stays in the vault. Send the words again and undo that.',
-  );
+/** What the owner can still do after the 10 minutes. */
+function lateFor(r: Reader, isInFile: boolean): string {
+  const over = 'The 10 minutes to undo this are over';
+  if (isOpened(r))
+    return `${over}. From here on it takes your Face ID or Touch ID, on a device that opens the vault.`;
+  return isInFile
+    ? `${over}, and it stays in the vault. Open the file, write the words there again, and tap Undo on the new line within 10 minutes.`
+    : `${over}, and it stays in the vault. Send the words again and undo that.`;
+}
 
 /** What the helper needs to put a take back. */
 export interface Take {
   item: string;
   version: number;
   said: string;
-  /** It was taken out of a file, and not out of a message or an answer. */
-  isInFile: boolean;
   envelope: VaultEnvelope;
   /** With words that were only held back: the Mac opens them at any time. */
   hostWrap?: VaultWrap;
+  /** What to say once it is too late for Xinu Host. */
+  late: string;
 }
-export function readTake(r: Reader, item: string, source: Source, now: number): Take {
+/** `now` is null when a device brings the words, which it opened itself: then it is never too late. */
+export function readTake(r: Reader, item: string, source: Source, now: number | null): Take {
   const take = r
     .prepare(
       `SELECT t.*, v.envelope, v.host_wrap,
@@ -452,14 +602,15 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
     )
     .get([sourceId(source), item]);
   if (take === undefined) throw nothingThere();
-  const isInFile = take['in_file'] === 1;
+  const late = lateFor(r, take['in_file'] === 1);
   const envelope = parsed<VaultEnvelope>(take['envelope']);
-  const isHeld = envelope.held === true && take['host_wrap'] !== null;
+  const isUnread = envelope.held === true && take['host_wrap'] !== null;
   // Nobody has read what was held back, so it is no secret of which the ten minutes speak.
-  if (!isHeld && Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
+  if (now !== null && !isUnread && Number(take['created_at']) + PUT_BACK_MS <= now)
+    throw new XinuError('needs_device', late);
   return {
-    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile, envelope },
-    ...(isHeld ? { hostWrap: parsed<VaultWrap>(take['host_wrap']) } : {}),
+    ...{ item, version: Number(take['version']), said: String(take['said']), late, envelope },
+    ...(isUnread ? { hostWrap: parsed<VaultWrap>(take['host_wrap']) } : {}),
   };
 }
 
@@ -515,10 +666,12 @@ export function putBack(
   const kind = its['kind'] as Kind;
   const own = t
     .prepare(
-      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND offered IS NOT 1',
+      // Never one that a device gave which the owner is asked about, nor one that is only offered.
+      `SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND held_by IS NULL
+         AND offered IS NOT 1`,
     )
     .get([item, Number(its['version'])])?.['n'];
-  const last = typeof own === 'number' ? own : offeredAlone(t, item);
+  const last = typeof own === 'number' ? own : aloneNow(t, item);
   if (last !== null) inForce(t, item, last);
   else drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
@@ -530,15 +683,26 @@ export function putBack(
 }
 
 /**
- * With the owner's own value gone nothing is left that an offered one could replace, so the newest of them holds, as if it
- * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere.
+ * With the owner's own value gone nothing is left that one beside it could replace, so the newest of those holds, as if it
+ * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere. One of
+ * a device that the owner is still asked about comes last. "Always" was said for the value that is gone, so the item is at
+ * "Ask me", also at Xinu Host as soon as that is told.
  */
-function offeredAlone(t: Tx, item: string): number | null {
+function aloneNow(t: Tx, item: string): number | null {
   const newest = t
-    .prepare('SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND offered = 1')
-    .get([item])?.['n'];
+    .prepare(
+      `SELECT version FROM vault_versions WHERE item_id = ?
+       ORDER BY held_by IS NOT NULL, offered IS 1, version DESC LIMIT 1`,
+    )
+    .get([item])?.['version'];
   if (typeof newest !== 'number') return null;
-  t.prepare('UPDATE vault_versions SET offered = NULL WHERE item_id = ? AND version = ?').run([item, newest]);
+  t.prepare('UPDATE vault_versions SET offered = NULL, held_by = NULL WHERE item_id = ? AND version = ?').run(
+    [item, newest],
+  );
+  t.prepare(
+    `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+       choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always'`,
+  ).run([item]);
   t.prepare("UPDATE vault_takes SET how = 'new' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
     ...[item, newest],
   ]);
@@ -560,13 +724,17 @@ export function takeValueBack(
     .prepare(
       `SELECT k.how, k.version, (SELECT offered FROM vault_versions
          WHERE item_id = k.item_id AND version = k.version) AS offered, (SELECT max(version) FROM vault_versions
-         WHERE item_id = k.item_id AND offered IS NOT 1) AS newest
+         WHERE item_id = k.item_id AND offered IS NOT 1 AND (held_by IS NULL OR version = k.version)) AS newest,
+         EXISTS (SELECT 1 FROM vault_takes o WHERE o.item_id = k.item_id AND o.version = k.version
+           AND o.source <> k.source) AS again
        FROM vault_takes k WHERE k.source = ? AND k.item_id = ?`,
     )
     .get([sourceId(source), item]);
   if (take === undefined || take['offered'] === 1 || !['version', 'pending'].includes(String(take['how'])))
     throw nothingThere();
-  if (take['newest'] !== take['version'])
+  // A value that another message gave as well stays for that one, so the older one would not hold again.
+  const isGivenAgain = take['offered'] !== 0 && take['again'] === 1;
+  if (take['newest'] !== take['version'] || isGivenAgain)
     throw new XinuError('conflict', 'It was changed again since, so I left it as it is.');
   if (take['offered'] !== 0) {
     putBack(t, item, source, o);
@@ -576,7 +744,8 @@ export function takeValueBack(
   t.prepare('UPDATE vault_versions SET offered = 1 WHERE item_id = ? AND version = ?').run([item, version]);
   const own = t
     .prepare(
-      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version < ? AND offered IS NOT 1',
+      `SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version < ? AND held_by IS NULL
+         AND offered IS NOT 1`,
     )
     .get([item, version])?.['n'];
   if (typeof own !== 'number') throw nothingThere();
@@ -610,6 +779,11 @@ export function useOffered(
   const version = Number(take['version']);
   if (take['offered'] !== 1 || Number(its['version']) > version)
     throw new XinuError('conflict', 'It was changed since, so I left it as it is.');
+  if (isHeldUp(t, { item, version }))
+    throw new XinuError(
+      'conflict',
+      'It came from a device that I asked you about. Say first whether it is yours.',
+    );
   t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
   t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ?").run([item, version]);
   inForce(t, item, version);
@@ -626,11 +800,13 @@ function drop(t: Tx, item: string): void {
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
-       readable = NULL, state = 'removed' WHERE id = ?`,
+       readable = NULL, signed_scope = NULL, held_names = NULL, state = 'removed',
+       -- Until Xinu Host has its mark that nothing is chosen for this id any more.
+       choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
 }
 
-const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
+export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
 
 /** Whether this device may know of the item: one that was given only in a thread that it does not see is not there. */
 export function mustShow(r: Reader, item: string, shows: (threadId: string) => boolean): void {
@@ -675,6 +851,9 @@ export function forgetAgain(
   }
 }
 
+/** When an item came into the vault. */
+export const sinceOf = (r: Reader, item: string): number => Number(row(r, item)?.['created_at'] ?? 0);
+
 /**
  * "Don't keep that": a purge of the item (rule 15). Its stand-ins stay as markers, and nothing is put back. `line` writes
  * the line of the ledger and gives its number.
@@ -712,6 +891,87 @@ export function forget(
   return tombstoneId;
 }
 
+/** A version that this Mac can open, as `vault.settle` takes it. */
+export interface Open {
+  item: string;
+  version: number;
+  /** As the row had it, so that a change in between is seen. */
+  envelope: string;
+  sources: string[];
+  call: VaultSettleItem;
+}
+function openOf(r: Reader, v: Row): Open {
+  const [item, version] = [String(v['item_id']), Number(v['version'])];
+  const takes = r
+    .prepare('SELECT source, said FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY source')
+    .all([item, version]);
+  return {
+    ...{ item, version, envelope: String(v['envelope']) },
+    sources: takes.map((x) => String(x['source'])),
+    call: {
+      ...{ envelope: parsed(v['envelope']), hostWrap: parsed(v['host_wrap']) },
+      said: takes.map((x) => String(x['said'])),
+    },
+  };
+}
+/** All versions of an item that this Mac can open. */
+export const openVersions = (r: Reader, item: string): Open[] =>
+  r
+    .prepare('SELECT * FROM vault_versions WHERE item_id = ? AND host_wrap IS NOT NULL ORDER BY version')
+    .all([item])
+    .map((v) => openOf(r, v));
+
+/** The next versions after this one that the Mac opens and nobody chose "Always" for: they are to be closed. */
+export const leftOpen = (r: Reader, after: Pick<Open, 'item' | 'version'>, most: number): Open[] =>
+  r
+    .prepare(
+      `SELECT v.* FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
+       WHERE v.host_wrap IS NOT NULL AND (json_extract(v.envelope, '$.owner') IS NULL
+           OR (i.choice <> 'always' AND json_extract(v.envelope, '$.held') IS NULL))
+         AND (v.item_id, v.version) > (?, ?) ORDER BY v.item_id, v.version LIMIT ?`,
+    )
+    .all([after.item, after.version, most])
+    .map((v) => openOf(r, v));
+
+/** Writes what Xinu Host sealed for the owner alone. The answer is how many it could not open. */
+export function writeSettled(t: Tx, open: readonly Open[], items: readonly VaultSettled[]): number {
+  let closed = 0;
+  for (const [i, o] of open.entries()) {
+    const sealed = items[i];
+    const isSame = sealed?.item === o.item && sealed.version === o.version;
+    if (isSame && sealed.envelope === undefined) {
+      closed += 1;
+      continue;
+    }
+    // Words that were only held back stay open for this Mac as well, so that Undo has no limit there.
+    const { envelope, said, hostWrap } = sealed ?? {};
+    if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
+      throw new XinuError('tool_failed', 'an item came back in another form');
+    // The last device that opens went, or the key changed in between: it stays open for this Mac until the next time.
+    if (!mayWrite(t, envelope)) continue;
+    const { changes } = t
+      .prepare(
+        'UPDATE vault_versions SET envelope = ?, host_wrap = ?, next_owner = NULL WHERE item_id = ? AND version = ? AND envelope = ?',
+      )
+      .run([
+        ...[JSON.stringify(envelope), hostWrap === undefined ? null : JSON.stringify(hostWrap)],
+        ...[o.item, o.version, o.envelope],
+      ]);
+    if (changes === 0) continue;
+    for (const [n, source] of o.sources.entries())
+      t.prepare('UPDATE vault_takes SET said = ? WHERE source = ? AND item_id = ? AND version = ?').run([
+        ...[said[n] ?? '', source, o.item, o.version],
+      ]);
+    const now = t.prepare('SELECT version, state FROM vault_items WHERE id = ?').get([o.item]);
+    if (now?.['version'] !== o.version) continue;
+    inForce(t, o.item, o.version);
+    // The apps showed it as not closed yet, and nothing else would tell them.
+    const shown = now['state'] === 'provisional' ? chip(t, o.item) : null;
+    if (shown !== null) t.append({ type: 'vault.changed', payload: { chip: shown, version: o.version } });
+  }
+  return closed;
+}
+
 export interface Rename {
   item: string;
   /** The thread that the model works in. */
@@ -732,14 +992,16 @@ const stoodIn = (r: Reader, item: string, threadId: string): boolean =>
 /**
  * A better name for an item, as the owner said it in a message: "that's my wife's card" (rule 16). Every word of it
  * stands in that message, which is the owner's own. Nothing else of an item is a model's to change, no item of another
- * thread, and no name that the owner gave it.
+ * thread, and no name that the owner gave it. A name from a device that the owner is still asked about waits like a value
+ * from it (R-541): the chip that comes back shows the one in force.
  */
 export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): VaultChip {
   const its = row(t, o.item);
   const said = t
     .prepare(
-      `SELECT m.blocks FROM messages m JOIN threads th ON th.id = m.thread_id
-       WHERE m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
+      `SELECT m.blocks, d.id AS held_by FROM messages m JOIN threads th ON th.id = m.thread_id
+         LEFT JOIN devices d ON d.id = m.device_id AND d.is_owners = 0
+       WHERE d.disowned_at IS NULL AND m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
     )
     .get([o.messageId, o.threadId, String(its?.['space'])]);
   if (its === undefined || said === undefined || !stoodIn(t, o.item, o.threadId))
@@ -749,24 +1011,26 @@ export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): V
   for (const name of [o.title, o.person])
     for (const word of (name ?? '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
       if (!words.has(word)) throw new XinuError('invalid_argument', 'the owner did not say this name');
-  const title = o.title === undefined ? null : t.clean(atMost(o.title.trim(), 200), o.threadId);
-  if (title === '') throw new XinuError('invalid_argument', 'an item has a name');
-  const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200), o.threadId);
-  t.prepare(
-    `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
-       person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,
-  ).run([title, person, o.clock.now(), o.item]);
+  const cleaned = (name: string): string => t.clean(atMost(name.trim(), 200), o.threadId);
+  const name = {
+    ...(o.title === undefined ? {} : { title: cleaned(o.title) }),
+    ...(o.person === undefined ? {} : { person: cleaned(o.person) }),
+  };
+  if (name.title === '') throw new XinuError('invalid_argument', 'an item has a name');
+  const heldBy = said['held_by'];
   const body = {
     item: o.item,
     kind: String(its['kind']),
     by: 'model',
     what: 'renamed',
     message: o.messageId,
+    ...(heldBy === null ? {} : { waits: true }),
   };
   o.audit.append(t, { kind: 'vault', body });
-  const shown = chip(t, o.item) ?? moved();
-  t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(its['version']) } });
-  return shown;
+  if (heldBy === null) return nameIt(t, its, name, o.clock);
+  const names = namesOf(its);
+  keepNames(t, o.item, { ...names, [String(heldBy)]: { ...names[String(heldBy)], ...name } });
+  return chip(t, o.item) ?? moved();
 }
 /** The words that the owner wrote or said, without what they copied. */
 function ownWords(blocks: readonly MessageBlock[]): Set<string> {

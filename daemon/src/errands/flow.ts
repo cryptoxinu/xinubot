@@ -6,13 +6,15 @@ import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
+import { keyOfMac } from './app-key.ts';
 import { drawCard } from './card.ts';
-import { earlierOf, keyOfPages } from './earlier.ts';
+import { earlierOf, isUnderWay, keyOfPages } from './earlier.ts';
 import type { ErrandParts } from './parts.ts';
 import { type SourceParts, questionOf } from './sources.ts';
 import { changesOf, digestOfRecord, fieldsOf, linesFor, sheetOf } from './sheet.ts';
 import {
   change,
+  dropHeld,
   endRelease,
   errandsWhere,
   findErrand,
@@ -61,7 +63,7 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   // Every page that is known stands on the sheet, also one that had asked for nothing new.
   const { again: ticked, ...before } = was.plan;
   const plan = { ...before, pages: [...before.pages, ...before.more], more: [] };
-  const appKey = keyOfPages(was.space, plan.pages) ?? was.appKey;
+  const appKey = keyOfPages(keyOfMac(t), was.space, plan.pages) ?? was.appKey;
   const rev = was.rev + 1;
   const parts = sourcesIn(p, t, was);
   const all = linesFor(parts, plan);
@@ -82,9 +84,9 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   );
   const same = earlierOf(t, readErrand(t, was.id), now);
   const [first] = same;
-  const again = same.some((x) => x.errandId === ticked?.errandId)
-    ? ticked
-    : first && { errandId: first.errandId, ticked: false };
+  // What they have said holds for the last one that they knew of. Once another one went out it is asked anew.
+  const isKnown = first?.errandId === ticked?.errandId && first?.at === ticked?.at;
+  const again = isKnown ? ticked : first && { errandId: first.errandId, at: first.at, ticked: false };
   const e = { ...laid, plan: { ...laid.plan, ...(again === undefined ? {} : { again }) } };
   const made = sheetOf(parts, e, rev);
   const changes = plan.signed === undefined ? [] : changesOf(plan.signed, made.record);
@@ -151,9 +153,10 @@ function learn(p: ErrandParts, t: Tx, e: Errand, deviceId: string): void {
 }
 
 /** Nobody keeps its tab any longer. After the transaction, as the browser has rows of its own. */
-function letGo(p: ErrandParts, { leaseId }: Errand): void {
-  if (leaseId === undefined) return;
+function letGo(p: ErrandParts, { id, leaseId }: Errand): void {
   queueMicrotask(() => {
+    p.forget(id);
+    if (leaseId === undefined) return;
     try {
       p.browser().unpin(leaseId);
     } catch {
@@ -172,8 +175,18 @@ export function end(
   endOffer(p, t, e);
   const next = set(p, t, e, o.state, o.step, { ...o.more, pendingId: undefined });
   // The owner goes on in this page, or the bot does once it has a new signature.
-  if (o.state !== 'handed_over' && o.state !== 'refused_by_site') letGo(p, e);
+  if (o.state === 'handed_over') freed(p, e);
+  else if (o.state !== 'refused_by_site') letGo(p, e);
   return next;
+}
+/** The owner sends it by hand from here on, so nothing that they do in the page is held back. */
+function freed(p: ErrandParts, { leaseId }: Errand): void {
+  if (leaseId === undefined) return;
+  queueMicrotask(() => {
+    p.browser()
+      .letGo(leaseId)
+      .catch(() => undefined);
+  });
 }
 
 /**
@@ -211,12 +224,15 @@ export function requireSigned(
   if (spentOf(r, e) >= record.limit.microUsd) no('the amount that the owner has signed for is used up');
   return e;
 }
-/** The same request went out before, and the owner has not said on this sheet that it shall go again (rules 2 and 25). */
+/**
+ * The same request went out before, and the owner has not said on this sheet that it shall go again (rules 2 and 25). They
+ * said it of the last one that had gone out when they signed, so one that went out since stops it.
+ */
 export function requireFirst(p: ErrandParts, r: Reader, e: Errand): void {
   const { again } = e.record ?? {};
-  const before = earlierOf(r, e, p.clock.now()).filter((x) => x.state !== 'running' && x.state !== 'puzzle');
-  if (before.length === 0 || (again?.ticked === true && before.some((x) => x.errandId === again.errandId)))
-    return;
+  const last = earlierOf(r, e, p.clock.now()).find((x) => !isUnderWay(x));
+  if (last === undefined) return;
+  if (again?.ticked === true && again.errandId === last.errandId && again.at === last.at) return;
   throw new XinuError('approval_mismatch', 'the same request went out before: use `ask` again');
 }
 /** What the work on it has cost since it began. */
@@ -288,6 +304,8 @@ export const onRelease =
     if (a.state === 'confirmed' || a.state === 'failed') {
       if (mine.state === 'dispatched') endRelease(t, e.id, mine.n, a.state === 'confirmed' ? 'done' : 'gone');
       if (e.state === 'unconfirmed') settle(p, t, e, { arrived: a.state === 'confirmed', kind });
+      // Its last word was written down before this release had its end.
+      else if (OVER.has(e.state)) drawCard(p, t, e);
       else if (kind === 'final' && e.state === 'pressed' && a.state === 'failed')
         set(p, t, e, 'running', 'working', { pressId: undefined, pressedAt: undefined });
     } else if (a.state === 'unconfirmed') {
@@ -348,6 +366,7 @@ export const takesOut =
     // The terms are found by the digest of the record, which is another one once a word of it has changed.
     endTerms(p, t, readErrand(t, id).plan.signed, 'a part of it went into the vault');
     rewrite();
+    dropHeld(t, id);
     const e = readErrand(t, id);
     // A press that is on its way finds its terms gone, and keeps the end that the engine learns of.
     if (OVER.has(e.state) || e.state === 'interrupted' || e.state === 'pressed')

@@ -25,8 +25,9 @@ import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts'
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
+import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
-import { refusal, saying, showsOnly, wouldDo } from './words.ts';
+import { SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
 
 const NAME = 'house';
 /** What is heard comes within this after a question. */
@@ -102,6 +103,7 @@ export function houseTool(p: HouseToolParts): Tool {
         throw new XinuError('invalid_argument', 'no such part in the house; read it for its ids');
       if (!row.abilities.includes(ability) || !isAct(ability, value, row.limits))
         throw new XinuError('invalid_argument', `a ${row.kind} takes no such value for ${ability}`);
+      if (row.limits.unsaid === true) throw new XinuError('house_refused', SAY_WHAT);
       if (classOf(row.kind, ability, value, row.limits) === 'guarded')
         throw new XinuError('house_refused', refusal(row.kind));
       if (row.limits.tellsOnly?.includes(ability) === true)
@@ -300,6 +302,11 @@ export function houseTool(p: HouseToolParts): Tool {
         }
         if (op === 'runs') {
           const { part, runs } = args as { part: string; runs: string };
+          const row = readPart(t, part);
+          // A bot could pick "lamp" out of whatever they said, and the garage would be open to it.
+          const opens = row?.limits.unsaid === true && movedBy(row.kind, runs) !== 'unclear';
+          if (opens && !saysWhatItMoves(ownWords(t, ctx.runId), row.name, runs))
+            throw new XinuError('policy_blocked', SAY_WHAT);
           return edits.patchPart(t, part, { runs: his(runs) });
         }
         const { name, parts } = args as { name: string; parts?: string[] };
@@ -328,6 +335,7 @@ export function houseTool(p: HouseToolParts): Tool {
             d.key === undefined
               ? 'Offer this service with connections.offer. It asks for no key.'
               : 'Offer this service with connections.offer. The owner types the key on the form there, never in the chat.',
+          then: SAY_WHAT,
         },
         labelsOf([]),
       ),
@@ -353,7 +361,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a plug runs, and save the lights as they are now as a scene. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },
@@ -431,6 +439,7 @@ function brief(p: HousePart, now: number): JsonObject {
     ...(p.room === undefined ? {} : { room: p.room }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),
+    ...(p.limits.unsaid === true ? { ownerHasToSayWhatItMoves: true } : {}),
     ...(asked === undefined ? {} : { asked: { ability: asked.ability, value: asked.value } }),
     abilities: p.abilities,
     state: Object.fromEntries(

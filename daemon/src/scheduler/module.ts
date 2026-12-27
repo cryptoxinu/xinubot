@@ -14,11 +14,19 @@ import { Decisions } from '../attention/log.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
+import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
-import { REPLY, askSections, composeBrief, digestAnswer, registerBriefGate } from './brief.ts';
+import {
+  type StartReply,
+  REPLY,
+  askSections,
+  composeBrief,
+  digestAnswer,
+  registerBriefGate,
+} from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
@@ -182,8 +190,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
-      // Its port comes with the way out (L13b).
-      onCardAnswer('digest', digestAnswer({ start: () => null }));
+      onCardAnswer('digest', (t, card, answer, c) => {
+        const replies = h.optional('replyDrafts');
+        const start: StartReply | null =
+          replies === null ? null : (tx, i) => replies.start(tx, { ...i, from: card.threadId });
+        return digestAnswer({ start: () => start })(t, card, answer, c);
+      });
       registerAnswerRef(REPLY, (_t, threadId) => ({ threadId }));
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
@@ -206,9 +218,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         ...{ p, versions, reminders, holds, held, pulse },
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
+        byHand: (t, id, key) => scheduler?.byHand(t, id, key) ?? { state: 'waits' },
       });
       const hasWeb = () => h.optional('fetchPage') !== null;
       mountReady(new Ready({ p, versions, reminders, tools, disk, hasWeb }), { p, pulse });
+      registerBuilder('job');
       wireSchedule(h, {
         ...{
           ...p,
@@ -297,6 +311,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ home: () => h.port('homeRepo'), files: new AutomationFiles(join(o.dir.root, 'home')) },
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
     modelControl: () => h.optional('modelControl'),
+    modelChoice: () => h.optional('modelChoice'),
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },

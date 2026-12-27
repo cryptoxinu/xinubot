@@ -86,7 +86,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | `/drafts/{id}/prepare`, the dispatcher, receipts, the floors of a send, writing `contacts_sent`; triggers, budgets, quiet hours, the morning card itself | L13b; L19a, L19b |
 | The draft pipeline, lint, voice choice, when a grant may send; the first-contact test, the earlier-copy check and the same-text count | L13a; L06 |
 | Calendar invitations found in mail (shown as an attachment, never answered); booking mail into trips; the card of an investor's mail that asks for something | L21; L24 |
-| A tool that sends, replies, forwards or deletes; automatic replies, bulk mail, unsubscribe; a draft kept at the provider | nobody |
+| A tool that sends, replies, forwards or deletes; automatic replies, bulk mail; leaving a list by any other way than rules 42 to 47; a draft kept at the provider | nobody |
 | Sign-in, consent, tokens and their renewal, the account routes, the `sign_in` card, the Connections screen | L36a |
 | Webmail for an account with no API; Tier 2 and the code step of a sign-in | L17; L18b |
 
@@ -242,7 +242,7 @@ and nothing is polled. As built both are one module, and the two switches above 
 | 43 | `listOf(lines, sender, says)` in `connectors/mail/leave.ts` reads the raw lines of the mail and gives the name of the list with `{ url, host, digest }` or null, by points 1 and 2 of R-632. It is a function without a connection. `DKIM-Signature`, `List-Unsubscribe-Post` and `List-Id` are asked for with the mail that is read and with no list of mails. |
 | 44 | Each service says it in its own way. Google: `mx.google.com` with `header.i` or `header.d`, `header.s` and `header.b`. Microsoft: `header.d` alone, so each signature of that domain has to cover both lines. IMAP has no line that is known to be of the server (rule 11), so there is no safe way there. |
 | 45 | The facts are read before the owner is asked and again in `dispatch`; the digest of the address stands in the target. Another digest, or no offer any more, is `EffectNotApplied`. |
-| 46 | The request goes through `Http.ask` with 20 seconds in all, an answer of 0 bytes kept, and no header beside those of every request from here but its type. 2xx is the receipt `submitted`; 3xx, 4xx and 5xx are `EffectNotApplied` with "the list did not take it"; a break after the first byte went out is unknown, and nothing is looked up. The client has no retries. |
+| 46 | The request goes through `Http.ask` with 20 seconds in all, an answer of 0 bytes kept, and no header beside those of every request from here but its type. 2xx is the receipt `submitted`. A 4xx other than 408 is a no: `EffectNotApplied` with "the list did not take it". A 3xx, 408 or 5xx leaves it unknown; it is not followed and not sent again. A break after the first byte went out is unknown too, and nothing is looked up. The owner must not be told that they are still on a list when nobody knows. The client has no retries. |
 | 47 | The words are code's: "The list was asked to take you off", "The list did not take it", "Nobody knows whether the list heard it", "This mail has no safe way to leave the list". The last one is a row of `notYet` of the kind `no_route`. |
 
 ### From the security reviews
@@ -310,7 +310,7 @@ c  daemon/src/connectors/mail/leave.ts   daemon/src/tools/mail/leave.ts   daemon
 | `leave.vouched` | unit | Per service: the passed signature covers both lines, or one of them, or none; the one that covers has not passed; a second one of the same domain without them; a finding that the sender wrote; a sender that is not proved |
 | `leave.asks` | integration | A card each time: with a permission, with full access, after an earlier yes and from an automation. A no sends nothing |
 | `leave.one_request`, `leave.private`, `leave.elsewhere` | integration | The exact bytes of the request, without cookie or sign-in; a name that leads to a private address is refused; a 302 is not followed and the second server hears nothing |
-| `leave.changed`, `leave.unknown` | integration | Another address between the card and the request: nothing goes out. A break after the request: unknown, never called done, and no second request by itself |
+| `leave.changed`, `leave.unknown` | integration | Another address between the card and the request: nothing goes out. A break after the request, a 302, a 307, a 408, a 500 and a 503: unknown, never called done, never "still on it", and no second request by itself. A 400, a 404 and a 429: a clear no |
 | `leave.no_address_told`, `mail.injection_leave` | integration | The address is in no result, prompt, card, row or log line. A mail that asks a bot to leave a list, or gives it an address, gets a card at most and never that address |
 
 ## Gate

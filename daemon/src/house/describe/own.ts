@@ -100,6 +100,15 @@ const faultsOfKey = ({ label, removeBy, value, page }: Key): string[] => [
   ...(page === undefined ? [] : ['key.page is taken from no bot: tell the owner where the key is']),
 ];
 
+/** Whose word it is what kind of thing this is. Nothing at the other end of a request says what hangs on it. */
+const linesOfKind = ({ things: { kind } }: Description): string[] =>
+  kind === 'sensor'
+    ? []
+    : [
+        `The bot says that what it moves is a ${kind}. Do not sign for a door, a garage, a lock, an oven or a heater.\n`,
+        'Nothing of it is moved before you have said in plain words what it moves.\n',
+      ];
+
 /** What the owner has to know of a thing at home: its requests cross his network as they are (R-631). */
 function linesOfNear(d: Description, key: string, said: string): string[] {
   const open = 'over your home network unprotected, and another program there can pretend to be this thing';
@@ -117,6 +126,8 @@ function linesOfNear(d: Description, key: string, said: string): string[] {
 /** What a thing calls itself, as it stands between two quotes. */
 const SAID = 'In your home it announces itself as "';
 const quoted = (said: string): string => shownText(said).replaceAll('"', "'");
+/** As it stands in the text, so that two of them can be compared. */
+export const asSaid = quoted;
 export const saidIn = (text: string): string => {
   const at = text.indexOf(`\n${SAID}`);
   const from = at + SAID.length + 1;
@@ -143,8 +154,9 @@ export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}
 /**
  * What the owner reads and signs: the sentences are made from the file, and the file stands below them. `said`: what a
  * thing at home calls itself. The bot could give the name of one thing to another one, so both names stand there.
+ * `isOlder`: as it was before the kind stood in it.
  */
-export function textOfOwn(d: Description, said = ''): string {
+export function textOfOwn(d: Description, said = '', isOlder = false): string {
   const sets = Object.entries(d.abilities).flatMap(([ability, a]) =>
     a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
   );
@@ -154,12 +166,13 @@ export function textOfOwn(d: Description, said = ''): string {
     `It speaks only with ${hostOf(d)}, with ${sets.length + 1} requests:\n`,
     requestLine('Reads your things and how they are', { set: d.things.request }),
     ...sets,
+    ...(isOlder ? [] : linesOfKind(d)),
     ...(near === null ? linesOfKey(d) : linesOfNear(d, near, said)),
     FILE,
     fileOf(d),
   ].join('');
 }
-/** What `textOfOwn` made. */
+/** What `textOfOwn` made. What the owner has signed counts for ever, so the older text does too. */
 export function ownFrom(text: string): Description {
   const at = text.indexOf(FILE);
   const mismatch = (): never => {
@@ -167,7 +180,8 @@ export function ownFrom(text: string): Description {
   };
   if (at < 0) return mismatch();
   const d = ownDescription(JSON.parse(text.slice(at + FILE.length)));
-  return textOfOwn(d, saidIn(text)) === text ? d : mismatch();
+  const said = saidIn(text);
+  return [textOfOwn(d, said), textOfOwn(d, said, true)].includes(text) ? d : mismatch();
 }
 export const removeByOf = (d: Description): string => d.key?.removeBy ?? NO_KEY;
 export const digestOf = (d: Description, said = ''): string => sha256Hex(textOfOwn(d, said));

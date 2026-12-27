@@ -10,7 +10,7 @@ import { registerFacts } from '../policy/index.ts';
 import { switchedOff } from '../routes.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerGate, registerJob } from '../scheduler/registries.ts';
-import { registerTriggerSource } from '../scheduler/triggers/port.ts';
+import { registerBehindKey, registerTriggerSource } from '../scheduler/triggers/port.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
@@ -35,6 +35,7 @@ import { readSchema } from './schema.ts';
 import { type SheetWriter, sheetWriter } from './sheet.ts';
 import { RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
+import { ROW_KEY, runBehindRow, trackerSource } from './trigger.ts';
 import { onWhichTrip } from './trip-rows.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
 import { Undo, type UndoneChange } from './undo.ts';
@@ -182,6 +183,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       for (const c of collectionsIn(t)) if (c.slug === PIPELINE) settle(t, c.space);
     });
   const saw = (events: readonly EventRow[]): void => {
+    if (events.some((e) => e.type === 'record.changed')) h.optional('sourceChanged')?.('tracker');
     // The hours before a car follow its row, and what waits for the owner about a journey of tomorrow is told at once.
     if (events.some(isOfTrips)) h.optional('sourceChanged')?.(`registered:${REMINDERS}`);
     if (!events.some(isOfContacts)) return;
@@ -244,6 +246,8 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
   registerGate(PARTICIPANT_GATE, participantGate(gates));
   registerGate(BOOKING_GATE, bookingGate(gates));
   onWhichTrip(() => store, clock);
+  registerTriggerSource('tracker', trackerSource({ store: () => h.store }));
+  registerBehindKey(ROW_KEY, runBehindRow);
   registerTriggerSource(`registered:${REMINDERS}`, reminderSource({ clock, store: () => h.store }));
   registerJob(REMIND_JOB, remindJob, remindParts);
   registerBriefSection(DEADLINES, (space, now, since) =>
@@ -279,6 +283,8 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     begin() {
       h.store.tx((t) => files.loadAll(t));
       unfollow ??= h.store.onCommit(saw);
+      // The triggers may have looked already, and of what was written between that look and now nobody has told them.
+      h.optional('sourceChanged')?.('tracker');
       contacts();
     },
     stop() {

@@ -3,70 +3,114 @@ import SwiftUI
 import XinuCompat
 import XinuFeatures
 
-/// The menus. Every main act of the window can be reached from here and has its key.
+/// The menus, from the table that the list of keys is made of too. What cannot be done now is pale and says why.
 struct MacCommands: Commands {
   let desk: Desk
+  let own: OwnWindows
+  @Environment(\.openWindow) private var openWindow
   @FocusedValue(\.toggleBotComputer) private var toggleComputer
   @FocusedValue(\.openCurrentView) private var openView
 
   var body: some Commands {
-    CommandGroup(replacing: .appSettings) {
-      Button("Settings…") { desk.goToSettings() }.keyboardShortcut(",").disabled(isBusy)
-    }
-    CommandGroup(replacing: .newItem) {
-      Button("New Talk") { desk.newTalk() }.keyboardShortcut("n").disabled(!isInTalk)
-      Button("Open in New Window") { openView?() }
-        .keyboardShortcut("n", modifiers: [.command, .option]).disabled(isBusy || openView == nil)
-      // It is there without any bot too.
-      Button("New Bot…") { desk.go(to: .newBot) }
-        .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!desk.isReady)
-      if desk.hasRooms { Button("Add a Device…") { desk.addDevice() }.disabled(isBusy) }
-      Button("Find a Bot") { desk.search() }.keyboardShortcut("k").disabled(isBusy)
-    }
+    CommandGroup(replacing: .appSettings) { item(.settings) }
+    CommandGroup(replacing: .newItem) { items(.file) }
+    CommandGroup(after: .textEditing) { items(.edit) }
     CommandGroup(replacing: .sidebar) {
-      let size = TextSize.shared
-      Button("Bigger") { size.grow() }.keyboardShortcut("+").disabled(!size.canGrow)
-      Button("Smaller") { size.shrink() }.keyboardShortcut("-").disabled(!size.canShrink)
-      Button("Usual Size") { size.reset() }.keyboardShortcut("0").disabled(size.isUsual)
-      Divider()
-      Button("Show or Hide Sidebar") { desk.toggleSidebar() }
-        .keyboardShortcut("s", modifiers: [.command, .control])
-      if desk.hasScreen(Desk.computer) {
-        let isOpen = desk.panel?.surface == Desk.computer
-        Button("Computer") {
-          if isOpen { desk.closePanel() } else { toggleComputer?() }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .disabled(!isInTalk || (!isOpen && toggleComputer == nil))
-      }
-      Button("Close Panel") { desk.closePanel() }
-        .keyboardShortcut("w", modifiers: [.command, .option]).disabled(isBusy || desk.isPlain)
+      items(.view)
       Divider()
     }
     CommandMenu("Go") {
-      Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("j").disabled(isBusy)
-      if desk.hasRooms {
-        Button("Rooms") { desk.go(to: .rooms) }.keyboardShortcut("r").disabled(isBusy)
-      }
-      Button("Write") { desk.write() }.keyboardShortcut("l").disabled(!isInTalk)
+      items(.go)
       Divider()
-      Button("Next Bot") { desk.step(1) }
-        .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(isBusy)
-      Button("Previous Bot") { desk.step(-1) }
-        .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(isBusy)
-      Divider()
-      ForEach(Array(desk.stops.prefix(9).enumerated()), id: \.element.id) { index, stop in
-        Button(stop.name) { desk.open(stop.id) }
-          .keyboardShortcut(KeyEquivalent(Character("\(index + 1)"))).disabled(isBusy)
+      ForEach(Array(desk.stops.prefix(MacCommand.mostBots).enumerated()), id: \.element.id) {
+        index, stop in
+        Button(stop.name) {
+          showMain()
+          desk.open(stop.id)
+        }
+        .keyboardShortcut(MacCommand.bot(index).shortcut).disabled(!desk.isReady)
       }
+    }
+    CommandGroup(replacing: .help) {
+      Button(KeySheet.title) { openWindow(id: KeySheet.window) }
     }
   }
 
-  /// Nothing goes on behind a decision to sign.
-  private var isBusy: Bool { !desk.isReady || desk.spot == nil }
+  private func items(_ menu: MacCommand.Menu) -> some View {
+    ForEach(menu.commands) { item($0) }
+  }
 
-  private var isInTalk: Bool {
-    guard desk.isReady, case .thread? = desk.spot else { return false }
-    return true
+  private func item(_ command: MacCommand) -> some View {
+    let reason = reason(against: command)
+    return Button {
+      act(command)
+    } label: {
+      if command == .unread, desk.unreadOnly {
+        Label {
+          Text(command.title)
+        } icon: {
+          Image(systemName: "checkmark")
+        }
+      } else {
+        Text(command.title)
+      }
+    }
+    .keyboardShortcut(command.key?.shortcut)
+    .disabled(reason != nil)
+    .help(reason.map { Text($0) } ?? Text(verbatim: ""))
+  }
+
+  /// Three things that only the window or the system knows. All else is in the table of the desk.
+  private func reason(against command: MacCommand) -> LocalizedStringResource? {
+    let size = TextSize.shared
+    switch command {
+    case .bigger where !size.canGrow: return "The letters are at their largest"
+    case .smaller where !size.canShrink: return "The letters are at their smallest"
+    case .usualSize where size.isUsual: return "The letters have this size"
+    case .newWindow where openView != nil && desk.isReady: return nil
+    case .computer where desk.reason(against: command) == nil:
+      return isComputerOpen || toggleComputer != nil ? nil : "This bot has no computer now"
+    default: return desk.reason(against: command)
+    }
+  }
+
+  private var isComputerOpen: Bool { desk.panel?.surface == Desk.computer }
+
+  private func showMain() { openWindow(id: "main") }
+
+  private func act(_ command: MacCommand) {
+    let size = TextSize.shared
+    switch command {
+    case .bigger: return size.grow()
+    case .smaller: return size.shrink()
+    case .usualSize: return size.reset()
+    case .newWindow:
+      if let openView { openView() } else if let one = desk.ownWindow { own.open(one) }
+      return
+    default: showMain()
+    }
+    switch command {
+    case .settings: desk.goToSettings()
+    case .newTalk: desk.newTalk()
+    case .newBot: desk.go(to: .newBot)
+    case .addDevice: desk.addDevice()
+    case .goTo: desk.search()
+    case .find: desk.findInTalk()
+    case .findNext: desk.findNext()
+    case .stop: desk.stopRun()
+    case .notNow: desk.askToPutOff()
+    case .pause: desk.askToPause()
+    case .unread: desk.toggleUnread()
+    case .sidebar: desk.toggleSidebar()
+    case .computer: if isComputerOpen { desk.closePanel() } else { toggleComputer?() }
+    case .closePanel: desk.closePanel()
+    case .inbox: desk.go(.inbox)
+    case .rooms: desk.go(to: .rooms)
+    case .write: desk.write()
+    case .talk: TalkCommand.shared.startOrStop()
+    case .nextBot: desk.step(1)
+    case .previousBot: desk.step(-1)
+    case .bigger, .smaller, .usualSize, .newWindow: break
+    }
   }
 }

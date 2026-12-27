@@ -127,16 +127,18 @@ struct Device {
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
   private let now: @Sendable () -> Date
+  private let setsUpVault: Bool
   private let ways: Ways
   private let locks: LockRules
   private let notices: NoticeWay
+  private let whereabouts: (any Whereabouts)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
-    notices: NoticeWay = .push,
-    now: @escaping @Sendable () -> Date = { Date() }
+    notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil,
+    now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
@@ -145,26 +147,32 @@ struct Device {
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(
-        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
+        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
+        keys: keys, hostSignPub: daemon.hostSignPub))
     let one = way ?? daemon.transport
     self.ways = ways ?? { _, _ in one }
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
     self.now = now
+    self.setsUpVault = setsUpVault
     self.locks = locks
     self.notices = notices
+    self.whereabouts = whereabouts
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, notices, clock, now)
+      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock,
+      now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
     self.ways = ways
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
-    (locks, notices) = (before.locks, before.notices)
+    setsUpVault = before.setsUpVault
+    (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, clock, now)
+      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock, now,
+      setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -176,14 +184,16 @@ struct Device {
   private static func app(
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ locks: LockRules, _ notices: NoticeWay, _ clock: any Clock<Duration>,
-    _ now: @escaping @Sendable () -> Date
+    _ locks: LockRules, _ notices: NoticeWay,
+    _ whereabouts: (any Whereabouts)?, _ clock: any Clock<Duration>,
+    _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Client(
       platform: Platform(
-        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
+        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
+        whereabouts: whereabouts),
       identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
-      now: now)
+      now: now, setsUpVault: setsUpVault)
   }
 
   /// Starts the app and waits until its link is live.

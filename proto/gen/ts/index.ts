@@ -621,6 +621,17 @@ export interface OwnerResume {
   nonce: string;
 }
 
+/** Everything stops, so that the administrator of the Mac can restart it, and goes on by itself afterwards. Nothing of ours restarts it (SEC-340). */
+export interface OwnerRestart {
+  v: 1;
+  kind: "restart";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  expectedBackAt: number;
+}
+
 /** copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may. */
 export interface OwnerFolder {
   v: 1;
@@ -693,6 +704,139 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
+export interface SitePlace {
+  kind: "site";
+  origin: string;
+  loginUrl?: string;
+}
+
+export interface PersonPlace {
+  kind: "person";
+  account: string;
+  handle: string;
+}
+
+export interface ServicePlace {
+  kind: "service";
+  origin: string;
+  field: string;
+}
+
+export interface CommandPlace {
+  kind: "command";
+  prefix: string[];
+}
+
+/** Where an item of the vault may go (R-317). */
+export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace;
+
+/** Up to how much "Always" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit. */
+export interface CardLimit {
+  perPurchase?: number;
+  perMonth?: number;
+  currency: string;
+  shops?: string[];
+}
+
+/** The private half of the owner's key for the vault key of one device, or of the paper key when `deviceId` is `recovery`: `<encapsulated>.<sealed>`, both base64url. `proof`: HMAC-SHA-256 over both names under a key that follows from the owner's key, so that whoever holds that key later knows whom its holder let in. */
+export interface OwnerKeyWrap {
+  deviceId: string;
+  vaultPub: string;
+  wrap: string;
+  proof: string;
+}
+
+export interface OwnerVaultSetup {
+  v: 1;
+  kind: "vault_setup";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+}
+
+/** `count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac. */
+export interface OwnerVaultChoice {
+  v: 1;
+  kind: "vault_choice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  item: string;
+  version: number;
+  count: number;
+  choice: "always" | "ask" | "never";
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+  hostWrap?: string;
+}
+
+/** A further device that may open the vault, or `recovery` for the paper key. `forDevice` is that one; `deviceId` is the one that signs. */
+export interface OwnerVaultDevice {
+  v: 1;
+  kind: "vault_device";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  forDevice: string;
+  vaultPub: string;
+  wrap: string;
+  proof: string;
+}
+
+/** Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them. */
+export interface OwnerVaultRekey {
+  v: 1;
+  kind: "vault_rekey";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+  items: number;
+  former: string;
+  digest: string;
+}
+
+/** A device asks to be let into the vault. Signed by its device key, which Xinu Host knows from the pairing. */
+export interface VaultAsk {
+  v: 1;
+  kind: "vault_ask";
+  deviceId: string;
+  vaultPub: string;
+  epoch: number;
+}
+
+/** The public halves of the vault as Xinu Host has them: its own key, the owner's, that of the paper key, and those of the devices that ask, each checked by the device's own signature. Signed with the key of Xinu Host that stood in the QR code. `nonce` is of the device that wants to know. */
+export interface VaultSaid {
+  v: 1;
+  kind: "vault_said";
+  nonce: string;
+  hostPub: string;
+  ownerPub?: string;
+  recoveryPub?: string;
+  devices: VaultAsker[];
+}
+
+export interface VaultAsker {
+  deviceId: string;
+  vaultPub: string;
+}
+
+/** A `VaultAsk` or a `VaultSaid` as it was signed. */
+export interface VaultWord {
+  body: string;
+  signature: string;
+}
+
 export interface UseOperation {
   method: "GET";
   pathPrefix: string;
@@ -753,7 +897,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1475,7 +1619,7 @@ export interface Action {
 /** Rows that the host reads. */
 export interface Source {
   id: string;
-  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "file";
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "file" | "usage" | "health" | "waiting";
   query?: JsonObject;
 }
 
@@ -1549,6 +1693,60 @@ export interface VaultChip {
   kind: VaultKind;
   title: string;
   hint: VaultHint;
+}
+
+export type VaultChoice = "always" | "ask" | "never";
+
+/** `not_paid`: a purchase that was asked about and not made. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+
+/** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
+export interface VaultUse {
+  at: Millis;
+  bot: string;
+  place: string;
+  end: VaultUseEnd;
+  amount?: number;
+  currency?: string;
+}
+
+/** A field of an item. `value` stands only in a plain one. */
+export interface VaultFieldShown {
+  name: string;
+  secret: boolean;
+  value?: string;
+}
+
+/** The places and bots of a choice that the owner signed. */
+export interface VaultSignedScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+}
+
+/** An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on "Always", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for "Always" covered. */
+export interface VaultItem {
+  id: ItemId;
+  space: Slug;
+  kind: VaultKind;
+  title: string;
+  person?: string;
+  hint: VaultHint;
+  fields: VaultFieldShown[];
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  version: number;
+  choice: VaultChoice;
+  limit?: CardLimit;
+  count: number;
+  closing?: boolean;
+  lastSigned?: VaultSignedScope;
+  isProvisional: boolean;
+  uses: number;
+  lastUse?: VaultUse;
+  createdAt: Millis;
+  updatedAt: Millis;
 }
 
 /** Markdown. */
@@ -1762,7 +1960,13 @@ export interface DraftRecord {
   editedAt: Millis;
 }
 
-/** body is the TaskBody of lane L14. */
+/** What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone. */
+export interface TaskSpent {
+  costMicro: number;
+  estimated?: boolean;
+}
+
+/** body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it. */
 export interface TaskRecord {
   id: TaskId;
   space: Slug;
@@ -1777,6 +1981,7 @@ export interface TaskRecord {
   leaseUntil?: Millis;
   threadId?: ThreadId;
   createdAt: Millis;
+  spent?: TaskSpent;
 }
 
 export interface LeaseRecord {
@@ -1804,6 +2009,7 @@ export interface ProposalRecord {
   createdAt: Millis;
 }
 
+/** `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it. */
 export interface DeviceRecord {
   id: DeviceId;
   name: string;
@@ -1812,6 +2018,8 @@ export interface DeviceRecord {
   revokedAt?: Millis;
   lastSeenAt?: Millis;
   canApprove: boolean;
+  opensVault?: boolean;
+  openedVault?: boolean;
   approvalKeyId?: string;
   hostInstalled: boolean;
   presence: "active" | "idle" | "offline";
@@ -2038,13 +2246,15 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. */
 export interface HouseLimits {
   min?: number;
   max?: number;
   heats?: boolean;
   modes?: string[];
   tellsOnly?: HouseAbility[];
+  unsaid?: boolean;
+  missed?: boolean;
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
@@ -2448,6 +2658,23 @@ export interface PausedOrResumed {
   nextExpectedAt?: Millis;
 }
 
+/** Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13). */
+export interface HostRestarting {
+  expectedBackAt: Millis;
+}
+
+/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). */
+export interface HostLowPower {
+  percent: number;
+}
+
+/** The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17). */
+export interface HostReturned {
+  from: Millis;
+  until: Millis;
+  isPlanned: boolean;
+}
+
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
@@ -2466,6 +2693,11 @@ export interface HouseNow {
   line: string;
   on: number;
   again?: boolean;
+}
+
+/** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
+export interface PlaceAsked {
+  askId: string;
 }
 
 export interface HousePartNow {
@@ -2494,7 +2726,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "screen_help" | "redact_review" | "file_handoff" | "document";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "redact_review" | "file_handoff" | "document";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2669,6 +2901,7 @@ export interface TableCard {
   columns: string[];
   rows: string[][];
   tracker?: Slug;
+  space?: Slug;
   records?: RecordId[];
 }
 
@@ -2693,6 +2926,7 @@ export interface TripGap {
 
 export interface TripCard {
   trip: string;
+  space?: Slug;
   segments: TripSegment[];
   gaps: TripGap[];
 }
@@ -2827,6 +3061,16 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+export interface SecretFormCard {
+  itemKind: VaultKind;
+  fields: VaultFieldShown[];
+  why: string;
+  bot?: string;
+  outside?: boolean;
+  saved?: VaultChip;
+}
+
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
 export interface NoticeOther {
   label: string;
@@ -2839,9 +3083,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing. */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on";
   id?: string;
   values?: JsonObject;
 }
@@ -3232,6 +3476,7 @@ export interface ErrandChange {
 /** The earlier one with the same request. */
 export interface ErrandAgain {
   errandId: ErrandId;
+  at?: Millis;
   ticked: boolean;
 }
 
@@ -3341,6 +3586,7 @@ export interface ErrandCard {
   offer?: MandateOffer;
   sending?: "always" | "ask_me" | "never";
   gaps: ErrandGap[];
+  editors?: ErrandGap[];
   releases: ErrandRelease[];
   unclear?: ErrandUnclear;
   actionId?: ActionId;
@@ -3424,6 +3670,19 @@ export interface LookedPlace {
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
+  limits?: LookedLimit[];
+}
+
+/** `parts_by_name`: folders in it that the index of the system does not know were searched by name. `scans`: pages and pictures without text. `archives`: files inside others. `not_downloaded`: files that only a cloud has whole. `withheld`: a folder that the system does not let us read. `picked_only`: the service shows only the files that the owner picked for us. */
+export type LookedLimit = "parts_by_name" | "scans" | "archives" | "not_downloaded" | "withheld" | "picked_only";
+
+/** The draft that a chosen file goes into, as it was at the search. Once it is another one, it takes no file from this card. */
+export interface FilesDraft {
+  channel: string;
+  subject?: string;
+  accountName?: string;
+  recipients: RecipientName[];
+  more: number;
 }
 
 /** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
@@ -3431,6 +3690,7 @@ export interface FilesCard {
   findId: FindId;
   request: string;
   for: "chat" | "work" | "draft";
+  draft?: FilesDraft;
   candidates: FileCandidate[];
   more: number;
   looked: LookedPlace[];
@@ -3566,6 +3826,35 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
+/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS. */
+export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed" | "not_reached" | "not_ours" | "macos_old";
+
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. */
+export interface TryStart {
+  clientOpId: ClientOpId;
+  model: boolean;
+  version?: string;
+}
+
+/** id: the copy that is meant. When another one is there by now, nothing happens. */
+export interface TryEnd {
+  clientOpId: ClientOpId;
+  id?: string;
+}
+
+/** state: off: this version makes none. removing: it is ended, and something of it still lies on the Mac. id: which copy it is; each one has another. at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+export interface TryStatus {
+  state: "off" | "none" | "making" | "on" | "stopped" | "removing";
+  id?: string;
+  limitMicro: number;
+  at?: Millis;
+  endsAt?: Millis;
+  version?: string;
+  model?: boolean;
+  spentMicro?: number;
+  fault?: TryFault;
+}
+
 /** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
 export interface FeatureState {
   id: string;
@@ -3593,11 +3882,12 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. noPrevious: why the build before is no longer offered while this one is on trial: the vault has a key that the older data does not know. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
   previous?: UpdatePrevious;
+  noPrevious?: "vault_key";
   state?: UpdateState;
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source";
@@ -3677,6 +3967,17 @@ export interface SyncPage {
   next: number;
   more: boolean;
   nextExpectedAt: Millis | null;
+}
+
+export interface PhonePoint {
+  lat: number;
+  lon: number;
+}
+
+/** askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason. */
+export interface PlaceAnswer {
+  askId: string;
+  place?: PhonePoint;
 }
 
 export interface LedgerRequest {
@@ -4104,6 +4405,20 @@ export interface SecondOpinionAsked {
   cardId: CardId;
 }
 
+/** A page that the host has read: its own title, the name it gives itself, and up to two small pictures, which are read through GET /blobs/{sha}. The site to show is the one in url. */
+export interface MessageLinkCard {
+  url: string;
+  title: string;
+  site: string;
+  icon?: Sha256;
+  picture?: Sha256;
+}
+
+/** In the order of the links in the message. Empty when the host has read none of these pages in the last day. */
+export interface MessageLinksAnswer {
+  cards: MessageLinkCard[];
+}
+
 export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
@@ -4302,7 +4617,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -4787,21 +5102,96 @@ export interface TombstoneAnswer {
 export interface EntitiesQuery {
   space: Slug;
   q?: string;
+  into?: EntityId;
+}
+
+/** Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none. */
+export type EntityNameSource = "owner" | "address_book" | "bot" | "message";
+
+/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. */
+export interface EntityJoined {
+  name: string;
+  because: "address" | "source" | "first";
+}
+
+export interface EntityPerson {
+  entityId: EntityId;
+  kind: "person";
+  name: string;
+  nameFrom?: EntityNameSource;
+  audience: Slug | null;
+  audienceConfirmed: boolean;
+  voicePin: Slug | null;
+  handles: EntityHandle[];
+  state: string;
+  joined?: EntityJoined;
+}
+
+/** An organisation or a place. It has a name and nothing to join, to split or to write to. */
+export interface EntityOther {
+  entityId: EntityId;
+  kind: "org" | "place";
+  name: string;
+  nameFrom?: EntityNameSource;
+}
+
+export interface EntitiesAnswer {
+  people: EntityPerson[];
+  others: EntityOther[];
+}
+
+/** A record as the owner saw it when they decided: its id, and the `state` that came with it. */
+export interface EntitySeen {
+  entityId: EntityId;
+  state: string;
+}
+
+/** Every record that the request is about. When one of them is another one by now, nothing happens, and the refusal `conflict` has `people`: those that there are. */
+export type EntitiesSeen = EntitySeen[];
+
+/** An address of somebody as others see it. */
+export interface EntityHandle {
+  kind: string;
+  value: string;
+  accountId?: string;
+}
+
+export interface EntityPartsQuery {
+  handles: string;
+}
+
+/** One of two whom a split would make. Without `entityId` there is no record of them yet. */
+export interface EntityPart {
+  entityId?: EntityId;
+  name: string;
+  audience: Slug | null;
+  audienceConfirmed: boolean;
+  voicePin: Slug | null;
+  handles: EntityHandle[];
+}
+
+/** What a split of these addresses would make, word for word. Nothing is changed. */
+export interface EntityParts {
+  picked: EntityPart;
+  rest: EntityPart;
 }
 
 export interface EntityMergeRequest {
   clientOpId: ClientOpId;
   from: EntityId;
+  seen?: EntitiesSeen;
 }
 
 export interface EntitySplitRequest {
   clientOpId: ClientOpId;
   handles: string[];
+  seen?: EntitiesSeen;
 }
 
 export interface EntityVoiceRequest {
   clientOpId: ClientOpId;
   voice: Slug | null;
+  seen?: EntitiesSeen;
 }
 
 export interface TrackerQuery {
@@ -4813,13 +5203,20 @@ export interface TrackersQuery {
   space?: Slug;
 }
 
-/** A tracker with a row. private: only its writers and the first bot know of it. */
+/** A tracker with a row. private: only its writers and the first bot know of it. writers: the bots that keep it. */
 export interface TrackerListed {
   space: Slug;
   slug: Slug;
   rows: number;
   private: boolean;
+  writers?: Slug[];
   updatedAt: Millis;
+}
+
+/** What does not fit together in one trip, in the words of its card. */
+export interface TripGaps {
+  trip: string;
+  gaps: TripGap[];
 }
 
 export interface TrackersAnswer {
@@ -4842,7 +5239,7 @@ export interface TrackerRow {
   updatedAt: Millis;
 }
 
-/** columns: those of the view that was asked for, else every field. */
+/** columns: those of the view that was asked for, else every field. gaps: on the first page of all trips, those in which something does not fit. */
 export interface TrackerPage {
   space: Slug;
   slug: Slug;
@@ -4857,6 +5254,7 @@ export interface TrackerPage {
   rows: TrackerRow[];
   total: number;
   next?: string;
+  gaps?: TripGaps[];
 }
 
 export interface RecordWritten {
@@ -5018,15 +5416,54 @@ export interface RecordHistoryQuery {
   after?: number;
 }
 
-/** automation is the automation.json of lane L19. */
+/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
 export interface AutomationPutRequest {
   clientOpId: ClientOpId;
+  baseVersion?: number;
   automation: JsonObject;
 }
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable";
+  seen?: AutomationSeen;
+}
+
+/** The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
+export interface AutomationSeen {
+  version: number;
+  approvedVersion?: number;
+}
+
+export interface AutomationRunRequest {
+  clientOpId: ClientOpId;
+  seen?: AutomationSeen;
+}
+
+/** What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
+export interface AutomationRunAnswer {
+  fired: "created" | "folded" | "repeat" | "skipped";
+  state: "started" | "next" | "waits" | "not";
+  joined?: boolean;
+  why?: string;
+}
+
+/** A model that is asked for an automation, in the place that it has in the list. */
+export interface AutomationModel {
+  name: string;
+  isCloud: boolean;
+  byTask?: boolean;
+}
+
+export interface TaskCancelRequest {
+  clientOpId: ClientOpId;
+  seen?: TaskSeen;
+}
+
+/** Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
+export interface TaskSeen {
+  toBot?: Slug;
+  state: TaskState;
 }
 
 /** What an automation costs, worked out by code (R-166). */
@@ -5046,6 +5483,7 @@ export interface AutomationSheet {
   when: string;
   next: Millis[];
   addresses: string[];
+  models?: AutomationModel[];
   text: string;
 }
 
@@ -5073,6 +5511,7 @@ export interface AutomationView {
   form: "code" | "check" | "model";
   cost: CostLine;
   when: string;
+  models?: AutomationModel[];
   next: Millis[];
   unread: number;
   why?: string;
@@ -5777,6 +6216,7 @@ export interface ModelSignIn {
   extraUseAsk?: string;
   spaces?: string[];
   trainsNot?: boolean;
+  onlyPublic?: string[];
   noExtraUse?: boolean;
   address?: string;
   usedBy?: string[];
@@ -5870,6 +6310,33 @@ export interface HealthComponent {
   detail?: string;
 }
 
+/** One thing that this Mac needs to be left alone (L85b, rule 8). isChosen: the owner said "leave it". */
+export interface HostRow {
+  id: string;
+  title: string;
+  state: "right" | "wrong" | "unknown";
+  detail: string;
+  since: Millis;
+  isChosen: boolean;
+}
+
+/** state: `none`, `stopping` while it waits for what is on its way, `ready` when the Mac may be restarted. steps: for its administrator, in their order; the same text as docs/operations/host-restart.md. */
+export interface HostRestartView {
+  state: "none" | "stopping" | "ready";
+  expectedBackAt?: Millis;
+  suggestedMinutes: number;
+  mostMinutes: number;
+  steps: string[];
+}
+
+/** ready: the answer to "Is the Mac ready to be left alone?". next: the row that "Set up" walks now. */
+export interface HostAnswer {
+  rows: HostRow[];
+  ready: string;
+  next?: string;
+  restart: HostRestartView;
+}
+
 export interface HealthAnswer {
   components: HealthComponent[];
   dates: DateRow[];
@@ -5941,11 +6408,12 @@ export interface CancelAnswer {
   reason?: "newer_message";
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
+/** Where the value stood. `words`: what a device opened itself, once Xinu Host does not hold the key any more. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
+  words?: string[];
   valueOnly?: boolean;
 }
 
@@ -5962,6 +6430,13 @@ export interface VaultPutBackAnswer {
 
 export interface VaultForgetAnswer {
   tombstoneId: TombstoneId;
+  backups?: VaultInBackups;
+}
+
+/** The backup sets that still hold an item that was removed, and when they go. Without it there are none. */
+export interface VaultInBackups {
+  sets: Millis[];
+  goBy: Millis;
 }
 
 /** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
@@ -6017,6 +6492,159 @@ export interface FillAnswer {
   why?: string;
   words: string;
   kept?: boolean;
+}
+
+/** `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always". */
+export interface VaultItemsAnswer {
+  items: VaultItem[];
+  setUp: boolean;
+  opens: boolean;
+  key?: string;
+  ownerPub?: string;
+  paper?: "ready" | "waits" | "none";
+  host?: "same" | "none" | "other";
+  asks?: DeviceId[];
+  wereAlways?: ItemId[];
+}
+
+/** `log`: the newest uses first. */
+export interface VaultItemAnswer {
+  item: VaultItem;
+  log: VaultUse[];
+}
+
+export interface VaultKeysQuery {
+  nonce: string;
+}
+
+/** Who opens the vault: a device, or `recovery` for the paper key. */
+export interface VaultHolder {
+  recipient: string;
+  vaultPub: string;
+  proof: string;
+}
+
+/** `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. `afterUpdate`: an update is under way, and the key can be set up or changed only once that has settled. */
+export interface VaultKeysAnswer {
+  said: VaultWord;
+  ownerPub?: string;
+  ownerWrap?: string;
+  holders: VaultHolder[];
+  afterUpdate?: boolean;
+}
+
+export interface VaultAskRequest {
+  clientOpId: ClientOpId;
+  ask: VaultWord;
+}
+
+/** `opens`: the device can open the vault now. Else another device or the paper key lets it in. */
+export interface VaultAskAnswer {
+  opens: boolean;
+}
+
+export interface VaultLocksQuery {
+  after?: string;
+}
+
+/** The key of one version for the owner, with everything that is bound into it: an envelope without its value. */
+export interface VaultLock {
+  installation: string;
+  item: ItemId;
+  version: number;
+  space: Slug;
+  kind: VaultKind;
+  title?: string;
+  fields: VaultFieldName[];
+  held?: boolean;
+  owner: VaultWrap;
+}
+
+/** With `next` there are more, after that one. */
+export interface VaultLocksAnswer {
+  locks: VaultLock[];
+  next?: string;
+}
+
+/** `from`: `sealed` of the lock that it was made from. One that has changed since is refused. */
+export interface VaultNewLock {
+  item: ItemId;
+  version: number;
+  from: string;
+  owner: VaultWrap;
+}
+
+/** New locks for a new key of the owner. Nothing uses them before `POST /vault/rekey`. */
+export interface VaultLocksRequest {
+  clientOpId: ClientOpId;
+  locks: VaultNewLock[];
+}
+
+export interface VaultWordsQuery {
+  messageId?: MessageId;
+  cardId?: CardId;
+}
+
+/** The version that these words were taken for, and the words sealed under its key, for "Put back" on a device. */
+export interface VaultWordsAnswer {
+  open: VaultEnvelopeAnswer;
+  said: string;
+}
+
+/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. */
+export interface VaultEnvelopeAnswer {
+  envelope: VaultEnvelope;
+  ownerPub: string;
+  ownerWrap: string;
+  hostPub?: string;
+}
+
+/** With `authority` the choice is the signed `vault_choice`, and the other fields are left out. Without it only what is narrower is taken; `places`, `everyBot`, `bots` and `limit` that are left out stay. */
+export interface VaultChoiceRequest {
+  clientOpId: ClientOpId;
+  choice?: VaultChoice;
+  places?: VaultPlace[];
+  everyBot?: boolean;
+  bots?: string[];
+  limit?: CardLimit;
+  authority?: OwnerSigned;
+}
+
+export interface VaultGivenField {
+  name: string;
+  value: string;
+}
+
+/** Typed fields. `cardId`: the `secret_form` that asked; the item then goes to the space of its chat, and else to `space`. */
+export interface VaultGivenItem {
+  kind: VaultKind;
+  title?: string;
+  site?: string;
+  fields: VaultGivenField[];
+  cardId?: CardId;
+  space?: Slug;
+}
+
+/** What was typed under the lock, with the words around it. They become one message, in which the stand-in stands. */
+export interface VaultGivenWords {
+  threadId: ThreadId;
+  before: string;
+  secret: string;
+  after: string;
+}
+
+export interface VaultAddRequest {
+  clientOpId: ClientOpId;
+  item?: VaultGivenItem;
+  words?: VaultGivenWords;
+}
+
+/** `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+export interface VaultAddAnswer {
+  chip: VaultChip;
+  messageId?: MessageId;
+  runId?: RunId;
+  leftOut?: string[];
 }
 
 /** entry names one value inside a bundle. */
@@ -6394,11 +7022,14 @@ export interface FileFound {
   from?: string;
 }
 
-/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. uncovered: folders in it that the index does not know. scans, archives: nothing was found, and there are pages or pictures without text, or archives, in which it may be. */
 export interface FileFindResult {
   hits: FileFound[];
   covered: boolean;
   truncated: boolean;
+  uncovered?: string[];
+  scans?: boolean;
+  archives?: boolean;
 }
 
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
@@ -6485,6 +7116,23 @@ export interface MediaText {
   coverage: number;
   careful: boolean;
   pages?: number;
+}
+
+/** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
+export interface ReadinessResult {
+  sleepAfterMinutes: number | null;
+  lidClosed: boolean | null;
+  hasDisplay: boolean | null;
+  restartsAfterPowerCut: boolean | null;
+  loginDoorOpen: boolean | null;
+}
+
+/** Null for what could not be read. percent is null for a Mac without a battery too. */
+export interface HostPowerState {
+  onMains: boolean | null;
+  hasBattery: boolean | null;
+  percent: number | null;
+  minutesLeft?: number;
 }
 
 export interface KeepAwakeParams {
@@ -6630,6 +7278,11 @@ export interface UpdateOrderParams {
 /** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */
 export interface UpdateBuildParams {
   digest: string;
+}
+
+/** A newer release, to be tried on a copy of the data. Its image lies in try/build of the data folder, under its digest. */
+export interface UpdateLayParams {
+  release: ReleaseEntry;
 }
 
 export interface UpdateBackParams {
@@ -6833,10 +7486,6 @@ export interface TextHistoryParams {
   limit: number;
 }
 
-export interface CursorParams {
-  cursor: string | null;
-}
-
 export interface TextNewParams {
   cursor: string | null;
   limit: number;
@@ -6868,75 +7517,6 @@ export interface TextNewResult {
   items: TextMessage[];
   cursor: string;
   reset: boolean;
-}
-
-/** local is a date and time without a zone; timeZone is an IANA name. */
-export interface TimedEvent {
-  kind: "timed";
-  local: string;
-  timeZone: string;
-}
-
-export interface AllDayEvent {
-  kind: "all_day";
-  date: string;
-}
-
-export type EventTime = TimedEvent | AllDayEvent;
-
-export interface ChangesResult {
-  changed: Json[];
-  removedIds: string[];
-  cursor: string;
-}
-
-export interface IdParams {
-  id: string;
-}
-
-export interface ReminderListParams {
-  list?: string;
-  dueBefore?: string;
-  completed?: boolean;
-  limit?: number;
-}
-
-export interface ReminderCreateParams {
-  list?: string;
-  title: string;
-  notes?: string;
-  due?: EventTime;
-}
-
-export interface ReminderUpdateParams {
-  id: string;
-  version: string;
-  changes: JsonObject;
-}
-
-export interface RemindersResult {
-  reminders: Json[];
-}
-
-export interface NoteListParams {
-  folder?: string;
-  text?: string;
-  limit?: number;
-}
-
-export interface NoteCreateParams {
-  folder?: string;
-  title: string;
-  text: string;
-}
-
-export interface NoteAppendParams {
-  id: string;
-  text: string;
-}
-
-export interface NotesResult {
-  notes: Json[];
 }
 
 /** relPath uses / and has no empty, . or .. part. */
@@ -7249,7 +7829,7 @@ export interface VaultWrap {
   sealed: string;
 }
 
-/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional. */
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. `title`: what the item was called when it was sealed; a device compares it before the owner signs. */
 export interface VaultEnvelope {
   v: 1;
   installation: string;
@@ -7257,10 +7837,12 @@ export interface VaultEnvelope {
   version: number;
   space: Slug;
   kind: VaultKind;
+  title?: string;
   fields: VaultFieldName[];
   sealed: string;
   held?: boolean;
   owner?: VaultWrap;
+  recovery?: VaultWrap;
 }
 
 /** An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it. */
@@ -7275,6 +7857,7 @@ export interface VaultKnown {
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
+  title?: string;
   fields: VaultField[];
   said: string[];
   elsewhere?: string[][];
@@ -7282,9 +7865,11 @@ export interface VaultSealItem {
   known: VaultKnown[];
 }
 
+/** `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else. */
 export interface VaultSealParams {
   op: ClientOpId;
   space: Slug;
+  ownerPub?: string;
   items: VaultSealItem[];
 }
 
@@ -7337,6 +7922,74 @@ export interface VaultSettleItem {
   said: string[];
 }
 
+export interface VaultSetupParams {
+  owner: OwnerSigned;
+}
+
+/** With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. `item`: the answer has `chosen`, what Xinu Host holds for that item. */
+export interface VaultKeysParams {
+  nonce?: string;
+  asks?: VaultWord[];
+  item?: ItemId;
+}
+
+/** The choice for an item as Xinu Host holds it, which is what a release is checked against. */
+export interface VaultHeld {
+  choice: VaultChoice;
+  count: number;
+}
+
+/** The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it. */
+export interface VaultLetInParams {
+  ask: VaultWord;
+  ownerPub: string;
+  wrap: string;
+}
+
+export interface VaultLetInResult {
+  ownerPub: string;
+  let: OwnerKeyWrap;
+}
+
+/** The owner's key as the paper key opens it. Without it the vault was never set up for the paper. */
+export interface VaultPaperResult {
+  ownerPub?: string;
+  wrap?: string;
+}
+
+/** The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key. */
+export interface VaultKeysResult {
+  hostPub: string;
+  ownerPub?: string;
+  recoveryPub?: string;
+  chosen?: VaultHeld;
+  said?: VaultWord;
+}
+
+/** For what a choice holds, as in `vault_choice`. */
+export interface VaultScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+}
+
+/** With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `count`: only a newer choice than the one in force is taken; of two with the same count the narrower one holds. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends. */
+export interface VaultChooseParams {
+  item: ItemId;
+  choice: VaultChoice;
+  count: number;
+  scope: VaultScope;
+  owner?: OwnerSigned;
+  envelope?: VaultEnvelope;
+  open: VaultSettleItem[];
+}
+
+export interface VaultChooseResult {
+  hostWrap?: VaultWrap;
+  items: VaultSettled[];
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -7347,6 +8000,7 @@ export interface VaultSettled {
   item: ItemId;
   version: number;
   envelope?: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said?: string[];
 }
 
@@ -7541,6 +8195,95 @@ export interface VmStatus {
   inside?: VmInside;
 }
 
+/** One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture. */
+export interface VmLook {
+  attempt: number;
+  look: number;
+  small: boolean;
+  maxEdge: number;
+  fps: number;
+  kbps: number;
+}
+
+export interface VmLookId {
+  attempt: number;
+  look: number;
+}
+
+/** frozen: nothing but the owner's view and input goes on inside, and the answer comes once nothing else is under way. gen: the number of the control that asks. */
+export interface VmFreezeParams {
+  attempt: number;
+  gen: number;
+  frozen: boolean;
+}
+
+/** One event of the owner's. Places are points of the guest's screen, whatever the size of the picture. */
+export interface VmInputParams {
+  attempt: number;
+  event: InputEvent;
+}
+
+/** What the guest says of the owner's things that are still there. secure: a field for a secret has the focus. ownerApps: an app that the owner opened still runs. Absent: nobody inside can say. */
+export interface VmLeft {
+  secure?: boolean;
+  ownerApps?: boolean;
+}
+
+/** Names of the apps in front when the owner began and now. The guest's own words, and never the title of a window. */
+export interface VmApps {
+  before: string[];
+  after: string[];
+}
+
+/** One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed. */
+export interface VmFileEntry {
+  name: string;
+  kind: "file" | "folder" | "link" | "other";
+  bytes: number;
+}
+
+export interface VmFiles {
+  entries: VmFileEntry[];
+}
+
+/** hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line. most: how many bytes may come. Xinu Host counts them as they arrive, whatever the guest said of the size; at one more it stops, removes what it has laid down and answers unsupported. */
+export interface VmFileGetParams {
+  attempt: number;
+  name: string;
+  hand: string;
+  most: number;
+}
+
+/** The size and the digest of what was sent. The daemon measures both again. */
+export interface VmFileWhole {
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right. A name that is taken in ~/Xinu, compared as the disk there compares, is a conflict, whatever stands under it: nothing is replaced and no link is followed, also when the name is taken while the bytes come. */
+export interface VmFilePutParams {
+  attempt: number;
+  name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** One picture of the guest's screen for one capture. data: a JPEG in base64, of at most 2 MB. app: the name of the app in front, as the guest says it. secure: a field for a secret has the focus; absent: nobody inside can say. The next one is sent only after the answer. */
+export interface MacFrame {
+  attempt: number;
+  look: number;
+  data: string;
+  app?: string;
+  secure?: boolean;
+  cursor?: ComputerCursor;
+}
+
+/** wanted: false ends the capture, as nobody looks through it any more. */
+export interface MacFrameAnswer {
+  wanted: boolean;
+}
+
 export interface MacLookParams {
   space: string;
   op: "create" | "start";
@@ -7696,6 +8439,9 @@ export type EventFrame =
   | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "host.restarting"; payload: HostRestarting })
+  | (EventFields & { type: "host.low_power"; payload: HostLowPower })
+  | (EventFields & { type: "host.returned"; payload: HostReturned })
   | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
   | (EventFields & { type: "export.state"; payload: ExportState })
@@ -7709,7 +8455,8 @@ export type EventFrame =
 export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
-  | (LiveFields & { type: "house.now"; payload: HouseNow });
+  | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "place.asked"; payload: PlaceAsked });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -7729,6 +8476,7 @@ export type CardRecord =
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "house"; body: HouseCard })
+  | (CardFields & { kind: "secret_form"; body: SecretFormCard })
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
@@ -7783,6 +8531,9 @@ export interface EventPayloads {
   "view.kept": ViewKept;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
+  "host.restarting": HostRestarting;
+  "host.low_power": HostLowPower;
+  "host.returned": HostReturned;
   "update.state": UpdateState;
   "features.changed": FeaturesChanged;
   "export.state": ExportState;
@@ -7800,9 +8551,10 @@ export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
+  "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","document.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","document.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -7846,6 +8598,7 @@ export const ROUTES = {
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /messages/{id}/links": {"method":"GET","path":"/messages/{id}/links","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /messages/{id}/second-opinion": {"method":"POST","path":"/messages/{id}/second-opinion","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/steer": {"method":"POST","path":"/runs/{id}/steer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/cancel": {"method":"POST","path":"/runs/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -7922,6 +8675,7 @@ export const ROUTES = {
   "POST /memory/purge": {"method":"POST","path":"/memory/purge","auth":"device","approvalKey":["purge"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /entities": {"method":"GET","path":"/entities","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /entities/{id}/parts": {"method":"GET","path":"/entities/{id}/parts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/split": {"method":"POST","path":"/entities/{id}/split","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /entities/{id}/voice": {"method":"POST","path":"/entities/{id}/voice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /trackers": {"method":"GET","path":"/trackers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -7978,6 +8732,9 @@ export const ROUTES = {
   "GET /runtime/status": {"method":"GET","path":"/runtime/status","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /runtime/install/{runtime}": {"method":"POST","path":"/runtime/install/{runtime}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /host": {"method":"GET","path":"/host","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /host/readiness/{id}/leave": {"method":"POST","path":"/host/readiness/{id}/leave","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /host/restart/prepare": {"method":"POST","path":"/host/restart/prepare","auth":"device","approvalKey":["restart"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -7998,6 +8755,9 @@ export const ROUTES = {
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/tonight": {"method":"DELETE","path":"/update/tonight","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /try": {"method":"GET","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /try": {"method":"POST","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /try": {"method":"DELETE","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8008,6 +8768,7 @@ export const ROUTES = {
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8016,6 +8777,19 @@ export const ROUTES = {
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}": {"method":"GET","path":"/vault/items/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}/envelope": {"method":"GET","path":"/vault/items/{id}/envelope","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/items/{id}/choice": {"method":"POST","path":"/vault/items/{id}/choice","auth":"device","approvalKey":["vault_choice"],"approvalKeyWhen":"it lets a bot do more than before: `always`, `ask` after `never`, or a wider place, bot or limit","mutation":true,"transient":false},
+  "POST /vault/setup": {"method":"POST","path":"/vault/setup","auth":"device","approvalKey":["vault_setup"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /vault/items/{id}/words": {"method":"GET","path":"/vault/items/{id}/words","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/keys": {"method":"GET","path":"/vault/keys","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/ask": {"method":"POST","path":"/vault/ask","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /vault/locks": {"method":"GET","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/locks": {"method":"POST","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/rekey": {"method":"POST","path":"/vault/rekey","auth":"device","approvalKey":["vault_rekey"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
@@ -8055,6 +8829,8 @@ export interface HelperParams {
   "system.file_place": FilePlaceParams;
   "system.file_find": FileFindParams;
   "system.file_publish": FilePublishParams;
+  "system.readiness": Nothing;
+  "system.power": Nothing;
   "system.keep_awake": KeepAwakeParams;
   "system.notify": NotifyParams;
   "system.secret_get": SecretName;
@@ -8075,6 +8851,7 @@ export interface HelperParams {
   "system.update.back": UpdateBackParams;
   "system.update.again": Nothing;
   "system.update.forget": Nothing;
+  "system.update.lay": UpdateLayParams;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -8083,6 +8860,11 @@ export interface HelperParams {
   "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
+  "vault.keys": VaultKeysParams;
+  "vault.rekey": VaultSetupParams;
+  "vault.let_in": VaultLetInParams;
+  "vault.setup": VaultSetupParams;
+  "vault.choose": VaultChooseParams;
   "vault.settle": VaultSettleParams;
   "cred.stage_begin": StageBeginParams;
   "cred.stage_put": StagePutParams;
@@ -8095,15 +8877,6 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.reminders.list": ReminderListParams;
-  "apple.reminders.get": IdParams;
-  "apple.reminders.create": ReminderCreateParams;
-  "apple.reminders.update": ReminderUpdateParams;
-  "apple.reminders.changes_since": CursorParams;
-  "apple.notes.list": NoteListParams;
-  "apple.notes.get": IdParams;
-  "apple.notes.create": NoteCreateParams;
-  "apple.notes.append": NoteAppendParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
   "files.read": FileReadParams;
@@ -8139,6 +8912,19 @@ export interface HelperParams {
   "vm.rest": VmAttempt;
   "vm.wake": VmWakeParams;
   "vm.status": Nothing;
+  "vm.subscribe": VmLook;
+  "vm.want": VmLook;
+  "vm.keyframe": VmLookId;
+  "vm.close": VmLookId;
+  "vm.freeze": VmFreezeParams;
+  "vm.input": VmInputParams;
+  "vm.release_all": VmAttempt;
+  "vm.look_check": VmAttempt;
+  "vm.close_owner_items": VmAttempt;
+  "vm.note": VmAttempt;
+  "vm.file_list": VmAttempt;
+  "vm.file_get": VmFileGetParams;
+  "vm.file_put": VmFilePutParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -8149,6 +8935,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.power_changed": HostPowerState;
   "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
@@ -8162,6 +8949,8 @@ export interface HelperParams {
   "daemon.backup_put_back": Nothing;
   "daemon.backup_let_go": BackupLetGoParams;
   "daemon.restore_drill": RestoreDrillParams;
+  "daemon.vault_paper": Nothing;
+  "daemon.vault_opened": Nothing;
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
   "daemon.mac_look": MacLookParams;
@@ -8170,6 +8959,7 @@ export interface HelperParams {
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
+  "daemon.mac_frame": MacFrame;
   "daemon.secret_typed": SecretName;
   "daemon.secret_labels": Nothing;
   "daemon.shutdown": Nothing;
@@ -8187,6 +8977,8 @@ export interface HelperResults {
   "system.file_place": FilePlace;
   "system.file_find": FileFindResult;
   "system.file_publish": Done;
+  "system.readiness": ReadinessResult;
+  "system.power": HostPowerState;
   "system.keep_awake": KeepAwakeResult;
   "system.notify": NotifyResult;
   "system.secret_get": SecretValue;
@@ -8207,6 +8999,7 @@ export interface HelperResults {
   "system.update.back": Done;
   "system.update.again": Done;
   "system.update.forget": Done;
+  "system.update.lay": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
@@ -8215,6 +9008,11 @@ export interface HelperResults {
   "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
+  "vault.keys": VaultKeysResult;
+  "vault.rekey": VaultKeysResult;
+  "vault.let_in": VaultLetInResult;
+  "vault.setup": VaultKeysResult;
+  "vault.choose": VaultChooseResult;
   "vault.settle": VaultSettleResult;
   "cred.stage_begin": StageBegun;
   "cred.stage_put": Done;
@@ -8227,15 +9025,6 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.reminders.list": RemindersResult;
-  "apple.reminders.get": Json;
-  "apple.reminders.create": Json;
-  "apple.reminders.update": Json;
-  "apple.reminders.changes_since": ChangesResult;
-  "apple.notes.list": NotesResult;
-  "apple.notes.get": Json;
-  "apple.notes.create": Json;
-  "apple.notes.append": Json;
   "files.stat": FileStat;
   "files.list": FileListResult;
   "files.read": FileReadResult;
@@ -8271,6 +9060,19 @@ export interface HelperResults {
   "vm.rest": Done;
   "vm.wake": Done;
   "vm.status": VmStatus;
+  "vm.subscribe": Done;
+  "vm.want": Done;
+  "vm.keyframe": Done;
+  "vm.close": Done;
+  "vm.freeze": Done;
+  "vm.input": Done;
+  "vm.release_all": Done;
+  "vm.look_check": VmLeft;
+  "vm.close_owner_items": Done;
+  "vm.note": VmApps;
+  "vm.file_list": VmFiles;
+  "vm.file_get": VmFileWhole;
+  "vm.file_put": Done;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;
@@ -8281,6 +9083,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.power_changed": Done;
   "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
@@ -8294,6 +9097,8 @@ export interface HelperResults {
   "daemon.backup_put_back": Done;
   "daemon.backup_let_go": Done;
   "daemon.restore_drill": Done;
+  "daemon.vault_paper": VaultPaperResult;
+  "daemon.vault_opened": Done;
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
   "daemon.mac_look": MacSeen;
@@ -8302,6 +9107,7 @@ export interface HelperResults {
   "daemon.mac_start": VmAttempt;
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
+  "daemon.mac_frame": MacFrameAnswer;
   "daemon.secret_typed": Done;
   "daemon.secret_labels": SecretLabels;
   "daemon.shutdown": Done;

@@ -1,0 +1,336 @@
+import CoreGraphics
+import Foundation
+import HelperCore
+import MacCore
+
+/// The guest's screen, or one that a test plays.
+@MainActor public protocol GuestScreen: AnyObject {
+  /// Another one than before: the picture may have changed. Nil: nobody can say, so each picture has to be looked at.
+  var mark: UInt64? { get }
+  /// Nil: there is no picture yet.
+  func draw() -> CGImage?
+  func take(_ step: ScreenStep)
+  func close()
+}
+
+/// The view of the guest and its one folder, as far as `xinu-vm` has a part in them (L60, rules 26 to 28 and 30 to 32). With
+/// nobody who looks nothing is drawn or packed, and a still screen sends nothing.
+@MainActor final class GuestDesk {
+  /// So often is looked whether there is something new.
+  static let lookEvery: Double = 1.0 / 30
+  /// So long the window stays when nobody looks any more and nobody types.
+  static let windowStays = 30_000
+  /// The largest picture that the daemon takes.
+  static let largestPicture = 2 * 1024 * 1024
+  static let qualities = [0.6, 0.3, 0.1]
+  static let slowest = 0.05
+  /// A picture does not wait longer than this for the name of the app in front.
+  static let frontWithin: Double = 0.5
+  /// A helper that has not answered about it is not asked again for so long.
+  static let frontAgain = 5_000
+  /// Less than the ten seconds of the daemon's call.
+  static let insideWithin: Double = 8
+  static let mostFiles = 2
+  /// After so many steps the guest gets a moment to take them.
+  static let stepsAtOnce = 40
+  static let stepPause: Double = 0.01
+
+  private struct Capture {
+    var want: ScreenLook
+    var mark: UInt64?
+    var last: Data?
+    /// The next picture comes also when nothing has changed.
+    var isForced = true
+    /// The last one is still on its way to the daemon.
+    var isOnItsWay = false
+    var due = 0
+  }
+
+  private let machine: any GuestMachine
+  private let clock: any HostClock
+  private let show: @MainActor (ScreenPicture) -> Void
+
+  private var captures: [Int: Capture] = [:]
+  private var screen: (any GuestScreen)?
+  private var watching: Task<Void, Never>?
+  private var usedAt = 0
+  private var front: InsideLine?
+  private var frontFrom = 0
+
+  private var hands = Hands()
+  private var typing: Task<Void, Never>?
+  /// Counts what ends all that is still being typed.
+  private var cuts = 0
+
+  private var gen = 0
+  private var isFrozen = false
+  private var files: [Int: InsideLine] = [:]
+  private var asked: [UUID: InsideLine] = [:]
+  /// Counts the rests and the takes. A connection that was begun before one is not used after it.
+  private var turns = 0
+
+  init(
+    machine: any GuestMachine, clock: any HostClock,
+    show: @escaping @MainActor (ScreenPicture) -> Void
+  ) {
+    self.machine = machine
+    self.clock = clock
+    self.show = show
+  }
+
+  /// `done` is called once.
+  func take(_ ask: DeskAsk, _ done: @escaping @MainActor (DeskAnswer) -> Void) {
+    switch ask {
+    case .show(let want): done(begin(want))
+    case .again(let look):
+      guard captures[look] != nil else { return done(.refused(.notFound)) }
+      captures[look]?.isForced = true
+      captures[look]?.due = 0
+      done(.done)
+    case .hide(let look):
+      captures[look] = nil
+      done(.done)
+    case .freeze(let gen, let isFrozen): done(freeze(gen, isFrozen))
+    case .touch(let touch):
+      let (before, cut) = (typing, cuts)
+      typing = Task {
+        await before?.value
+        done(await play(touch, unless: cut))
+      }
+    case .releaseAll:
+      release()
+      done(.done)
+    case .inside(let ask): Task { done(await inside(ask)) }
+    case .file(let number, let ask): Task { done(await file(number, ask)) }
+    case .dropFile(let number):
+      files.removeValue(forKey: number)?.close(.conflict)
+      done(.done)
+    }
+  }
+
+  /// The daemon has the last picture of this capture.
+  func shown(_ look: Int) { captures[look]?.isOnItsWay = false }
+
+  /// The processors are about to stand still, or the guest ends. What is held is let go before that.
+  func rest() {
+    turns += 1
+    captures = [:]
+    release()
+    dropFiles()
+    for line in asked.values { line.close(.conflict) }
+    asked = [:]
+    closeScreen()
+  }
+
+  // MARK: The picture
+
+  private func begin(_ want: ScreenLook) -> DeskAnswer {
+    guard open() != nil else { return .refused(.unsupported) }
+    if captures[want.number] == nil {
+      captures[want.number] = Capture(want: want)
+    } else if let old = captures[want.number]?.want, old != want {
+      captures[want.number]?.want = want
+      // Another pace needs no other picture.
+      if old.maxEdge != want.maxEdge { captures[want.number]?.isForced = true }
+    }
+    return .done
+  }
+
+  private func open() -> (any GuestScreen)? {
+    usedAt = clock.millis()
+    if screen == nil { screen = machine.openScreen() }
+    if screen != nil, watching == nil {
+      watching = Task { [weak self, clock] in
+        while await self?.look() == true {
+          guard (try? await clock.sleep(seconds: Self.lookEvery)) != nil else { return }
+        }
+      }
+    }
+    return screen
+  }
+
+  private func closeScreen() {
+    watching?.cancel()
+    watching = nil
+    front?.close(.conflict)
+    front = nil
+    frontFrom = 0
+    screen?.close()
+    screen = nil
+  }
+
+  /// False: there is nothing to look for any more.
+  private func look() async -> Bool {
+    guard let screen, !Task.isCancelled else { return false }
+    let now = clock.millis()
+    guard !captures.isEmpty else {
+      if now - usedAt < Self.windowStays { return true }
+      release()
+      closeScreen()
+      return false
+    }
+    usedAt = now
+    // Before it is drawn: what changes meanwhile counts as new the next time.
+    let mark = screen.mark
+    let due = captures.filter { _, one in
+      !one.isOnItsWay && one.due <= now && (one.isForced || mark == nil || one.mark != mark)
+    }
+    guard !due.isEmpty, let image = screen.draw() else { return true }
+    let turn = turns
+    let (app, isSecret) = await inFront()
+    guard !Task.isCancelled else { return false }
+    guard turn == turns else { return true }
+    for (number, one) in due.sorted(by: { $0.key < $1.key }) where captures[number] != nil {
+      pack(image, mark, for: number, as: one.want, app, isSecret)
+    }
+    return true
+  }
+
+  private func pack(
+    _ image: CGImage, _ mark: UInt64?, for number: Int, as want: ScreenLook, _ app: String?,
+    _ isSecret: Bool?
+  ) {
+    // Another size was asked for meanwhile, so the next look packs it.
+    guard var one = captures[number], one.want.maxEdge == want.maxEdge else { return }
+    defer { captures[number] = one }
+    let now = clock.millis()
+    let pace = Int(1000 / max(one.want.fps, Self.slowest))
+    one.mark = mark
+    one.due = now + pace
+    var packed: Data?
+    for quality in Self.qualities where packed == nil {
+      packed = Jpeg.pack(image, longest: want.maxEdge, quality: quality)
+      if (packed?.count ?? 0) > Self.largestPicture { packed = nil }
+    }
+    guard let packed else { return }
+    if packed == one.last, !one.isForced { return }
+    one.last = packed
+    one.isForced = false
+    one.isOnItsWay = true
+    // One bit for each millisecond is one kilobit a second.
+    one.due = now + max(pace, packed.count * 8 / max(one.want.kbps, 1))
+    show(
+      ScreenPicture(
+        look: number, data: packed, app: app, isSecret: isSecret, x: hands.place?.x,
+        y: hands.place?.y))
+  }
+
+  /// What the helper inside says of the app in front. Nil for each: nobody can say.
+  private func inFront() async -> (app: String?, isSecret: Bool?) {
+    let turn = turns
+    if front == nil || front?.ended != nil {
+      front = nil
+      guard clock.millis() >= frontFrom else { return (nil, nil) }
+      frontFrom = clock.millis() + Self.frontAgain
+      guard let end = await machine.call(port: LinkPort.desk) else { return (nil, nil) }
+      let line = InsideLine(end, clock: clock)
+      guard turn == turns else {
+        line.close(.conflict)
+        return (nil, nil)
+      }
+      front = line
+    }
+    guard case .front(let app, let isSecret)? = await front?.ask(.front, within: Self.frontWithin)
+    else {
+      front?.close(.failed)
+      front = nil
+      frontFrom = clock.millis() + Self.frontAgain
+      return (nil, nil)
+    }
+    return (app, isSecret)
+  }
+
+  // MARK: The owner's hands
+
+  private func play(_ touch: Touch, unless cut: Int) async -> DeskAnswer {
+    guard cut == cuts else { return .refused(.conflict) }
+    guard let screen = open() else { return .refused(.unsupported) }
+    var next = hands
+    let steps: [ScreenStep]
+    do { steps = try next.steps(for: touch) } catch {
+      if error == .unsupported, case .text(let text) = touch { return await inside(.type(text)) }
+      return .refused(error)
+    }
+    hands = next
+    for (index, step) in steps.enumerated() {
+      screen.take(step)
+      guard index % Self.stepsAtOnce == Self.stepsAtOnce - 1 else { continue }
+      try? await clock.sleep(seconds: Self.stepPause)
+      // Whoever let go of everything meanwhile has cut this text short.
+      guard cut == cuts else { return .refused(.conflict) }
+    }
+    return .done
+  }
+
+  private func release() {
+    cuts += 1
+    let steps = hands.release()
+    for step in steps { screen?.take(step) }
+  }
+
+  /// A Mac in which nobody but the owner has hands yet has nothing else to stop than files on their way.
+  private func freeze(_ gen: Int, _ isFrozen: Bool) -> DeskAnswer {
+    guard gen >= self.gen else { return .refused(.conflict) }
+    self.gen = gen
+    self.isFrozen = isFrozen
+    if isFrozen {
+      turns += 1
+      dropFiles()
+    }
+    return .done
+  }
+
+  // MARK: What only a program inside can do
+
+  private func inside(_ ask: InsideAsk) async -> DeskAnswer {
+    let turn = turns
+    guard let end = await machine.call(port: LinkPort.desk) else { return .refused(.unsupported) }
+    let (id, line) = (UUID(), InsideLine(end, clock: clock))
+    defer { line.close(.conflict) }
+    guard turn == turns else { return .refused(.conflict) }
+    asked[id] = line
+    defer { asked[id] = nil }
+    return Self.answer(await line.ask(ask, within: Self.insideWithin))
+  }
+
+  private func file(_ number: Int, _ ask: InsideAsk) async -> DeskAnswer {
+    guard !isFrozen else { return .refused(.conflict) }
+    var isFirst = false
+    switch ask {
+    case .open, .lay: isFirst = true
+    default: break
+    }
+    if isFirst {
+      let turn = turns
+      guard files[number] == nil, files.count < Self.mostFiles else { return .refused(.conflict) }
+      guard let end = await machine.call(port: LinkPort.desk) else {
+        return .refused(.unsupported)
+      }
+      let line = InsideLine(end, clock: clock)
+      guard turn == turns, files[number] == nil, files.count < Self.mostFiles else {
+        line.close(.conflict)
+        return .refused(.conflict)
+      }
+      files[number] = line
+    }
+    guard let line = files[number] else { return .refused(.conflict) }
+    let says = await line.ask(ask, within: Self.insideWithin)
+    var isOver = false
+    switch (ask, says) {
+    case (_, .refused), (_, .piece(_, isLast: true)), (.piece(_, isLast: true), _): isOver = true
+    default: break
+    }
+    if isOver, files[number] === line { files[number] = nil }
+    if isOver { line.close(.conflict) }
+    return Self.answer(says)
+  }
+
+  private func dropFiles() {
+    for line in files.values { line.close(.conflict) }
+    files = [:]
+  }
+
+  private static func answer(_ says: InsideSays) -> DeskAnswer {
+    if case .refused(let why) = says { .refused(why) } else { .says(says) }
+  }
+}

@@ -120,6 +120,17 @@ const isThere = (r: Reader, id: AutomationId, key: string): boolean =>
     .prepare('SELECT 1 AS n FROM occurrences WHERE bot = ? AND automation = ? AND trigger_key = ?')
     .get([id.bot, id.slug, key]) !== undefined;
 
+/** The keys of the firings that wait or are at work, with those that are one with them. */
+export const openKeys = (r: Reader, id: AutomationId): string[] =>
+  r
+    .prepare(
+      `SELECT o.trigger_key FROM occurrences o LEFT JOIN occurrences head ON head.id = o.folded_into
+       WHERE o.bot = ? AND o.automation = ?
+         AND (o.state IN ('due', 'running') OR (o.state = 'coalesced' AND head.state IN ('due', 'running')))`,
+    )
+    .all([id.bot, id.slug])
+    .map((row) => String(row['trigger_key']));
+
 /** The one that waits for its turn and has room for another firing. One of a later time stands for itself. */
 function waiting(r: Reader, id: AutomationId, until: number): string | null {
   const row = r

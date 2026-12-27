@@ -367,7 +367,8 @@ test('online.journal: an edit whose end nobody has seen is none of a file here, 
   const store: Pick<Store, 'tx' | 'readTx'> = { tx: (fn) => x.p.tx(fn), readTx: (fn) => x.p.read(fn) };
   const journal = new EditJournal({
     ...{ clock: x.p.clock, store: () => store as Store, newId: () => assert.fail('nothing new is written') },
-    blobs: () => assert.fail('there are no bytes'),
+    // The sheet as it was goes, too.
+    blobs: () => x.p.port('blobs'),
   });
   const looked: string[] = [];
   for (let n = 0; n < 2; n++)

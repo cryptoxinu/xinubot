@@ -28,7 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
-        "screen_help", "redact_review", "file_handoff", "document",
+        "screen_help", "secret_form", "redact_review", "file_handoff", "document",
       ]
       .contains(kind)
       return CardRecord(
@@ -121,6 +121,18 @@
             LookedPlace(label: "Your space Work", state: .otherSpace, found: 0),
           ], waits: waits && !isEmpty ? true : nil, chosen: chosen, problem: problem))
     }
+
+    public static let secretForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .login,
+        fields: [
+          VaultFieldShown(name: "user", secret: false),
+          VaultFieldShown(name: "password", secret: true),
+        ], why: "To sign in at rail.example for the Sunday train.", bot: "poppy"))
+    public static let outsideForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+        why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -594,6 +606,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
+      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -629,7 +642,7 @@
       You can take this back at any time with one tap.
       thing_setting send.known: not set -> "send" (loosens)
       People you have written to: send without showing you first.
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.
+      This choice counts once you have signed for a version that can send.
       """
 
     /// The same when a new version can do more than was signed for.
@@ -638,6 +651,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
+      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
       """
 
     public static func proposal(
@@ -943,6 +957,34 @@
       ]
     }
 
+    /// Whom they know: one from the owner, one of whom there is only an address, one with a voice of their own, one of whom a
+    /// bot guesses who they are, and one at work.
+    public static let people: [Slug: [FakePeople.Person]] = [
+      "personal": [
+        FakePeople.Person(
+          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"],
+          nameFrom: .addressBook, audience: "friend", isConfirmed: true),
+        FakePeople.Person(
+          "ent_studio", "studio@quist.example", ["studio@quist.example"], nameFrom: .message),
+        FakePeople.Person(
+          "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"],
+          nameFrom: .owner, audience: "family", isConfirmed: true, voicePin: "personal-friend"),
+        FakePeople.Person("ent_kim", "Kim", ["+12025550143"], audience: "friend"),
+      ],
+      "work": [
+        FakePeople.Person(
+          "ent_tom", "Tom Barr", ["tom@barr.example"], nameFrom: .addressBook,
+          audience: "colleague", isConfirmed: true)
+      ],
+    ]
+
+    public static let others: [Slug: [EntityOther]] = [
+      "personal": [
+        EntityOther(entityId: "ent_market", kind: .place, name: "Harbour Market"),
+        EntityOther(entityId: "ent_pottery", kind: .org, name: "Quist Pottery", nameFrom: .owner),
+      ]
+    ]
+
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
       code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
@@ -1095,6 +1137,19 @@
           .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
           .question(
             QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
+        ]
+      case .secretForm:
+        return [
+          Self.secretForm, Self.outsideForm,
+          .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .unknown("retina"),
+              fields: [VaultFieldShown(name: word, secret: true)], why: long, bot: trick)),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .login, fields: [], why: trick,
+              saved: VaultChip(item: "itm_1", kind: .login, title: trick, hint: VaultHint()))),
         ]
       case .draft:
         var many = Self.mail

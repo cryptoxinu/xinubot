@@ -59,7 +59,9 @@ export class Learning {
   gate(i: GateInput): GateOutput {
     return this.#o.store().tx((t) => {
       const s = findAutomation(t, { bot: i.bot, slug: i.automation });
-      return s === null ? { wake: false } : gateOf(t, i, this.#collect(t, { bot: i.bot, space: s.space }));
+      if (s === null) return { wake: false };
+      const at = { bot: i.bot, space: s.space };
+      return gateOf(t, at, i, this.#collect(t, at));
     });
   }
 
@@ -79,9 +81,8 @@ export class Learning {
   async #week(bot: string, spaces: readonly string[]): Promise<void> {
     let best: { space: string; found: Finding[] } | null = null;
     for (const space of spaces) {
-      const found = this.#o
-        .store()
-        .tx((t) => wantedOnes(t, this.#collect(t, { bot, space }), this.#o.clock.now()));
+      const at = { bot, space };
+      const found = this.#o.store().tx((t) => wantedOnes(t, at, this.#collect(t, at), this.#o.clock.now()));
       if (best === null || found.length > best.found.length) best = { space, found };
     }
     const isWorth = best !== null && best.found.length >= WORTH;
@@ -166,9 +167,12 @@ export class Learning {
     const { evidence, bot } = p.source as { evidence?: string[]; bot?: string };
     if (evidence === undefined || evidence.length === 0 || bot === undefined) return;
     const findings = t
-      .prepare('SELECT key, refs FROM learn_findings WHERE bot = ?')
+      .prepare('SELECT space, key, refs FROM learn_findings WHERE bot = ?')
       .all([bot])
-      .map((x) => ({ key: String(x['key']), refs: JSON.parse(String(x['refs'])) as string[] }));
-    refuseProposal(t, { id: this.#o.newId('tmb'), evidence, findings, at: this.#o.clock.now() });
+      .map((x) => ({
+        ...{ space: String(x['space']), key: String(x['key']) },
+        refs: JSON.parse(String(x['refs'])) as string[],
+      }));
+    refuseProposal(t, { id: this.#o.newId('tmb'), bot, evidence, findings, at: this.#o.clock.now() });
   }
 }

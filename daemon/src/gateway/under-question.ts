@@ -66,6 +66,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/{id}/stop': 'named',
   'POST /pause': 'named',
   'POST /resume': 'refused',
+  'POST /host/readiness/{id}/leave': 'refused',
+  'POST /host/restart/prepare': 'refused',
   'POST /restore/seen': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
@@ -110,6 +112,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
+  'POST /vault/setup': 'refused',
+  'POST /vault/device': 'refused',
+  'POST /vault/items/{id}/choice': 'refused',
+  'POST /vault/ask': 'refused',
+  'POST /vault/locks': 'refused',
+  'POST /vault/rekey': 'refused',
+  'POST /secrets/vault': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /records/{id}/undo': 'refused',
@@ -121,6 +130,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
+  // Such a phone is never asked where it is.
+  'POST /place/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
@@ -189,6 +200,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /update/back': 'refused',
   'POST /update/again': 'refused',
   'DELETE /update/tonight': 'refused',
+  'POST /try': 'refused',
+  'DELETE /try': 'refused',
   'POST /features/{id}': 'refused',
   'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.

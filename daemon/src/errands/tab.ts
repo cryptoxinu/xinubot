@@ -1,11 +1,12 @@
 import type { BrowserAct, FormFacts, PageNow, TabLease } from '../browser/types.ts';
 import { XinuError } from '../errors.ts';
 import { parseOutline } from '../browser/page/outline.ts';
+import { keyOfMac } from './app-key.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
 import type { ErrandParts } from './parts.ts';
 import { saidOn } from './outcome.ts';
-import { readErrand } from './store.ts';
+import { findErrand, readErrand } from './store.ts';
 import type { Errand, PageMap } from './types.ts';
 
 /** One look at the page of an errand. Its references hold until the next one. */
@@ -14,6 +15,10 @@ export interface Look {
   map: PageMap;
 }
 
+interface FileGiven {
+  digest: string;
+  isOut: boolean;
+}
 interface Open {
   lease: TabLease;
   look: Look | null;
@@ -23,6 +28,8 @@ interface Open {
   choices: ReadonlySet<string>;
   /** What stood there before the last press that sent something. */
   before: string[];
+  /** The file that each field was given last. `isOut`: the page sent it at once. */
+  files: Map<string, FileGiven>;
 }
 
 const MOST_PIECES = 6;
@@ -61,6 +68,24 @@ export class ErrandTabs {
   mark(e: Errand, look: Look): void {
     const there = this.#open.get(e.id);
     if (there !== undefined) there.before = saidOn(look.facts, e.record?.receives ?? []);
+  }
+  file(e: Errand, field: string): FileGiven | undefined {
+    return this.#open.get(e.id)?.files.get(field);
+  }
+  gave(e: Errand, field: string, file: FileGiven): void {
+    this.#open.get(e.id)?.files.set(field, file);
+  }
+  /** Nothing more is asked of its page, so nothing that stood on it is kept. */
+  forget(id: string): void {
+    this.#open.delete(id);
+  }
+  /** The same for each one that was purged meanwhile. */
+  sweep(): void {
+    if (this.#open.size === 0) return;
+    const gone = this.#p
+      .store()
+      .readTx((r) => [...this.#open.keys()].filter((id) => (findErrand(r, id)?.address ?? '') === ''));
+    for (const id of gone) this.forget(id);
   }
   isChoice(e: Errand, ref: string): boolean {
     return this.#open.get(e.id)?.choices.has(ref) ?? false;
@@ -102,7 +127,7 @@ export class ErrandTabs {
       await browser.release(lease.id).catch(() => undefined);
       throw error;
     }
-    this.#open.set(e.id, { lease, look: null, choices: new Set(), before: [] });
+    this.#open.set(e.id, { lease, look: null, choices: new Set(), before: [], files: new Map() });
     return lease;
   }
   async look(e: Errand, page = e.plan.at): Promise<Look> {
@@ -111,8 +136,8 @@ export class ErrandTabs {
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
     const look = { facts, map: this.#mapOf(e, facts, page) };
-    const before = this.#open.get(e.id)?.before ?? [];
-    this.#open.set(e.id, { lease, look, choices: new Set(), before });
+    const { before = [], files = new Map<string, FileGiven>() } = this.#open.get(e.id) ?? {};
+    this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
     return look;
   }
   /** The same page a moment before something goes out, under the references of the last look. */
@@ -120,8 +145,8 @@ export class ErrandTabs {
     return this.#mapOf(e, await now.form(), e.plan.at);
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
-    const { classed } = this.#p.store().readTx((r) => readErrand(r, e.id)).plan;
-    return mapOf(facts, { formDigest: e.formDigest, page, classed });
+    const [{ plan }, key] = this.#p.store().readTx((r) => [readErrand(r, e.id), keyOfMac(r)] as const);
+    return mapOf(facts, { key, formDigest: e.formDigest, page, classed: plan.classed });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

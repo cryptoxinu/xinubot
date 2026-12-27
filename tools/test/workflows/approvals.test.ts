@@ -44,18 +44,42 @@ for (const [file, room, signs] of [
   });
 
 test('approvals: a Mac is offered nothing before the checks have passed and the owner has said so', () => {
-  const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8')) as Flow;
-  // Nothing else makes a draft public, and it stands in a room of its own.
-  const publishing = Object.entries(jobs).filter(([, job]) => /--draft=false/.test(JSON.stringify(job)));
-  assert.deepEqual(
-    publishing.map(([id, job]) => [id, job.environment, job.needs]),
-    [['offer', 'offer', ['publish', 'release_check']]],
+  const read = (file: string): Flow =>
+    parse(readFileSync(join(ROOT, `.github/workflows/${file}.yml`), 'utf8')) as Flow;
+  const [sign, offer] = [read('release-mac'), read('release-offer')];
+  // Nothing else makes a draft public, and it stands in a room of its own. What signs cannot do it at all.
+  const publishing = [sign, offer].map(({ jobs }) =>
+    Object.entries(jobs)
+      .filter(([, job]) => /draft=false/.test(JSON.stringify(job)))
+      .map(([id, job]) => [id, job.environment, job.needs]),
   );
-  assert.deepEqual(
-    Object.keys(jobs).filter((id) => jobs[id]?.environment === 'offer'),
-    ['offer'],
-  );
-  const checked = jobs['release_check'];
-  assert.deepEqual([checked?.environment, checked?.needs], [undefined, 'host_app']);
-  assert.ok(checked?.steps.at(-1)?.run?.startsWith('node evals/update/release-check.ts '));
+  assert.deepEqual(publishing, [[], [['offer', 'offer', 'release_check']]]);
+  for (const [{ jobs }, rooms] of [
+    [sign, []],
+    [offer, ['offer']],
+  ] as const)
+    assert.deepEqual(
+      Object.keys(jobs).filter((id) => jobs[id]?.environment === 'offer'),
+      rooms,
+    );
+  // The check of all requirements is the last word of its job. The one that signs may wait for the trials by hand.
+  const command =
+    'scripts/release-check.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"';
+  for (const [{ jobs }, needs, last] of [
+    [sign, 'release_facts', `${command} --before-trials`],
+    [offer, ['signed', 'release_facts'], command],
+  ] as const) {
+    const checked = jobs['release_check'];
+    assert.deepEqual([checked?.environment, checked?.needs], [undefined, needs]);
+    assert.deepEqual(checked?.steps.at(-1), { run: last });
+  }
+});
+
+test('approvals: a service that is not as recorded holds the release up, and can be asked again', () => {
+  const text = readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8');
+  assert.doesNotMatch(text, /continue-on-error/);
+  const { jobs } = parse(text) as Flow;
+  // A job of its own, so that "Re-run failed jobs" does not build everything anew.
+  assert.equal(jobs['directory_probe']?.steps.at(-1)?.run, 'pnpm directory:probe');
+  assert.ok(jobs['host_app']?.needs?.includes('directory_probe'));
 });

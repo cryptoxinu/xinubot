@@ -1,0 +1,231 @@
+import Foundation
+import XinuCards
+import XinuProtocol
+
+/// Somebody the bots know in one space, as `GET /entities` sends them.
+struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
+  struct Handle: Codable, Hashable, Sendable {
+    let kind: String
+    let value: String
+    var accountId: String?
+  }
+
+  let entityId: EntityId
+  var name: String
+  /// Who they are to the owner.
+  var audience: Slug?
+  /// The owner has said so. Otherwise a bot takes them for it.
+  var audienceConfirmed: Bool
+  /// The voice that the owner chose for them alone.
+  var voicePin: Slug?
+  var handles: [Handle]
+  /// Another text as soon as anything of them changes. A Mac of before does not send it.
+  var state: String?
+  /// Nil: nobody wrote it down.
+  var nameFrom: EntityNameSource?
+  /// The name that stands if they are joined to the person who was asked about.
+  var joined: EntityJoined?
+  var id: EntityId { entityId }
+
+  /// An address stands in the place of the name.
+  var isNameless: Bool { name.contains("@") || handles.contains { $0.value == name } }
+}
+
+/// An organisation or a place. The daemon joins and splits people alone, and only people are written to in a voice.
+struct KnownOther: Codable, Equatable, Identifiable, Sendable {
+  let entityId: EntityId
+  let kind: String
+  let name: String
+  var nameFrom: EntityNameSource?
+  var id: EntityId { entityId }
+}
+
+struct PeopleAnswer: Codable, Sendable {
+  let people: [KnownPerson]
+  let others: [KnownOther]
+}
+
+/// What the pages say of somebody, and of what an act changes. The rules are those of `daemon/src/memory/people.ts`.
+enum PersonWords {
+  static func name(_ person: KnownPerson) -> String {
+    person.name.isEmpty ? "Somebody without a name" : person.name
+  }
+
+  static func address(_ handle: KnownPerson.Handle) -> String {
+    switch handle.kind {
+    case "slack_user": "\(handle.value) on Slack"
+    case "slack_conversation": "The Slack talk \(handle.value)"
+    default: handle.value
+    }
+  }
+
+  /// The line below a name in a list.
+  static func line(_ person: KnownPerson) -> String {
+    guard let first = person.handles.first else { return "No address yet" }
+    let more = person.handles.count - 1
+    return address(first) + (more > 0 ? " and \(more) more" : "")
+  }
+
+  static func kind(_ person: KnownPerson) -> String {
+    kind(person.audience, isConfirmed: person.audienceConfirmed)
+  }
+
+  private static func kind(_ audience: Slug?, isConfirmed: Bool) -> String {
+    guard let audience else { return "You have not said who they are to you." }
+    let one = AudienceWords.one(audience)
+    return isConfirmed ? "You said they are \(one)." : "They seem to be \(one)."
+  }
+
+  /// Where the name comes from.
+  static func source(_ person: KnownPerson) -> String {
+    person.isNameless ? "There is no name yet, only an address." : source(person.nameFrom)
+  }
+
+  private static func source(_ from: EntityNameSource?) -> String {
+    switch from {
+    case .owner: "You gave this name."
+    case .addressBook: "The name comes from your address book."
+    case .bot: "A bot has read this name."
+    case .message: "The name comes from a message."
+    case .unknown, nil: "Where the name comes from is not known."
+    }
+  }
+
+  static func line(_ other: KnownOther) -> String {
+    let kind =
+      switch other.kind {
+      case "org": "Organisation. "
+      case "place": "Place. "
+      default: ""
+      }
+    return kind + source(other.nameFrom)
+  }
+
+  /// What `into` is after `from` was added to them. Both stand above these lines, so only what follows is said.
+  static func afterJoining(
+    _ into: KnownPerson, _ from: KnownPerson, voice: (Slug) -> String
+  ) -> [String] {
+    [nameAfter(into, from), addressesAfter(into, from)].compactMap(\.self)
+      + kindAfter(into, from, voice: voice)
+      + ["You can make them two again later."]
+  }
+
+  /// The daemon says which of the two names stands, by the rule that its merge follows.
+  private static func nameAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
+    if into.name == from.name { return nil }
+    guard let joined = from.joined, [into.name, from.name].contains(joined.name) else {
+      return "Which of the two names stays is not known."
+    }
+    let isTheirs = joined.name == from.name
+    let (kept, other) = isTheirs ? (from, into) : (into, from)
+    return "They are called \(name(kept)). \(reason(joined.because, kept, other))"
+  }
+
+  private static func reason(
+    _ because: EntityJoined.Because, _ kept: KnownPerson, _ other: KnownPerson
+  ) -> String {
+    let (mine, theirs) = (noun(kept.nameFrom), noun(other.nameFrom))
+    switch because {
+    case .address:
+      return kept.isNameless
+        ? "Both names are only addresses." : "The other name is only an address."
+    case .first:
+      guard let mine else {
+        return "Where the two names come from is not known, so the first one stays."
+      }
+      return "Both names come from \(mine), so the first one stays."
+    case .source:
+      switch (mine, theirs) {
+      case (let mine?, let theirs?):
+        return "This name comes from \(mine), and that counts for more than \(theirs)."
+      case (let mine?, nil):
+        return "This name comes from \(mine), and where the other one comes from is not known."
+      case (nil, let theirs?):
+        return "Where it comes from is not known, and the other one comes from \(theirs)."
+      case (nil, nil): return "Where the two names come from is not known."
+      }
+    case .unknown: return "Why it is this one is not known."
+    }
+  }
+
+  private static func noun(_ from: EntityNameSource?) -> String? {
+    switch from {
+    case .owner: "your own word"
+    case .addressBook: "your address book"
+    case .bot: "what a bot has read"
+    case .message: "a message"
+    case .unknown, nil: nil
+    }
+  }
+
+  private static func addressesAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
+    let count = Set(into.handles + from.handles).count
+    return count > 1 ? "All \(count) addresses are theirs." : nil
+  }
+
+  private static func kindAfter(
+    _ into: KnownPerson, _ from: KnownPerson, voice: (Slug) -> String
+  ) -> [String] {
+    let both = [into, from]
+    let said = both.compactMap { $0.audienceConfirmed ? $0.audience : nil }
+    let pins = both.compactMap(\.voicePin)
+    let areTwoKinds = Set(said).count > 1
+    let areTwoVoices = Set(pins).count > 1
+    if areTwoKinds || areTwoVoices {
+      var lines: [String] = []
+      if areTwoKinds {
+        let kinds = said.map(AudienceWords.one)
+        lines.append(
+          "You said one is \(kinds[0]) and the other is \(kinds[1]). Neither holds any more.")
+      } else if (into.audience ?? from.audience) != nil {
+        lines.append("Who they are to you no longer holds.")
+      }
+      if areTwoVoices {
+        lines.append("Each has a voice of their own, and neither is kept.")
+      } else if let pin = pins.first {
+        lines.append("The voice \(voice(pin)) is no longer theirs.")
+      }
+      // The question names an address.
+      if !(into.handles + from.handles).isEmpty {
+        lines.append("You are asked again who they are.")
+      }
+      return lines
+    }
+    var lines: [String] = []
+    if let one = said.first {
+      lines.append("They are \(AudienceWords.one(one)), as you said.")
+    } else if let one = into.audience ?? from.audience {
+      lines.append("They seem to be \(AudienceWords.one(one)).")
+    }
+    if let pin = pins.first { lines.append("Your bots write to them in the voice \(voice(pin)).") }
+    return lines
+  }
+
+  /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
+  static func afterSplitting(_ parts: EntityParts?, voice: (Slug) -> String) -> [String] {
+    let apart = "Your bots keep the two apart from then on."
+    guard let parts else {
+      return ["What each of the two will have, your Mac can say here after an update.", apart]
+    }
+    return [side(parts.rest, voice: voice), side(parts.picked, voice: voice), apart]
+  }
+
+  private static func side(_ part: EntityPart, voice: (Slug) -> String) -> String {
+    let handles = part.handles.map {
+      KnownPerson.Handle(kind: $0.kind, value: $0.value, accountId: $0.accountId)
+    }
+    let name = part.name.isEmpty ? "Somebody without a name" : part.name
+    var said =
+      part.entityId == nil
+      ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
+      : "\(name) has \(some(handles))."
+    said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
+    if let pin = part.voicePin.value { said += " Their voice is \(voice(pin))." }
+    return said
+  }
+
+  private static func some(_ handles: [KnownPerson.Handle]) -> String {
+    handles.count > 2
+      ? "\(handles.count) addresses" : handles.map(address).formatted(.list(type: .and))
+  }
+}

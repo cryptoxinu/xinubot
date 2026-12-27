@@ -1,4 +1,4 @@
-import type { HouseCandidate } from '@xinu/proto';
+import type { HouseCandidate, HouseKind } from '@xinu/proto';
 import type { Candidate, Heard } from '@xinu/proto/house';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -56,6 +56,11 @@ export class HeardThings {
 
   /** What a thing calls itself, for the owner to know it by. */
   shownOf = (key: string): string | null => this.#things.get(key)?.shown ?? null;
+  /** The kind that a thing announces, where that says what it moves. A relay says nothing of what hangs on it. */
+  kindOf(key: string): HouseKind | undefined {
+    const kind = this.#things.get(key)?.kind;
+    return kind === 'plug' || kind === 'switch' ? undefined : kind;
+  }
   /** Why no connector of a bot may be for the thing with this key, for that bot. Null: it may. */
   whyNoConnector(r: Reader, key: string): string | null {
     const c = this.#things.get(key);
@@ -66,7 +71,7 @@ export class HeardThings {
     if (c.isBridge === true || HUBS.has(c.driver))
       return 'this is a hub: it passes on what it is told to other things, and a connector is for one thing alone';
     if (c.kind !== undefined && !KINDS.includes(c.kind))
-      return 'no connector is for a thing of this kind: a lock, a garage, an alarm, a camera or what heats';
+      return 'no connector is for a thing of this kind: a lock, a garage, an alarm, a camera, what heats, a door, a window or what lets water run';
     return null;
   }
 

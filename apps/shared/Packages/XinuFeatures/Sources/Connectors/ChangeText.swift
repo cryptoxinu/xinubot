@@ -67,10 +67,16 @@ struct ConnectorKey: Equatable {
 
   init?(_ item: PolicyNow.Item) {
     guard item.kind == "thing_setting" else { return nil }
-    let parts = item.key.split(separator: ":", maxSplits: 2).map(String.init)
+    self.init(item.key)
+  }
+
+  init?(_ key: String) {
+    let parts = key.split(separator: ":", maxSplits: 2).map(String.init)
     guard parts.count >= 2, parts[0] == "mcp" else { return nil }
     (server, tool) = (parts[1], parts.count == 3 ? parts[2] : nil)
   }
+
+  var key: String { "mcp:\(server)" + (tool.map { ":\($0)" } ?? "") }
 }
 
 /// What the owner signs of one tool. A field that this version does not know stays as it is.

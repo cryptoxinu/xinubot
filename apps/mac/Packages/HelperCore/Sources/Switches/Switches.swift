@@ -16,8 +16,7 @@ public protocol Permissions: Sendable {
 /// One switch for each namespace, off at first (R-118). Only the windows of the app turn one on.
 public struct Switches: Sendable {
   public static let namespaces = [
-    "apple.calendar", "apple.contacts", "apple.messages", "apple.notes", "apple.reminders",
-    "backup", "desktop", "files", "node",
+    "apple.calendar", "apple.contacts", "apple.messages", "backup", "desktop", "files", "node",
   ]
   /// Not a namespace: whether a grant is enough for a text.
   public static let textGrants = AuthorityVerifier.textGrants

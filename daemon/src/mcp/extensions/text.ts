@@ -1,0 +1,115 @@
+import { diffOf } from '../../bots/git/lines.ts';
+import { visible } from '../../policy/odd-characters.ts';
+import type { PinnedFile } from '../pinned-copy.ts';
+import { bytesIn, plainText } from './files.ts';
+import { type Clean, type ImportSource, type TrustReport, pathLine } from './types.ts';
+
+const [MOST_OF_ONE, MOST_OF_ALL] = [100_000, 400_000];
+
+export interface Version {
+  root: string;
+  files: readonly PinnedFile[];
+  /** Files that nobody reads: they are named here by their digest. */
+  hooks: ReadonlySet<string>;
+}
+
+/**
+ * What another version changes in the files. `short`: a line for each file. `whole`: the lines themselves, each set in, so
+ * that none of them can pass for a line of ours, and with every character that nobody would see written out.
+ */
+export async function changesOf(
+  before: Version,
+  after: Version,
+  clean: Clean,
+): Promise<{ short: string; whole: string }> {
+  const [was, is] = [before, after].map((v) => new Map(v.files.map((f) => [f.path, f])));
+  const paths = [...new Set([...(was?.keys() ?? []), ...(is?.keys() ?? [])])].sort();
+  const short: string[] = [];
+  const whole: string[] = [];
+  let left = MOST_OF_ALL;
+  for (const path of paths) {
+    const [a, b] = [was?.get(path), is?.get(path)];
+    if (a?.sha256 === b?.sha256) continue;
+    const what = a === undefined ? 'new' : b === undefined ? 'gone' : 'changed';
+    const head = `${what}: ${pathLine(clean, path)}`;
+    short.push(head);
+    const size = (a?.bytes ?? 0) + (b?.bytes ?? 0);
+    const isRead = !before.hooks.has(path) && !after.hooks.has(path);
+    const texts =
+      isRead && size <= Math.min(MOST_OF_ONE, left)
+        ? [await textOf(before.root, a), await textOf(after.root, b)]
+        : [undefined];
+    if (texts.includes(undefined)) {
+      whole.push(
+        `  ${head} (not shown here: ${b === undefined ? 'it is gone' : `its digest is ${b.sha256}`})`,
+      );
+      continue;
+    }
+    left -= size;
+    const [old = null, now = null] = texts;
+    const lines = diffOf('file', old, now).trimEnd().split('\n').slice(2);
+    whole.push(`  ${head}`, ...lines.map((l) => `    ${visible(l.replaceAll('\t', '    '))}`));
+  }
+  return { short: short.join('\n'), whole: clean(whole.join('\n')) };
+}
+/** Undefined: it is no text. Null: it is not there. */
+async function textOf(root: string, f: PinnedFile | undefined): Promise<string | null | undefined> {
+  return f === undefined ? null : (plainText(await bytesIn(root, f.path, MOST_OF_ONE)) ?? undefined);
+}
+
+const FROM: Readonly<Record<ImportSource['kind'], string>> = {
+  folder: 'From a folder of yours.',
+  archive: 'From an archive that you chose.',
+  catalogue: 'From a catalogue that you chose.',
+  previous: 'The version that was installed before; its copy is still here.',
+};
+
+/** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
+export function installText(
+  r: TrustReport,
+  why: 'install' | 'update' | 'back' | 'again',
+  whole: string,
+): string {
+  const title = {
+    install: `Install the plug-in "${r.name}"`,
+    update: `Update the plug-in "${r.name}"`,
+    back: `Go back to the version before of the plug-in "${r.name}"`,
+    again: `Install the plug-in "${r.name}" again, whose files on this Mac had changed`,
+  }[why];
+  const list = (head: string, all: readonly string[]): string[] =>
+    all.length === 0 ? [] : ['', head, ...all.map((x) => `  - ${x}`)];
+  const of = (kind: string): string[] =>
+    r.items.flatMap((i) => {
+      if (i.kind !== kind) return [];
+      if (i.kind === 'script') return [`${i.path} (${i.sha256})`];
+      if (i.kind === 'local_server') return [`${i.name}: ${i.commandLine.join(' ')}`];
+      if (i.kind === 'remote_server') return [`${i.name}: ${i.origin}`];
+      return [`${i.name}${i.command === true ? ', which only you start' : ''}: ${i.description}`];
+    });
+  return [
+    title,
+    `Its name here: ${r.id}`,
+    `Its digest: ${r.digest}`,
+    ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
+    ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
+    FROM[r.source.kind],
+    `${r.files} files. Nothing in it has run, and this turns nothing on.`,
+    ...(why === 'update' || why === 'back'
+      ? ['Skills that are the same as before stay as they are. New and changed ones are off.']
+      : []),
+    ...list('Skills that you can turn on afterwards:', of('skill')),
+    ...list('Programs of its skills. They do not run before Xinu Bot has containers:', of('script')),
+    ...list('Programs with tools. They do not run before Xinu Bot has containers:', of('local_server')),
+    ...list('Servers on the web. This connects none of them:', of('remote_server')),
+    ...list(
+      'Not supported. It will never run:',
+      r.unsupported.map((u) => `${u.kind}: ${u.path}`),
+    ),
+    ...list(
+      'Left out:',
+      r.skipped.map((s) => (s.reason === '' ? s.path : `${s.path}: ${s.reason}`)),
+    ),
+    ...(whole === '' ? [] : ['', 'What changes in its files:', whole]),
+    '',
+  ].join('\n');
+}

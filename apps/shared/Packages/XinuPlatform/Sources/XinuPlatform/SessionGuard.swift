@@ -33,10 +33,13 @@ public struct Platform: Sendable {
   public let session: any SessionGuard
   /// The day from which the system does not start this build any more, where there is one.
   public let buildEnds: Date?
+  /// Nil where the app never says where it is, as on a Mac.
+  public let whereabouts: (any Whereabouts)?
 
   public init(
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
-    session: any SessionGuard, buildEnds: Date? = nil
+    session: any SessionGuard, buildEnds: Date? = nil,
+    whereabouts: (any Whereabouts)? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -44,5 +47,6 @@ public struct Platform: Sendable {
     self.links = links
     self.session = session
     self.buildEnds = buildEnds
+    self.whereabouts = whereabouts
   }
 }

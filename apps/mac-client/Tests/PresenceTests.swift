@@ -1,0 +1,185 @@
+import AppKit
+import Carbon.HIToolbox
+import Look
+import SwiftUI
+import Testing
+import XinuDemo
+import XinuFeatures
+import XinuPlatform
+import XinuSync
+
+@testable import XinuMac
+
+/// The app outside its main window. Nothing of it is seen on the screen, and the keys and the Services menu of the Mac that
+/// runs the tests stay as they are.
+extension WindowTests {
+  private func presence(_ app: TestWindow) async throws -> MacPresence {
+    FloatingPanel.isUnseen = true
+    let presence = MacPresence(
+      client: app.demo.client, desk: app.desk, options: MacOptions(defaults: nil, login: .none))
+    presence.start(holdsKeys: false)
+    try await app.wait("the open app is known") { presence.around.needsCount > 0 }
+    return presence
+  }
+
+  // MARK: PanelLockTests
+
+  @Test func aLockClosesBothPanelsAndLeavesTheNumber() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    let count = presence.around.needsCount
+    await presence.quick.open()
+    presence.menuBar.show()
+    #expect(presence.quick.panel.isShown && presence.menuBar.panel.isShown)
+    app.session.send(.locked)
+    try await app.wait("both are closed") {
+      !presence.quick.panel.isShown && !presence.menuBar.panel.isShown
+    }
+    #expect(presence.quick.panel.window == nil && presence.around.open == nil)
+    #expect(presence.around.needsCount == count, "the number may stand there")
+  }
+
+  /// The owner is asked first. Until they say yes, what was handed over waits, and nothing opens.
+  @Test func aLockedAppAsksBeforeItOpensAPanel() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    app.session.send(.locked)
+    try await app.wait("locked") { presence.around.open == nil }
+    app.session.set(opens: false)
+    await presence.quick.open(with: .words("From a mail"))
+    #expect(!presence.quick.panel.isShown && presence.around.open == nil)
+    app.session.set(opens: true)
+    await presence.quick.open()
+    #expect(presence.quick.panel.isShown)
+  }
+
+  @Test func theEndOfThePairingLeavesNothing() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    await presence.quick.open(with: .words("From a mail"))
+    await app.demo.client.wipe(revoked: true)
+    try await app.wait("unpaired") { presence.around.isUnpaired }
+    #expect(presence.around.open == nil && presence.around.needsCount == 0)
+    #expect(!presence.quick.panel.isShown)
+    var cameForward = false
+    presence.mainWindow { cameForward = true }
+    await presence.quick.open(with: .words("Another"))
+    #expect(!presence.quick.panel.isShown && cameForward, "the window has the way to a pairing")
+  }
+
+  // MARK: MenuBarTests
+
+  @Test func theItemSaysANumberAndNothingElse() {
+    #expect(MenuBar.number(0).isEmpty && MenuBar.number(3) == " 3")
+    #expect(MenuBar.label(1) == "Xinu Bot, 1 thing needs you")
+  }
+
+  @Test func theSettingHidesTheItem() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    presence.menuBar.start()
+    try await app.wait("the item is there") { presence.menuBar.button != nil }
+    presence.around.options.show(item: false)
+    try await app.wait("it is gone") { presence.menuBar.button == nil }
+  }
+
+  @Test func theLastWindowRaisesTheLineOfTheLoginOnce() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    presence.lastWindowClosed()
+    #expect(presence.menuBar.panel.isShown && presence.around.options.asksLogin)
+  }
+
+  // MARK: ServicesTests
+
+  @Test func theServiceTakesTheWordsAndGivesNothingBack() throws {
+    var taken: [String] = []
+    let service = AskService { if case .words(let words) = $0 { taken.append(words) } }
+    let board = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    defer { board.releaseGlobally() }
+    board.clearContents()
+    board.setString("Words of another app", forType: .string)
+    let count = board.changeCount
+    var problem: NSString = ""
+    service.ask(board, userData: "", error: &problem)
+    #expect(taken == ["Words of another app"] && problem.length == 0)
+    #expect(board.changeCount == count)
+    board.clearContents()
+    board.setString(" \n", forType: .string)
+    service.ask(board, userData: "", error: &problem)
+    #expect(taken.count == 1 && problem.length > 0)
+  }
+
+  /// The system finds the act by these words alone.
+  @Test func theServiceIsListedUnderTheNameOfItsAct() throws {
+    let all = try #require(Bundle.main.infoDictionary?["NSServices"] as? [[String: Any]])
+    let one = try #require(all.first)
+    #expect(all.count == 1 && one["NSMessage"] as? String == "ask")
+    #expect(one["NSSendTypes"] as? [String] == ["public.utf8-plain-text"])
+    #expect(one["NSReturnTypes"] == nil)
+    #expect(AskService { _ in }.responds(to: NSSelectorFromString("ask:userData:error:")))
+  }
+
+  // MARK: The keys from any app
+
+  @Test func keysOfTheSystemAreKnown() {
+    #expect(HotKeys.flags([.control, .option]) == UInt32(controlKey | optionKey))
+    let spotlight: [String: Any] = [
+      kHISymbolicHotKeyEnabled as String: true, kHISymbolicHotKeyCode as String: 49,
+      kHISymbolicHotKeyModifiers as String: cmdKey,
+    ]
+    #expect(HotKeys.belongsToSystem(49, UInt32(cmdKey), [spotlight]))
+    #expect(!HotKeys.belongsToSystem(49, UInt32(controlKey | optionKey), [spotlight]))
+    let off = spotlight.merging([kHISymbolicHotKeyEnabled as String: false]) { $1 }
+    #expect(!HotKeys.belongsToSystem(49, UInt32(cmdKey), [off]))
+  }
+
+  // MARK: Windows of their own
+
+  @Test func anOwnWindowIsKeptByItsIdAndClosesWithTheLock() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func windows() -> OwnWindows {
+      OwnWindows(around: presence.around, defaults: defaults) {
+        SilentWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false)
+      } showMain: {
+      }
+    }
+    let own = windows()
+    own.turn(to: WindowSession(app.demo.client))
+    app.desk.open("mara")
+    let talk = try #require(app.desk.ownWindow)
+    own.open(talk)
+    own.open(.inbox)
+    let first = try #require(own.windows[talk])
+    own.open(talk)
+    #expect(own.windows.count == 2 && own.windows[talk] === first, "one for each")
+    #expect(!first.isRestorable && first.title == XinuMacApp.title)
+    let saved = String(describing: defaults.dictionary(forKey: OwnWindows.key))
+    #expect(saved.contains(talk.id) && !saved.contains("Groceries") && !saved.contains("Mara"))
+
+    own.turn(to: .rest)
+    #expect(own.windows.isEmpty && first.contentView == nil)
+    let next = windows()
+    next.turn(to: WindowSession(app.demo.client))
+    #expect(Set(next.windows.keys) == [talk, .inbox], "ids alone bring them back")
+    next.windows[.inbox]?.close()
+    #expect(Set(next.windows.keys) == [talk])
+    next.turn(to: .forget)
+    #expect(next.windows.isEmpty && defaults.object(forKey: OwnWindows.key) == nil)
+  }
+}
+
+private final class SilentWindow: NSWindow {
+  override func orderBack(_ sender: Any?) {}
+  override func makeKeyAndOrderFront(_ sender: Any?) {}
+}

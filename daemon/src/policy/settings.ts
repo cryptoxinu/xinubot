@@ -1,5 +1,6 @@
 import type { Mode } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
 import { FIRST_BOT, MODES, isLocalOnlyKey } from './host-view.ts';
@@ -67,6 +68,14 @@ export const spacesUnset = (bot: string): string[] => (bot === FIRST_BOT ? [...S
  */
 export const toolsOf = (r: Reader, bot: string): string[] | null =>
   listOf(r, bot, 'tools.allow') ?? toolsUnset(bot);
+
+/** A fixed empty list on an automation rules out even the usual owner tools. A handoff has its own root. */
+export function automationForbidsTools(r: Reader, run: Run): boolean {
+  for (let at: Run | null = run; at !== null; at = at.parentId === undefined ? null : findRun(r, at.parentId))
+    if (at.source === 'automation' && at.linkTools?.length === 0) return true;
+  return false;
+}
+
 export const spacesOf = (r: Reader, bot: string): string[] =>
   (listOf(r, bot, 'spaces') ?? spacesUnset(bot)).filter(isSpace);
 /** The one bot that is there for everything: the last that the owner made so, else the first. */

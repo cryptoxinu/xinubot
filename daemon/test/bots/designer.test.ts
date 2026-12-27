@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
+import { type Heard, askedIn, filled } from '../../src/bots/designer/fields.ts';
 import { withAudiences } from '../../src/bots/designer/audience.ts';
 import { AUDIENCES, audiencesOf, shippedVoices } from '../../src/voices/load.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
@@ -278,4 +279,167 @@ test('designer.asks_open: six questions are the most on the way to a bot, and on
 
   const other = await x.atWork({ thread: x.thread('personal') });
   for (let n = 1; n <= 7; n++) assert.notEqual((await ask(other, `Which ${n}?`)).isError, true);
+});
+
+const DAY = 24 * 60 * 60_000;
+const wish = (words: string): Heard => ({ id: 'msg', words, isWish: true });
+test('designer.fills: code fills the six from the words of the owner, and only the rest is open', () => {
+  const all = ['outcome', 'people', 'tools'];
+  const tries: [string, string[], string[]][] = [
+    ['I need a new bot, please', [], all],
+    ['Tell Sam that I am late', [], all],
+    ['Write to Anna and find the invoices. Then build me a bot.', [], all],
+    ['I need a bot to run our conference plans.', ['outcome'], ['people']],
+    ['Ich brauche einen Bot für Rechnungen', ['outcome'], ['people']],
+    ['A bot. It should sort my invoices and write to nobody.', ['outcome', 'people'], []],
+    [
+      'Make me a bot that plans trips, answers my customers by mail, never books and looks for dates each morning.',
+      ['outcome', 'people', 'tools', 'never', 'unasked'],
+      [],
+    ],
+  ];
+  for (const [words, said, open] of tries) {
+    const got = filled([wish(words)], 'work');
+    assert.deepEqual([Object.keys(got.said).sort(), got.open], [[...said].sort(), open], words);
+    const known = [...Object.keys(got.said), ...Object.keys(got.taken), ...got.open].sort();
+    assert.deepEqual(known, ['never', 'outcome', 'people', 'space', 'tools', 'unasked'], 'each stands once');
+  }
+  assert.match(filled([wish('A bot for trips')], 'work').taken.space ?? '', /this chat, work/);
+
+  const card = (prompt: string, answer: string): Heard => ({ id: 'crd', prompt, answer });
+  const trips = wish('A bot for trips');
+  assert.deepEqual(filled([trips, card('Whom may it write to?', 'Nobody')], 'work').open, []);
+  const bare = wish('Make me a bot');
+  assert.deepEqual(filled([bare, card('Whom may it write to?', 'You decide')], 'work').open, [
+    'outcome',
+    'tools',
+  ]);
+  assert.deepEqual(filled([bare, card('Hm?', 'Trips')], 'work').open, ['people'], 'the first that is open');
+  assert.deepEqual(askedIn('In which space should it work?'), ['space']);
+});
+
+const beside = (r: Parameters<typeof words>[0]): JsonObject =>
+  (said(r)['interview'] ?? {}) as unknown as JsonObject;
+const question = (x: DesignerLab, w: Awaited<ReturnType<DesignerLab['atWork']>>, prompt: string) => {
+  // With the answer the run is taken up again.
+  w.ctx = { ...w.ctx };
+  return x.call(w, 'ask_owner', { op: 'ask', prompt });
+};
+/** The owner answers the last question. */
+const reply = (x: DesignerLab, answer: string): void =>
+  x.tx((tx) => {
+    const card = tx.prepare("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid DESC").get([]);
+    const body = {
+      ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }),
+      answer,
+    };
+    tx.updateCard(String(card?.['id']), { body, state: 'resolved', resolvedBy: x.phone.deviceId });
+  });
+
+test('designer.asks_open: what the wish says is not asked, and with the last answer nothing is', async (t) => {
+  const x = await designerLab(t);
+  const w = await x.atWork({ words: 'I need a bot to run our conference plans.' });
+  const { said: heard, open, questionsLeft } = beside(await x.load(w, 'designing-a-bot'));
+  assert.deepEqual([Object.keys(heard as JsonObject), open, questionsLeft], [['outcome'], ['people'], 6]);
+  await x.clock.advance(1000);
+  refusedWith(await question(x, w, 'In which space should it work?'), 'policy_blocked', /known already/);
+  refusedWith(await question(x, w, 'What should it never do?'), 'policy_blocked', /known already/);
+  assert.equal(x.cards('question').length, 0);
+  assert.notEqual((await question(x, w, 'Whom may it write to?')).isError, true);
+  reply(x, 'Nobody');
+  refusedWith(await question(x, w, 'One more?'), 'policy_blocked', /nothing is open/);
+
+  const said6 = await x.atWork({
+    thread: x.thread('work'),
+    words: 'Make me a bot that sorts my invoices and writes to nobody.',
+  });
+  assert.deepEqual(beside(await x.load(said6, 'designing-a-bot'))['open'], []);
+  refusedWith(await question(x, said6, 'What is it for?'), 'policy_blocked', /nothing is open/);
+});
+
+/** The way to make a bot was loaded a day earlier. The clock stands, since a run at work would lose its place by a jump. */
+const dayGoesBy = (x: DesignerLab): void =>
+  x.tx((tx) => {
+    tx.prepare('UPDATE skill_loads SET created_at = created_at - ?').run([DAY + 1000]);
+  });
+
+test('designer.asks_open: one count for the whole interview, also the next day and in another run', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  const first = await x.atWork({ thread, words: 'I want a bot' });
+  await x.load(first, 'designing-a-bot');
+  for (let n = 1; n <= 3; n++) {
+    await x.clock.jump(1000);
+    assert.notEqual((await question(x, first, `Question ${n}?`)).isError, true);
+  }
+  // The same run waits for an answer over the night.
+  dayGoesBy(x);
+  assert.notEqual((await question(x, first, 'Question 4?')).isError, true);
+  await first.end();
+
+  // Something else that was made on the way, as a task that the owner taught, is no bot.
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO home_changes (change_id, commit_id, verb, actor, origin, run_id, created_at)
+         VALUES ('chg_task', 'c0', 'create', 'owner', 'owner', ?, ?)`,
+      )
+      .run([first.run.id, x.clock.now()]),
+  );
+
+  // The next day in a run that has not loaded the way to do it again, and one that has.
+  await x.clock.jump(DAY + 1000);
+  const second = await x.atWork({ thread, words: 'Where were we?' });
+  assert.notEqual((await question(x, second, 'Question 5?')).isError, true);
+  await second.end();
+  const third = await x.atWork({ thread, words: 'Go on' });
+  assert.equal(beside(await x.load(third, 'designing-a-bot'))['questionsLeft'], 1);
+  await x.clock.jump(1000);
+  assert.notEqual((await question(x, third, 'Question 6?')).isError, true);
+  refusedWith(await question(x, third, 'Question 7?'), 'policy_blocked', /asked 6 questions/);
+  await third.end();
+  await x.clock.jump(2 * DAY);
+
+  // Something else in between is no part of it, and is asked about freely.
+  const aside = await x.atWork({ thread, words: 'What is the weather?' });
+  await aside.end();
+  const table = await x.atWork({ thread, words: 'Book a table' });
+  assert.notEqual((await question(x, table, 'For how many?')).isError, true);
+  await table.end();
+  const back = await x.atWork({ thread, words: 'Now the bot again' });
+  refusedWith(await question(x, back, 'Question 7?'), 'policy_blocked', /asked 6 questions/);
+  await back.end();
+
+  await x.clock.jump(8 * DAY);
+  const other = await x.atWork({ thread, words: 'I want a bot' });
+  assert.equal(beside(await x.load(other, 'designing-a-bot'))['questionsLeft'], 6, 'a new wish after a week');
+});
+
+test('designer.asks_open: the count begins anew with the bot that was made', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  const w = await x.atWork({ thread, words: 'I want a bot for trips' });
+  await x.load(w, 'designing-a-bot');
+  await x.clock.jump(1000);
+  assert.notEqual((await question(x, w, 'Question 1?')).isError, true);
+  await x.ask(w, await x.show(w, draft()));
+  await x.answer(w);
+  await w.end();
+  await x.clock.jump(1000);
+  const next = await x.atWork({ thread, words: 'I want another bot' });
+  const { open, questionsLeft } = beside(await x.load(next, 'designing-a-bot'));
+  assert.deepEqual(
+    [questionsLeft, open],
+    [6, ['outcome', 'people', 'tools']],
+    'the wish before was for another',
+  );
+});
+
+test('designer.fills: a wish that stood in the message before is heard too', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  await (await x.atWork({ thread, words: 'Could a bot sort my invoices, and write to nobody?' })).end();
+  await x.clock.jump(1000);
+  const w = await x.atWork({ thread, words: 'Yes, make it' });
+  assert.deepEqual(beside(await x.load(w, 'designing-a-bot'))['open'], []);
 });

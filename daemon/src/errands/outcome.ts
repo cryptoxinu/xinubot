@@ -18,6 +18,14 @@ export const saidOn = (facts: FormFacts, receives: readonly string[]): string[] 
     .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter((l) => l !== '');
 
+/** Whoever answers so may have it all the same, or has it from another try. */
+const isOpenStatus = (status: number): boolean => status >= 500 || [408, 409, 425, 429].includes(status);
+/** The site has given an answer to the request, and it is a no. */
+export const isRefused = ({ pressed, lastRequest }: FormFacts): boolean => {
+  const status = pressed === 'seen' ? (lastRequest?.status ?? 0) : 0;
+  return status >= 400 && !isOpenStatus(status);
+};
+
 /**
  * What came of the last press, from what the site said and nothing else (rule 21). Only the answer to the very request that
  * took the form along counts, and only words that were not there before the press. `sent`: the fields of the page that was
@@ -29,7 +37,7 @@ export function outcomeOf(
 ): Said {
   if (after === null) return unsure('the page could not be read after the press');
   const { facts, map } = after;
-  if (facts.pressed === 'unsure' && facts.strayed !== undefined)
+  if ((facts.pressed === 'unsure' || facts.pressed === 'held') && facts.strayed !== undefined)
     return {
       state: 'unconfirmed',
       said: `the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`,
@@ -44,9 +52,8 @@ export function outcomeOf(
   const status = facts.pressed === 'seen' ? facts.lastRequest?.status : undefined;
   // Before any mark on the page: whoever gave no answer, or failed, may have kept it all the same.
   if (status === undefined) return unsure('no answer of the site to the form was seen');
-  if (status >= 500 || status === 408 || status === 429)
-    return unsure(`the site answered with an error (${status})`);
-  if (status >= 400) return { state: 'refused_by_site', said: `the site refused the request (${status})` };
+  if (isOpenStatus(status)) return unsure(`the site answered with an error (${status})`);
+  if (isRefused(facts)) return { state: 'refused_by_site', said: `the site refused the request (${status})` };
   if (refusal !== undefined)
     return { state: 'refused_by_site', said: `the site did not take it: ${refusal}` };
   if (!o.receives.includes(facts.origin)) return unsure('the site led to another address');
@@ -61,8 +68,8 @@ export function outcomeOf(
   // A number of a case beside words of failure is that of the failure.
   if (saysFailed(text)) return unsure('the page after it says that something is missing or went wrong');
   const reference = referenceIn(text);
-  if (!saysReceived(text) && reference === null)
-    return unsure('the page after it does not say that the form arrived');
+  // A number alone says nothing: a page of refusal has one too.
+  if (!saysReceived(text)) return unsure('the page after it does not say that the form arrived');
   return {
     ...{ state: 'accepted', said: 'the site says that it has received the form' },
     ...(reference === null ? {} : { reference }),

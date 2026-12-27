@@ -166,8 +166,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
   ): Promise<
     { frozen: Frozen } | { refused: Refusal; canSend?: CanSend } | { live: SendTarget; signature?: string }
   > {
-    if (account.state !== 'ok')
-      return { refused: { code: 'needs_sign_in', message: 'this account needs you to sign in again' } };
+    if (account.why !== null) return { refused: refusal(account.why) };
     const ways = waysOf(account.kind);
     const can: CanSend =
       ways === null

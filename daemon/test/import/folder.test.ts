@@ -8,6 +8,7 @@ import { importStart, isKept, rowText, rowsOf, ticked } from '../support/import-
 import {
   EXPECTED,
   FILES,
+  JOBS,
   LINKED,
   NOTE_KEY,
   ORDER,
@@ -241,6 +242,16 @@ test('import.accounting: each file of any tree is in the report, once or by its 
       `tree ${seed}`,
     );
   }
+});
+
+test('import.accounting: jobs beyond those that one file may bring are named and not dropped', async (t) => {
+  const x = await importStart(t);
+  const jobs = Array.from({ length: 503 }, (_, n) => ({ ...JOBS[0], id: `job-${n}` }));
+  const root = oldFolder(t, { 'cron/jobs.json': JSON.stringify({ version: 1, jobs }) });
+  const { report } = await x.bring({ root, dryRun: true });
+  assert.equal(report.items.length, 501);
+  const last = report.items.at(-1);
+  assert.deepEqual([last?.part, last?.reason], ['jobs 501 to 503', 'over_limit']);
 });
 
 test('import.space_and_sensitive: nothing lands in the other space, and what is sensitive is not ticked', async (t) => {

@@ -8,6 +8,7 @@ import { registerCardKind } from '../tools/core-tools.ts';
 import { codeViews } from './from-code.ts';
 import { viewOperations } from './operations.ts';
 import { registerOwnSources } from './own-sources.ts';
+import { registerStateSources } from './state-sources.ts';
 import { KeptViews } from './keep.ts';
 import { mountKept } from './kept-routes.ts';
 import { LiveViews } from './live.ts';
@@ -74,6 +75,7 @@ export function viewsModule(): DaemonModule {
       );
       h.provide('codeViews', codeViews(p));
       registerOwnSources();
+      registerStateSources(h);
       const { view, ...more } = viewOperations(p);
       const card = {
         kind: 'view',

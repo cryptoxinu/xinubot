@@ -206,7 +206,8 @@ interface CircuitBreaker {
 24a. **Link card** (L09 rule 29). For a page this lane fetched and checked, the host keeps the title, the site's name
     and icon and one picture that it has made small, as blobs with the labels of the page. The picture and the icon are
     fetched under rules 18 to 21. A card is made only from such a page: a link in a bot's text never causes a fetch. The
-    phone fetches nothing.
+    phone fetches nothing. A card is for whom its page was read: for one device when a private talk of it asked, else for
+    the whole space. No other device is told that there is one.
 
 ### Addresses and citations
 25. `AddressRecord` holds the addresses given in the thread by the owner's messages, by search results, and by links on

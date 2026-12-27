@@ -177,8 +177,9 @@ export async function leaveList(p: MailToolParts, ctx: ToolContext): Promise<Too
     return no('This mail is not what the owner said yes to any more, so nothing went out.');
   const status = await ask(p, found.leave, ctx);
   if (status === null) return no('The list could not be reached, so nothing went out.');
+  if (isRefusal(status)) return no(`The list did not take it: it answered with ${status}.`);
   if (status < 200 || status > 299)
-    return no(`The list did not take it: it answered with ${status}. The owner is still on it.`);
+    throw unsure(`the list answered with ${status}, which does not say whether it took the request`);
   return {
     content: [
       {
@@ -208,12 +209,18 @@ async function ask(p: MailToolParts, { url }: Leaving, ctx: ToolContext): Promis
     return status;
   } catch (e) {
     if (!isOut) return null;
-    const because = 'nobody knows whether the list heard it';
-    throw new XinuError(e instanceof XinuError ? e.code : 'tool_failed', because, {
-      ...{ applied: 'unknown', because },
-    });
+    throw unsure('nobody knows whether the list heard it', e);
   }
 }
+
+/**
+ * Only a no to the request itself says that nothing was done. A list that sends us on, breaks, or says that time ran out
+ * may have taken the owner off before that.
+ */
+const isRefusal = (status: number): boolean => status >= 400 && status < 500 && status !== 408;
+/** The request has left, and what came of it stays open: it is neither called done nor sent again. */
+const unsure = (because: string, e?: unknown): XinuError =>
+  new XinuError(e instanceof XinuError ? e.code : 'tool_failed', because, { applied: 'unknown', because });
 
 /** Private, and with no word in it that a stranger has written. */
 const ownWords = (ctx: ToolContext, { account, threadId, messageId }: Target): Labels => ({

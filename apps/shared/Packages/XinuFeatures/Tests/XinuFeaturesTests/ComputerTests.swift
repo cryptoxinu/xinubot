@@ -267,6 +267,43 @@ import XinuSync
     #expect(stage.pageSurface == ComputerSurface.route(id) && stage.surface == nil)
   }
 
+  /// The bot's own Mac runs, and the program on the Mac cannot show it yet (L60b).
+  @Test(arguments: [
+    ("no_view", ErrorCode.unsupported, "Xinu Bot on your Mac cannot show this computer yet."),
+    ("failed", .toolFailed, "It did not start, or it stopped by itself."),
+  ])
+  func aMacThatCannotBeSeenSaysWhyAndIsTriedAgain(
+    kind: String, reason: ErrorCode, words: String
+  ) async throws {
+    let (_, workspace) = try await open(.scene("computer.mac.\(kind)"))
+    let model = ComputerModel(DemoComputers.mac, host: workspace)
+    model.begin()
+    try await eventually("unavailable") { model.status?.state == .unavailable }
+    #expect(model.status?.reason == reason)
+    #expect(ComputerWords.why(model.status?.reason) == words)
+    #expect(model.picture == nil && !model.canTake && model.canWake)
+    await model.wake()
+    try await eventually("tried again") { model.status?.state == .awake }
+    #expect(!model.canWake)
+  }
+
+  @Test func whatCannotBeSeenIsSaidInPlainWords() {
+    #expect(ComputerWords.why(nil) == "It cannot be started right now.")
+    #expect(ComputerWords.why(.nodeOffline) == "It does not answer.")
+    #expect(ComputerWords.why(.timeout) == "It runs, but no picture of it came.")
+    #expect(ComputerWords.why(.diskLow) == Words.refusal(.diskLow))
+    var info = PlayedHost().info
+    (info.state, info.reason) = (.unavailable, .unsupported)
+    #expect(
+      ComputerWords.state(info, bot: nil) == "Xinu Bot on your Mac cannot show this computer yet.")
+    (info.state, info.reason) = (.asleep, .hostBusy)
+    #expect(
+      ComputerWords.state(info, bot: nil)
+        == "Asleep. Your Mac has other large work to do right now.")
+    info.reason = nil
+    #expect(ComputerWords.state(info, bot: nil) == "Asleep")
+  }
+
   @Test func theListSaysWhoIsAtWork() {
     var info = PlayedHost().info
     #expect(ComputerWords.state(info, bot: nil) == "Nothing to do right now")

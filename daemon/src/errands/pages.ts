@@ -1,11 +1,13 @@
+import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
+import { isOnSheet, isSeenAlong, keptAlong } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
 import { keptOf } from './map.ts';
 import { knownLine } from './meaning.ts';
 import type { ErrandParts } from './parts.ts';
 import { type SourceParts, valueOf } from './sources.ts';
 import type { ErrandTabs, Look } from './tab.ts';
-import type { Errand, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
+import type { Errand, KeptField, KeptPage, PageMap, Plan, PlanLine } from './types.ts';
 import { MOST_PAGES } from './types.ts';
 import { RANK, keptOn } from './verify.ts';
 
@@ -68,12 +70,20 @@ export function coveredLines(p: SourceParts, e: Errand, page: KeptPage): PlanLin
     page.money.count > page.money.said.length
   )
     return null;
-  // On a page that the owner has seen, nothing more is sent along or sent elsewhere without them.
-  if (page.isPart === true && (page.to.length > 0 || page.names.length > 0)) return null;
+  // Nothing is sent along that the owner has not read, and a page that they have seen goes nowhere else without them.
+  if (!isOnSheet(page, record.carries?.names ?? [])) return null;
+  if (page.isPart === true && page.to.length > 0) return null;
   const lines: PlanLine[] = [];
   const files = [...record.later.files];
   for (const f of page.fields) {
     if (f.refused !== undefined) return null;
+    const there = e.plan.lines.find((l) => l.field === f.id);
+    if (there !== undefined) {
+      // The page asks it otherwise now. What the owner has signed for it stays when it still says the same there.
+      const [v, was] = [valueOf(p, f, there), record.lines.find((l) => l.field === f.id)];
+      if ('why' in v || (was !== undefined && was.shown !== v.shown)) return null;
+      continue;
+    }
     if (f.consent === 'opt_in' || (f.kind === 'check' && !f.required && f.consent === undefined)) {
       if (f.value === 'true') lines.push({ field: f.id, source: { kind: 'blank', field: f.id } });
       continue;
@@ -122,6 +132,13 @@ function taken(
     is: 'covered',
   };
 }
+/** All that a line for it depends on: a page can come to want an answer, or to offer another one. */
+const asks = (f: KeptField): string =>
+  canonicalJson([
+    ...[f.label, f.required, f.consent ?? '', f.link ?? '', f.mark ?? '', f.refused ?? ''],
+    ...[f.maxChars ?? 0, f.pattern ?? '', f.accept ?? []],
+    (f.options ?? []).map((o) => [o.value, o.text]),
+  ]);
 /**
  * What has come up on the page at which the form stands since it was read: an answer can bring further questions. Null:
  * nothing has. `new`: the owner has to see it first.
@@ -130,16 +147,24 @@ export function withNew(
   p: SourceParts,
   e: Errand,
   map: PageMap,
+  /** What the owner has signed for this page. */
+  values: readonly string[],
 ): { plan: Plan; is: 'covered' | 'new'; fields: string[] } | null {
   const kept = keptOn(e.plan, map.page);
   const now = keptOf(map);
   const isThere = (of: (k: KeptPage) => readonly string[], x: string): boolean =>
     kept.some((k) => of(k).includes(x));
+  const fields = now.fields.flatMap((f): KeptField[] => {
+    const was = kept.flatMap((k) => k.fields).findLast((x) => x.id === f.id);
+    if (was === undefined) return [f];
+    // What stands in it is known by now, and belongs on no page that is kept.
+    return asks(was) === asks(f) ? [] : [{ ...f, value: was.value }];
+  });
   const page: KeptPage = {
     ...now,
-    isPart: true,
-    fields: now.fields.filter((f) => !isThere((k) => k.fields.map((x) => x.id), f.id)),
-    names: now.names.filter((n) => !isThere((k) => k.names, n)),
+    held: [],
+    ...keptAlong(map.along.filter((a) => !isSeenAlong(a, kept, values))),
+    ...{ isPart: true, fields },
     to: now.to.filter((n) => !isThere((k) => k.to, n)),
   };
   const saysMore = now.money.count > 0 && !kept.some((k) => k.money.digest === now.money.digest);

@@ -3,9 +3,11 @@ import { type TestContext, test } from 'node:test';
 import type { HookKey } from '@xinu/proto';
 import { transients } from '../../src/gateway/ports.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
+import { HookDoor } from '../../src/scheduler/triggers/hook-door.ts';
 import { hooksOf } from '../../src/scheduler/triggers/hooks.ts';
 import { every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { type Call, HookCaller } from '../support/hook-caller.ts';
 import { MINUTE, id } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -220,4 +222,15 @@ test('webhook.group: a call or a time, and a text that is no JSON comes as it is
     x.scripts.seen.flatMap((j) => j.input.events).map((e) => e['body']),
     ['ding', deep],
   );
+});
+
+test('webhook.no_door: where nobody may call from outside nothing is opened, and no key is given', async () => {
+  const door = new HookDoor({
+    ...{ port: null, clock: new FakeClock() },
+    log: () => assert.fail('it is no fault'),
+    take: () => assert.fail('a call came in'),
+  });
+  await door.set(true);
+  assert.equal(door.problem, null);
+  await assert.rejects(door.requireOpen(), { code: 'conflict' });
 });

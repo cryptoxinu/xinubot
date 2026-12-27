@@ -42,27 +42,12 @@ extension PermissionRow {
     symbol: "calendar", order: 60, namespace: "apple.calendar",
     settings: "Privacy & Security, Calendars")
 
-  public static let reminders = PermissionRow(
-    id: "reminders", title: "Reminders",
-    why: "Reads your reminders, and adds or ticks off what you ask for.",
-    without: "Bots still remind you in their own chat.",
-    symbol: "checklist", order: 70, namespace: "apple.reminders",
-    settings: "Privacy & Security, Reminders")
-
   public static let contacts = PermissionRow(
     id: "contacts", title: "Contacts",
     why: "Finds the address of a person you name.",
     without: "You say the address yourself.",
     symbol: "person.crop.circle", order: 80, namespace: "apple.contacts",
     settings: "Privacy & Security, Contacts")
-
-  /// R-196 does not name it. It stands with the other apps, before what is set by hand.
-  public static let notes = PermissionRow(
-    id: "notes", title: "Notes",
-    why: "Reads your notes, and writes the ones you ask for.",
-    without: "Bots still keep notes of their own.",
-    symbol: "note.text", order: 90, namespace: "apple.notes",
-    settings: "Privacy & Security, Automation")
 
   public static let fullDisk = PermissionRow(
     id: "full_disk", title: "Full Disk Access",
@@ -93,7 +78,7 @@ extension PermissionRow {
     symbol: "message", order: 140, namespace: Switches.textGrants, settings: nil)
 
   public static let all = [
-    notifications, login, accessibility, screen, folders, calendars, reminders, contacts, notes,
-    backup, otherMacs, textGrants, fullDisk,
+    notifications, login, accessibility, screen, folders, calendars, contacts, backup, otherMacs,
+    textGrants, fullDisk,
   ]
 }

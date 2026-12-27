@@ -32,8 +32,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
-  'daemon/src/bots/designer/asks.ts': {
-    'created_at >=': 'since a skill was loaded, which has a time alone; a wrong one allows a question more',
+  'daemon/src/bots/designer/interview.ts': {
+    'm.created_at >': 'since the last bot was made, which has a time alone',
+    'c.created_at >=': 'since the way to make a bot was loaded, which has a time alone',
+    "Number(m['created_at']) <= since": 'as above',
   },
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
@@ -110,6 +112,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/restore/transaction.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
+  },
+  'daemon/src/scheduler/daily-cap.ts': {
+    'created_at >=': 'how many began within one day',
+    'created_at <': 'as above',
   },
   'daemon/src/retention/rows.ts': {
     'r.ended_at <': 'how old it is',

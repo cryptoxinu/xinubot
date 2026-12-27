@@ -25,6 +25,9 @@ public enum Place: Hashable, Sendable {
   case connection
   case ownRelay
   case device
+  case vault
+  case vaultItem(ItemId)
+  case vaultAdd
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
   /// Every rule of the owner's, or those of one bot; the one that asked; and a new permission.
@@ -54,6 +57,9 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// Whom the bots know in a space, and one of them.
+  case people(Slug)
+  case person(EntityId, in: Slug)
   /// The library of a bot, or a space when opened from You.
   case library(Slug?)
   /// The way to a new bot.
@@ -185,6 +191,9 @@ struct PhoneShell: View {
         guard let card = roster.entry(String(slug.dropFirst(5)))?.needs.first else { return }
         return stage.open(card.id, in: card.threadId)
       }
+      if let surface = opensAtStart, stage.catalog.hasSurface(surface) {
+        stage.surface = SurfaceRoute(surface: surface)
+      }
       guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
         let card = roster.entry(slug)?.needs.first,
         let action = stage.catalog.actions(card, CardStatus()).first(where: { $0.id == "review" })
@@ -214,6 +223,9 @@ struct PhoneShell: View {
       case "connection": return .connection
       case "relay": return .ownRelay
       case "device": return .device
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
+      case "vault.add": return .vaultAdd
+      case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "rules": return .rules(nil)
@@ -224,6 +236,7 @@ struct PhoneShell: View {
       case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "people": return .people("personal")
       case "library": return .library(nil)
       case _ where name.hasPrefix("library."): return .library(String(name.dropFirst(8)))
       case "suggestions": return .suggestions
@@ -254,9 +267,10 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
+    /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
+    /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
     /// "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
@@ -275,6 +289,7 @@ struct Act {
 extension EnvironmentValues {
   /// Back to where the owner was. A window of the Mac has nothing to dismiss.
   @Entry var leavesPage: Act?
+  /// The owner's bots, for a screen that names them.
   @Entry var botFaces: [BotFace] = []
 }
 
@@ -307,7 +322,9 @@ struct PlaceView: View {
   let replace: (Place) -> Void
   let back: () -> Void
 
-  var body: some View {
+  var body: some View { page.realOnly(place.isRealOnly) }
+
+  @ViewBuilder private var page: some View {
     switch place {
     case .thread(let id):
       ThreadScreen(
@@ -345,6 +362,14 @@ struct PlaceView: View {
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
+    case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .vaultItem(let id):
+      if Compat.isPhone {
+        VaultItemPage(id: id, workspace: workspace, bots: roster.faces) { back() }.id(id)
+      } else {
+        VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
+      }
+    case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
@@ -354,6 +379,11 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
+    case .people(let space):
+      PeoplePage(workspace: workspace, roster: roster, stage: stage, space: space, go: go)
+        .id(space)
+    case .person(let id, in: let space):
+      PersonPage(id, in: space, workspace: workspace, stage: stage, go: go).id(id)
     case .library(let bot):
       LibraryPage(
         workspace: workspace, roster: roster, stage: stage, bot: bot, selection: desk?.library,

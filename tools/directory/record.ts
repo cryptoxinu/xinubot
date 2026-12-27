@@ -17,9 +17,11 @@ import {
 } from '../../daemon/src/connections/oauth.ts';
 import { serviceAsker } from '../../daemon/src/connections/outside.ts';
 import type { OAuthRequest } from '../../daemon/src/connections/types.ts';
+import { PatternRedactor } from '../../daemon/src/redact/pattern-redactor.ts';
 import { McpClient } from '../../daemon/src/mcp/client.ts';
 import { readServer } from '../../daemon/src/mcp/config.ts';
 import { discover } from '../../daemon/src/mcp/discovery.ts';
+import { OwnKey } from '../../daemon/src/mcp/own-key.ts';
 import { RemoteLine } from '../../daemon/src/mcp/remote.ts';
 import { readTools } from '../../daemon/src/mcp/tools.ts';
 import { withoutProse } from '../../daemon/src/tools/schema.ts';
@@ -39,6 +41,15 @@ export const refusal = (env: NodeJS.ProcessEnv): string | null =>
     : 'directory:record signs in with the test account of a maintainer, and never runs in a job';
 
 /**
+ * What a text of the service goes through before the file or the terminal has it, as in the daemon: first what is known by
+ * its value, for many keys have no form, and then whatever looks like a secret.
+ */
+export function cleanerOf(own: OwnKey): (text: string) => string {
+  const redactor = new PatternRedactor();
+  return (text) => redactor.redact(own.out(text), 'store', { thread: null }).text;
+}
+
+/**
  * The entry with the tools as they are today (rule 33). Words of ours stay with a tool that did not change by a letter.
  * Those of any other tool are left empty, and with an empty one the entry is refused until a maintainer has read the
  * tool and written them: no word of a vendor gets into the list by itself.
@@ -47,9 +58,10 @@ export function withTools(
   entry: JsonObject,
   offered: readonly JsonObject[],
   day: string,
+  clean: (text: string) => string = cleanerOf(new OwnKey({})),
 ): { entry: JsonObject; toWrite: string[]; leftOut: string[] } {
   const known = Array.isArray(entry['tools']) ? entry['tools'].filter(isObject) : [];
-  const { list, leftOut } = readTools(offered, { isRemote: true, clean: (text) => text });
+  const { list, leftOut } = readTools(offered, { isRemote: true, clean });
   const toWrite: string[] = [];
   const tools = list.map((x): Json => {
     const before = known.find((k) => k['name'] === x.name && k['toolDigest'] === x.digest);
@@ -97,8 +109,11 @@ async function answerAt(
   }
 }
 
-/** A sign-in of the test account. The token stays in the memory of this process. */
-async function tokenOf(entry: DirectoryEntry, http: Http): Promise<string> {
+/** A sign-in of the test account. The token stays in the memory of this process, and `own` learns all that came with it. */
+async function tokenOf(
+  entry: DirectoryEntry,
+  { http, env, own }: Pick<Look, 'http' | 'env'> & { own: OwnKey },
+): Promise<string> {
   const ask = serviceAsker(http);
   const url = `${entry.origin}${entry.path}`;
   const facts = await discover({ url }, { http, server: entry.id, signal: new AbortController().signal });
@@ -107,38 +122,76 @@ async function tokenOf(entry: DirectoryEntry, http: Http): Promise<string> {
   const q: OAuthRequest = { issuer: facts.issuer, resource: facts.resource, scopes: facts.scopes, endpoints };
   const port = LOOPBACK_PORTS[0] ?? 0;
   const redirect = redirectAddress(q, { kind: 'loopback', port });
-  const given = process.env['XINU_DIRECTORY_CLIENT_ID'];
+  const given = env['XINU_DIRECTORY_CLIENT_ID'];
   if (given === undefined && endpoints.register === undefined)
     throw new Error('it takes no new programs: give the app of the test account as XINU_DIRECTORY_CLIENT_ID');
   const app =
     given === undefined
       ? await register(ask, endpoints.register ?? '', [redirect])
-      : { client_id: given, client_secret: process.env['XINU_DIRECTORY_CLIENT_SECRET'] ?? '' };
+      : { client_id: given, client_secret: env['XINU_DIRECTORY_CLIENT_SECRET'] ?? '' };
   const { client_id: id = '', client_secret: secret = '' } = app;
+  own.add(secret);
   const client = { id, endpoints, issuer: facts.issuer, ...(secret === '' ? {} : { secret }) };
   const [state, verifier] = [newState(), newVerifier()];
   const { code, iss } = await answerAt(port, consentAddress(client, q, { redirect, state, verifier }), state);
   if (iss === null ? facts.issAdvertised : !isIssuer(facts.issuer, iss))
     throw new Error('the answer came from another place');
   const tokens = new TokenAddress({ ask, clock: systemClock });
-  return (await tokens.exchange(client, q, { code, verifier, redirect })).access;
+  const got = await tokens.exchange(client, q, { code, verifier, redirect });
+  for (const value of [got.access, got.refresh, got.id]) own.add(value ?? '');
+  return got.access;
 }
 
-async function toolsOf(entry: DirectoryEntry, http: Http): Promise<JsonObject[]> {
+export interface Look {
+  http: Http;
+  env: NodeJS.ProcessEnv;
+  day: string;
+  /** Only a test gives it: nobody signs in there. */
+  signIn?: typeof tokenOf;
+}
+/** The tools of one service as its test account sees them, for the file, and the lines for the terminal. */
+export async function look(
+  raw: JsonObject,
+  { http, env, day, signIn = tokenOf }: Look,
+): Promise<{ entry: JsonObject; lines: string[] }> {
+  const own = new OwnKey({});
+  const clean = cleanerOf(own);
+  let why: string;
+  try {
+    const entry = readEntry(raw, { isDraft: true });
+    if (entry.kind === 'closed') throw new Error('nobody can connect to it, so it has no tools to look at');
+    const key = env['XINU_DIRECTORY_KEY'];
+    if (entry.kind === 'key' && key === undefined)
+      throw new Error('give the key of the test account as XINU_DIRECTORY_KEY');
+    own.add(key ?? '');
+    const token = entry.kind === 'key' ? null : await signIn(entry, { http, env, own });
+    own.add(token ?? '');
+    const made = withTools(raw, await toolsOf(entry, { http, own, key, token }), day, clean);
+    const { toWrite, leftOut } = made;
+    const todo = `read these tools and write summary, description, effect and readsPrivate: ${toWrite.join(', ')}`;
+    const said = `${entry.id}: ${toWrite.length === 0 ? 'every tool is as it was' : todo}`;
+    return { entry: made.entry, lines: [...leftOut.map((x) => `left out: ${x}`), said].map(clean) };
+  } catch (e) {
+    // A service may say in its refusal what it was asked with. Of the error itself nothing goes on, its cause neither.
+    why = clean(e instanceof Error ? e.message : String(e));
+  }
+  throw new Error(why);
+}
+
+async function toolsOf(
+  entry: DirectoryEntry,
+  { http, own, key, token }: { http: Http; own: OwnKey; key: string | undefined; token: string | null },
+): Promise<JsonObject[]> {
   const { definition } = readServer(
     entry.id,
     { url: `${entry.origin}${entry.path}` },
     { isSecret: () => false },
   );
   if (definition.kind !== 'remote') throw new Error('it is no server elsewhere');
-  const key = process.env['XINU_DIRECTORY_KEY'];
-  if (entry.kind === 'key' && key === undefined)
-    throw new Error('give the key of the test account as XINU_DIRECTORY_KEY');
-  const token = entry.kind === 'key' ? null : await tokenOf(entry, http);
   const header = entry.key?.header ?? '';
   const isBare = header.toLowerCase() === 'authorization' && key?.includes(' ') === false;
   const line = new RemoteLine({
-    ...{ http, server: entry.id, definition, address: definition.url },
+    ...{ http, server: entry.id, definition, address: definition.url, key: own },
     secrets: key === undefined || header === '' ? {} : { [header]: isBare ? `Bearer ${key}` : key },
     token: token === null ? null : () => Promise.resolve(token),
   });
@@ -158,16 +211,12 @@ if (isMain(import.meta.url)) {
     console.error(why ?? 'directory:record <id>: the list has no such entry. Write its facts into it first');
     process.exit(1);
   }
-  const entry = readEntry(raw, { isDraft: true });
-  if (entry.kind === 'closed') throw new Error('nobody can connect to it, so it has no tools to look at');
-  const offered = await withWayOut((http) => toolsOf(entry, http));
-  const made = withTools(raw, offered, new Date().toISOString().slice(0, 10));
+  const day = new Date().toISOString().slice(0, 10);
+  const made = await withWayOut((http) => look(raw, { http, env: process.env, day })).catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : 'it did not work');
+    process.exit(1);
+  });
   writeFileSync(FILE, `${JSON.stringify(all.with(at, made.entry), null, 2)}\n`);
-  for (const x of made.leftOut) console.log(`left out: ${x}`);
-  console.log(
-    made.toWrite.length === 0
-      ? `${entry.id}: every tool is as it was`
-      : `${entry.id}: read these tools and write summary, description, effect and readsPrivate: ${made.toWrite.join(', ')}`,
-  );
+  for (const line of made.lines) console.log(line);
   console.log('End the access of the test account at the service when you are done.');
 }

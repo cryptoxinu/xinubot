@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, Labels } from '@xinu/proto';
+import { watchFaults } from '../../src/engine/fault.ts';
+import type { Trigger } from '../../src/scheduler/automation.ts';
+import type { Watch } from '../../src/scheduler/triggers/port.ts';
+import type { Tx } from '../../src/store/index.ts';
+import { trackersModule } from '../../src/trackers/module.ts';
+import { findCollection } from '../../src/trackers/rows.ts';
+import { RecordStore } from '../../src/trackers/store.ts';
+import { trackerSource } from '../../src/trackers/trigger.ts';
+import type { Evidence, Values, WriteRequest, Written } from '../../src/trackers/types.ts';
+import { rest } from '../support/engine-start.ts';
+import { MINUTE, tells } from '../support/scheduler-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { type TriggersLab, dieAt, triggersLab, watchPoints, watches } from '../support/triggers-lab.ts';
+
+type OfTracker = Extract<Trigger, { kind: 'tracker' }>;
+const DEALS = `
+fields:
+  - { name: name, type: text }
+  - { name: stage, type: select, options: [lead, meeting, passed] }
+  - { name: size, type: number }
+  - { name: notes, type: text }
+key: [name]
+writers: [primary]
+`;
+const on = (op: OfTracker['when']['op'], more: Partial<OfTracker['when']> = {}): OfTracker => ({
+  ...{ kind: 'tracker', space: 'personal', collection: 'deals' },
+  when: { op, ...more },
+});
+const toMeeting = on('updated', { field: 'stage', equals: 'Meeting' });
+const FROM_MAIL: Labels = {
+  ...{ spaces: ['personal'], private: true, untrusted: true, privateSources: ['mail:box'] },
+};
+
+interface DealsLab extends TriggersLab {
+  /** Writes a row in a transaction that is there already. */
+  put(t: Tx, name: string, values?: Values, more?: Partial<WriteRequest>): Written;
+  write(name: string, values?: Values, more?: Partial<WriteRequest>): Promise<Written>;
+  /** Many rows, as one change. Its name. */
+  fill(names: readonly string[]): string;
+  /** Takes a row away, as one change. Its name. */
+  remove(recordId: string): string;
+  undo(change: string): void;
+  /** What each script of this automation was handed. */
+  handed(slug: string): Handed[][];
+  /** How each firing ended. */
+  ends(slug: string): (string | undefined)[][];
+}
+interface Handed {
+  tracker: string;
+  op: string;
+  count: number;
+  rows: { id: string; rev: number; data: JsonObject; changed?: true }[];
+}
+const namesIn = (h: Handed | undefined, isNew = false): unknown[] =>
+  (h?.rows ?? []).filter((x) => !isNew || x.changed === true).map((x) => x.data['name']);
+
+/** The scheduler, the triggers and the trackers as the daemon runs them, with one tracker in Personal and one in Work. */
+async function dealsLab(t: TestContext): Promise<DealsLab> {
+  const lab = (await triggersLab(t, {}, { modules: () => [trackersModule()] })) as DealsLab;
+  const { b } = lab;
+  assert.equal(await b.f.host?.need('trackers'), 'ready', b.f.lines.slice(-5).join('\n'));
+  file(lab, 'personal', 'deals', DEALS);
+  file(lab, 'personal', 'others', DEALS);
+  file(lab, 'work', 'deals', DEALS);
+  const evidence = (): Evidence[] => [{ kind: 'text', ref: 'a-note', digest: '', observedAt: b.clock.now() }];
+  lab.put = (x, name, values = {}, more = {}) =>
+    b.port('trackers').writeRecord(x, {
+      ...{ space: 'personal', collection: 'deals', key: { name }, values },
+      ...{ origin: 'system', labels: NO_LABELS, evidence: evidence() },
+      ...more,
+    }).record;
+  lab.write = async (...w) => {
+    const written = b.tx((x) => lab.put(x, ...w));
+    await rest();
+    return written;
+  };
+  lab.fill = (names) => {
+    const changeId = b.port('trackers').newChange();
+    b.tx((x) => {
+      for (const name of names) lab.put(x, name, {}, { changeId });
+    });
+    return changeId;
+  };
+  const nobody = (): null => null;
+  const store = new RecordStore({
+    ...{ clock: b.clock, newId: b.newId, saidOn: nobody, givenOn: nobody },
+    ...{ keeperOf: nobody, fromTemplate: nobody },
+    blobs: () => b.port('blobs'),
+    proposals: () => b.port('proposals'),
+  });
+  lab.remove = (recordId) => {
+    const changeId = b.port('trackers').newChange();
+    b.tx((x) => {
+      const c = findCollection(x, 'personal', 'deals') ?? assert.fail('no tracker');
+      store.remove(x, c, {
+        ...{ recordId, changeId, origin: 'system', labels: NO_LABELS, evidence: evidence() },
+      });
+    });
+    return changeId;
+  };
+  lab.undo = (change) => void b.tx((x) => b.port('trackers').undoChange(x, change, b.phone.deviceId));
+  lab.handed = (slug) =>
+    lab.scripts.seen
+      .filter((j) => j.input.automation === slug)
+      .map((j) => j.input.events as unknown as Handed[]);
+  lab.ends = (slug) => lab.all(slug).map((o) => (o.reason === undefined ? [o.state] : [o.state, o.reason]));
+  return lab;
+}
+function file({ b }: TriggersLab, space: string, slug: string, text: string): void {
+  b.tx((x) => {
+    b.port('homeRepo').commitIn(x, {
+      ...{ verb: 'edit', files: [{ path: `spaces/${space}/trackers/${slug}.yaml`, text }], origin: 'owner' },
+      actor: { kind: 'system', job: 'test' },
+    });
+  });
+}
+/** The source alone, asked as the watcher and the scheduler ask it. */
+function sourceIn(lab: DealsLab, trigger: OfTracker, bot = 'primary') {
+  const source = trackerSource({ store: () => lab.b.f.store ?? assert.fail('no store') });
+  const w: Watch<OfTracker> = {
+    ...{ bot, slug: 'alone', member: 0, trigger, space: 'personal', a: watches('alone', trigger) },
+  };
+  return {
+    look: (seq = 0) => source.poll(w, { seq }, new AbortController().signal),
+    now: (keys: readonly string[]) =>
+      lab.b.read((r) => source.recheck?.(r, w, keys, 'start')) ?? assert.fail('it says nothing'),
+  };
+}
+
+test('tracker.when: a row that comes to match starts it once, and is handed over as it is now', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.write('Ash');
+  await lab.make(watches('new', on('created')));
+  await lab.make(watches('meets', toMeeting));
+  await lab.make(watches('sized', on('updated', { field: 'size' })));
+  await rest();
+  assert.deepEqual([lab.all('new'), lab.all('meets')], [[], []], 'what was there before starts nothing');
+
+  const { id: birch } = await lab.write('Birch', { stage: 'lead' });
+  assert.deepEqual(lab.ends('new'), [['nothing_to_do']]);
+  const [[first] = []] = lab.handed('new');
+  assert.deepEqual([first?.tracker, first?.op, first?.count], ['deals', 'created', 2]);
+  assert.deepEqual([namesIn(first), namesIn(first, true)], [['Birch', 'Ash'], ['Birch']]);
+
+  await lab.write('Birch', { notes: 'Call them.' });
+  // The same value once more is no change.
+  await lab.write('Birch', { stage: 'lead' });
+  assert.deepEqual([lab.ends('meets'), lab.ends('sized')], [[], []]);
+  await lab.write('Birch', { stage: 'meeting' });
+  await lab.write('Birch', { notes: 'On Monday.' });
+  assert.deepEqual(lab.ends('meets'), [['nothing_to_do']], 'it is at a meeting, and another field changed');
+  const data = { name: 'Birch', stage: 'meeting', notes: 'Call them.' };
+  assert.deepEqual(lab.handed('meets'), [
+    [{ tracker: 'deals', op: 'updated', count: 1, rows: [{ id: birch, rev: 3, data, changed: true }] }],
+  ]);
+  await lab.write('Birch', { size: 5 });
+  await lab.write('Birch', { size: null });
+  assert.equal(lab.ends('sized').length, 2, 'a field that is empty now has changed, too');
+
+  // Another tracker, and one of the same name in another space.
+  await lab.write('Elm', {}, { collection: 'others' });
+  await lab.write('Fir', {}, { space: 'work' });
+  assert.equal(lab.ends('new').length, 1);
+});
+
+test('tracker.check: what nothing could ever start is refused, and a private tracker is not there for a third bot', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.putBots('ada');
+  const refused = (trigger: OfTracker, field: string): void =>
+    assert.throws(
+      () => lab.propose(watches('odd', trigger)),
+      (e: { code?: string; details?: JsonObject }) =>
+        e.code === 'invalid_argument' && e.details?.['field'] === field,
+      field,
+    );
+  refused(on('updated', { field: 'color' }), 'trigger.when.field');
+  refused(on('updated', { equals: 'lead' }), 'trigger.when.field');
+  refused(on('updated', { field: 'stage', equals: 'lost' }), 'trigger.when.equals');
+  refused(on('updated', { field: 'size', equals: 'big' }), 'trigger.when.equals');
+  const isMissing = (e: { code?: string }): boolean => e.code === 'not_found';
+  assert.throws(() => lab.propose(watches('odd', { ...on('created'), collection: 'none' })), isMissing);
+
+  lab.propose(watches('hers', on('created')), { bot: 'ada' });
+  await lab.write('Birch');
+  const hers = sourceIn(lab, on('created'), 'ada');
+  const keys = (await hers.look()).firings.map((f) => f.key);
+  assert.deepEqual([keys.length, hers.now(keys).events?.length], [1, 1]);
+  file(lab, 'personal', 'deals', `${DEALS}private: true\n`);
+  assert.throws(() => lab.propose(watches('hers-too', on('created')), { bot: 'ada' }), isMissing);
+  await assert.rejects(hers.look(), isMissing);
+  assert.deepEqual(hers.now(keys), { keys: [] }, 'one that had fired hands nothing over any more');
+});
+
+test('tracker.labels: a firing has the labels of its change and no value, and the rows bring theirs', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.write('Ash');
+  await lab.write('Birch', { notes: 'They wrote this.' }, { origin: 'untrusted', labels: FROM_MAIL });
+  const source = sourceIn(lab, on('created'));
+  const { firings } = await source.look();
+  assert.deepEqual(
+    firings.map(({ labels: l }) => [l.private, l.untrusted, l.spaces, [...l.privateSources].sort()]),
+    [
+      [true, false, ['personal'], ['tracker:personal/deals']],
+      [true, true, ['personal'], ['mail:box', 'tracker:personal/deals']],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(firings.map((f) => f.event)), /Birch|wrote/);
+  // Ash alone has fired, and the row of the mail is handed over beside it.
+  const { labels } = source.now(firings.slice(0, 1).map((f) => f.key));
+  assert.deepEqual([labels?.untrusted, labels?.privateSources.includes('mail:box')], [true, true]);
+});
+
+test('tracker.current_rows: at most 200 rows and their count, and the one that fired is among them', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.write('Oldest');
+  await lab.b.clock.advance(MINUTE);
+  lab.fill(Array.from({ length: 230 }, (_, n) => `Row ${n}`));
+  const source = sourceIn(lab, on('created'));
+  const { firings } = await source.look();
+  assert.equal(firings.length, 2, 'the rows of one change are one firing');
+  const [handed] = source.now(firings.slice(0, 1).map((f) => f.key)).events as unknown as Handed[];
+  assert.deepEqual([handed?.count, handed?.rows.length], [231, 200]);
+  assert.deepEqual([namesIn(handed)[0], namesIn(handed, true)], ['Oldest', ['Oldest']]);
+});
+
+test('tracker.group: one change of many rows is one piece of work, in a group as well', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.make(watches('new', on('created')));
+  await lab.make(watches('either', { kind: 'group', any: [on('created'), on('removed')] }));
+  const names = Array.from({ length: 45 }, (_, n) => `Row ${n}`);
+  lab.fill(names);
+  await rest();
+  for (const slug of ['new', 'either']) {
+    assert.deepEqual(lab.ends(slug), [['nothing_to_do']], slug);
+    assert.deepEqual(namesIn(lab.handed(slug)[0]?.[0], true).sort(), [...names].sort(), slug);
+  }
+  const { id: ash } = await lab.write('Ash');
+  lab.remove(ash);
+  await lab.pass(2 * MINUTE, MINUTE);
+  const [, then = []] = lab.groups('either');
+  assert.deepEqual(
+    then.map((o) => o.key.replace(/:r:.*/, '')),
+    ['m0', 'm1'],
+  );
+  // Ash was there and is gone, so of the two only that is still true.
+  assert.deepEqual(
+    lab.handed('either')[1]?.map((e) => [e.op, namesIn(e, true)]),
+    [['removed', ['Ash']]],
+  );
+
+  // More changes than one look takes: each is there, and once.
+  lab.b.tx((x) => {
+    for (let n = 0; n < 130; n++) lab.put(x, `Single ${n}`);
+  });
+  await rest(60);
+  const keys = lab.all('new').map((o) => o.key);
+  assert.deepEqual([keys.length, new Set(keys).size], [132, 132]);
+});
+
+test('tracker.restored: a row that was brought back is there again, and one brought back in time was never gone', async (t) => {
+  const lab = await dealsLab(t);
+  const { id: birch } = await lab.write('Birch', { stage: 'lead' });
+  await lab.make(watches('new', on('created', { field: 'stage', equals: 'lead' })));
+  await lab.make(watches('gone', on('removed')));
+  const removal = lab.remove(birch);
+  await rest();
+  assert.deepEqual(lab.ends('gone'), [['nothing_to_do']]);
+  const [[gone] = []] = lab.handed('gone');
+  assert.deepEqual([gone?.count, gone?.rows[0]?.data['name']], [1, 'Birch']);
+  assert.deepEqual(lab.ends('new'), []);
+
+  lab.undo(removal);
+  await rest();
+  assert.deepEqual([lab.ends('new'), lab.ends('gone').length], [[['nothing_to_do']], 1]);
+  assert.deepEqual(namesIn(lab.handed('new')[0]?.[0], true), ['Birch']);
+
+  // Both before anybody has looked.
+  lab.undo(lab.remove(birch));
+  await rest();
+  assert.deepEqual(lab.ends('gone'), [['nothing_to_do'], ['gated_out', 'changed']]);
+  assert.deepEqual([lab.ends('new').length, lab.handed('gone').length], [2, 1]);
+});
+
+test('tracker.own_changes: what it wrote itself, or another one that it started, does not start it', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.make(watches('one', on('created'), { prompt: 'Look at the new deal.' }));
+  await lab.make(watches('two', on('updated'), { prompt: 'Look at what changed.' }));
+  lab.b.worker.usual = (ctx) => {
+    const by = { origin: 'agent', runId: ctx.run.id } as const;
+    ctx.commit((x) => {
+      ctx.takeInputs(x);
+      if (ctx.run.automation === 'one') {
+        lab.put(x, 'Made by one', {}, by);
+        lab.put(x, 'Birch', { stage: 'meeting' }, by);
+      } else lab.put(x, 'Made by two', {}, by);
+    });
+    return { state: 'nothing_to_do' };
+  };
+  await lab.write('Birch');
+  await rest(60);
+  assert.deepEqual(lab.ends('two'), [['nothing_to_do']], 'the work of another automation of the same bot');
+  assert.deepEqual(lab.ends('one'), [['nothing_to_do'], ['skipped', 'chain'], ['skipped', 'chain']]);
+});
+
+test('tracker.delivery: its own next step does not take its words back, and that of somebody else does', async (t) => {
+  const lab = await dealsLab(t);
+  await lab.write('Birch', { stage: 'lead' });
+  await lab.make(watches('meets', toMeeting, { prompt: 'Say what to prepare.' }));
+  for (const isOwn of [true, false]) {
+    lab.b.worker.usual = async (ctx) => {
+      const out = await tells('Bring the figures.')(ctx);
+      const by = isOwn ? ({ origin: 'agent', runId: ctx.run.id } as const) : {};
+      ctx.commit((x) => void lab.put(x, 'Birch', { stage: 'passed' }, by));
+      return out;
+    };
+    await lab.write('Birch', { stage: 'meeting' });
+    await rest();
+  }
+  assert.deepEqual(lab.ends('meets'), [['done'], ['gated_out', 'changed']]);
+});
+
+test('tracker.restart: killed around each look, and paused, every change starts its work once', async (t) => {
+  t.after(() => watchFaults(null));
+  const lab = await dealsLab(t);
+  await lab.make(watches('new', on('created')));
+  const changes: string[] = [];
+  const comes = (): void => {
+    const n = changes.length;
+    changes.push(lab.fill([`First ${n}`, `Second ${n}`, `Third ${n}`]));
+  };
+  for (const point of watchPoints()) {
+    const death = dieAt(lab, 1, (p) => p === point);
+    comes();
+    await lab.pass(MINUTE).catch(() => undefined);
+    assert.equal(death.where(), point);
+    watchFaults(null);
+    await lab.b.crash();
+    await lab.pass(5 * MINUTE, MINUTE);
+  }
+  // Nobody looks while it stands still, and the process that would have remembered is gone.
+  const hold = (holds: string): void => {
+    lab.b.tx((x) => x.prepare("UPDATE automations SET holds = ? WHERE slug = 'new'").run([holds]));
+  };
+  hold(JSON.stringify([{ cause: 'owner', since: 1 }]));
+  comes();
+  await rest();
+  await lab.b.crash();
+  assert.equal(lab.all('new').length, changes.length - 1);
+  hold('[]');
+  await lab.b.crash();
+  await lab.pass(5 * MINUTE, MINUTE);
+
+  const wanted = lab.b.read((r) =>
+    changes.map((change) => {
+      const row = r.prepare('SELECT min(id) AS id FROM record_history WHERE change_id = ?').get([change]);
+      return `r:${String(row?.['id'])}`;
+    }),
+  );
+  assert.ok(changes.length > 1);
+  assert.deepEqual(
+    lab
+      .all('new')
+      .map((o) => o.key)
+      .sort(),
+    wanted.sort(),
+    'none is lost and none doubled',
+  );
+  assert.deepEqual(
+    lab.all('new').filter((o) => !['nothing_to_do', 'coalesced'].includes(o.state)),
+    [],
+  );
+});

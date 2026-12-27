@@ -24,18 +24,17 @@ test('house.truth: a card says "done" of nothing but what a device said after th
   assert.equal(h.last().body.line, 'Desk lamp did not answer.');
 });
 
-test('house.truth: a late word still counts, for a lamp after 3 seconds and for a lock after 30', async (t) => {
+test('house.truth: a late word still counts for what the device had taken, for a lamp after 3 seconds and for a lock after 30', async (t) => {
   const h = await chatHouse(t, (d) =>
     d
       .has(1, light('Desk lamp', { power: 'off' }))
       .has(2, { name: 'Front door', kind: 'lock', told: { lock: 'unlocked' } }),
   );
-  h.driver.answers.set(prt(1), NEVER);
+  h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
   h.says('turn on the desk lamp');
   await h.clock.advance(3_000);
   const lamp = h.last();
   assert.equal(lamp.body.line, 'Desk lamp did not answer.');
-  assert.equal(h.part(1)?.reach, 'no_answer');
 
   h.driver.answers.set(prt(2), () => Promise.resolve('sent'));
   h.says('lock the front door');
@@ -54,6 +53,21 @@ test('house.truth: a late word still counts, for a lamp after 3 seconds and for 
   h.driver.tells(2, 'lock', 'locked');
   await h.clock.advance(1);
   assert.equal(h.last().body.line, 'Front door: locked.');
+});
+
+test('house.truth: what a lamp says later does not make an act done that it never took', async (t) => {
+  const h = await chatHouse(t, (d) => d.has(1, light('Desk lamp', { power: 'off' })));
+  h.driver.answers.set(prt(1), NEVER);
+  h.says('turn on the desk lamp');
+  await h.clock.advance(3_000);
+  assert.equal(h.part(1)?.reach, 'no_answer');
+  await h.clock.advance(17_000);
+  // Somebody at the wall does the same.
+  h.driver.tells(1, 'power', 'on');
+  await h.clock.advance(1);
+  const power = h.part(1)?.state.find((s) => s.ability === 'power');
+  assert.deepEqual([power?.value, power?.source, h.part(1)?.reach], ['on', 'told', 'ok']);
+  assert.equal(h.last().body.line, 'Desk lamp did not answer.');
 });
 
 test('house.truth: a long blind is on its way for as long as it moves', async (t) => {

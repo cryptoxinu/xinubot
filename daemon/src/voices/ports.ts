@@ -1,5 +1,6 @@
-import type { JsonObject, SendTarget } from '@xinu/proto';
+import type { ErrorCode, JsonObject, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
 import type { CallContext } from '../ports.ts';
@@ -77,6 +78,25 @@ export const registerDraftAnswer = (action: string, fn: DraftAnswer): void => an
 const settling = new Registry<'settles', CardAnswer>('answer of a card that settles');
 export const registerSettling = (fn: CardAnswer): void => settling.add('settles', fn);
 export const settlingAnswer = (): CardAnswer | null => settling.get('settles') ?? null;
+
+/** What came of a draft that a bot was to send if it may. `notSent`: it is on its card, and `why` is for the bot. */
+export type SentOrNot = { sent: { receiptLevel: string } } | { notSent: { code: ErrorCode; why?: string } };
+/** The call that is to send it. */
+export interface ToSend {
+  runId: string;
+  stepId: string;
+  signal: AbortSignal;
+}
+type SendIfAllowed = (draftId: string, by: ToSend) => Promise<SentOrNot>;
+const sendIfs = new Registry<'send', SendIfAllowed>('way to send without a tap');
+export const registerSendIfAllowed = (fn: SendIfAllowed): void => sendIfs.add('send', fn);
+export const sendIfAllowed = (): SendIfAllowed | null => sendIfs.get('send') ?? null;
+
+/** Which conversation a chat was opened for, in the transaction that opens it. */
+export const openedFor = (t: Tx, threadId: string, ref: ThreadRef, now: number): void =>
+  writeMeta(t, `reply_to:${threadId}`, { ...ref }, now);
+export const repliesTo = (r: Reader, threadId: string): ThreadRef | null =>
+  readMeta<ThreadRef | null>(r, `reply_to:${threadId}`, null);
 
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 

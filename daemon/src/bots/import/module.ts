@@ -1,4 +1,5 @@
 import type { DaemonModule, Host } from '../../host.ts';
+import type { Clock } from '../../ports.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import { VoiceBook } from '../../voices/book.ts';
 import { audiencesIn } from '../../voices/resolve.ts';
@@ -7,6 +8,9 @@ import { FREE_DISK, freeAt } from '../disk-room.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { folderImporter } from './import-folder.ts';
 import { offerTool } from './offer-tool.ts';
+
+/** So often what is a day old is looked for. */
+const TIDY_MS = 60 * 60 * 1000;
 
 export interface ImporterOptions {
   dir: DataDir;
@@ -18,6 +22,16 @@ export interface ImporterOptions {
 /** Brings over an earlier assistant (L15), above the bots, their memory and the people of the owner's mail. */
 export function importerModule({ dir, version, free = freeAt }: ImporterOptions): DaemonModule {
   let host: Host | null = null;
+  let next: ReturnType<Clock['setTimer']> | null = null;
+  function tidy(h: Host): void {
+    next?.cancel();
+    try {
+      h.port('importers').tidy('folder');
+    } catch (e) {
+      h.log.error('importer.tidy', e);
+    }
+    next = h.clock.setTimer(TIDY_MS, () => tidy(h));
+  }
   return {
     name: 'importer',
     core: false,
@@ -62,8 +76,12 @@ export function importerModule({ dir, version, free = freeAt }: ImporterOptions)
     /** What a stop has cut off goes on, and nobody waits for it. */
     work(h) {
       void h.port('importers').again('folder');
+      tidy(h);
       return Promise.resolve();
     },
-    stop: async () => await host?.port('importers').close(),
+    async stop() {
+      next?.cancel();
+      await host?.port('importers').close();
+    },
   };
 }

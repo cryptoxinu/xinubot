@@ -50,6 +50,26 @@ export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
 export const tryFirst = (name: string): string =>
   `Nobody has tried ${name} yet. Switch it once yourself, and then I can do it too.`;
+const inOneSentence = (name: string): string =>
+  `Say it in one sentence that begins with its name, such as "${name} switches a lamp".`;
+/** Only a bot has said what kind of thing it is (R-631). */
+export const sayWhat = (name: string): string =>
+  `You have not said yet what ${name} moves, so I leave it alone. ${inOneSentence(name)}`;
+export const sayWhatOf = (of: readonly { name: string }[]): string => {
+  const [first] = of;
+  if (first === undefined) return '';
+  return ` I move ${of.length === 1 ? 'it' : 'none of them'} before you have said what ${of.length === 1 ? 'it moves' : 'each of them moves'}. ${inOneSentence(first.name)}`;
+};
+/** Its account does not name it any more, and whoever sends to its old place may reach the one that came after it. */
+export const isMissed = (name: string): string =>
+  `${name} is no longer in the list of its account, and another thing may stand in its place. I leave it alone until it is named again.`;
+export const isHarmless = (name: string): string =>
+  `${name} can be switched now. Do that once yourself, and then I can do it too.`;
+export const isUnclear = (name: string, runs: string): string =>
+  `I do not know "${runs}" as something harmless, so I leave ${name} alone.`;
+/** For a bot, which must pass on no name that a thing gave itself as if it were ours. */
+export const SAY_WHAT =
+  'Only a bot has said what kind of thing this is, so it is not moved before the owner has said what it moves. Ask them to say so in one whole sentence that begins with the name of the thing, such as "Hall switch switches a lamp", and pass that on with op runs.';
 export const stillAnswer = (names: readonly string[]): string =>
   names.length === 1 ? `${names[0] ?? ''} still answers.` : `${names.length} things still answer.`;
 // The helped way (R-467).

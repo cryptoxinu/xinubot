@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import type { FilesCard, Json, JsonObject, Labels } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
 import { findModule } from '../../src/find/module.ts';
 import { registerFileSource } from '../../src/find/sources.ts';
-import type { Checked, FileSource, SourceHit } from '../../src/find/types.ts';
+import type { Checked, Fetching, FileSource, SourceHit } from '../../src/find/types.ts';
 import { tokensOf } from '../../src/find/words.ts';
 import { cardAnswers } from '../../src/gateway/ports.ts';
 import type { DaemonModule } from '../../src/host.ts';
@@ -30,6 +31,8 @@ export class FixturePlace implements FileSource {
   >();
   /** What a check or a fetch does before it answers. */
   meanwhile: () => Promise<void> = () => Promise.resolve();
+  /** What happens after the last check and before the bytes are read. */
+  before: () => void = () => undefined;
   error: 'offline' | undefined;
   readonly #x: () => MemoryTest;
 
@@ -63,9 +66,11 @@ export class FixturePlace implements FileSource {
     const f = this.files.get(ref);
     return f === undefined ? 'gone' : { version: f.version, size: f.size ?? f.bytes.length };
   }
-  async fetch(ref: string): Promise<{ blob: string; labels: Labels }> {
+  async fetch(ref: string, { expected }: Fetching): Promise<{ blob: string; labels: Labels }> {
     this.calls.push(`fetch ${ref}`);
+    this.before();
     const f = this.files.get(ref) ?? assert.fail('there is no such file');
+    if (f.version !== expected.version) throw new XinuError('conflict', 'the file has changed');
     const { labels } = this;
     const about = { mediaType: 'application/pdf', origin: 'untrusted', labels, maxBytes: 1e6 } as const;
     // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream

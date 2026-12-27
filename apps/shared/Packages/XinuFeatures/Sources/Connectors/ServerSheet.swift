@@ -166,6 +166,10 @@ struct ToolWords: View {
 }
 
 enum ConnectorWords {
+  /// Above new tools. The Mac knows no more of one than its name when it sets it to "Off".
+  static let guessed =
+    "Which new tools begin as “Off” is a guess by their names, and it can miss one that sends or posts something. Look at what each does."
+
   /// What this signature does, as far as the signed text says it for certain.
   enum Kind: Equatable {
     case connect, remove, switchOff

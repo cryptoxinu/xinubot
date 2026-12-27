@@ -1,0 +1,318 @@
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { findRow, mustBeSignIn, rootOf, signInOf } from '../../connections/rows.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
+import { noticeThread, putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { Trigger } from '../../scheduler/automation.ts';
+import type { StillTrue } from '../../scheduler/registries.ts';
+import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { Store } from '../../store/index.ts';
+import { isKnown, sourceRef } from '../shared/handles.ts';
+import {
+  type MessageFacts,
+  type MessageFilter,
+  type NewItem,
+  eventOf,
+  filterOf,
+  matches,
+} from '../shared/message-source.ts';
+import { accessOf, startsWork } from './access.ts';
+import { SlackBusy } from './api.ts';
+import { timesOf } from './coverage.ts';
+import { type SlackConnector, isSlack, reasonIn } from './index.ts';
+import { newsOf } from './reading.ts';
+import {
+  type Conversation,
+  type Range,
+  type Read,
+  atOf,
+  compareTs,
+  isConversation,
+  isTs,
+  tsAt,
+} from './types.ts';
+
+// A new Slack message as something that starts work (rules 5 to 8). Without a socket it is looked for once a minute, direct
+// messages first. The place of a conversation moves only when its messages and the replies in its threads were read.
+
+/** So many conversations in one look: Slack answers fifty such questions in a minute, and others want to ask as well. */
+const MOST_LOOKED = 40;
+/** Of the starts of threads, in pages of 200 messages. A digest looks further back. */
+const BACK = 1;
+const PAGES = 5;
+
+type ByMessage = Trigger & { kind: 'message' };
+/** It goes back and forth as JSON, and holds ids and times alone. */
+interface Armed {
+  armed: number;
+  /** New messages may start no work here, so nobody waits for a look. */
+  isOff?: true;
+}
+interface State extends Armed {
+  /** Under which signature and which sign-in. What came under another one is no news. */
+  activation: string;
+  binding: number;
+  /** From here on a message is news. */
+  began: string;
+  /** Up to where each conversation was read. */
+  places: Record<string, string>;
+  /** Which conversation is the first of the next look. */
+  turn: number;
+}
+interface Under {
+  a: Account;
+  binding: number;
+  signIn: string;
+  activation: { id: string; at: number };
+}
+export interface SlackSourceParts {
+  clock: Clock;
+  store: () => Store;
+  slack: SlackConnector;
+}
+
+const keyOf = (account: string, channel: string, ts: string): string => `slack:${account}:${channel}:${ts}`;
+function namedIn(key: string): { account: string; channel: string; ts: string } | null {
+  const [kind, account = '', channel = '', ts = '', ...more] = key.split(':');
+  return kind === 'slack' && more.length === 0 && isConversation(channel) && isTs(ts)
+    ? { account, channel, ts }
+    : null;
+}
+const armedOf = (armed: number): JsonObject => ({ armed });
+const unreachable = (): XinuError =>
+  new XinuError('tool_failed', 'Slack cannot be reached now', { reason: 'offline' });
+/** No failure of the source: it is asked again a little later. */
+const orUnreachable = (e: unknown): unknown =>
+  e instanceof SlackBusy ||
+  reasonIn(e) === 'server_unreachable' ||
+  (e instanceof XinuError && ['superseded', 'paused'].includes(e.code))
+    ? unreachable()
+    : e;
+
+export class SlackSource implements TriggerSource<ByMessage> {
+  readonly #p: SlackSourceParts;
+
+  constructor(p: SlackSourceParts) {
+    this.#p = p;
+  }
+
+  everyMinutes(): number {
+    return 1;
+  }
+  begin(): Json {
+    return armedOf(this.#p.clock.now());
+  }
+  nextAt(_: Watch<ByMessage>, state: Json): number | null {
+    const known = state as unknown as Armed | State | null;
+    return known === null || 'places' in known || known.isOff === true ? null : 0;
+  }
+  check(r: Reader, { trigger, space }: Watch<ByMessage>): void {
+    const a = findRow(r, trigger.account);
+    if (a === null || !isSlack(a) || a.space !== space)
+      throw new XinuError('invalid_argument', 'this space has no such Slack account', {
+        field: 'trigger.account',
+      });
+    filterOf(trigger.filter, 'trigger.filter');
+  }
+  mustBeAllowed(r: Reader, { trigger }: Watch<ByMessage>): void {
+    if (startsWork(r, trigger.account) === null)
+      throw new XinuError(
+        'policy_blocked',
+        'new Slack messages start no work until you switch that on for this account',
+        { field: 'trigger.account' },
+      );
+  }
+  waits(r: Reader, { trigger }: Watch<ByMessage>): string | null {
+    return findRow(r, trigger.account) === null || startsWork(r, trigger.account) !== null
+      ? null
+      : 'Waits: new messages may not start work in this account';
+  }
+
+  async poll(w: Watch<ByMessage>, given: Json | null, signal: AbortSignal): Promise<Look> {
+    const known = given as unknown as Armed | State | null;
+    const armed = known?.armed ?? this.#p.clock.now();
+    const under = this.#p.store().readTx((r) => this.#underNow(r, w));
+    // While it is off nothing is asked, and what comes meanwhile is no news once it is on again.
+    if (under === null) return { firings: [], state: { ...armedOf(armed), isOff: true } };
+    try {
+      return await this.#look(w, under, placesIn(known, under, armed, this.#p.clock.now()), signal);
+    } catch (e) {
+      throw orUnreachable(e);
+    }
+  }
+  /** Null: new messages start no work. Throws while the account cannot be read. */
+  #underNow(r: Reader, { trigger }: Watch<ByMessage>): Under | null {
+    const activation = startsWork(r, trigger.account);
+    const a = findRow(r, trigger.account);
+    if (activation === null || a === null) return null;
+    if (a.state !== 'ok' || a.paused) throw unreachable();
+    return { a, binding: rootOf(r, a).binding, signIn: signInOf(r, a), activation };
+  }
+
+  async #look(
+    w: Watch<ByMessage>,
+    { a, signIn, activation }: Under,
+    known: State,
+    signal: AbortSignal,
+  ): Promise<Look> {
+    const { slack, clock, store } = this.#p;
+    const filter = filterOf(w.trigger.filter, 'trigger.filter');
+    const places = { ...known.places };
+    const found: { of: Conversation; m: Read }[] = [];
+    const missed: { name: string; range: Range }[] = [];
+    let { turn } = known;
+    await slack.at(
+      a,
+      async (c) => {
+        const all = await this.#wanted(c, a, filter);
+        const start = all.length === 0 ? 0 : turn % all.length;
+        const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
+        for (const of of some) {
+          const afterTs = places[of.id] ?? known.began;
+          try {
+            const news = await newsOf(slack, c, a, of, {
+              ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
+            });
+            for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
+            if (news.gap !== null) missed.push({ name: of.name, range: news.gap });
+            // Written down also where nothing came: a conversation that is new to the owner begins with what is new in it.
+            places[of.id] = news.covered?.untilTs ?? afterTs;
+          } catch (e) {
+            const isShut = e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code);
+            // What was read so far counts, and the next look begins with this one.
+            if (e instanceof SlackBusy && turn !== known.turn) break;
+            if (!isShut) throw e;
+          }
+          turn += 1;
+        }
+        if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
+      },
+      { signal, signIn },
+    );
+    const firings = store().readTx((r) => {
+      mustBeSignIn(r, a, signIn);
+      // It was switched off while Slack was asked, and maybe on again.
+      if (startsWork(r, a.id)?.id !== activation.id) return null;
+      return found
+        .toSorted((x, y) => compareTs(x.m.ts, y.m.ts))
+        .map(({ of, m }) => ({ of, m, item: this.#itemOf(r, a, of, m) }))
+        .filter(({ of, item }) => matches(inFilter(filter, of), item.facts, false))
+        .map(({ m, item }) => firingOf(a, m, item));
+    });
+    if (firings === null) return { firings: [], state: armedOf(known.armed) };
+    if (missed.length > 0) this.#tellMissed(a, missed);
+    return { firings, state: { ...known, places, turn } };
+  }
+  /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
+  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<Conversation[]> {
+    const { slack, store } = this.#p;
+    const { all } = await slack.joined(c, a);
+    const named = await slack.named(c, a, all);
+    const channels = filter.filter((e) => e.field === 'channel');
+    return store().readTx((r) => {
+      const now = findRow(r, a.id) ?? a;
+      return named
+        .filter((of) => accessOf(r, now, of.id) !== 'none' && channels.every((e) => isNamed(e, of)))
+        .toSorted((x, y) => Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')));
+    });
+  }
+  #itemOf(r: Reader, a: Account, of: Conversation, m: Read): NewItem {
+    const facts: MessageFacts = {
+      // Slack itself says who wrote it, and nobody can write another name there.
+      from: { kind: 'slack_user', value: m.authorId, accountId: a.id },
+      ...{ to: [], subject: '', text: m.text, labels: [], hasAttachment: m.files.length > 0 },
+      channel: { kind: 'slack_conversation', value: of.id, accountId: a.id },
+      knownSender: isKnown(r, a.space, m.authorId),
+      ...{ direct: of.kind === 'dm', mentionsOwner: m.mentionsOwner, authenticated: true },
+    };
+    return {
+      ...{ accountId: a.id, itemId: m.ts, dedupeKey: keyOf(a.id, of.id, m.ts), at: m.at },
+      ...{ conversation: of.id, facts },
+    };
+  }
+
+  /** What was found before the owner switched it off, or closed the conversation, starts nothing. */
+  recheck(r: Reader, w: Watch<ByMessage>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
+    if (when === 'delivery') return { keys: [...keys] };
+    const { account } = w.trigger;
+    const [a, activation] = [findRow(r, account), startsWork(r, account)];
+    if (a === null || activation === null) return { keys: [] };
+    return {
+      keys: keys.filter((k) => {
+        const n = namedIn(k);
+        return n?.account === account && atOf(n.ts) >= activation.at && accessOf(r, a, n.channel) !== 'none';
+      }),
+    };
+  }
+  /** Right before the work: whoever has deleted a message wants nothing done about it. */
+  async confirm(w: Watch<ByMessage>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> {
+    const { slack, store } = this.#p;
+    const under = store().readTx((r) => this.#underNow(r, w));
+    if (under === null) return { keys: [] };
+    const { a, signIn } = under;
+    return slack.at(
+      a,
+      async (c) => {
+        const here: string[] = [];
+        for (const key of keys) {
+          const n = namedIn(key);
+          if (n === null || n.account !== a.id) continue;
+          try {
+            const of = await slack.open(c, a, n.channel);
+            if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
+          } catch (e) {
+            if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
+          }
+        }
+        return { keys: here };
+      },
+      { signal, signIn },
+    );
+  }
+
+  #tellMissed(a: Account, missed: readonly { name: string; range: Range }[]): void {
+    const timeText = (at: number): string =>
+      `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const lines = missed.map(({ name, range }) => {
+      const { from, to } = timesOf(range);
+      return `“${name}” from ${timeText(from)} to ${timeText(to)}`;
+    });
+    this.#p.store().tx((t) => {
+      const threadId = noticeThread(t, [a.space]);
+      if (threadId === null || findRow(t, a.id) === null) return;
+      putNotice(t, {
+        ...{ code: 'slack_gap', threadId },
+        text: `More was written in Slack than could be looked at, so these times started no work: ${lines.join('; ')}. The messages are in Slack as always.`,
+        labels: { spaces: [a.space], private: true, untrusted: false, privateSources: [a.id] },
+      });
+    });
+  }
+}
+
+/** Where a watch goes on. Under another signature or another sign-in it begins, and what lies there is no news. */
+function placesIn(known: Armed | State | null, u: Under, armed: number, now: number): State {
+  const place = known !== null && 'places' in known && known.activation === u.activation.id ? known : null;
+  if (place?.binding === u.binding) return place;
+  const began = tsAt(place === null ? Math.max(armed, u.activation.at) : now);
+  return { armed, activation: u.activation.id, binding: u.binding, began, places: {}, turn: 0 };
+}
+const plain = (s: string): string => s.trim().replace(/^#/, '').toLowerCase();
+/** The owner writes the name of a channel, and Slack knows it by its id. */
+const isNamed = ({ op, value }: MessageFilter[number], of: Conversation): boolean =>
+  value.trim() === of.id ||
+  (op === 'equals' ? plain(of.name) === plain(value) : plain(of.name).includes(plain(value)));
+const inFilter = (filter: MessageFilter, of: Conversation): MessageFilter =>
+  filter.map((e) =>
+    e.field === 'channel' && isNamed(e, of) ? { field: 'channel', op: 'equals', value: of.id } : e,
+  );
+
+function firingOf(a: Account, m: Read, item: NewItem): FoundFiring {
+  const labels: Labels = {
+    ...{ spaces: [a.space], private: true, untrusted: true },
+    privateSources: [sourceRef(a.id, m.channelId)],
+  };
+  const event = { ...eventOf('slack', item), ref: { ...m.ref } };
+  return { key: item.dedupeKey, event: event as unknown as JsonObject, labels };
+}

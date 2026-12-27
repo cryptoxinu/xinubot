@@ -22,7 +22,9 @@ const SENT: Readonly<Record<string, string>> = {
   handed_off: 'Handed to another app',
 };
 /** An answer to one of these is a secret, a sign-in or a permission, and none of them is ever in an export (E4). */
-const NEVER: ReadonlySet<string> = new Set(['challenge', 'sign_in', 'grant_renewal', 'mandate']);
+const NEVER: ReadonlySet<string> = new Set([
+  ...['challenge', 'sign_in', 'grant_renewal', 'mandate', 'secret_form'],
+]);
 
 const some = (...lines: (string | undefined | null)[]): string[] =>
   lines.flatMap((l) => (typeof l === 'string' && l.trim() !== '' ? [l] : []));
@@ -105,6 +107,7 @@ function said(card: CardRecord): CardWords {
     case 'challenge':
     case 'grant_renewal':
     case 'mandate':
+    case 'secret_form':
     case 'sign_in':
     case 'view':
       return { title: '', lines: some(card.fallback) };

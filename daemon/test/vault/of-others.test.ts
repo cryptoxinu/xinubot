@@ -128,6 +128,28 @@ test('vault.of_others: "Use this one" puts it in force, and Undo brings the owne
   assert.equal(now(), 'marmaladejar7');
 });
 
+test('vault.given_twice: Undo of a new password that a second message gave as well is refused, and never said to be done', async (t) => {
+  const { x, say, typed, passwords } = await lab(t);
+  await say(typed('My password for https://point.me is marmaladejar7.'));
+  const { id: first } = await say(typed('My password for https://point.me is plumcustard9.'));
+  const { id: second } = await say(typed('My password for https://point.me is plumcustard9.'));
+  const [item] = passwords();
+  const messages = () => [x.text(first), x.text(second)];
+  const before = messages();
+  assert.ok(before.every((words) => words.includes('[vault: ')));
+  for (const [messageId, why] of [
+    [first, /conflict/],
+    // The second one changed nothing, so it has nothing to take back.
+    [second, /not_found/],
+  ] as const)
+    await assert.rejects(
+      x.phone.change('POST', `/vault/items/${item?.id}/put-back`, { messageId, valueOnly: true }),
+      why,
+    );
+  assert.equal(passwords()[0]?.password, 'plumcustard9');
+  assert.deepEqual(messages(), before);
+});
+
 test("vault.of_others: when the owner's own one is put back, the offered one stays, and can be put back too (GA-3)", async (t) => {
   const { x, say, typed, passwords } = await lab(t);
   const own = 'My password for https://point.me is marmaladejar7.';

@@ -35,6 +35,7 @@ public enum Words {
     case .fileHandoff: "A file for you"
     case .document: "Document"
     case .view: "Overview"
+    case .secretForm: "For the vault"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
     }
@@ -129,9 +130,11 @@ public enum Words {
     case WorkspaceError.messageTooLong(let limit): tooLong(limit)
     case WorkspaceError.cannotApprove:
       "This \(Compat.deviceWord) cannot approve now. “This \(Compat.deviceWord)” under You says why."
+    case WorkspaceError.onlyTryOut: "This is a try-out. Nobody signs here, and nothing was done."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
     case WorkspaceError.askedNoLonger:
       "This was answered or changed in the meantime. Nothing was done."
+    case let problem as VaultProblem: vault(problem)
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
     // The Mac says here how to go on, and only it knows.
@@ -146,6 +149,7 @@ public enum Words {
     case DaemonError.refused(let body) where body.restsFirst:
       "What you had switched off is being switched off again. Try again in a minute."
     case DaemonError.refused(let body) where body.countsLater: countsLater
+    case DaemonError.refused(let body) where body.waitsForUpdate: vault(.updateFirst)
     case DaemonError.refused(let body) where body.asksToReadRestore:
       "Your Mac came back from a backup. First read what that changed."
     case DaemonError.refused(let body) where body.waitsForDevices:
@@ -182,6 +186,29 @@ public enum Words {
     }
   }
 
+  private static func vault(_ problem: VaultProblem) -> String {
+    switch problem {
+    case .notYet:
+      "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
+    case .cannotOpen:
+      "This \(Compat.deviceWord) cannot open the vault yet. Let it in on another device that can."
+    case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
+    case .needsLink: "This needs a connection to your Mac. Nothing was done."
+    case .changed: "This changed since you opened it. Look at it again."
+    case .updateFirst: "This can be changed once the update has settled."
+    case .broken: "This does not open. Nothing was shown."
+    case .another:
+      "Your Mac keeps something else under this name, so nothing was allowed. Remove it and add it again."
+    case .unproven:
+      "This \(Compat.deviceWord) was paired before your Mac could prove which devices are yours. Pair it again, then try once more."
+    case .notTheMac: "This does not come from your Mac. Nothing was done."
+    case .renamed(let name):
+      name.isEmpty
+        ? "This had no name when it was kept. Look at it, and allow it if it is the right one."
+        : "This was kept as “\(name)”. Allow it if that is the right one."
+    }
+  }
+
   /// What was signed is kept. The daemon says it with the same words.
   public static let countsLater = "This counts as soon as Xinu Host answers."
 
@@ -201,6 +228,7 @@ public enum Words {
     case .hostLocked: "This step needs your Mac unlocked."
     case .permissionMissing: "A permission is missing. This needs you at the Mac."
     case .needsSignIn: "This account needs a new sign-in."
+    case .timeout: "This did not answer. Nothing was done."
     case .duplicateUnresolved: "An earlier copy may have gone. Check that first."
     case .unsupported: "Your Mac does not support this yet."
     case .daemonTooOld: "Update Xinu Bot on your Mac first. Nothing was done."
@@ -313,6 +341,7 @@ public enum Words {
   static func disabled(_ effect: ActionEffect, _ status: CardStatus) -> String? {
     if effect.needsLink, !status.link.isLive { return "This needs a connection to your Mac" }
     if effect.needsApprovalKey, !status.canApprove {
+      if status.isTryOut { return "In a try-out nothing is signed" }
       return "This \(Compat.deviceWord) cannot approve"
     }
     if case .answer(let body) = effect, body.action == NoticeAction.ack.rawValue,

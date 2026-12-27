@@ -26,6 +26,8 @@ export interface Send {
   body: string | null;
   /** So long at most, from the dial to the last byte. Without it `MOST_MS`. */
   ms?: number;
+  /** The end of that time by the clock of this Mac. After it nothing goes out: a Mac that slept has a timer that did too. */
+  by: number;
 }
 /** Why nothing came back. The first four: the address was refused, and nothing was sent to it. */
 export const WHYS = [
@@ -70,7 +72,7 @@ export function objectOf(line: string): JsonObject {
 }
 export function toNear(line: string): Send {
   const m = objectOf(line);
-  const { id, op, address, method, path, headers, body, ms = MOST_MS } = m;
+  const { id, op, address, method, path, headers, body, ms = MOST_MS, by } = m;
   const forms: Record<string, boolean> = {
     id: Number.isSafeInteger(id),
     op: op === 'send',
@@ -81,6 +83,7 @@ export function toNear(line: string): Send {
     headers: Array.isArray(headers) && headers.every(isHeader),
     body: body === null || (isText(body) && method !== 'GET'),
     ms: typeof ms === 'number' && ms > 0 && ms <= MOST_MS,
+    by: typeof by === 'number' && by > 0,
   };
   const bad = Object.keys(forms).filter((name) => forms[name] !== true);
   if (bad.length > 0) throw new TypeError(`a request with another form: ${bad.join(', ')}`);

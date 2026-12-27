@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Labels } from '@xinu/proto';
+import type { Downloads } from '../engine/downloads.ts';
 import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
 import { Quoted, XinuError, withMore } from '../errors.ts';
@@ -72,6 +73,7 @@ export interface BrowserParts {
   store(): Store;
   leases(): ResourceLeases;
   quotas(): Quotas;
+  downloads(): Downloads;
   blobs(): BlobStore;
   http(): Pick<Http, 'ask'>;
   helper(): Pick<Helper, 'call'> | null;
@@ -93,6 +95,7 @@ export interface Order {
   act: BrowserAct;
   files?: readonly { name: string; data: Uint8Array }[];
   to?: readonly string[];
+  sends?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -143,6 +146,7 @@ export class Browser implements BrowserService {
     this.files = new TabFiles({
       ...{ clock, quarantine: join(folder, 'quarantine'), scratch: join(folder, 'run', 'browser') },
       room: () => p.quotas().assertRoom('browser'),
+      allowance: () => p.downloads(),
     });
     this.running = new Running({
       ...{ clock, system: p.system, build: p.build, app: () => p.app(), start: (o) => p.start(o) },
@@ -535,7 +539,10 @@ export class Browser implements BrowserService {
           .catch((e: unknown) => {
             throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
           });
-        const done = await page.act(id, act, paths, check, order.to);
+        const done = await page.act(id, act, paths, check, {
+          ...(order.to === undefined ? {} : { to: order.to }),
+          ...(order.sends === undefined ? {} : { sends: order.sends }),
+        });
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
         const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
@@ -947,6 +954,7 @@ export class Browser implements BrowserService {
     if (on) this.#frozen.add(space);
     else this.#frozen.delete(space);
     for (const o of this.tabs.all.filter((x) => x.space === space)) {
+      if (on) void o.page?.letGo().catch(() => undefined);
       if (on && o.pin === null) this.tabs.pin(o.id, this.#p.clock.now() + DAY_MS, 'owner');
       if (!on && o.pin?.why === 'owner') this.tabs.unpin(o.id);
     }
@@ -993,10 +1001,11 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, signal } = o;
+    const { files, to, sends, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
+      ...(sends === undefined ? {} : { sends }),
       async check(now, page) {
         isLookedAt = true;
         if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
@@ -1032,6 +1041,9 @@ export class Browser implements BrowserService {
   form(l: TabLease): Promise<FormFacts> {
     return this.#in(this.#of(l), (page) => page.form());
   }
+  async letGo(id: string): Promise<void> {
+    await this.tabs.get(id).page?.letGo();
+  }
   capture(l: TabLease): Promise<BlobRef> {
     const o = this.#of(l);
     return this.#in(o, async (page) => {
@@ -1051,6 +1063,9 @@ export class Browser implements BrowserService {
     if (o.hold !== null) throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
     o.hold = why;
     await o.queue;
+    const { page } = o;
+    // Under the hands of the owner nothing that they send is held back. A page that has ended meanwhile sends nothing.
+    if (why !== 'fill' && page !== null) await this.#pages.during(page, page.letGo()).catch(() => undefined);
     return {
       release: async () => {
         await this.tabs.clearAbove(o);

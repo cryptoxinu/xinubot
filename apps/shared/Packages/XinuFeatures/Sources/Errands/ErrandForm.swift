@@ -113,12 +113,15 @@ struct ErrandForm: View {
   private func lines(_ record: ErrandRecord) -> some View {
     let open = Set(errand.gaps.map(\.field))
     let lines = record.lines.filter { !open.contains($0.field) }
+    let wanted = Dictionary((errand.editors ?? []).map { ($0.field, $0) }) { first, _ in first }
     return VStack(alignment: .leading, spacing: Space.s) {
       if !lines.isEmpty { SheetHeading("What goes in") }
       ForEach(lines, id: \.field) { line in
         ErrandLineRow(line: line)
         if changing.contains(line.field) || typing.values[line.field] != nil {
-          ErrandLineField(line: line, typing: typing) { changing.remove(line.field) }
+          ErrandLineField(line: line, gap: wanted[line.field], typing: typing) {
+            changing.remove(line.field)
+          }
         } else {
           HStack(spacing: Space.l) {
             if line.canBeTyped {
@@ -126,7 +129,7 @@ struct ErrandForm: View {
                 changing.insert(line.field)
               }
             }
-            if case .owner = line.source {
+            if case .owner = line.source, wanted[line.field]?.kind != .check {
               WordButton("Keep for next time", id: "errand.keep.\(line.field)") {
                 context.perform(
                   ErrandModule.answer(.keepAnswer(ErrandKeepAnswers(fields: [line.field]))))
@@ -226,9 +229,11 @@ extension ErrandLine {
   }
 }
 
-/// Other words for one line, or none at all.
+/// Another answer for one line, given as the page takes it, or none at all.
 private struct ErrandLineField: View {
   let line: ErrandLine
+  /// Nil: the Mac is of a version that does not say how the page wants it.
+  let gap: ErrandGap?
   let typing: ErrandTyping
   let close: () -> Void
 
@@ -237,15 +242,15 @@ private struct ErrandLineField: View {
       if typing.isBlank(line.field) {
         NoteLine(symbol: "circle.dashed", text: Text("This stays empty"))
       } else {
-        TextField(
-          "What goes in instead",
-          text: Binding(
-            get: { typing.text(line.field) ?? "" }, set: { typing.set(line.field, text: $0) }),
-          axis: .vertical
-        )
-        .lineLimit(1...8).entryLook().accessibilityIdentifier("errand.text.\(line.field)")
-        WordButton("Leave it empty", id: "errand.blank.\(line.field)") {
-          typing.leaveBlank(line.field)
+        if let gap {
+          ErrandEntry(gap: gap, typing: typing, was: line.shown)
+        } else {
+          ErrandWordsField("What goes in instead", field: line.field, lines: 1...8, typing: typing)
+        }
+        if gap?.required != true {
+          WordButton("Leave it empty", id: "errand.blank.\(line.field)") {
+            typing.leaveBlank(line.field)
+          }
         }
       }
       WordButton("Keep it as it is", id: "errand.as_is.\(line.field)") {
@@ -273,7 +278,7 @@ struct ErrandGapField: View {
         NoteLine(symbol: "circle.dashed", text: Text("This stays empty"))
         WordButton("Answer it", .ink, id: "errand.answer.\(field)") { typing.forget(field) }
       } else {
-        entry
+        ErrandEntry(gap: gap, typing: typing)
         offers
         if !gap.required {
           WordButton("Leave it empty", id: "errand.blank.\(field)") { typing.leaveBlank(field) }
@@ -281,48 +286,6 @@ struct ErrandGapField: View {
       }
     }
     .accessibilityElement(children: .contain)
-  }
-
-  @ViewBuilder private var entry: some View {
-    switch gap.kind {
-    case .choice, .multiChoice:
-      let options = gap.options ?? []
-      ChoiceList {
-        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-          ChoiceRow(
-            key: ChoiceRow.key(index), text: Text(MarkedText.attributed(option.text)).exactly(),
-            state: typing.option(field) == option.value ? .picked : .open,
-            id: "errand.option.\(field).\(index)"
-          ) { typing.set(field, option: option.value) }
-        }
-      }
-    case .check:
-      Toggle(
-        "Tick this box",
-        isOn: Binding(get: { typing.isOn(field) ?? false }, set: { typing.set(field, on: $0) })
-      )
-      .font(Letters.second).accessibilityIdentifier("errand.check.\(field)")
-    case .file:
-      NoteLine(
-        symbol: "paperclip",
-        text: Text("Send the file in this talk and say that it goes in here."))
-    case .password, .code:
-      NoteLine(symbol: "lock", text: Text("This is yours to type on the site."))
-    case .text, .longText, .email, .phone, .url, .number, .date, .unknown:
-      TextField("Your answer", text: words, axis: .vertical)
-        .lineLimit(gap.kind == .longText ? 3...12 : 1...4).entryLook()
-        .accessibilityIdentifier("errand.text.\(field)")
-      if let most = gap.maxChars, let text = typing.text(field), text.count > most {
-        NoteLine(
-          symbol: "exclamationmark.triangle",
-          text: Text("The page takes \(most) characters. This has \(text.count)."),
-          tint: Tint.danger)
-      }
-    }
-  }
-
-  private var words: Binding<String> {
-    Binding(get: { typing.text(field) ?? "" }, set: { typing.set(field, text: $0) })
   }
 
   /// A draft of the bot stands on the sheet under its name. With a tap it is the owner's own, as the answer of last time
@@ -355,5 +318,78 @@ extension ErrandGap {
     case .choice, .multiChoice, .check, .file, .password, .code: false
     default: true
     }
+  }
+}
+
+/// The place for an answer, by what the page takes there: words, one of its choices, or a box to tick.
+private struct ErrandEntry: View {
+  let gap: ErrandGap
+  let typing: ErrandTyping
+  /// What stands on the sheet for it now, in its words.
+  var was: String?
+
+  private var field: String { gap.field }
+
+  @ViewBuilder var body: some View {
+    switch gap.kind {
+    case .choice, .multiChoice:
+      let options = gap.options ?? []
+      ChoiceList {
+        ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+          ChoiceRow(
+            key: ChoiceRow.key(index), text: Text(MarkedText.attributed(option.text)).exactly(),
+            state: picked(option) ? .picked : .open,
+            id: "errand.option.\(field).\(index)"
+          ) { typing.set(field, option: option.value) }
+        }
+      }
+    case .check:
+      Toggle(
+        "Tick this box",
+        isOn: Binding(
+          get: { typing.isOn(field) ?? (was == "Yes") }, set: { typing.set(field, on: $0) })
+      )
+      .font(Letters.second).accessibilityIdentifier("errand.check.\(field)")
+    case .file:
+      NoteLine(
+        symbol: "paperclip",
+        text: Text("Send the file in this talk and say that it goes in here."))
+    case .password, .code:
+      NoteLine(symbol: "lock", text: Text("This is yours to type on the site."))
+    case .text, .longText, .email, .phone, .url, .number, .date, .unknown:
+      ErrandWordsField(
+        was == nil ? "Your answer" : "What goes in instead", field: field,
+        lines: gap.kind == .longText ? 3...12 : 1...4, typing: typing)
+      if let most = gap.maxChars, let text = typing.text(field), text.count > most {
+        NoteLine(
+          symbol: "exclamationmark.triangle",
+          text: Text("The page takes \(most) characters. This has \(text.count)."),
+          tint: Tint.danger)
+      }
+    }
+  }
+
+  private func picked(_ option: ErrandChoice) -> Bool {
+    typing.option(field).map { $0 == option.value } ?? (was == option.text)
+  }
+}
+
+private struct ErrandWordsField: View {
+  let name: LocalizedStringKey
+  let field: String
+  let lines: ClosedRange<Int>
+  let typing: ErrandTyping
+
+  init(_ name: LocalizedStringKey, field: String, lines: ClosedRange<Int>, typing: ErrandTyping) {
+    (self.name, self.field, self.lines, self.typing) = (name, field, lines, typing)
+  }
+
+  var body: some View {
+    TextField(
+      name,
+      text: Binding(get: { typing.text(field) ?? "" }, set: { typing.set(field, text: $0) }),
+      axis: .vertical
+    )
+    .lineLimit(lines).entryLook().accessibilityIdentifier("errand.text.\(field)")
   }
 }

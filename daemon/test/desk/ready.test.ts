@@ -526,3 +526,19 @@ test('ready.short_inside: a level that is not normal for five minutes or 2 GB of
   await x.clock.advance(17 * HOUR);
   assert.equal(x.mac.started, 2);
 });
+
+test('ready.rests: an act holds up the two minutes, and they begin anew at its end', async () => {
+  const x = lab();
+  await begin(x);
+  await desktop(x);
+  await x.clock.advance(REST_MS - SECOND);
+  const done = x.life.act();
+  assert.ok(done);
+  await x.clock.advance(2 * REST_MS);
+  assert.equal(x.life.state, 'awake');
+  done();
+  await x.clock.advance(REST_MS - 1);
+  assert.equal(x.life.state, 'awake');
+  await x.clock.advance(1);
+  assert.equal(x.life.state, 'resting');
+});

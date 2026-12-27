@@ -9,6 +9,7 @@ const WAITING = [
   'screen_help',
   'redact_review',
   'file_handoff',
+  'secret_form',
   'draft',
   'approval',
   'challenge',

@@ -1,19 +1,24 @@
 /**
- * Admission for a subscription turn (R-147, L39-A4 and A7). Before anything starts, and again on every new turn, the
- * lane must be *certain* the turn may run on the owner's plan login. This is a pure decision over a few facts; the
- * engine (L05) supplies them and acts on the result.
+ * Admission for a subscription turn (R-147, R-637). Before anything starts, and again on every new turn, the lane must
+ * be *certain* the turn may run on the owner's plan login. This is a pure decision over a few facts; the engine (L05)
+ * supplies them and acts on the result.
+ *
+ * Who may run at all is no longer the attendance of the turn but the owner's signed leave (R-637). An attended root turn
+ * of the owner (`isOwnersTurn`) needs none and passes as it always did; every other turn — unattended, a child, a
+ * hand-off, even below a message of the owner — needs a leave that covers it, which `PlanLeaves` decides (the `look`
+ * result arrives here as `turn`). The reservation itself is held and marked by the engine around the prompt; admission
+ * only gates on whether a leave covers.
  *
  * The rules, in order, each with a refusal the caller can act on:
- *   1. attended      — Xinu's own scheduled, unattended or child work never runs on a subscription login. This is a
- *                      conservative rule of Xinu taken for caution, not a claim about the vendor's terms (R-147).
- *   2. root turn     — a child (sub-agent) turn never runs on the subscription either; only a root owner turn.
- *   3. right provider— the turn's chosen provider is the one this lane serves.
- *   4. space allows  — every contributing space permits that provider for this context (L04's policy filter, R-114).
- *   5. plan-only     — the login bills the plan, not an API key (no surprise key bill).
- *   6. overage off   — paid overage (usage credits) is turned off, so the plan cannot spend real dollars (A7).
+ *   1. leave         — a non-exempt turn needs a leave that covers it (`no_leave`, `foreign_origin`, `share_used`).
+ *   2. right provider— the turn's chosen provider is the one this lane serves.
+ *   3. space allows  — every contributing space permits that provider for this context (L04's policy filter, R-114).
+ *   4. plan-only     — the login bills the plan, not an API key (no surprise key bill).
+ *   5. overage off   — paid overage (usage credits) is turned off, so the plan cannot spend real dollars (R-637 point 12).
  *
- * The `ContextPolicy`, `ModelRef` and `AllowedChain` shapes are L04's own (`../../models/types.ts`), now merged. A
- * billing status is read live, because overage can be turned on or a login swapped between turns.
+ * The order and checks of R-584 (provider, space, billing, overage) do not change; the leave gate is added before them,
+ * and nothing falls over to a paid key by itself. A billing status is read live, because overage can be turned on or a
+ * login swapped between turns.
  */
 import type { AllowedChain, ContextPolicy, ModelRef } from '../../models/types.ts';
 
@@ -25,15 +30,25 @@ export interface BillingStatus {
   overageEnabled: boolean;
 }
 
+/** Whether a leave covers this turn, as `PlanLeaves.look` found it. `waits` is handled by the engine, not here. */
+export type LeaveDecision = { ok: true } | { refused: 'no_leave' | 'foreign_origin' | 'share_used' };
+
 export interface TurnFacts {
   attended: boolean;
-  /** Null for a root owner turn; a string for a child (sub-agent) turn. */
+  /** Null for a root turn; a string for a child (sub-agent) turn. */
   parentId: string | null;
+  /** Where the run comes from, looked up at its root (R-491). Only `owner` work may run on a leave. */
+  origin: 'owner' | 'job_fired' | 'other';
   /** The provider the resolver chose for this turn. */
   provider: string;
   /** The chain for this turn, run through the space policy filter. */
   refs: ModelRef[];
   policy: ContextPolicy;
+  /**
+   * Whether a leave covers this turn. Undefined for an attended root owner turn, which needs none; otherwise the `look`
+   * result the engine passes in.
+   */
+  turn?: LeaveDecision;
 }
 
 export interface AdmitDeps {
@@ -45,20 +60,33 @@ export interface AdmitDeps {
 }
 
 export type AdmitCode =
-  'unattended' | 'child' | 'wrong_provider' | 'space_forbids' | 'not_plan_only' | 'overage_on';
+  | 'foreign_origin'
+  | 'no_leave'
+  | 'share_used'
+  | 'wrong_provider'
+  | 'space_forbids'
+  | 'not_plan_only'
+  | 'overage_on';
 
 export type AdmitResult = { ok: true } | { ok: false; code: AdmitCode; reason: string };
 
+/** An attended root turn of the owner needs no leave (R-637 point 1); every other turn does. */
+export const needsLeave = (turn: Pick<TurnFacts, 'attended' | 'parentId' | 'origin'>): boolean =>
+  !(turn.attended && turn.parentId === null && turn.origin === 'owner');
+
 export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
-  if (!turn.attended) {
-    return {
-      ok: false,
-      code: 'unattended',
-      reason: 'a subscription turn runs only while the owner is present',
-    };
-  }
-  if (turn.parentId !== null) {
-    return { ok: false, code: 'child', reason: 'a child turn never runs on the owner subscription login' };
+  if (needsLeave(turn)) {
+    const leave = turn.turn;
+    if (leave === undefined || 'refused' in leave) {
+      const code: AdmitCode = leave === undefined ? 'no_leave' : leave.refused;
+      const reason =
+        code === 'foreign_origin'
+          ? 'only the owner’s own work runs on a plan by a leave'
+          : code === 'share_used'
+            ? 'the leave’s turns for the day are used up'
+            : 'no signed leave covers this run';
+      return { ok: false, code, reason };
+    }
   }
   if (turn.provider !== deps.subscriptionProvider) {
     return {

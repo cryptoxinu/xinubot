@@ -226,19 +226,7 @@ struct SharesView: View {
       if !covers.contains(.invitation) { lines.append("The event must have no guests.") }
     }
     if let most = body.perDay { lines.append("Up to \(most) a day.") }
-    switch (body.coversTainted, body.coversDisclosure) {
-    case (false, false):
-      lines.append(
-        "Only if the bot hasn’t read outside text, such as email or a web page, and won’t share private information."
-      )
-    case (true, false):
-      lines.append(
-        "Allowed even after reading outside text if the bot won’t share private information.")
-    case (false, true):
-      lines.append("The bot may share private information if it hasn’t read outside text.")
-    case (true, true):
-      lines.append("The bot may share private information even after reading outside text.")
-    }
+    lines.append(contentsOf: GrantWords.covers(body))
     return lines.joined(separator: " ")
   }
 

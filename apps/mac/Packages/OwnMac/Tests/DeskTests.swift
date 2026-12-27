@@ -1,0 +1,352 @@
+import CoreGraphics
+import Foundation
+import HelperTestSupport
+import ImageIO
+import MacCore
+import Testing
+
+@testable import OwnMac
+
+/// A screen without a guest. It writes down what is done to it.
+@MainActor final class FakeScreen: GuestScreen {
+  var mark: UInt64? = 1
+  var grey: CGFloat = 0.2
+  private(set) var draws = 0
+  private(set) var steps: [ScreenStep] = []
+  private(set) var isClosed = false
+
+  /// As when something moves inside.
+  func change() {
+    mark = mark.map { $0 + 1 }
+    grey = grey > 0.8 ? 0.1 : grey + 0.1
+  }
+  func draw() -> CGImage? {
+    draws += 1
+    let context = CGContext(
+      data: nil, width: 1440, height: 900, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    context?.setFillColor(gray: grey, alpha: 1)
+    context?.fill(CGRect(x: 0, y: 0, width: 1440, height: 900))
+    return context?.makeImage()
+  }
+  func take(_ step: ScreenStep) { steps.append(step) }
+  func close() { isClosed = true }
+}
+
+@MainActor private final class DeskLab {
+  let clock = TestClock()
+  let machine = FakeMachine()
+  var pictures: [ScreenPicture] = []
+  private(set) var desk: GuestDesk!
+
+  init() {
+    desk = GuestDesk(
+      machine: machine, clock: clock, show: { [weak self] in self?.pictures.append($0) })
+  }
+
+  var screen: FakeScreen? { machine.screens.last }
+
+  func ask(_ ask: DeskAsk) async -> DeskAnswer {
+    await withCheckedContinuation { one in desk.take(ask) { one.resume(returning: $0) } }
+  }
+  func show(_ number: Int = 1, edge: Int = 1280, fps: Double = 10) async -> DeskAnswer {
+    await ask(.show(ScreenLook(number: number, maxEdge: edge, fps: fps, kbps: 100_000)))
+  }
+  func eventually(_ holds: () -> Bool) async {
+    while !holds(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+  }
+  /// The clock goes on by a look whenever somebody waits, until it holds.
+  func inTime(_ holds: () -> Bool) async {
+    while !holds(), !Task.isCancelled { await look() }
+  }
+  func looks(_ count: Int) async { for _ in 0..<count { await look() } }
+  private func look() async {
+    clock.advance(GuestDesk.lookEvery + 0.001)
+    try? await Task.sleep(for: .milliseconds(1))
+  }
+}
+
+/// What a played helper remembers.
+@MainActor private final class Kept<Value> {
+  var value: Value
+  init(_ value: Value) { self.value = value }
+}
+
+private func size(of jpeg: Data) -> CGSize? {
+  guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+    let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+  else { return nil }
+  return CGSize(width: image.width, height: image.height)
+}
+
+@Suite("mac.view", .timeLimit(.minutes(1))) @MainActor struct GuestDeskTests {
+  private let lab = DeskLab()
+
+  @Test func theFirstPictureComesAtOnceAndAStillScreenSendsNoOther() async throws {
+    #expect(await lab.show() == .done)
+    await lab.eventually { lab.pictures.count == 1 }
+    let first = try #require(lab.pictures.first)
+    #expect(first.look == 1 && first.data.prefix(3) == Data([0xff, 0xd8, 0xff]))
+    #expect(size(of: first.data) == CGSize(width: 1280, height: 800))
+    #expect(first.app == nil && first.isSecret == nil, "nobody inside can say")
+    lab.desk.shown(1)
+    await lab.looks(60)
+    #expect(lab.pictures.count == 1 && lab.screen?.draws == 1, "nothing is drawn either")
+    lab.screen?.change()
+    await lab.inTime { lab.pictures.count == 2 }
+    #expect(lab.pictures[1].data != first.data)
+  }
+
+  @Test func theNextOneWaitsUntilTheLastHasBeenTaken() async {
+    _ = await lab.show()
+    await lab.eventually { lab.pictures.count == 1 }
+    for _ in 0..<5 {
+      lab.screen?.change()
+      await lab.looks(10)
+    }
+    #expect(lab.pictures.count == 1)
+    lab.desk.shown(1)
+    await lab.inTime { lab.pictures.count == 2 }
+  }
+
+  @Test func withoutASignOfTheSurfaceTheSamePictureStaysHereToo() async {
+    _ = await lab.show()
+    lab.screen?.mark = nil
+    await lab.inTime { lab.pictures.count == 1 }
+    lab.desk.shown(1)
+    let draws = lab.screen?.draws ?? 0
+    await lab.looks(30)
+    #expect((lab.screen?.draws ?? 0) > draws && lab.pictures.count == 1)
+    lab.screen?.grey = 0.9
+    await lab.inTime { lab.pictures.count == 2 }
+  }
+
+  @Test func asManyAsWereAskedForAndEachInItsSize() async {
+    _ = await lab.show(1, edge: 1280, fps: 10)
+    _ = await lab.show(2, edge: 320, fps: 0.1)
+    await lab.inTime { lab.pictures.count == 2 }
+    #expect(lab.pictures.map { size(of: $0.data)?.width } == [1280, 320])
+    // Three seconds in which something moves all the time.
+    for _ in 0..<90 {
+      lab.desk.shown(1)
+      lab.desk.shown(2)
+      lab.screen?.change()
+      await lab.looks(1)
+    }
+    let large = lab.pictures.filter { $0.look == 1 }.count
+    #expect((10...32).contains(large), "\(large)")
+    #expect(lab.pictures.filter { $0.look == 2 }.count == 1)
+  }
+
+  @Test func anotherSizeAndAWishForAWholeOneBringAPictureOfAStillScreen() async {
+    _ = await lab.show(1, edge: 1280)
+    await lab.eventually { lab.pictures.count == 1 }
+    lab.desk.shown(1)
+    _ = await lab.show(1, edge: 640)
+    await lab.inTime { lab.pictures.count == 2 }
+    #expect(size(of: lab.pictures[1].data)?.width == 640)
+    lab.desk.shown(1)
+    #expect(await lab.ask(.again(look: 1)) == .done)
+    await lab.inTime { lab.pictures.count == 3 }
+    #expect(lab.pictures[2].data == lab.pictures[1].data)
+    #expect(await lab.ask(.again(look: 7)) == .refused(.notFound))
+  }
+
+  @Test func withNobodyWhoLooksNothingIsDrawnAndTheWindowGoes() async {
+    #expect(lab.machine.screens.isEmpty, "nor is there a window before")
+    _ = await lab.show()
+    await lab.eventually { lab.pictures.count == 1 }
+    #expect(await lab.ask(.hide(look: 1)) == .done)
+    let draws = lab.screen?.draws
+    lab.screen?.change()
+    await lab.looks(30)
+    #expect(lab.screen?.draws == draws && lab.screen?.isClosed == false)
+    await lab.inTime { lab.screen?.isClosed == true }
+    #expect(lab.clock.sleepers == 0, "nobody looks any more")
+    _ = await lab.show(2)
+    await lab.inTime { lab.pictures.last?.look == 2 }
+    #expect(lab.machine.screens.count == 2)
+  }
+
+  @Test func withoutAWindowThereIsNoView() async {
+    lab.machine.hasScreen = false
+    #expect(await lab.show() == .refused(.unsupported))
+    #expect(await lab.ask(.touch(.text("a"))) == .refused(.unsupported))
+  }
+
+  @Test func whoIsInFrontComesFromInsideAndOneThatIsSilentHoldsNoPictureUp() async {
+    lab.machine.inside = { $0 == .front ? .front(app: "Notes", isSecret: true) : nil }
+    _ = await lab.show()
+    await lab.inTime { lab.pictures.count == 1 }
+    #expect(lab.pictures[0].app == "Notes" && lab.pictures[0].isSecret == true)
+    lab.machine.inside = { _ in nil }
+    lab.desk.shown(1)
+    lab.screen?.change()
+    await lab.inTime { lab.pictures.count == 2 }
+    #expect(lab.pictures[1].app == nil && lab.pictures[1].isSecret == nil, "not the last word")
+    let calls = lab.machine.desks.count
+    lab.desk.shown(1)
+    lab.screen?.change()
+    await lab.inTime { lab.pictures.count == 3 }
+    #expect(lab.machine.desks.count == calls, "it is not asked for each picture")
+  }
+
+  // MARK: The hands
+
+  @Test func aTextIsKeysAndABreakNeverSends() async {
+    #expect(await lab.ask(.touch(.text("aB\n?"))) == .done)
+    let shift = { (isDown: Bool) in ScreenStep.modifier(56, isDown ? .shift : []) }
+    func press(_ code: UInt16, _ text: String, _ with: Modifiers) -> [ScreenStep] {
+      [true, false].map { .key(code, isDown: $0, text: text, with) }
+    }
+    let wanted: [ScreenStep] =
+      press(0, "a", []) + [shift(true)] + press(11, "B", .shift) + [shift(false), shift(true)]
+      + press(36, "\r", .shift) + [shift(false), shift(true)] + press(44, "?", .shift)
+      + [shift(false)]
+    #expect(lab.screen?.steps == wanted)
+  }
+
+  @Test func aCharacterWithoutAKeyGoesInsideWholeOrNotAtAll() async {
+    #expect(await lab.ask(.touch(.text("Grüße"))) == .refused(.unsupported))
+    #expect(lab.screen?.steps.isEmpty == true, "not the half of it")
+    let typed = Kept<[String]>([])
+    lab.machine.inside = {
+      if case .type(let text) = $0 { typed.value.append(text) }
+      return .done
+    }
+    #expect(await lab.ask(.touch(.text("Grüße"))) == .done)
+    #expect(typed.value == ["Grüße"] && lab.screen?.steps.isEmpty == true)
+  }
+
+  @Test func whatIsHeldIsLetGoAndALongTextIsCutShort() async {
+    let at = ScreenPoint(x: 10, y: 20)
+    #expect(
+      await lab.ask(.touch(.pointer(phase: .down, x: 10, y: 20, button: .left))) == .done)
+    #expect(await lab.ask(.touch(.key(code: "ShiftLeft", isDown: true))) == .done)
+    #expect(await lab.ask(.touch(.key(code: "KeyA", isDown: true))) == .done)
+    #expect(
+      lab.screen?.steps == [
+        .move(at, holding: nil), .button(.left, isDown: true, at), .modifier(56, .shift),
+        .key(0, isDown: true, text: "a", .shift),
+      ])
+    #expect(await lab.ask(.releaseAll) == .done)
+    #expect(
+      lab.screen?.steps.suffix(3) == [
+        .key(0, isDown: false, text: "", .shift), .modifier(56, []),
+        .button(.left, isDown: false, at),
+      ])
+    let count = lab.screen?.steps.count ?? 0
+    #expect(await lab.ask(.releaseAll) == .done)
+    #expect(lab.screen?.steps.count == count, "nothing is held any more")
+
+    let text = Task { await lab.ask(.touch(.text(String(repeating: "a", count: 100)))) }
+    await lab.eventually { lab.clock.waits(GuestDesk.stepPause) }
+    let next = Task { await lab.ask(.touch(.text("b"))) }
+    await Task.yield()
+    _ = await lab.ask(.releaseAll)
+    lab.clock.advance(1)
+    #expect(await text.value == .refused(.conflict))
+    #expect(await next.value == .refused(.conflict), "what waited behind it is not typed either")
+    #expect(lab.screen?.steps.count == count + GuestDesk.stepsAtOnce)
+  }
+
+  @Test func anInputThatIsNoneDoesNothing() async {
+    for touch in [
+      Touch.pointer(phase: .move, x: 1441, y: 0, button: .left),
+      .scroll(x: -1, y: 0, dx: 0, dy: 1), .key(code: "KeyÄ", isDown: true),
+      .key(code: "MediaPlay", isDown: true),
+    ] { #expect(await lab.ask(.touch(touch)) == .refused(.invalid), "\(touch)") }
+    #expect(await lab.ask(.touch(.key(code: "Enter", isDown: false))) == .done)
+    #expect(lab.screen?.steps.isEmpty == true, "it was not down")
+  }
+
+  /// Each key that the app of the phone has.
+  @Test func theKeysOfTheAppAreKnown() async {
+    for name in [
+      "Tab", "Escape", "Enter", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+      "BrowserBack", "Delete", "Home", "End", "PageUp", "PageDown", "ShiftLeft", "Digit7",
+      "Period", "MetaRight",
+    ] {
+      #expect(await lab.ask(.touch(.key(code: name, isDown: true))) == .done, "\(name)")
+      #expect(await lab.ask(.touch(.key(code: name, isDown: false))) == .done, "\(name)")
+    }
+    #expect(
+      lab.screen?.steps.contains(.key(33, isDown: true, text: "[", .command)) == true)
+  }
+
+  @Test func thePointerIsBesideThePicture() async {
+    _ = await lab.ask(.touch(.pointer(phase: .move, x: 7, y: 9, button: .left)))
+    _ = await lab.show()
+    await lab.inTime { lab.pictures.count == 1 }
+    #expect(lab.pictures[0].x == 7 && lab.pictures[0].y == 9)
+  }
+
+  // MARK: What only a program inside does
+
+  @Test func untilTheHelperAnswersThereItIsUnsupported() async {
+    let asks: [InsideAsk] = [.left, .closeOwnerItems, .note, .files]
+    for ask in asks { #expect(await lab.ask(.inside(ask)) == .refused(.unsupported)) }
+    #expect(await lab.ask(.file(number: 1, ask: .open(name: "a"))) == .refused(.unsupported))
+    lab.machine.inside = {
+      $0 == .left ? .left(isSecret: false, hasOwnerApps: nil) : .front(app: "x", isSecret: nil)
+    }
+    #expect(await lab.ask(.inside(.left)) == .says(.left(isSecret: false, hasOwnerApps: nil)))
+    #expect(await lab.ask(.inside(.note)) == .refused(.failed), "that is no answer to it")
+    lab.machine.inside = { _ in nil }
+    let silent = Task { await lab.ask(.inside(.left)) }
+    await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
+    lab.clock.advance(GuestDesk.insideWithin)
+    #expect(await silent.value == .refused(.timeout))
+  }
+
+  @Test func aFileGoesInPiecesAndATakeCutsIt() async {
+    let left = Kept([Data([1]), Data([2])])
+    lab.machine.inside = {
+      switch $0 {
+      case .open: return .done
+      case .next: return .piece(left.value.removeFirst(), isLast: left.value.isEmpty)
+      default: return nil
+      }
+    }
+    let next = DeskAsk.file(number: 4, ask: .next)
+    #expect(await lab.ask(next) == .refused(.conflict), "nothing was opened")
+    #expect(await lab.ask(.file(number: 4, ask: .open(name: "a"))) == .done)
+    #expect(await lab.ask(next) == .says(.piece(Data([1]), isLast: false)))
+    #expect(await lab.ask(next) == .says(.piece(Data([2]), isLast: true)))
+    await lab.eventually { lab.machine.desks[0].ended != nil }
+    #expect(await lab.ask(next) == .refused(.conflict), "it is over")
+
+    // Nobody answers for the next piece, and the owner takes the Mac meanwhile.
+    lab.machine.inside = { if case .lay = $0 { .done } else { nil } }
+    let lay = InsideAsk.lay(name: "b", bytes: 2, sha256: "x")
+    #expect(await lab.ask(.file(number: 5, ask: lay)) == .done)
+    let piece = Task { await lab.ask(.file(number: 5, ask: .piece(Data([1]), isLast: false))) }
+    await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
+    #expect(await lab.ask(.freeze(gen: 3, isFrozen: true)) == .done)
+    #expect(await piece.value == .refused(.conflict))
+    await lab.eventually { lab.machine.desks[1].ended != nil }
+    #expect(await lab.ask(.file(number: 6, ask: lay)) == .refused(.conflict))
+    // A word of before the take that came late lets nothing go.
+    #expect(await lab.ask(.freeze(gen: 2, isFrozen: false)) == .refused(.conflict))
+    #expect(await lab.ask(.file(number: 6, ask: lay)) == .refused(.conflict))
+    for _ in 0..<2 { #expect(await lab.ask(.freeze(gen: 3, isFrozen: false)) == .done) }
+    #expect(await lab.ask(.file(number: 6, ask: lay)) == .done)
+    #expect(await lab.ask(.dropFile(number: 6)) == .done)
+    await lab.eventually { lab.machine.desks[2].ended != nil }
+  }
+
+  @Test func aRestLetsGoOfEverything() async {
+    lab.machine.inside = { if case .open = $0 { .done } else { nil } }
+    _ = await lab.show()
+    _ = await lab.ask(.touch(.key(code: "KeyA", isDown: true)))
+    #expect(await lab.ask(.file(number: 1, ask: .open(name: "a"))) == .done)
+    let asked = Task { await lab.ask(.inside(.note)) }
+    await lab.eventually { lab.clock.waits(GuestDesk.insideWithin) }
+    lab.desk.rest()
+    #expect(lab.screen?.steps.last == .key(0, isDown: false, text: "", []))
+    #expect(lab.screen?.isClosed == true)
+    #expect(await asked.value == .refused(.conflict))
+    #expect(await lab.ask(.file(number: 1, ask: .next)) == .refused(.conflict))
+    #expect(await lab.ask(.again(look: 1)) == .refused(.notFound))
+  }
+}

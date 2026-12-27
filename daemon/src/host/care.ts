@@ -1,0 +1,249 @@
+import type { HelperResults, HostAnswer, HostPowerState } from '@xinu/proto';
+import { noticeThread, putNotice } from '../engine/health.ts';
+import { PAUSED_BY, type Reader, isPaused, meta } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { HostClient } from '../helper/host-ports.ts';
+import type { Host } from '../host.ts';
+import type { Tx } from '../store/index.ts';
+import {
+  type HostPower,
+  POWER_AT_FIRST,
+  type PowerEffect,
+  type PowerState,
+  allowsBackground,
+  powerStep,
+} from './power.ts';
+import {
+  type HostReading,
+  LID_ON_BATTERY,
+  NOT_MEASURED,
+  READINESS,
+  type ReadinessId,
+  type ReadinessRow,
+  type ReadinessState,
+  TITLES,
+  installsUpdates,
+  isLaptop,
+  leaveIt,
+  readinessStep,
+  readyWords,
+  setUpHost,
+} from './readiness.ts';
+import type { HostRestart } from './restart.ts';
+import { hostState, setHostState } from './state.ts';
+
+export const HOST_READINESS = 'host_readiness';
+export const HOST_LID = 'host_lid';
+const UNREAD_POWER: HostPower = { onMains: null, battery: null };
+
+export function powerFrom(said: HostPowerState | null): HostPower {
+  if (said === null) return UNREAD_POWER;
+  const { onMains, hasBattery, percent } = said;
+  return { onMains, battery: hasBattery === false ? 'none' : percent };
+}
+
+/**
+ * How this Mac is: read at each start, once an hour and when it is plugged in or out, with nothing kept running for it
+ * (rules 8, 9 and 12). It only reads: every setting is the owner's to change.
+ */
+export class HostCare {
+  readonly #h: Host;
+  readonly #client: HostClient;
+  readonly #restart: HostRestart;
+  #rows: ReadinessRow[] = [];
+  #power: HostPower = UNREAD_POWER;
+  #allows = true;
+  #isStopped = false;
+  /** An older Xinu Host knows neither question, which is said once. */
+  readonly #failed = new Set<string>();
+
+  constructor(h: Host, client: HostClient, restart: HostRestart) {
+    this.#h = h;
+    this.#client = client;
+    this.#restart = restart;
+  }
+
+  /** Whether work that nobody waits for may begin. */
+  allowsBackground(): boolean {
+    return this.#allows;
+  }
+
+  begin(): void {
+    this.#allows = this.#h.store.readTx((r) => allowsBackground(hostState(r, 'power') ?? POWER_AT_FIRST));
+  }
+  stop(): void {
+    this.#isStopped = true;
+  }
+
+  async look(): Promise<void> {
+    const [power, set] = await Promise.all([this.#ask('system.power'), this.#ask('system.readiness')]);
+    if (this.#isStopped) return;
+    this.#power = powerFrom(power);
+    this.#judge(set);
+    await this.#feed();
+  }
+
+  /** Xinu Host says that the Mac was plugged in or out, or that its battery has changed. */
+  async powerChanged(said: HostPowerState): Promise<void> {
+    if (this.#isStopped) return;
+    const before = this.#power;
+    this.#power = powerFrom(said);
+    await this.#feed();
+    // The other rows hang on it too: what a closed lid does, and which time to sleep counts.
+    if (before.onMains !== this.#power.onMains) await this.look();
+  }
+
+  async #ask<M extends 'system.power' | 'system.readiness'>(method: M): Promise<HelperResults[M] | null> {
+    try {
+      const said = await this.#client.call(method, {});
+      this.#failed.delete(method);
+      return said;
+    } catch (e) {
+      if (!this.#failed.has(method)) this.#h.log.error('host.look', e, { method });
+      this.#failed.add(method);
+      return null;
+    }
+  }
+
+  #judge(set: HelperResults['system.readiness'] | null): void {
+    const { store, clock } = this.#h;
+    const posture = this.#h.optional('hostStatus')?.health()?.posture ?? [];
+    const reading: HostReading = {
+      power: this.#power,
+      sleepAfterMinutes: set?.sleepAfterMinutes ?? null,
+      lidClosed: set?.lidClosed ?? null,
+      hasDisplay: set?.hasDisplay ?? null,
+      restartsAfterPowerCut: set?.restartsAfterPowerCut ?? null,
+      installsUpdates: installsUpdates(posture),
+      clockOffMs: null,
+      loginDoorOpen: set?.loginDoorOpen ?? null,
+    };
+    this.#rows = store.tx((t) => {
+      const now = clock.now();
+      const before = hostState(t, 'readiness') ?? { rows: {}, isLidSaid: false };
+      const { state, rows, notices } = readinessStep(before.rows, reading, NOT_MEASURED, now);
+      // Without any talk nobody would read it, so it is said once there is one.
+      const canTell = noticeThread(t) !== null;
+      const saysLid = canTell && !before.isLidSaid && isLaptop(this.#power);
+      if (canTell && notices.length > 0) tellRows(t, notices);
+      if (saysLid) tellLid(t);
+      const next = {
+        rows: canTell ? state : notSaid(state, notices),
+        isLidSaid: before.isLidSaid || saysLid,
+      };
+      if (JSON.stringify(next) !== JSON.stringify(before)) setHostState(t, 'readiness', next, now);
+      this.#sayMoved(t, rows);
+      return rows;
+    });
+  }
+
+  /** "Set up" is read again when what it shows has changed. */
+  #sayMoved(t: Tx, rows: readonly ReadinessRow[]): void {
+    const at = (all: readonly ReadinessRow[]): string | null => setUpHost(all).next;
+    if (this.#rows.length === 0 || at(this.#rows) === at(rows)) return;
+    const state = at(rows) === null ? 'ok' : 'degraded';
+    t.append({ type: 'health.changed', payload: { component: 'host.ready', state } });
+  }
+
+  /** The steps of the battery (rule 12). What a crash cuts off is done at the next look. */
+  async #feed(): Promise<void> {
+    const { store, clock } = this.#h;
+    const pause = this.#h.port('pauseSwitch');
+    const effects = store.tx((t) => {
+      const before = hostState(t, 'power') ?? POWER_AT_FIRST;
+      const { state, effects: due } = powerStep(
+        before,
+        this.#power,
+        isPaused(t) ? (meta(t, PAUSED_BY) ?? '') : null,
+      );
+      const told = due.find((e) => e.do === 'tell')?.percent ?? tellsOf(before);
+      for (const e of due) this.#do(t, e);
+      const next = { ...withoutTells(state), ...(told === undefined ? {} : { tells: told }) };
+      if (JSON.stringify(next) !== JSON.stringify(before)) setHostState(t, 'power', next, clock.now());
+      this.#allows = allowsBackground(state);
+      return due;
+    });
+    if (effects.some((e) => e.do === 'pause' || e.do === 'resume')) await pause.after();
+    store.tx((t) => {
+      const s = hostState(t, 'power');
+      if (s?.tells === undefined) return;
+      t.append({ type: 'host.low_power', payload: { percent: s.tells } });
+      setHostState(t, 'power', withoutTells(s), clock.now());
+    });
+  }
+
+  #do(t: Tx, e: PowerEffect): void {
+    if (e.do === 'notice') putNotice(t, { code: e.code, text: e.text });
+    else if (e.do === 'pause') this.#h.port('pauseSwitch').write(t, true, e.by);
+    else if (e.do === 'resume') this.#resume(t, e.by);
+  }
+  #resume(t: Tx, by: string): void {
+    try {
+      this.#h.port('pauseSwitch').write(t, false, by);
+    } catch (e) {
+      // Something else holds everything back, such as a restore that nobody has read. The next look tries it again.
+      if (!(e instanceof XinuError)) throw e;
+      this.#h.log.error('host.power', e);
+    }
+  }
+
+  /** "Leave it" (rule 10). */
+  leave(t: Tx, id: string): void {
+    const known = READINESS.find((x) => x === id);
+    if (known === undefined) throw new XinuError('not_found', 'no such row');
+    const before = hostState(t, 'readiness') ?? { rows: {}, isLidSaid: false };
+    const rows = leaveIt(before.rows, known);
+    if (rows === before.rows) throw new XinuError('conflict', 'there is nothing wrong with it', { row: id });
+    setHostState(t, 'readiness', { ...before, rows }, this.#h.clock.now());
+  }
+
+  /** The rows of the last look, with what the owner has said since. */
+  view(r: Reader): HostAnswer {
+    const rows = this.now(r);
+    const { next } = setUpHost(rows);
+    return {
+      rows: rows.map((x) => ({ ...x, title: TITLES[x.id] })),
+      ready: readyWords(rows),
+      ...(next === null ? {} : { next }),
+      restart: this.#restart.view(r),
+    };
+  }
+  /** The same rows, for Health, "Set up" and the question in a talk. */
+  now(r: Reader): ReadinessRow[] {
+    const chosen = hostState(r, 'readiness')?.rows ?? {};
+    return this.#rows.map((x) => ({ ...x, isChosen: chosen[x.id]?.isChosen === true }));
+  }
+}
+
+const tellsOf = (s: PowerState & { tells?: number }): number | undefined => s.tells;
+const withoutTells = ({ phase, isSaid, hasPaused }: PowerState): PowerState => ({ phase, isSaid, hasPaused });
+
+function tellRows(t: Tx, rows: readonly ReadinessRow[]): void {
+  const [first] = rows;
+  const text =
+    rows.length === 1
+      ? `This Mac cannot be left alone as it is. ${first?.detail ?? ''}`
+      : ['This Mac cannot be left alone as it is:', ...rows.map((r) => `${TITLES[r.id]}: ${r.detail}`)].join(
+          '\n',
+        );
+  putNotice(t, {
+    ...{ code: HOST_READINESS, text, actions: ['open', 'ack'] },
+    opens: { place: 'host', values: { row: first?.id ?? '' } },
+  });
+}
+const tellLid = (t: Tx): void =>
+  void putNotice(t, {
+    code: HOST_LID,
+    text: `${LID_ON_BATTERY} Your bots then wait until it is opened. Keep it plugged in when you close it, or leave the lid open.`,
+  });
+
+/** Nobody could be told, so it is news at the next look too. */
+const notSaid = (state: ReadinessState, notices: readonly ReadinessRow[]): ReadinessState => {
+  const ids = new Set<ReadinessId>(notices.map((r) => r.id));
+  return Object.fromEntries(
+    Object.entries(state).map(([id, row]) => [
+      id,
+      ids.has(id as ReadinessId) ? { ...row, isNoticed: false } : row,
+    ]),
+  );
+};

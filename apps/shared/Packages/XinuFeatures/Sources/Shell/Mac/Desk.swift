@@ -38,6 +38,14 @@ public final class Desk {
   public internal(set) var isSearching = false
   /// A decision to sign is open. Until it is answered nothing else in the window or the menus acts.
   public internal(set) var isSigning = false
+  /// What is looked for in the open talk.
+  let find = TalkFind()
+  /// The sidebar shows only the bots with something new.
+  public internal(set) var unreadOnly = false
+  /// A key asked for it, and the window asks once more.
+  var asks: MacAsk?
+  /// Answered with "Not now" from a key, until the list comes without them.
+  var putOff: Set<CardId> = []
   /// Each step asks the composer for the keyboard.
   private(set) var writes = 0
   /// The way back: every place since the last talk.
@@ -74,6 +82,8 @@ public final class Desk {
   func rest() {
     (stage, roster, rooms) = (nil, nil, nil)
     (isSigning, isSearching, sidebarFloats) = (false, false, false)
+    (asks, putOff) = (nil, [])
+    find.close()
   }
 
   /// This pairing is over, and the next one begins at its own start.
@@ -106,6 +116,7 @@ public final class Desk {
 
   private func show(_ spot: Spot, restoring selection: LibrarySelection?) {
     if spot != self.spot {
+      find.close()
       if case .page(.library(let bot)) = spot {
         library = selection ?? LibrarySelection(bot: bot, roster: roster)
       } else {
@@ -304,6 +315,12 @@ public final class Desk {
     if !sidebarFloats && !plan(for: smallestMain).isDocked { toggleSidebar() }
     isSearching = true
   }
+
+  public func toggleUnread() { if !isSigning { unreadOnly.toggle() } }
+
+  /// Looks through the open talk.
+  public func findInTalk() { if isInTalk, !isSigning { find.open() } }
+  public func findNext() { if isInTalk, !isSigning { find.next() } }
 
   /// Puts the keyboard into the composer.
   public func write() { writes += 1 }

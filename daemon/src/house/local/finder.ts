@@ -27,6 +27,8 @@ const ONLY_COUNTED: ReadonlySet<string> = new Set([...PLAYS, 'thread_router']);
 const HAP_KINDS: Readonly<Record<string, HouseKind>> = {
   ...{ 3: 'fan', 4: 'garage', 5: 'light', 6: 'lock', 7: 'plug', 8: 'switch', 9: 'thermostat', 10: 'sensor' },
   ...{ 11: 'alarm', 14: 'blind', 17: 'camera', 18: 'camera', 20: 'heater', 21: 'thermostat', 26: 'speaker' },
+  // A door and a window that move, and what lets water run.
+  ...{ 12: 'other', 13: 'other', 28: 'valve', 29: 'valve', 30: 'valve' },
 };
 const HAP_BRIDGE = '2';
 
@@ -101,6 +103,9 @@ export class Finder {
 
   #sign(s: Sign): void {
     const key = `${s.type}|${s.name}`;
+    // It has another name now. What it called itself before is said by nobody any more, also without a goodbye.
+    for (const [old, x] of this.#signs)
+      if (old !== key && x.type === s.type && keyOf(x) === keyOf(s)) this.#signs.delete(old);
     if (s.gone === true) this.#signs.delete(key);
     else if (this.#signs.size < MOST || this.#signs.has(key)) this.#signs.set(key, s);
     else return;

@@ -1,5 +1,5 @@
 import type { Tx } from '../store/index.ts';
-import type { Cost } from './types.ts';
+import { type Cost, PROVIDER } from './types.ts';
 import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -88,6 +88,53 @@ export function held(r: Reader, s: Scope): number {
   return Number(row?.['n']);
 }
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
+
+/**
+ * What the requests of this leg have taken since then, with those of all runs below it. A request that went out before
+ * counts where it began, whenever its bill comes.
+ */
+export function takenBy(
+  r: Reader,
+  { runId, leg, from: since }: { runId: string; leg: number; from: number },
+): { settled: number; held: number } {
+  const tree = ofTree(runId);
+  const row = r
+    .prepare(
+      `SELECT ifnull(sum(c.cost_micro), 0) AS settled,
+         ifnull(sum(CASE WHEN u.state = 'held' THEN u.amount_micro END), 0) AS held
+       FROM reservations u ${FROM} LEFT JOIN usage c ON c.reservation_id = u.id
+       WHERE ${tree.where} AND u.leg = ? AND u.created_at >= ?`,
+    )
+    .get([...tree.params, leg, since]);
+  return { settled: Number(row?.['settled']), held: Number(row?.['held']) };
+}
+
+/**
+ * Whose legs keep money (`r` is the run). One that is over keeps nothing, and neither does one that waits for money, else
+ * two of them could wait for each other, nor one whose computer the owner has, as nobody knows for how long.
+ */
+export const KEEPS = `(r.state = 'running' OR (r.state = 'needs_owner' AND r.needs <> 'owner_takeover'
+  AND NOT (r.needs = 'limit' AND r.wait_ref IS NOT '${PROVIDER}')))`;
+/**
+ * What the legs under way have reserved and not spent yet, each under the day and the month for which it did. `but`: those
+ * runs do not count, for what a run keeps is there for itself and all below it.
+ */
+export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
+  return r
+    .prepare(
+      `SELECT u.run_id AS id, u.leg AS leg, u.reserved_micro AS most, u.created_at AS since
+       FROM (SELECT run_id, leg, reserved_micro, reserved_from AS created_at, '' AS step_id FROM run_legs
+         WHERE ended_at IS NULL AND leg > 1 AND reserved_micro IS NOT NULL) u ${from(s)}
+       WHERE ${KEEPS} AND ${s.where}${during(s.period)}`,
+    )
+    .all([...s.params, ...times(s.period)])
+    .filter((x) => !but.includes(String(x['id'])))
+    .reduce((n, x) => {
+      const of = { runId: String(x['id']), leg: Number(x['leg']), from: Number(x['since']) };
+      const taken = takenBy(r, of);
+      return n + Math.max(0, Number(x['most']) - taken.settled - taken.held);
+    }, 0);
+}
 
 export interface Stretch {
   kind: 'usage' | 'held';

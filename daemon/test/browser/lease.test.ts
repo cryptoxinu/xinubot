@@ -45,6 +45,19 @@ async function lab(t: TestContext) {
   return { p: x.p, tools: () => x.tools.all(), browser, asked, tabs, w, closed, lease, pass, rows };
 }
 
+test('walk.held: the owner gets a tab whose page fails while it is handed over', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let asked = 0;
+  Object.assign(o.page ?? assert.fail(), {
+    letGo: () => Promise.reject(new Error(`it is gone ${++asked}`)),
+  });
+  const held = await x.browser.hold(o.id, 'owner');
+  assert.deepEqual([asked, o.hold], [1, 'owner']);
+  await held.release();
+  assert.equal(o.hold, null);
+});
+
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
   const x = await lab(t);
   const a = await x.lease(false);

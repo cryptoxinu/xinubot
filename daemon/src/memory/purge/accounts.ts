@@ -79,7 +79,7 @@ const CAME: Readonly<Record<string, string>> = {
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
-  ...['invited_starts', 'open_invitations'],
+  ...['invited_starts', 'open_invitations', 'online_reads'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
@@ -123,9 +123,12 @@ export function cameFrom(
   ].filter((ref) => !gone.has(ref));
 }
 
-/** The digests of events and of whoever invited the owner to them, which say nothing without their calendar. */
+/**
+ * The digests of events and of whoever invited the owner to them, which say nothing without their calendar, and which
+ * files of the account a conversation has read.
+ */
 export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
-  for (const table of ['invited_starts', 'open_invitations'])
+  for (const table of ['invited_starts', 'open_invitations', 'online_reads'])
     t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([
       JSON.stringify(accounts),
     ]);

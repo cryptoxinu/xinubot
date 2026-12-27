@@ -1,6 +1,7 @@
 import type { Tx } from '../store/index.ts';
 import { laneAfterBreak } from './after-break.ts';
 import type { Engine } from './engine.ts';
+import { keepsAgain } from './go-on.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
@@ -8,7 +9,7 @@ import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
-import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
+import { PARKED, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -41,18 +42,26 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (by !== null)
       orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
+  // The Mac was not restarted yet, or has no power: the runs stay where they were put down.
+  const parks = isParking(t);
   if (isPaused(t)) {
-    cancelAll(e, t, 'pause');
+    if (!parks) cancelAll(e, t, 'pause');
     noteUnchecked(t);
   }
+  const runs = parks ? [] : takeOverAll(e, t, () => true);
+  dropOrphans(e, t);
+  return { runs, unconfirmed: inFlight.length };
+}
+
+/** Those at work that nobody in this process works on, each under a new generation. */
+export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Run[] {
   const runs: Run[] = [];
   for (const run of stillActive(e, t)) {
-    if (run.state !== 'running') continue;
+    if (run.state !== 'running' || !isLeft(run)) continue;
     const next = orAside(e, t, run, () => takeOver(e, t, run));
     if (next?.state === 'running') runs.push(next);
   }
-  dropOrphans(e, t);
-  return { runs, unconfirmed: inFlight.length };
+  return runs;
 }
 
 /**
@@ -79,12 +88,14 @@ function* stillActive(e: Engine, t: Tx): Generator<Run> {
 
 function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const now = e.clock.now();
-  if (run.recoveries >= MAX_RECOVERIES) {
+  const row = t.prepare('SELECT lease_until, lease_owner FROM runs WHERE id = ?').get([run.id]);
+  const crashes = row?.['lease_owner'] === PARKED ? 0 : 1;
+  if (crashes > 0 && run.recoveries >= MAX_RECOVERIES) {
     endRun(e, t, run, { state: 'failed', reason: 'crash_loop' });
     return null;
   }
   // The time the daemon was down does not count: the lease was renewed until shortly before.
-  const until = t.prepare('SELECT lease_until FROM runs WHERE id = ?').get([run.id])?.['lease_until'];
+  const until = row?.['lease_until'];
   const worked = typeof until === 'number' ? until - LEASE_MS : null;
   const down = worked === null ? 0 : Math.max(0, now - worked);
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
@@ -95,12 +106,14 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   }
   const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
-  return moveRun(t, run, 'running', {
+  const next = moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
-      ...{ recoveries: run.recoveries + 1, deadline_at: deadline, lane },
+      ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
     },
   });
+  // A leg from before there were reservations has none, and one of yesterday has none for today.
+  return keepsAgain(e, t, next) ? next : null;
 }
 
 /** Actions that nobody can answer: the process died between the row and its card. Their run may be over. */

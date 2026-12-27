@@ -47,9 +47,6 @@ describe('signing in by hand', { skip: noChrome }, () => {
       isIn = true;
       return { body: `<title>Hello ${CANARY}</title><h1>Your password is ${CANARY}</h1>` };
     });
-    x.connections.onSignedIn = (id, t) => {
-      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-    };
   });
   beforeEach(async () => {
     isIn = false;

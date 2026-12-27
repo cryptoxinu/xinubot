@@ -1,10 +1,12 @@
 import type { DeviceId, HouseKind, HouseLimits, HouseLink, HouseReach, PartId } from '@xinu/proto';
 import type { Paired, PairedDevice, PairedPart } from '@xinu/proto/house';
 import type { NewId } from '../ids.ts';
+import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
 import type { Thing } from './describe/run.ts';
 import { shownText } from './model.ts';
 import { asWords } from './grammar.ts';
+import { movedBy } from './runs.ts';
 import { OWNER, type PartRow, type RoomRow, readGroups, readParts, readRoomRows, readRooms } from './rows.ts';
 
 export interface Adopted {
@@ -61,13 +63,32 @@ export interface FromAccount {
   added: PartRow[];
   gone: string[];
 }
+interface FromMaker {
+  account: string;
+  driver: string;
+  maker: string;
+  kind: HouseKind;
+  limits: HouseLimits;
+  /** Whether nobody but a bot says what kind of thing these are. Undefined: the description is one of ours. */
+  unsaid?: boolean;
+  /** One thing at home, which speaks of itself alone. */
+  isNear: boolean;
+}
+/** What was settled for a part holds for as long as its kind is the same. Then the word of the owner counts, if there is one. */
+function unsaidOf(row: Row | undefined, { kind, unsaid }: FromMaker): boolean | undefined {
+  if (unsaid === undefined || kind === 'sensor') return undefined;
+  const was = typeof row?.['limits'] === 'string' ? limitsOf(row).unsaid : undefined;
+  if (was !== undefined && row?.['kind'] === kind) return was;
+  return unsaid && movedBy(kind, String(row?.['runs'] ?? '')) !== 'harmless';
+}
+const limitsOf = (row: Row): HouseLimits => JSON.parse(String(row['limits'])) as HouseLimits;
 /**
  * Makes the rows what an account of a maker has. A device is one of its maker's and has one part; whichever account
  * named it first keeps it. What the owner has set himself stays, as with `adopt`.
  */
 export function adoptFrom(
   t: Tx,
-  from: { account: string; driver: string; maker: string; limits: HouseLimits; kind: HouseKind },
+  from: FromMaker,
   things: readonly Thing[],
   o: { now: number; newId: NewId },
 ): FromAccount {
@@ -76,7 +97,7 @@ export function adoptFrom(
   for (const x of things) {
     const row = t
       .prepare(
-        `SELECT d.id, d.account_id, p.id AS part FROM house_devices d LEFT JOIN house_parts p ON p.device_id = d.id
+        `SELECT d.id, d.account_id, p.id AS part, p.kind, p.limits, p.runs FROM house_devices d LEFT JOIN house_parts p ON p.device_id = d.id
          WHERE d.driver = ? AND d.ref = ?`,
       )
       .get([driver, x.ref]);
@@ -86,7 +107,11 @@ export function adoptFrom(
       PartId,
     ];
     const tellsOnly = limits.tellsOnly?.filter((a) => x.abilities.includes(a)) ?? [];
-    const own = { ...limits, tellsOnly };
+    const unsaid = unsaidOf(row, from);
+    const own: HouseLimits = {
+      ...(tellsOnly.length === 0 ? {} : { ...limits, tellsOnly }),
+      ...(unsaid === undefined ? {} : { unsaid }),
+    };
     putDevice(
       t,
       {
@@ -96,7 +121,7 @@ export function adoptFrom(
         parts: [
           {
             ...{ id: part, name: x.name, kind, abilities: x.abilities, tells: false },
-            ...(tellsOnly.length === 0 ? {} : { limits: own }),
+            ...(Object.keys(own).length === 0 ? {} : { limits: own }),
           },
         ],
       },
@@ -110,7 +135,11 @@ export function adoptFrom(
   const missed = parts.filter((p) => !there.has(p.via?.ref ?? ''));
   // An answer without one thing in it is more likely a fault of the maker than an empty house.
   const gone = missed.filter((p) => things.length > 0 && isLongSilent(p, o.now));
-  for (const p of missed) setReach(t, p.device, 'no_answer', o.now);
+  for (const p of missed) {
+    setReach(t, p.device, 'no_answer', o.now);
+    // One thing at home that names nothing of what it was is another one, however short its answer is.
+    if (things.length > 0 || from.isNear) noteMissed(t, p);
+  }
   forgetParts(
     t,
     gone.map((p) => p.id),
@@ -119,6 +148,11 @@ export function adoptFrom(
   const stay = parts.filter((p) => !gone.includes(p));
   return { parts: stay, added: stay.filter((p) => !before.has(p.id)), gone: gone.map((p) => p.id) };
 }
+/** `putPart` takes it back when the thing is named again. */
+const noteMissed = (t: Tx, { id, limits }: PartRow): void =>
+  void t
+    .prepare('UPDATE house_parts SET limits = ? WHERE id = ?')
+    .run([JSON.stringify({ ...limits, missed: true }), id]);
 /**
  * An act of the owner's was confirmed, so the way to all that this account has now is one that works (R-468). What comes
  * later has to be tried by itself: it may be another kind of thing, or stand in the place of the one that he knows.
@@ -170,6 +204,7 @@ function putPart(t: Tx, device: string, p: PairedPart, now: number): void {
   const own: HouseLimits = row === undefined ? {} : (JSON.parse(String(row['limits'])) as HouseLimits);
   // What its driver cannot do yet is the driver's word alone, and may be over.
   delete own.tellsOnly;
+  delete own.missed;
   const limits = { ...own, ...p.limits };
   const name = row?.['name_by'] === 'owner' ? String(row['name']) : shownText(p.name) || 'Device';
   t.prepare(
@@ -230,6 +265,20 @@ export const knowOldRooms = (t: Tx): void =>
        WHERE name_by IS NULL AND created_at IN (SELECT added_at FROM house_devices)`,
     )
     .run([]);
+/** The things of a bot's description that came before anybody asked what they move. */
+export function askOldThings(t: Tx): void {
+  const rows = t
+    .prepare(
+      `SELECT p.id, p.kind, p.limits, p.runs FROM house_parts p JOIN house_devices d ON d.id = p.device_id
+       WHERE d.driver GLOB 'described.own_*' AND p.kind <> 'sensor' AND p.limits ->> '$.unsaid' IS NULL`,
+    )
+    .all([]);
+  for (const row of rows) {
+    const unsaid = movedBy(String(row['kind']) as HouseKind, String(row['runs'] ?? '')) !== 'harmless';
+    const limits = JSON.stringify({ ...limitsOf(row), unsaid });
+    t.prepare('UPDATE house_parts SET limits = ? WHERE id = ?').run([limits, String(row['id'])]);
+  }
+}
 /** An empty room goes with the account or the link that had named it. One that the owner named stays theirs. */
 const forgetRooms = (t: Tx, ref: string): string[] =>
   t

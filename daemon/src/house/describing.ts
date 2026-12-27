@@ -10,6 +10,7 @@ import { noteUntried } from './adopting.ts';
 import type { Description } from './describe/check.ts';
 import { nearOf } from './describe/near.ts';
 import {
+  asSaid,
   calledOf,
   connectorFile,
   digestOf,
@@ -111,8 +112,14 @@ export class Describing {
     if (key === undefined || approved === undefined) throw new EffectNotApplied();
     const text = new TextDecoder().decode(approved.payload);
     const [d, said] = [ownFrom(text), saidIn(text)];
+    // What is kept is what was signed, to the letter. A card of an older version asks once more.
+    if (textOfOwn(d, said) !== text) throw new EffectNotApplied();
     // The card may have been open for long. The thing can have gone since, or be one of two.
-    await this.#saidOf(d);
+    if (asSaid(await this.#saidOf(d)) !== said)
+      throw new XinuError(
+        'conflict',
+        'the thing calls itself something else than when this was described: describe it again, and the owner is asked anew',
+      );
     this.#p.store().tx((t) => {
       const signed = t
         .prepare(

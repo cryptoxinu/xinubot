@@ -100,6 +100,14 @@ export function change(t: Tx, id: string, now: number, set: ErrandPatch): Errand
   return readErrand(t, id);
 }
 
+/** Without the digests of what its pages send along unseen: what was taken out of the rest can be in it. */
+export function dropHeld(t: Tx, id: string): void {
+  const plan = JSON.stringify(readErrand(t, id).plan, (name, v: unknown) =>
+    name === 'held' ? undefined : v,
+  );
+  t.prepare('UPDATE errands SET plan = ? WHERE id = ?').run([plan, id]);
+}
+
 // -- Lines
 
 export interface LineRow {

@@ -21,6 +21,9 @@ enum HouseWords {
     var words = facts(part)
     if part.leaveAlone { words = [words.first, "leave alone"].compactMap(\.self) }
     if part.untried == true { words = [words.first, "try it"].compactMap(\.self) }
+    if part.limits.unsaid == true {
+      words = [words.first, "say what it moves"].compactMap(\.self)
+    }
     return words.isEmpty ? "Not known yet" : words.joined(separator: " · ")
   }
 

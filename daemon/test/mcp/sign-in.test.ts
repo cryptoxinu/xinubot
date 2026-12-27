@@ -161,7 +161,7 @@ test('auth.mcp: what a failed sign-in brought is ended, unless a server with the
 
 for (const [how, program] of [
   ['one program', 'https://app.example.com/program.json'],
-  ['a program each', undefined],
+  ['a program that entered itself', undefined],
 ] as const)
   test(`remove.program: of two servers with one place to sign in and ${how}, one is removed`, async (t) => {
     const x = await mcpStart(t);
@@ -181,17 +181,14 @@ for (const [how, program] of [
       return id;
     };
     const [first, second] = [await add(one.url, 'tasks'), await add(two.url, 'notes')];
-    const isShared = program !== undefined;
+    assert.equal(desk.registered.length, program === undefined ? 1 : 0);
     const said = (await x.view(first)).stays;
-    if (isShared)
-      assert.match(said ?? '', /still exists at tasks, .*; to end it yourself: on the page of the/);
-    else assert.equal(said, undefined);
+    assert.match(said ?? '', /still exists at tasks, .*; to end it yourself: on the page of the/);
 
     await x.route('DELETE /accounts/{id}', { params: { id: first } });
     await until('it is gone', () => x.row(first)['id'] === undefined);
     assert.equal(x.keychain.bundle(first), null);
-    assert.equal(desk.auth.alive(sam).length, isShared ? 2 : 1);
-    if (isShared) assert.equal(desk.auth.count.revocations, 0);
+    assert.deepEqual([desk.auth.alive(sam).length, desk.auth.count.revocations], [2, 0]);
     assert.equal((await x.check(second)).status, 'connected');
 
     assert.equal((await x.view(second)).stays, undefined);

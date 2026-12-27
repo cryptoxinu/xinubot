@@ -199,8 +199,9 @@ test('online.end: matching groceries without every carried balance do not belong
     if (first !== null) x.s.type('C7', first);
     x.s.type('A8', 'Jam');
     x.s.type('B8', 8);
-    // The counts settle the lookup, but the rows somebody typed must stay.
-    assert.equal(await lookedUp(x, actionId), 'applied');
+    // The counts settle the lookup. They stand below the rows above which they were to come, so it says no more than a
+    // part, and what somebody typed must stay.
+    assert.equal(await lookedUp(x, actionId), 'in_part');
     await nextRun(x);
     refusedWith(await x.undo(x.w, { editId }), 'conflict', /changed these rows since/);
     assert.deepEqual([x.sent(), x.s.batches.length, x.s.at('C6')], [1, 0, '=C5+B6']);
@@ -309,8 +310,31 @@ test('online.end: after a stop a value in the row of a neighbour is not told as 
   assert.deepEqual([x.s.at('A3'), x.s.at('C3'), x.s.at('C4')], ['A-1', 12, 10]);
   x.runner.isOpen = true;
   answers(x);
-  assert.equal(await lookedUp(x, String(x.edits()[0]?.['action_id'])), 'unknown');
-  assert.equal(x.edits()[0]?.['state'], 'staged', 'and it stays open');
+  // The row that somebody put in shows once the sheet is held against what it was.
+  assert.equal(await lookedUp(x, String(x.edits()[0]?.['action_id'])), 'in_part');
+  assert.equal(x.edits()[0]?.['state'], 'settled');
+});
+
+test('online.end: an edit that was taken and that nobody can read again stays unknown, whoever asks how often', async (t) => {
+  const x = await lab(t);
+  x.sheets.instead = (r, when) => {
+    if (r.method === 'POST' && when === 'after') x.runner.isOpen = false;
+    return null;
+  };
+  const answer = done(await x.edit(x.w, x.source, PIECES));
+  assert.equal(answer['state'], 'partial');
+  assert.match(answer['why'] as string, /nobody has seen that it is there/);
+  const id = String(x.edits()[0]?.['action_id']);
+  for (let n = 0; n < 2; n++) assert.equal(await lookedUp(x, id), 'unknown');
+  const kept = (): unknown[] => {
+    const [row] = x.edits();
+    const { steps, base } = JSON.parse(String(row?.['online'])) as JsonObject;
+    return [row?.['earlier'] === null, steps === undefined, base === undefined];
+  };
+  assert.deepEqual(kept(), [false, false, false], 'what a look compares with is still there');
+  x.runner.isOpen = true;
+  assert.equal(await lookedUp(x, id), 'applied');
+  assert.deepEqual([kept(), x.sent()], [[true, true, true], 1], 'and it goes with the last look');
 });
 
 /** The orders without a table that the workbook names: the row at the end of one has no way back. */

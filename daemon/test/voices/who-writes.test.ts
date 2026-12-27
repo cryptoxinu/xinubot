@@ -35,7 +35,11 @@ test('who_writes.team: a bot of the team writes with the model chosen for it, an
     if (last?.type !== 'text' || last.text?.includes('Nora') !== true) return says('Fine.');
     return { events: [{ tool_call: { name: 'draft_message', args: DRAFT } }, { stop: 'tool_calls' }] };
   };
-  const d = await wholeDaemon(t, answers, { swap: withChannels, without: ['mail'], signIns: [SECOND] });
+  const d = await wholeDaemon(t, answers, {
+    swap: withChannels,
+    without: ['mail', 'slack'],
+    signIns: [SECOND],
+  });
   const tail = (): string => d.lines.slice(-10).join('');
   for (const part of ['bots', 'voices']) assert.equal(await d.host.need(part), 'ready', tail());
   d.store.tx((tx) => {

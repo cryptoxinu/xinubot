@@ -167,7 +167,7 @@ export class Errands {
     if (a.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
     if (a.option !== undefined)
       return { field: f.id, source: { kind: 'option', field: f.id, value: a.option, bot: true } };
-    if (a.draft !== undefined) return draftLine(f.id, a.draft);
+    if (a.draft !== undefined) return draftLine(r, f.id, a.draft);
     if (a.file !== undefined)
       return {
         field: f.id,
@@ -313,14 +313,19 @@ export class Errands {
       const more = p.store().tx((t) => {
         const now = readErrand(t, id);
         if (now.state !== 'running') return null;
-        const found = withNew(sourcesIn(p, t, now), now, done.look.map);
+        const found = withNew(
+          sourcesIn(p, t, now),
+          now,
+          done.look.map,
+          lines.map((l) => l.value),
+        );
         if (found === null) return null;
         const next = change(t, id, p.clock.now(), { plan: found.plan });
         const added = linesNow(p, t, next).filter((l) => found.fields.includes(l.field));
         if (found.is === 'covered') addToRelease(t, id, keyOf(ctx), digestsOf(added));
         return found.is;
       });
-      if (more !== 'covered' || round === MOST_ROUNDS)
+      if (done.sendsItself === true || more !== 'covered' || round === MOST_ROUNDS)
         return { e: this.mine(id, ctx), done, asks: more === 'new' };
     }
   }
@@ -369,7 +374,11 @@ export class Errands {
       signal: ctx.signal,
     });
     const next = await this.tabs.look(e);
-    const state = stateOf({ ...next.map, fields: next.map.fields.filter((x) => x.id === f.id) }, [line]);
+    const state = stateOf(
+      { ...next.map, fields: next.map.fields.filter((x) => x.id === f.id) },
+      [line],
+      () => undefined,
+    );
     // Taken last, since the references of the choices that have come up are those of this look.
     const { outline, snapshotId: seen } = await this.tabs.choices(e);
     return {

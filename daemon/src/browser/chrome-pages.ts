@@ -161,6 +161,7 @@ export class ChromePages implements Pages {
     if (window === undefined ? !windows.has(frame) : window.type !== 'page')
       return url !== null && this.#mayShow(frame, url);
     const from = this.#ruled.get(window?.openerId ?? '')?.o;
+    if (from?.page?.refuseWindow() === true) return false;
     return from !== undefined && url !== null && this.#p.why(from, url) === null;
   }
 
@@ -233,6 +234,8 @@ export class ChromePages implements Pages {
     const from = opener === null ? undefined : this.#tabs.get(opener);
     const name = (await namesOf(page.context(), page))?.targetId;
     const { chrome } = this.#p.running;
+    // Beside a form that is filled in there is no second window, for nobody could say what it is given.
+    if (from?.page?.refuseWindow() === true) return void (await page.close().catch(() => undefined));
     if (from !== undefined && from.hold !== null) return this.#metAbove(page, from, chrome);
     // One that was opened under the hand of the owner is no tab of a bot, however late it comes.
     const isTheirs = name === undefined || this.#ofHeld.has(name);

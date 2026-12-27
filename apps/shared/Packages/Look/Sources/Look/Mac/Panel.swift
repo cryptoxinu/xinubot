@@ -127,3 +127,8 @@ extension View {
       .lifted(.pop, in: .rect(cornerRadius: Corner.panel), fill: Tint.side).padding(Space.s)
   }
 }
+
+extension View {
+  /// What hangs under the menu bar or lies over other apps has the corners of a panel.
+  public func panelShape() -> some View { clipShape(.rect(cornerRadius: Corner.panel)) }
+}

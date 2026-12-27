@@ -86,7 +86,9 @@ One JSON object a line, one request at a time.
   the start up after 10 s.
 - `{"id":1,"op":"send","address":"…","interface":"en0","method":"GET","path":"/…","headers":[["name","value"]],"body":null}`.
   `body` is base64 or null. `ms`, a number up to 10 000, may stand beside them: so long at most, from the dial to the last byte.
-  `xinud` gives a question 3 000, so that a second one has room. The address is the one that `xinu-house` hears the device announce now (its new question `where`,
+  `xinud` gives a question 3 000, so that a second one has room. `by` has to stand there: the end of that time by the clock of this
+  Mac, in milliseconds since 1970. The program asks for it before the dial and again right before the first byte, and writes
+  nothing from then on, also when the Mac has slept and no timer has run (CHANGES 1238). The address is the one that `xinu-house` hears the device announce now (its new question `where`,
   which L92d adds). `interface` is the one on which it was heard.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
   `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
@@ -99,6 +101,11 @@ which the ways out are not known, or that is one of this Mac's, whose list it as
 address of the open connection by the same rules, and the connection's own end must have an address of that interface, so that it
 has not left through a VPN with the same numbers. It writes the first byte only then. No name is looked up, no redirect is
 followed, 256 KB and 10 s are the most, and `Host` is written by the program.
+
+The time of `by` is one for all that a request needs, from the tap to the last byte: fetching the key, `where`, waiting for a place
+and a cold start are parts of it. Right before the line `xinud` asks once more whether that time is over, whether the server
+stands in the same network since the tap, whether the address was heard in the last 2 s, and whether it is one that has the
+key. For an old or an unknown one it asks `where` again and writes nothing.
 
 `xinud` asks for `near.stop` 60 s after the last answer, at once when the server leaves the home, the account is paused or the
 connector goes, and for the longest idle one when a fifth device is asked for. For a start it gives 10 s in all, from `near.start`

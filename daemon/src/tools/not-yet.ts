@@ -30,7 +30,11 @@ export function wordsFault({ what, nearest }: Unsupported): string | null {
 
 type Built = NonNullable<Unsupported['build']>;
 const builders = new Registry<Built, true>('builder');
-/** In `wire`, by the lane whose bots can build such a thing: from then on "not yet" offers it (R-335). */
+/**
+ * In `wire`, by the lane whose bots can build such a thing: from then on "not yet" offers it (R-335). The scheduler does it
+ * for a job and the skills for a skill. A system has nobody yet: the module of L41a calls `registerBuilder('system')` in
+ * its `wire`, and until then a row that would need one says why and what is nearest, and offers nothing.
+ */
 export const registerBuilder = (what: Built): void => builders.add(what, true);
 export const canBuild = (what: Built): boolean => builders.get(what) !== undefined;
 

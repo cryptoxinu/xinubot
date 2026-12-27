@@ -83,13 +83,13 @@ test('house.near.judge: a connection counts only when its own end is an address 
 
 test('house.near.wire: a line of another form is refused, and what stood in it is not told', () => {
   const good = { id: 1, op: 'send', address: '192.0.2.20', interface: 'en0', method: 'GET', path: '/a' };
-  const q = { ...good, headers: [['x-key', 'hush']], body: null };
+  const q = { ...good, headers: [['x-key', 'hush']], body: null, by: 1_000 };
   assert.deepEqual(toNear(JSON.stringify(q)), q);
   for (const bad of [
     ...[{ path: 'http://192.0.2.1/' }, { path: '/a b' }, { path: '/a\r\nx: y' }, { method: 'DELETE' }],
     ...[{ headers: [['Host', 'hush']] }, { headers: [['Content-Length', '0']] }, { body: 'aHVzaA==' }],
     ...[{ headers: [['x-key', 'hush\r\nHost: router']] }, { headers: [['x key', 'hush']] }, { op: 'dial' }],
-    ...[{ ms: 0 }, { ms: MOST_MS + 1 }, { ms: '3000' }],
+    ...[{ ms: 0 }, { ms: MOST_MS + 1 }, { ms: '3000' }, { by: undefined }, { by: 0 }, { by: '1000' }],
   ])
     assert.throws(
       () => toNear(JSON.stringify({ ...q, ...bad })),
@@ -203,7 +203,7 @@ async function started(
       const id = next++;
       const q: Send = {
         ...{ id, op: 'send', address: '127.0.0.1', interface: 'lo', method: 'GET', path: '/state' },
-        ...{ headers: [['x-key', 'hush']], body: null },
+        ...{ headers: [['x-key', 'hush']], body: null, by: clock.now() + 60_000 },
         ...more,
       };
       const answer = new Promise<Answer>((resolve) => answers.set(id, resolve));
@@ -284,6 +284,30 @@ test('house.near.refuses: a connection that has left through another interface g
   isHome = true;
   assert.equal(failed(await p.ask()), 'answered 200');
   assert.equal(d.said.match(/hush/g)?.length, 1, 'only the second one had the key on it');
+});
+
+test('house.near.refuses: once its time is over a request is not dialled, and gets no byte when that comes during the dial', async (t) => {
+  const d = await device(t);
+  // As a Mac that sleeps: the time of day goes on, and no timer has run.
+  let sleeps = (): void => undefined;
+  const p = await started(
+    t,
+    d,
+    () => HOME,
+    (address, on) => {
+      sleeps();
+      return fromHere(address, on);
+    },
+  );
+  p.routers([]);
+  assert.equal(failed(await p.ask({ by: p.clock.now() })), 'no_answer');
+  assert.equal(d.dials, 0);
+  sleeps = () => p.clock.set(5_000);
+  assert.equal(failed(await p.ask({ by: p.clock.now() + 5_000 })), 'no_answer');
+  await until(() => d.dials === 1, 'the dial');
+  assert.equal(d.said, '');
+  sleeps = () => undefined;
+  assert.equal(failed(await p.ask({ by: p.clock.now() + 5_000 })), 'answered 200');
 });
 
 test('house.near.answers: a redirect is not followed, and what is too large, packed or no HTTP is not given on', async (t) => {

@@ -928,7 +928,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 40 | Voice memos | Should | On-device transcription arrives with push-to-talk | Lane L26: transcript follows the typed-text path |
 | 41 | Read a reply aloud | Should | On-device speech arrives with push-to-talk | Lane L26 |
 | 42 | Live voice chat | Later | Hands-free mode comes after push-to-talk; owner question 11 | None yet |
-| 43 | Phone calls made by a bot | Skip | Cost, consent duties and no stated need | None |
+| 43 | Phone calls made by a bot | Later, to businesses alone | One signature for each call; the program says what it is; nothing is recorded; a lawyer looks before the first real call | R-643, lane L97; after the voice lane |
 | 44 | Bot joins online meetings | Skip | Needs a meeting service | None |
 | 45 | Local meeting notes with consent | Later | Useful for fundraising after the core is stable | None yet |
 | 46 | Saved instructions per meeting | Later | Depends on row 45 | None yet |
@@ -958,7 +958,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 57 | Messages: read and send texts | Must | Texting is an owner ask; a text asks unless a term names the chat or the owner chose "send" for that kind of recipient | `apple.*` Messages, `messages` tool; compose fallback on the phone and the Mac |
 | 58 | Mac Mail drafts | Later | The mail connection is the path; not in the launch list of helper operations | None yet |
 | 59a | Contacts and Calendar | Must | Needed for audiences, pipeline and trips | `apple.*`, calendar tool |
-| 59b | Reminders, Notes and Photos | Should | Useful, not critical; Photos is not planned | `apple.*` Reminders and Notes |
+| 59b | Reminders, Notes and Photos | Should | Useful, not critical; Photos is not planned | Reminders and Notes through the owner's own devices (R-449, R-640) |
 | 63 | Plug-in marketplace | Skip | No marketplace (Arch 14) | Skills, connectors and plug-in folders reviewed one by one; plug-in hooks are not supported at launch and never run |
 | 64 | Custom MCP connectors | Must | Open route to other services; Phase 3, with a shipped directory that starts with the few services the owner names | Connectors behind `tool_search` and `tool_call`, found by name on the Connections screen |
 | 65 | Ready-made account connections | Must | One sign-in for mail, calendar and contacts, at Google and at Microsoft 365, with several accounts in a space (R-146); Slack, connected when a workspace is there; mail is read-only in Phase 2 (R-098) | Mail, calendar and Slack tools; the Connections screen |
@@ -1211,7 +1211,7 @@ meant to hurt somebody or is plainly a crime against somebody. It says so in one
 - A search index of the owner's files, a crawl of their folders, or a file opened before the owner picked it.
 - Calling back a mail or a text once the undo time has passed.
 - A model that approves or reviews actions (row X29).
-- Phone calls made by bots and bots that join meetings.
+- Phone calls to private people, calls without a signature for that one call (R-643), and bots that join meetings.
 - A bot that chats with other people on its own. Other people receive only what the owner approved, or what a choice
   or a term the owner signed allows.
 - Running plug-in hooks at launch.
@@ -1219,8 +1219,10 @@ meant to hurt somebody or is plainly a crime against somebody. It says so in one
 - A hub of our own with radios: no Zigbee, Z-Wave or Thread radio at the host, and no Bluetooth there. A device on
   one of these is reached through its maker's bridge or a border router that is already in the house (R-461).
 - Scanning the home network, or any other network, for devices. The host listens for what announces itself (R-465).
-- Pictures and sound from cameras and doorbells. A camera is a tile that says whether it is on (R-485).
-- Accessories that only Apple Home reaches, while that needs his Apple Account at the server (question 62).
+- A camera that a bot, a rule or a model can open, and pictures or sound of one that are kept. The owner looks with a tap
+  (R-639).
+- Accessories that only Apple Home reaches, for bots and rules, while that needs his Apple Account at the server (question
+  62). The open phone app may show and switch them (R-639).
 - A place of anyone but the phones he named, a history of where they were, and a house shared between two
   installations (R-485, R-486).
 - Copying the reference product's text, artwork, prompts or code.
@@ -1283,7 +1285,7 @@ A default holds until the owner of an installation chooses otherwise. Other file
 | 59 | Is a free page wanted at all: a page a bot writes itself, in a frame that reaches nothing, for the thing no block can draw (a wheel, a small game)? It is the one exception to "the app has no web view" (R-421, `CHANGES.md`, entry 298) | **Yes, narrowly,** and only if spike E23 proves the frame closed on a real iPhone and Mac. A no costs little: the kit, a picture a step drew, or a file cover nearly every wish |
 | 60 | Whether the host stands in the home network. Everything local (Matter, the bridges, speed in milliseconds) needs that | Asked once on a signed sheet (R-464), and "Local Network" is allowed for Xinu Host. Where the host stands elsewhere, the helped way of L92d still shows what the makers' clouds and a Home Assistant reach, and a Mac at home as a node is slice L92g |
 | 61 | What a lock, a garage door or an alarm may do by a rule | "Ask me" for every such part. Locking by a rule is free. Unlocking by a rule only on the owner's own signed arrival and after they chose "Always" for that one sentence. Nothing unlocks, and nothing even asks to, because a text, a mail or a page said so, on any setting |
-| 62 | Accessories that speak only Apple Home, with no Matter and no bridge of their maker | They stay in the Home app. An Apple Account signed in at the host opens more than Home, and Apple gives no route that a host without it could use. Spike E27 can try a helper where an owner wants that |
+| 62 | Accessories that speak only Apple Home, with no Matter and no bridge of their maker | No bot and no rule reaches them. The phone app may show and switch them while the owner has it open, by the phone's own way to Apple Home (R-639, point 7; not proven on a phone yet). An Apple Account signed in at the host opens more than Home, and Apple gives no route that a host without it could use. Spike E27 can try a helper where an owner wants that |
 | 63 | For a maker that offers no interface: whether a bot may use a route that signs in the way the maker's own app does (community projects do this; the maker can block it and its terms may forbid it) | No by default, asked per maker in one bubble ("Halden lets no other app in. I could sign in with your Halden account, but Halden may block that."), where "Leave it" is the main button. Never for a lock, an alarm or a camera |
 | 64 | Who else in the house switches things | Nobody in the first delivery. The plan has one owner; "the last of us leaves" counts the phones the owner named, each shown only as home or away. A second person is the hosted installation of R-240 and shares no house (R-486) |
 | 65 | Which bot keeps the house | The main bot, in the space Personal; rules and history are seen by that space only, and the owner can say "Fixit keeps the house" at any time |

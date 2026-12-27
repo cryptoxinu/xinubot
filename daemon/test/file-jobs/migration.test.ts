@@ -22,21 +22,27 @@ const tableOf = (db: DatabaseSync, table: string): Record<string, unknown> => ({
 });
 const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
 
+const MINE = ['redact_review', 'file_handoff', 'document'];
+const putCard = (db: DatabaseSync, n: number, thread: string, kind: string): void =>
+  void db
+    .prepare(
+      `INSERT INTO cards (id, thread_id, kind, state, body, created_by, labels, fallback, created_at)
+       VALUES (?, ?, ?, 'open', ?, 'bot', '{}', ?, ?)`,
+    )
+    .run(id('crd', n), thread, kind, `{"n":${n}}`, n % 2 === 0 ? 'words' : null, n);
+
 test('redaction.migration: every job and every card survives with its place, its indexes and its trigger', (t) => {
   const shipped = shippedMigrations();
-  const mine = shipped.findIndex((m) => m.name.endsWith('_redaction_and_documents.sql'));
-  assert.ok(mine > 0);
-  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  const upTo = (name: string): number => shipped.findIndex((m) => m.name.endsWith(name));
+  const [jobs, cards] = [upTo('_redaction_and_documents.sql'), upTo('_cards_of_files_and_documents.sql')];
+  assert.ok(jobs > 0);
+  const old = tempStore(t, { migrations: shipped.slice(0, jobs) });
   const thread = old.thread();
   const before = old.raw((db) => {
     const job = db.prepare(
       `INSERT INTO file_jobs (id, thread_id, run_id, bot, space, kind, route, state, draft, labels, args, checks,
          outputs, fault, is_giving, ended_at, created_at)
        VALUES (?, ?, 'run_1', 'main', 'work', ?, 'library', ?, 0, '{}', '{}', '[]', ?, NULL, 0, ?, ?)`,
-    );
-    const card = db.prepare(
-      `INSERT INTO cards (id, thread_id, kind, state, body, created_by, labels, fallback, created_at)
-       VALUES (?, ?, ?, 'open', ?, 'bot', '{}', ?, ?)`,
     );
     for (const [i, kind] of ['pdf.pages', 'pdf.ocr', 'pdf.to_images', 'pdf.compare'].entries()) {
       job.run(
@@ -48,13 +54,32 @@ test('redaction.migration: every job and every card survives with its place, its
         i || null,
         900 - i,
       );
-      card.run(id('crd', 40 - i), thread, i === 0 ? 'files' : 'text', `{"n":${i}}`, i ? 'words' : null, i);
+      putCard(db, 40 - i, thread, i === 0 ? 'files' : 'text');
     }
-    db.exec("DELETE FROM file_jobs WHERE kind = 'pdf.ocr'; DELETE FROM cards WHERE created_at = 1");
+    db.exec("DELETE FROM file_jobs WHERE kind = 'pdf.ocr'; DELETE FROM cards WHERE created_at = 39");
     return [tableOf(db, 'file_jobs'), tableOf(db, 'cards')];
   });
-  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) }).raw((db) => {
+  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, jobs + 1) }).raw((db) => {
     assert.deepEqual([tableOf(db, 'file_jobs'), tableOf(db, 'cards')], before);
+    for (const [i, kind] of KINDS.entries())
+      db.prepare(
+        `INSERT INTO file_jobs SELECT ?, thread_id, run_id, bot, space, ?, 'owner', 'review', 1, labels, args, checks,
+           outputs, fault, 0, NULL, created_at FROM file_jobs LIMIT 1`,
+      ).run(id('fjb', 100 + i), kind);
+  });
+
+  // The kinds of cards come behind the last migration that made that table anew, and none is lost.
+  assert.ok(
+    cards > shipped.findLastIndex((m, i) => i !== cards && m.sql.includes('CREATE TABLE cards_next')),
+  );
+  const kept = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, cards) }).raw((db) => {
+    putCard(db, 50, thread, 'secret_form');
+    for (const kind of MINE) assert.throws(() => putCard(db, 51, thread, kind), /CHECK/);
+    return tableOf(db, 'cards');
+  });
+  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, cards + 1) }).raw((db) => {
+    assert.deepEqual(tableOf(db, 'cards'), kept);
+    for (const [i, kind] of MINE.entries()) putCard(db, 60 + i, thread, kind);
     assert.deepEqual(rows(db, 'PRAGMA foreign_key_check'), []);
     assert.deepEqual(
       rows(
@@ -63,11 +88,25 @@ test('redaction.migration: every job and every card survives with its place, its
       ),
       [],
     );
-    for (const [i, kind] of KINDS.entries())
-      db.prepare(
-        `INSERT INTO file_jobs SELECT ?, thread_id, run_id, bot, space, ?, 'owner', 'review', 1, labels, args, checks,
-           outputs, fault, 0, NULL, created_at FROM file_jobs LIMIT 1`,
-      ).run(id('fjb', 100 + i), kind);
+  });
+});
+
+test('redaction.migration_late: a home that has had every other migration takes both, with its cards', (t) => {
+  const shipped = shippedMigrations();
+  const isMine = ({ name }: { name: string }): boolean =>
+    /_(?:redaction|cards_of_files)_and_documents\.sql$/.test(name);
+  const others = shipped.filter((m) => !isMine(m));
+  assert.equal(others.length, shipped.length - 2);
+  const old = tempStore(t, { migrations: others });
+  const thread = old.thread();
+  const before = old.raw((db) => {
+    putCard(db, 1, thread, 'secret_form');
+    return tableOf(db, 'cards');
+  });
+  old.close();
+  tempStore(t, { dir: old.dir }).raw((db) => {
+    assert.deepEqual(tableOf(db, 'cards'), before);
+    for (const [i, kind] of MINE.entries()) putCard(db, 10 + i, thread, kind);
   });
 });
 

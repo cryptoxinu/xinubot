@@ -6,10 +6,12 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './mac-items.ts';
 import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
+import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -34,10 +36,16 @@ const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && 
  * What an item does when the owner signs it, in sentences of code (R-535). The line letter by letter stands beside them and
  * is never the only thing that says it, so an item without a sentence is refused.
  */
-export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): string[] {
+export function wordsOfItem(
+  r: Reader,
+  kind: string,
+  key: string,
+  value: Json,
+  all: readonly string[] = [key],
+): string[] {
   const words =
     kind === 'thing_setting'
-      ? ofThing(r, key, value)
+      ? ofThing(r, key, value, all)
       : kind === 'bot_permission'
         ? ofBot(key, value)
         : kind === 'provider_entry'
@@ -47,8 +55,8 @@ export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): 
   return words;
 }
 
-function ofThing(r: Reader, key: string, value: Json): string[] | null {
-  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value);
+function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): string[] | null {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value, all);
   if (key === HOST_APPROVAL)
     return value === 'allow'
       ? ['Touch ID on the Mac that runs Xinu Host can approve too.', HOST_RISK]
@@ -102,6 +110,10 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   }
   const mail = mailSwitchIn(key);
   if (mail !== null) return ofMail(r, mail, value);
+  const telegram = setupIn(key);
+  if (telegram !== null) return ofTelegram(r, telegram, value);
+  const slack = slackItemIn(key);
+  if (slack !== null) return ofSlack(r, slack, value);
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
@@ -115,6 +127,30 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   return who === undefined || space === undefined || tool === undefined
     ? null
     : [ofTool(who, space, tool, value)];
+}
+
+/** Whether new messages of a workspace start work, and what bots may do in one of its conversations. */
+function ofSlack(r: Reader, item: SlackItem, value: Json): string[] | null {
+  const row = findRow(r, item.account);
+  if (row === null)
+    return value === null ? ['What was signed for a Slack account that is gone counts no more.'] : null;
+  const name = `${quote(row.label)} in ${capital(row.space)}`;
+  if (item.of === 'starts_work')
+    return value === true
+      ? [
+          `New messages in the Slack account ${name} may start the work of your automations.`,
+          'Whoever can write to you there can bring that about.',
+        ]
+      : [`New messages in the Slack account ${name} start no work any more. Reading and the digest go on.`];
+  // By its id: a name in Slack is one that others can change.
+  const place = `the conversation ${item.conversation} of the Slack account ${name}`;
+  if (value === 'none') return [`Your bots neither read nor write in ${place}.`];
+  if (value === 'write')
+    return [
+      `Your bots may draft and react in ${place}, and post there after your approval.`,
+      'A rule of yours can let a post go without asking you.',
+    ];
+  return value === null ? [`Your bots only read in ${place}.`] : null;
 }
 
 /** Whether mail leaves from an account, and whether new mail in it starts work. */
@@ -148,6 +184,17 @@ function ofMail(
         'Whoever writes to you can bring that about.',
       ]
     : [`New mail in the account ${name} starts no work any more. Reading it and the morning card go on.`];
+}
+
+/** What the bot of a Telegram connection reads and does, for the one connection that is named. */
+function ofTelegram(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null ? ['What was signed for a Telegram bot that is gone counts no more.'] : null;
+  const name = `${quote(row.label)} in ${capital(row.space)}`;
+  return value === null
+    ? [`Nothing more is read from the Telegram connection ${name}, and nothing goes out from it.`]
+    : [SETUP_WORDS, `This is for the Telegram connection ${name}.`];
 }
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */

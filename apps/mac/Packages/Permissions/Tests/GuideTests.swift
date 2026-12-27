@@ -105,15 +105,15 @@ extension GuideModel {
       ([], ["notifications", "login"]),
       (["files"], ["notifications", "login", "folders"]),
       (
-        ["apple.contacts", "apple.calendar", "apple.reminders"],
-        ["notifications", "login", "calendars", "reminders", "contacts"]
+        ["apple.contacts", "apple.calendar"],
+        ["notifications", "login", "calendars", "contacts"]
       ),
       (["desktop", "files"], ["notifications", "login", "accessibility", "screen", "folders"]),
       (
         Set(Switches.namespaces),
         [
-          "notifications", "login", "accessibility", "screen", "folders", "calendars", "reminders",
-          "contacts", "notes", "backup", "node", "full_disk",
+          "notifications", "login", "accessibility", "screen", "folders", "calendars", "contacts",
+          "backup", "node", "full_disk",
         ]
       ),
     ] as [(Set<String>, [String])])
@@ -135,11 +135,11 @@ extension GuideModel {
     await guide.open()
     await guide.look()
     #expect(mac.asked.isEmpty && mac.opened.isEmpty && mac.now.withLock { $0.on.isEmpty })
-    // Twice each of the twelve rows. What is no namespace, such as texts without asking, was not installed.
-    #expect(mac.reads.count == 24)
+    // Twice each of the ten rows. What is no namespace, such as texts without asking, was not installed.
+    #expect(mac.reads.count == 20)
     guide.close()
     await guide.look()
-    #expect(mac.reads.count == 24)
+    #expect(mac.reads.count == 20)
   }
 
   @Test func oneButtonAsksOnceAndTurnsItsSwitchOn() async {

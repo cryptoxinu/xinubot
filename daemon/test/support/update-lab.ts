@@ -173,6 +173,8 @@ export class UpdateMac {
   backup: FakeHelperOptions['backup'];
   /** What Xinu Host remembers of the owner's rules. It does not lie in the data folder. */
   memory: FakeHelperOptions['memory'];
+  /** The vault of Xinu Host, which outlives a start of the daemon. Without it each start has an empty one. */
+  vault: FakeHelperOptions['vault'];
   /** What lies in the place of the app, and the builds that a release may turn out to be. */
   placed: Build = { version: '1.0.0' };
   previous: Build | null = null;
@@ -330,6 +332,7 @@ export class UpdateMac {
         ...{ fixtures: this.#fixtures(), secrets: this.secrets, appVersion: version },
         ...(permissions === undefined ? {} : { permissions }),
         ...(this.memory === undefined ? {} : { memory: this.memory }),
+        ...(this.vault === undefined ? {} : { vault: this.vault }),
         ...(this.backup === undefined ? {} : { backup: this.backup }),
       },
       env: {

@@ -1,7 +1,7 @@
 import type { ErrandObligation } from '@xinu/proto';
 import { type PaymentFacts, isFree } from '../browser/classify.ts';
 import type { FormFacts } from '../browser/types.ts';
-import { isBooking, isOrder, plainWords } from '../browser/write-words.ts';
+import { isBooking, isJoin, isOrder, isPasswordChange, plainWords } from '../browser/write-words.ts';
 import type { Control, ControlKind } from './types.ts';
 import { isFinalWord, isStepWord } from './words.ts';
 
@@ -10,18 +10,24 @@ const books = (label: string): boolean => {
   return words !== null && isBooking(words) && !isOrder(words);
 };
 
+/** It makes an account of the owner, with or without a password. */
+const joins = (label: string): boolean => {
+  const words = plainWords(label);
+  return words === null || isJoin(words) || isPasswordChange(words);
+};
+
 /**
  * What the form binds the owner to (rule 6). `none` takes the page's own words that nothing is charged, with everything on
  * it read and no word against it. A field for a card, a frame of a payment, a sum that is said to be due and a booking
- * beside any word of money are `payment`. All else is `unknown`, and the owner sees its last press.
+ * beside any word of money are `payment`. An account, and all else is `unknown`, and the owner sees its last press.
  */
 export function obligationOf(
   p: PaymentFacts,
-  controls: readonly { name: string }[],
-  o: { isDue: boolean },
+  controls: readonly { name: string; submits: boolean }[],
+  o: { isDue: boolean; makesAccount: boolean },
 ): ErrandObligation {
   if (p.fields > 0 || p.frames > 0) return 'payment';
-  if (isFree(p)) return 'none';
+  if (isFree(p) && !o.makesAccount && !controls.some((c) => c.submits && joins(c.name))) return 'none';
   const saysMoney = p.amounts > 0 || p.chargeWords.length > 0;
   return o.isDue || (saysMoney && controls.some((c) => books(c.name))) ? 'payment' : 'unknown';
 }

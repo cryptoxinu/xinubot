@@ -262,6 +262,30 @@ public final class Store: Sendable {
       try db.execute(
         sql: "ALTER TABLE link ADD COLUMN snapshot_generation INTEGER NOT NULL DEFAULT 0")
     }
+    migrator.registerMigration("lists") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE lists (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL, json TEXT NOT NULL)
+          """)
+    }
+    migrator.registerMigration("quick questions") { db in
+      try db.execute(
+        sql: "CREATE TABLE quick (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
+    migrator.registerMigration("vault") { db in
+      // No value is here. `vault_kept` holds the sealed items that the owner wants without a connection; only the face
+      // opens one. `said`: what the list said beside the items, so who asks, and what the Mac holds.
+      try db.execute(
+        sql: """
+          CREATE TABLE vault_items (id TEXT PRIMARY KEY, position INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_kept (id TEXT PRIMARY KEY, version INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1), is_read INTEGER NOT NULL DEFAULT 0, set_up INTEGER NOT NULL DEFAULT 0,
+            opens INTEGER NOT NULL DEFAULT 0, changes INTEGER NOT NULL DEFAULT 0, said TEXT);
+          INSERT INTO vault_state (id) VALUES (1);
+          """)
+    }
     return migrator
   }
 }

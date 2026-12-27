@@ -100,6 +100,28 @@ import XinuCardsTesting
     #expect(desk.reading["thr_2"] == nil)
   }
 
+  @MainActor private final class Told { var times = 0 }
+
+  /// The talk hears of a scroll before its rows do. Until then a row still says where it lay.
+  @Test func aRowThatHasNotHeardOfTheScrollIsNotAsked() {
+    let rows = RowsInView()
+    let items = (1...3).map { TimelineItem(row: .moment($0), space: 0) }
+    let told = Told()
+    rows.watch(items[1].id) { told.times += 1 }
+    rows.moved(items[0].id, to: .init(top: -90, bottom: -10, at: 510))
+    rows.moved(items[1].id, to: .init(top: 10, bottom: 50, at: 610))
+    #expect(told.times == 1)
+    #expect(rows.row(in: items, room: 700) == KeptPlace.Row(id: items[1].id, at: 610))
+    #expect(rows.row(in: items, room: 5) == nil)
+    rows.offset = 3500
+    #expect(rows.settled(items[1].id) == nil)
+    rows.moved(items[1].id, to: .init(top: 14, bottom: 54, at: 3514))
+    #expect(rows.settled(items[1].id) == KeptPlace.Row(id: items[1].id, at: 3514))
+    rows.unwatch()
+    rows.moved(items[1].id, to: .init(top: 0, bottom: 40, at: 3514))
+    #expect(told.times == 2)
+  }
+
   @Test func onlyFollowingTheEndClearsTheSavedLine() {
     let desk = Desk()
     desk.go(.thread("thr_1"))

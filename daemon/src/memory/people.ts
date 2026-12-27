@@ -1,4 +1,5 @@
-import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { EntityOther, Json, Labels, Origin } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { type Handle, partOf } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -30,6 +31,16 @@ import {
   textOfEntries,
   without,
 } from './people-handles.ts';
+import { nameOfBoth, rank, sourceOf } from './people-names.ts';
+import {
+  type JoinedRow,
+  type Kept,
+  type Parts,
+  type Side,
+  type Step,
+  partsOf,
+  saidOfAll,
+} from './people-parts.ts';
 
 export type { ContactCard } from './people-cards.ts';
 export { handleFrom, isSame } from './people-handles.ts';
@@ -42,6 +53,11 @@ export interface Person {
   audience: string | null;
   audienceConfirmed: boolean;
   voicePin: string | null;
+}
+/** Somebody as they would be after a split. */
+export interface PersonPart extends Omit<Person, 'entityId'> {
+  /** Null: there is no record of them yet. */
+  entityId: string | null;
 }
 /** Where people are looked for, and where their addresses come from. */
 export interface PeopleContext {
@@ -92,8 +108,15 @@ export interface People {
   /** The owner has said that these are two: a person, and another one or an address. They are not asked again. */
   apart(t: Tx, entityId: string, other: string): void;
   areApart(r: Reader, entityId: string, other: string): boolean;
-  /** The owner only. */
+  /**
+   * The owner only. Gives the other one of the two, who is not of this id: whoever was joined comes back, with the addresses
+   * that were not picked where the owner picked those of the one at hand.
+   */
   split(t: Tx, entityId: string, handles: Handle[]): Person;
+  /** What `split` would make of them, and it changes nothing. */
+  parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart };
+  /** What each of them consists of, as a text that is another one as soon as anything of it changes. By their ids. */
+  states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string>;
   /** The owner only. */
   pinVoice(t: Tx, entityId: string, voice: string | null): Person;
   narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
@@ -107,9 +130,6 @@ declare module '../host.ts' {
 
 const RECENT_MS = 90 * 24 * 60 * 60_000;
 const SELECT = "SELECT * FROM entities WHERE kind = 'person'";
-/** Whose word on a name counts more. */
-const RANK: readonly Origin[] = ['untrusted', 'system', 'agent', 'imported', 'owner'];
-const rank = (o: Origin): number => RANK.indexOf(o);
 
 export const personOf = (row: Row): Person => ({
   ...{ entityId: String(row['id']), name: String(row['name']) },
@@ -131,15 +151,18 @@ const holderOf = (row: Row): Holder => {
     isConfirmed: p.audienceConfirmed || p.voicePin !== null,
   };
 };
-/** What a join has changed, for the way back. */
-type Kept = Pick<Person, 'audience' | 'audienceConfirmed' | 'voicePin' | 'name'> & { handles: Json[] };
+/** What a join or a split has changed, for the way back. */
 const keptOf = (row: Row): Kept => {
   const { audience, audienceConfirmed, voicePin, name } = personOf(row);
   return {
     ...{ audience, audienceConfirmed, voicePin, name },
+    ...{ origin: row['origin'] as Origin, beforeCard: beforeOf(row) },
     handles: JSON.parse(String(row['handles'])) as Json[],
   };
 };
+const partIn = ({ id, entries, name, audience, audienceConfirmed, voicePin }: Side): PersonPart => ({
+  ...{ entityId: id, name, audience, audienceConfirmed, voicePin, handles: entries.map(knownIn) },
+});
 
 export interface PeopleParts {
   clock: Clock;
@@ -425,23 +448,20 @@ export class StoredPeople implements People {
     if (a['space'] !== b['space']) throw new XinuError('not_found', 'there is no such person in this space');
     const [mine, theirs] = [entriesIn(a['handles']), entriesIn(b['handles'])];
     const gained = without(theirs, mine);
-    const said = [into, from].flatMap((p) =>
-      p.audienceConfirmed && p.audience !== null ? [p.audience] : [],
+    const { isDivided, answers, ...both } = saidOfAll([into, from]);
+    const { isTheirs } = nameOfBoth(
+      { name: into.name, origin: a['origin'] as Origin },
+      { origin: b['origin'] as Origin },
     );
-    const pins = new Set([into.voicePin, from.voicePin].filter((v) => v !== null));
-    // One answer beside another one's voice would be neither of the two that the owner gave.
-    const isDivided = new Set(said).size > 1 || pins.size > 1;
-    const audience = isDivided ? null : (said[0] ?? into.audience ?? from.audience);
-    const isTheirName = into.name.includes('@') || rank(b['origin'] as Origin) > rank(a['origin'] as Origin);
-    const origin = isTheirName ? b['origin'] : a['origin'];
+    const origin = isTheirs ? b['origin'] : a['origin'];
     const labels = { ...unionLabels(labelsIn(a), labelsIn(b)), untrusted: origin === 'untrusted' };
     t.prepare(
       `UPDATE entities SET name = ?, handles = ?, audience = ?, audience_confirmed = ?, voice_pin = ?, origin = ?,
          labels = ?, card_names = ?, origin_before_card = ? WHERE id = ?`,
     ).run([
-      isTheirName ? from.name : into.name,
+      isTheirs ? from.name : into.name,
       textOfEntries(joined(mine, theirs)),
-      ...[audience, !isDivided && said.length > 0 ? 1 : 0, isDivided ? null : ([...pins][0] ?? null)],
+      ...[both.audience, both.audienceConfirmed ? 1 : 0, both.voicePin],
       ...[String(origin), JSON.stringify(labels)],
       ...[JSON.stringify({ ...cardNamesOf(b), ...cardNamesOf(a) }), beforeJoined(a, b), into.entityId],
     ]);
@@ -460,7 +480,7 @@ export class StoredPeople implements People {
       this.#p.clock.now(),
     );
     if (gained.length > 0) this.#tell(t, String(a['space']), into.entityId, gained);
-    if (isDivided) this.#p.divided(t, String(a['space']), now, [...new Set(said)]);
+    if (isDivided) this.#p.divided(t, String(a['space']), now, [...new Set(answers)]);
     return now;
   }
   #tell(t: Tx, space: string, id: string, added: Handle[]): void {
@@ -477,8 +497,8 @@ export class StoredPeople implements People {
       this.#tell(t, ctx.space, id, [h]);
     } else if (holder.entityId !== id) {
       // Somebody with other addresses keeps those: only this one was said to belong elsewhere.
-      const from = holder.handles.length > 1 ? this.split(t, holder.entityId, [h]).entityId : holder.entityId;
-      this.merge(t, id, from, 'owner');
+      if (holder.handles.length > 1) this.split(t, holder.entityId, [h]);
+      this.merge(t, id, this.byHandle(t, ctx, h)?.entityId ?? holder.entityId, 'owner');
     }
     const now = this.#row(t, id)['handles'];
     this.#setEntries(t, id, now, saidOf(entriesIn(now), h));
@@ -492,86 +512,107 @@ export class StoredPeople implements People {
     return areTwo(r, entityId, other);
   }
 
-  split(t: Tx, entityId: string, handles: Handle[]): Person {
-    const row = this.#row(t, entityId);
-    const [space, id] = [String(row['space']), String(row['id'])];
-    const p = personOf(row);
+  states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string> {
+    const joined = Map.groupBy(
+      r
+        .prepare(
+          'SELECT merged_into AS into_id, id FROM entities WHERE merged_into IN (SELECT value FROM json_each(?)) ORDER BY id',
+        )
+        .all([JSON.stringify(all.map((p) => p.entityId))]),
+      (row) => String(row['into_id']),
+    );
+    return new Map(
+      all.map(({ entityId, handles, ...p }) => {
+        const addresses = handles.map((h) => JSON.stringify([h.kind, h.value, h.accountId ?? null])).sort();
+        const whole = [p.name, p.audience, p.audienceConfirmed, p.voicePin, addresses];
+        const ids = (joined.get(entityId) ?? []).map((row) => String(row['id']));
+        return [entityId, sha256Hex(JSON.stringify([entityId, ...whole, ids])).slice(0, 32)];
+      }),
+    );
+  }
+
+  parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart } {
+    const { stays, goes, isTurned } = this.#partsOf(r, this.#row(r, entityId), handles);
+    return isTurned
+      ? { picked: partIn(stays), rest: partIn(goes) }
+      : { picked: partIn(goes), rest: partIn(stays) };
+  }
+  #partsOf(r: Reader, row: Row, handles: readonly Handle[]): Parts {
     const entries = entriesIn(row['handles']);
-    const theirs = entries.filter((h) => isAmong(handles, h));
-    if (theirs.length === 0 || theirs.length !== handles.length || theirs.length === p.handles.length)
+    const picked = entries.filter((h) => isAmong(handles, h));
+    if (picked.length === 0 || picked.length !== handles.length || picked.length === entries.length)
       throw new XinuError('invalid_argument', 'give some of the addresses of this person, and not all', {
         field: 'handles',
       });
-    // Whoever had just these before gets their own row back, with their name and what the owner had said of them.
-    const back = t
+    const id = String(row['id']);
+    const rows = r
       .prepare(`${SELECT} AND merged_into = ? ORDER BY created_at, id`)
       .all([id])
-      .find((x) => {
-        const had = personOf(x).handles;
-        return had.length > 0 && without(had, theirs).length === 0;
+      .map((x): JoinedRow => ({ ...keptOf(x), id: String(x['id']), origin: x['origin'] as Origin }));
+    return partsOf({ id, now: keptOf(row), rows, steps: this.#stepsOf(r, id), picked });
+  }
+  /** All that was joined to somebody and parted from them, the oldest first. Null for a note that a purge has emptied. */
+  #stepsOf(r: Reader, id: string): (Step | null)[] {
+    return r
+      .prepare(
+        `SELECT op, before, after FROM memory_audit WHERE op IN ('people_join', 'people_split') AND target = ?
+         ORDER BY rowid`,
+      )
+      .all([id])
+      .map((x): Step | null => {
+        if (typeof x['before'] !== 'string' || typeof x['after'] !== 'string') return null;
+        const [before, after] = [x['before'], x['after']].map((text) => JSON.parse(text) as unknown);
+        if (x['op'] === 'people_split')
+          return { before: before as Kept, after: (after as { stays?: Kept }).stays ?? null };
+        const { into, from } = before as { into: Kept; from: { id: string } };
+        return { from: from.id, before: into, after: after as Kept };
       });
-    const before = back === undefined ? null : this.#beforeJoin(t, id, String(back['id']), keptOf(row));
-    const rest = without(entries, theirs);
+  }
+
+  split(t: Tx, entityId: string, handles: Handle[]): Person {
+    const row = this.#row(t, entityId);
+    const [space, id] = [String(row['space']), String(row['id'])];
+    const { stays, goes, along } = this.#partsOf(t, row, handles);
     const names = cardNamesOf(row);
-    t.prepare(
-      `UPDATE entities SET handles = ?, card_names = ?, audience = ?, audience_confirmed = ?, voice_pin = ?
-       WHERE id = ?`,
-    ).run([
-      ...[textOfEntries(rest), JSON.stringify(namesFor(names, rest, theirs))],
-      ...(before === null
-        ? [p.audience, p.audienceConfirmed ? 1 : 0, p.voicePin]
-        : [before.audience, before.audienceConfirmed ? 1 : 0, before.voicePin]),
-      id,
-    ]);
-    let other: Person;
-    if (back === undefined) {
+    this.#becomes(t, row, stays, namesFor(names, stays.entries, goes.entries));
+    const theirNames = namesFor(names, goes.entries, stays.entries);
+    let otherId = goes.id;
+    if (otherId === null) {
+      const from = { space, privateSources: labelsIn(row).privateSources };
       const origin = row['origin'] as Origin;
-      other = this.#insert(
-        t,
-        { space, privateSources: labelsIn(row).privateSources },
-        theirs,
-        p.name,
-        origin,
-        namesFor(names, theirs, rest),
-      );
-      t.prepare('UPDATE entities SET origin_before_card = ? WHERE id = ?').run([
-        ...[beforeOf(row), other.entityId],
-      ]);
+      otherId = this.#insert(t, from, goes.entries, goes.name, origin, theirNames).entityId;
+      t.prepare('UPDATE entities SET origin_before_card = ? WHERE id = ?').run([beforeOf(row), otherId]);
     } else {
+      t.prepare('UPDATE entities SET merged_into = NULL WHERE id = ?').run([otherId]);
+      const back = this.#row(t, otherId);
       // By what a book called them before they were joined, and by what one has said of these addresses since.
-      const theirNames = { ...namesFor(names, theirs, rest), ...cardNamesOf(back) };
-      t.prepare('UPDATE entities SET merged_into = NULL, handles = ?, card_names = ? WHERE id = ?').run([
-        ...[textOfEntries(theirs), JSON.stringify(theirNames), String(back['id'])],
-      ]);
-      other = personOf(this.#row(t, String(back['id'])));
+      this.#becomes(t, back, goes, { ...theirNames, ...cardNamesOf(back) });
+      for (const one of along)
+        t.prepare('UPDATE entities SET merged_into = ? WHERE id = ?').run([otherId, one]);
     }
     note(
       t,
       {
         ...{ op: 'people_split', target: id, origin: 'owner' as const },
         before: JSON.stringify(keptOf(row)),
-        after: JSON.stringify({ other: other.entityId }),
+        after: JSON.stringify({ other: otherId, stays: keptOf(this.#row(t, id)) }),
       },
       this.#p.clock.now(),
     );
-    this.apart(t, id, other.entityId);
-    return other;
+    this.apart(t, id, otherId);
+    return personOf(this.#row(t, otherId));
   }
-  /** What the owner had said of the one before the other came, unless they have said something since. */
-  #beforeJoin(r: Reader, into: string, from: string, now: Kept): Kept | null {
-    const row = r
-      .prepare(
-        `SELECT before, after FROM memory_audit WHERE op = 'people_join' AND target = ?
-           AND json_valid(before) AND before ->> '$.from.id' = ? ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get([into, from]);
-    if (row === undefined) return null;
-    const [was, then] = [
-      (JSON.parse(String(row['before'])) as { into: Kept }).into,
-      JSON.parse(String(row['after'])) as Kept,
-    ];
-    const said = (k: Kept): string => JSON.stringify([k.audience, k.audienceConfirmed, k.voicePin]);
-    return said(then) === said(now) ? was : null;
+  #becomes(t: Tx, row: Row, side: Side, names: CardNames): void {
+    const { name, origin = row['origin'] as Origin, beforeCard = beforeOf(row) } = side;
+    const labels = { ...labelsIn(row), untrusted: origin === 'untrusted' };
+    t.prepare(
+      `UPDATE entities SET name = ?, handles = ?, card_names = ?, audience = ?, audience_confirmed = ?, voice_pin = ?,
+         origin = ?, origin_before_card = ?, labels = ? WHERE id = ?`,
+    ).run([
+      ...[name, textOfEntries(side.entries), JSON.stringify(names)],
+      ...[side.audience, side.audienceConfirmed ? 1 : 0, side.voicePin],
+      ...[origin, beforeCard, JSON.stringify(labels), String(row['id'])],
+    ]);
   }
 
   pinVoice(t: Tx, entityId: string, voice: string | null): Person {
@@ -766,11 +807,15 @@ export function narrowed<P>(
 }
 
 /** The other rows of a space that have a name: organisations and places. */
-export const othersOf = (r: Reader, space: string): JsonObject[] =>
+export const othersOf = (r: Reader, space: string): EntityOther[] =>
   r
     .prepare(
-      `SELECT id, kind, name FROM entities WHERE space = ? AND kind IN ('org', 'place') AND merged_into IS NULL
+      `SELECT id, kind, name, origin FROM entities WHERE space = ? AND kind IN ('org', 'place') AND merged_into IS NULL
        ORDER BY name, id`,
     )
     .all([space])
-    .map((x) => ({ entityId: String(x['id']), kind: String(x['kind']), name: String(x['name']) }));
+    .map((x) => ({
+      ...{ entityId: String(x['id']), name: String(x['name']) },
+      kind: x['kind'] === 'org' ? 'org' : 'place',
+      ...sourceOf(x),
+    }));

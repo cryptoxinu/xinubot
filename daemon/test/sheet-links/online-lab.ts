@@ -4,6 +4,7 @@ import { Drives } from '../../src/connections/files/drives.ts';
 import { googleDrive } from '../../src/connections/files/google.ts';
 import { insertRow } from '../../src/connections/rows.ts';
 import { DocFiles } from '../../src/documents/index.ts';
+import { OnlineReads } from '../../src/documents/online/reads.ts';
 import { Snapshots } from '../../src/documents/online/source.ts';
 import { ParserProcess } from '../../src/documents/parser-process.ts';
 import { DocumentReader } from '../../src/documents/reader.ts';
@@ -66,6 +67,7 @@ const documents = (folder: string): DaemonModule => ({
       new DocumentReader({
         files: () => assert.fail('no file on this Mac is read'),
         ...{ store, cloud: () => h.optional('cloudFiles'), seen: new Snapshots(clock) },
+        reads: new OnlineReads({ clock, store }),
         parser: new ParserProcess({ folder, clock, sandbox: () => new PlainRunner() }),
         references: new DocFiles({ clock, store, newId: idMaker(clock), search: () => null }),
         later: () => undefined,

@@ -171,6 +171,14 @@ export class UpdateFiles {
     if (!this.owesPurge()) this.#put('purge-owed', { v: 1 });
   }
 
+  /** The vault got a key that the copy of the data does not know. */
+  hasNewKey(): boolean {
+    return existsSync(join(this.folder, 'key-changed.json'));
+  }
+  noteNewKey(): void {
+    if (!this.hasNewKey()) this.#put('key-changed', { v: 1 });
+  }
+
   /** `but`: the image that stays when it is there. Whoever uses it looks at its digest first. */
   emptyStaging(but: string): void {
     if (!existsSync(this.image(but))) this.dropStaging();
@@ -192,7 +200,7 @@ export class UpdateFiles {
   done(which: 'journal' | 'back', how?: 'and goes on'): void {
     if (which === 'journal') this.dropListener();
     if (which === 'journal' && how === undefined) this.dropStaging();
-    if (which === 'journal') this.#drop('purge-owed.json');
+    if (which === 'journal') for (const name of ['purge-owed.json', 'key-changed.json']) this.#drop(name);
     this.#drop(`${which}.json`);
   }
   #drop(name: string): void {

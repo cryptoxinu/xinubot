@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, WishesAnswer } from '../../../proto/gen/ts/index.ts';
-import { registerBuilder } from '../../../daemon/src/tools/not-yet.ts';
+import { canBuild, registerBuilder } from '../../../daemon/src/tools/not-yet.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -80,4 +80,32 @@ test('OJ30: one request for each kind of “not yet”: why, the nearest thing, 
     ['failed'],
     'no step says that it was done',
   );
+});
+
+test('OJ30: the daemon as it ships offers a job for what a job can do, once, and no system, which nothing builds yet', async (t) => {
+  const asks = (seen: Seen): Turn => {
+    const text = textOf(seen);
+    const since = text.slice(text.lastIndexOf('Please: '));
+    const said = /unsupported \(\w+\): [^"]*/.exec(since)?.[0];
+    if (said !== undefined) return { events: [{ text: said.replaceAll('\\n', ' ') }, { stop: 'end' }] };
+    return since.startsWith('Please: rule') ? call('house', { op: 'rule' }) : call('desk', { op: 'go' });
+  };
+  const desk = fakeTool('desk', { go: { does: () => words('', { notYet: 'trips' }) } }, { notYet });
+  const d = await wholeDaemon(t, asks, { tools: [desk] });
+  for (const part of ['scheduler', 'skills', 'house']) assert.equal(await d.host.need(part), 'ready');
+  assert.deepEqual([canBuild('job'), canBuild('skill'), canBuild('system')], [true, true, false]);
+  const thread = await d.thread();
+  const ask = async (what: string): Promise<string> => {
+    const { runId } = await d.phone.send(thread, `Please: ${what}`);
+    assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+    const [said] = d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", runId as string);
+    return (JSON.parse(String(said?.['blocks'])) as { text: string }[]).map((b) => b.text).join(' ');
+  };
+  const rule = await ask('rule');
+  assert.match(rule, /^unsupported \(not_built\): Rules for the home are not built yet\./);
+  assert.match(rule, /Offer once to build a job that does it\./);
+  assert.ok(!(await ask('rule')).includes('Offer'), 'the offer comes once');
+  const trips = await ask('trips');
+  assert.ok(trips.includes(notYet.trips.what) && trips.includes(notYet.trips.nearest), trips);
+  assert.ok(!trips.includes('Offer'), trips);
 });

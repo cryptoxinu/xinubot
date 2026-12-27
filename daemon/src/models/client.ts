@@ -123,7 +123,7 @@ export class FallbackClient implements ModelClient {
       if (ignored > 0) log().info('models.order_ignored', { entries: ignored });
       const named = [...wanted, ...told.map((s) => s.ref)];
       const silent = req.chain.filter((c) => !named.some((r) => covers(c, r)));
-      health.set('order', 'ok', '');
+      if (req.aside !== true) health.set('order', 'ok', '');
       const detail = 'it was left out when the models were put in order';
       return {
         refs: wanted,
@@ -131,11 +131,12 @@ export class FallbackClient implements ModelClient {
       };
     } catch (e) {
       log().error('models.order', e);
-      health.set(
-        'order',
-        'misconfigured',
-        'The order of the models could not be worked out; the chain is used as it is.',
-      );
+      if (req.aside !== true)
+        health.set(
+          'order',
+          'misconfigured',
+          'The order of the models could not be worked out; the chain is used as it is.',
+        );
       return { refs: req.chain, left: [] };
     }
   }
@@ -253,7 +254,10 @@ export class FallbackClient implements ModelClient {
         const { failure, hadOutput } = out;
         if (failure.lost !== undefined) marks.lost = failure.lost;
         if (out.isPaid) marks.paid = [...(marks.paid ?? []), ref];
-        if (hadOutput || !(movesOn(failure.code) || failure.misplaced === true)) {
+        // What a limit leads to is written down for the real bots alone, so nothing would hold the next one to it (R-148).
+        const isHeld =
+          req.aside === true && (failure.code === 'provider_quota' || failure.cools === 'profile');
+        if (hadOutput || isHeld || !(movesOn(failure.code) || failure.misplaced === true)) {
           yield failed(failure.code, `${ref.provider}: ${failure.detail}`, { ref, hadOutput, ...marks });
           return;
         }
@@ -390,7 +394,7 @@ export class FallbackClient implements ModelClient {
       leaving: () => ticket?.check(),
       onHeaders: (h) => {
         const seen = quotaIn(h, clock.now());
-        if (seen !== null) this.quota.set(profileKey(profile), seen);
+        if (seen !== null && req.aside !== true) this.quota.set(profileKey(profile), seen);
       },
     });
 
@@ -461,15 +465,17 @@ export class FallbackClient implements ModelClient {
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
-      if (failure === null) this.#recovered(profile, ref.model, before);
-      else if (!transport.broken) this.#note(profile, ref, failure);
+      const isOurs = req.aside !== true;
+      if (failure === null) {
+        if (isOurs) this.#recovered(profile, ref.model, before);
+      } else if (!transport.broken && isOurs) this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
       const bill = (ticket as Ticket | null)?.bill ?? null;
       // A connection that broke once says nothing yet about the provider. What cost nothing is asked once more at once;
       // where the provider may have had the request and may bill it, only when the caller wants that.
       const isFree = (bill?.costMicro ?? 0) === 0;
       const repeats = transport.broken && (req.repeatsBroken?.() ?? (mayRepeat && isFree));
-      if (failure !== null && transport.broken && !repeats) this.#note(profile, ref, failure);
+      if (failure !== null && transport.broken && !repeats && isOurs) this.#note(profile, ref, failure);
       if (signal.aborted) return { kind: 'gone' };
       if (bill !== null) yield { type: 'usage', ref, ...bill };
       if (failure !== null && repeats) return { kind: 'again' };

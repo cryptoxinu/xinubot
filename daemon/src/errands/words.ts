@@ -16,20 +16,51 @@ const FINAL = list(`
   envoyer*, soumettre*, postuler, candidater, deposer, terminer, s inscrire, valider, valider et envoyer, demander, inscription
   enviar*, presentar*, solicitar, postular, inscribirse, registrarse, finalizar, terminar
 `);
-/** The site says that it has it. */
+/** What somebody sends to a site, as the site calls it. */
+const SENT_THING = list(`
+  application, request, enquiry, inquiry, registration, submission, message, booking, reservation, form, details, information, response, answers, rsvp, entry
+  bewerbung, anfrage, anmeldung, registrierung, nachricht, buchung, reservierung, formular, angaben, einsendung, mitteilung, antrag, antwort
+  candidature, demande, inscription, message, reservation, formulaire, reponse
+  solicitud, inscripcion, mensaje, reserva, formulario, registro, respuesta, candidatura
+`);
+/** What has become of it. */
+const HAS_IT = list(`
+  received, submitted, sent, confirmed, complete, completed, successful, successfully
+  erhalten, eingegangen, gesendet, abgeschickt, ubermittelt, eingereicht, bestatigt, erfolgreich
+  recu, recue, envoye, envoyee, confirme, confirmee, enregistre, enregistree, transmis, transmise
+  recibido, recibida, enviado, enviada, confirmado, confirmada, registrada, completado, completada
+`);
+/** Of what has not happened yet, or only might. */
+const NOT_SURE = list(`
+  will, if, when, once, not, no, please, until, before, must, should, can, could, may, would, to be, unless, never, cannot
+  wird, werden, wenn, falls, sobald, nicht, kein*, bitte, muss, mussen, soll, sollte, kann, konnen, bevor, bis
+  si, quand, lorsque, des que, sera, seront, pas, doit, doivent, veuillez, avant, peut
+  cuando, sera, seran, no, debe, deben, por favor, antes, puede, una vez
+`);
+const THANKS = list(`
+  thank you for, thanks for, vielen dank fur, danke fur, merci pour, merci de votre, gracias por
+`);
+/** What somebody is thanked for that is a word of doing. */
+const DONE = list(`
+  applying, registering, contacting, subscribing, joining, booking, signing up, getting in touch, reaching out
+`);
+/** Whole sentences of a site that has it, whatever it calls what it got. */
 const RECEIPT = list(`
-  thank you for*, thanks for*, we have received, we received, has been received, have been received, was received, successfully submitted, submitted successfully, has been submitted, has been sent, was sent
-  application received, request received, submission received, message received, message sent, registration complete, registration confirmed, you are registered, you re registered, you are on the list, you re on the list, booking confirmed, reservation confirmed, is confirmed
-  vielen dank fur*, danke fur*, haben wir erhalten, wir haben ihre*, wir haben deine*, erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, wurde gesendet, wurde ubermittelt, wurde eingereicht, ist eingegangen, eingangsbestatigung, reservierung bestatigt, buchung bestatigt, ist bestatigt
-  merci pour*, merci de*, nous avons bien recu, nous avons recu, a bien ete envoye, a bien ete envoyee, a ete envoye, a ete envoyee, a bien ete recu, a bien ete recue, reservation confirmee, est confirmee, inscription confirmee
-  gracias por*, hemos recibido, se ha enviado, ha sido enviado, ha sido enviada, enviado correctamente, enviada correctamente, ha sido recibida, ha sido recibido, reserva confirmada, esta confirmada, registro completado
+  successfully submitted, submitted successfully, successfully sent, sent successfully, you are registered, you re registered, you have been registered, you are signed up, you re signed up, you are on the list, you re on the list, you re on the waitlist, you are on the waitlist
+  erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, sie sind angemeldet, sie sind registriert, eingangsbestatigung
+  vous etes inscrit, vous etes inscrite, envoye avec succes
+  enviado correctamente, enviada correctamente, enviado con exito, enviada con exito, esta registrado, esta registrada
 `);
 /** What stands on a page that has it and says no: a thank you there proves nothing. */
 const NOT_YET = list(`
   not been submitted, not submitted, not been sent, not sent, not yet submitted, not complete, incomplete, could not be*, something went wrong, an error*, error occurred, please try again, try again later, failed, before you submit, please confirm your email to complete, to complete your*
+  closed, expired, denied, declined, rejected, refused, no longer, unavailable, not available, timed out, is filled, been filled, already filled, was filled, not accepted, invalid, blocked, forbidden
   nicht gesendet, nicht ubermittelt, nicht eingereicht, noch nicht*, fehler*, fehlgeschlagen, bitte versuchen sie*, erneut versuchen, unvollstandig, ein letzter schritt
+  abgelaufen, beendet, abgelehnt, geschlossen, nicht mehr, nicht verfugbar, verweigert, ungultig, bereits besetzt, gesperrt
   pas ete envoye, pas ete envoyee, n a pas ete*, une erreur*, veuillez reessayer, reessayez, echec*, incomplet, incomplete
+  expire, expiree, refuse, refusee, ferme, fermee, n est plus, indisponible, recommencer, pourvu, invalide, bloque, bloquee
   no se ha enviado, no ha sido*, no se pudo*, un error*, intentalo de nuevo, intentelo de nuevo, fallo, incompleto, incompleta
+  caducado, caducada, denegado, denegada, rechazado, rechazada, cerrado, cerrada, ya no, no disponible, agotado, cubierta, bloqueado
 `);
 /** A box that agrees to something. */
 const TERMS = list(`
@@ -77,7 +108,34 @@ export const isNoChoice = (text: string): boolean => {
 export const wantsAccount = says(WANTS_ACCOUNT);
 /** Words that something is missing or went wrong. Beside them no word of receipt counts. */
 export const saysFailed = says(NOT_YET);
-export const saysReceived = (text: string): boolean => says(RECEIPT)(text) && !saysFailed(text);
+
+type Words = readonly string[];
+/** Where one of these stands in the sentence, by its first word. */
+const placesOf = (phrases: readonly Words[], words: Words): number[] =>
+  words.flatMap((_, i) => (phrases.some((p) => at(p, words, i)) ? [i] : []));
+/** So many words can stand between a thing and what became of it: "your application for this job has been received". */
+const NEAR = 6;
+/** So many between the thanks and what they are for: "thank you for your job application". */
+const NEXT = 3;
+function isReceipt(words: Words): boolean {
+  // They thank for what they have, and never for a visit or for an interest.
+  const isThanks = THANKS.some((p) =>
+    placesOf([p], words).some((i) => {
+      const from = i + p.length;
+      return placesOf([...SENT_THING, ...DONE], words).some((k) => k >= from && k < from + NEXT);
+    }),
+  );
+  if (isThanks) return true;
+  const isSure = (upTo: number): boolean => placesOf(NOT_SURE, words.slice(0, upTo)).length === 0;
+  if (placesOf(RECEIPT, words).some(isSure)) return true;
+  const things = placesOf(SENT_THING, words);
+  return placesOf(HAS_IT, words).some(
+    (i) => isSure(Math.max(i, ...things)) && things.some((k) => Math.abs(k - i) <= NEAR),
+  );
+}
+/** The site says in one sentence that what was sent to it is there. Words of failure anywhere beside it take that back. */
+export const saysReceived = (text: string): boolean =>
+  !saysFailed(text) && text.split(/[.!?\n]+/).some((s) => isReceipt(plainWords(s) ?? []));
 
 /**
  * What follows a word for a number of a case: letters and digits, with at least three digits. A word without any is passed

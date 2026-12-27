@@ -2,6 +2,7 @@ import type { Part } from '../part.ts';
 import { automations } from './automations.ts';
 import { bots } from './bots.ts';
 import { choices } from './choices.ts';
+import { composed } from './composed.ts';
 import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
 import { earlier } from './earlier.ts';
@@ -50,6 +51,7 @@ export const PARTS: readonly Part[] = [
     pictures,
     sheets,
     onlineSheets,
+    composed,
     views,
     vault,
     connection,

@@ -392,15 +392,20 @@ extension Rules {
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
 
-  /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere.
+  /// What is less is the dust of a sum such as 0.1 + 0.2 - 0.3.
+  private static let least = 1e-9
+
+  /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere. What is not nothing never reads as 0.
   public static func sayNumber(_ n: Double, unit: String = "", decimals: Int? = nil) -> String {
     let size = abs(n)
     let money = unit.firstMatch(of: /^(?:[€$£¥]|[A-Z]{3})/) != nil
     let whole = tidy(size) == tidy(size).rounded()
-    let places = decimals ?? (whole ? 0 : 2)
+    let isSmall = decimals == nil && size >= least && size < 0.005
+    // Two digits of it, wherever they begin.
+    let places = isSmall ? 1 - Int(log10(size).rounded(.down)) : decimals ?? (whole ? 0 : 2)
     let scale = pow(10, Double(places))
     var text = String(format: "%.\(places)f", half(tidy(size * scale)) / scale)
-    if decimals == nil, !money, text.contains(".") {
+    if decimals == nil, !money || isSmall, text.contains(".") {
       while text.hasSuffix("0") { text.removeLast() }
       if text.hasSuffix(".") { text.removeLast() }
     }

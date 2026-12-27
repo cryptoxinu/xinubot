@@ -11,7 +11,7 @@ import { asWords } from './grammar.ts';
 import { type Ability, type Kind, LIGHT, asActs, isAct, shownText, stateOf } from './model.ts';
 import { MAX_ALIAS } from './names.ts';
 import { OWNER, type PartRow, readGroups, readNames, readPart, readParts, readRooms } from './rows.ts';
-import { needsSignature } from './runs.ts';
+import { movedBy, needsSignature } from './runs.ts';
 import { changed, changedPart } from './values.ts';
 import * as words from './words.ts';
 
@@ -59,8 +59,17 @@ export class Edits {
     if (p.leaveAlone !== undefined) set('leave_alone', p.leaveAlone ? 1 : 0);
     if (p.order !== undefined) set('ord', p.order);
     // The one place that both ways to say it pass, the app's and the bot's.
-    if (p.heats === true || (p.runs !== undefined && needsSignature(row.kind, p.runs))) {
-      set('limits', JSON.stringify({ ...row.limits, heats: true }));
+    const { unsaid } = row.limits;
+    const moved = p.runs === undefined || unsaid === undefined ? undefined : movedBy(row.kind, p.runs);
+    const heats =
+      moved === undefined ? p.runs !== undefined && needsSignature(row.kind, p.runs) : moved === 'heats';
+    const limits = { ...row.limits, ...(moved === undefined ? {} : { unsaid: moved === 'unclear' }) };
+    if (moved !== undefined) set('limits', JSON.stringify(limits));
+    if (moved === 'unclear' && p.runs !== '') said.push(words.isUnclear(p.name ?? row.name, p.runs ?? ''));
+    if (moved === 'harmless' && unsaid === true && row.limits.heats !== true)
+      said.push(words.isHarmless(p.name ?? row.name));
+    if (p.heats === true || heats) {
+      set('limits', JSON.stringify({ ...limits, heats: true }));
       set('class_floor', 'guarded');
       if (row.limits.heats !== true) said.push(words.guardedNow(p.name ?? row.name));
     }
@@ -75,8 +84,11 @@ export class Edits {
     if (row.name !== name) throw new XinuError('conflict', 'this thing has another name now');
     // What he once said it runs would say the opposite.
     const isOver = row.runs !== undefined && needsSignature(row.kind, row.runs);
+    const runs = isOver ? null : (row.runs ?? null);
+    // That it does not heat says nothing of a door.
+    const unsaid = row.limits.unsaid === undefined ? undefined : movedBy(row.kind, runs ?? '') !== 'harmless';
     t.prepare('UPDATE house_parts SET limits = ?, class_floor = NULL, runs = ? WHERE id = ?').run([
-      ...[JSON.stringify({ ...row.limits, heats: undefined }), isOver ? null : (row.runs ?? null), id],
+      ...[JSON.stringify({ ...row.limits, heats: undefined, unsaid }), runs, id],
     ]);
     changedPart(t, id);
   }

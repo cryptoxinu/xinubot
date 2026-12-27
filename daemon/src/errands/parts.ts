@@ -24,6 +24,8 @@ export interface ErrandParts {
   answers: () => Answers;
   trackers: () => Pick<Trackers, 'writeRecord'>;
   signals: () => Pick<EngineSignals, 'reviewEnded'>;
+  /** What was read of its page is not kept any longer. */
+  forget: (id: string) => void;
 }
 export const TOOL = 'errand';
 

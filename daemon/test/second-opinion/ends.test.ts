@@ -141,6 +141,33 @@ test('second.back_said: "never mind" takes it back without a model, and means no
   assert.equal(d.script.seen.length, 2, 'the bot answers it then');
 });
 
+const POLITE = 'Please cancel the\nsecond opinion, thanks.';
+
+test('second.back_polite: a wrapped and polite withdrawal where nobody is asked buys nothing', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('main', 'Fine.')]);
+  assert.equal(await d.host.need('second-opinion'), 'ready');
+  const id = await d.thread();
+  await d.ask(id, QUESTION);
+  await d.ask(id, POLITE);
+  await d.waited(HOLD_MS);
+  assert.deepEqual([asking(d), over(d)], [[], []]);
+  assert.equal(d.script.seen.length, 2, 'the bot has answered it, and no other model was asked');
+  viewless(d);
+  d.script.check();
+});
+
+test('second.back_polite: it takes back the one that is about to be asked', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST)]);
+  const { id, run } = await asked(d);
+  await d.ask(id, POLITE);
+  assert.deepEqual(asking(d), []);
+  assert.match(over(d).at(-1) ?? '', /The second opinion was stopped/);
+  await d.waited(HOLD_MS);
+  assert.equal(d.script.seen.length, 1);
+  assert.equal(spentOn(d, run), 0);
+  viewless(d);
+});
+
 test('second.pause: a pause ends it, and nothing begins during one', async (t) => {
   const d = await threeModels(t, [by('main', FIRST)]);
   await asked(d);

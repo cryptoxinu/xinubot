@@ -133,7 +133,7 @@ import XinuSync
     #expect(asked.id == flow.id)
     #expect(
       SetUpModel.ask(asked)
-        == "Confirm that Claude does not train on what you send, under “Change what may use it”. Until then it gets only what is public."
+        == "Confirm that Claude does not train on what you send, under “Change what may use it”. Until then it gets only what is public from Personal."
     )
 
     // The page opens this one sign-in, and the statement alone was missing.
@@ -169,6 +169,22 @@ import XinuSync
     (other.spaces, other.trainsNot, other.address) = (["work"], nil, "models.example.com")
     #expect(asks() == other.id)
     #expect(SetUpModel.ask(other).hasPrefix("Confirm that models.example.com does not train"))
+  }
+
+  /// One yes can have the statement for one space and not for another. Only the other is named.
+  @Test func setUpNamesTheSpaceThatTheStatementIsMissingFor() async throws {
+    let scene = try await PickerScene()
+    let all = try await scene.workspace.modelDoors().signIns
+    var key = try #require(all.first { $0.id == "acc_ambient" })
+    (key.spaces, key.trainsNot, key.onlyPublic) = (["personal", "work"], nil, ["work"])
+    #expect(SetUpModel.unconfirmed(in: [key])?.id == key.id)
+    #expect(SetUpModel.ask(key).hasSuffix("Until then it gets only what is public from Work."))
+    var other = key
+    (other.id, other.spaces, other.onlyPublic) = ("acc_other", ["work"], nil)
+    other.trainsNot = true
+    #expect(SetUpModel.unconfirmed(in: [key, other]) == nil, "another one has it for Work")
+    (other.spaces, other.trainsNot) = (["personal"], nil)
+    #expect(SetUpModel.unconfirmed(in: [other, key])?.id == key.id, "Personal has it already")
   }
 
   @Test func aKeyThatIsKeptAsideSaysSo() async throws {

@@ -11,13 +11,19 @@ import { sha256 } from '../../tools/files/hash.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import type { Changed } from '../editor.ts';
-import type { EditJournal, OnlineEdit } from '../journal.ts';
+import type { EditJournal, EditRow, OnlineEdit } from '../journal.ts';
 import { madeFile } from '../files.ts';
 import type { ParserProcess } from '../parser-process.ts';
+import type { OnlineReads } from './reads.ts';
 import { type OnlineFile, contentOf } from './source.ts';
 import { type Sight, untilSure } from './waiting.ts';
 
-const POINTS = ['online_copy_after_row', 'online_copy_sent'] as const;
+const POINTS = [
+  'online_copy_after_row',
+  'online_copy_sent',
+  'online_copy_taken',
+  'online_copy_ended',
+] as const;
 FAULT: defineFaultPoints('L45c', POINTS);
 
 /** A changed copy of a file at a service, worked out and checked. Nothing has gone out. */
@@ -38,12 +44,15 @@ export interface Copied {
   tag: string;
   labels: Labels;
   isSeen: boolean;
+  /** Not all of it is as it was to be. */
+  isPart?: boolean;
 }
 
 export interface BesideParts {
   clock: Clock;
   store: () => Store;
   journal: EditJournal;
+  reads: OnlineReads;
   parser: ParserProcess;
 }
 
@@ -107,7 +116,7 @@ export class Beside {
           ...{ canUndo: false, made: { name: copy.name, fileId: null } },
         },
       },
-      null,
+      copy.bytes,
     );
     FAULT: await faultAt('online_copy_after_row');
     let made: CloudFile;
@@ -131,21 +140,30 @@ export class Beside {
     }
     FAULT: await faultAt('online_copy_sent');
     // It is there, whatever becomes of the look. The answer says when nobody has read it.
+    journal.taken(id, made.fileId);
+    FAULT: await faultAt('online_copy_taken');
     const read = await contentOf(cloud, file.account, made, ctx).catch(() => null);
-    const isSame =
-      read !== null && (read.tag === copy.tag || (await this.#isSame(copy, read, ctx).catch(() => false)));
-    journal.madeAs(id, made.fileId);
-    journal.seen(id, []);
+    const isSame = read === null ? null : await this.#isSame(copy, read, ctx);
+    const isPart = isSame === false;
+    journal.finish(id, { isPart, isUnseen: isSame === null });
+    // The bot knows what it holds only where that is what was sent.
+    if (read !== null && isSame === true) this.#p.reads.note(ctx.threadId, read.online, read.tag);
+    FAULT: await faultAt('online_copy_ended');
     const why = [
       planned.why,
       ...(isBeside ? [] : ['the service let it lie only at the top of the drive, and not in that folder']),
       ...(read === null ? ['nobody could read it again afterwards'] : []),
-      ...(read !== null && !isSame
-        ? ['what lies there now is not what was sent, so somebody has saved it since']
-        : []),
+      ...(read !== null && isSame === null ? ['nobody could compare it with what was sent'] : []),
+      ...(isPart ? ['what lies there now is not what was sent, so somebody has saved it since'] : []),
     ].join('; ');
     const answer: JsonObject = {
-      ...{ editId: id, state: isSame ? 'copy' : 'partial', name: made.name, account, fileId: made.fileId },
+      ...{
+        editId: id,
+        state: isSame === true ? 'copy' : 'partial',
+        name: made.name,
+        account,
+        fileId: made.fileId,
+      },
       ...(read === null ? {} : { tag: read.tag }),
       ...{ unchanged: file.name, why },
       ...(journal.hasCopyLike(copy.name, ctx.threadId, id) ? {} : { first: true }),
@@ -153,27 +171,39 @@ export class Beside {
       ...copy.told,
     };
     return {
-      ...{ answer, path: `${account}/${made.fileId}`, tag: read?.tag ?? copy.tag, labels, isSeen: isSame },
+      ...{ answer, path: `${account}/${made.fileId}`, tag: read?.tag ?? copy.tag, labels },
+      ...{ isSeen: isSame === true, isPart },
     };
   }
 
-  /** What became of a copy after a stop. */
+  /** What became of a copy after a stop. That there is one proves nothing: it is read as it would have been then. */
   async outcome(
     cloud: CloudFiles,
-    row: { id: string; afterTag: string; runId: string; online: OnlineEdit },
+    row: Pick<EditRow, 'id' | 'afterTag' | 'runId' | 'earlier'> & { online: OnlineEdit },
     signal: AbortSignal,
-  ): Promise<'applied' | 'not_applied' | 'unknown'> {
+  ): Promise<'applied' | 'in_part' | 'not_applied' | 'unknown'> {
     const { journal, clock } = this.#p;
     const { online } = row;
     if (online.sentAt !== null) {
       const now = await untilSure(clock, online.sentAt, signal, () =>
         this.#find(cloud, online, row.afterTag, { runId: row.runId, signal }),
       );
-      if (now === null) return 'unknown';
+      // One that the service has taken and that is not there has been taken away since.
+      if (now === null || (now === 'never' && online.isTaken === true)) return 'unknown';
       if (now !== 'never') {
+        const ctx = { runId: row.runId, signal };
+        const given = { account: online.account, fileId: now.what.fileId };
+        const read = await cloud
+          .locate(online.space, given, signal)
+          .then((at) => contentOf(cloud, at.account, at.file, ctx))
+          .catch(() => null);
+        const sent = { tag: row.afterTag, bytes: journal.earlier(row) };
+        const isSame = read === null ? null : await this.#isSame(sent, read, ctx);
+        // It stays open, so that a later look can still say it.
+        if (isSame === null) return 'unknown';
         journal.madeAs(row.id, now.what.fileId);
-        journal.seen(row.id, []);
-        return 'applied';
+        journal.finish(row.id, { isPart: !isSame });
+        return isSame ? 'applied' : 'in_part';
       }
     }
     journal.drop(row.id);
@@ -222,13 +252,19 @@ export class Beside {
     return sha256(bytes) === tag || isOfThen ? { there: true, what: found } : null;
   }
 
-  async #isSame(copy: PlannedCopy['copy'], read: OnlineFile, { signal }: ToolContext): Promise<boolean> {
-    const sent = madeFile(read.name, copy.bytes);
-    const { answer } = await this.#p.parser.work(
-      { input: read, other: sent },
-      { work: { is: 'same' }, signal },
+  /** Whether a new file holds what was sent. Null: nobody can say it. */
+  async #isSame(
+    sent: { tag: string; bytes: Uint8Array | null },
+    read: OnlineFile,
+    { signal }: { signal: AbortSignal },
+  ): Promise<boolean | null> {
+    if (read.tag === sent.tag) return true;
+    if (sent.bytes === null) return null;
+    const files = { input: read, other: madeFile(read.name, sent.bytes) };
+    return this.#p.parser.work(files, { work: { is: 'same' }, signal }).then(
+      ({ answer }) => answer['isSame'] === true,
+      () => null,
     );
-    return answer['isSame'] === true;
   }
 }
 const MOST_SHOWN = 40;

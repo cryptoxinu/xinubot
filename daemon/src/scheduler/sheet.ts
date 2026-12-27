@@ -1,6 +1,7 @@
 import type { AutomationSheet } from '@xinu/proto';
 import { type Automation, accountsOf, isScript } from './automation.ts';
 import { dollars } from './cost-line.ts';
+import { mindWords } from './minds.ts';
 import { findJob } from './registries.ts';
 
 const NOTIFY = {
@@ -63,6 +64,7 @@ export function sheetText(
     say('Budget', `${dollars(a.budget.perRunMicro)} for each run, ${dollars(a.budget.perDayMicro)} a day`);
     say('Model', MODELS[a.model]);
   }
+  say('Asks', mindWords(s.models ?? []));
   say('Priority', a.priority);
   say('When it was missed', MISSED[a.missed]);
   if (a.stopAfterResults !== undefined) say('Stops after', `${a.stopAfterResults} results`);

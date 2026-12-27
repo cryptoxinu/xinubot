@@ -696,6 +696,32 @@
       "near",
       "upstairs",
       "downstairs"
-    ]
+    ],
+    "moves": ["is", "moves", "switches", "runs", "controls", "powers", "turns", "opens", "drives"],
+    "named": {
+      "light": [
+        "bulb",
+        "bulbs",
+        "led",
+        "leds",
+        "led strip",
+        "led strips",
+        "light strip",
+        "light strips",
+        "chandelier"
+      ],
+      "blind": [
+        "blind",
+        "blinds",
+        "curtain",
+        "curtains",
+        "shade",
+        "shades",
+        "window shutter",
+        "window shutters"
+      ],
+      "vacuum": ["vacuum", "vacuums", "vacuum cleaner", "robot vacuum", "hoover"],
+      "thermostat": ["thermostat", "thermostats", "heating", "radiator", "radiators", "air conditioner"]
+    }
   }
 }

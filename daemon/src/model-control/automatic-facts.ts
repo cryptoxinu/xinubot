@@ -1,5 +1,5 @@
 import type { Labels } from '@xinu/proto';
-import { runLimit } from '../engine/budget.ts';
+import { leftToday, runLimit } from '../engine/budget.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
@@ -27,6 +27,9 @@ export interface FactsParts {
   clock: Clock;
   control: () => ModelControl | null;
   facts: () => ModelFacts | null;
+  /** Whether the owner's signed leave could let this run draw on a plan (R-637). The one place that decides is asked
+   * through `PlanLeaves.look`; without it no run but an attended owner's own may use a plan. */
+  leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
 }
 /** All that the choice for one run rests on. */
 export interface Seen {
@@ -61,11 +64,14 @@ export function gather(
   const today = todayOf(r, bounds, now);
   const kind = kindOf(role, run);
   const limits = [
-    ...(today.dayLimit === null ? [] : [today.dayLimit - today.spent]),
+    // Less what other work keeps for itself: a choice that counts on that would be refused.
+    ...(today.dayLimit === null ? [] : [leftToday(r, run, now)]),
     ...(run === null || run.budgetMicro === 0 ? [] : [runLimit(r, run) - spent(r, ofTree(run.id))]),
   ];
   const isOwners = run === null || isOwnersTurn(run);
-  const mayUsePlans = kind === 'talk' && isOwners;
+  const mayUsePlans =
+    (kind === 'talk' && isOwners) ||
+    (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
     ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
     wantsPictures: said.hasPicture || only?.seesPictures === true,

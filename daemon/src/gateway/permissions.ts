@@ -34,6 +34,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /threads/{id}/reset': 'talk',
   'PUT /threads/{id}/model': 'write',
   'POST /threads/{id}/messages': 'talk',
+  'GET /messages/{id}/links': 'read',
   // It spends money with nothing typed, so a command line is not let through.
   'POST /messages/{id}/second-opinion': 'write',
   'POST /runs/{id}/steer': 'talk',
@@ -114,6 +115,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /memory/facts': 'write',
   'POST /memory/purge': 'key',
   'GET /entities': 'read',
+  'GET /entities/{id}/parts': 'read',
   'POST /entities/{id}/merge': 'write',
   'POST /entities/{id}/split': 'write',
   'POST /entities/{id}/voice': 'write',
@@ -177,6 +179,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',
+  'GET /host': 'read',
+  'POST /host/readiness/{id}/leave': 'write',
+  // Only the owner's own key stops everything for a restart of the Mac, and nothing restarts it (SEC-340).
+  'POST /host/restart/prepare': 'key',
   // Only the device that has signed for an export can see or fetch it, and a command line has no key to sign with.
   'GET /exports': 'write',
   'GET /exports/preview': 'write',
@@ -194,6 +200,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // It only takes back what the owner has signed.
   'DELETE /update/tonight': 'write',
   'DELETE /update/aside/{id}': 'write',
+  'GET /try': 'read',
+  // It makes a second copy of all that the owner has, and can cost up to a dollar.
+  'POST /try': 'write',
+  'DELETE /try': 'write',
   'GET /features': 'read',
   // It only narrows what the bots may do, and gives no right back (R-567).
   'POST /features/{id}': 'write',
@@ -204,6 +214,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /blobs/{sha}': 'read',
   'POST /devices/continuity': 'write',
   'POST /push/register': 'write',
+  'POST /place/answers': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
   'POST /secrets/stage/{stageId}/{field}': 'write',
@@ -213,6 +224,21 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/items/{id}/use': 'write',
   'POST /vault/items/{id}/forget': 'write',
   'POST /vault/save': 'write',
+  'GET /vault/items': 'read',
+  'GET /vault/items/{id}': 'read',
+  // Only a device that opens it with a key of its own gets it, so no command line does.
+  'GET /vault/items/{id}/envelope': 'write',
+  'POST /vault/items/{id}/choice': 'write',
+  'POST /vault/setup': 'key',
+  'POST /vault/device': 'key',
+  'POST /vault/rekey': 'key',
+  // Only a device that opens the vault has a use for these, and none is for a command line.
+  'GET /vault/items/{id}/words': 'write',
+  'GET /vault/keys': 'write',
+  'POST /vault/ask': 'write',
+  'GET /vault/locks': 'write',
+  'POST /vault/locks': 'write',
+  'POST /secrets/vault': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',

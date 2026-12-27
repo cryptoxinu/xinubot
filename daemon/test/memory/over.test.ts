@@ -186,7 +186,8 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
 test('over.other_trip: a trip that is off is the one that the words name, and "the trip" when they name none', async (t) => {
   for (const [text, named, left] of [
     ['My trip to Lisbon is cancelled', 'Lisbon', ['Porto']],
-    ['My trip to Lisbon is cancelled', 'Porto', ['Lisbon', 'Porto']],
+    // The reading names the wrong one: both stay, and so do the words.
+    ['My trip to Lisbon is cancelled', 'Porto', ['Lisbon', 'Porto', 'My trip to Lisbon is cancelled']],
     ['The trip is off', 'Lisbon', ['Porto']],
   ] as const) {
     const s = captureLab(t);

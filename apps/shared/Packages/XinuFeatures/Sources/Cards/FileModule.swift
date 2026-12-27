@@ -52,6 +52,7 @@ struct FileView: View {
         FileRow(file: file, stage: stage).card
       }
     }
+    .dragsOut(file, from: stage)
     .draws(file, from: stage, into: $drawn) {
       hasPage ? try await FirstPage.draw(file, stage: stage, scale: displayScale) : nil
     }
@@ -143,7 +144,7 @@ struct ShownFile: Sendable, Equatable {
   /// What the system viewer may open. It runs nothing and loads nothing from the network, so a page or a script shows
   /// as its name only.
   var canBeViewed: Bool {
-    guard let type else { return false }
+    guard let type, !isLost else { return false }
     let kept: [UTType] = [
       .image, .pdf, .plainText, .commaSeparatedText, .audio, .movie, .spreadsheet, .presentation,
       .rtf,

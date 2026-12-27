@@ -4,9 +4,9 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { askedOf, askedOn, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
-import { collectionsIn } from '../trackers/rows.ts';
+import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import type { Collection } from '../trackers/types.ts';
-import { aboutOf, remember } from './behind.ts';
+import { aboutOf, remember, settled } from './behind.ts';
 import { dayWords, isLog, isShipped, labelsOf, nameOf } from './entry.ts';
 import {
   type Entry,
@@ -46,12 +46,15 @@ export class TrackerEnds {
   look(t: Tx): void {
     const now = this.#clock.now();
     const found: { c: Collection; over: Over }[] = [];
+    // Those that the owner has answered and nobody has carried out yet, as after a stop.
+    const answered = new Set(settled(t));
     for (const c of collectionsIn(t)) {
       if (isShipped(c.slug) || atRest(t, c.space).has(c.slug)) continue;
       const { at, card } = askedOf(t, c);
       if (card !== null) {
+        if (answered.has(card)) continue;
         const isOpen = t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]);
-        if (isOpen === undefined) bringBack(t, c, now);
+        if (isOpen === undefined || touchedAt(t, c) > (at ?? now)) bringBack(t, c, now);
         else if (now - (at ?? now) >= WAITS_MS) putAway(t, c, now);
         continue;
       }
@@ -117,8 +120,11 @@ export function overOf(r: Reader, c: Collection, asked: number | null, now: numb
         days: today - numberAt(reached.at),
       };
   }
-  if (!isLog(c.schema) && !(ends !== undefined && 'silence' in ends)) return null;
-  const last = Math.max(...entries.map((e) => Math.max(e.day <= today ? e.day : 0, numberAt(e.at))));
+  if (!endsBySilence(c)) return null;
+  const last = Math.max(
+    numberAt(touchedAt(r, c)),
+    ...entries.map((e) => Math.max(e.day <= today ? e.day : 0, numberAt(e.at))),
+  );
   const usual = Math.max(LEAST_SILENCE, TIMES_USUAL * usualGap(entries));
   const since = asked === null ? last : Math.max(last, numberAt(asked));
   // Whoever has kept it through a silence is not asked again before one that is as long.
@@ -127,6 +133,19 @@ export function overOf(r: Reader, c: Collection, asked: number | null, now: numb
     ? { prompt: `Still tracking ${name}?`, isNamed: false, days: silence }
     : null;
 }
+
+/**
+ * Without an end of its own a tracker ends by silence (rule 59) when it is a log or reads what the owner says: that is what
+ * stops with it. A list that is only looked after, such as the names of a pipeline, has nothing that could stop.
+ */
+const endsBySilence = ({ schema }: Collection): boolean =>
+  isLog(schema) ||
+  (schema.capture ?? []).length > 0 ||
+  (schema.ends !== undefined && 'silence' in schema.ends);
+
+/** When a row was last written. In a log each entry is a row; elsewhere what the owner tells often changes one that is there. */
+const touchedAt = (r: Reader, c: Collection): number =>
+  isLog(c.schema) ? 0 : Math.max(0, ...liveRows(r, c).map((x) => x.updatedAt));
 
 /** The days between two entries, in the middle of all of them. */
 function usualGap(entries: readonly Entry[]): number {

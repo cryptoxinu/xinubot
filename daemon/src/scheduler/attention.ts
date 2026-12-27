@@ -58,17 +58,18 @@ function automationOf(
     : { bot: String(row['bot']), slug: String(row['slug']), occurrence: row['occ'] as string | null };
 }
 
-/** Nobody is told of something that has changed since it fired (rule 39). */
+/** Nobody is told of something that has changed since it fired, or of which nobody knows that (rule 39). */
 function isStillTrue(r: Reader, id: AutomationId, a: Automation, occurrence: string): boolean {
   if (a.trigger.kind === 'cron' || a.trigger.kind === 'once') return true;
   const all = occurrencesWhere(r, 'id = ?1 OR folded_into = ?1', [occurrence]);
-  return !recheck(
+  const still = recheck(
     r,
     id,
     a,
     all.map((o) => o.key),
     'delivery',
-  ).isGone;
+  );
+  return !still.isGone && still.unknown !== true;
 }
 
 /** So many cards of a job for any hour come through in a day. After them it waits as everything else does. */

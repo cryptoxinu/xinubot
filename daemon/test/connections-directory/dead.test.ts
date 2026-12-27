@@ -40,6 +40,26 @@ const dead: [string, (l: Lab) => void, 'not_available' | 'issuer_changed'][] = [
     },
     'issuer_changed',
   ],
+  [
+    'leads to another address of its own',
+    ({ x }) => x.web.set(MCP, redirect('https://a.example.com/v2/mcp', 307)),
+    'not_available',
+  ],
+  [
+    'takes no new programs any more',
+    ({ desk }) => {
+      const rest = Object.entries(desk.metadata).filter(([name]) => name !== 'registration_endpoint');
+      desk.metadata = Object.fromEntries(rest);
+    },
+    'not_available',
+  ],
+  [
+    'does not say any more that its issuer names itself',
+    ({ desk }) => {
+      desk.metadata = { ...desk.metadata, authorization_response_iss_parameter_supported: false };
+    },
+    'not_available',
+  ],
 ];
 for (const [why, change, reason] of dead)
   for (const days of [10, 300])

@@ -35,6 +35,7 @@ public struct ThreadScreen: View {
   @State private var wanted: ReadingPlace?
   @State private var inView = RowsInView()
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.talkGear) private var talkGear
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
@@ -79,6 +80,9 @@ public struct ThreadScreen: View {
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
+          if let desk, desk.find.isOpen {
+            FindBar(find: desk.find, thread: model.id, workspace: workspace) { desk.write() }
+          }
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
           if let keptViews, let space = model.content.thread?.space {
@@ -132,6 +136,7 @@ public struct ThreadScreen: View {
         if !Task.isCancelled { model.hasSecondOpinion = supported }
       }
       .staysOpen(workspace, while: model.isAnswering)
+      .talks(model, stage)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.pendingWish(for: model.id, bot: bot.slug), initial: true) { _, wish in
         guard let wish, stage.wish == wish else { return }
@@ -180,10 +185,14 @@ public struct ThreadScreen: View {
       // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
       let isKnown = model.content.isKnown
       rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
+        .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
-    .onDisappear { inView.end() }
+    .onDisappear {
+      inView.end()
+      inView.unwatch()
+    }
   }
 
   private var rows: some View {
@@ -194,6 +203,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
+          .background { if let hit = desk?.find.hit, hit.row == item.id { FoundMark() } }
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -205,6 +215,9 @@ public struct ThreadScreen: View {
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
+        }
+        if let run = model.content.run, run.isActive {
+          FollowLine(run: run, thread: model.content.thread).id("follow")
         }
         ForEach(model.content.asides) { aside in
           AsideLine(
@@ -242,6 +255,7 @@ public struct ThreadScreen: View {
       .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
       .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
       .frame(maxWidth: .infinity)
+      .coordinateSpace(.talkRows)
     }
     .scrollPosition($position)
     // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
@@ -276,6 +290,7 @@ public struct ThreadScreen: View {
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
       inView.offset = edges.y + edges.top
+      correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         end.moved(isAtEnd: edges.isAtEnd)
@@ -316,11 +331,25 @@ public struct ThreadScreen: View {
     let next = place.move(
       KeptPlace.Look(y: old.y, length: old.length),
       KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.all.first?.id, isAtEnd: follows)
+      oldest: model.content.all.first?.id, isAtEnd: follows
+    ) { inView.row(in: model.items, room: old.room) }
     guard let next else { return }
+    if let row = place.row { inView.watch(row.id, correctPlace) }
+    shift(to: next + edges.top)
+  }
+
+  /// The lengths have brought the talk close to where it was read, and the row that was read says how close.
+  private func correctPlace() {
+    guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
+    inView.unwatch()
+    if let off = place.correct(now) { shift(to: inView.offset + off) }
+  }
+
+  /// Under a scroll that may still be running.
+  private func shift(to y: CGFloat) {
     var transaction = Transaction()
     transaction.scrollPositionUpdatePreservesVelocity = true
-    withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
+    withTransaction(transaction) { position.scrollTo(y: y) }
   }
 
   private var follows: Bool { end.follows }
@@ -357,6 +386,22 @@ public struct ThreadScreen: View {
       position.scrollTo(y: inView.offset + off)
     }
     end.moved(isAtEnd: isAtEnd)
+  }
+
+  /// Goes to what was found, which may lie further up than what is shown.
+  private func show(_ hit: TalkFind.Hit?, _ scroll: ScrollViewProxy) async {
+    guard let hit else { return }
+    wanted = nil
+    end.moved(isAtEnd: false)
+    model.reach(back: hit.back)
+    // Rows that were not drawn yet have a guessed height, so one step seldom gets there.
+    for _ in 0..<6 {
+      if model.items.contains(where: { $0.id == hit.row }) {
+        scroll.scrollTo(hit.row, anchor: .center)
+      }
+      try? await Task.sleep(for: .milliseconds(50))
+      guard !Task.isCancelled, !isMoved else { return }
+    }
   }
 
   private func toEnd() {
@@ -460,6 +505,10 @@ public struct ThreadScreen: View {
         .accessibilityIdentifier("thread.can_do")
         Button("Memory", systemImage: "brain") { go(.memory(bot.slug)) }
           .accessibilityIdentifier("thread.memory")
+        if talkGear != nil {
+          Button("Talking", systemImage: "mic") { stage.surface = TalkingSurface.route(bot) }
+            .accessibilityIdentifier("thread.talking")
+        }
         if let talk = model.content.thread {
           Section { TalkMenu(thread: talk, stage: stage) { saving = talk.id } }
         }
@@ -565,6 +614,8 @@ private struct TimelineRowView: View {
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
         stage: stage, thread: model)
+    case .links(let message):
+      MessageLinks(message: message, stage: stage, now: { model.workspace.now() })
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(given: card, model: model, bot: bot, stage: stage)

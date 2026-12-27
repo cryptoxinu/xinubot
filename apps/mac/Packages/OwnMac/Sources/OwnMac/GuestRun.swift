@@ -11,6 +11,8 @@ import MacCore
   func goOn() async throws
   /// A connection to a port inside the guest. Nil while nobody listens there.
   func call(port: UInt32) async -> Int32?
+  /// Its screen in a window that nobody sees. Nil: there is none to be had.
+  func openScreen() -> (any GuestScreen)?
 }
 
 /// What `xinu-vm` does with its one guest (L60, rules 7, 8, 11 and 12; R-586, points 4 to 6). Its own end is the end of the
@@ -69,6 +71,7 @@ import MacCore
   private let parts: Parts
   private var state = State.empty
   private var machine: (any GuestMachine)?
+  private var desk: GuestDesk?
   private var progress = GuestProgress(attempt: 0)
   private var told: Report?
   private var way = ""
@@ -113,9 +116,21 @@ import MacCore
     case .wake(progress.attempt, let proxy): wake(proxy)
     case .pause(progress.attempt): close(isPause: true)
     case .stop(progress.attempt): close(isPause: false)
+    case .desk(progress.attempt, let number, let ask): answer(number, ask)
+    case .shown(progress.attempt, let look): desk?.shown(look)
     // Another attempt is nobody here.
     default: return
     }
+  }
+
+  /// While its processors stand still, nothing is shown and nothing asked.
+  private func answer(_ number: Int, _ ask: DeskAsk) {
+    let attempt = progress.attempt
+    let answered: @MainActor (DeskAnswer) -> Void = { [parts] in
+      parts.report(.answered(attempt: attempt, number: number, answer: $0))
+    }
+    guard state == .running, let desk else { return answered(.refused(.conflict)) }
+    desk.take(ask, answered)
   }
 
   /// The channel reader is independent of the main actor. Give orderly shutdown its usual grace.
@@ -146,6 +161,10 @@ import MacCore
       return end(.failed)
     }
     machine = made
+    let attempt = progress.attempt
+    desk = GuestDesk(
+      machine: made, clock: parts.clock,
+      show: { [parts] in parts.report(.picture(attempt: attempt, picture: $0)) })
     state = .starting
     tell()
     Task {
@@ -162,11 +181,13 @@ import MacCore
   private func rest() {
     let number = nextTransition()
     closeWay()
+    desk?.rest()
     then { [self] in
       if state == .resting { return completed(number) }
       guard state == .running, let machine else { return }
       // A wake that stood in the row before this has brought a credential since.
       closeWay()
+      desk?.rest()
       do { try await machine.halt() } catch { return end(.failed) }
       isStill = true
       guard state == .running else { return }
@@ -200,6 +221,7 @@ import MacCore
   /// `isPause`: it stands still first, and goes on only to shut down.
   private func close(isPause: Bool) {
     closeWay()
+    desk?.rest()
     guard state == .running || state == .resting else {
       // It cannot be asked for anything yet.
       if state == .starting || state == .empty { end(.off) }
@@ -246,6 +268,7 @@ import MacCore
     guard state != .gone else { return }
     state = .gone
     closeWay()
+    desk?.rest()
     helper?.close(.exit)
     parts.report(
       .stage(

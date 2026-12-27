@@ -217,7 +217,8 @@ export class FakeAuth {
       ...(p.tellsScopes ? { scope: g.scopes.join(p.tokensIn === undefined ? ' ' : ',') } : {}),
     };
     if (p.tokensIn !== undefined) return json({ ok: true, [p.tokensIn]: { ...given, id: g.person.id } });
-    const claims = p.claims?.(g.person, g.client);
+    // Only who asks who it is, is told.
+    const claims = g.scopes.includes('openid') ? p.claims?.(g.person, g.client) : undefined;
     const id =
       claims === undefined
         ? {}

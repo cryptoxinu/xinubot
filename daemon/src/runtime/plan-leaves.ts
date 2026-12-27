@@ -1,0 +1,417 @@
+/**
+ * The owner's signed leave under which runs the owner did not start may draw on a subscription plan (R-637, L39b). This
+ * is the ONE place that decides. Everything else — the resolver's choice of a model, the plan lane's admission, the four
+ * gates that keep unattended work off a plan — only asks, through `look` (which writes nothing) or through the
+ * reservation it holds. Without a leave nothing changes: child runs, hand-overs and automations stay off the plan, and
+ * an attended root turn of the owner (`isOwnersTurn`) needs none and is counted nowhere.
+ *
+ * The steps of one turn, each in its own transaction so a kill between them neither loses a turn nor counts one twice:
+ *   look     — read only, for the choice of a model (R-637 point 5). Writes nothing.
+ *   reserve  — the one write that reads the leave, counts the day and writes the reservation, by the identity
+ *              (run, step, attempt). Checking again under the same identity finds the same reservation (point 5).
+ *   send     — right before the prompt leaves, the durable mark: it looks once more (leave, revision, account, that no
+ *              message of the owner waits) and only then may the prompt go out (point 6).
+ *   settle   — the request got its answer: the turn is used.
+ *   release  — nothing was sent: the turn is given back.
+ *
+ * The day is the owner's day as `periods` opened it (R-160); a turn counts in the day of its reservation whatever the
+ * clock does before it is sent (point 8). Of several leaves the narrowest that FITS the work counts, and it alone — one
+ * automation, then a mandate, then all of the owner's own work; when its share is used up no wider one steps in (point 7).
+ */
+import { randomUUID } from 'node:crypto';
+import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+
+/** Why a leave does not cover a turn now. `waits`: the owner is being answered (it retries, it is not given back). */
+export type LeaveRefusal = 'no_leave' | 'foreign_origin' | 'share_used' | 'waits' | 'account_changed';
+export interface ReservedTurn {
+  id: string;
+  leaveId: string;
+  /** The scope the turn counts under: `all`, `<bot>/<slug>`, or `mandate:<id>`. */
+  work: string;
+}
+export type ReserveResult = { turn: ReservedTurn } | { refused: LeaveRefusal };
+export type SendResult = { ok: true } | { refused: LeaveRefusal };
+
+/** What a turn needs reserving: its identity, the sign-in it would go through, and whether the owner is present. */
+export interface ReserveInput {
+  runId: string;
+  stepId: string;
+  attempt: number;
+  /** The plan sign-in the turn would run on; a leave is bound to it. */
+  account: string;
+  attended: boolean;
+}
+
+/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
+interface OriginRun {
+  id: string;
+  rootId: string;
+  origin: 'owner' | 'job_fired' | 'other';
+  bot: string;
+  automation: string | null;
+  mandate: string | null;
+}
+/** One scope a turn could draw on, narrowest first. `work` is its stored key; the rest finds its leave. */
+interface Candidate {
+  work: string;
+  where: string;
+  params: readonly (string | number)[];
+}
+interface Leave {
+  id: string;
+  turnsADay: number;
+}
+
+const HELD_OR_USED = "('held', 'used')";
+
+export class PlanLeaves {
+  readonly #store: () => Store;
+  readonly #clock: Clock;
+
+  constructor(deps: { store: () => Store; clock: Clock }) {
+    this.#store = deps.store;
+    this.#clock = deps.clock;
+  }
+
+  /**
+   * Whether a leave COULD cover this run now, for the four gates and the resolver. Writes nothing (R-637 point 5). With
+   * an account it asks of that sign-in; without one, of any, so a gate may pass before the model (and its sign-in) is
+   * chosen. False for an attended root owner turn is not this function's business: `isOwnersTurn` guards that, and such a
+   * turn needs no leave.
+   */
+  /** `look` on its own read transaction, for a caller that holds none (the plan runtime's model gate). */
+  probe(run: { id: string; attended: boolean }, account?: string): boolean {
+    return this.#store().readTx((r) => this.look(r, run, account));
+  }
+
+  look(r: Reader, run: { id: string; attended: boolean }, account?: string): boolean {
+    const o = this.#originRun(r, run.id);
+    if (o === null || o.origin !== 'owner') return false;
+    const day = periodAt(r, 'day', timeFor(r, this.#clock.now(), run.attended));
+    if (day.unsure !== null) return false;
+    for (const cand of this.#candidates(o)) {
+      const leaves = this.#leavesFor(r, cand, account);
+      if (leaves.length === 0) continue;
+      // The narrowest scope that has any leave counts, and it alone: a used-up narrow leave is never topped up by a
+      // wider one (point 7), so a scope with a leave ends the search whether or not it still has room.
+      return leaves.some(
+        (l) => this.#usedToday(r, account ?? l.accountId, cand.work, day.name) < l.turnsADay,
+      );
+    }
+    return false;
+  }
+
+  /**
+   * The one write that decides. By the identity (run, step, attempt): a second call under the same identity returns the
+   * same reservation and takes no second turn (point 5). A refusal names why; `waits` means retry, the others mean the
+   * run falls to its next model.
+   */
+  reserve(input: ReserveInput): ReserveResult {
+    return this.#store().tx((t) => {
+      const had = t
+        .prepare(
+          'SELECT id, leave_id AS leaveId, work, state FROM plan_turns WHERE run_id = ? AND step_id = ? AND attempt = ?',
+        )
+        .get([input.runId, input.stepId, input.attempt]);
+      if (had !== undefined && String(had['state']) !== 'released')
+        return {
+          turn: { id: String(had['id']), leaveId: String(had['leaveId']), work: String(had['work']) },
+        };
+
+      const o = this.#originRun(t, input.runId);
+      if (o === null) return { refused: 'no_leave' };
+      if (o.origin !== 'owner') return { refused: 'foreign_origin' };
+      // One turn by a leave at a time for each sign-in (point 11): a prompt already on its way holds the next back.
+      if (this.#inFlightOther(t, input.account, input.runId)) return { refused: 'waits' };
+      const { day } = openPeriods(t, this.#clock.now(), input.attended);
+      if (day.unsure !== null) return { refused: 'share_used' };
+
+      const found = this.#governing(t, o, input.account);
+      if (found === null) return { refused: 'no_leave' };
+      const { leave, work } = found;
+      if (this.#usedToday(t, input.account, work, day.name) >= leave.turnsADay)
+        return { refused: 'share_used' };
+
+      const id = `plt_${randomUUID()}`;
+      const automation = o.automation === null ? null : `${o.bot}/${o.automation}`;
+      const at = this.#clock.now();
+      if (had === undefined)
+        t.prepare(
+          `INSERT INTO plan_turns
+             (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, automation, state, marked_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', NULL, ?)`,
+        ).run([
+          ...[
+            id,
+            leave.id,
+            input.account,
+            work,
+            day.name,
+            input.runId,
+            o.rootId,
+            input.stepId,
+            input.attempt,
+          ],
+          ...[automation, at],
+        ]);
+      // A released reservation of the same identity is taken up again: the unique identity keeps one row.
+      else
+        t.prepare(
+          `UPDATE plan_turns SET id = ?, leave_id = ?, account_id = ?, work = ?, day = ?, root_id = ?,
+             automation = ?, state = 'held', marked_at = NULL, created_at = ?
+           WHERE run_id = ? AND step_id = ? AND attempt = ?`,
+        ).run([
+          ...[id, leave.id, input.account, work, day.name, o.rootId, automation, at],
+          ...[input.runId, input.stepId, input.attempt],
+        ]);
+      return { turn: { id, leaveId: leave.id, work } };
+    });
+  }
+
+  /**
+   * The durable mark, right before the prompt leaves (point 6). It looks once more, in one transaction: the account is
+   * still this sign-in's, no message of the owner waits, and a leave of this scope still covers what the day has used. A
+   * leave taken back, narrowed below what is used, or a sign-in that is another account by now: nothing is sent and the
+   * turn is given back. Idempotent: a second call after the mark returns ok and marks nothing again.
+   */
+  send(turnId: string, account: string): SendResult {
+    return this.#store().tx((t) => {
+      const turn = t
+        .prepare(
+          'SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run FROM plan_turns WHERE id = ?',
+        )
+        .get([turnId]);
+      if (turn === undefined) return { refused: 'no_leave' };
+      if (String(turn['state']) !== 'held')
+        return turn['marked'] !== null ? { ok: true } : { refused: 'no_leave' };
+      if (turn['marked'] !== null) return { ok: true };
+      if (String(turn['acc']) !== account) {
+        this.#release(t, turnId);
+        return { refused: 'account_changed' };
+      }
+      if (this.#inFlightOther(t, account, String(turn['run']))) return { refused: 'waits' };
+      const work = String(turn['work']);
+      const leave = this.#leaveForScope(t, account, work);
+      if (leave === null) {
+        this.#release(t, turnId);
+        return { refused: 'no_leave' };
+      }
+      // `used` counts this still-held turn; a leave narrowed below it since the reservation no longer covers it.
+      if (leave.turnsADay < this.#usedToday(t, account, work, String(turn['day']))) {
+        this.#release(t, turnId);
+        return { refused: 'share_used' };
+      }
+      t.prepare("UPDATE plan_turns SET marked_at = ?, leave_id = ? WHERE id = ? AND state = 'held'").run([
+        this.#clock.now(),
+        leave.id,
+        turnId,
+      ]);
+      return { ok: true };
+    });
+  }
+
+  /**
+   * Whether the run's most recent reservation carried the mark — its prompt went out (R-637 point 6). On a restart a
+   * run whose last turn was sent is not taken up again as new input: its prompt reached the vendor and must not be sent
+   * twice (point 15). A turn reserved but not marked (the crash came before the prompt) has no mark and is re-sent.
+   */
+  lastSent(runId: string): boolean {
+    return this.#store().readTx(
+      (r) =>
+        r
+          .prepare(
+            'SELECT marked_at AS m FROM plan_turns WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+          )
+          .get([runId])?.['m'] != null,
+    );
+  }
+
+  /** The request got its answer: the turn is used. */
+  settle(turnId: string): void {
+    this.#store().tx((t) =>
+      t.prepare("UPDATE plan_turns SET state = 'used' WHERE id = ? AND state = 'held'").run([turnId]),
+    );
+  }
+
+  /** Nothing was sent: the turn is given back. */
+  release(turnId: string): void {
+    this.#store().tx((t) => this.#release(t, turnId));
+  }
+
+  /**
+   * After a restart a reservation with the mark counts as used and is not sent again; one without it never left and is
+   * given back (point 9). Run once at start, in the caller's transaction.
+   */
+  recover(t: Tx): void {
+    t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
+    t.prepare("UPDATE plan_turns SET state = 'released' WHERE state = 'held' AND marked_at IS NULL").run([]);
+  }
+
+  /**
+   * A leave is taken back. The owner did it on a device, the vendor said no, or the sign-in was removed or became another
+   * account (points 10, 14). Ends every live leave of the sign-in, or only those of one scope.
+   */
+  end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string): void {
+    this.#store().tx((t) => {
+      const where = work === undefined ? '' : ' AND work = ?';
+      const params =
+        work === undefined ? [this.#clock.now(), by, account] : [this.#clock.now(), by, account, work];
+      t.prepare(
+        `UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE account_id = ? AND ended_at IS NULL${where}`,
+      ).run(params);
+    });
+  }
+
+  /** A leave that hangs on a mandate ends with it (point 3), in the mandate's own transaction. */
+  endForMandate(t: Tx, mandateId: string): void {
+    t.prepare(
+      "UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner' WHERE mandate_id = ? AND ended_at IS NULL",
+    ).run([this.#clock.now(), mandateId]);
+  }
+
+  /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */
+  grant(o: {
+    account: string;
+    /** `all` or `<bot>/<slug>`. */
+    work: string;
+    turnsPerDay: number;
+    mandateId?: string;
+  }): string {
+    return this.#store().tx((t) => {
+      const id = `pll_${randomUUID()}`;
+      const now = this.#clock.now();
+      t.prepare(
+        `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, mandate_id, signed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run([id, o.account, o.work, o.turnsPerDay, o.mandateId ?? null, now, now]);
+      return id;
+    });
+  }
+
+  #release(t: Tx, turnId: string): void {
+    t.prepare("UPDATE plan_turns SET state = 'released' WHERE id = ? AND state = 'held'").run([turnId]);
+  }
+
+  /** A prompt of another run is already on its way on this sign-in (point 11, one turn at a time). */
+  #inFlightOther(r: Reader, account: string, runId: string): boolean {
+    return (
+      r
+        .prepare(
+          "SELECT 1 FROM plan_turns WHERE account_id = ? AND state = 'held' AND marked_at IS NOT NULL AND run_id <> ? LIMIT 1",
+        )
+        .get([account, runId]) !== undefined
+    );
+  }
+
+  /** The scopes this run could draw on, narrowest first: one automation, then a mandate, then all of the owner's work. */
+  #candidates(o: OriginRun): Candidate[] {
+    const out: Candidate[] = [];
+    if (o.automation !== null)
+      out.push({
+        work: `${o.bot}/${o.automation}`,
+        where: 'work = ? AND mandate_id IS NULL',
+        params: [`${o.bot}/${o.automation}`],
+      });
+    if (o.mandate !== null)
+      out.push({ work: `mandate:${o.mandate}`, where: 'mandate_id = ?', params: [o.mandate] });
+    out.push({ work: 'all', where: "work = 'all' AND mandate_id IS NULL", params: [] });
+    return out;
+  }
+
+  /** The governing leave for this run and sign-in: the narrowest scope that has a live leave, and that leave (point 7). */
+  #governing(r: Reader, o: OriginRun, account: string): { leave: Leave; work: string } | null {
+    for (const cand of this.#candidates(o)) {
+      const leave = this.#leaveForScope(r, account, cand.work);
+      if (leave !== null) return { leave, work: cand.work };
+    }
+    return null;
+  }
+
+  /** The live leave of a scope for a sign-in, the latest signed when more than one answers (a new one replaces the old). */
+  #leaveForScope(r: Reader, account: string, work: string): Leave | null {
+    const where = work.startsWith('mandate:')
+      ? 'mandate_id = ?'
+      : work === 'all'
+        ? "work = 'all' AND mandate_id IS NULL"
+        : 'work = ? AND mandate_id IS NULL';
+    const params = work.startsWith('mandate:')
+      ? [account, work.slice('mandate:'.length)]
+      : work === 'all'
+        ? [account]
+        : [account, work];
+    const row = r
+      .prepare(
+        `SELECT id, turns_a_day AS turns FROM plan_leaves WHERE account_id = ? AND ${where} AND ended_at IS NULL
+         ORDER BY signed_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(params);
+    return row === undefined ? null : { id: String(row['id']), turnsADay: Number(row['turns']) };
+  }
+
+  /** Every live leave of a scope (any sign-in, or one), for the account-less gate. */
+  #leavesFor(r: Reader, cand: Candidate, account?: string): (Leave & { accountId: string })[] {
+    const where = account === undefined ? cand.where : `account_id = ? AND ${cand.where}`;
+    const params = account === undefined ? cand.params : [account, ...cand.params];
+    return r
+      .prepare(
+        `SELECT id, account_id AS acc, turns_a_day AS turns FROM plan_leaves WHERE ${where} AND ended_at IS NULL`,
+      )
+      .all(params)
+      .map((row) => ({
+        id: String(row['id']),
+        turnsADay: Number(row['turns']),
+        accountId: String(row['acc']),
+      }));
+  }
+
+  /** How many turns of this scope the account has held or used in this day (released ones do not count). */
+  #usedToday(r: Reader, account: string, work: string, day: string): number {
+    const row = r
+      .prepare(
+        `SELECT count(*) AS n FROM plan_turns WHERE account_id = ? AND work = ? AND day = ? AND state IN ${HELD_OR_USED}`,
+      )
+      .get([account, work, day]);
+    return Number(row?.['n'] ?? 0);
+  }
+
+  /** The run that began the work, up through every hand-off (the `ORIGIN` way of `engine/usage.ts`, R-597). */
+  #originRun(r: Reader, runId: string): OriginRun | null {
+    const row = r
+      .prepare(
+        `WITH RECURSIVE up (id, parent) AS (
+           SELECT a.id, CASE WHEN a.link = 'handoff' THEN a.parent_id END
+             FROM runs r JOIN runs a ON a.id = r.root_id WHERE r.id = ?
+           UNION
+           SELECT w.id, CASE WHEN w.link = 'handoff' THEN w.parent_id END
+             FROM up JOIN runs p ON p.id = up.parent JOIN runs w ON w.id = p.root_id)
+         SELECT o.id, o.root_id AS root, o.origin, o.bot, o.automation, o.mandate
+           FROM up JOIN runs o ON o.id = up.id WHERE up.parent IS NULL`,
+      )
+      .get([runId]);
+    if (row === undefined) {
+      // No hand-off chain (the run's root is its origin): read the root directly.
+      const root = r.prepare('SELECT root_id FROM runs WHERE id = ?').get([runId]);
+      if (root === undefined) return null;
+      const o = r
+        .prepare('SELECT id, root_id AS root, origin, bot, automation, mandate FROM runs WHERE id = ?')
+        .get([String(root['root_id'])]);
+      if (o === undefined) return null;
+      return this.#toOrigin(o);
+    }
+    return this.#toOrigin(row);
+  }
+
+  #toOrigin(row: Record<string, unknown>): OriginRun {
+    return {
+      id: String(row['id']),
+      rootId: String(row['root']),
+      origin: String(row['origin']) as OriginRun['origin'],
+      bot: String(row['bot']),
+      automation: (row['automation'] ?? null) as string | null,
+      mandate: (row['mandate'] ?? null) as string | null,
+    };
+  }
+}

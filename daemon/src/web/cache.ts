@@ -10,7 +10,11 @@ export const DAY_MS = 24 * 60 * MINUTE;
 export const GONE_MS = 10 * MINUTE;
 const MOST_BYTES = 500 * 1000 ** 2;
 
-export type CacheKey = { kind: 'search' | 'fetch'; space: string } & JsonObject;
+/**
+ * `privateTo`: for whom it was read, where that counts: one device, or empty for the whole space. It is a part of the key, so
+ * what was read for one is never found for another.
+ */
+export type CacheKey = { kind: 'search' | 'fetch'; space: string; privateTo?: string } & JsonObject;
 export interface Kept<T> {
   value: T;
   labels: Labels;
@@ -103,9 +107,9 @@ export class WebCache {
       this.#drop(t, 'key = ?', [key]);
       const sha256 = blob(t);
       t.prepare(
-        `INSERT INTO cache (key, space, kind, blob, labels, fetched_at, ttl, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run([key, k.space, k.kind, sha256, JSON.stringify(labels), now, ttl, now]);
+        `INSERT INTO cache (key, space, kind, private_to, blob, labels, fetched_at, ttl, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run([key, k.space, k.kind, k.privateTo ?? null, sha256, JSON.stringify(labels), now, ttl, now]);
     });
   }
 

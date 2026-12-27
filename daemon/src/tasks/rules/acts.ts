@@ -41,6 +41,15 @@ const OURS: Readonly<Record<string, Readonly<Record<string, readonly Act[]>>>> =
 /** What changes only things in here, and takes away something that the owner sees. */
 const TAKES_AWAY: ReadonlySet<string> = new Set(['tracker.remove']);
 
+/** A Trash of a Mac, in the home folder or on another disk: what is moved there is deleted to its owner. */
+const IN_TRASH = /\/\.Trash(?:es)?(?:\/|$)/iu;
+/** What our own tool does by where it puts a thing (R-606, point 9). */
+const isIntoTrash = ({ tool, operation, target }: Proposed): boolean =>
+  tool === 'files_write' &&
+  operation === 'move' &&
+  typeof target['to'] === 'string' &&
+  IN_TRASH.test(target['to']);
+
 const set = (words: string): ReadonlySet<string> => new Set(words.trim().split(/\s+/));
 type Row = readonly [ReadonlySet<string>, Doing];
 /** What the name of a tool or of a control says is done, in small letters and without accents. */
@@ -114,12 +123,17 @@ const wordsOf = (text: string): string[] =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '');
 
+const INTO_TRASH =
+  /(?:^| )(?:(?:to|into) (?:the )?(?:trash|recycle bin)|in den papierkorb|a la papelera)(?: |$)/u;
+
 /** What a name says that a call does. Null: it says nothing that code knows. */
 export function doingIn(name: string): Doing | null {
   const words = wordsOf(name);
   const known = [...VERBS, ...MAY_BE];
   const first = words.find((w) => HARMLESS.has(w) || known.some(([of]) => of.has(w)));
-  if (first === undefined) return null;
+  // "Move to Trash" opens with a harmless word, and is a deletion all the same (R-606, point 9).
+  const isTrashed = INTO_TRASH.test(words.join(' '));
+  if (first === undefined) return isTrashed ? doing(['delete']) : null;
   const isMade = words.some((w) => MAKES.has(w));
   // Nothing goes out with a draft.
   if (words.includes('draft') && !words.some((w) => VERBS.some(([of]) => of.has(w)))) return NOTHING;
@@ -134,7 +148,7 @@ export function doingIn(name: string): Doing | null {
     ...MAY_BE.filter(([of]) => also.some((w) => of.has(w))),
   ].map(([, d]) => d);
   return doing(
-    found.flatMap((d) => d.is),
+    [...found.flatMap((d) => d.is), ...(isTrashed ? (['delete'] as const) : [])],
     [...found, ...others].flatMap((d) => [...d.is, ...d.maybe]),
   );
 }
@@ -192,7 +206,8 @@ export function doingOf(p: Proposed): Doing {
   if (effect === 'read' || effect === 'internal_write')
     return doing([...stated, ...(TAKES_AWAY.has(`${tool}.${operation}`) ? ['delete' as const] : [])]);
   const ours = Object.hasOwn(OURS, tool) ? OURS[tool] : undefined;
-  if (ours !== undefined) return doing([...stated, ...(ours[operation] ?? [])]);
+  if (ours !== undefined)
+    return doing([...stated, ...(ours[operation] ?? []), ...(isIntoTrash(p) ? ['delete' as const] : [])]);
   if (tool === BROWSER && isHarmlessThere(p)) return doing(stated);
   const control = target['control'];
   const named =

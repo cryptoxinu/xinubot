@@ -643,3 +643,20 @@ test('precheck_table: looking takes no place for longer than the look, and start
   assert.deepEqual(x.mac.orders, []);
   nothingLeft(x);
 });
+
+test('lifecycle: an act holds up the ten minutes, and they begin anew at its end', async () => {
+  const x = lab();
+  await awake(x);
+  await x.clock.advance(IDLE_MS - 1000);
+  const [first, second] = [x.life.act(), x.life.act()];
+  assert.ok(first && second);
+  await x.clock.advance(2 * IDLE_MS);
+  first();
+  await x.clock.advance(IDLE_MS);
+  assert.equal(x.life.state, 'awake');
+  second();
+  await x.clock.advance(IDLE_MS - 1);
+  assert.equal(x.life.state, 'awake');
+  await x.clock.advance(1);
+  assert.equal(x.life.state, 'stopping');
+});

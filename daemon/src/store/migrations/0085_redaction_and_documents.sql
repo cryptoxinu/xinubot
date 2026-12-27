@@ -1,5 +1,5 @@
--- Blacking out, drafts and the hand-off (L50b): three kinds of jobs on files, and the cards on which the owner confirms the
--- places and takes over a file. Documents that a bot composes (L51a): the document, its versions and its card.
+-- Blacking out, drafts and the hand-off (L50b): three kinds of jobs on files. Documents that a bot composes (L51a): the
+-- document and its versions. The kinds of cards of both stand in 0150, behind every migration that made `cards` anew.
 -- Names: docs/plan/07-contracts.md, sections 2, 13.10 and 13.11.
 
 CREATE TABLE file_jobs_next (
@@ -38,44 +38,6 @@ ALTER TABLE file_jobs_next RENAME TO file_jobs;
 CREATE INDEX file_jobs_by_thread ON file_jobs (thread_id);
 CREATE INDEX file_jobs_by_run ON file_jobs (run_id);
 CREATE INDEX file_jobs_open ON file_jobs (state) WHERE ended_at IS NULL;
-
-CREATE TABLE cards_next (
-  id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
-  thread_id TEXT NOT NULL REFERENCES threads,
-  run_id TEXT,
-  kind TEXT NOT NULL CHECK (kind IN (
-    'text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge',
-    'sign_in', 'proposal', 'grant_renewal', 'notice', 'model_picker', 'view', 'house', 'mandate', 'reminder',
-    'files', 'errand', 'screen_help', 'redact_review', 'file_handoff', 'document')),
-  state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost')),
-  body TEXT NOT NULL CHECK (json_valid(body)),
-  created_by TEXT NOT NULL CHECK (created_by IN ('bot', 'engine')),
-  action_id TEXT,
-  labels TEXT NOT NULL CHECK (json_valid(labels)),
-  -- The body in words, made by code, for an app that does not know the kind yet.
-  fallback TEXT,
-  resolved_by TEXT,
-  resolved_at INTEGER,
-  created_at INTEGER NOT NULL
-) STRICT;
-INSERT INTO cards_next (rowid, id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
-  resolved_by, resolved_at, created_at)
-SELECT rowid, id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by,
-  resolved_at, created_at
-FROM cards ORDER BY rowid;
-DROP TABLE cards;
-ALTER TABLE cards_next RENAME TO cards;
-CREATE INDEX cards_by_thread ON cards (thread_id);
-CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
-CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
-CREATE INDEX cards_by_kind ON cards (kind, created_at);
-CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
-CREATE INDEX cards_by_file ON cards (json_extract(body, '$.blob')) WHERE kind = 'file';
-CREATE INDEX cards_by_answer ON cards (resolved_by) WHERE resolved_by IS NOT NULL;
--- As 0011 has it: a trigger goes with its table.
-CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
-  DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;
-END;
 
 -- A document that a bot composes. Its template is pinned as the owner had confirmed it, and its look by digest.
 CREATE TABLE documents (

@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import { linesOf } from '../../src/house/lines.ts';
 import { type Answer, type Send, toNear } from '../../src/house/near/wire.ts';
-import { type Asked, Nears } from '../../src/house/nears.ts';
+import { type Aim, type Asked, type Home, Nears } from '../../src/house/nears.ts';
 import type { NearSide } from '../../src/house/ports.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/scripted-client.ts';
@@ -85,14 +85,20 @@ function made(t: TestContext): {
   host: PlayedHost;
   clock: FakeClock;
   nears: Nears;
-  home: { isHere: boolean; mark: string };
-  ask: (device: string, port?: number, mark?: string, signal?: AbortSignal) => Promise<Answer>;
+  home: Home & { isHere: boolean; moves: (mark: string) => void };
+  ask: (device: string, more?: Partial<Aim>) => Promise<Answer>;
 } {
-  const [host, clock, home] = [new PlayedHost(), new FakeClock(), { isHere: true, mark: 'home' }];
+  const [host, clock] = [new PlayedHost(), new FakeClock()];
+  const home = {
+    ...{ isHere: true, mark: 'home', turn: 0 },
+    moves(mark: string): void {
+      [home.mark, home.turn] = [mark, home.turn + 1];
+    },
+  };
   const log = () => ({ info: () => undefined, error: () => undefined });
-  const where = (): string => {
+  const where = (): Home => {
     if (!home.isHere) throw new XinuError('house_not_home', 'not at home');
-    return home.mark;
+    return { mark: home.mark, turn: home.turn };
   };
   const nears = new Nears({ host, clock, log, home: where });
   t.after(() => nears.end());
@@ -105,8 +111,12 @@ function made(t: TestContext): {
     clock,
     nears,
     home,
-    ask: (device, port = 80, mark = home.mark, signal) =>
-      nears.ask(device, { port, mark, signal }, q(device)),
+    async ask(device, more = {}) {
+      const { mark, turn } = home;
+      const aim: Aim = { port: 80, home: { mark, turn }, until: Infinity, last: () => 'go', ...more };
+      const a = await nears.ask(device, aim, q(device));
+      return a === 'again' ? assert.fail('it was sent back') : a;
+    },
   };
 }
 
@@ -127,15 +137,15 @@ test('house.nears.ends: the process of a device starts with the first request an
 
 test('house.nears.one: no process is ever given the key of a second device, or reaches a second port', async (t) => {
   const { host, ask } = made(t);
-  for (let i = 0; i < 3; i++) for (const n of [1, 2, 3, 4, 5, 6]) await ask(`lamp ${n}`, 8000 + n);
-  await ask('lamp 6', 9000);
+  for (let i = 0; i < 3; i++) for (const n of [1, 2, 3, 4, 5, 6]) await ask(`lamp ${n}`, { port: 8000 + n });
+  await ask('lamp 6', { port: 9000 });
   assert.ok(host.all.length > 6, 'more devices than places, so places were given on');
   for (const p of host.all) assert.equal(p.keys.size, 1);
   assert.equal(host.running.length, 4);
   assert.deepEqual(host.running.map((p) => p.port).sort(), [8004, 8005, 8006, 9000]);
   // Most things at home have the same port, and that makes them no better known to each other.
-  await ask('fan', 80);
-  await ask('plug', 80);
+  await ask('fan');
+  await ask('plug');
   for (const p of host.all) assert.equal(p.keys.size, 1);
 });
 
@@ -238,8 +248,8 @@ test('house.nears.leaves: a start that is under way is given up at once, and lea
 test('house.nears.network: in another home of the owner nothing goes on of the one before, and what was heard there is asked nothing', async (t) => {
   const { host, home, ask } = made(t);
   await ask('lamp');
-  home.mark = 'other home';
-  await assert.rejects(ask('lamp', 80, 'home'), isAway);
+  home.moves('other home');
+  await assert.rejects(ask('lamp', { home: { mark: 'home', turn: 0 } }), isAway);
   assert.equal(host.all[0]?.asked.length, 1, 'it was heard in the network that is gone');
   await ask('lamp');
   assert.deepEqual(
@@ -254,10 +264,22 @@ test('house.nears.network: in another home of the owner nothing goes on of the o
   host.before = go.promise;
   const late = assert.rejects(ask('fan'), isAway);
   await until(() => host.starts === 3, 'the start');
-  home.mark = 'home';
+  home.moves('home');
   go.resolve();
   await late;
   assert.equal(host.all[2]?.asked.length, 0);
+  // Away and back at once: the same name, and yet the one before is over.
+  await ask('lamp');
+  home.moves('other home');
+  home.moves('home');
+  await ask('lamp');
+  assert.deepEqual(
+    host.all.slice(3).map((p) => [p.mark, p.asked.length, p.hasEnded]),
+    [
+      ['home', 1, true],
+      ['home', 1, false],
+    ],
+  );
 });
 
 test('house.nears.waits: room is made by the one that nobody has asked for the longest, and not by the first that came', async (t) => {
@@ -281,7 +303,7 @@ test('house.nears.gives_up: what has not gone out when whoever asked waits no lo
   const first = ask('lamp 1');
   await until(() => host.all[0]?.asked.length === 1, 'the first');
   const over = new AbortController();
-  const behind = assert.rejects(ask('lamp 1', 80, 'home', over.signal), isGivenUp);
+  const behind = assert.rejects(ask('lamp 1', { signal: over.signal }), isGivenUp);
   await clock.advance(0);
   over.abort();
   host.all[0]?.answer();
@@ -293,7 +315,7 @@ test('house.nears.gives_up: what has not gone out when whoever asked waits no lo
   await until(() => host.running.length === 4 && host.running.every((p) => p.asked.length > 0), 'four');
   await until(() => host.all[0]?.asked.length === 2, 'the first one again');
   const late = new AbortController();
-  const fifth = assert.rejects(ask('lamp 5', 80, 'home', late.signal), isGivenUp);
+  const fifth = assert.rejects(ask('lamp 5', { signal: late.signal }), isGivenUp);
   await clock.advance(0);
   late.abort();
   await fifth;
@@ -304,7 +326,7 @@ test('house.nears.gives_up: what has not gone out when whoever asked waits no lo
   // While its process starts.
   const [go, gone] = [Promise.withResolvers<void>(), new AbortController()];
   host.before = go.promise;
-  const starting = assert.rejects(ask('lamp 6', 80, 'home', gone.signal), isGivenUp);
+  const starting = assert.rejects(ask('lamp 6', { signal: gone.signal }), isGivenUp);
   await until(() => host.starts === 5, 'the start');
   gone.abort();
   go.resolve();
@@ -366,7 +388,7 @@ test('house.nears.network: what waits behind another request is not written in a
   const all = [ask('lamp'), ask('lamp')].map((x) => assert.rejects(x, isAway));
   await until(() => host.all[0]?.asked.length === 1, 'the first');
   await clock.advance(0);
-  home.mark = 'other home';
+  home.moves('other home');
   host.all[0]?.answer();
   await Promise.all(all);
   assert.equal(host.all[0]?.asked.length, 1);
@@ -382,4 +404,57 @@ test('house.nears.ends: a program that says a line without an end, or none of ou
     await gone;
     await until(() => host.running.length === 0, 'its end');
   }
+});
+
+test('house.nears.time: one end holds from the tap to the last byte, and the line says it to the program', async (t) => {
+  const { host, clock, ask } = made(t);
+  const end = (ms: number) => ({ until: clock.elapsed() + ms });
+  await ask('lamp', end(4_000));
+  assert.deepEqual([host.all[0]?.asked[0]?.ms, host.all[0]?.asked[0]?.by], [4_000, clock.now() + 4_000]);
+  await ask('lamp', end(60_000));
+  assert.equal(host.all[0]?.asked[1]?.ms, 10_000, 'the program gives no request more');
+
+  // Its time is over while its program starts, behind another request, and while every place is taken.
+  const go = Promise.withResolvers<void>();
+  host.before = go.promise;
+  const starting = assert.rejects(ask('fan', end(2_000)), isGivenUp);
+  await until(() => host.starts === 2, 'the start');
+  await clock.advance(2_000);
+  go.resolve();
+  await starting;
+  assert.deepEqual(host.all[1]?.asked, []);
+  host.isQuick = false;
+  const first = ask('lamp', end(8_000));
+  await until(() => host.all[0]?.asked.length === 3, 'the first');
+  const behind = assert.rejects(ask('lamp', end(3_000)), isGivenUp);
+  await clock.advance(3_000);
+  host.all[0]?.answer();
+  await Promise.all([first, behind]);
+  assert.equal(host.all[0]?.asked.length, 3);
+});
+
+test('house.nears.last: the last word on an address is asked for when its program is ready, right before the line', async (t) => {
+  const { host, clock, nears } = made(t);
+  const go = Promise.withResolvers<void>();
+  host.before = go.promise;
+  const words: ('again' | 'go')[] = ['again', 'go'];
+  const written: number[] = [];
+  const last = (): 'again' | 'go' => {
+    written.push(host.all[0]?.asked.length ?? -1);
+    return words.shift() ?? 'go';
+  };
+  const q: Asked = {
+    ...{ address: '192.0.2.20', interface: 'en0', method: 'GET', path: '/' },
+    ...{ headers: [], body: null },
+  };
+  const aim: Aim = { port: 80, home: { mark: 'home', turn: 0 }, until: clock.elapsed() + 9_000, last };
+  const said = nears.ask('lamp', aim, q);
+  await until(() => host.starts === 1, 'the start');
+  assert.deepEqual(written, [], 'nobody is asked before there is a program');
+  go.resolve();
+  assert.equal(await said, 'again');
+  assert.deepEqual(host.all[0]?.asked, []);
+  assert.ok((await nears.ask('lamp', aim, q)) !== 'again');
+  assert.deepEqual(written, [0, 0]);
+  assert.equal(host.starts, 1, 'the program that is there waits for it');
 });

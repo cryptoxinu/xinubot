@@ -188,6 +188,7 @@ export class Views {
     const open = openGuide(a);
     if (open !== null) return open.guide.steps[open.at]?.kind === 'sign' ? 'signature' : 'guide';
     if (o.words === 'working') return undefined;
+    if (stateOf(a).staged !== undefined) return 'signature';
     return o.suite === undefined ? NEXT[o.d?.signIn ?? 'oauth'] : 'sign_in';
   }
 

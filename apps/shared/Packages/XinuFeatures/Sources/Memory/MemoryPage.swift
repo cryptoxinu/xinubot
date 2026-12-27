@@ -129,6 +129,7 @@ struct MemoryPage: View {
             Pill("About you", .pale, id: "memory.profile") { go(.file(HomePath.profile)) }
             Pill("Always", .pale, id: "memory.standing") { go(.file(HomePath.standing)) }
             Pill("Your voices", .pale, id: "memory.voices") { go(.voices) }
+            Pill("People", .pale, id: "memory.people") { go(.people(model.asked.space)) }
           }
           .padding(.horizontal, Space.page)
         }

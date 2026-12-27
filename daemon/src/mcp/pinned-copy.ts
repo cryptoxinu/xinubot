@@ -9,7 +9,11 @@ import type { Definition } from './config.ts';
 
 export const COPY_LIMITS = { files: 2000, fileBytes: 10_000_000, allBytes: 50_000_000 };
 const MAX_DEPTH = 32;
-const CLAIM = '.server';
+/** What stands beside the copies of a server, and beside those of a plug-in. */
+const MARKS = { server: '.server', plugIn: '.plug-in' } as const;
+export type Mark = keyof typeof MARKS;
+/** Whether these copies are of a plug-in, which has its own source of skills. */
+export const isPlugIn = (folder: string, id: string): boolean => existsSync(join(folder, id, MARKS.plugIn));
 const CHUNK = 1 << 16;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -22,6 +26,14 @@ interface Found {
   /** With `/`, from the top of the folder. */
   path: string;
   isFolder: boolean;
+  runs: boolean;
+}
+/** One file of a copy. */
+export interface PinnedFile {
+  path: string;
+  sha256: string;
+  bytes: number;
+  /** It is marked as a program. */
   runs: boolean;
 }
 
@@ -41,11 +53,19 @@ export class PinnedCopies {
     return join(this.#folder, id, digest);
   }
 
-  /** Copies a real folder. Whatever is refused leaves nothing here, and nothing of it has run. */
-  async copy(from: string, id: string, d: Definition): Promise<{ digest: string; files: number }> {
+  /**
+   * Copies a real folder. Whatever is refused leaves nothing here, and nothing of it has run. `d` is null for a plug-in,
+   * of which nothing is to be run. `leaves`: a path that is not looked at and not copied.
+   */
+  async copy(
+    from: string,
+    id: string,
+    d: Definition | null,
+    leaves: (path: string) => boolean = () => false,
+  ): Promise<{ digest: string; files: number }> {
     if (!ID.test(id)) return wrong('this names no copy');
     this.#room();
-    const found = await listed(from);
+    const found = await listed(from, leaves);
     const home = join(this.#folder, id);
     const half = join(home, `.new-${randomUUID()}`);
     await mkdir(half, { recursive: true, mode: 0o700 });
@@ -67,8 +87,12 @@ export class PinnedCopies {
       if (sums.length === 0) wrong('the folder is empty');
       const digest = digestOf(sums, d);
       const at = this.pathOf(id, digest);
-      await rm(at, { recursive: true, force: true });
-      await rename(half, at);
+      // One that is there as it should be may be in use at this moment.
+      if (await this.check(id, digest, d)) await rm(half, { recursive: true, force: true });
+      else {
+        await rm(at, { recursive: true, force: true });
+        await rename(half, at);
+      }
       return { digest, files: sums.length };
     } catch (e) {
       await rm(half, { recursive: true, force: true });
@@ -80,45 +104,55 @@ export class PinnedCopies {
   }
 
   /** Whether the copy is still, byte by byte, what this digest says. */
-  async check(id: string, digest: string, d: Definition): Promise<boolean> {
+  async check(id: string, digest: string, d: Definition | null): Promise<boolean> {
+    return (await this.files(id, digest, d)) !== null;
+  }
+  /** The files of a copy, or null when it is not, byte by byte, what this digest says. */
+  async files(id: string, digest: string, d: Definition | null): Promise<PinnedFile[] | null> {
     try {
       const at = this.pathOf(id, digest);
-      const sums: [string, string][] = [];
-      for (const f of await listed(at))
-        if (!f.isFolder) sums.push([f.path, (await sumOf(join(at, f.path))).sha256]);
-      return digestOf(sums, d) === digest;
+      const files: PinnedFile[] = [];
+      for (const { path, isFolder, runs } of await listed(at))
+        if (!isFolder) files.push({ path, runs, ...(await sumOf(join(at, path))) });
+      return digestOf(
+        files.map((f) => [f.path, f.sha256]),
+        d,
+      ) === digest
+        ? files
+        : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
-  /** Marks the place of a server, so that what a crash leaves of it is known from what other parts keep here. */
-  async claim(id: string): Promise<void> {
+  /** Marks the place of a server or a plug-in, so that what a crash leaves of it is known from what others keep here. */
+  async claim(id: string, mark: Mark = 'server'): Promise<void> {
     if (!ID.test(id)) return wrong('this names no copy');
     this.#room();
     await mkdir(join(this.#folder, id), { recursive: true, mode: 0o700 });
-    await writeFile(join(this.#folder, id, CLAIM), '', { mode: 0o600 });
+    await writeFile(join(this.#folder, id, MARKS[mark]), '', { mode: 0o600 });
   }
-  /** The ids of all servers that have a place here. */
-  async claimed(): Promise<string[]> {
+  /** The ids of all servers, or plug-ins, that have a place here. */
+  async claimed(mark: Mark = 'server'): Promise<string[]> {
     const names = await readdir(this.#folder).catch(() => []);
-    return names.filter((id) => ID.test(id) && existsSync(join(this.#folder, id, CLAIM)));
+    return names.filter((id) => ID.test(id) && existsSync(join(this.#folder, id, MARKS[mark])));
   }
 
-  /** Deletes the copies of a server, all but `keep`. */
-  async remove(id: string, keep?: string): Promise<void> {
+  /** Deletes the copies of a server or a plug-in, all but `keep`. */
+  async remove(id: string, ...keep: string[]): Promise<void> {
     if (!ID.test(id)) return;
     const home = join(this.#folder, id);
-    if (keep === undefined) return rm(home, { recursive: true, force: true });
+    if (keep.length === 0) return rm(home, { recursive: true, force: true });
+    const stays = new Set<string>([...keep, ...Object.values(MARKS)]);
     const all = await opendir(home).catch(() => null);
     if (all === null) return;
     for await (const e of all)
-      if (e.name !== keep && e.name !== CLAIM) await rm(join(home, e.name), { recursive: true, force: true });
+      if (!stays.has(e.name)) await rm(join(home, e.name), { recursive: true, force: true });
   }
 }
 
 /** Over the sorted pairs of path and content, and what is to be done with them. */
-const digestOf = (sums: readonly [string, string][], d: Definition): string =>
+const digestOf = (sums: readonly [string, string][], d: Definition | null): string =>
   sha256Hex(
     canonicalJson({
       files: [...sums].sort(([a], [b]) => (a < b ? -1 : 1)),
@@ -127,7 +161,7 @@ const digestOf = (sums: readonly [string, string][], d: Definition): string =>
   );
 
 /** Everything below a folder, folders before what is in them. Throws for whatever a copy could not hold as it is. */
-async function listed(root: string): Promise<Found[]> {
+async function listed(root: string, leaves: (path: string) => boolean = () => false): Promise<Found[]> {
   const top = await lstat(root).catch(() => wrong('there is no such folder'));
   if (!top.isDirectory()) wrong('this is no folder');
   const found: Found[] = [];
@@ -139,6 +173,7 @@ async function listed(root: string): Promise<Found[]> {
     const names = new Set<string>();
     for await (const e of await opendir(join(root, at.path))) {
       const path = at.path === '' ? e.name : `${at.path}/${e.name}`;
+      if (leaves(path)) continue;
       if (e.name.includes('\\') || /\p{Cc}/u.test(e.name)) wrong('a file has an odd name', path);
       // The disk of a Mac takes two such names for one file, so one of the two would stand for the other.
       const same = e.name.normalize('NFC').toLowerCase().normalize('NFC');

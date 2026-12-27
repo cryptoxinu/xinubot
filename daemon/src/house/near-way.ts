@@ -7,20 +7,41 @@ import type { Clock } from '../ports.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { NearAsk, NearWay } from './accounts.ts';
-import { answered, askOnce, forgetPlace, lastPlace, needsYes, noteSent, placeOf } from './near-places.ts';
+import {
+  type Thing,
+  answered,
+  askOnce,
+  forgetPlace,
+  lastPlace,
+  needsYes,
+  noteGoes,
+  noteSent,
+  placeOf,
+  sayMoved,
+} from './near-places.ts';
 import { type Answer, type Why, toNear } from './near/wire.ts';
-import { type Asked, type Nears, givenUp } from './nears.ts';
+import { type Asked, type Home, type Last, type Nears, givenUp } from './nears.ts';
 import * as words from './words.ts';
 
-/** A request that has waited longer than this for the one before it looks once more where the thing is. */
+/** What was heard longer ago than this is no word on where a thing is. Then it is looked for once more. */
 const FRESH_MS = 2_000;
 /** For a question, which is asked twice. Both have room in the time that whoever asks gives them. */
 const QUESTION_MS = 3_000;
 /** The owner hears the same sentence about a thing once in so long. */
 const AGAIN_MS = 60 * 60_000;
 
-/** `mark`: the network in which it was heard there. `place`: the hash of its address. */
-type Spot = Extract<Where, { found: 'here' }> & { at: number; mark: string; place: string };
+/** `at`: when it was heard there. `place`: the hash of its address. */
+type Spot = Extract<Where, { found: 'here' }> & { at: number; place: string };
+/** One request, from the moment when somebody asked for it. */
+interface One {
+  thing: string;
+  q: ServiceAsk;
+  what: NearAsk;
+  /** The end of the time that whoever asked has, by `elapsed`. */
+  until: number;
+  /** The network of whoever asked. In another one, or in the same one a second time, nothing of this goes on. */
+  home: Home;
+}
 
 export interface NearWayOptions {
   nears: Pick<Nears, 'ask' | 'leave' | 'leaveAll'>;
@@ -30,7 +51,7 @@ export interface NearWayOptions {
    */
   where: (thing: string, known: string | null) => Promise<Where>;
   /** The network in which the server stands. Throws away from home. */
-  home: () => string;
+  home: () => Home;
   read: <T>(fn: (r: Reader) => T) => T;
   tx: <T>(fn: (t: Tx) => T) => T;
   clock: Clock;
@@ -58,18 +79,19 @@ export class ByNear implements NearWay {
     this.#o = o;
   }
 
-  ask(thing: string, q: ServiceAsk, what: NearAsk): Promise<ServiceSaid> {
+  home = (): Home => this.#o.home();
+  ask(thing: string, q: ServiceAsk, what: NearAsk, until: number, home: Home): Promise<ServiceSaid> {
     const over = this.#over.get(thing) ?? new AbortController();
     this.#over.set(thing, over);
     const signal = AbortSignal.any([over.signal, ...(q.signal === undefined ? [] : [q.signal])]);
     const before = this.#last.get(thing) ?? Promise.resolve();
-    const work = this.#inTurn(thing, { ...q, signal }, { what, before });
+    const work = this.#inTurn({ thing, q: { ...q, signal }, what, until, home }, before);
     const end = Promise.allSettled([before, work]).then(() => {
       if (this.#last.get(thing) === end) this.#last.delete(thing);
       if (!this.#last.has(thing) && this.#over.get(thing) === over) this.#over.delete(thing);
     });
     this.#last.set(thing, end);
-    return until(work, signal);
+    return unless(work, signal);
   }
   /** Pause: nothing that waits goes out any more, and the process that has the key ends. */
   stop(thing: string): Promise<void> {
@@ -82,8 +104,10 @@ export class ByNear implements NearWay {
     this.#told.delete(thing);
     void this.stop(thing);
   }
-  /** The server is somewhere else, where the same address is another thing. */
+  /** The server is somewhere else, where the same address is another thing. Nothing that was asked for goes on there. */
   leaveAll(): Promise<void> {
+    for (const over of this.#over.values()) over.abort();
+    this.#over.clear();
     return this.#o.nears.leaveAll();
   }
   /** What the owner said to the question whether a thing is still theirs at another address. Null: it was not asked here. */
@@ -93,71 +117,95 @@ export class ByNear implements NearWay {
     return isYes ? words.goesOnThere(nameOf(found.thing)) : words.goesNowhere(nameOf(found.thing));
   }
 
-  async #inTurn(
-    thing: string,
-    q: ServiceAsk,
-    { what, before }: { what: NearAsk; before: Promise<unknown> },
-  ): Promise<ServiceSaid> {
-    const { clock } = this.#o;
-    let spot = await this.#find(thing, q);
+  async #inTurn(one: One, before: Promise<unknown>): Promise<ServiceSaid> {
+    let spot = await this.#find(one);
     await before;
-    if (clock.elapsed() - spot.at > FRESH_MS) spot = await this.#find(thing, q);
-    let a = await this.#send(thing, q, spot, what);
+    let a = await this.#send(one, spot);
     // It may have another address since. Only a question is asked a second time: an act may have arrived, whatever its
     // method is.
-    if ('failed' in a && a.failed === 'no_answer' && what === 'question')
-      a = await this.#send(thing, q, await this.#find(thing, q), what);
-    if ('failed' in a) throw this.#fault(thing, a.failed);
+    if ('failed' in a && a.failed === 'no_answer' && one.what === 'question') {
+      spot = await this.#find(one);
+      a = await this.#send(one, spot);
+    }
+    if ('failed' in a) throw this.#fault(one.thing, a.failed);
     return { status: a.status, body: jsonOf(a.body) };
+  }
+  #needWanted({ q, home, until }: One): void {
+    if (q.signal?.aborted === true || this.#o.clock.elapsed() >= until) throw givenUp();
+    if (this.#o.home().turn !== home.turn)
+      throw new XinuError('house_away', 'the server stands in another network now');
   }
 
   /** Where the thing is now, heard for this one request, and nothing that may not be asked there. */
-  async #find(thing: string, { headers = {}, signal }: ServiceAsk): Promise<Spot> {
-    needWanted(signal);
-    // Asked before the thing is looked for: a network that changes meanwhile makes the answer worth nothing.
-    const mark = this.#o.home();
+  async #find(one: One): Promise<Spot> {
+    this.#needWanted(one);
+    const { thing } = one;
+    const of = { thing, mark: one.home.mark };
     const w = await this.#o.where(
       thing,
-      this.#o.read((r) => lastPlace(r, thing)),
+      this.#o.read((r) => lastPlace(r, of)),
     );
-    needWanted(signal);
+    this.#needWanted(one);
     if (w.found !== 'here')
       throw w.found === 'none' ? silent() : this.#refused(thing, words.isTwice(nameOf(thing)));
     // The profile of `xinu-near` lets out IPv4 alone: with IPv6 two spellings of this Mac's own address get through it.
     if (w.address.includes(':')) throw this.#refused(thing, words.needsIPv4(nameOf(thing)));
     const place = placeOf(w.address);
     // Whoever has its address and its name gets its key. So with a key a new address waits for a yes.
-    if (Object.keys(headers).length > 0) this.#needYes(thing, place);
-    return { ...w, mark, place, at: this.#o.clock.elapsed() };
+    if (hasKey(one)) this.#needYes(of, place);
+    return { ...w, place, at: this.#o.clock.elapsed() };
   }
-  #needYes(thing: string, place: string): void {
-    if (!this.#o.read((r) => needsYes(r, thing, place))) return;
+  #needYes(of: Thing, place: string): void {
+    if (!this.#o.read((r) => needsYes(r, of, place))) return;
     const now = this.#o.clock.now();
     this.#o.tx((t) =>
-      askOnce(t, { thing, place, now }, () => this.#o.askOwner(t, words.askMoved(nameOf(thing)))),
+      askOnce(t, { ...of, place, now }, () => this.#o.askOwner(t, words.askMoved(nameOf(of.thing)))),
     );
     throw new XinuError('house_refused', words.WAITS_FOR_YES);
   }
 
-  async #send(thing: string, q: ServiceAsk, spot: Spot, what: NearAsk): Promise<Answer> {
-    const { address, port, mark, place } = spot;
+  /** It is looked for once more whenever its program was not ready in time, as long as whoever asked has any left. */
+  async #send(one: One, spot: Spot): Promise<Answer> {
+    for (let at = spot; ; at = await this.#find(one)) {
+      const a = await this.#sendTo(one, at);
+      if (a !== 'again') return a;
+    }
+  }
+  async #sendTo(one: One, { address, port, place, at, interface: on }: Spot): Promise<Answer | 'again'> {
+    const { thing, q, home, until, what } = one;
+    const { clock, nears, tx } = this.#o;
     const said = q.json === undefined ? null : Buffer.from(JSON.stringify(q.json));
     const url = new URL(q.url);
     const headers = Object.entries(q.headers ?? {});
     const asked: Asked = {
-      ...{ address, interface: spot.interface ?? 'simulated' },
+      ...{ address, interface: on ?? 'simulated' },
       ...{ method: q.method ?? 'GET', path: `${url.pathname}${url.search}` },
       headers: said === null ? headers : [...headers, ['content-type', 'application/json']],
       body: said?.toString('base64') ?? null,
       ...(what === 'question' ? { ms: QUESTION_MS } : {}),
     };
     needTaken(asked);
-    const a = await this.#o.nears.ask(thing, { port, mark, signal: q.signal }, asked);
-    // Only an answer shows that something has arrived there. After a removal nothing of the thing is written any more.
-    if (('status' in a || ANSWERED.has(a.failed)) && q.signal?.aborted !== true)
-      this.#o.tx((t) => {
-        const isMoved = noteSent(t, { thing, place, now: this.#o.clock.now() });
-        if (isMoved && headers.length === 0) this.#tell(t, thing, words.hasMoved(nameOf(thing)));
+    const of = { thing, mark: home.mark, place };
+    let takeBack: (t: Tx) => void = () => undefined;
+    // Another request may have gone out since this one was judged, and its program may have taken its time to start.
+    const last = (): Last => {
+      if (clock.elapsed() - at > FRESH_MS) return 'again';
+      if (!hasKey(one)) return 'go';
+      return tx((t) => {
+        if (needsYes(t, of, place)) return 'again';
+        takeBack = noteGoes(t, { ...of, now: clock.now() });
+        return 'go';
+      });
+    };
+    const a = await nears.ask(thing, { port, home, until, last, signal: q.signal }, asked);
+    // After a removal nothing of the thing is written any more.
+    if (a === 'again' || q.signal?.aborted === true) return a;
+    if ('failed' in a && REFUSED.has(a.failed)) tx(takeBack);
+    else if (!hasKey(one) && ('status' in a || a.failed !== 'no_answer'))
+      tx((t) => {
+        const now = clock.now();
+        noteSent(t, { ...of, now });
+        sayMoved(t, { ...of, now }, () => this.#tell(t, thing, words.hasMoved(nameOf(thing))));
       });
     return a;
   }
@@ -184,27 +232,27 @@ export class ByNear implements NearWay {
     this.#o.tx((t) => this.#tell(t, thing, line));
     return new XinuError('house_refused', words.NOT_SENT);
   }
-  /** Once in a while, and what could not be said is said the next time. */
-  #tell(t: Tx, thing: string, line: string): void {
+  /** Once in a while, and what could not be said is said the next time. False: the owner has not heard it. */
+  #tell(t: Tx, thing: string, line: string): boolean {
     const now = this.#o.clock.elapsed();
     const told = this.#told.get(thing) ?? new Map<string, number>();
-    if (now - (told.get(line) ?? -Infinity) < AGAIN_MS || !this.#o.tell(t, line)) return;
+    if (now - (told.get(line) ?? -Infinity) < AGAIN_MS) return true;
+    if (!this.#o.tell(t, line)) return false;
     this.#told.set(thing, told.set(line, now));
+    return true;
   }
 }
 
 /** The key begins with the type of its announcement. */
 const nameOf = (thing: string): string => thing.slice(thing.indexOf(':') + 1);
-/** What the program says of a device that has said something. */
-const ANSWERED: ReadonlySet<Why> = new Set<Why>(['redirect', 'too_large', 'not_http']);
+const hasKey = ({ q: { headers = {} } }: Pick<One, 'q'>): boolean => Object.keys(headers).length > 0;
+/** What the program says of an address to which it has sent nothing. */
+const REFUSED: ReadonlySet<Why> = new Set<Why>(['ways_unknown', 'router', 'this_mac', 'not_home']);
 const silent = (): XinuError => new XinuError('house_no_answer', 'the thing did not answer');
-function needWanted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) throw givenUp();
-}
 /** The program would drop a line of another form, and whoever asked would wait for nothing. */
 function needTaken(q: Asked): void {
   try {
-    toNear(JSON.stringify({ ...q, id: 1, op: 'send' }));
+    toNear(JSON.stringify({ ...q, id: 1, op: 'send', by: 1 }));
   } catch {
     throw new ConnectionError('not_supported');
   }
@@ -220,7 +268,7 @@ function jsonOf(body: string): Json {
   }
 }
 /** Who asked waits no longer. What has gone out already runs to its own end, and nothing else goes out. */
-function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+function unless<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const over = (): void => reject(silent());
     if (signal.aborted) over();

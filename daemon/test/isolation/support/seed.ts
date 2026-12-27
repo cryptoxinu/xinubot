@@ -38,6 +38,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   extracted_items: { kind: 'mail', extractor: 'booking', tries: 0 },
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
+  // One that is installed would be held against its files at the start.
+  extensions: { state: 'previous' },
   model_changes: { state: 'undone' },
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
@@ -51,6 +53,9 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
+  // A leave already taken back, and a turn already given back: each a thing of the past the daemon acts on no more.
+  plan_leaves: { ended_by: 'owner' },
+  plan_turns: { state: 'released' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
   house: { id: 1 },
   house_names: { group_id: null },

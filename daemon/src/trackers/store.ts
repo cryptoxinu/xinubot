@@ -131,7 +131,8 @@ export class Keys {
 /** The current row, for an answer to somebody who saw an older one. */
 export const inTheWay = (row: RowOf, reason: string): XinuError =>
   new XinuError('conflict', 'the row is another one by now', {
-    ...{ reason, id: row.id, rev: row.rev, data: row.data, removed: row.deletedAt !== null },
+    ...{ reason, id: row.id, rev: row.rev, data: row.data, origin: row.origin },
+    removed: row.deletedAt !== null,
   });
 
 interface Way {

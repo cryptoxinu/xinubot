@@ -69,6 +69,22 @@ const DEPOSIT: Told = [
 /** What is said beside the end of a thing: of somebody or something else. */
 const does = (subject: string, predicate: string, value: string): JsonObject =>
   fact(predicate, value, { subject });
+const MEMBERS: Told = ['Members pay full price', does('Members', 'price', 'full price')];
+const PARTY: Told = ['The budget of the party is €900', does('the party', 'budget', '€900')];
+const LENA_BORN: Told = ["Lena's birthday is on 5 May", does('Lena', 'birthday', '5 May')];
+const HALDEN: Told = ['I work at Halden', fact('works_at', 'Halden')];
+const GARDEN: Told = ['The budget of the garden is €900', does('the garden', 'budget', '€900')];
+const PARK: Told = ['The budget of the park is €900', does('the park', 'budget', '€900')];
+const QUOKKA: Told = ['The deadline of Project Quokka is 5 May', does('Project Quokka', 'deadline', '5 May')];
+const WEDDING: Told = [
+  "The budget of my sister's wedding is €900",
+  does("my sister's wedding", 'budget', '€900'),
+];
+const TAUFE: Told = ['Das Budget für die Taufe ist €900', does('Taufe', 'budget', '€900')];
+const HORSE: Told = ['Der Tierarzt für mein Pferd ist Dr. Weber', does('mein Pferd', 'vet', 'Dr. Weber')];
+const SALARY_DE: Told = ['Mein Gehalt ist 3000 €', grave('salary', '3000 €')];
+const LENA_PAID: Told = ["Lena's salary is €3000", grave('salary', '€3000', { subject: 'Lena' })];
+const KONZERT: Told = ['Das Konzert hat ein Budget von €900', does('Konzert', 'budget', '€900')];
 const SHOE: Told = ['Idris has shoe size 44', fact('size/shoe', '44', { subject: 'Idris' })];
 
 const CASES: Record<string, Case[]> = {
@@ -399,7 +415,7 @@ const CASES: Record<string, Case[]> = {
       ...{ right: "two months' rent", ends: true },
     },
     {
-      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      known: [MEMBERS],
       said: 'Members pay half price from May',
       found: does('Members', 'price', 'half price'),
       ...{ right: 'full price', ends: true },
@@ -417,7 +433,7 @@ const CASES: Record<string, Case[]> = {
       ...{ right: "two months' rent", ends: false },
     },
     {
-      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      known: [MEMBERS],
       said: 'Some of the members, more than ten, pay half price',
       found: does('Members', 'price', 'half price'),
       ...{ right: 'full price', ends: false },
@@ -428,6 +444,103 @@ const CASES: Record<string, Case[]> = {
       found: grave('medication/ramipril', 'half a tablet'),
       ...{ right: '5 mg', ends: false, cards: [1, 1] },
     },
+    // It opens the sentence, and the reading writes it small.
+    {
+      known: [MEMBERS],
+      said: 'Half price is what members pay now',
+      found: does('Members', 'price', 'half price'),
+      ...{ right: 'full price', ends: true },
+    },
+    // Of money too, when it is said of the sum itself.
+    ...['half of the old one', 'a third of the old one', '80 percent of the old one'].map((value) => ({
+      ...{ known: [SALARY], said: `My salary is now ${value}`, found: grave('salary', value) },
+      ...{ right: '€3000', ends: true },
+    })),
+    {
+      known: [SALARY],
+      said: 'My salary is now half of my old one at €1500',
+      found: grave('salary', '€1500'),
+      ...{ right: '€3000', ends: true },
+    },
+    // With several of a kind the owner says.
+    {
+      known: [SAVINGS],
+      said: 'My Numbat savings are now half of the old sum',
+      found: grave('savings/numbat', 'half of the old sum'),
+      ...{ right: '€5000', ends: false, cards: [1, 0] },
+    },
+  ],
+  // A share of something else says nothing of the value beside it.
+  'a share of something else': [
+    ...(
+      [
+        [HOME, 'I moved to Lisbon with most of my family', fact('lives_in', 'Lisbon')],
+        [HOME, 'I moved to Lisbon with half of my family', fact('lives_in', 'Lisbon')],
+        [SALARY, 'My salary is now €1500 since they cut half of my hours', grave('salary', '€1500')],
+        [SALARY, 'After they cut half of my hours my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'My salary is now half of my old salary', grave('salary', 'half of my old salary')],
+        [
+          SALARY,
+          'My salary is now fifty percent of the old one',
+          grave('salary', 'fifty percent of the old one'),
+        ],
+        [HOME, 'I moved to Lisbon for a third of the rent I was paying in Porto', fact('lives_in', 'Lisbon')],
+        [HOME, 'Ich bin für ein Drittel der Miete nach Lissabon gezogen', fact('lives_in', 'Lissabon')],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: true },
+    })),
+  ],
+  'a value of a share only': [
+    ...(
+      [
+        [SALARY, 'Half of my salary is €1500', grave('salary', '€1500')],
+        [SALARY, 'Half my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'I think a third of my salary is €1000 now', grave('salary', '€1000')],
+        [SALARY, 'Die Hälfte meines Gehalts ist jetzt €1500', grave('salary', '€1500')],
+        [SALARY, 'La mitad de mi salario es ahora €1500', grave('salary', '€1500')],
+        [SAVINGS, 'Part of my Numbat savings is now €700', grave('savings/numbat', '€700')],
+        [
+          DEPOSIT,
+          "A third of the deposit is one month's rent",
+          does('deposit', 'amount', "one month's rent"),
+        ],
+        [MEMBERS, 'A quarter of the members pay half price', does('Members', 'price', 'half price')],
+        [MEMBERS, '30 percent of the members now pay half price', does('Members', 'price', 'half price')],
+        [HOME, 'I live in Lisbon two thirds of the year', fact('lives_in', 'Lisbon')],
+        [HOME, 'I live in Lisbon with my sister most of the year', fact('lives_in', 'Lisbon')],
+        // It stands in the clause before, or the sum itself is the share.
+        [SALARY, 'Half of my salary, which is €1500, goes to rent', grave('salary', '€1500')],
+        [SALARY, '€1500 of my salary is now taxed', grave('salary', '€1500')],
+        [SALARY, '€1500 of my salary is now taxed', grave('salary', '€1500 of my salary')],
+        [SALARY, 'Jetzt sind €1500 meines Gehalts steuerfrei', grave('salary', '€1500')],
+        [SALARY, 'Fifty percent of my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'My rent is now half of my salary', grave('salary', 'half of my salary')],
+        [SALARY, 'My rent is now fifty percent of my salary', grave('salary', 'fifty percent of my salary')],
+        [SALARY, 'My rent is now half of my €3500 salary', grave('salary', '€3500')],
+        [SALARY, 'Of my salary, €1500 is now tax-free', grave('salary', '€1500')],
+        [SALARY_DE, 'Von meinem Gehalt sind jetzt 1500 € steuerfrei', grave('salary', '1500 €')],
+        [
+          LENA_PAID,
+          "Lena's rent is now half of her salary",
+          grave('salary', 'half of her salary', { subject: 'Lena' }),
+        ],
+        // It holds for a time only.
+        [HOME, 'I live in Lisbon with my sister for half of each school year', fact('lives_in', 'Lisbon')],
+        // Who "they" are is not said.
+        [MEMBERS, 'They now pay half the price', does('Members', 'price', 'half the price')],
+        // The share is of the sum, and is said of something else, moves, or adds to it.
+        [SALARY, 'The rent is now half of the salary', grave('salary', 'half of the salary')],
+        [SALARY, 'My salary is now a third more', grave('salary', 'a third more')],
+        [
+          SAVINGS,
+          'I now put half of the salary into my Numbat savings',
+          grave('savings/numbat', 'half of the salary'),
+        ],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: false },
+    })),
   ],
   // The end is said in plain words, and what is new is of somebody or something else.
   'an end in plain words': [
@@ -491,6 +604,28 @@ const CASES: Record<string, Case[]> = {
       found: does('Platz', 'status', 'frei'),
       ...{ right: 'Halden', ends: true, other: BOAT },
     },
+    // It is the thing that does not take place.
+    ...['The party is off', 'The party was cancelled', "The party's cancelled", 'We cancelled the party'].map(
+      (said) => ({
+        ...{ known: [PARTY], said: `${said}, Omar gives a concert` },
+        found: does('Omar', 'plan', 'gives a concert'),
+        ...{ right: '€900', ends: true, other: CARAVAN },
+      }),
+    ),
+    ...(
+      [
+        [QUOKKA, 'Project Quokka is off, Omar gives a concert', does('Omar', 'plan', 'gives a concert')],
+        [QUOKKA, "Project Quokka's cancelled, Omar gives a concert", does('Omar', 'plan', 'gives a concert')],
+        [
+          WEDDING,
+          "My sister's wedding is off, Omar gives a concert",
+          does('Omar', 'plan', 'gives a concert'),
+        ],
+        [KONZERT, 'Das Konzert fällt aus, Omar gibt ein Fest', does('Omar', 'plan', 'gibt ein Fest')],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: true, other: CARAVAN },
+    })),
     // Of a medicine the owner is asked.
     {
       known: [RAMIPRIL],
@@ -522,6 +657,52 @@ const CASES: Record<string, Case[]> = {
           'My sister is gone',
           does('my sister', 'status', 'gone'),
         ],
+        // Who called something off, or has the day off, is not over.
+        [LENA_BORN, 'Lena cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        // What Lena cancelled is not said.
+        [
+          ['Lena is coming for coffee', does('Lena', 'visit', 'coming for coffee')],
+          'Lena cancelled, Omar helps us now',
+          does('Omar', 'status', 'helps us now'),
+        ],
+        [WEDDING, 'My sister is off, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [HORSE, 'Mein Pferd fällt aus, Lena reitet jetzt Max', does('Lena', 'plan', 'reitet jetzt Max')],
+        [LENA, 'Lena is out, Omar has the under-tens', does('Omar', 'status', 'has the under-tens')],
+        [LENA_BORN, "Lena's cancelled, Omar helps us now", does('Omar', 'status', 'helps us now')],
+        [LENA_BORN, 'Lena hat abgesagt, Omar hilft uns jetzt', does('Omar', 'status', 'hilft uns jetzt')],
+        [LENA_BORN, 'Lena cancelled', does('Lena', 'status', 'cancelled')],
+        [LENA, 'Lena is off, Omar has the under-tens', does('Omar', 'status', 'has the under-tens')],
+        [
+          ["My sister's birthday is on 9 June", does('my sister', 'birthday', '9 June')],
+          'My sister is off, Omar helps us now',
+          does('Omar', 'status', 'helps us now'),
+        ],
+        ...['cousin', 'neighbour', 'friend', 'uncle', 'aunt'].map((who): [Told, string, JsonObject] => [
+          [`My ${who}'s birthday is on 9 June`, does(`my ${who}`, 'birthday', '9 June')],
+          `My ${who} is off, Omar helps us now`,
+          does('Omar', 'status', 'helps us now'),
+        ]),
+        [
+          ['Meine Schwester trainiert die Bambini', does('meine Schwester', 'role', 'trainiert die Bambini')],
+          'Meine Schwester fällt aus, Omar hilft',
+          does('Omar', 'status', 'hilft'),
+        ],
+        // What no kind is known of can last too.
+        [
+          ['Lena plays the violin', does('Lena', 'plays', 'the violin')],
+          'Lena cancelled, Omar helps us now',
+          does('Omar', 'status', 'helps us now'),
+        ],
+        // What the owner called off is not said, and is not where they work.
+        ...['I cancelled', 'I cancelled it', 'We are off'].map((said): [Told, string, JsonObject] => [
+          HALDEN,
+          `${said}, Lena drives to Halden alone`,
+          does('Lena', 'plan', 'drives to Halden alone'),
+        ]),
+        // Another thing with a name that is much like it.
+        [GARDEN, 'The gardening was cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [PARK, 'The parking was cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [PARK, 'The parks were cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
         // It is somebody or something else that is gone.
         [LENA, "Lena's sister quit the under-tens", does("Lena's sister", 'status', 'quit the under-tens')],
         [LENA, 'Lena told me Omar left the under-tens', does('Omar', 'status', 'left the under-tens')],
@@ -890,6 +1071,189 @@ test('stance.alone: "denied" and "done" end nothing that the words do not call o
       await s.tap(card.id, (card.body['options'] as string[])[0] ?? '');
       assert.deepEqual(open(s), [], about);
     }
+});
+
+/** One chat in which a thing is told, and then something else is said of it: what is in force after that. */
+async function after(
+  t: TestContext,
+  [first, ...items]: Told,
+  said: string,
+  found: JsonObject,
+): Promise<string[]> {
+  const known = textOf(items[0]?.['value']);
+  const s = captureLab(t);
+  const chat = s.chat();
+  s.writer = () => items;
+  await s.say(chat, first);
+  s.writer = () => [{ ...found, updates: row(known) }];
+  await s.say(chat, said);
+  assert.ok(s.requests.at(-1)?.includes(` | ${known}`), `${said}: the reading was shown it`);
+  assert.deepEqual(s.cards(), [], said);
+  return open(s);
+}
+/** The reading says itself that something is over, or gives the bare end as what is new of it. */
+const endOf = ([, i]: Told, text: string, stance: string): JsonObject =>
+  stance === 'said'
+    ? { ...i, predicate: 'status', value: /cancelled|abgesagt/.exec(text)?.[0] ?? '', sensitive: false }
+    : { ...i, value: '', span: text, stance };
+
+test('called_off.itself: only what is named in full is over, and all that was said is kept', async (t) => {
+  for (const [first, text, ends] of [
+    [QUOKKA, 'Project Quokka is off', true],
+    [QUOKKA, 'Project Quokka is cancelled', true],
+    [WEDDING, "My sister's wedding is off", true],
+    [KONZERT, 'Das Konzert fällt aus', true],
+    [TAUFE, 'Die Taufe fällt aus', true],
+    [TAUFE, 'Die Taufe wurde abgesagt', true],
+    [GARDEN, 'The gardening was cancelled', false],
+    [PARK, 'The parking was cancelled', false],
+    [WEDDING, 'The wedding is cancelled', false],
+    [WEDDING, 'My sister was cancelled', false],
+    [HORSE, 'Mein Pferd fällt aus', false],
+    [HALDEN, 'I cancelled', false],
+    [HALDEN, 'I cancelled it', false],
+    [HALDEN, 'Halden was cancelled', false],
+    [LENA_BORN, 'Lena is off', false],
+    // An event that no list knows stays, and so do the words.
+    [['Die Firmung kostet €900', does('Firmung', 'budget', '€900')], 'Die Firmung fällt aus', false],
+  ] as [Told, string, boolean][])
+    for (const stance of ['denied', 'done', ...(/cancelled|abgesagt/.test(text) ? ['said'] : [])]) {
+      const found = endOf(first, text, stance);
+      const words = stance === 'said' ? textOf(found['value']) : text;
+      const left = await after(t, first, text, found);
+      assert.deepEqual(left, ends ? [] : [textOf(first[1]?.['value']), words], `${text} (${stance})`);
+    }
+});
+
+/**
+ * One table of whole sentences: word order, language, who has it, and tense. `new`: the known row gives way to the new
+ * one. `over`: it ends. `both`: it stays in force beside what was said.
+ */
+const lives = (value: string): JsonObject => fact('lives_in', value);
+const earns = (value: string, more: JsonObject = {}): JsonObject => grave('salary', value, more);
+const ofLena = { subject: 'Lena' };
+const LENA_HOME: Told = ['Lena lives in Porto', does('Lena', 'lives_in', 'Porto')];
+const LENA_JOB: Told = ['Lena works at Halden', does('Lena', 'works_at', 'Halden')];
+const BUDGET = does('the party', 'budget', '€500');
+const WEDDING_OWN: Told = ['The budget of the wedding is €900', does('the wedding', 'budget', '€900')];
+const HOCHZEIT: Told = ['Das Budget der Hochzeit ist 900 €', does('die Hochzeit', 'budget', '900 €')];
+const LISBON: Told = ['I am going to Lisbon', trip('Lisbon')];
+const TABLE: [then: 'new' | 'over' | 'both', known: Told, said: string, found: JsonObject | 'denied'][] = [
+  // Each of these once went wrong, one by one
+  ['both', WEDDING, 'My sister is off, Omar helps us now', does('Omar', 'status', 'helps us now')],
+  ['both', GARDEN, 'The gardening was cancelled', does('the garden', 'status', 'cancelled')],
+  ['both', PARK, 'The parking was cancelled', does('the park', 'status', 'cancelled')],
+  ['both', HALDEN, 'I cancelled it, Lena drives to Halden alone', fact('status', 'cancelled')],
+  ['both', HORSE, 'Mein Pferd fällt aus, Lena reitet jetzt Max', does('Lena', 'plan', 'reitet jetzt Max')],
+  ['new', HOME, 'I moved to Lisbon for a third of the rent I was paying in Porto', lives('Lisbon')],
+  ['new', HOME, 'Ich bin für ein Drittel der Miete nach Lissabon gezogen', lives('Lissabon')],
+  ['both', HOME, 'I live in Lisbon with my sister for half of each school year', lives('Lisbon')],
+  ['both', LENA_PAID, "Lena's rent is now half of her salary", earns('half of her salary', ofLena)],
+  ['both', SALARY, 'Of my salary, €1500 is now tax-free', earns('€1500')],
+  ['both', SALARY_DE, 'Von meinem Gehalt sind jetzt 1500 € steuerfrei', earns('1500 €')],
+  ['over', TAUFE, 'Die Taufe fällt aus', 'denied'],
+  // The owner's home
+  ['new', HOME, 'I moved to Lisbon', lives('Lisbon')],
+  ['new', HOME, 'Moved to Lisbon last week', lives('Lisbon')],
+  ['new', HOME, 'We live in Lisbon now', lives('Lisbon')],
+  ['new', HOME, 'Last year I moved to Lisbon', lives('Lisbon')],
+  ['new', HOME, 'Ich wohne jetzt in Lissabon', lives('Lissabon')],
+  ['new', HOME, 'Jetzt wohne ich in Lissabon', lives('Lissabon')],
+  ['new', HOME, 'Ich bin nach Lissabon gezogen', lives('Lissabon')],
+  ['both', HOME, 'I will live in Lisbon', lives('Lisbon')],
+  ['both', HOME, 'Next year I live in Lisbon', lives('Lisbon')],
+  ['both', HOME, 'I live in Lisbon until June', lives('Lisbon')],
+  ['both', HOME, 'For two months I live in Lisbon', lives('Lisbon')],
+  ['both', HOME, 'I now live in Lisbon on weekends', lives('Lisbon')],
+  ['both', HOME, 'Ich wohne ein Drittel des Jahres in Lissabon', lives('Lissabon')],
+  ['both', HOME, 'Ich werde in Lissabon wohnen', lives('Lissabon')],
+  ['both', HOME, 'Most of my family lives in Lisbon', lives('Lisbon')],
+  // Lena's home
+  ['new', LENA_HOME, 'Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['new', LENA_HOME, 'Lena wohnt jetzt in Lissabon', does('Lena', 'lives_in', 'Lissabon')],
+  ['both', LENA_HOME, "Lena's sister moved to Lisbon", does('Lena', 'lives_in', 'Lisbon')],
+  ['new', LENA_HOME, 'Yesterday Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['both', LENA_HOME, 'Anna Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['both', LENA_HOME, 'Lena Brandt moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['both', LENA_HOME, 'She moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  // The owner's salary
+  ['new', SALARY, 'My salary is now €3500', earns('€3500')],
+  ['new', SALARY, 'My salary went up to €3500', earns('€3500')],
+  ['new', SALARY, 'Now my monthly salary is €3500', earns('€3500')],
+  ['new', SALARY, 'I earn €3500 now', earns('€3500')],
+  ['new', SALARY_DE, 'Mein Gehalt ist jetzt 3500 €', earns('3500 €')],
+  ['new', SALARY_DE, 'Jetzt ist mein Gehalt 3500 €', earns('3500 €')],
+  ['new', SALARY_DE, 'Mein Gehalt wurde auf 3500 € erhöht', earns('3500 €')],
+  ['new', SALARY_DE, 'Ich verdiene jetzt 3500 €', earns('3500 €')],
+  ['both', SALARY, 'My salary will be €3500', earns('€3500')],
+  ['both', SALARY, 'My salary was €2500 then', earns('€2500')],
+  ['both', SALARY, 'My salary now includes €500 for travel', earns('€500')],
+  ['both', SALARY, 'My salary bonus is now €500', earns('€500')],
+  ['both', SALARY, 'The tax on my salary is now €900', earns('€900')],
+  ['both', SALARY, "My wife's salary is now €3500", earns('€3500')],
+  ['both', SALARY, 'I pay €1500 now', earns('€1500')],
+  ['both', SALARY, 'My salary is now €1500 for two months', earns('€1500')],
+  ['both', SALARY, 'From my salary €1500 is now saved', earns('€1500')],
+  ['both', SALARY, 'Now €1500 of my salary is saved', earns('€1500')],
+  ['both', SALARY_DE, 'Mein Gehalt wurde jetzt um 500 € erhöht', earns('500 €')],
+  ['both', SALARY_DE, 'Jetzt sind 1500 € von meinem Gehalt steuerfrei', earns('1500 €')],
+  ['both', SALARY_DE, 'Das Gehalt meiner Frau ist jetzt 3500 €', earns('3500 €')],
+  ['both', SALARY_DE, 'Meine Miete ist jetzt die Hälfte meines Gehalts', earns('die Hälfte meines Gehalts')],
+  // Lena's salary
+  ['new', LENA_PAID, "Lena's salary is now €3500", earns('€3500', ofLena)],
+  ['new', LENA_PAID, 'The salary of Lena is now €3500', earns('€3500', ofLena)],
+  ['new', LENA_PAID, 'Lena earns €3500 now', earns('€3500', ofLena)],
+  ['new', LENA_PAID, 'Lenas Gehalt ist jetzt 3500 €', earns('3500 €', ofLena)],
+  ['new', LENA_PAID, 'Das Gehalt von Lena ist jetzt 3500 €', earns('3500 €', ofLena)],
+  ['both', LENA_PAID, 'Lena pays €1500 now', earns('€1500', ofLena)],
+  ['both', LENA_PAID, "Half of Lena's salary is now €1500", earns('€1500', ofLena)],
+  ['both', LENA_PAID, 'Lena says my salary is now €3500', earns('€3500', ofLena)],
+  ['both', LENA_PAID, "Lena's sister's salary is now €3500", earns('€3500', ofLena)],
+  // What a group pays, and a budget
+  ['new', MEMBERS, 'Members now pay €5', does('Members', 'price', '€5')],
+  ['both', MEMBERS, 'Two of the members now pay €5', does('Members', 'price', '€5')],
+  ['both', MEMBERS, 'Now half the members pay €5', does('Members', 'price', '€5')],
+  ['new', PARTY, 'The budget of the party is now €500', BUDGET],
+  ['new', PARTY, "The party's budget is now €500", BUDGET],
+  ['both', PARTY, '€500 of the budget of the party is spent now', BUDGET],
+  ['both', PARTY, 'The budget of the garden party is now €500', BUDGET],
+  ['both', PARTY, 'The party cake costs €500 now', BUDGET],
+  ['new', HOCHZEIT, 'Die Hochzeit kostet jetzt 500 €', does('die Hochzeit', 'budget', '500 €')],
+  ['both', HOCHZEIT, 'Die zweite Hochzeit kostet jetzt 500 €', does('die Hochzeit', 'budget', '500 €')],
+  ['new', SHOE, 'Now Idris has shoe size 45', fact('size/shoe', '45', { subject: 'Idris' })],
+  // Events, by themselves and beside whom they are of
+  ['over', PARTY, 'We cancelled the party', 'denied'],
+  ['over', WEDDING_OWN, 'The wedding is cancelled', 'denied'],
+  ['over', WEDDING_OWN, 'The wedding was called off yesterday', 'denied'],
+  ['over', HOCHZEIT, 'Die Hochzeit fällt aus', 'denied'],
+  ['over', HOCHZEIT, 'Wir haben die Hochzeit abgesagt', 'denied'],
+  ['both', WEDDING_OWN, "My sister's wedding is cancelled", 'denied'],
+  ['both', WEDDING_OWN, 'The wedding cake is cancelled', 'denied'],
+  ['both', WEDDING_OWN, 'Her wedding is off', 'denied'],
+  ['both', HOCHZEIT, 'Die Hochzeit meiner Schwester fällt aus', 'denied'],
+  ['over', LISBON, 'My trip to Lisbon is cancelled', 'denied'],
+  ['both', LISBON, 'My trip to Porto is cancelled', 'denied'],
+  // What somebody does, or has, no more
+  ['over', HALDEN, 'I no longer work at Halden', 'denied'],
+  ['over', HALDEN, 'Ich arbeite nicht mehr bei Halden', 'denied'],
+  ['over', LENA_JOB, 'Lena no longer works at Halden', 'denied'],
+  ['both', LENA_JOB, "Lena's brother no longer works at Halden", 'denied'],
+  ['both', HALDEN, 'My brother left Halden', 'denied'],
+  ['over', CHOIR, 'I left the choir', 'denied'],
+  ['over', BOAT, 'We sold the boat', 'denied'],
+  ['both', BOAT, 'We sold the boat trailer', 'denied'],
+];
+
+test('table.sentences: only a clause that names the whole thing ends or replaces what is known of it', async (t) => {
+  const wrong: string[] = [];
+  for (const [then, known, said, given] of TABLE) {
+    const found = given === 'denied' ? endOf(known, said, 'denied') : given;
+    const [old, now] = [textOf(known[1]?.['value']), given === 'denied' ? said : textOf(given['value'])];
+    const left = await after(t, known, said, found);
+    const right = { new: [now], over: [], both: [old, now] }[then];
+    if (JSON.stringify(left) !== JSON.stringify(right)) wrong.push(`${then}: ${said}: ${left.join(' | ')}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('money.undo: one line says what was settled, and its undo brings the row back as it was', async (t) => {

@@ -172,6 +172,7 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
     case 'redact_review':
     case 'progress':
     case 'screen_help':
+    case 'secret_form':
     case 'challenge':
     case 'sign_in':
     case 'model_picker':
