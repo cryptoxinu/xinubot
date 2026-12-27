@@ -237,7 +237,11 @@ struct InboxScreen: View {
               Text(verbatim: time).font(Letters.small).foregroundStyle(Tint.text2)
             }
           }
-          NeedText(card: card).padding(.top, Space.ten)
+          if case .proposal(let body) = card.body, body.metricRev != nil {
+            Text("Company figures").font(Letters.lead).padding(.top, Space.ten)
+          } else {
+            NeedText(card: card).padding(.top, Space.ten)
+          }
         }
         .contentShape(.rect)
       }
@@ -250,7 +254,15 @@ struct InboxScreen: View {
       if let proposal {
         SuggestionSource(proposal: proposal, roster: model, go: go).padding(.top, Space.m)
       }
-      if canAnswer, case .question(let question) = card.body, (question.options ?? []).count > 2 {
+      if let body = Suggestions.shown(card), body.metricRev != nil {
+        MetricProposalView(focus: .card(body), stage: stage)
+          .disabled(!canAnswer).padding(.top, Space.m)
+      } else if let proposal, proposal.isCompanyFigure {
+        MetricProposalView(focus: .suggestion(proposal), stage: stage)
+          .disabled(!canAnswer).padding(.top, Space.m)
+      } else if canAnswer, case .question(let question) = card.body,
+        (question.options ?? []).count > 2
+      {
         // More than two answers are read before one is chosen, so they stand in the talk.
         answer(card)
       } else if canAnswer, case .proposal = card.body, proposal == nil {

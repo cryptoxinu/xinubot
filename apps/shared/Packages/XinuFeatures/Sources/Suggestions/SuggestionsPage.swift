@@ -51,18 +51,23 @@ struct SuggestionCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      Text(MarkedText.attributed(SuggestionWords.question(proposal) { name($0) }))
-        .font(Letters.lead).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
-      if let task = roster.task(of: proposal) {
-        ProposedTaskNote(task: task, diff: proposal.diff)
+      if proposal.isCompanyFigure {
+        SuggestionSource(proposal: proposal, roster: roster, go: go)
+        MetricProposalView(focus: .suggestion(proposal), stage: stage)
       } else {
-        SuggestionBody(proposal: proposal, workspace: workspace)
+        Text(MarkedText.attributed(SuggestionWords.question(proposal) { name($0) }))
+          .font(Letters.lead).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+        if let task = roster.task(of: proposal) {
+          ProposedTaskNote(task: task, diff: proposal.diff)
+        } else {
+          SuggestionBody(proposal: proposal, workspace: workspace)
+        }
+        if let reason = SuggestionWords.reason(proposal) {
+          Text(MarkedText.attributed(reason)).font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        SuggestionSource(proposal: proposal, roster: roster, go: go)
+        SuggestionActs(proposal: proposal, roster: roster, stage: stage, go: go)
       }
-      if let reason = SuggestionWords.reason(proposal) {
-        Text(MarkedText.attributed(reason)).font(Letters.second).foregroundStyle(Tint.text2)
-      }
-      SuggestionSource(proposal: proposal, roster: roster, go: go)
-      SuggestionActs(proposal: proposal, roster: roster, stage: stage, go: go)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card)

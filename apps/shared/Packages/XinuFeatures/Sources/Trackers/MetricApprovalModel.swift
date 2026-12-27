@@ -7,6 +7,8 @@ import XinuSync
 
 @MainActor protocol MetricApprovalHost: AnyObject, Sendable {
   var link: LinkState { get }
+  func openProposals() async throws -> [ProposalRecord]
+  func suggestion(_ id: ProposalId) async throws -> ProposalRecord?
   func read(_ path: String) async throws -> Data
   func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer
   func now(_ mutation: Mutation) async throws -> JSONValue
@@ -17,6 +19,9 @@ extension Workspace: MetricApprovalHost {}
 @MainActor @Observable
 final class MetricApprovalModel {
   @ObservationIgnored let host: any MetricApprovalHost
+  @ObservationIgnored private let focus: MetricProposal.Focus?
+  @ObservationIgnored private var minimumRevision: [RecordId: Int] = [:]
+  @ObservationIgnored private var retired: Set<ProposalId> = []
   @ObservationIgnored private var reading = 0
   private(set) var drafts: [MetricDraft] = []
   private(set) var isLoading = false
@@ -26,7 +31,17 @@ final class MetricApprovalModel {
   static let conflict = "This figure changed on another device. Your decision wasn’t applied."
   static let unconfirmed = "The reply didn’t confirm your decision. Check the figures again."
 
-  init(host: any MetricApprovalHost) { self.host = host }
+  init(host: any MetricApprovalHost, focus: MetricProposal.Focus? = nil) {
+    self.host = host
+    self.focus = focus
+  }
+
+  /// The talk and its detail share a decision in flight. Never reuse it for a different snapshot.
+  static func on(_ stage: Stage, for focus: MetricProposal.Focus) -> MetricApprovalModel? {
+    guard let host = stage.host as? any MetricApprovalHost else { return nil }
+    let shared = stage.one("figure.\(focus.id)") { MetricApprovalModel(host: host, focus: focus) }
+    return shared.focus == focus ? shared : MetricApprovalModel(host: host, focus: focus)
+  }
 
   func load() async {
     guard !isSaving else { return }
@@ -34,7 +49,7 @@ final class MetricApprovalModel {
     await reload()
   }
 
-  private func reload(replacing old: MetricDraft? = nil) async {
+  private func reload() async {
     reading += 1
     let request = reading
     isLoading = true
@@ -43,9 +58,14 @@ final class MetricApprovalModel {
     do {
       let latest = try await readDrafts()
       guard request == reading, !Task.isCancelled else { return }
-      if let old, latest.contains(where: { $0.id == old.id && $0.rev <= old.rev }) {
-        throw Changed()
+      // Keep the floor across retries, including an intervening failed or empty read.
+      var keys: Set<String> = []
+      for draft in latest {
+        guard draft.rev >= minimumRevision[draft.id, default: 1],
+          !retired.contains(draft.key), keys.insert(draft.key).inserted
+        else { throw Changed() }
       }
+      for draft in latest { minimumRevision[draft.id] = draft.rev }
       drafts = latest
     } catch {
       guard request == reading, !Task.isCancelled else { return }
@@ -65,27 +85,35 @@ final class MetricApprovalModel {
     isSaving = true
     defer { isSaving = false }
     notice = nil
-    var replaced: MetricDraft?
     do {
       let answer = try await host.now(mutation)
-      let expected: RecordWritten.Change = if case .reject = decision { .removed } else { .changed }
+      let expected: RecordWritten.Change
+      if case .reject = decision {
+        expected = draft.replacesApproval ? .unchanged : .removed
+      } else {
+        expected = .changed
+      }
       guard
         let result = try? JSONDecoder().decode(
           RecordWritten.self, from: JSONEncoder().encode(answer)),
-        result.id == draft.id, result.rev > draft.rev, result.change == expected
+        result.id == draft.id, result.change == expected,
+        expected == .unchanged ? result.rev == draft.rev : result.rev > draft.rev
       else {
         throw Changed()
       }
-      replaced = draft
+      minimumRevision[draft.id] = result.rev
+      if let proposal = draft.proposal { retired.insert(proposal) }
       switch decision {
       case .approve: notice = "Figure approved."
       case .change: notice = "Draft saved. Check the figure before approving it."
-      case .reject: notice = "Draft rejected."
+      case .reject:
+        notice = draft.replacesApproval ? "The approved figure was kept." : "Draft rejected."
       }
     } catch DaemonError.refused(let body) where body.details?["reason"] == .string("key_taken") {
       notice = "Another figure already has that metric and period."
     } catch DaemonError.refused(let body) where body.code == .conflict || body.code == .notFound {
-      replaced = draft
+      if let proposal = draft.proposal { retired.insert(proposal) }
+      if !draft.replacesApproval { minimumRevision[draft.id] = draft.rev + 1 }
       notice = Self.conflict
     } catch is Changed {
       notice = Self.unconfirmed
@@ -94,47 +122,81 @@ final class MetricApprovalModel {
     }
     // A lost answer may also mean it went through. Never offer the old decision again while rereading.
     drafts.removeAll { $0.id == draft.id }
-    await reload(replacing: replaced)
+    await reload()
   }
 
   private struct Changed: Error {}
 
   private func readDrafts() async throws -> [MetricDraft] {
-    let list = try JSONDecoder().decode(TrackersAnswer.self, from: await host.read("/trackers"))
+    let proposals: [MetricProposal]
+    let spaces: [Slug]
+    if let focus {
+      guard let record = try await host.suggestion(focus.id) else { return [] }
+      let offer = try MetricProposal(record)
+      guard focus.matches(offer) else { throw Changed() }
+      proposals = [offer]
+      spaces = [offer.space]
+    } else {
+      let open = try await host.openProposals()
+      proposals = try open.filter(\.isCompanyFigure).map(MetricProposal.init)
+      let list = try JSONDecoder().decode(TrackersAnswer.self, from: await host.read("/trackers"))
+      spaces = list.trackers.filter { $0.slug == "company-metrics" }.map(\.space)
+    }
+    var pending = Dictionary(grouping: proposals, by: \.record)
     var result: [MetricDraft] = []
     var seen: Set<RecordId> = []
-    for tracker in list.trackers where tracker.slug == "company-metrics" {
-      let space = tracker.space
+    for space in spaces {
       guard space.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,63}/) != nil else {
         throw DaemonError.unreadable
       }
       var after: String?
       repeat {
         try Task.checkCancellation()
-        let path =
-          "/trackers/\(space)/company-metrics?view=drafts" + (after.map { "&after=\($0)" } ?? "")
+        // An approved row stays approved while a proposed replacement waits beside it.
+        let path = "/trackers/\(space)/company-metrics" + (after.map { "?after=\($0)" } ?? "")
         let page = try JSONDecoder().decode(TrackerPage.self, from: await host.read(path))
-        guard page.space == space, page.slug == tracker.slug, page.ownerOnly.contains("status"),
+        guard page.space == space, page.slug == "company-metrics",
+          page.ownerOnly.contains("status"), page.ownerOnly.contains("as_of"),
           page.key == ["metric", "period"]
         else { throw DaemonError.unreadable }
         for row in page.rows {
-          guard row.id.wholeMatch(of: /rec_[0-9A-HJKMNP-TV-Z]{26}/) != nil, row.rev > 0,
-            seen.insert(row.id).inserted
+          guard row.id.wholeMatch(of: /rec_[0-9A-HJKMNP-TV-Z]{26}/) != nil,
+            row.rev > 0, row.rev < Int.max, seen.insert(row.id).inserted
           else { throw Changed() }
-          // A bot cannot set status. A row with no status is also in the drafts view.
+          let offers = pending.removeValue(forKey: row.id) ?? []
+          if focus != nil && offers.isEmpty { continue }
+          let approved: Bool
           switch row.data["status"] {
-          case nil, .null, .string("draft"): break
-          default: continue
+          case nil, .null, .string("draft"): approved = false
+          case .string("approved"): approved = true
+          default: throw DaemonError.unreadable
           }
-          let fields = MetricFields(row.data)
-          let previous = try await approval(before: row, in: space, for: fields)
-          result.append(
-            MetricDraft(space: space, id: row.id, rev: row.rev, fields: fields, previous: previous))
+          let current = MetricFields(row.data)
+          if offers.isEmpty {
+            // Rows that predate proposal cards still use the revision-checked owner edits.
+            guard !approved else { continue }
+            let previous = try await approval(before: row, in: space, for: current)
+            result.append(
+              MetricDraft(
+                space: space, id: row.id, rev: row.rev, fields: current, previous: previous))
+          }
+          for offer in offers {
+            guard offer.space == space, offer.rev == row.rev, offer.fields.sameKey(as: current)
+            else { throw Changed() }
+            let previous =
+              approved
+              ? current.amount : try await approval(before: row, in: space, for: offer.fields)
+            result.append(
+              MetricDraft(
+                space: space, id: row.id, rev: row.rev, fields: offer.fields,
+                previous: previous, proposal: offer.id, replacesApproval: approved))
+          }
         }
         if let next = page.next, next != page.rows.last?.id { throw Changed() }
         after = page.next
-      } while after != nil
+      } while after != nil && (focus == nil || !pending.isEmpty)
     }
+    guard pending.isEmpty else { throw Changed() }
     return result
   }
 
@@ -159,8 +221,7 @@ final class MetricApprovalModel {
         if data["status"] == .string("approved") {
           let prior = MetricFields(data)
           if prior.sameKey(as: draft) {
-            guard !prior.value.isEmpty else { return "No longer available" }
-            return [prior.value, prior.unit].filter { !$0.isEmpty }.joined(separator: " ")
+            return prior.amount
           }
         }
         expected -= 1

@@ -50,6 +50,7 @@
       await daemon.turn { $0.wishes = Self.wishes }
       switch scene {
       case "quiet": await quiet()
+      case "figures": await DemoTalks(daemon).figures()
       case "one": await one()
       case "suggestions":
         await quiet()

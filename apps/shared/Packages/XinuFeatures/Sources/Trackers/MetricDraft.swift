@@ -68,6 +68,11 @@ struct MetricFields: Equatable {
     return changes
   }
 
+  var amount: String {
+    guard !value.isEmpty else { return "No longer available" }
+    return [value, unit].filter { !$0.isEmpty }.joined(separator: " ")
+  }
+
   /// Tracker keys ignore case and runs of whitespace, including in older spellings of a metric.
   func sameKey(as other: Self) -> Bool {
     func folded(_ text: String) -> String {
@@ -85,6 +90,9 @@ struct MetricDraft: Identifiable, Equatable {
   let rev: Int
   let fields: MetricFields
   let previous: String?
+  var proposal: ProposalId?
+  var replacesApproval = false
+  var key: String { proposal ?? id }
 
   enum Decision {
     case approve
@@ -94,18 +102,36 @@ struct MetricDraft: Identifiable, Equatable {
 
   func mutation(_ decision: Decision) -> Mutation? {
     var op: JSONObject = ["recordId": .string(id), "rev": .integer(Int64(rev))]
+    // A proposal and its row are decided together. Rejecting a replacement must never delete the row.
+    guard !replacesApproval || proposal != nil else { return nil }
+    if let proposal {
+      op["type"] = .string("metric")
+      op["proposalId"] = .string(proposal)
+    }
     switch decision {
     case .approve:
       guard fields.problem == nil else { return nil }
-      op["type"] = .string("upsert")
-      op["values"] = .object(["status": .string("approved")])
+      if proposal != nil {
+        op["decision"] = .string("approve")
+      } else {
+        op["type"] = .string("upsert")
+        op["values"] = .object(["status": .string("approved")])
+      }
     case .change(let edited):
       let changes = edited.changes(from: fields)
       guard edited.problem == nil, !changes.isEmpty else { return nil }
-      op["type"] = .string("upsert")
+      if proposal != nil {
+        op["decision"] = .string("change")
+      } else {
+        op["type"] = .string("upsert")
+      }
       op["values"] = .object(changes)
     case .reject:
-      op["type"] = .string("remove")
+      if proposal != nil {
+        op["decision"] = .string("reject")
+      } else {
+        op["type"] = .string("remove")
+      }
     }
     return Mutation(
       kind: .other, route: "POST /trackers/\(space)/company-metrics/records",

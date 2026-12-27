@@ -11,13 +11,14 @@ enum MetricApprovalSurface: Surface {
     -> some View
   {
     if let host = context.stage.host as? any MetricApprovalHost {
-      MetricApprovalPage(model: MetricApprovalModel(host: host))
+      MetricApprovalPage(model: MetricApprovalModel(host: host), stage: context.stage)
     }
   }
 }
 
 private struct MetricApprovalPage: View {
   @State var model: MetricApprovalModel
+  let stage: Stage
 
   var body: some View {
     ScrollViewReader { scroll in
@@ -25,27 +26,7 @@ private struct MetricApprovalPage: View {
         LazyVStack(alignment: .leading, spacing: Space.l) {
           Text("Your bots can quote a figure only after you approve it.")
             .font(Letters.second).foregroundStyle(Tint.text2).id("figures.start")
-          if let notice = model.notice {
-            Banner(Text(verbatim: notice)).accessibilityIdentifier("figures.notice")
-          }
-          if let problem = model.problem {
-            Text(verbatim: problem).font(Letters.message).foregroundStyle(Tint.ink)
-            WordButton("Try again", id: "figures.retry") { Task { await model.load() } }
-          } else if model.isSaving {
-            Text("Saving…").font(Letters.second).foregroundStyle(Tint.text2)
-          } else if model.isLoading {
-            ComingRows("Checking company figures")
-          } else if model.drafts.isEmpty {
-            Text("No figures are waiting for approval.").font(Letters.message).foregroundStyle(
-              Tint.ink)
-          }
-          ForEach(model.drafts) { draft in
-            MetricApprovalCard(draft: draft) { decision in
-              Task { await model.decide(decision, on: draft) }
-            }
-            .id("\(draft.id).\(draft.rev)")
-            .disabled(model.isSaving || model.isLoading || !model.host.link.isLive)
-          }
+          MetricReviews(model: model, stage: stage, inline: false)
         }
         .padding(.horizontal, Space.l).padding(.top, Space.m)
       } tools: {
@@ -63,8 +44,81 @@ private struct MetricApprovalPage: View {
   }
 }
 
+/// One open proposal in a talk, its detail, Needs you or Suggestions.
+struct MetricProposalView: View {
+  let focus: MetricProposal.Focus
+  let stage: Stage
+
+  var body: some View {
+    if let model = MetricApprovalModel.on(stage, for: focus) {
+      InlineMetric(model: model, stage: stage)
+        .id(focus.id)
+    } else {
+      Text("Connect to your Mac to check this figure.").font(Letters.second)
+    }
+  }
+}
+
+private struct InlineMetric: View {
+  @State var model: MetricApprovalModel
+  let stage: Stage
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      MetricReviews(model: model, stage: stage, inline: true)
+    }
+    .task(id: model.host.link.isLive) { await model.load() }
+  }
+}
+
+private struct MetricReviews: View {
+  let model: MetricApprovalModel
+  let stage: Stage
+  let inline: Bool
+
+  var body: some View {
+    Group {
+      if let notice = model.notice {
+        Banner(Text(verbatim: notice)).accessibilityIdentifier("figures.notice")
+      }
+      if let problem = model.problem {
+        Text(verbatim: problem).font(Letters.message).foregroundStyle(Tint.ink)
+        WordButton("Try again", id: "figures.retry") { Task { await model.load() } }
+      } else if model.isSaving {
+        Text("Saving…").font(Letters.second).foregroundStyle(Tint.text2)
+      } else if model.isLoading {
+        ComingRows("Checking company figures")
+      } else if model.drafts.isEmpty, model.notice == nil {
+        Text(
+          inline
+            ? "This figure is no longer waiting for approval."
+            : "No figures are waiting for approval."
+        )
+        .font(Letters.message).foregroundStyle(Tint.ink)
+      }
+      ForEach(model.drafts, id: \.key) { draft in
+        let card = MetricApprovalCard(
+          draft: draft,
+          history: {
+            Task {
+              await stage.perform(
+                RecordChangesSurface.open([(draft.id, draft.fields.metric)]), card: nil)
+            }
+          }
+        ) { decision in
+          Task { await model.decide(decision, on: draft) }
+        }
+        .id("\(draft.key).\(draft.rev)")
+        .disabled(model.isSaving || model.isLoading || !model.host.link.isLive)
+        if inline { card } else { card.padding(Space.l).ground(.card) }
+      }
+    }
+  }
+}
+
 struct MetricApprovalCard: View {
   let draft: MetricDraft
+  let history: () -> Void
   let decide: (MetricDraft.Decision) -> Void
   @State private var isEditing = false
   @State private var isRejecting = false
@@ -80,30 +134,39 @@ struct MetricApprovalCard: View {
         MetricEditor(fields: draft.fields, cancel: { isEditing = false }, decide: decide)
       } else {
         facts
+        QuietAction(to: Text(RecordWords.title), id: "proposal.changes", action: history)
         Hairline()
         if isRejecting {
-          Text("Rejecting removes this draft from the tracker.")
-            .font(Letters.second).foregroundStyle(Tint.text2)
-          ActRow {
-            Pill("Keep draft", id: "figure.keep") { isRejecting = false }
-            Pill("Reject draft", .pale, id: "figure.remove") { decide(.reject) }
+          Text(
+            draft.replacesApproval
+              ? "Rejecting keeps the approved figure."
+              : "Rejecting removes this draft from the tracker."
+          )
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          Acts(words: {
+            WordButton("Cancel", id: "figure.keep") { isRejecting = false }
+          }) {
+            Pill(draft.replacesApproval ? "Reject change" : "Reject draft", id: "figure.remove") {
+              decide(.reject)
+            }
           }
         } else {
           if let problem = draft.fields.problem {
             Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
           }
-          ActRow {
+          Acts {
+            WordButton("Reject", id: "figure.reject") { isRejecting = true }
+          } words: {
+            WordButton("Change", id: "figure.change") { isEditing = true }
+          } main: {
             Pill("Approve", id: "figure.approve") { decide(.approve) }
               .disabled(draft.fields.problem != nil)
-            Pill("Change", .pale, id: "figure.change") { isEditing = true }
-            Pill("Reject", .pale, id: "figure.reject") { isRejecting = true }
           }
         }
       }
     }
     .foregroundStyle(Tint.ink)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(Space.l).ground(.card)
     .accessibilityElement(children: .contain).accessibilityIdentifier("figure.\(draft.id)")
   }
 
@@ -157,10 +220,11 @@ private struct MetricEditor: View {
       field("Source", $fields.source, id: "source")
       Text(verbatim: fields.problem ?? "Saving leaves this figure as a draft.")
         .font(Letters.second).foregroundStyle(Tint.text2)
-      ActRow {
+      Acts(words: {
+        WordButton("Cancel", id: "figure.cancel", action: cancel)
+      }) {
         Pill("Save draft", id: "figure.save") { decide(.change(fields)) }
           .disabled(fields.problem != nil || fields.changes(from: original).isEmpty)
-        Pill("Cancel", .pale, id: "figure.cancel", action: cancel)
       }
     }
   }

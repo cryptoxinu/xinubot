@@ -239,7 +239,8 @@
     private var tasks = FakeTasks()
     public var ideas: FakeIdeas?
     public var wishes: [WishRecord] = []
-    private var records = FakeRecords()
+    var records = FakeRecords()
+    var figure: TrackerRow?
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -887,6 +888,8 @@
       case ("GET", "automations", 2) where words[1] == "ready":
         guard let ideas else { throw refusal(.notFound) }
         return try json(ideas.answer)
+      case ("GET", "trackers", 1), ("GET", "trackers", 3):
+        return try figures(words)
       case ("GET", "records", 3):
         guard let page = records.page(words[1], after: number("after")) else {
           throw refusal(.notFound)
@@ -996,6 +999,10 @@
         return try json(done)
       }
       switch (words[0], words.last ?? "") {
+      case ("trackers", "records")
+      where words == ["trackers", "work", "company-metrics", "records"]:
+        let request = try read(TrackerEditRequest.self, body)
+        return try decideFigure(request.op, by: device)
       case ("records", "undo"):
         let request = try read(RecordUndoRequest.self, body)
         let written = records.undo(

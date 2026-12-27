@@ -32,4 +32,45 @@ final class TrackerUITests: DemoCase {
     see("proposal.take")
     seeText("Take 2 of 3")
   }
+
+  func testMailCorrectionInTheTalkOpensTheApprovedRowsHistory() {
+    start("scene.figures")
+    open("poppy")
+    see("card.proposal")
+    seeText("3.9 million USD")
+    seeText("4.1")
+    XCTAssertFalse(see("figure.approve").isEnabled)
+    XCTAssertFalse(element("action.keep").exists)
+    picture("figures-talk")
+    tap("proposal.changes")
+    see("revision.1")
+    picture("figures-history")
+  }
+
+  func testNeedsYouRejectsOnlyTheCorrection() {
+    start("scene.figures", ["XINU_OPEN": "inbox"])
+    see("inbox.proposal")
+    see("figure.reject")
+    XCTAssertFalse(element("suggestion.keep").exists)
+    picture("figures-inbox")
+    tap("figure.reject")
+    seeText("Rejecting keeps the approved figure")
+    tap("figure.remove")
+    isGone("inbox.proposal")
+  }
+
+  func testCompanyFiguresOpensTheSameOfferFromYou() {
+    start("scene.figures")
+    tap("roster.you")
+    tap("you.figures")
+    see("figures.refresh")
+    seeText("3.9 million USD")
+    seeText("mail_october_02")
+    let approve = see("figure.approve")
+    XCTAssertGreaterThan(approve.frame.midX, see("figure.change").frame.midX)
+    picture("figures-page")
+    tap("figure.change")
+    see("figure.edit.date")
+    picture("figures-edit")
+  }
 }

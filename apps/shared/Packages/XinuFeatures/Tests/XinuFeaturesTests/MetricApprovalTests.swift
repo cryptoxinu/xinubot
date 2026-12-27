@@ -4,6 +4,7 @@ import Look
 import SwiftUI
 import Testing
 import XinuCards
+import XinuDemo
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -13,19 +14,19 @@ import XinuSync
 @MainActor @Suite struct MetricApprovalTests {
   /// Synthetic screenshots in the Mac and iPhone test results, without opening a real workspace.
   @Test(arguments: [false, true]) func approvalCardPictures(largeText: Bool) async throws {
-    let host = FigureHost()
-    host.revise(["status": .string("approved")])
-    host.revise([
-      "value": .number(4.125), "status": .string("draft"),
-      "source": .string("September ledger · Revised subscription totals from the quarterly report"),
-    ])
-    let model = MetricApprovalModel(host: host)
+    let (demo, workspace) = try await open(.scene("figures"))
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let cards = await demo.daemon.cards
+    let proposal = try #require(cards.first)
+    let body = try ProposalModule.model(proposal)
+    let model = try #require(MetricApprovalModel.on(stage, for: .card(body)))
+    defer { withExtendedLifetime(model) {} }
     await model.load()
-    let draft = try #require(model.drafts.first)
+    #expect(model.drafts.first?.previous == "3.9 million USD")
     let phone = Size.target == Size.touch
     let width: CGFloat = phone ? 393 : 560
     for scheme in [ColorScheme.light, .dark] {
-      let card = MetricApprovalCard(draft: draft) { _ in Issue.record("Rendering sent an edit") }
+      let card = CardFrame(card: proposal, status: CardStatus(), bot: .app, stage: stage)
         .padding(Space.l).frame(width: width).fixedSize(horizontal: false, vertical: true)
         .background(Tint.canvas).environment(\.colorScheme, scheme)
         .dynamicTypeSize(largeText ? .accessibility5 : .large)
@@ -33,9 +34,127 @@ import XinuSync
       renderer.scale = 1
       let image = try #require(renderer.cgImage)
       #expect(image.width == Int(width))
+      #expect(
+        image.height > 300, "The proposal must show the facts and actions."
+      )
       let name = "metric-approval-\(phone ? "phone" : "mac")-\(largeText ? "largest" : "usual")"
       Testing.Attachment.record(
         image, named: "\(name)-\(scheme == .dark ? "dark" : "light").png", as: .png)
+    }
+  }
+
+  @Test func aMailCorrectionIsAnOfferBesideTheApprovalAndRejectKeepsTheRow() async throws {
+    let (demo, workspace) = try await open(.scene("figures"))
+    let cards = await demo.daemon.cards
+    let card = try #require(cards.first)
+    let catalog = Catalog(registrations)
+    let body = try ProposalModule.model(card)
+    #expect(body.metricRev == 1)
+    #expect(catalog.actions(card, CardStatus()).isEmpty)
+    let suggestions = Suggestions(workspace: workspace)
+    await suggestions.load()
+    let proposal = try #require(suggestions.match(card))
+    #expect(suggestions.record(of: card) == nil)
+    #expect(suggestions.alone(beside: [card]).isEmpty)
+    let inline = MetricApprovalModel(host: workspace, focus: .card(body))
+    let list = MetricApprovalModel(host: workspace)
+    let suggestion = MetricApprovalModel(host: workspace, focus: .suggestion(proposal))
+    for model in [inline, list, suggestion] { await model.load() }
+    let correction = try #require(inline.drafts.first)
+    #expect(list.drafts == [correction])
+    #expect(suggestion.drafts == [correction])
+    #expect(correction.proposal == body.proposalId)
+    #expect(correction.previous == "3.9 million USD")
+    #expect(correction.fields.value == "4.1")
+    #expect(correction.fields.source == "mail_october_02")
+    #expect(correction.fields.asOf.isEmpty)
+    #expect(correction.mutation(.approve) == nil)
+    let rejection = try #require(correction.mutation(.reject))
+    #expect(rejection.route == "POST /trackers/work/company-metrics/records")
+    #expect(
+      rejection.body["op"]
+        == .object([
+          "type": .string("metric"), "decision": .string("reject"),
+          "proposalId": .string(proposal.id), "recordId": .string(correction.id),
+          "rev": .integer(1),
+        ]))
+    await inline.decide(.reject, on: correction)
+    #expect(inline.notice == "The approved figure was kept.")
+    #expect(inline.drafts.isEmpty)
+    let data = try await workspace.read("/trackers/work/company-metrics")
+    let page = try JSONDecoder().decode(TrackerPage.self, from: data)
+    #expect(page.rows.first?.rev == 1)
+    #expect(page.rows.first?.data["status"] == .string("approved"))
+    #expect(page.rows.first?.data["value"] == .number(3.9))
+    let remaining = try await workspace.openProposals()
+    #expect(remaining.isEmpty)
+    // Rejection does not advance an approved row. Even a replay of the open offer cannot revive it.
+    await demo.daemon.suggest(proposal)
+    for _ in 0..<2 {
+      await inline.load()
+      #expect(inline.drafts.isEmpty)
+      #expect(inline.problem != nil)
+    }
+  }
+
+  @Test func theOtherDeviceCannotDecideTheOldOfferAfterAnEdit() async throws {
+    let (mac, first) = try await open(.scene("figures"))
+    let phone = try await Demo(.scene("figures"), beside: mac, pace: .milliseconds(1))
+    await phone.client.start()
+    guard case .open(let second) = phone.client.phase else { throw CancellationError() }
+    try await eventually("the second device is live") { second.link.isLive }
+    let devices = [MetricApprovalModel(host: first), MetricApprovalModel(host: second)]
+    for model in devices { await model.load() }
+    let old = try #require(devices[0].drafts.first)
+    #expect(devices[1].drafts == [old])
+    var edited = old.fields
+    edited.asOf = "2026-10-02"
+    await devices[0].decide(.change(edited), on: old)
+    let revised = try #require(devices[0].drafts.first)
+    #expect(revised.rev == 2)
+    #expect(revised.proposal != nil && revised.proposal != old.proposal)
+    #expect(revised.fields == edited)
+    #expect(revised.previous == "3.9 million USD")
+    await devices[1].decide(.reject, on: old)
+    #expect(devices[1].notice == MetricApprovalModel.conflict)
+    #expect(devices[1].drafts == [revised])
+    await devices[1].decide(.approve, on: revised)
+    #expect(devices[1].notice == "Figure approved.")
+    #expect(devices[1].drafts.isEmpty)
+    let seen = await mac.daemon.seen
+    let writes = seen.filter {
+      $0.method == "POST" && $0.path == "/trackers/work/company-metrics/records"
+    }
+    #expect(Set(writes.map(\.device)).count == 2)
+    #expect(!seen.contains { $0.path.hasSuffix("/resolve") })
+    let ops = try writes.map { try JSONDecoder().decode(TrackerEditRequest.self, from: $0.body).op }
+    let edits = ops.compactMap { op -> RecordMetric? in
+      guard case .metric(let edit) = op else { return nil }
+      return edit
+    }
+    #expect(edits.map(\.decision) == [.change, .reject, .approve])
+    #expect(edits.map(\.rev) == [1, 1, 2])
+    #expect(edits.first?.values == ["as_of": .string("2026-10-02")])
+    #expect(edits.last?.proposalId == revised.proposal)
+    #expect(edits.last?.values == nil)
+  }
+
+  @Test func aCardMustMatchTheOpenProposalAndItsRevision() async throws {
+    let (demo, workspace) = try await open(.scene("figures"))
+    let cards = await demo.daemon.cards
+    let card = try #require(cards.first)
+    let body = try ProposalModule.model(card)
+    var otherRevision = body
+    otherRevision.metricRev = 2
+    var otherRecord = body
+    otherRecord.recordId = "rec_01JZ0000000000000000000002"
+    var otherDiff = body
+    otherDiff.diff = "A new number"
+    for invalid in [otherRevision, otherRecord, otherDiff] {
+      let model = MetricApprovalModel(host: workspace, focus: .card(invalid))
+      await model.load()
+      #expect(model.problem != nil)
+      #expect(model.drafts.isEmpty)
     }
   }
 
@@ -150,8 +269,17 @@ import XinuSync
     await model.decide(.approve, on: draft)
     #expect(model.drafts.isEmpty)
     #expect(model.problem != nil)
+    for _ in 0..<2 {
+      await model.load()
+      #expect(model.drafts.isEmpty)
+      #expect(model.problem != nil)
+    }
     await model.decide(.reject, on: draft)
     #expect(host.sent.count == 1)
+    host.staleRow = nil
+    await model.load()
+    #expect(model.problem == nil)
+    #expect(model.drafts.isEmpty)
   }
 
   @Test func anOldWriteReceiptNeverConfirmsAnApproval() async throws {
@@ -214,15 +342,18 @@ import XinuSync
   private var removed = false
   private var history: [RecordRevision] = []
 
+  func openProposals() async throws -> [ProposalRecord] { [] }
+  func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
+
   func read(_ path: String) async throws -> Data {
     if path == "/trackers" {
       let listed = TrackerListed(
         space: "work", slug: "company-metrics", rows: 1, private: false, updatedAt: 1)
       return try JSONEncoder().encode(TrackersAnswer(trackers: removed ? [] : [listed]))
     }
-    #expect(path == "/trackers/work/company-metrics?view=drafts")
+    #expect(path == "/trackers/work/company-metrics")
     let current = staleRow ?? row
-    let rows = current.data["status"] == .string("approved") ? [] : [current]
+    let rows = [current]
     let page = TrackerPage(
       space: "work", slug: "company-metrics", fields: [], key: ["metric", "period"],
       protected: ["value", "unit"], ownerOnly: ["status", "as_of"], writers: [], private: false,

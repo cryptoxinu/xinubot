@@ -243,6 +243,13 @@
       }
     }
 
+    func figures() async {
+      await prepare()
+      let work = await talk("poppy", "Quarterly figures", space: "work", hoursAgo: 0.5)
+      await work.say(0, .bot, "A newer mail gives a different figure for the quarter.")
+      await daemon.offerCorrection(in: work.id)
+    }
+
     func show(_ kind: CardKind, all: Bool) async {
       await prepare()
       var samples = Samples(now: now)

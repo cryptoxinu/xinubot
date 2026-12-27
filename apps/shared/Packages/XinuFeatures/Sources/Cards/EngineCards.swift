@@ -161,6 +161,8 @@ public enum ProposalModule: CardModule {
   }
 
   public static func actions(_ model: ProposalCard, _ status: CardStatus) -> [CardAction] {
+    // A figure is decided only after matching its revision to the open offer and the tracker.
+    guard model.metricRev == nil else { return [] }
     // Values of the owner's own tables, each of which stays as it is unless it is taken. No signature is asked for.
     if model.items != nil {
       return [
@@ -228,39 +230,51 @@ public enum ProposalModule: CardModule {
         kind: .other, route: "POST /proposals/\(model.proposalId)/resolve", body: body))
   }
 
+  @ViewBuilder
   public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if let line = model.oneLine, !line.isEmpty {
-        Text(MarkedText.attributed(line))
-      } else if model.task == nil {
-        content(model)
-      }
-      if let task = model.task {
-        ProposedTaskNote(task: task, diff: model.diff, isWhole: false)
-        if ProposedTaskWords.hasMore(task) {
-          QuietAction(to: Text("Show all"), id: "proposal.all", action: context.open)
+    if model.metricRev != nil, context.isOpen {
+      MetricProposalView(focus: .card(model), stage: context.stage)
+        .disabled(context.stage.busy.contains(context.card.id))
+    } else {
+      VStack(alignment: .leading, spacing: Space.m) {
+        if let line = model.oneLine, !line.isEmpty {
+          Text(MarkedText.attributed(line))
+        } else if model.task == nil {
+          content(model)
         }
-      }
-      if let items = model.items {
-        ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
-      }
-      changes(model, context)
-      if let old = model.known {
-        NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
+        if let task = model.task {
+          ProposedTaskNote(task: task, diff: model.diff, isWhole: false)
+          if ProposedTaskWords.hasMore(task) {
+            QuietAction(to: Text("Show all"), id: "proposal.all", action: context.open)
+          }
+        }
+        if let items = model.items {
+          ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
+        }
+        changes(model, context)
+        if let old = model.known {
+          NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
+        }
       }
     }
   }
 
+  @ViewBuilder
   public static func detail(_ model: ProposalCard, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
-      if let items = model.items {
-        ProposalTicks(model: model, items: items, limit: nil, context: context)
-      } else {
-        content(model)
+    if model.metricRev != nil, context.isOpen {
+      MetricProposalView(focus: .card(model), stage: context.stage)
+        .disabled(context.stage.busy.contains(context.card.id))
+    } else {
+      VStack(alignment: .leading, spacing: Space.m) {
+        if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+        if let items = model.items {
+          ProposalTicks(model: model, items: items, limit: nil, context: context)
+        } else {
+          content(model)
+        }
+        changes(model, context)
+        if let old = model.known { FieldLine("Now believed", old) }
       }
-      changes(model, context)
-      if let old = model.known { FieldLine("Now believed", old) }
     }
   }
 

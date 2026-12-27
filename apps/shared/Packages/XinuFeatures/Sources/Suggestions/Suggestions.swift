@@ -80,9 +80,10 @@ public final class Suggestions {
 
   /// Full access and individual rows have choices of their own on the card.
   func record(of card: CardRecord) -> ProposalRecord? {
-    guard case .proposal(let body) = card.body, body.fullAccess != true, body.items == nil
+    guard case .proposal(let body) = card.body, body.fullAccess != true, body.items == nil,
+      body.metricRev == nil, let proposal = match(card), !proposal.isCompanyFigure
     else { return nil }
-    return match(card)
+    return proposal
   }
 
   /// What runs later without another question, and what the daemon would not take otherwise.
@@ -103,6 +104,7 @@ public final class Suggestions {
   // MARK: Answers
 
   func decide(_ proposal: ProposalRecord, _ answer: ProposalAnswer, on stage: Stage) {
+    guard !proposal.isCompanyFigure else { return }
     decided[proposal.id]?.task.cancel()
     decided[proposal.id] = Decided(
       answer: answer,
@@ -117,6 +119,7 @@ public final class Suggestions {
   }
 
   private func send(_ proposal: ProposalRecord, _ answer: ProposalAnswer, on stage: Stage) async {
+    guard !proposal.isCompanyFigure else { return }
     do {
       switch try await workspace.answer(proposal.id, answer) {
       case .done: remove(proposal.id)
