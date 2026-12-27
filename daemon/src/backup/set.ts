@@ -73,6 +73,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // How far long work has come, and what was asked for that is not built.
   ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  'aims',
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],
   // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.

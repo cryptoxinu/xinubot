@@ -10509,3 +10509,39 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-653. An aim with a number (W9, row 33 of the feature list).** The owner says "I want to read 20 books this year" or
+"3,000 more by June", and the bot sees to it. Trackers (L24), the entries that code reads by itself (L87) and the money
+views were there; what was missing is the number to reach, where it stands, and a word at the right moment.
+
+1. **An aim hangs on a tracker** and has no figure of its own. It counts rows, adds up a field, or holds the newest
+   figure (of accounts: all of them together) against the number. The state is reckoned out of the rows each time that
+   somebody looks, so a row that is put right is right here too. Where no tracker counts it yet, the bot makes one with
+   the same sentence, and the automatic facts fill it like any other.
+2. **The model reads the sentence, code checks it and reckons.** The bot quotes the words for the number and for the
+   time. They have to stand in the message that the owner has just typed or spoken, the number has to be the one that
+   the bot gives, and a month, a weekday or a day has to be named there. The last day is found by code. A unit is turned
+   into that of the tracker; money needs a currency that the words or the rows name. No figure of an aim that the owner
+   reads comes from a model.
+3. **On course** is the even way from the day on which they said it to the last day, both with it. A tenth of the way is
+   allowed, and one entry where entries are counted. A level that nobody has written down since is judged by the day of its
+   newest figure. "3 times a week" begins anew each Monday, a month on its first day; the first one, when it was half over
+   already, is not judged.
+4. **The owner hears of it when it is set** (one line with Undo), **when it falls behind and when it is reached**, each
+   once. Behind counts again only after it was on course in between. Of several that are behind one is told a day and
+   space, the one that is furthest behind. When the time is over and the number was not reached, one quiet line says where
+   it ended. The daily look is code and asks no model. There is no reminder.
+5. **It is seen on one card:** `{"ready":"aims"}` draws each aim of the space with where it stands, its number, its time
+   and whether it is on course. The card follows the rows (R-620).
+6. **It is changed or dropped with a sentence,** and each change has its Undo while it is the newest. One that was dropped
+   can come back for 30 days, and is deleted then. What it counts stays; for another thing another aim is set. There are at
+   most 20 in a space.
+7. **It gives no bot any right** and starts no run. Whoever may not see the tracker sees no aim of it. Every line and card
+   of an aim is private and names the tracker as its source. It goes with its tracker, and with the message in which it was
+   said; the lines and cards about it go too.
+8. **A tracker with an aim for a time is not asked about after a silence** (rule 59): the silence is what the owner hears
+   of when the aim falls behind. One that they have put away themselves keeps its aims, which say nothing until it is back.
+
+Not in it: a limit ("at most 400 a month"), as staying below is no way to somewhere and wants other words and another
+moment. _Tests:_ `aims.days`, and `daemon.aims` over a year: on course, behind, reached, two on one tracker, a row that is
+put right, Undo, the end of the tracker, a purge.
