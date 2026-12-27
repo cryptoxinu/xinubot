@@ -122,7 +122,7 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput<AutomationPutRequest>, AutomationPutAnswer>('PUT /automations/{bot}/{slug}', {
     prepare: ({ body }) => prepared(p.clock, readAutomation(body.automation)),
-    handle(t, { params }, c, found) {
+    handle(t, { params, body }, c, found) {
       const id = idOf(params);
       const { a, recheck } = found as PreparedAutomation;
       recheck(t);
