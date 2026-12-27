@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { dataDir } from '../../src/store/datadir.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import {
   KIM,
   LEE,
+  type TelegramDesk,
   cardOf,
   connectTelegram,
   drafts,
@@ -24,6 +26,15 @@ import { UNDO_MS } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 
 const MINUTE = 60_000;
+
+/** The same internet for a daemon that is a process of its own, which can be killed. Gives what it is started with. */
+async function onItsOwn({ d, web }: Pick<TelegramDesk, 'd' | 'web'>): Promise<NodeJS.ProcessEnv> {
+  const folder = join(dirname(d.root), 'authority');
+  mkdirSync(folder);
+  web.net.places.set(`${PUBLIC.a}:443`, web.port);
+  await d.phone.snapshot();
+  return sameInternet(web, folder);
+}
 
 test('daemon.telegram: connected along the guide, a friend starts work once, is found, and is answered with one signature; a day later nothing goes', async (t) => {
   const x = await telegramDesk(t);
@@ -122,15 +133,11 @@ const KILLED = [
 for (const [point, went] of KILLED)
   test(`tg.send_once: killed at ${point}, nobody knows whether it went, and the next daemon sends nothing again`, async (t) => {
     const x = await telegramDesk(t);
-    const { d, api, web } = x;
+    const { d, api } = x;
     const link = await connectTelegram(x);
     await hears(x, link, LEE, 'Six or seven?');
     const card = await drafts(x, link.id, LEE, 'Six.');
-    const folder = join(dirname(d.root), 'authority');
-    mkdirSync(folder);
-    web.net.places.set(`${PUBLIC.a}:443`, web.port);
-    const env = sameInternet(web, folder);
-    await d.phone.snapshot();
+    const env = await onItsOwn(x);
     const running = await d.asProcess({ ...env, XINU_FAULT: `${point}:1` });
     await tapSend(d, card);
     assert.equal((await running.ended).signal, 'SIGKILL');
@@ -143,3 +150,31 @@ for (const [point, went] of KILLED)
     await draftOnPhone(d, card.cardId, 'that nobody knows', (state) => state === 'sending');
     assert.equal(api.taken.length, went);
   });
+
+test('tg.service_delete_kill: killed right after the line of the ledger, the next start takes the message out, though the service never says it again', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  const { bot, connection } = link;
+  const gone = await hears(x, link, LEE, 'Canary that goes.');
+  await hears(x, link, LEE, 'The one that stays.');
+  const env = await onItsOwn(x);
+  const running = await d.asProcess({ ...env, XINU_FAULT: 'after_ledger_append:1' });
+  const n = api.delete(bot, connection, LEE, gone);
+  assert.equal((await running.ended).signal, 'SIGKILL');
+  assert.deepEqual(texts(d), ['Canary that goes.', 'The one that stays.']);
+  const ledger = readFileSync(join(dataDir(d.root).root, 'ledger', 'revocations.jsonl'), 'utf8');
+  assert.ok(ledger.includes(`tgd:${link.id}:${n}`));
+
+  api.forget(bot);
+  const before = api.count('getUpdates');
+  const next = await d.asProcess(env);
+  await until('it reads again', () => api.count('getUpdates') > before, 60_000);
+  next.child.kill('SIGKILL');
+  await next.ended;
+  assert.deepEqual(texts(d), ['The one that stays.']);
+  assert.deepEqual(
+    d.rows("SELECT rowid FROM telegram_messages_fts WHERE telegram_messages_fts MATCH 'canary'"),
+    [],
+  );
+});

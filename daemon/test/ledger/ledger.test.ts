@@ -300,7 +300,7 @@ test('ledger.replay: in the order of the lines, and only what the database lacks
   await x.purger.forget(TOMB(2), [m2]);
   await x.purger.forget(TOMB(2), [m2], true);
   await x.purger.purge(TOMB(3), [m2]);
-  await x.ledger.append({ v: 1, kind: 'service_delete', id: 'x1', at: 1, account: 'acc_1', digests: ['d'] });
+  x.p.tx((t) => x.ledger.serviceDeleted(t, { id: 'x1', account: 'acc_1', digests: ['d'] }));
   await back();
   assert.deepEqual(x.purger.again, [
     ...[`forget ${TOMB(2)}`, `forget_undone ${TOMB(2)}`, `purge ${TOMB(3)}`, 'service_delete x1'],
