@@ -6,6 +6,7 @@ import type { PlaceItem, PurgePlace } from '../../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../../store/index.ts';
 import { purgeArchives } from '../archives.ts';
 import { dropParts } from '../parts.ts';
+import { namesByKey } from './begins.ts';
 import { type Gone, digestsOf, goneBy, goneIn, isDigest, isShort, putGone, shortOf } from './gone.ts';
 import { dropFromIndex, indexAgain } from './index.ts';
 import { forgetNames } from './names.ts';
@@ -59,7 +60,7 @@ function endReading(t: Tx, imports: readonly string[]): void {
 const forgetMarks = (t: Tx): void =>
   void t
     .prepare(
-      `UPDATE import_items SET said_count = NULL, said_digest = NULL WHERE said_digest IS NOT NULL
+      `UPDATE import_items SET said_count = NULL, said_digest = NULL, said_begins = NULL WHERE said_digest IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM imported_chats x WHERE x.chat = import_items.key)`,
     )
     .run();
@@ -67,7 +68,8 @@ const forgetMarks = (t: Tx): void =>
 /** What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. */
 export function purgeImports(t: Tx, imports: string[]): void {
   const mark = t.prepare(
-    `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state) WHERE id = ?`,
+    `UPDATE imports SET source_blob = NULL, report = '{}', known_by = NULL, state = iif(state = 'reading', 'failed', state)
+     WHERE id = ?`,
   );
   const refs = JSON.stringify(imports);
   markLists(t, refs);
@@ -114,6 +116,15 @@ function goneWith(r: Reader, refs: readonly string[]): Gone[] {
   return [...all.values(), ...some].filter(({ chat }) => isShort(chat));
 }
 const wholeOf = (chat: string): [string, Gone] => [chat, { chat, from: 0, to: null }];
+
+/** The same is gone under all of these names, so it does not come back from a folder that is called something else. */
+function whereverItStands(r: Reader, all: readonly Gone[]): Gone[] {
+  const names = namesByKey(
+    r,
+    all.map((g) => g.chat),
+  );
+  return all.flatMap((g) => [g, ...(names.get(g.chat) ?? []).map((chat) => ({ ...g, chat }))]);
+}
 
 /**
  * In an older copy of the database the same message can stand under another id, or have come with another import. So what
@@ -182,7 +193,7 @@ export function chatPlace(o: {
     bars(t, refs, tombstoneId, digests) {
       // Before the import is ended, as what it has brought by now stands in its rows. A line that is done again says it by
       // itself: an older database may not know that another import had brought the rest.
-      const gone = digests === null ? goneWith(t, refs) : goneIn(digests);
+      const gone = digests === null ? whereverItStands(t, goneWith(t, refs)) : goneIn(digests);
       if (gone.length > 0) putGone(t, tombstoneId, gone, o.now());
       const imports = refs.filter((ref) => ref.startsWith('imp_'));
       if (imports.length > 0) endReading(t, imports);

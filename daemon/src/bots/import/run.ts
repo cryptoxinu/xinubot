@@ -36,8 +36,22 @@ import { type OldFile, skillOf } from './convert/skill.ts';
 import type { PastedLine } from './pasted.ts';
 import { CLOSING, isReading } from './registry.ts';
 import type { Counted } from './chats/counted.ts';
-import { OldChats } from './chats/read.ts';
+import { OldChats, newestFirst } from './chats/read.ts';
+import { type OldChat, chatsIn } from './chats/recognise.ts';
 import { ChatStore } from './chats/store.ts';
+import {
+  type KnownBy,
+  areSame,
+  chatMarks,
+  earlierIn,
+  fileMarks,
+  isOfNotes,
+  isOlder,
+  knownBy,
+  putKnownBy,
+  someOf,
+  textMark,
+} from './same-assistant.ts';
 import { Sealing } from './sealing.ts';
 import type { Told } from './told.ts';
 import { lower } from './sorting.ts';
@@ -104,6 +118,8 @@ const MOST_FACTS = 5_000;
 const AT_ONCE = 100;
 /** The most of `SOUL.md` (contracts, section 10). */
 const SOUL = 2000;
+/** So many files of conversations are looked into for whether the same assistant was here before, and so much of them. */
+const LOOKS = { newest: 5, oldest: 30, bytes: 40_000_000 } as const;
 const SET_UP =
   /(?:^|\/)(?:config|settings|preferences|channels?|tools?|permissions?|allow(?:list)?|policy|mcp|hooks?|plugins?|extensions?|accounts?|connections?|models?|gateway)(?:[.\-_/]|$)/;
 const ONCE_MORE = 'set this up again in Xinu Bot';
@@ -126,6 +142,10 @@ export class Run {
   /** The bot of this space, for what came with no bot. */
   readonly #bot: string;
   #facts = 0;
+  /** By what this assistant is known again. Null: a pasted text is one of its own. */
+  #known: KnownBy | null = null;
+  /** The same of its notes that were read by now. */
+  readonly #texts = new Set<string>();
   /** It ended in the middle of a file, whose other things the report names. */
   #isCut = false;
 
@@ -184,7 +204,7 @@ export class Run {
       turn: () => this.#requireRoom(),
       isFault: (e) => this.#isFault(e),
       counted,
-      names: new Set(bots.map((b) => lower(b.folder)).filter((n) => n !== '')),
+      names: namesOf(bots),
     });
   }
   /** Whether an import ends here, with what it has done so far. A stop of the program is none: it goes on. */
@@ -213,6 +233,7 @@ export class Run {
       await othersFirst();
     };
     try {
+      await this.#recognise(open, bots);
       for (const bot of bots) {
         const own = open.filter((f) => f.home === bot.home && OF_A_BOT.includes(f.kind));
         await take(own, () => this.#oldBot(bot, own, bot === bots[0]));
@@ -236,6 +257,7 @@ export class Run {
           return chats.items;
         });
       for (const f of [...left]) await take([f], () => Promise.resolve([this.#other(f)]));
+      this.#remember({ chats: someOf(chats.marks), said: chats.lastSaid });
       return {
         ...this.#whole(this.#items),
         ...(chats.sum.count === 0 ? {} : { chats: chats.sum, counted: chats.counted }),
@@ -253,6 +275,77 @@ export class Run {
   }
   #notReached(e: unknown): (about: About) => ReportItem {
     return (about) => skip(about, 'not_reached', whyEnded(e));
+  }
+
+  /**
+   * Finds out whether this is a new export of an assistant that was here before, by what stands in it. Of its conversations
+   * the newest ones say up to when it reaches, and the oldest ones are those that an earlier export had as well.
+   */
+  async #recognise(open: readonly Sorted[], bots: readonly OldBot[]): Promise<void> {
+    const { space, importId } = this.#o;
+    const { store } = this.#p;
+    const root = this.#from();
+    const times = open.flatMap((f) => (f.entry.at === undefined ? [] : [f.entry.at]));
+    const { files, earlier } = store().readTx((r) => ({
+      files: fileMarks(r, space, open),
+      earlier: earlierIn(r, space, importId),
+    }));
+    this.#known = {
+      ...{ space, root, assistant: root, files, texts: [], chats: [] },
+      ...(times.length === 0 ? {} : { at: times.reduce((a, b) => Math.max(a, b)) }),
+    };
+    if (earlier.length > 0) {
+      await this.#lookInto(open, bots, !earlier.some((e) => e.root === root));
+      const known = this.#known;
+      const same = earlier.find((e) => areSame(known, e));
+      if (same !== undefined) this.#known = { ...known, assistant: same.assistant };
+    }
+    this.#remember({});
+  }
+  /** `isAll`: the folder says nothing itself, so also the oldest conversations and the notes are looked at. */
+  async #lookInto(open: readonly Sorted[], bots: readonly OldBot[], isAll: boolean): Promise<void> {
+    const { space } = this.#o;
+    const talks = newestFirst(open.filter((f) => f.kind === 'conversation'));
+    const last = talks.slice(0, LOOKS.newest);
+    const first = isAll ? talks.slice(LOOKS.newest).slice(-LOOKS.oldest) : [];
+    const chats = new Set<string>();
+    let [bytes, said] = [0, 0];
+    for (const f of [...last, ...first]) {
+      bytes += f.entry.size;
+      if (bytes > LOOKS.bytes) break;
+      this.#requireRoom();
+      const text = await this.#read(f);
+      const all = typeof text === 'string' ? await this.#chatsIn(f, text, bots) : [];
+      for (const mark of this.#p.store().readTx((r) => chatMarks(r, space, all))) chats.add(mark);
+      for (const m of all.flatMap((c) => c.said)) said = Math.max(said, m.at ?? 0);
+      await othersFirst();
+    }
+    if (isAll) for (const f of open.filter(isOfNotes)) await this.#read(f);
+    if (this.#known !== null)
+      this.#known = {
+        ...{ ...this.#known, chats: [...chats], texts: [...this.#texts] },
+        ...(said === 0 ? {} : { said }),
+      };
+  }
+  /** A file that breaks its reader says so when its turn comes. */
+  async #chatsIn(f: Sorted, text: string, bots: readonly OldBot[]): Promise<OldChat[]> {
+    try {
+      return (await chatsIn(f.entry.path, text, namesOf(bots))) ?? [];
+    } catch (e) {
+      this.#p.log().error('importer.recognise', e, { importId: this.#o.importId });
+      return [];
+    }
+  }
+  /** Writes down by what this assistant is known, for its next export. */
+  #remember({ said, chats }: { said?: number | null; chats?: string[] }): void {
+    if (this.#known === null || this.#o.isDry) return;
+    this.#known = {
+      ...{ ...this.#known, texts: [...this.#texts] },
+      ...(chats === undefined ? {} : { chats }),
+      ...(said === undefined || said === null ? {} : { said }),
+    };
+    const known = this.#known;
+    this.#p.store().tx((t) => putKnownBy(t, this.#o.importId, known));
   }
 
   /** What was pasted, a thing for each line, without what was a secret (`pasted.ts`). */
@@ -305,7 +398,12 @@ export class Run {
     } catch {
       return skip(about, 'binary', 'it is no text in UTF-8');
     }
-    return text.trim() === '' ? skip(about, 'empty') : text;
+    if (text.trim() === '') return skip(about, 'empty');
+    if (isOfNotes(f)) {
+      const mark = this.#p.store().readTx((r) => textMark(r, this.#o.space, f.entry.path, text));
+      if (mark !== null) this.#texts.add(mark);
+    }
+    return text;
   }
 
   // -- Bots
@@ -660,7 +758,7 @@ export class Run {
         [{ path: `spaces/${space}/notes/${name}.md`, text }],
         (t, [clean = '']) => {
           const from = about.part === undefined ? about.source : `${about.source}, ${about.part}`;
-          const { path, replaces } = this.#freeNote(t, name, from);
+          const { path, replaces } = this.#freeNote(t, name, { from, isPart: about.part !== undefined });
           const file = {
             path,
             text: marked(clean, { space, imported_from: from, ...(day === undefined ? {} : { date: day }) }),
@@ -673,7 +771,7 @@ export class Run {
             kind: 'memory_file' as const,
           };
           return {
-            ...{ id: this.#ask.queue(t, from, draft, { sensitive, from: this.#from(t) }), target: path },
+            ...{ id: this.#ask.queue(t, from, draft, { sensitive, from: this.#assistant }), target: path },
             notes: [
               ...replaces,
               ...(sensitive ? ['it says something sensitive, so it is not ticked for you'] : []),
@@ -686,35 +784,52 @@ export class Run {
   }
 
   /** By what this folder or archive is known again, with a key of this installation. A pasted text is one of its own. */
-  #from(r: Reader): string {
-    return digests(r)(sha256Hex(this.#source.at ?? this.#o.importId));
+  #from(): string {
+    const { store } = this.#p;
+    return store().readTx((r) => digests(r)(sha256Hex(this.#source.at ?? this.#o.importId)));
+  }
+  /** The same of the assistant in it, which another export of it has too. */
+  get #assistant(): string {
+    return this.#known?.assistant ?? this.#from();
+  }
+  /** Whether what this import has brought is newer than what is read now. */
+  #isOlderThan(r: Reader, importId: unknown): boolean {
+    return this.#known !== null && isOlder(this.#known, knownBy(r, String(importId)));
   }
   /**
-   * A path that nothing has, or that of the same file of the same folder. There only the exact text that an import has
-   * brought is replaced, as an edit of the owner can leave the mark of its source as it is. `replaces`: what of that the
-   * line on the list says.
+   * A path that nothing has, or that of the same file of the same assistant. There only the exact text that an import has
+   * brought is replaced, as an edit of the owner can leave the mark of its source as it is, and never by an older export.
+   * An entry of a longer file has only its number to be known by, which another one has the next time, so it replaces
+   * nothing. `replaces`: what of that the line on the list says.
    */
-  #freeNote(t: Tx, name: string, from: string): { path: string; replaces: string[] } {
-    const folder = this.#from(t);
+  #freeNote(
+    t: Tx,
+    name: string,
+    { from, isPart }: { from: string; isPart: boolean },
+  ): { path: string; replaces: string[] } {
+    const assistant = this.#assistant;
     const home = this.#p.makers().home();
     const view = home.view(t);
     for (let n = 1; ; n++) {
       const path = `spaces/${this.#o.space}/notes/${n === 1 ? name : `${name}-${n}`}.md`;
       const there = view?.read(path) ?? null;
       if (there !== null) {
+        if (isPart) continue;
         const last = home.lastChange(t, path);
         if (last?.origin !== 'imported' || last.proposalId === undefined) continue;
         const prior = t
           .prepare(
-            `SELECT change ->> '$.files[0].text' AS text FROM proposals
+            `SELECT change ->> '$.files[0].text' AS text, source ->> '$.importId' AS by FROM proposals
              WHERE id = ? AND state = 'accepted' AND kind = 'memory_file' AND target = ?
                AND origin = 'imported' AND source ->> '$.path' = ? AND source ->> '$.from' = ?`,
           )
-          .get([last.proposalId, path, from, folder]);
-        if (prior?.['text'] !== there) continue;
+          .get([last.proposalId, path, from, assistant]);
+        if (prior?.['text'] !== there || this.#isOlderThan(t, prior['by'])) continue;
       }
       const waiting = this.#ask.waitingOn(t, path);
-      if (waiting.some((w) => w.source !== from || w.from !== folder)) continue;
+      const isSame = (w: (typeof waiting)[number]): boolean =>
+        !isPart && w.source === from && w.from === assistant && !this.#isOlderThan(t, w.by);
+      if (!waiting.every(isSame)) continue;
       for (const w of waiting) this.#p.proposals().lapse(t, w.id);
       return {
         path,
@@ -961,6 +1076,9 @@ export class Run {
   }
 }
 
+/** What the bots of the old assistant were called. */
+const namesOf = (bots: readonly OldBot[]): ReadonlySet<string> =>
+  new Set(bots.map((b) => lower(b.folder)).filter((n) => n !== ''));
 const OF_A_BOT: readonly SourceKind[] = ['identity', 'bot_file', 'instructions'];
 const aboutOf = (f: Sorted): About => ({ source: f.entry.path, kind: f.kind, notes: [...f.entry.notes] });
 /** The first two lines of a new bot as the owner reads it: its short name and its name. */

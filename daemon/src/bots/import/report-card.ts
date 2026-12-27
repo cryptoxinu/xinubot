@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { FileCard, Labels } from '@xinu/proto';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { IMPORT_OFFER } from './offer-tool.ts';
@@ -95,6 +95,33 @@ export function reportText(r: ImportReport): string {
   ].join('\n');
 }
 
+const LABELS = (space: string): Labels => ({
+  ...{ spaces: [space], private: true, untrusted: true, privateSources: [] },
+});
+const NAME = 'Your earlier assistant.md';
+/** Keeps the report as a file, and gives what the card says of it. */
+function fileOf(t: Tx, blobs: Pick<BlobStore, 'putIn'>, r: ImportReport): FileCard {
+  const text = new TextEncoder().encode(t.clean(reportText(r), null));
+  const about = { mediaType: 'text/markdown', origin: 'imported', labels: LABELS(r.space) } as const;
+  return { blob: blobs.putIn(t, text, about).sha256, name: NAME, preview: foundWords(r.found) };
+}
+/** After something was taken out of the report: the file in the chat is another one, and the one before it goes. */
+export function renewReport(
+  t: Tx,
+  blobs: Pick<BlobStore, 'addRef' | 'dropNow' | 'putIn'>,
+  r: ImportReport,
+): void {
+  if (r.card === undefined) return;
+  const row = t.prepare("SELECT body ->> '$.blob' AS blob FROM cards WHERE id = ? AND kind = 'file'").get([r.card]);
+  const blob = row?.['blob'];
+  // The card was purged by itself.
+  if (typeof blob !== 'string') return;
+  t.updateCard(r.card, { body: fileOf(t, blobs, r), labels: LABELS(r.space) });
+  // The card has let go of it, and nobody waits for a sweep.
+  blobs.addRef(t, blob);
+  blobs.dropNow(t, blob);
+}
+
 /**
  * One file in the chat of the first bot of that space, and one card that opens the list again for whoever closed it.
  * Without a chat there, the report stands in the import alone.
@@ -103,13 +130,12 @@ export function putReport(t: Tx, blobs: BlobStore, r: ImportReport): void {
   dropOffers(t, r.space);
   const threadId = noticeThread(t, [r.space]);
   if (threadId === null) return;
-  const labels: Labels = { spaces: [r.space], private: true, untrusted: true, privateSources: [] };
-  const text = new TextEncoder().encode(t.clean(reportText(r), null));
-  const { sha256 } = blobs.putIn(t, text, { mediaType: 'text/markdown', origin: 'imported', labels });
-  t.putCard({
-    ...{ kind: 'file', threadId, createdBy: 'engine', labels },
-    body: { blob: sha256, name: 'Your earlier assistant.md', preview: foundWords(r.found) },
+  const card = t.putCard({
+    ...{ kind: 'file', threadId, createdBy: 'engine', labels: LABELS(r.space) },
+    body: fileOf(t, blobs, r),
   });
+  // By this a purge finds it.
+  t.prepare("UPDATE imports SET report = json_set(report, '$.card', ?) WHERE id = ?").run([card, r.importId]);
   const isListed = r.items.some((i) => i.proposalId !== undefined && i.outcome !== 'skipped');
   if (!isListed && r.chats === undefined) return;
   putNotice(t, {

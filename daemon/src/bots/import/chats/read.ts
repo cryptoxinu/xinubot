@@ -4,12 +4,23 @@ import { dayIn } from '../../../memory/dates.ts';
 import type { Store } from '../../../store/index.ts';
 import { type About, skip } from '../asking.ts';
 import type { Sorted } from '../classify.ts';
+import { chatMarks } from '../same-assistant.ts';
 import type { Clean, Sealing } from '../sealing.ts';
 import { LIMITS } from '../sorting.ts';
-import { type ChatSum, type NamedChat, type ReportItem, type SkipReason, whyEnded } from '../types.ts';
+import {
+  type ChatSum,
+  type NamedChat,
+  type ReportItem,
+  type SkipReason,
+  type Talks,
+  whyEnded,
+} from '../types.ts';
+import { beginsOf, talkOf } from './begins.ts';
+import { Claims } from './claims.ts';
 import {
   type Counted,
   NOTHING_SEEN,
+  type SeenChat,
   type SeenFile,
   matched,
   named,
@@ -33,6 +44,8 @@ const MOST_NAME = 60;
 const NAMES_AT_ONCE = 200;
 /** So many files are named in one line that stands for more of them. */
 const MOST_NAMES = 200;
+/** Of a file with more conversations than this the report does not say which they are. */
+const MOST_TALKS = 100;
 
 export interface OldChatsParts {
   store: () => Store;
@@ -54,7 +67,7 @@ export interface OldChatsParts {
 /** What has become of one conversation, or of those of one file. */
 type Became = 'kept' | 'there' | 'forgotten' | 'secret_only' | 'changed';
 /** `name`: what the file calls it, as a report may say it. */
-type Named = OldChat & { key: string; name: string; last: number | null };
+type Named = OldChat & Pick<SeenChat, 'key' | 'name' | 'begins'> & { last: number | null };
 /** What becomes of the conversations of one file, the newest first. */
 type Take = (f: Sorted, chats: Named[], beyond: number) => Promise<ReportItem>;
 
@@ -64,12 +77,21 @@ export class OldChats {
   readonly sum: ChatSum = { count: 0, kept: 0, messages: 0, dropped: 0, leftOut: 0 };
   /** What there is in each file, for the import after the tap. */
   readonly counted = new Map<string, SeenFile>();
+  /** By what the conversations of this assistant are known again in its next export, the newest first. */
+  readonly #marks = new Set<string>();
+  #lastSaid: number | null = null;
   readonly #items: ReportItem[] = [];
   #batch: { message: KeptMessage; clean: Clean }[] = [];
   #size = 0;
   /** The lines of files of which only some is here. */
   readonly #inPart = new Set<ReportItem>();
   readonly #met = new Set<string>();
+  /** Which file stands for a key that two of them could have. */
+  readonly #claims = new Claims();
+  /** Files that say something else than what is here under the key of one of these. */
+  readonly #apart = new Map<Sorted, string[]>();
+  /** The conversations that each file holds, for its line of the report. */
+  readonly #talks = new Map<string, Talks>();
   /** Those that are in the sum. One that stands in two files is one conversation. */
   readonly #summed = new Set<string>();
   /** How far each conversation of the file that is written now was read. */
@@ -98,14 +120,33 @@ export class OldChats {
   /** Says how many there are, from when, that are not kept yet. Nothing of them is stored. */
   async look(files: readonly Sorted[]): Promise<void> {
     let bytes = 0;
+    const open = (f: Sorted, room: number): Promise<ReportItem> =>
+      this.#safely(f, room, (...all) => Promise.resolve(this.#look(...all)));
     await this.#each(newestFirst(files), (f) => {
       bytes += f.entry.size;
       const room = bytes > LIMITS.chats ? 0 : LIMITS.chatCount - this.#met.size;
       this.counted.set(f.entry.path, NOTHING_SEEN);
       // Those without room are still counted, up to a point.
       if (bytes > LIMITS.chatsCounted) return Promise.resolve(this.#beyond(f, 1));
-      return this.#safely(f, room, (...all) => Promise.resolve(this.#look(...all)));
+      return open(f, room);
     });
+    // What is here under a key came from another file of this folder, as it turned out: so this one is one of its own.
+    for (const [f, keys] of this.#apart) {
+      if (!keys.some((key) => this.#claims.has(key))) continue;
+      this.#p.turn();
+      const { path } = f.entry;
+      const { dropped, leftOut } = this.sum;
+      const { beyond } = this.counted.get(path) ?? NOTHING_SEEN;
+      const item = await open(f, LIMITS.chatCount - this.#met.size);
+      this.#items.splice(
+        this.#items.findIndex((i) => i.source === path),
+        1,
+        item,
+      );
+      // It was read twice, and counts once.
+      Object.assign(this.sum, { dropped, leftOut: leftOut - beyond + (this.counted.get(path)?.beyond ?? 0) });
+      await othersFirst();
+    }
   }
   #look(f: Sorted, chats: Named[], beyond: number): ReportItem {
     if (chats.length === 0) return this.#beyond(f, beyond);
@@ -115,11 +156,13 @@ export class OldChats {
       lacks: chats.map((c) => kept.lacks(r, c.key, c.said.length)),
       seen: chats.map((c) => ({
         ...{ key: c.key, count: c.said.length, digest: kept.digestOf(r, c.said), name: c.name },
+        ...(c.begins === undefined ? {} : { begins: c.begins }),
       })),
       other: new Set(chats.filter((c) => this.#isOtherHere(r, c)).map((c) => c.key)),
     }));
     // Also of those that are here already: the owner may have one removed that stands in this archive too.
     this.counted.set(f.entry.path, { chats: seen, beyond });
+    if (other.size > 0) this.#apart.set(f, [...other]);
     const isNew = chats.filter((c, n) => (lacks[n] ?? []).length > 0 && !other.has(c.key));
     this.#count(isNew);
     // This report goes into a chat as a file, so it names none of them.
@@ -150,6 +193,13 @@ export class OldChats {
     return skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
   }
 
+  get marks(): string[] {
+    return [...this.#marks];
+  }
+  /** When something was said for the last time in any of them. */
+  get lastSaid(): number | null {
+    return this.#lastSaid;
+  }
   /** Not all is here that was there, so nobody says that it is. */
   get isPartial(): boolean {
     return this.#isPartial || this.#isOther;
@@ -208,7 +258,7 @@ export class OldChats {
     const now = store().readTx((r) =>
       matched(seen, all, {
         digestOf: (said) => chats.digestOf(r, said),
-        lacks: (key, count) => (chats.lacks(r, key, count) ?? []).length > 0,
+        lacks: (c) => (chats.lacks(r, c.key, c.count, c.begins) ?? []).length > 0,
         isOther: (c) => this.#isOtherHere(r, c),
       }),
     );
@@ -265,13 +315,30 @@ export class OldChats {
    * names as far as there is room. One that was read in part always stands by itself.
    */
   get items(): ReportItem[] {
-    if (this.#items.length <= MOST_LINES) return this.#items;
+    const said = (some: readonly ReportItem[]): ReportItem[] => some.map((i) => this.#withTalks(i));
+    if (this.#items.length <= MOST_LINES) return said(this.#items);
     const isAlone = (i: ReportItem): boolean => this.#inPart.has(i);
     const groups = Map.groupBy(
       this.#items.filter((i) => !isAlone(i)),
       (i) => JSON.stringify([folderOf(i.source), i.outcome, i.reason ?? '']),
     );
-    return [...this.#items.filter(isAlone), ...[...groups.values()].map(asOne)];
+    return [
+      ...said(this.#items.filter(isAlone)),
+      ...[...groups.values()].map((all) => asOne(said(all.slice(0, MOST_NAMES)), all.length)),
+    ];
+  }
+  /** With what the file holds, so that a purge of all of it takes the name of the file as well. */
+  #withTalks(item: ReportItem): ReportItem {
+    const read = this.#talks.get(item.source);
+    if (read !== undefined) return { ...item, talks: read };
+    // It was not opened this time, and only what was counted in it is known.
+    const { chats, beyond } = this.#p.counted?.get(item.source) ?? NOTHING_SEEN;
+    if (chats.length === 0) return item;
+    return { ...item, talks: beyond > 0 ? 'many' : this.#talksOf(chats) };
+  }
+  #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[]): Talks {
+    if (all.length > MOST_TALKS) return 'many';
+    return this.#p.store().readTx((r) => all.map((c) => talkOf(r, c)));
   }
 
   async #each(files: readonly Sorted[], take: (f: Sorted) => Promise<ReportItem>): Promise<void> {
@@ -292,7 +359,7 @@ export class OldChats {
   #lacking(seen: SeenFile): number {
     const { store, chats } = this.#p;
     return store().readTx(
-      (r) => seen.chats.filter((c) => (chats.lacks(r, c.key, c.count) ?? []).length > 0).length,
+      (r) => seen.chats.filter((c) => (chats.lacks(r, c.key, c.count, c.begins) ?? []).length > 0).length,
     );
   }
   /**
@@ -303,7 +370,7 @@ export class OldChats {
     const seen = this.#p.counted?.get(about.source);
     if (seen === undefined || seen.chats.length === 0) return skip(about, 'not_reached', why);
     const { store, chats } = this.#p;
-    const lacks = store().readTx((r) => seen.chats.map((c) => chats.lacks(r, c.key, c.count)));
+    const lacks = store().readTx((r) => seen.chats.map((c) => chats.lacks(r, c.key, c.count, c.begins)));
     if (lacks.every((x) => x === null)) return skip(about, 'forgotten');
     if (lacks.every((x) => (x ?? []).length === 0))
       return {
@@ -387,28 +454,31 @@ export class OldChats {
     }
     if (room <= 0) return await take(f, [], talks.length);
     const chats = (await this.#named(f, talks)).sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
+    this.#talks.set(entry.path, this.#talksOf(chats));
     return await take(f, chats.slice(0, room), Math.max(0, chats.length - room));
   }
 
   /**
    * Each with its key. A conversation that goes on later is the same one: it is known by the id that the file gives it and
-   * by how it began, and never by how long it is or by which file it stands in. One without an id is known by where it
-   * stood instead. How it began is the moment as the file writes it, or without an id the day in the name of the file.
-   * The noon that is made of such a day is only shown: it moves with the clock that the owner lives by.
+   * by how it began, and never by how long it is or by which file it stands in. How it began is the moment as the file
+   * writes it, or without one the day in the name of the file. One without an id, or without any time, is known by where
+   * it stood instead. The noon that is made of such a day is only shown: it moves with the clock that the owner lives by.
    */
   async #named(f: Sorted, all: readonly OldChat[]): Promise<Named[]> {
     const { path, at: written } = f.entry;
-    const day = /\d{4}-\d{2}-\d{2}/.exec(path)?.[0];
+    const day = dayOfName(path);
     const ofFile = day === undefined ? null : middayOf(day, this.#p.zone);
-    const { store, chats, counted } = this.#p;
-    const seen = new Set(counted?.get(path)?.chats.map((c) => c.key));
-    const inFile = new Set<string>();
+    const { store, chats, space } = this.#p;
     const names: string[] = [];
     for (const [n, { id = '' }] of all.entries()) {
       names.push(id === '' ? '' : this.#p.sealing.nameOf(id, MOST_NAME));
       if (n % NAMES_AT_ONCE === NAMES_AT_ONCE - 1) await othersFirst();
     }
+    for (const { at } of all.flatMap((c) => c.said))
+      if (at !== null) this.#lastSaid = Math.max(this.#lastSaid ?? 0, at);
     return store().readTx((r) => {
+      for (const mark of chatMarks(r, space, all)) this.#marks.add(mark);
+      const inFile = new Set<string>();
       // Two in one file that begin alike are two.
       const keyOf = (place: string, begins: string): string => {
         for (let n = 0; ; n++) {
@@ -418,21 +488,50 @@ export class OldChats {
           return key;
         }
       };
-      const isKnown = (key: string): boolean => seen.has(key) || chats.isKnown(r, key);
+      const keyed = all.map((c) => {
+        const [first] = c.said as [OldMessage];
+        const on = first.on ?? day;
+        const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
+        const byPath = keyOf(path, begins);
+        const place = JSON.stringify([space, c.id ?? null, first.on === undefined ? (day ?? null) : null]);
+        const byId = c.id === undefined || on === undefined ? null : keyOf('', begins);
+        return { byPath, byId, begins: once((x: Reader) => beginsOf(x, place, c.said)) };
+      });
+      chats.open(new Map(keyed.map((k) => [k.byPath, k.begins])));
       return all.map((c, n) => {
-        const said = c.said.map((m) => (m.at === null && ofFile !== null ? { ...m, at: ofFile } : m));
-        const [first] = said as [OldMessage];
-        const begins = (on: string | undefined): string =>
-          JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
-        // Until CHANGES 1405 this was the key of each. What was kept or removed under it is known by it.
-        const byPath = keyOf(path, begins(first.on ?? day));
-        const byId = c.id === undefined ? byPath : keyOf('', begins(first.on));
-        const key = !isKnown(byId) && isKnown(byPath) ? byPath : byId;
+        const { byPath, byId, begins } = keyed[n] as (typeof keyed)[number];
+        const key = byId === null ? byPath : this.#keyFor(r, path, { byId, byPath, said: c.said });
         this.#met.add(key);
+        const said = c.said.map((m) => (m.at === null && ofFile !== null ? { ...m, at: ofFile } : m));
         const last = said.reduce<number | null>((l, m) => (m.at === null ? l : Math.max(l ?? 0, m.at)), null);
-        return { ...c, said, key, name: names[n] ?? '', last: last ?? written ?? null };
+        return {
+          ...{ ...c, said, key, name: names[n] ?? '', last: last ?? written ?? null },
+          ...(key === byPath ? { begins: begins(r) } : {}),
+        };
       });
     });
+  }
+  /**
+   * The key of one that has an id and a time. Some old assistants call each conversation the same, or let one go two ways.
+   * Then one key is not enough: another file that says something else gets the one with its path in it, as each had until
+   * CHANGES 1405. What was counted under one of them, or is here under it, stays with it.
+   */
+  #keyFor(
+    r: Reader,
+    path: string,
+    { byId, byPath, said }: { byId: string; byPath: string; said: readonly OldMessage[] },
+  ): string {
+    const { chats, counted } = this.#p;
+    const seen = counted?.get(path)?.chats.find((c) => c.key === byPath || c.key === byId);
+    if (seen !== undefined) return seen.key;
+    const isThere = chats.isKnown(r, byPath);
+    if (chats.isKnown(r, byId)) {
+      // The owner had it removed, and nobody can say any more what it was.
+      if (chats.lacks(r, byId, said.length) === null) return isThere ? byPath : byId;
+      if (chats.isOther(r, byId, said))
+        return isThere || this.#claims.differs(byId, said) ? byPath : byId;
+    } else if (isThere) return byPath;
+    return this.#claims.takes(byId, said) ? byId : byPath;
   }
 
   #count(chats: readonly Named[]): void {
@@ -539,27 +638,35 @@ export class OldChats {
   }
 }
 
+/** The same answer each time, and made the first time. */
+function once<A, B>(make: (a: A) => B): (a: A) => B {
+  let made: { b: B } | null = null;
+  return (a) => (made ??= { b: make(a) }).b;
+}
+/** The day that a file is of: of all in its path the last one, as a folder can have the day of the export. */
+const dayOfName = (path: string): string | undefined => path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
 const folderOf = (source: string): string => source.slice(0, source.lastIndexOf('/') + 1);
-/** One line for several files of a folder. It names as many as there is room for, and says how many more there are. */
-function asOne(all: ReportItem[]): ReportItem {
-  const [first] = all as [ReportItem];
-  if (all.length === 1) return first;
+/** One line for so many files of a folder. It names these, and says how many more there are. */
+function asOne(named: ReportItem[], count: number): ReportItem {
+  const [first] = named as [ReportItem];
+  if (count === 1) return first;
   // Its notes name files, and no conversations any more.
-  const { chats, ...same } = first;
-  void chats;
-  const names = all.slice(0, MOST_NAMES).map((i) => i.source.slice(folderOf(i.source).length));
-  const more = all.length - names.length;
+  const { chats, talks, ...same } = first;
+  void [chats, talks];
+  const names = named.map((i) => i.source.slice(folderOf(i.source).length));
+  const more = count - names.length;
   return {
-    ...{ ...same, source: folderOf(first.source), part: `${all.length} files`, files: all.length },
+    ...{ ...same, source: folderOf(first.source), part: `${count} files`, files: count },
     notes: [...names, ...(more === 0 ? [] : [`and ${more} more`])],
+    of: named.map((i) => i.talks ?? []),
   };
 }
 const aboutPath = (source: string): About => ({ source, kind: 'conversation', notes: [] });
 const aboutOf = (f: Sorted): About => ({ source: f.entry.path, kind: f.kind, notes: [...f.entry.notes] });
 /** By the day in their names, else by when they were written. */
-function newestFirst(files: readonly Sorted[]): Sorted[] {
+export function newestFirst(files: readonly Sorted[]): Sorted[] {
   const dayOf = ({ entry }: Sorted): string =>
-    /\d{4}-\d{2}-\d{2}/.exec(entry.path)?.[0] ?? (entry.at === undefined ? '' : dayIn(entry.at, 'UTC'));
+    dayOfName(entry.path) ?? (entry.at === undefined ? '' : dayIn(entry.at, 'UTC'));
   const days = new Map(files.map((f) => [f, dayOf(f)]));
   return [...files].sort((a, b) => {
     const [x, y] = [days.get(a) ?? '', days.get(b) ?? ''];

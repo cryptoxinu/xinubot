@@ -54,7 +54,15 @@ export interface ReportItem {
   files?: number;
   /** The conversations that its notes name. */
   chats?: NamedChat[];
+  /** The conversations of the file. `of`: of each file that the notes name, in their order. */
+  talks?: Talks;
+  of?: Talks[];
 }
+/**
+ * The conversations that a file holds, each by the short names under which a purge remembers it. Once all of them were
+ * removed the report does not name the file any more. `many`: more than are written down here.
+ */
+export type Talks = string[] | 'many';
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {
   /** Those that are there, without the ones that were left out. */
@@ -94,6 +102,8 @@ export interface ImportReport {
   bySkip: Partial<Record<SkipReason, number>>;
   found: FoundCounts;
   chats?: ChatSum;
+  /** The card with this report as a file. */
+  card?: string;
   /** Why an import that had asked for something could not go on. */
   error?: string;
   message?: string;

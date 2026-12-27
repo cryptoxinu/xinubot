@@ -65,16 +65,21 @@ const spanIn = (x: Row): Span => ({
   from: Number(x['from_position']),
   to: x['to_position'] === null ? null : Number(x['to_position']),
 });
-/** What was removed of one conversation, in order. */
-export const goneOf = (r: Reader, chat: string): Span[] =>
+/** What was removed under these short names, in order. */
+export const spansOf = (r: Reader, names: readonly string[]): Span[] =>
   r
     .prepare(
-      'SELECT from_position, to_position FROM imported_chats_gone WHERE chat = ? ORDER BY from_position',
+      `SELECT from_position, to_position FROM imported_chats_gone
+       WHERE chat IN (SELECT value FROM json_each(?)) ORDER BY from_position`,
     )
-    .all([shortOf(chat)])
+    .all([JSON.stringify(names)])
     .map(spanIn);
-/** Whether something of these conversations was removed since this import began. */
-export function wasRemovedSince(r: Reader, chats: readonly string[], importId: string): boolean {
+/** What was removed of one conversation, in order. */
+export const goneOf = (r: Reader, chat: string): Span[] => spansOf(r, [shortOf(chat)]);
+export const isAnyGone = (r: Reader): boolean =>
+  r.prepare('SELECT 1 FROM imported_chats_gone LIMIT 1').get() !== undefined;
+/** Whether something of these conversations was removed since this import began. `names`: all that a purge calls them. */
+export function wasRemovedSince(r: Reader, names: () => readonly string[], importId: string): boolean {
   const removed = r
     .prepare(
       `SELECT DISTINCT chat FROM imported_chats_gone
@@ -83,7 +88,7 @@ export function wasRemovedSince(r: Reader, chats: readonly string[], importId: s
     .all([importId])
     .map((x) => String(x['chat']));
   if (removed.length === 0) return false;
-  const all = new Set(chats.map(shortOf));
+  const all = new Set(names());
   return removed.some((chat) => all.has(chat));
 }
 /** What one purge has removed. */

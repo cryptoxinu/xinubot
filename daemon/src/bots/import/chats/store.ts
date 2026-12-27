@@ -7,7 +7,8 @@ import { KINDS } from '../../../vault/kinds.ts';
 import type { Keys } from '../keys.ts';
 import { goesOn } from '../registry.ts';
 import { Ended } from '../types.ts';
-import { goneOf, isIn, without } from './gone.ts';
+import { namesToAsk, stepsIn } from './begins.ts';
+import { type Span, goneOf, isAnyGone, isIn, spansOf, without } from './gone.ts';
 import { type KeptMessage, sourcesOf } from './index.ts';
 import { Reach } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
@@ -37,9 +38,14 @@ function isLeftOf(kept: string, text: string): boolean {
   return true;
 }
 
+/** How each of them begins, by its key, made when somebody asks. */
+export type Beginnings = ReadonlyMap<string, (r: Reader) => readonly string[]>;
+
 /** The conversations that are kept, each under its key, and with it in the index of the search. */
 export class ChatStore {
   readonly #p: ChatStoreParts;
+  /** How those of the file at hand begin that are known by where they stand. */
+  #begins: Beginnings = new Map();
 
   constructor(p: ChatStoreParts) {
     this.#p = p;
@@ -47,14 +53,33 @@ export class ChatStore {
 
   /**
    * What a conversation is known by. `begins`: its name in the file, and its first message. `path`: empty for one that the
-   * file gives an id, as the same one can stand in another file the next time.
+   * file gives an id and a time, as the same one can stand in another file the next time.
    */
   keyOf(r: Reader, path: string, begins: string): string {
     return this.#p.keys.of(r, path, begins, `chat:${this.#p.space}`);
   }
   /** Whether something under this key was here before, or was removed. */
   isKnown(r: Reader, chat: string): boolean {
-    return this.#p.keys.before(r, chat).was !== 'new' || goneOf(r, chat).length > 0;
+    return this.#p.keys.before(r, chat).was !== 'new' || this.#goneOf(r, chat).length > 0;
+  }
+  /** From here on these are the ones that are looked at, each by its key. */
+  open(begins: Beginnings): void {
+    this.#begins = begins;
+  }
+  /**
+   * What was removed of one, also where it stood in another place then. One that is here is a copy of its own, which a
+   * purge of the other one did not name, so that goes on.
+   */
+  #goneOf(r: Reader, chat: string, given?: readonly string[]): Span[] {
+    const own = goneOf(r, chat);
+    if (!isAnyGone(r)) return own;
+    const begins = given ?? this.#begins.get(chat)?.(r) ?? [];
+    if (begins.length === 0) return own;
+    const isHere = this.here(r, chat) > 0;
+    const elsewhere = spansOf(r, namesToAsk(r, begins)).filter(
+      ({ from, to }) => !(isHere && from === 0 && to === null),
+    );
+    return [...own, ...elsewhere].sort((a, b) => a.from - b.from);
   }
   /** By which these messages are known again, with a key of this installation. */
   digestOf(r: Reader, said: readonly OldMessage[]): string {
@@ -92,14 +117,19 @@ export class ChatStore {
   /**
    * Which of its first `count` messages are still to be kept, each stretch as its first place and the one after its last:
    * those after the last one that is here, without what the owner has had removed. Null: all of it is gone by the owner's
-   * own wish, and does not come back.
+   * own wish, and does not come back. `begins`: how it begins, when it is not of the file at hand.
    */
-  lacks(r: Reader, chat: string, count: number): [number, number][] | null {
+  lacks(
+    r: Reader,
+    chat: string,
+    count: number,
+    begins?: readonly string[],
+  ): [number, number][] | null {
     const last = r.prepare('SELECT max(position) AS last FROM imported_chats WHERE chat = ?').get([chat])?.[
       'last'
     ];
     const isHere = typeof last === 'number';
-    const gone = goneOf(r, chat);
+    const gone = this.#goneOf(r, chat, begins);
     // It was here, and nobody has written down what of it has gone.
     if (!isHere && gone.length === 0 && this.#p.keys.before(r, chat).was !== 'new') return null;
     const left = without(gone, isHere ? last + 1 : 0, count);
@@ -132,7 +162,7 @@ export class ChatStore {
         // They follow each other.
         const [first, last] = [all[0]?.position ?? 0, all.at(-1)?.position ?? 0];
         const here = new Set(there.all([chat, first, last]).map((x) => Number(x['position'])));
-        return [chat, { gone: goneOf(t, chat), here }];
+        return [chat, { gone: this.#goneOf(t, chat), here }];
       }),
     );
     const other = new Set(
@@ -168,6 +198,8 @@ export class ChatStore {
       if (read === undefined || read.count <= (keys.markOf(t, chat)?.count ?? 0)) continue;
       read.agreed = read.digest(t);
       keys.mark(t, chat, read.count, read.agreed);
+      const begins = this.#begins.get(chat)?.(t);
+      if (begins !== undefined) keys.putBegins(t, chat, begins.slice(0, stepsIn(read.count)));
     }
     indexer().put(
       t,

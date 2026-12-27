@@ -1,30 +1,53 @@
 import type { Reader } from '../../../engine/rows.ts';
 import type { BlobStore, Tx } from '../../../store/index.ts';
 import { forgetInput, handedIn, putInput } from '../handed.ts';
-import type { ImportReport, ReportItem } from '../types.ts';
+import { renewReport } from '../report-card.ts';
+import type { ImportReport, ReportItem, Talks } from '../types.ts';
+import { isOneOf, talkOf } from './begins.ts';
 import { type Counted, asCounted, countedIn } from './counted.ts';
 import { shortOf } from './gone.ts';
 
 /*
  * What a conversation was called stands in the report of the import that has kept it, and in what the first look has
- * counted. It says something of what was in it, so it goes with the conversation.
+ * counted. It says something of what was in it, so it goes with the conversation. So does the name of its file, once
+ * nothing that stood in that file is left.
  */
 
 type Blobs = Pick<BlobStore, 'addRef' | 'dropNow' | 'putIn' | 'readNow'>;
 const REMOVED = 'one that was removed';
+const REMOVED_FILE = 'a file whose conversations were removed';
 
-/** The conversations that were removed whole, by the short form of their keys. */
-const goneWhole = (r: Reader): Set<string> =>
-  new Set(
+/** The conversations that were removed whole, by their short names, each with the last time that this was done. */
+const goneWhole = (r: Reader): Map<string, number> =>
+  new Map(
     r
       .prepare(
-        'SELECT DISTINCT chat FROM imported_chats_gone WHERE from_position = 0 AND to_position IS NULL',
+        `SELECT chat, max(created_at) AS at FROM imported_chats_gone
+         WHERE from_position = 0 AND to_position IS NULL GROUP BY chat`,
       )
       .all()
-      .map((x) => String(x['chat'])),
+      .map((x) => [String(x['chat']), Number(x['at'])]),
   );
+/**
+ * In SQL, of an import `i`: since when what it says of files was true. The one that keeps conversations tells of what its
+ * list has seen. A folder that is handed over again after a purge is named by the owner, and the report has to say which
+ * of its files stayed out.
+ */
+const SINCE = `min(i.created_at, ifnull((SELECT min(l.created_at) FROM imports l WHERE l.report ->> '$.chatsBy' = i.id
+  OR EXISTS (SELECT 1 FROM json_each(l.report, '$.chatsWere') w WHERE w.value = i.id)), i.created_at)) AS since`;
+type IsGone = (talks: Talks) => boolean;
+/** Whether all of the conversations of a file are gone, and something of that happened since then. */
+function goneSince(gone: ReadonlyMap<string, number>, since: number, isAllGone = false): IsGone {
+  const all = new Set(gone.keys());
+  const later = new Set([...gone].filter(([, at]) => at >= since).map(([name]) => name));
+  return (talks) =>
+    talks === 'many'
+      ? isAllGone
+      : talks.length > 0 && talks.every((x) => isOneOf(all, x)) && talks.some((x) => isOneOf(later, x));
+}
 
-function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
+/** Without what these conversations were called. */
+function withoutNames(item: ReportItem, gone: ReadonlyMap<string, number>): ReportItem {
   const { chats = [], ...rest } = item;
   const names = chats.filter(([chat]) => gone.has(chat)).map(([, name]) => JSON.stringify(name));
   if (names.length === 0) return item;
@@ -35,44 +58,69 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
     ...(left.length === 0 ? {} : { chats: left }),
   };
 }
-function inReports(t: Tx, gone: ReadonlySet<string>): void {
+/** Without the names of the files of which nothing is left. */
+function withoutFiles(item: ReportItem, isGone: IsGone): ReportItem {
+  const { talks, of, ...rest } = item;
+  if (talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
+  if (of?.some(isGone) !== true) return item;
+  const notes = item.notes.map((note, n) => (isGone(of[n] ?? []) ? REMOVED_FILE : note));
+  // The folder can say as much as the names in it.
+  const isAll = notes.length === item.files && notes.every((note) => note === REMOVED_FILE);
+  return {
+    ...{ ...item, notes, of: of.map((x) => (isGone(x) ? [] : x)) },
+    ...(isAll ? { source: REMOVED_FILE } : {}),
+  };
+}
+function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
   const rows = t
     .prepare(
-      `SELECT id, report FROM imports i WHERE EXISTS (
-         SELECT 1 FROM json_each(i.report, '$.items') x WHERE json_type(x.value, '$.chats') = 'array')`,
+      `SELECT i.id, i.report, ${SINCE} FROM imports i WHERE EXISTS (
+         SELECT 1 FROM json_each(i.report, '$.items') x WHERE json_type(x.value, '$.chats') = 'array'
+           OR json_type(x.value, '$.talks') IS NOT NULL OR json_type(x.value, '$.of') = 'array')`,
     )
     .all();
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
-  for (const { id, report } of rows) {
-    const was = JSON.parse(String(report)) as ImportReport;
-    const items = was.items.map((i) => withoutNames(i, gone));
-    if (items.some((i, n) => i !== was.items[n])) put.run([JSON.stringify({ ...was, items }), String(id)]);
+  for (const { id, report, since } of rows) {
+    const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean };
+    const isGone = goneSince(gone, Number(since), was.chatsGone === true);
+    const items = was.items.map((i) => withoutFiles(withoutNames(i, gone), isGone));
+    if (items.every((i, n) => i === was.items[n])) continue;
+    const now = { ...was, items };
+    put.run([JSON.stringify(now), String(id)]);
+    renewReport(t, blobs, now);
   }
 }
 
 /** The same without the names of these. Null: it names none of them. */
-function unnamed(counted: Counted, gone: ReadonlySet<string>): Counted | null {
+function unnamed(r: Reader, counted: Counted, gone: ReadonlyMap<string, number>, isGone: IsGone): Counted | null {
+  if (gone.size === 0) return null;
   let isChanged = false;
-  const all = [...counted].map(([path, { chats, beyond }]) => {
+  const all = [...counted].flatMap(([path, { chats, beyond }]) => {
+    if (beyond === 0 && isGone(chats.map((c) => talkOf(r, c)))) {
+      isChanged = true;
+      return [];
+    }
     const left = chats.map((c) => {
       if (c.name === '' || !gone.has(shortOf(c.key))) return c;
       isChanged = true;
       return { ...c, name: '' };
     });
-    return [path, { chats: left, beyond }] as const;
+    return [[path, { chats: left, beyond }] as const];
   });
   return isChanged ? new Map(all) : null;
 }
-/** What was counted, as it may be written down now. */
+/** What was counted, as it may be written down now. The files are still named: the purge was before this look at them. */
 export const withoutGone = (r: Reader, counted: Counted): Counted =>
-  unnamed(counted, goneWhole(r)) ?? counted;
+  unnamed(r, counted, goneWhole(r), () => false) ?? counted;
 /** What was handed over is a file that never changes, so another one takes its place. */
-function inHanded(t: Tx, blobs: Blobs, gone: ReadonlySet<string>): void {
-  const rows = t.prepare('SELECT id, source_blob FROM imports WHERE source_blob IS NOT NULL').all();
-  for (const { id, source_blob: blob } of rows) {
+function inHanded(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
+  const rows = t
+    .prepare(`SELECT i.id, i.source_blob, ${SINCE} FROM imports i WHERE i.source_blob IS NOT NULL`)
+    .all();
+  for (const { id, source_blob: blob, since } of rows) {
     const handed = handedIn(blobs, String(blob));
     const counted = countedIn(handed?.more ?? {});
-    const left = counted === null ? null : unnamed(counted, gone);
+    const left = counted === null ? null : unnamed(t, counted, gone, goneSince(gone, Number(since)));
     if (handed === null || left === null) continue;
     const now = putInput(t, blobs, { ...handed, more: { ...handed.more, ...asCounted(left) } });
     t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([now, String(id)]);
@@ -80,7 +128,10 @@ function inHanded(t: Tx, blobs: Blobs, gone: ReadonlySet<string>): void {
   }
 }
 
-/** Forgets what the conversations were called that were removed whole, wherever an import has written it. */
+/**
+ * Forgets what the conversations were called that were removed whole, and the files that held nothing else, wherever an
+ * import has written it.
+ */
 export function forgetNames(t: Tx, blobs: Blobs): void {
   const gone = goneWhole(t);
   if (gone.size === 0) return;
@@ -91,6 +142,6 @@ export function forgetNames(t: Tx, blobs: Blobs): void {
     )
     .all();
   for (const { id } of over) forgetInput(t, blobs, String(id));
-  inReports(t, gone);
+  inReports(t, blobs, gone);
   inHanded(t, blobs, gone);
 }
