@@ -18,7 +18,7 @@ import { type Http, tooLarge } from '../../daemon/src/web/http.ts';
 import { isMain } from '../../tools/src/lib.ts';
 
 /** The checks that `main` requires (lane L00). */
-const GATES = ['ci', 'mac'] as const;
+export const GATES = ['ci', 'mac'] as const;
 const TAG = 'mac-v';
 const CLIENT = 'Xinu-Bot.dmg';
 
@@ -37,6 +37,8 @@ export interface Asked {
   runsOf: (gate: string) => Promise<CheckRun[]>;
   proves?: ProvenanceCheck;
 }
+/** What the files alone can answer. */
+export type AskedOfBuild = Omit<Asked, 'runsOf'>;
 export interface Line {
   what: string;
   /** Why it fails. Nothing: it passes. */
@@ -44,7 +46,7 @@ export interface Line {
 }
 
 /** The files of a folder at the addresses where they will lie once the release is offered, and nothing else. */
-function shelfOf({ folder, repository, tag }: Asked): Pick<Http, 'ask'> {
+function shelfOf({ folder, repository, tag }: AskedOfBuild): Pick<Http, 'ask'> {
   const at = `https://github.com/${repository}/releases`;
   return {
     async ask(a) {
@@ -68,7 +70,10 @@ function shelfOf({ folder, repository, tag }: Asked): Pick<Http, 'ask'> {
 }
 
 /** The newest run counts: an older one may be of a time when the change was still a draft. */
-async function gateWrong({ runsOf }: Asked, gate: string): Promise<string | undefined> {
+export async function gateWrong(
+  { runsOf }: Pick<Asked, 'runsOf'>,
+  gate: string,
+): Promise<string | undefined> {
   const ours = (await runsOf(gate)).filter((r) => r.app?.slug === 'github-actions');
   const began = (r: CheckRun): number => (r.started_at === null ? Infinity : Date.parse(r.started_at));
   const [newest] = ours.sort((a, b) => began(b) - began(a));
@@ -78,7 +83,7 @@ async function gateWrong({ runsOf }: Asked, gate: string): Promise<string | unde
 }
 
 /** Goes the way of an installed Xinu Host, with its own code: the list, the proof, and then the image. */
-async function takenWrong(o: Asked, releases: Releases, r: ReleaseEntry): Promise<undefined> {
+async function takenWrong(o: AskedOfBuild, releases: Releases, r: ReleaseEntry): Promise<undefined> {
   const { signal } = new AbortController();
   const { repository } = o;
   const claimed = claimOf({ repository, version: r.version, commit: r.commit, digest: r.sha256 });
@@ -92,7 +97,7 @@ async function takenWrong(o: Asked, releases: Releases, r: ReleaseEntry): Promis
 }
 
 /** The chat app is downloaded by hand. So it is held here against what release.json says of it, and against its proof. */
-async function clientWrong(o: Asked, host: ReleaseEntry): Promise<string | undefined> {
+async function clientWrong(o: AskedOfBuild, host: ReleaseEntry): Promise<string | undefined> {
   const list = JSON.parse(readFileSync(join(o.folder, 'release.json'), 'utf8')) as {
     clientMac?: ReleaseEntry;
   };
@@ -115,29 +120,39 @@ async function clientWrong(o: Asked, host: ReleaseEntry): Promise<string | undef
   return undefined;
 }
 
+async function lineOf(what: string, look: () => Promise<string | undefined>): Promise<Line> {
+  const wrong = await look().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+  return { what, ...(wrong === undefined ? {} : { wrong }) };
+}
+
 export async function checkRelease(o: Asked): Promise<Line[]> {
   const lines: Line[] = [];
-  const line = async (what: string, look: () => Promise<string | undefined>): Promise<void> => {
-    const wrong = await look().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    lines.push({ what, ...(wrong === undefined ? {} : { wrong }) });
-  };
-  for (const gate of GATES) await line(`the check "${gate}" of the commit`, () => gateWrong(o, gate));
+  for (const gate of GATES)
+    lines.push(await lineOf(`the check "${gate}" of the commit`, () => gateWrong(o, gate)));
+  return [...lines, ...(await checkBuild(o))];
+}
+
+/** Without an entry that can be read, nothing can be said of the images. */
+export const UNKNOWN = 'nobody knows which build it is';
+
+/** The three lines that need no network: the list, Xinu Host and the chat app, in this order. */
+export async function checkBuild(o: AskedOfBuild): Promise<[Line, Line, Line]> {
   const releases = releasesOver(shelfOf(o), systemClock);
   let entry: ReleaseEntry | undefined;
-  await line('release.json is of this tag and commit', async () => {
+  const list = await lineOf('release.json is of this tag and commit', async () => {
     const r = await releases.newest(o.repository, new AbortController().signal, true);
     if (`${TAG}${r.version}` !== o.tag) return `it names version ${r.version}`;
     if (r.commit !== o.commit) return 'it names another commit';
     entry = r;
     return undefined;
   });
-  await line('an installed Xinu Host takes the build', async () =>
-    entry === undefined ? 'nobody knows which build it is' : takenWrong(o, releases, entry),
+  const host = await lineOf('an installed Xinu Host takes the build', async () =>
+    entry === undefined ? UNKNOWN : takenWrong(o, releases, entry),
   );
-  await line('the chat app for the Mac is of the same build', async () =>
-    entry === undefined ? 'nobody knows which build it is' : clientWrong(o, entry),
+  const client = await lineOf('the chat app for the Mac is of the same build', async () =>
+    entry === undefined ? UNKNOWN : clientWrong(o, entry),
   );
-  return lines;
+  return [list, host, client];
 }
 
 /** Asks GitHub for the runs of a check on a commit. */
