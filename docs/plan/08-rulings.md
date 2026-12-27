@@ -293,8 +293,9 @@ flags, both in a message and in an `owner`-scope fact made from them. The flags 
 private it is: which provider may read it follows from the space of the thread (R-262), and what of it may go into a
 composed address or a page is limited by R-261.
 
-**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. There is no matching of names or
-phrases.
+**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. No name and no phrase in it is
+looked for, and none makes it a disclosure or keeps it from being one. The last point below compares words, for one
+thing only: whether the owner ordered exactly this.
 
 - **Listed search providers.** A query to a search provider on the space's provider list runs without a prompt in any
   context. It is cut to 200 characters and recorded in redacted form in `audit_log`. In a `private` context code takes
@@ -320,8 +321,21 @@ phrases.
   `coversDisclosure`, private content from elsewhere asks before it leaves, in every mode, also in a context that is only
   `private`; so does an act that asks anyway, and its card offers to cover it. "From elsewhere" is for a send what the
   line on sends names, and for any other sink whatever is private and not that service's own. One thing asks nothing
-  more: what the owner's own words of this turn ordered, naming what and where, with nothing `untrusted` in the context
-  (R-547). What is unclear is one question.
+  more: what the owner's own words of this turn ordered, with nothing `untrusted` in the context (R-547). What is
+  unclear is one question.
+- **What an order of the owner is (CHANGES 1356).** A model that sees only the owner's own messages of the run and the
+  act that waits says which words of the newest one order it: the act, each receiver and each text, all quoted. That
+  alone lets nothing go. Code then holds the quotations against the message and the act. The message is typed or spoken
+  by the owner, in this run, with nothing pasted, quoted, forwarded or attached. Each receiver is compared whole: every
+  address, `Cc` and `Bcc`, and for an MCP server its name and each address in the arguments. Every text that goes out
+  stands in a quotation, whole. No word is left over that puts it off, sets a condition, reports it or takes it back,
+  there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
+  ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
+  for another reason still asks.
+- **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
+  outside in the owner's own calendar, and in a calendar that others see also without guests.
+- **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
+  `policy_log`, and so has an order that let one go.
 
 A space's `providers.yaml` lists model, search and page-reading providers alike.
 
@@ -7428,8 +7442,10 @@ a person taps without reading. Settled:
    One private thing from anywhere else makes it a question too.
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
-   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
-   this task" stands first on the card, and the page that is signed says what it lets in.
+   goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
+   signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
    the transaction that puts the new one in force.
 5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
