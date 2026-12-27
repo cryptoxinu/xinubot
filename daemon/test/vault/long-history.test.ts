@@ -80,8 +80,9 @@ test(
     assert.equal(before.size, MESSAGES);
     const work = digest(texts(d, 'work').values());
 
-    // The first message of a daemon's life takes longer, whatever it says.
-    assert.equal(await d.ask(threads[2] ?? '', 'good morning'), 'succeeded');
+    // The first question of a daemon's life takes longer, whatever it asks: memory and the runs do some things for the
+    // first time. A mere greeting would leave a part of that to the next message.
+    assert.equal(await d.ask(threads[2] ?? '', 'when does the train on tuesday leave?'), 'succeeded');
     const loop = monitorEventLoopDelay({ resolution: 5 });
     loop.enable();
     const from = performance.now();
