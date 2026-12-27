@@ -40,7 +40,7 @@ async function habitsLab(t: TestContext) {
   return {
     ...{ l, comes, turns },
     /** On at that time, and off again so much later that no two days have it at the same time. */
-    async evening(n: number, day: number, time: string): Promise<void> {
+    evening: async (n: number, day: number, time: string): Promise<void> => {
       await turns(n, day, time, 'on');
       await turns(n, day, `${21 + (day % 3)}:${10 + n}`, 'off');
     },
@@ -195,9 +195,9 @@ test('house.habit: "Do not offer again" ends it for that act for good, also afte
   });
   const [changed, ...more] = offers();
   assert.deepEqual(more, []);
-  assert.notEqual(changed?.id, offer.id);
-  assert.match(textOf(changed?.spans ?? []), /40%/);
-  assert.equal(changed?.offer, offer.offer, 'it is an offer still');
+  assert.ok(changed !== undefined && changed.id !== offer.id);
+  assert.match(textOf(changed.spans), /40%/);
+  assert.equal(changed.offer, offer.offer, 'it is an offer still');
   assert.equal(changed.isTapEnough, true);
   await l.b.reject(changed.id);
   assert.deepEqual(offers(), []);
@@ -217,7 +217,7 @@ test('house.habit: "Do not offer again" ends it for that act for good, also afte
 test('house.habit: one that had no answer comes again after a month, and none comes for what a rule sets, on or off', async (t) => {
   const { l, evening, offers } = await habitsLab(t);
   const slug = await l.on('Night', {
-    when: { sun: 'set', offset: 0 },
+    when: { state: prt(NIGHT), ability: 'power', is: 'on' },
     do: [{ part: prt(READING), ability: 'power', value: 'on' }],
   });
   l.b.tx((x) => l.lab.versions.disable(x, { bot: 'primary', slug }));

@@ -2,7 +2,8 @@ import type { HousePart, JsonObject } from '@xinu/proto';
 import { noticeThread } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, dayStart, ownerZone } from '../../engine/zone.ts';
-import type { Clock, Logger } from '../../ports.ts';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
 import { nameOf } from '../../scheduler/automation.ts';
 import { automationsWhere } from '../../scheduler/rows.ts';
 import type { Automations } from '../../scheduler/versions.ts';
@@ -51,8 +52,8 @@ export function wishIn(ability: Ability, told: Value | undefined): Value | null 
   if (ability === 'power') return told === 'on' || told === 'off' ? told : null;
   if (ability === 'target') return typeof told === 'number' ? told : null;
   if (ability !== 'cover') return null;
-  const { position, moving } =
-    typeof told === 'object' && told !== null ? (told as JsonObject) : { position: told };
+  const { position, moving }: JsonObject =
+    typeof told === 'object' && told !== null ? (told as JsonObject) : { position: told ?? null };
   return moving !== true && (position === 0 || position === 100) ? position : null;
 }
 const actOf = (ability: Ability, wish: Value): Act =>
