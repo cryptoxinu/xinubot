@@ -178,7 +178,9 @@ export class TryOut {
       note.forgotten === store.readTx(forgottenIn);
     const isShort = isGood && (await this.#free()) < LEAST;
     if (isGood && !isShort) return this.settle();
-    await this.end();
+    // Where there is none, nobody is told that one is being removed.
+    if (this.#folder.isEmpty()) this.#wantNone();
+    else await this.end();
     if (isShort) this.#fault = 'no_room';
     // Asked for, and cut off before it was whole.
     else if (wanted !== null && note === null) this.#fault = 'failed';

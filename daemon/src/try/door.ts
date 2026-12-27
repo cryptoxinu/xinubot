@@ -54,6 +54,7 @@ class DoorGate implements AttemptGate {
     return null;
   }
   /** Asked before every attempt, so a pause also ends the way to the next model. */
+  // eslint-disable-next-line @typescript-eslint/require-await -- a no comes as a promise too
   async before({ worstCaseMicro }: { worstCaseMicro: number }): Promise<string> {
     mustBeOpen(this.#p.shut());
     const { spentMicro } = this.#p.spent.read();
@@ -72,6 +73,7 @@ class DoorGate implements AttemptGate {
     }
     return ticket;
   }
+  // eslint-disable-next-line @typescript-eslint/require-await -- as `before`
   async after(ticket: string, bill: Bill | null): Promise<void> {
     // Null: it never went out. The cost of one that broke off is in its bill, in full.
     if (!this.#held.delete(ticket)) return;
@@ -168,7 +170,8 @@ export class Door {
           this.#p.log().info('try.not_asked', { error: e.code });
           if (TIRED.includes(e.code)) this.#restsUntil = this.#p.clock.elapsed() + REST_MS;
         }
-        if (comesBack(e)) say(e);
+        // It goes on to its end, so that its cost is known, but nobody hears it any more.
+        if (comesBack(e) && !stop.signal.aborted) say(e);
       }
     } catch (e) {
       if (stop.signal.aborted) return;

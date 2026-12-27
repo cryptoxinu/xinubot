@@ -177,7 +177,7 @@ export class Way {
     } catch {
       throw no('a question has no answer');
     }
-    const { epoch: its, seq } = head ?? {};
+    const { epoch: its, seq } = head ?? { epoch: null, seq: null };
     if (!Number.isSafeInteger(its) || !Number.isSafeInteger(seq)) throw no('the answer has another form');
     const hello = { epoch: Number(its), after: Number(seq), protocol: { ...PROTOCOL } };
     const there = this.#stream(deviceId, `${BASE}/stream`);

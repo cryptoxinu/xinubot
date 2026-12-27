@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { connect } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { BUILD_KIND } from '../build-info.ts';
+import { pause, systemClock } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { tied } from '../local-model/sandbox.ts';
 import type { Clock } from '../ports.ts';
@@ -136,12 +137,12 @@ export class TryChild {
     // Nothing in the copy is worth a slow end: it goes with it.
     this.#kill();
     await this.ended;
-    const until = performance.now() + GONE_MS;
+    // In real time: the system needs it, whatever the clock of the daemon says.
+    const until = systemClock.elapsed() + GONE_MS;
     while (this.#kill()) {
-      if (performance.now() > until)
+      if (systemClock.elapsed() > until)
         throw new XinuError('tool_failed', 'a program of the try-out does not end');
-      // In real time: the system needs it, whatever the clock of the daemon says.
-      await new Promise((resolve) => setTimeout(resolve, GONE_LOOK_MS));
+      await pause(systemClock, GONE_LOOK_MS);
     }
   }
 
