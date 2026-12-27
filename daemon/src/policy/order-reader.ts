@@ -65,7 +65,12 @@ export const orderReader =
       ...q.said.map((m) => marked('owner_said', `id: ${m.id}\n${m.text}`)),
       marked(
         'act',
-        JSON.stringify({ tool: q.tool, operation: q.operation, receivers: q.out.receivers, texts: q.out.values }),
+        JSON.stringify({
+          tool: q.tool,
+          operation: q.operation,
+          receivers: q.out.receivers,
+          texts: q.out.values,
+        }),
       ),
     ].join('\n\n');
     if (body.length > MOST_WORDS) return null;

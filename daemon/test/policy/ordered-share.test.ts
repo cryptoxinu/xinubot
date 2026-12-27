@@ -167,7 +167,11 @@ const passes: readonly (readonly [words: string, quoted: Quoted, to?: string])[]
     { act: 'eintragen', receivers: ['Tickets'], content: ['Rot'] },
   ],
   ['Send Red to ann@example.com.', { act: 'Send', receivers: [ANN], content: ['Red'] }, ANN],
-  ['Schick Rot an Anna@Example.com', { act: 'Schick', receivers: ['Anna@Example.com'], content: ['Rot'] }, ANNA],
+  [
+    'Schick Rot an Anna@Example.com',
+    { act: 'Schick', receivers: ['Anna@Example.com'], content: ['Rot'] },
+    ANNA,
+  ],
   ['Add "Buy blue paint" to tickets', { act: 'Add', receivers: ['tickets'], content: ['Buy blue paint'] }],
 ];
 
@@ -343,7 +347,9 @@ test('policy.ordered: the owner takes it back, before the act is judged or after
     p.say(thread, 'Add Red to Tickets.');
     // The bot has read it, and so it is part of this run.
     p.tx((tx) =>
-      tx.prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL').run([w.run.id, thread]),
+      tx
+        .prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL')
+        .run([w.run.id, thread]),
     );
     assert.equal((await p.judge(w.ctx, call)).answer, answer, before);
     await w.end();

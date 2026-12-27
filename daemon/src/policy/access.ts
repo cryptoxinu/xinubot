@@ -215,9 +215,7 @@ export function accessText(
     return value === 'send'
       ? [
           `${PEOPLE[kind]}: send without showing you first.`,
-          ...(reachesOthers()
-            ? [SENDS]
-            : [...(isSaidOf(all) ? [] : [NONE_SENDS]), COUNTS_LATER]),
+          ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [NONE_SENDS]), COUNTS_LATER]),
         ]
       : [`${PEOPLE[kind]}: show me first.`];
   const bot = botOfAccess(key);

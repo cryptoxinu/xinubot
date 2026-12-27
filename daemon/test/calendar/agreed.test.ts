@@ -777,7 +777,9 @@ both(
       const w = await x.atWork();
       const { id } = w.ctx.beginStep({ kind: 'tool', tool: 'mail', operation: 'read' });
       w.ctx.endStep(id, { status: 'done' }, (tx) =>
-        x.port('labels').add(tx, w.run.threadId, { ...NO_LABELS, private: true, privateSources: ['mail:box'] }, id),
+        x
+          .port('labels')
+          .add(tx, w.run.threadId, { ...NO_LABELS, private: true, privateSources: ['mail:box'] }, id),
       );
       const writes = x.calendars.writes().length;
       const c = await go(w, `Private ${why}`, more);

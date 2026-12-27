@@ -126,7 +126,10 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
   const naming = all.filter(({ values }) => values?.some(isAddress));
   if (naming.length > 1) return null;
   const values = all.flatMap(({ values }) => values ?? []);
-  return outgoing([label, ...people, ...values.filter(isAddress)], values.filter((v) => !isAddress(v)));
+  return outgoing(
+    [label, ...people, ...values.filter(isAddress)],
+    values.filter((v) => !isAddress(v)),
+  );
 }
 function textIn(payload: Uint8Array): string | null {
   try {
@@ -272,4 +275,6 @@ function joins(side: string, where: 'before' | 'behind'): boolean {
   return false;
 }
 const withMarks = (text: string, { from, to }: Span): Span =>
-  MARKS.test(text[from - 1] ?? '') && MARKS.test(text[to] ?? '') ? { from: from - 1, to: to + 1 } : { from, to };
+  MARKS.test(text[from - 1] ?? '') && MARKS.test(text[to] ?? '')
+    ? { from: from - 1, to: to + 1 }
+    : { from, to };

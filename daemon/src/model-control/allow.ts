@@ -33,7 +33,10 @@ export function allowItems(
   if (every === false && models.length === 0) wrong('without every model, at least one is named', 'models');
   if (noExtraUse === true && p.kind !== 'plan_login') wrong('only a plan has extra use', 'noExtraUse');
   if (trainsNotIn !== undefined && (trainsNot !== undefined || p.kind === 'plan_login'))
-    wrong('what is said of training is for all of it or for some spaces, and of a plan for all', 'trainsNotIn');
+    wrong(
+      'what is said of training is for all of it or for some spaces, and of a plan for all',
+      'trainsNotIn',
+    );
   if (trainsNotIn?.some((s) => !spaces.includes(s)) === true)
     wrong('what is said of training is for a space that may use it', 'trainsNotIn');
   const allowed: Allowed = {

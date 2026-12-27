@@ -252,7 +252,8 @@ export function ofBot(key: string, value: Json): string[] | null {
         return [
           `${name} works without asking first in work that you began, while you are there and until it has read something from outside. It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
-      if (value === 'read_only') return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];
+      if (value === 'read_only')
+        return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];
       return [`${name} asks first, before anything has an effect outside.`];
     case 'spaces':
       if (value === null) return [`${name} goes back to the spaces that it began with.`];

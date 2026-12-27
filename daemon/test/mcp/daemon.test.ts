@@ -97,8 +97,11 @@ test('mcp.daemon: the owner adds a server with a key, a bot finds its tool and a
 
 test('mcp.daemon_ordered: what the owner says word for word goes by "Always", and a yes of the model alone does not', async (t) => {
   const web = await startFixtureWeb(t);
-  const s = fakeServer(web, { tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }] });
-  const make = use('mcp:tickets:make_task', { title: 'Red' });
+  const s = fakeServer(web, {
+    tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }],
+  });
+  // The id has the name in the configuration and the word of the owner.
+  const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
   const made = [find('make a task'), make, says('It is made.')];
   const turns = [...made, ...made, ...made];
   const questions: string[] = [];
@@ -119,7 +122,11 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
   const { id } = await owner.add({ mcpServers: { tickets: { url: s.url } } }, { label: 'Tickets' });
   await owner.sign(id);
   await owner.sign(id);
-  assert.equal(await d.ask(await d.thread(), 'Add Red to Tickets.'), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.equal(
+    await d.ask(await d.thread(), 'Add Red to Tickets.'),
+    'needs_owner',
+    d.lines.slice(-8).join(''),
+  );
   const cards = () =>
     d.rows("SELECT run_id, body FROM cards WHERE kind = 'approval' ORDER BY id").map((c) => ({
       runId: String(c['run_id']),

@@ -276,7 +276,10 @@ export async function policyStart(
     running = await f.start([
       fakes,
       {
-        module: policyModule({ dir: f.dir, ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }) }),
+        module: policyModule({
+          dir: f.dir,
+          ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+        }),
         whenPaused: true,
       },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
