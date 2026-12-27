@@ -28,7 +28,7 @@ import {
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { awayOf, findJob, isOnTime, namesOf, recheck } from './registries.ts';
+import { awayOf, findJob, isOnTime, isTold, namesOf, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
 import {
   type Occurrence,
@@ -399,7 +399,7 @@ export class Outcomes {
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
       if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
-      if (pending !== undefined) saveState(this.#p, t, s, pending);
+      if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
     }
     const cards = isPlain
@@ -412,6 +412,8 @@ export class Outcomes {
       case 'succeeded':
       case 'nothing_to_do':
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
+        // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
+        if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
         return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });

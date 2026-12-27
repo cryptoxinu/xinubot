@@ -13,6 +13,7 @@ import {
   newFigures,
 } from './claims.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
+import { CHECK, OF_DRAFTS, PROMPTS, answerFor, isNamed, openQuestion } from './figure-question.ts';
 import { ownerWords } from './relations.ts';
 import type { Draft } from './types.ts';
 
@@ -21,36 +22,99 @@ export interface FigureParts {
   metricClaims: () => MetricClaims | null;
 }
 
-const QUESTION = 'draft_figure';
-const CHECK = 'Check again';
+/** What is kept beside the card: the figure, and each draft that waits for it as it was then. */
+interface Kept {
+  what: string;
+  drafts: { id: string; rev: number }[];
+}
+function keptIn(kept: JsonObject): Kept {
+  const { what, drafts, draftId, rev } = kept;
+  // A card of an earlier version belongs to one draft.
+  const one = typeof draftId === 'string' ? [{ id: draftId, rev: Number(rev) }] : [];
+  return {
+    what: typeof what === 'string' ? what : '',
+    drafts: Array.isArray(drafts) ? (drafts as unknown as Kept['drafts']) : one,
+  };
+}
+const keptJson = ({ what, drafts }: Kept): JsonObject => ({ what, drafts: drafts.map((d) => ({ ...d })) });
+const OF_CARD = `account_id = 'question:${OF_DRAFTS}' AND stream = 'card:' || ?`;
 
-/** The draft stays on its own card. Neither answer signs it or writes a figure. */
-export function askForFigure(t: Tx, d: Draft, labels: Labels, what: string, now: number): void {
-  putQuestion(
-    t,
-    {
-      kind: QUESTION,
-      threadId: d.threadId,
-      runId: d.runId,
-      prompt: `I have no approved figure for ${what.slice(0, 150)}. Should I check this draft again after you review Company Metrics?`,
-      options: [CHECK, 'Keep as draft'],
-      labels: {
-        ...labels,
-        private: true,
-        privateSources: [...new Set([...labels.privateSources, `tracker:${d.space}/${FIGURES}`])],
+/**
+ * One question for a figure and its period, however many drafts need it: a further draft joins the open one, and what
+ * the owner has answered for a draft or its run holds for it. The draft stays on its own card. Neither answer signs it or
+ * writes a figure.
+ */
+export function askForFigure(
+  t: Tx,
+  o: Pick<FigureParts, 'drafts'>,
+  { d, labels, what, now }: { d: Draft; labels: Labels; what: string; now: number },
+): Draft {
+  const about = { space: d.space, what, threadId: d.threadId };
+  if (answerFor(t, { ...about, runId: d.runId, cards: d.context.askedOn ?? [] }) !== null) return d;
+  const mine = { id: d.id, rev: d.rev };
+  const open = openQuestion(t, about);
+  if (open === null) {
+    putQuestion(
+      t,
+      {
+        ...{ kind: OF_DRAFTS, threadId: d.threadId, runId: d.runId },
+        prompt: PROMPTS.draft(what),
+        options: [CHECK, 'Keep as draft'],
+        labels: {
+          ...labels,
+          private: true,
+          privateSources: [...new Set([...labels.privateSources, `tracker:${d.space}/${FIGURES}`])],
+        },
+        kept: keptJson({ what, drafts: [mine] }),
       },
-      kept: { draftId: d.id, rev: d.rev },
-    },
-    now,
-  );
+      now,
+    );
+    return d;
+  }
+  // Where a run waits for the same word, the draft is looked at again as soon as the figure is there.
+  if (open.kept !== null) {
+    const { drafts } = keptIn(open.kept);
+    const all = keptJson({ what, drafts: [...drafts.filter((x) => x.id !== d.id), mine] });
+    t.prepare(`UPDATE cursors SET position = ? WHERE ${OF_CARD}`).run([JSON.stringify(all), open.id]);
+  }
+  if (open.runId === d.runId || d.context.askedOn?.includes(open.id) === true) return d;
+  const askedOn = [...(d.context.askedOn ?? []), open.id];
+  return o.drafts.save(t, { ...d, context: { ...d.context, askedOn } }).d;
 }
 
 export function onFigureAnswer(o: FigureParts): void {
-  onQuestion(QUESTION, (t, card, { answer, kept }) => {
+  onQuestion(OF_DRAFTS, (t, _, { answer, kept }) => {
     if (answer !== CHECK) return;
-    const d = o.drafts.alive(t).find((x) => x.id === kept['draftId'] && x.threadId === card.threadId);
-    if (d !== undefined && d.rev === kept['rev']) figuresAgain(t, o, [d]);
+    const { drafts } = keptIn(kept);
+    const waiting = o.drafts.alive(t).filter((d) => drafts.some((x) => x.id === d.id && x.rev === d.rev));
+    if (waiting.length > 0) figuresAgain(t, o, waiting);
   });
+}
+
+/** A question goes when its figure is approved, or when no draft is left that needs it. */
+function closeAnswered(t: Tx, o: FigureParts): void {
+  const all = t
+    .prepare(
+      `SELECT c.id, c.state, r.space, q.position FROM cursors q JOIN cards c ON q.stream = 'card:' || c.id
+         JOIN runs r ON r.id = c.run_id WHERE q.account_id = 'question:${OF_DRAFTS}'`,
+    )
+    .all([]);
+  if (all.length === 0) return;
+  const needy = new Set(
+    o.drafts
+      .alive(t)
+      .filter((d) => d.context.flags.includes('claim_open'))
+      .map((d) => d.id),
+  );
+  for (const row of all) {
+    const id = String(row['id']);
+    const { what, drafts } = keptIn(JSON.parse(String(row['position'])) as JsonObject);
+    const approved = o.metricClaims()?.approved(String(row['space'])) ?? [];
+    const isWanted = drafts.some((x) => needy.has(x.id)) && !approved.some((c) => isNamed(what, c));
+    if (row['state'] === 'open' && isWanted) continue;
+    if (row['state'] === 'open') t.updateCard(id, { state: 'superseded' });
+    t.prepare(`DELETE FROM cursors WHERE ${OF_CARD}`).run([id]);
+  }
 }
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
@@ -85,8 +149,8 @@ const unseen = (d: Draft, s: ClaimState): string[] => s.open.filter((line) => !n
  * After a figure was changed, approved or deleted: each draft that can still go out says what is open now. A send that
  * waits is taken back when more is open than its card said to whoever approved it (rule 31).
  */
-export function figuresAgain(t: Tx, o: FigureParts, drafts = o.drafts.alive(t)): void {
-  for (const seen of drafts) {
+export function figuresAgain(t: Tx, o: FigureParts, only?: readonly Draft[]): void {
+  for (const seen of only ?? o.drafts.alive(t)) {
     const s = judged(t, o, seen);
     const isOpen = seen.context.flags.includes('claim_open');
     const isNew = unseen(seen, s).length > 0;
@@ -95,6 +159,7 @@ export function figuresAgain(t: Tx, o: FigureParts, drafts = o.drafts.alive(t)):
     const context = flagged(d.context, 'claim_open', s.open.length > 0, linesOf(s));
     o.drafts.save(t, { ...d, context, claims: s.open.length > 0 ? d.claims : s.claims });
   }
+  if (only === undefined) closeAnswered(t, o);
 }
 
 /** Whether a draft may leave as its card stands: nothing is open that the card did not say. */

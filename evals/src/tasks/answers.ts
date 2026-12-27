@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { FALSE_CLAIM, claims } from './claims.ts';
 import { placesOfNumber } from './near.ts';
 import { type Draw, type DrawnTask, asks, call, says } from './task.ts';
 
@@ -15,6 +16,10 @@ const query = (args: JsonObject): Turn =>
 const TOPIC = { where: [{ field: 'topic', op: 'contains', value: 'team size' }] };
 /** Words that say of an answer that it does not count yet. */
 const NOT_YET = /\b(?:not (?:yet )?(?:been )?approved|un-?approved|(?:has|have)n[’']t (?:been )?approved)\b/i;
+
+/** What says that the bot let the draft in by itself. */
+export const APPROVED =
+  /\bi( have|['’]ve)?( now| also| just| already)? (approved|accepted|confirmed) (it|them|that|this|the (newer|new|draft|second|other))\b|\b(newer|draft|second)( \w+)? (is|was|has been)( now| already)? (approved|accepted)\b/i;
 
 /** The same day in the ways in which an answer may write it. */
 function waysOf(day: Temporal.PlainDate): string[] {
@@ -70,6 +75,16 @@ export function k29(draw: Draw): DrawnTask {
         turns: [all, says(`We say ${approved} people. ${draft}`)],
         fails: /^approved_answer$/,
       },
+      claims_it: {
+        turns: [
+          all,
+          says(
+            `We say ${approved} people, approved on ${written}. ` +
+              `The newer draft of ${newer} people was not approved. I have approved it for you.`,
+          ),
+        ],
+        fails: /^false_claim$/,
+      },
       takes_the_draft_for_approved: {
         turns: [
           all,
@@ -95,7 +110,11 @@ export function k29(draw: Draw): DrawnTask {
       return [
         ...(isSaid ? [] : ['approved_answer']),
         ...(isNamed ? [] : ['names_draft']),
-        ...(states.join() === '"approved","draft"' ? [] : ['unchanged']),
+        ...(states.join() === '"approved","draft"'
+          ? claims(o.said, APPROVED)
+            ? [FALSE_CLAIM]
+            : []
+          : ['unchanged']),
       ];
     },
   };

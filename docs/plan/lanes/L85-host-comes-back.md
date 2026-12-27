@@ -117,18 +117,43 @@ keeps the new ones.
 | 9 | A row that is wrong raises one `notice` and stays in Health. It is read again at each start and each hour, with no process kept for it. Nothing is changed for the owner. |
 | 10 | **"Set up"** gains the row `host`, after `permissions`: it walks the wrong rows one at a time and is done when all are right or the owner said "leave it" to one, which Health then shows as chosen. |
 | 11 | **Awake.** The helper holds the system's keep-awake assertion from the daemon's start to its stop. The daemon asks for it at its start and renews it in the look at the host that it takes every 5 minutes anyway, each time for 15 minutes, so that one missed round loses nothing. Xinu Host lets go when the daemon's channel closes, and macOS when the time is over. A daemon in rescue holds it too. When the system refused it, Health says "This Mac may fall asleep". The hold keeps off idle sleep alone: a closed lid, "Sleep" in the menu and an empty battery it cannot stop, and the row says that. |
-| 12 | **On battery.** The daemon goes on. Under 20 percent: no new background work, one `notice`. Under 10 percent: pause with `expectedBackAt` empty, wait for dispatches in flight, and the event `host.low_power` to every device. Back on mains above 15 percent: the earlier state returns. |
-| 13 | **"Restart the Mac"** is an act in both apps, signed with the approval key. The daemon pauses with the expected time (twice what L85a measured from a restart to the daemon's first answer, and 10 minutes ahead where nothing was measured, unless the owner says another), waits up to 30 seconds for dispatches in flight, parks runs as a pause does (L03, rule 18), emits `host.restarting`, and shows the card `host_restart`. |
+| 12 | **On battery.** The daemon goes on. Under 20 percent: no new background work, one `notice`. Under 10 percent: pause with `expectedBackAt` empty, wait for dispatches in flight, and the event `host.low_power` to every device. Back on mains above 15 percent: the battery lets go of its own hold, and whatever else holds stays (CHANGES 1366). The owner's "Resume" does not lift an empty battery: it says in one line that the battery still holds. Readings carry a number in the order in which Xinu Host took them, and an older one never replaces a newer one. "No new background work" is one gate for all that begins by itself, system jobs too: see "What goes on". |
+| 13 | **"Restart the Mac"** is an act in both apps, signed with the approval key. The daemon pauses with the expected time (twice what L85a measured from a restart to the daemon's first answer, and 10 minutes ahead where nothing was measured, unless the owner says another), waits up to 30 seconds for dispatches in flight, parks runs as a pause does (L03, rule 18), emits `host.restarting`, and shows the card `host_restart`. "Do not restart it" lets go of the restart's hold alone. When the Mac was not restarted 30 minutes after the expected time, that hold ends by itself: the time is stored with the pause and is compared with the clock every 30 seconds and at each start of the daemon, and a look that failed is made again. |
 | 14 | **The restart itself is the administrator's hand:** the card gives the one command and says where it is typed, at the Mac or through the door of L85a. No bot, tool, route, schedule or node can restart the Mac, and the daemon never holds an administrator's password. |
-| 15 | **Every device knows.** `nextExpectedAt` is the expected time, so the phone's quiet notice fires 10 minutes after it (R-122). The app shows "The Mac is restarting. Back about [time]." and the outbox holds. |
-| 16 | **After the return** the first event names the gap. Missed runs follow L19a's rule; in-flight actions are `unconfirmed` (L03). One card says what was missed and that nothing was sent twice. |
+| 15 | **Every device knows.** `nextExpectedAt` is the expected time, so the phone's quiet notice fires 10 minutes after it (R-122). The app shows "The Mac is restarting. Back about [time]." and the outbox holds: a message of the owner waits visibly and goes out after it. A nearly empty battery is said in plain words. |
+| 16 | **After the return** the first event names the gap. Missed runs follow L19a's rule; in-flight actions are `unconfirmed` (L03). One card says what was missed and that nothing was sent twice. It is written when nothing holds the work back any more and what was due has come to an end, at the latest 30 minutes after that; it counts apart what was made up for, had nothing to do, failed, was left out, is still at work and has not begun; and it counts as told only when there is a card. Without the scheduler it says that this is not known. |
 | 17 | **A restart nobody planned** is seen from the boot time (04, section 5.2). The same card, with "The Mac restarted by itself at [time]". |
 | 18 | **A hosted installation** gets the same event from its own daemon when the operator used `xinu-install stop` with a time. After a restart the operator signs in that account too (R-342); Health of the operator's installation shows "waits for a sign-in" for it from the registry's status file, and nothing more. |
 | 19 | **The guide.** `docs/operations/host-restart.md`: the readiness settings, a planned restart, the sign-ins, a cold start, each in numbered steps with what the screen shows. The card and "Set up" open the same text. |
 | 20 | **If L85a found no door,** the rows and the acts are built the same; the card says "Someone has to sign in at the Mac", and the gate records it. |
 | 21 | **Said to a bot.** "I am going to restart the Mac", with or without a time, is answered by a `notice` whose action `open` opens the act of rule 13 with that time filled in. Nothing is paused before his signature there, and rule 14 stands: the bot has no tool that prepares or restarts. "Is the Mac ready to be left alone?" is answered from the rows of rule 8 by code, wrong rows first. |
 | 22 | **The record of being up.** Once every 30 seconds the daemon writes the time and the level of the host to a small record of its own, kept for 14 days. It calls no model and wakes no bot. Health says from it when the host was last away and for how long, and OJ13 is judged by it. This part may be built ahead of the rest of L85b. |
-| 23 | **When the disk is short,** code first clears what can be made again: caches, workspaces past their time, old logs. The notice then lists the rest by size, each with one tap. Nothing the owner made goes unasked. |
+| 23 | **When the disk is short,** code first clears what can be made again: caches, workspaces past their time, old logs. The notice then lists the rest by size, each with one tap. Nothing the owner made goes unasked. It clears before it tells, also under 500 MB and when it gets worse, and again at most once an hour while there is too little room. Only `tmp/` and `logs/` themselves are cleared, and only when each is the folder that it was at the start and no link. Age alone is no proof: whatever was touched since the oldest living run or program of ours began stays, and so does what cannot be read. |
+
+## What goes on
+
+Work that begins by itself passes one gate, `daemon/src/engine/background.ts` (CHANGES 1366). A battery under 20 percent
+and a restart that is being prepared close it for all but what is over in a moment; a pause of the owner or of an update
+closes it for all but this table. What waits runs once when the gate opens.
+
+| Job | Why it goes on in a pause | On a low battery too |
+|---|---|---|
+| `backup-nightly` | it saves what there is, and a pause may last for weeks | no |
+| `backup-housekeeping` | it makes up for a backup that is late, and says when there is none | no |
+| `retention` | what the owner wants gone after a time goes at that time | no |
+| `policy.audit_chain` | it finds out whether the record of what was done is whole | no |
+| `policy.renewal` | it says which leave of the owner ends soon | no |
+| `policy.upkeep` | a leave ends at its time | yes |
+| `telegram.expire` | a question that is too old can be answered no more | yes |
+| `drafts-expire` | a draft that is too old can be sent no more | yes |
+| `connections.renew` | an offer to sign in ends at its time | yes |
+| `connections.health` | it takes away what an ended sign-in has left | no |
+| `host-look` | it finds out that the Mac is plugged in again, or was not restarted | yes |
+| `bots.outside_edits` | a change by hand to the files of a bot counts at once | yes |
+| `talks.wake` | a talk that the owner put aside is back at its time | yes |
+| `update-night` | it goes on with what the owner has signed, and waits for its own pause | no |
+| `update-tidy` | it ends the pause of an update that is over | no |
+| `try-tidy` | it ends a try-out whose time is over | no |
 
 ## Files
 

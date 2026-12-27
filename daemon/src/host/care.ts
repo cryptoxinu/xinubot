@@ -1,6 +1,6 @@
 import type { HelperResults, HostAnswer, HostPowerState } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
-import { PAUSED_BY, type Reader, isPaused, meta } from '../engine/rows.ts';
+import { type Reader, isHeldBy } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { HostClient } from '../helper/host-ports.ts';
 import type { Host } from '../host.ts';
@@ -31,6 +31,7 @@ import {
 } from './readiness.ts';
 import type { HostRestart } from './restart.ts';
 import { hostState, setHostState } from './state.ts';
+import type { TimeSaid } from './time-said.ts';
 
 export const HOST_READINESS = 'host_readiness';
 export const HOST_LID = 'host_lid';
@@ -50,6 +51,13 @@ export class HostCare {
   readonly #h: Host;
   readonly #client: HostClient;
   readonly #restart: HostRestart;
+  readonly #time: Pick<TimeSaid, 'offMs'>;
+  /** Of the newest reading, in the order in which Xinu Host took them. */
+  #newest = -1;
+  /** How often Xinu Host has said by itself how the Mac is fed. */
+  #heard = 0;
+  /** One look after the other: two at once could end in the wrong order. */
+  #last: Promise<void> = Promise.resolve();
   #rows: ReadinessRow[] = [];
   #power: HostPower = UNREAD_POWER;
   #allows = true;
@@ -57,7 +65,8 @@ export class HostCare {
   /** An older Xinu Host knows neither question, which is said once. */
   readonly #failed = new Set<string>();
 
-  constructor(h: Host, client: HostClient, restart: HostRestart) {
+  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs'>) {
+    this.#time = time;
     this.#h = h;
     this.#client = client;
     this.#restart = restart;
@@ -75,22 +84,40 @@ export class HostCare {
     this.#isStopped = true;
   }
 
-  async look(): Promise<void> {
+  look(): Promise<void> {
+    const next = this.#last.then(() => this.#look());
+    this.#last = next.catch(() => undefined);
+    return next;
+  }
+  async #look(): Promise<void> {
+    if (this.#isStopped) return;
+    const heard = this.#heard;
     const [power, set] = await Promise.all([this.#ask('system.power'), this.#ask('system.readiness')]);
     if (this.#isStopped) return;
-    this.#power = powerFrom(power);
+    // What Xinu Host said while it was asked is newer than an answer that carries no number, or than none.
+    const isLate = heard !== this.#heard;
+    if (power === null ? !isLate : this.#isNewest(power, isLate)) this.#power = powerFrom(power);
     this.#judge(set);
     await this.#feed();
   }
 
   /** Xinu Host says that the Mac was plugged in or out, or that its battery has changed. */
   async powerChanged(said: HostPowerState): Promise<void> {
-    if (this.#isStopped) return;
+    if (this.#isStopped || !this.#isNewest(said, false)) return;
+    this.#heard += 1;
     const before = this.#power;
     this.#power = powerFrom(said);
     await this.#feed();
     // The other rows hang on it too: what a closed lid does, and which time to sleep counts.
     if (before.onMains !== this.#power.onMains) await this.look();
+  }
+
+  /** An older reading never takes the place of a newer one. `isLate` decides about one of an older Xinu Host. */
+  #isNewest({ n }: HostPowerState, isLate: boolean): boolean {
+    if (n === undefined) return !isLate;
+    if (n <= this.#newest) return false;
+    this.#newest = n;
+    return true;
   }
 
   async #ask<M extends 'system.power' | 'system.readiness'>(method: M): Promise<HelperResults[M] | null> {
@@ -115,7 +142,7 @@ export class HostCare {
       hasDisplay: set?.hasDisplay ?? null,
       restartsAfterPowerCut: set?.restartsAfterPowerCut ?? null,
       installsUpdates: installsUpdates(posture),
-      clockOffMs: null,
+      clockOffMs: this.#time.offMs(),
       loginDoorOpen: set?.loginDoorOpen ?? null,
     };
     this.#rows = store.tx((t) => {
@@ -151,11 +178,7 @@ export class HostCare {
     const pause = this.#h.port('pauseSwitch');
     const effects = store.tx((t) => {
       const before = hostState(t, 'power') ?? POWER_AT_FIRST;
-      const { state, effects: due } = powerStep(
-        before,
-        this.#power,
-        isPaused(t) ? (meta(t, PAUSED_BY) ?? '') : null,
-      );
+      const { state, effects: due } = powerStep(before, this.#power, isHeldBy(t, 'power'));
       const told = due.find((e) => e.do === 'tell')?.percent ?? tellsOf(before);
       for (const e of due) this.#do(t, e);
       const next = { ...withoutTells(state), ...(told === undefined ? {} : { tells: told }) };
@@ -174,17 +197,10 @@ export class HostCare {
 
   #do(t: Tx, e: PowerEffect): void {
     if (e.do === 'notice') putNotice(t, { code: e.code, text: e.text });
-    else if (e.do === 'pause') this.#h.port('pauseSwitch').write(t, true, e.by);
-    else if (e.do === 'resume') this.#resume(t, e.by);
-  }
-  #resume(t: Tx, by: string): void {
-    try {
-      this.#h.port('pauseSwitch').write(t, false, by);
-    } catch (e) {
-      // Something else holds everything back, such as a restore that nobody has read. The next look tries it again.
-      if (!(e instanceof XinuError)) throw e;
-      this.#h.log.error('host.power', e);
-    }
+    else if (e.do !== 'tell') this.#h.port('pauseSwitch').write(t, e.do === 'pause', e.by);
+    // Somebody else may hold it still, and then no event says that the battery is no reason any more.
+    if (e.do === 'resume')
+      t.append({ type: 'health.changed', payload: { component: 'host.battery', state: 'ok' } });
   }
 
   /** "Leave it" (rule 10). */
@@ -216,7 +232,7 @@ export class HostCare {
 }
 
 const tellsOf = (s: PowerState & { tells?: number }): number | undefined => s.tells;
-const withoutTells = ({ phase, isSaid, hasPaused }: PowerState): PowerState => ({ phase, isSaid, hasPaused });
+const withoutTells = ({ phase, isSaid }: PowerState): PowerState => ({ phase, isSaid });
 
 function tellRows(t: Tx, rows: readonly ReadinessRow[]): void {
   const [first] = rows;

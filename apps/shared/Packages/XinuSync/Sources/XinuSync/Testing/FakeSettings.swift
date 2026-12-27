@@ -259,6 +259,9 @@
       }
     }
 
+    static let heldByRestart =
+      "The Mac is about to be restarted. “Do not restart it” lets everything go on now."
+
     /// What the owner does on them. Nil for every other route.
     func change(_ words: [String], _ fields: JSONObject, by device: DeviceId) throws -> Data? {
       switch (words[0], words.last ?? "") {
@@ -268,7 +271,15 @@
         restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
-        _ = try owner(fields, [.resume], device)
+        guard case .resume(let body) = try owner(fields, [.resume], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        // Each holder lets go of its own hold alone.
+        let isPrepared = settings.host.restart.state == .ready
+        if body.only == nil, isPrepared {
+          return try json(
+            ["paused": .bool(true), "held": .string(Self.heldByRestart)] as JSONObject)
+        }
         if restored?.seen == false {
           throw refusal(.conflict, ["reason": .string("restore_unread")])
         }

@@ -94,7 +94,8 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels', 'connections'],
+    requires: ['toolRegistry', 'labels'],
+    wants: ['connections'],
     wire(h) {
       let host = given ?? xinuHost(h);
       let isSimulated = false;

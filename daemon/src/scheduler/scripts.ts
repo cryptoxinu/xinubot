@@ -9,6 +9,8 @@ import type { GateInput, GateOutput, JobOutput } from './registries.ts';
 
 const SECONDS = 30;
 const OUTPUT_BYTES = 64 * 1024;
+/** Of a check of ours, which may keep a place for each of some thousand conversations. */
+export const OWN_STATE_BYTES = 1024 * 1024;
 const CONTEXT_CHARS = 8000;
 const MEMORY_BYTES = 256 * 1024 ** 2;
 /** A script works beside everything else that the Mac does (rule 59). */
@@ -146,9 +148,10 @@ const optionalText = (v: unknown, name: string): Record<string, string> => {
     throw failed(`"${name}" is a text of at most ${CONTEXT_CHARS} characters`, 'output');
   return { [name]: v };
 };
-export function checkState(state: Json | undefined): { state?: Json } {
+export function checkState(state: Json | undefined, most = OUTPUT_BYTES): { state?: Json } {
   if (state === undefined) return {};
-  if (JSON.stringify(state).length > OUTPUT_BYTES) throw failed('its state is larger than 64 KB', 'output');
+  if (JSON.stringify(state).length > most)
+    throw failed(`its state is larger than ${most / 1024} KB`, 'output');
   return { state };
 }
 
