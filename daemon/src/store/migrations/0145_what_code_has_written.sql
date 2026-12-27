@@ -4,7 +4,7 @@
 ALTER TABLE sheet_base ADD COLUMN sent TEXT CHECK (sent IS NULL OR json_valid(sent));
 -- What does not go out by itself. `since`: the revision of the row that the line was first held against, so only what was
 -- changed after it goes. `told`: which revision of a field the owner has been told of. `over`: which they want in the cell.
--- Both with a digest of what the cell held then: other words there were never spoken of.
+-- Both with the words that the cell showed then: other words there were never spoken of.
 ALTER TABLE sheet_base ADD COLUMN marks TEXT CHECK (marks IS NULL OR json_valid(marks));
 
 -- The rows whose values code has written with this edit. What it shows of them goes when they do.

@@ -51,7 +51,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
   sheet_links: ['rel_path', 'place', 'columns'],
-  sheet_base: ['key', 'data', 'was'],
+  sheet_base: ['key', 'data', 'was', 'sent', 'marks'],
   entities: ['name', 'handles', 'card_names'],
   contacts_sent: ['handle'],
   contact_times: ['address'],

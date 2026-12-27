@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ErrorCode } from '@xinu/proto';
+import type { OneCell, SetCells } from '../../src/documents/edits.ts';
 import { XinuError } from '../../src/errors.ts';
+import { idMaker } from '../../src/ids.ts';
 import type { Follower } from '../../src/sheet-links/follow.ts';
 import { cellsFor, differencesOf } from '../../src/sheet-links/out.ts';
+import { SheetWrites, type SheetWritesParts, type Written } from '../../src/sheet-links/writer.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
 import type { Values } from '../../src/trackers/types.ts';
 import { signed } from '../support/engine-start.ts';
@@ -28,7 +32,7 @@ const differences = (x: SheetLab): { outs: string[]; old: string[] } =>
     if (c === null || link === null) return assert.fail('nothing is followed');
     const { outs, old } = differencesOf(r, c, link);
     const names = (all: typeof outs): string[] =>
-      all.map((o) => `${String(x.row(o.recordId).data['firm'])}.${o.field}`).sort();
+      all.map((o) => `${x.row(o.recordId).data['firm'] as string}.${o.field}`).sort();
     return { outs: names(outs), old: names(old) };
   });
 const one = (x: SheetLab, code: string): { id: string; text: string; actions: string[] } => {
@@ -172,6 +176,58 @@ test('both.after_all: the yes of the owner is to the words that the card names, 
   assert.deepEqual(goesInto(x, withDays('not before May')).cells, []);
 });
 
+test('both.refused: what a file has against one value stops no other, what passes is tried again, and all else is a failure', async (t) => {
+  const x = await sheetLab(t);
+  const [good, bad]: OneCell[] = [
+    { sheet: 'Sheet1', ref: 'D2', value: 'Ask' },
+    { sheet: 'Sheet1', ref: 'D3', value: '+1 202-555-0142 call' },
+  ];
+  if (good === undefined || bad === undefined) return assert.fail();
+  /** An editor that says this of each plan with the second cell in it. */
+  const writes = (cells: OneCell[], code: ErrorCode): Promise<Written> => {
+    const editor = {
+      plan({ changes }: { changes: SetCells[] }) {
+        if (changes.some((c) => c.cells.some((o) => o.ref === bad.ref)))
+          return Promise.reject(new XinuError(code, 'not this one'));
+        const plan = {
+          at: { real: '/lists/pipeline.csv', folderId: PLACE.folderId },
+          old: null,
+          tag: 'next',
+        };
+        return Promise.resolve({
+          ...plan,
+          isPlain: true,
+          keeps: true,
+          lines: [],
+          told: {},
+          kind: 'in_place',
+        });
+      },
+      run: () => Promise.resolve({ answer: { editId: 'dce_1' } }),
+    };
+    const parts = {
+      ...{ store: () => x.store, clock: x.clock, newId: idMaker(x.clock), blobs: () => ({}) },
+      policy: () => ({ evaluate: () => Promise.resolve({ answer: 'allow' }) }),
+      files: () => ({ folders: { list: () => [{ id: PLACE.folderId, path: '/lists' }] } }),
+      work: () => Promise.resolve({ editor, online: {} }),
+    };
+    return new SheetWrites(parts as unknown as SheetWritesParts).write({
+      ...{ link: { space: 'work', file: PLACE }, threadId: x.talk, tag: 'now', cells },
+      ...{ records: [], runs: [], begins: () => true, signal: new AbortController().signal },
+    });
+  };
+  for (const code of ['needs_app', 'unsupported', 'invalid_argument', 'too_large'] as const) {
+    const both = await writes([good, bad], code);
+    assert.ok(both.is === 'done', `${code}: ${both.is}`);
+    assert.deepEqual(both.refused, [{ cell: bad, says: 'not this one' }], code);
+    const alone = await writes([bad], code);
+    assert.ok(alone.is === 'refused' && alone.isCell, code);
+  }
+  assert.equal((await writes([bad], 'conflict')).is, 'later', 'it is open in an app');
+  for (const code of ['tool_failed', 'timeout'] as const)
+    await assert.rejects(writes([good, bad], code), /not this one/, code);
+});
+
 test('sheet.gone: a line of a booking that is gone from the sheet removes nothing, holds nothing up, and asks once', async (t) => {
   const x = await sheetLab(t);
   x.put(shippedTracker('work', 'trips'));
@@ -195,7 +251,7 @@ test('sheet.gone: a line of a booking that is gone from the sheet removes nothin
     x
       .records('trips')
       .filter((r) => r.deletedAt === null)
-      .map((r) => String(r.data['service']))
+      .map((r) => r.data['service'] as string)
       .filter((service) => /^AC [1-4]$/.test(service))
       .sort();
   assert.deepEqual(there(), ['AC 1', 'AC 2', 'AC 3', 'AC 4']);
@@ -241,7 +297,8 @@ test('sheet.failed: a step that fails three times for one reason says so once, a
   const card = one(x, 'sheet_held');
   assert.match(card.text, /Its last step failed three times in a row: the disk gives no answer/);
   await x.crash();
-  for (const _ of [1, 2]) await steps();
+  await steps();
+  await steps();
   assert.deepEqual([x.link()?.why, one(x, 'sheet_held').id], ['failed', card.id], 'it is said once');
 
   x.sheet.read = read;

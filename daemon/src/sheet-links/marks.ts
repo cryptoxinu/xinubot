@@ -3,10 +3,10 @@ import type { Tx } from '../store/index.ts';
 import type { Link } from './link.ts';
 
 type At = Pick<Link, 'space' | 'collection'>;
-/** A revision of a value, and what its cell held then, as a digest. Empty: no tap can put the value there. */
+/** A revision of a value, and the words that its cell showed then. Without them no tap can put the value there. */
 export interface Mark {
   rev: number;
-  cell: string;
+  cell?: string;
 }
 /** What does not go out of a line by itself. */
 export interface Marks {
@@ -66,7 +66,7 @@ export function noteTold(t: Tx, at: At, all: readonly Of[]): void {
 export function wantTold(t: Tx, at: At): void {
   const next = new Map(
     [...marksOf(t, at)].map(([key, marks]): [string, Marks] => {
-      const told = Object.entries(marks.told ?? {}).filter(([, { cell }]) => cell !== '');
+      const told = Object.entries(marks.told ?? {}).filter(([, { cell }]) => cell !== undefined);
       return [key, { ...marks, over: { ...marks.over, ...Object.fromEntries(told) } }];
     }),
   );

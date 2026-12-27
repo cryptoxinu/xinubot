@@ -83,8 +83,9 @@ export function removeGone(
   const rows = waiting(t, link).filter((x) => isThere(t, x));
   const isSame = ({ id, rev }: GoneRow): boolean => findRow(t, id)?.rev === rev;
   const same = rows.filter(isSame);
-  for (const { id } of same) writer.removeFor(t, c, { recordId: id, ...w });
+  // Both are known before the first one goes, as each that goes has another revision by that.
   const others = rows.filter((x) => !isSame(x)).map(({ id }) => ({ id, rev: findRow(t, id)?.rev ?? 0 }));
+  for (const { id } of same) writer.removeFor(t, c, { recordId: id, ...w });
   put(t, link, []);
   if (others.length > 0)
     ask(t, c, link, {

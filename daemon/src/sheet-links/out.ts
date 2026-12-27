@@ -25,7 +25,7 @@ export interface Out extends Put {
   /** The revision that has given the row this value, and the runs whose work that was. */
   rev: number;
   runs: string[];
-  /** The owner wants it in the cell, although that holds words: these, as a digest. */
+  /** The owner wants it in the cell, although that shows these words. */
   over?: string;
 }
 /** Why a value stays in the tracker. `before`: both sides were different already when they began to go into each other. */
@@ -99,10 +99,7 @@ function askedIn(r: Reader, c: Collection): Set<string> {
 
 /** The same values for the same version of the sheet are the same work. */
 export const digestOfOuts = (tag: string, outs: readonly Out[]): string =>
-  sha256Hex(JSON.stringify([tag, ...outs.map((o) => [o.name, o.field, o.value, o.over ?? ''])]));
-
-/** What a cell shows, for a mark: its words stay out of that. */
-export const digestOfCell = (shown: string): string => sha256Hex(shown);
+  sha256Hex(JSON.stringify([tag, ...outs.map((o) => [o.name, o.field, o.value, o.over ?? null])]));
 
 /** Whether the owner knows already that this value stays in the tracker. */
 export function isTold(marks: ReadonlyMap<string, { told?: Record<string, Mark> }>, o: Out): boolean {
@@ -146,7 +143,7 @@ export function cellsFor(
     const { cell, ref } = found;
     const why = whyNot(found, {
       base: base.get(o.name)?.data[o.field],
-      isWanted: o.over === digestOfCell(cell.shown),
+      isWanted: o.over === cell.shown,
     });
     const next = cellOf(found, o.value);
     // The step that has yet to come looks at such a cell.

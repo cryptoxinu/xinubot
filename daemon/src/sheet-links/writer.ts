@@ -67,13 +67,20 @@ export interface SheetWritesParts {
   work: () => Promise<Pick<DocumentWork, 'editor' | 'online'> | null>;
 }
 
-/** Nothing more comes of these until somebody does something about them. After any other error it is tried again. */
+/** Nothing more comes of these until somebody does something about them. */
 const FOR_GOOD: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  ...(['unsupported', 'policy_blocked', 'invalid_argument', 'too_large', 'not_found'] as const),
+  ...(['unsupported', 'needs_app', 'policy_blocked', 'invalid_argument', 'too_large', 'not_found'] as const),
   'outcome_unknown',
 ]);
+/**
+ * These pass: the file is open in an app or was saved this moment, the service is busy, or the account has its own card.
+ * With any other error the step has failed, and the owner hears of it when that does not end.
+ */
+const PASSES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['conflict', 'timeout', 'paused', 'needs_sign_in']);
 /** What the file can have against one value. Without that cell the others may go in. */
-const OF_CELL: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['unsupported', 'invalid_argument']);
+const OF_CELL: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  ...(['unsupported', 'needs_app', 'invalid_argument', 'too_large'] as const),
+]);
 /** So often it is planned which cells of one edit a file takes. */
 const MOST_PLANS = 40;
 const noCard = (): never => {
@@ -118,12 +125,14 @@ export class SheetWrites {
       if (!(e instanceof XinuError)) throw e;
       // It went out, and nobody can say what came of it.
       if (e.code === 'outcome_unknown') this.#unused.delete(w.threadId);
-      return FOR_GOOD.has(e.code)
-        ? {
-            ...{ is: 'refused', run: id, why: e.code, says: e.message },
-            isCell: w.cells.length === 1 && OF_CELL.has(e.code),
-          }
-        : { is: 'later', run: id };
+      // A file on this Mac answers at once, or something is wrong.
+      const passes = PASSES.has(e.code) && (e.code !== 'timeout' || isOnline(w.link.file));
+      if (passes || w.signal.aborted) return { is: 'later', run: id };
+      if (!FOR_GOOD.has(e.code)) throw e;
+      return {
+        ...{ is: 'refused', run: id, why: e.code, says: e.message },
+        isCell: w.cells.length === 1 && OF_CELL.has(e.code),
+      };
     }
   }
 

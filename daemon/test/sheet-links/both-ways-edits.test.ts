@@ -73,6 +73,7 @@ test('daemon.both_ways_undone: what was taken back in the sheet can be written o
     );
   await edits(d, 'Firm 3', { next_step: 'Visit' });
   await is(third('Visit'));
+  await until('its notice', () => d.notices('files_changed').length === 1, SOON_MS);
   await d.taps(d.notice('files_changed').id, 'undo');
   await is(sheet());
   await holds(d, 'Firm 3', 'next_step', 'Call');
