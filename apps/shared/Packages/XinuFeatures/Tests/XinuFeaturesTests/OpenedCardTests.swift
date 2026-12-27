@@ -74,6 +74,24 @@
       compare.open()
       #expect(stage.opened == nil && stage.page == result)
       #expect(host.tries == 1 && host.queued.isEmpty)
+
+      // Reopening a notice outside the current page must bring its own comparison with it.
+      for n in 0..<61 {
+        let next = await demo.daemon.id("msg")
+        await demo.daemon.add(
+          message: MessageRecord(
+            id: next, threadId: thread, role: .bot, source: .bot,
+            blocks: [.text(TextBlock(text: "Later \(n)"))], origin: .agent, createdAt: 0))
+      }
+      let head = try #require(await demo.daemon.log.last?.seq)
+      try await eventually("the messages have arrived") {
+        try await workspace.store.link().lastSeq >= head
+      }
+      let recent = try await workspace.store.thread(thread, limit: 60)
+      #expect(recent.more && !recent.cards.contains { $0.id == result })
+      var reopened = workspace.store.observeThread(thread, limit: 60, card: id).makeAsyncIterator()
+      let page = try #require(await reopened.next())
+      #expect(SecondOpinion.comparison(for: notice, in: page.cards)?.id == result)
     }
 
     /// A question that waits, and more said after it than a page of the talk holds.
