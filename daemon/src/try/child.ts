@@ -37,14 +37,11 @@ const own = (): TryProgram => {
   return { main, folder: dirname(main) };
 };
 
-/** The program in an app of Xinu Host, as `scripts/build-host.sh` lays it. */
-export const programOf = (app: string): TryProgram => {
-  const folder = join(app, 'Contents', 'Resources', 'daemon');
-  return {
-    ...{ folder, main: join(folder, 'xinud.mjs'), starts: join(folder, 'xinud') },
-    runtime: RUNTIME_OPTIONS,
-  };
-};
+/** The program of a newer build, in the folder of its daemon. */
+export const programOf = (folder: string): TryProgram => ({
+  ...{ folder, main: join(folder, 'xinud.mjs'), starts: join(folder, 'xinud') },
+  runtime: RUNTIME_OPTIONS,
+});
 
 const opens = (socket: string): Promise<boolean> =>
   new Promise((resolve) => {

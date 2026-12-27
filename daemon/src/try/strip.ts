@@ -31,6 +31,9 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
   folders: { why: 'folders of the owner, which are not in the copy' },
+  extensions: { why: 'plug-ins, whose files are not in the copy, and nothing here installs one' },
+  import_parts: { why: 'what an import under way has said so far. It goes on at the real daemon alone' },
+  online_reads: { why: 'what a talk has read at accounts that are signed out here, for a change there' },
   doc_edits: { why: 'changes of files that are not in the copy', blob: 'earlier' },
 };
 /**

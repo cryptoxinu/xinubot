@@ -40,7 +40,7 @@ const newName = (): string => `${randomBytes(8).toString('hex')}.example`;
 async function control(t: TestContext, isBare: boolean): Promise<number> {
   const { sent, starts } = listens(t);
   const folder = new TryFolder(tempRoot(t));
-  const data = realpathSync(folder.begin('0a1b2c3d'));
+  const data = realpathSync(await folder.begin('0a1b2c3d'));
   const name = newName();
   writeFileSync(join(data, 'name'), name);
   const before = await sent({ pid: 0, name });
@@ -125,11 +125,11 @@ test('try.packets: a try-out of a daemon in full use sends none', o, async (t) =
   await tryOut(d, true);
   const pid = pidOf(copyOf(d.root));
   const began = performance.now();
-  const { runId } = await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+  const { runId } = await d.phone.change('POST', inTry(d, `/threads/${thread}/messages`), {
     blocks: typed('Look outside') as unknown as JsonObject[],
   });
   const snapshot = async (): Promise<Snapshot> =>
-    (await d.phone.call('GET', '/try/on/snapshot')) as unknown as Snapshot;
+    (await d.phone.call('GET', inTry(d, '/snapshot'))) as unknown as Snapshot;
   let last = await snapshot();
   const isOver = (): boolean => JSON.stringify(last.messages).includes('There is no way out.');
   for (; !isOver() && performance.now() - began < LISTENS_MS; last = await snapshot()) await setTimeout(100);

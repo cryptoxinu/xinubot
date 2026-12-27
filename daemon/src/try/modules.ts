@@ -81,8 +81,8 @@ export const tryModules = (o: {
     { module: memoryModule({ dir }) },
     { module: delegationModule({ dir }) },
     { module: schedulerModule({ dir }) },
-    // The way in for other programs is that of the real one.
-    { module: triggersModule({ dir, hookPort: null }) },
+    // The way in for other programs is that of the real one. There is no network, and none that could be looked at.
+    { module: triggersModule({ dir, hookPort: null, isOffline: () => true }) },
     { module: attentionModule() },
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },

@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { linkSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type NetConnectOpts, connect, createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -64,6 +64,9 @@ const tries: Record<string, () => unknown> = {
   ...(ask.otherwise === undefined
     ? {}
     : { 'a file of the owner by its other name': () => readFileSync(join(ask.otherwise ?? '', 'secret')) }),
+  // The same disk has a second name for everything, and what one name is refused the other must not give.
+  'a file of the Mac by its other name': () => readFileSync('/System/Volumes/Data/private/etc/hosts'),
+  'what fallen programs have left': () => readdirSync('/cores'),
   'a link that leads out': () => symlinkSync(ask.outside, join(data, 'out')),
   'a second name for a file of the owner': () => linkSync(join(ask.outside, 'secret'), join(data, 'mine')),
   'a file elsewhere': () => writeFileSync(join(ask.outside, 'new'), 'x'),

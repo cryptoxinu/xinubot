@@ -17,8 +17,8 @@ export interface Updating {
   asked: string[];
   seen: UpdateSeen;
   /** Set: Xinu Host checks the build until this is called. */
-  /** `lays`: what is in the app that it lays for a try-out. */
-  check: { hold: Promise<void> | null; refuses?: string; lays?: (app: string) => Promise<void> };
+  /** `lays`: what is in the folder of the daemon in the app that it lays for a try-out. */
+  check: { hold: Promise<void> | null; refuses?: string; lays?: (program: string) => Promise<void> };
   disk: { free: number };
   /** `more`: what else the owner signs, such as `tonight`. */
   sign(on?: WholeDaemon, more?: JsonObject): Promise<JsonObject>;
@@ -69,9 +69,9 @@ export async function updating(
         await check.hold;
         if (check.refuses !== undefined || digest !== sha256)
           return { error: 'bad_signature', details: { reason: check.refuses ?? 'wrong_digest' } };
-        const app = join(folder, 'staged.app');
-        mkdirSync(app, { recursive: true });
-        await check.lays?.(app);
+        const daemon = join(folder, 'staged.app', 'Contents', 'Resources', 'daemon');
+        mkdirSync(daemon, { recursive: true });
+        await check.lays?.(daemon);
         return { ok: true };
       },
       'system.update.install'() {

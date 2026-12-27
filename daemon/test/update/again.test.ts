@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type UpdateJournal } from '../../src/update/journal.ts';
+import { until } from '../support/scripted-client.ts';
+import { leavesTryOut } from '../support/try-used.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 const file = (mac: UpdateMac, name: string): UpdateJournal & { newSchema?: boolean } =>
@@ -31,9 +33,11 @@ test('R-542: while the build before waits, the newer one is tried again by a tap
   await assert.rejects(mac.phone.change('POST', '/update/again', {}), { code: 'not_found' });
   await mac.down();
 
-  // It fell for a reason that is over.
+  // It fell for a reason that is over. A copy that was made for a try-out cannot be deleted by anybody now (R-569).
+  const isGone = leavesTryOut(mac.root);
   await mac.returns();
   const waits = await mac.status();
+  await until(isGone, 'the end of the copy');
   assert.deepEqual([waits.state?.state, waits.again], ['waits_for_owner', '2.0.0']);
   mac.refuses = { again: 'no_login_item' };
   await mac.phone.change('POST', '/update/again', {});

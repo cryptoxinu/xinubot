@@ -17,16 +17,16 @@ import { Door, LIMIT_MICRO } from './door.ts';
 import { TryFolder, type TryNote } from './folder.ts';
 import { notOurs } from './laid.ts';
 import { TRY_OUT } from './open.ts';
-import { LEAST, neededFor, noRoom } from './room.ts';
+import { LEAST, RESERVE, neededFor, noRoom } from './room.ts';
 import { type Wanted, forgottenIn, wantedIn, wantsNone } from './wanted.ts';
 import { Way } from './way.ts';
 
-/** The app that Xinu Host lays in the folder of a build. */
-const LAID = 'staged.app';
 /** It gives way to everything else on this Mac. */
 const LAST_IN_LINE = 10;
+/** What it may hold of the memory of this Mac. */
+const MEMORY_BYTES = 1024 ** 3;
 /** So often it is looked whether the disk is short: what runs there may write as fast as the disk can. */
-const WATCH_MS = 10_000;
+const WATCH_MS = 1000;
 /** What could not be taken away, such as an image that Xinu Host has not let go of yet, is tried again after so long. */
 const AGAIN_MS = 5_000;
 /** Who deletes one hears that it is gone, unless that takes longer. */
@@ -38,11 +38,14 @@ export interface TryOutParts {
   version: () => string;
   /** Whatever the switch of the build says. */
   open?: true | undefined;
-  /** For tests: the program where it is not this one, that of an app that was laid, and the bytes that are free. */
+  /** For tests: the program where it is not this one, that of a build that was laid, and the bytes that are free. */
   program?: TryProgram | undefined;
-  laid?: ((app: string) => TryProgram) | undefined;
+  laid?: ((program: string) => TryProgram) | undefined;
   free?: (() => Promise<number>) | undefined;
+  /** For tests, that write no gigabyte each: how much is kept for the real daemon. */
+  reserve?: number | undefined;
 }
+type TimerName = 'last' | 'watch' | 'again' | 'tell';
 interface Running {
   id: string;
   child: TryChild;
@@ -67,11 +70,14 @@ export class TryOut {
   /** Something of the last one could not be taken away yet. */
   #isLeft = false;
   #making: Wanted | null = null;
+  /** The one that has ended while the store could not be told: on a full disk nothing is written until the copy is gone. */
+  #over: string | null = null;
+  #hasStopped = false;
   /** Ends the download of a build, and what is done in a thread of its own. */
   #fetch: AbortController | null = null;
   #worker: WorkerLink | null = null;
   #fault: TryFault | null = null;
-  readonly #timers = new Map<'last' | 'watch' | 'again', { cancel(): void }>();
+  readonly #timers = new Map<TimerName, { cancel(): void }>();
 
   constructor(p: TryOutParts) {
     this.#p = p;
@@ -98,8 +104,14 @@ export class TryOut {
     const state = this.#now?.isUp === true ? 'on' : this.#now === null ? 'stopped' : 'making';
     return { state, ...{ id, at, endsAt, version, model, spentMicro, limitMicro }, ...why };
   }
-  way(): Way | null {
-    return this.#now?.isUp === true && this.#ending === 0 ? this.#now.way : null;
+  /** `id`: the copy that the app is in. No request that was made for one goes into another. */
+  way(id: string): Way | null {
+    return this.#now?.isUp === true && this.#now.id === id && this.#ending === 0 ? this.#now.way : null;
+  }
+  /** The one that the owner wants. */
+  wanted(r: Reader): Wanted | null {
+    const wanted = wantedIn(r);
+    return wanted?.id === this.#over ? null : wanted;
   }
 
   /** Whether there is room for one now. It throws what the owner is told. */
@@ -107,6 +119,13 @@ export class TryOut {
     const { store } = this.#h;
     const needs = await neededFor(this.#p.dir, (fn) => store.readTx(fn), release?.size);
     if ((await this.#free()) < needs) throw noRoom();
+    // Only asked for here: it is held from the start of the program on.
+    (await this.#memory())();
+  }
+  /** Throws `host_busy` when this Mac needs its memory for something else. What it returns gives the memory back. */
+  async #memory(): Promise<() => void> {
+    const pieces = this.#h.optional('bigPieces');
+    return pieces === null ? () => undefined : pieces.take('try', { memoryBytes: MEMORY_BYTES });
   }
   #free(): Promise<number> {
     return (this.#p.free ?? (() => freeBytes(this.#p.dir.root)))();
@@ -120,7 +139,7 @@ export class TryOut {
    * second call changes nothing. It resolves when what had to end has ended; what begins goes on by itself.
    */
   settle(): Promise<void> {
-    const wanted = this.#h.store.readTx(wantedIn);
+    const wanted = this.#h.store.readTx((r) => this.wanted(r));
     const here = this.#making?.id ?? this.#folder.note()?.id;
     const over = here !== undefined && here !== wanted?.id ? this.#end() : Promise.resolve();
     if (wanted !== null) this.#begin(wanted);
@@ -167,7 +186,7 @@ export class TryOut {
   async resume(): Promise<void> {
     const note = this.#folder.note();
     const { clock, store } = this.#h;
-    const wanted = store.readTx(wantedIn);
+    const wanted = store.readTx((r) => this.wanted(r));
     const isGood =
       this.isOpen &&
       note !== null &&
@@ -178,28 +197,36 @@ export class TryOut {
       note.forgotten === store.readTx(forgottenIn);
     const isShort = isGood && (await this.#free()) < LEAST;
     if (isGood && !isShort) return this.settle();
-    await this.end();
+    const over = this.end();
+    // Said at once, as it may take a while until nothing is left.
     if (isShort) this.#fault = 'no_room';
     // Asked for, and cut off before it was whole.
     else if (wanted !== null && note === null) this.#fault = 'failed';
+    await over;
   }
 
   /** The seven days are over, or the disk is short. */
   async tidy(): Promise<void> {
     const note = this.#folder.note();
-    // What Xinu Host still laid there while the daemon ended belongs to nothing.
-    if (note === null) {
+    // What Xinu Host still laid there while the daemon ended belongs to nothing, nor does one that is over.
+    if (note === null || !this.#isWanted(note)) {
       if (this.#making === null && this.#ending === 0 && !this.#folder.isEmpty()) await this.#clear();
       return;
     }
     const isShort = (await this.#free()) < LEAST;
     if (!isShort && note.endsAt > this.#h.clock.now()) return;
-    await this.end();
+    const over = this.end();
     if (isShort) this.#fault = 'no_room';
+    await over;
   }
+  #isWanted({ id }: TryNote): boolean {
+    return this.#h.store.readTx((r) => this.wanted(r))?.id === id;
+  }
+  /** By what is wanted and not by whether its note is there: that may be the very thing that could not be taken away. */
   #clear(): Promise<void> {
     return this.#inTurn(async () => {
-      if (this.#folder.note() === null) await this.#away();
+      const note = this.#folder.note();
+      if (note === null || !this.#isWanted(note)) await this.#away();
     });
   }
 
@@ -217,26 +244,69 @@ export class TryOut {
     this.#now?.door.quiet();
   }
 
-  /** Ends it, whoever wanted it, and nothing of it is there when this resolves. */
-  end(): Promise<void> {
-    this.#wantNone();
-    // Mostly there is none: then no purge waits for it, and nobody is told that one is being removed.
-    if (this.#making === null && this.#ending === 0 && this.#folder.isEmpty()) return Promise.resolve();
-    return this.#end();
+  /** Others need the memory of this Mac. The copy stays, and the owner can start it again. */
+  short(): void {
+    if (this.#now === null) return;
+    this.#ends += 1;
+    void this.#inTurn(() => this.#halt()).then(
+      () => (this.#fault = 'no_memory'),
+      () => undefined,
+    );
   }
-  #wantNone(id?: string): void {
-    const { store, clock } = this.#h;
-    if (store.readTx(wantedIn) !== null) store.tx((t) => wantsNone(t, clock.now(), id));
+
+  /**
+   * Ends it, whoever wanted it, and nothing of it is there when this resolves. What runs there is stopped before anything is
+   * written: it may be the one that has filled the disk.
+   */
+  end(): Promise<void> {
+    const there = this.#h.store.readTx((r) => this.wanted(r));
+    if (there !== null) this.#over = there.id;
+    // Mostly there is none: then nobody is told that one is being removed.
+    const isNone =
+      this.#making === null && this.#now === null && this.#ending === 0 && this.#folder.isEmpty();
+    const over = isNone ? Promise.resolve() : this.#end();
+    this.#tell();
+    return over;
+  }
+  /**
+   * The owner has something forgotten for good. When this resolves, nothing runs any more that could say it, and the copy
+   * is on its way out. No purge of the real data waits for its files: what ran there may have made them hard to remove.
+   */
+  async purged(): Promise<void> {
+    const child = this.#now?.child;
+    this.end().catch((e: unknown) => this.#h.log.error('try.end', e));
+    await child?.end().catch((e: unknown) => this.#h.log.error('try.end', e));
+  }
+  /** Writes down that the copy has to go, or that it is gone; again and again while that cannot be written. */
+  #tell(): void {
+    const id = this.#over;
+    if (id === null) return;
+    const { store, clock, log } = this.#h;
+    try {
+      store.tx((t) => wantsNone(t, clock.now(), id));
+      this.#over = null;
+      this.#cancel('tell');
+    } catch (e) {
+      log.error('try.tell', e);
+      this.#timer('tell', AGAIN_MS, () => this.#tell());
+    }
   }
   async #drop(id: string): Promise<void> {
-    this.#wantNone(id);
-    await this.#away();
+    this.#over = id;
+    try {
+      await this.#away();
+    } finally {
+      this.#tell();
+    }
   }
   async #end(): Promise<void> {
     this.#cutShort();
     this.#ending += 1;
     this.#fault = null;
     this.#making = null;
+    // Before its turn comes, and before anything is written.
+    this.#now?.child.end().catch(() => undefined);
+    this.#folder.release();
     try {
       await this.#inTurn(async () => {
         const wasThere = !this.#folder.isEmpty();
@@ -249,12 +319,15 @@ export class TryOut {
       });
     } finally {
       this.#ending -= 1;
+      this.#tell();
     }
   }
   /** The daemon ends. The copy stays, and the next start goes on with it. */
   stop(): Promise<void> {
+    this.#hasStopped = true;
     this.#cutShort();
     this.#cancel('again');
+    this.#cancel('tell');
     const over = this.#inTurn(() => this.#halt());
     // Nobody waits while Xinu Host checks a build, which takes minutes: nothing of ours runs then.
     if (this.#fetch === null) return over;
@@ -290,20 +363,23 @@ export class TryOut {
     }
   }
 
-  /** The app of the release that is offered, checked, and its digest. */
+  /** The program of the release that is offered, checked, and its digest. */
   async #lay(version: string): Promise<string> {
     const updates = this.#h.port('updates');
     const release = this.#h.store.readTx((r) => updates.offered(r, version));
     const fetching = new AbortController();
     this.#fetch = fetching;
     try {
-      const folder = this.#folder.beginBuild();
-      await updates.layToTry(release, folder, fetching.signal);
+      await updates.layToTry(release, await this.#folder.beginBuild(), fetching.signal);
       fetching.signal.throwIfAborted();
-      return await this.#inThread((w) => w.do('digestLaid', { app: join(folder, LAID) }));
+      await this.#folder.keepProgram();
+      return await this.#digest();
     } finally {
       this.#fetch = null;
     }
+  }
+  #digest(): Promise<string> {
+    return this.#inThread((w) => w.do('digestLaid', { program: this.#folder.program }));
   }
   async #inThread<T>(work: (w: WorkerLink) => Promise<T>): Promise<T> {
     const worker = new WorkerLink();
@@ -322,8 +398,8 @@ export class TryOut {
     const by = this.#p.version();
     const laid = version === undefined ? undefined : await this.#lay(version);
     if (!goesOn()) throw ended();
-    // The download has taken a while, and an update may have needed the disk meanwhile.
-    await this.mayBegin();
+    // The download has taken a while, and an update may have needed the disk meanwhile. Else it was asked just now.
+    if (laid !== undefined) await this.mayBegin();
     return this.#inThread((worker) =>
       copyForTry({
         ...{ folder: this.#folder, id, blobs: dir.blobs, store: h.store, worker, now: h.clock.now(), model },
@@ -346,24 +422,27 @@ export class TryOut {
   }
 
   async #run(given: TryNote, goesOn: () => boolean): Promise<void> {
-    const { laid = programOf } = this.#p;
+    const { laid = programOf, reserve = RESERVE } = this.#p;
     const h = this.#h;
     const { clock, log, store } = h;
-    const { door: path, build } = this.#folder;
+    const { door: path, program: newer } = this.#folder;
     const { id, version, endsAt } = given;
     const data = this.#folder.checked(id);
     const isOwn = version === given.by;
     if (!isOwn) {
-      // Xinu Host has checked it when it laid it. It is started only while it is still that very app.
-      const now = await this.#inThread((w) => w.do('digestLaid', { app: join(build, LAID) }));
-      if (now !== given.laid) throw notOurs('it is another one');
+      // Xinu Host has checked it when it laid it. It is started only while it is still that very one.
+      if ((await this.#digest()) !== given.laid) throw notOurs('it is another one');
       if (!goesOn()) return;
     }
     if (given.forgotten !== store.readTx(forgottenIn)) throw purged();
     // What was under way when the last daemon ended may have been billed, and nobody can say so.
     const note = { ...given, spentMicro: given.spentMicro + given.heldMicro, heldMicro: 0 };
     this.#folder.write(note);
-    const program = isOwn ? this.#p.program : laid(join(build, LAID));
+    await this.#folder.reserve(reserve, async () => {
+      if ((await this.#free()) < LEAST + reserve) throw noRoom();
+    });
+    if (!goesOn()) return;
+    const program = isOwn ? this.#p.program : laid(newer);
     const key = newKey();
     const door = new Door({
       ...{ path, clock, log: () => log, client: () => h.port('modelClient') },
@@ -375,22 +454,29 @@ export class TryOut {
       spent: {
         read: () => this.#folder.note() ?? { spentMicro: LIMIT_MICRO, heldMicro: 0 },
         write: ({ spentMicro, heldMicro }) => {
+          // A later start has counted what this one still held as spent, in full.
+          if (this.#now !== null && this.#now.door !== door) return;
           const now = this.#folder.note();
           if (now?.id === id) this.#folder.write({ ...now, spentMicro, heldMicro });
+          // While it runs, what is not written down must not pass for written: the door then keeps it as held.
+          else if (this.#now !== null) throw new XinuError('tool_failed', 'the note of the try-out is away');
         },
       },
     });
-    await door.listen();
+    const givesBack = await this.#memory();
     let child: TryChild;
     try {
+      await door.listen();
       child = new TryChild({
         ...{ data, door: path, key: key.publicKey, version, clock },
         ...(program && { program }),
       });
     } catch (e) {
       door.close();
+      givesBack();
       throw e;
     }
+    void child.ended.then(givesBack);
     const way = new Way({ socket: join(data, 'run', 'gateway.sock'), key, clock });
     const running: Running = { id, child, door, way, isUp: false };
     this.#now = running;
@@ -398,7 +484,7 @@ export class TryOut {
     void child.ended.then(() => {
       if (this.#now !== running) return;
       this.#close();
-      if (running.isUp) this.#fault = 'fell';
+      if (running.isUp && this.#ending === 0) this.#fault = 'fell';
     });
     this.#watch();
     await child.isUp();
@@ -413,16 +499,22 @@ export class TryOut {
     this.#timer('last', Math.max(0, endsAt - clock.now()), () => this.end());
   }
 
+  /** Until it has ended, whatever goes wrong at one look. */
   #watch(): void {
     this.#timer('watch', WATCH_MS, async () => {
-      if (this.#now === null) return;
-      if ((await this.#free()) >= LEAST) return this.#watch();
-      await this.end();
-      this.#fault = 'no_room';
+      try {
+        if (this.#now === null || (await this.#free()) >= LEAST) return;
+        const over = this.end();
+        this.#fault = 'no_room';
+        await over;
+      } finally {
+        if (this.#now !== null) this.#watch();
+      }
     });
   }
-  #timer(name: 'last' | 'watch' | 'again', ms: number, work: () => Promise<void> | void): void {
+  #timer(name: TimerName, ms: number, work: () => Promise<void> | void): void {
     this.#cancel(name);
+    if (this.#hasStopped) return;
     const fire = async (): Promise<void> => {
       this.#timers.delete(name);
       await work();
@@ -431,7 +523,7 @@ export class TryOut {
     const timer = clock.setTimer(ms, () => void fire().catch((e: unknown) => log.error('try.timer', e)));
     this.#timers.set(name, timer);
   }
-  #cancel(name: 'last' | 'watch' | 'again'): void {
+  #cancel(name: TimerName): void {
     this.#timers.get(name)?.cancel();
     this.#timers.delete(name);
   }
@@ -486,6 +578,7 @@ const faultOf = (e: unknown): TryFault => {
   const reason = reasonOf(e);
   if (reason === 'changed') return 'not_ours';
   if (e instanceof XinuError && e.code === 'disk_low') return 'no_room';
+  if (e instanceof XinuError && e.code === 'host_busy') return 'no_memory';
   const why = whyOf(e, 'not_placed');
   if (FORGED.has(why)) return 'not_ours';
   return OF_A_BUILD[why] ?? FAULTS.find((f) => f === reason) ?? 'failed';

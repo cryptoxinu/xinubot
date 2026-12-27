@@ -76,9 +76,12 @@ class DoorGate implements AttemptGate {
   // eslint-disable-next-line @typescript-eslint/require-await -- as `before`
   async after(ticket: string, bill: Bill | null): Promise<void> {
     // Null: it never went out. The cost of one that broke off is in its bill, in full.
-    if (!this.#held.delete(ticket)) return;
+    const held = this.#held.get(ticket);
+    if (held === undefined) return;
     const { spentMicro } = this.#p.spent.read();
-    this.#p.spent.write({ spentMicro: spentMicro + (bill?.costMicro ?? 0), heldMicro: this.#sum() });
+    this.#p.spent.write({ spentMicro: spentMicro + (bill?.costMicro ?? 0), heldMicro: this.#sum() - held });
+    // Only now: a bill that could not be written stays held, here and on the disk, and counts in full.
+    this.#held.delete(ticket);
   }
   #sum(): number {
     return [...this.#held.values()].reduce((a, b) => a + b, 0);

@@ -15,7 +15,7 @@ const support = join(import.meta.dirname, '..', 'support');
 /** What is started in a try-out without its sandbox, in which nothing starts a program. */
 async function withOther(t: TestContext): Promise<{ child: TryChild; own: number; other: number }> {
   const folder = new TryFolder(tempRoot(t));
-  const data = realpathSync(folder.begin('0a1b2c3d'));
+  const data = realpathSync(await folder.begin('0a1b2c3d'));
   const child = new TryChild({
     ...{ data, door: folder.door, key: 'ab12', version: '1.0.0', clock: systemClock },
     program: { main: join(support, 'try-forks.ts'), folder: support, bare: true },
