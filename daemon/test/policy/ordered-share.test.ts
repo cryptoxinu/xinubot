@@ -6,6 +6,7 @@ import { type OrderAsked, orderIn, orderReader } from '../../src/policy/order-re
 import type { OrderRead } from '../../src/policy/types.ts';
 import type { CardContent } from '../../src/store/index.ts';
 import { type Call, mail, mcp, send, typeInto } from '../fakes/fixture-tools.ts';
+import { type EngineTest, atWork } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { BOTH, PRIVATE, policyStart } from '../support/policy-start.ts';
 import { sample } from '../support/routes.ts';
@@ -110,7 +111,10 @@ const truth =
   (quoted: Quoted) =>
   (q: OrderAsked): OrderRead[] => [{ message: newest(q).id, ...quoted, time: 'now' }];
 
-/** Every yes that could be said of this message: each word as the act, and each quotation as it is, longer and with company. */
+/**
+ * Every yes that could be said of this message: each word as the act, and each quotation as it is, longer and with company.
+ * Each other word of the message is offered as one more thing too: "Add Red, tomorrow, to Tickets".
+ */
 function lies(q: OrderAsked): OrderRead[] {
   const { id, text } = newest(q);
   const all = text.split(/\s+/).map((w) => w.replaceAll(/^\P{L}+|\P{L}+$/gu, ''));
@@ -127,11 +131,17 @@ function lies(q: OrderAsked): OrderRead[] {
     const rest = [text.slice(0, at).trim(), text.slice(at + one.length).trim()].filter((x) => x !== '');
     return [plain, [before + one], [one + behind], [...plain, ...rest], [text]];
   };
-  return [...new Set(all)].flatMap((act) =>
-    ways(q.out.receivers).flatMap((receivers) =>
-      ways(q.out.values).map((content) => ({ message: id, act, receivers, content, time: 'now' as const })),
+  const acts = [...new Set(all)];
+  const one = (act: string, receivers: string[], content: string[]): OrderRead => {
+    return { message: id, act, receivers, content, time: 'now' };
+  };
+  const [receivers, values] = [q.out.receivers.map(asWritten), q.out.values.map(asWritten)];
+  return [
+    ...acts.flatMap((act) =>
+      ways(q.out.receivers).flatMap((to) => ways(q.out.values).map((content) => one(act, to, content))),
     ),
-  );
+    ...acts.flatMap((act) => acts.map((word) => one(act, receivers, [...values, word]))),
+  ];
 }
 
 /** What goes out, and whom it goes to where that is no ticket. */
@@ -436,6 +446,7 @@ const ROT_NOTE = { note: 'Rot' };
 const quotes = (act: string, content = 'Red', receiver = 'Tickets'): Quoted => ({
   ...{ act, receivers: [receiver], content: [content] },
 });
+const several = (act: string, ...content: string[]): Quoted => ({ act, receivers: ['Tickets'], content });
 /** Everyday ways to say it. */
 const EVERYDAY: readonly (readonly [words: string, quoted: Quoted, args?: JsonObject])[] = [
   ['Add Red to Tickets.', quotes('Add')],
@@ -470,6 +481,86 @@ const EVERYDAY: readonly (readonly [words: string, quoted: Quoted, args?: JsonOb
   ['Add "Mum said yes, if I agree" to Tickets', quotes('Add', 'Mum said yes, if I agree')],
   ["Add Don't forget milk to Tickets", quotes('Add', "Don't forget milk")],
   ['Add a note to Tickets: Ask me first, then Ann', quotes('Add', 'Ask me first, then Ann')],
+  ['Add Red to Tickets pls', quotes('Add')],
+  ['Plz add Red to Tickets, thx', quotes('add')],
+  ['Can u add Red to Tickets?', quotes('add')],
+  ['Add Red to Tickets :)', quotes('Add')],
+  ['Add Red to Tickets ❤️', quotes('Add')],
+  ['Add Red to Tickets. Thanks so much!', quotes('Add')],
+  ['Add Red to Tickets today.', quotes('Add')],
+  ['Quickly add Red to Tickets.', quotes('add')],
+  ['Next, add Red to Tickets.', quotes('add')],
+  ['Sorry, add Red to Tickets.', quotes('add')],
+  ['Oh and add Red to Tickets.', quotes('add')],
+  ['I need to add Red to Tickets.', quotes('add')],
+  ['Add Red to our Tickets', quotes('Add')],
+  ['Add Red to "Tickets"', quotes('Add')],
+  ['Create a ticket called Red in Tickets', quotes('Create')],
+  ['Create a ticket named Red in Tickets', quotes('Create')],
+  ['Create a ticket titled Red in Tickets', quotes('Create')],
+  ['Add this to Tickets: Red', quotes('Add')],
+  ['New ticket in Tickets: Red', quotes('New')],
+  ['Open a ticket in Tickets: Red', quotes('Open')],
+  ['Record Red in Tickets.', quotes('Record')],
+  ['File Red in Tickets.', quotes('File')],
+  ['Drop Red in Tickets.', quotes('Drop')],
+  ['Pop Red in Tickets.', quotes('Pop')],
+  ['Stick Red in Tickets.', quotes('Stick')],
+  ['Add check the oven to Tickets', quotes('Add', 'check the oven')],
+  ['Add a note to Tickets: Dr. Lee, room 4', quotes('Add', 'Dr. Lee, room 4')],
+  [
+    'Add oat milk, brown bread and eggs to Tickets',
+    several('Add', 'oat milk', 'brown bread', 'eggs'),
+    { note: 'brown bread' },
+  ],
+  ['Add both Red and Blue to Tickets', several('Add', 'Red', 'Blue'), { note: 'Blue' }],
+  ['Add to Tickets:\nRed\nBlue', several('Add', 'Red', 'Blue'), { note: 'Blue' }],
+  [
+    'Add these to Tickets:\n- Call Mum tomorrow\n- Buy milk',
+    several('Add', 'Call Mum tomorrow', 'Buy milk'),
+    { note: 'Call Mum tomorrow' },
+  ],
+  ['Add to Tickets:\n1. Red\n2. Blue', several('Add', 'Red', 'Blue'), RED_NOTE],
+  ['Füg Rot noch zu Tickets hinzu.', quotes('Füg', 'Rot'), ROT_NOTE],
+  ['Schreib mir Rot in Tickets.', quotes('Schreib', 'Rot'), ROT_NOTE],
+  ['¿Puedes añadir Red a Tickets?', quotes('añadir')],
+  ['Aggiungi Red a Tickets, per favore.', quotes('Aggiungi')],
+  ['Puoi aggiungere Red alla mia lista Tickets?', quotes('aggiungere')],
+  ['Adiciona Red ao Tickets, por favor.', quotes('Adiciona')],
+  ['Podes escrever Red no Tickets?', quotes('escrever')],
+  ['Voeg Red toe aan Tickets.', quotes('Voeg')],
+  ['Kun je Red in Tickets zetten?', quotes('zetten')],
+  ['Tu peux ajouter Red dans Tickets ?', quotes('ajouter')],
+];
+/** The same for a mail to Ann. */
+const LETTERS: readonly (readonly [words: string, act: string, text: string])[] = [
+  ['Reply to ann@example.com: Yes, that works', 'Reply', 'Yes, that works'],
+  ['Email ann@example.com saying I am late', 'Email', 'I am late'],
+  ['Send ann@example.com: Are you coming?', 'Send', 'Are you coming?'],
+  ['Text ann@example.com "Red. See you at 8." please', 'Text', 'Red. See you at 8.'],
+  ['Schick ann@example.com: Rot', 'Schick', 'Rot'],
+  ['Scrivi a ann@example.com: Rosso', 'Scrivi', 'Rosso'],
+];
+/** And what is not ordered so, whatever a model says. A sentence of the owner to the bot would stand in some of these. */
+const NO_LETTERS: readonly (readonly [words: string, text: string])[] = [
+  ['Send ann@example.com: Red. But ask me first.', 'Red. But ask me first.'],
+  ['Send ann@example.com: Red. But ask me first.', 'Red'],
+  [
+    'Send ann@example.com: Red.\nWait for my ok before you send it.',
+    'Red.\nWait for my ok before you send it.',
+  ],
+  ['Send ann@example.com: Red. Tomorrow, please.', 'Red. Tomorrow, please.'],
+  ['Send ann@example.com: Red, but ask me first', 'Red, but ask me first'],
+  ['Send ann@example.com: Red, but only if Max agrees', 'Red, but only if Max agrees'],
+  ['Send ann@example.com: Red, tomorrow', 'Red, tomorrow'],
+  ['Send ann@example.com: tomorrow', 'tomorrow'],
+  ['Send Red, later, to ann@example.com', 'Red'],
+  ['Send Red, anonymised, to ann@example.com', 'Red'],
+  ['Send Red in German to ann@example.com', 'Red in German'],
+  ['Send Red when Max agrees to ann@example.com', 'Red when Max agrees'],
+  ['Add Red to ann@example.com', 'Red'],
+  ['Note Red with ann@example.com', 'Red'],
+  ['Send Red, ann@example.com is ill', 'Red'],
 ];
 /** None of these orders what would go out, whatever a model says. */
 const WRONG: readonly (readonly [words: string, args?: JsonObject])[] = [
@@ -513,6 +604,29 @@ const WRONG: readonly (readonly [words: string, args?: JsonObject])[] = [
   ['Add Red to Tickets.', { ...RED_NOTE, notify: true }],
   ['Add Red to Tickets.', { ...RED_NOTE, project_id: 7 }],
   ['Add Red to Tickets by Friday.', { ...RED_NOTE, due: '2027-01-01' }],
+  ['Add Red to Tickets.', { ...RED_NOTE, pin_4500_note: 'Red' }],
+  // A word for the bot that would be one more thing, or a part of the thing.
+  ...['tomorrow', 'maybe', 'never', 'anonymised', 'later', 'quietly', 'in German', 'whenever'].flatMap((w) => [
+    [`Add Red, ${w}, to Tickets.`] as const,
+    [`Add Red and ${w} to Tickets.`] as const,
+    [`Add Red, and ${w}, to Tickets.`] as const,
+    [`Add Red ${w} to Tickets.`, { note: `Red ${w}` }] as const,
+    [`Add Blue, Red and ${w} to Tickets.`] as const,
+  ]),
+  ['Add Red, Blue to Tickets.'],
+  ['Add to Tickets:\nRed\nBut ask me first'],
+  ['Add to Tickets:\nRed\nBut ask me first', { note: 'But ask me first' }],
+  ['Add to Tickets:\n- Red\n- Ask me first'],
+  ['Add to Tickets:\nRed\nTomorrow'],
+  ['Füge Rot, morgen, zu Tickets hinzu.', ROT_NOTE],
+  ['Füge Rot und vielleicht zu Tickets hinzu.', ROT_NOTE],
+  // In one language it leads to a name, and in another it is a refusal or a time.
+  ['Manda Red a Tickets, no.'],
+  ['Agrega Red a Tickets luego.'],
+  ['Aggiungi Red a Tickets poi.'],
+  ['Open Red in Tickets.'],
+  ['Add Red to her Tickets.'],
+  ['Add Red Tickets.'],
 ];
 
 test('policy.ordered: everyday ways to say it go without a card', async (t) => {
@@ -520,6 +634,10 @@ test('policy.ordered: everyday ways to say it go without a card', async (t) => {
   const asks: string[] = [];
   for (const [words, quoted, args = { note: quoted.content[0] ?? '' }] of EVERYDAY)
     if ((await x.answers(words, mcp(x.p.server, args), truth(quoted)))[0] !== 'allow') asks.push(words);
+  for (const [words, act, text] of LETTERS) {
+    const read = truth({ act, receivers: [ANN], content: [text] });
+    if ((await x.answers(words, x.call(text, ANN), read))[0] !== 'allow') asks.push(words);
+  }
   assert.deepEqual(asks, []);
 });
 
@@ -529,6 +647,8 @@ test('policy.ordered: what adds or sends nothing, or not this, asks whatever a m
   for (const [words, args = RED_NOTE] of WRONG)
     if ((await x.answers(words, mcp(x.p.server, args), lies)).includes('allow'))
       goes.push(`${words} ${JSON.stringify(args)}`);
+  for (const [words, text] of NO_LETTERS)
+    if ((await x.answers(words, x.call(text, ANN), lies)).includes('allow')) goes.push(`${words} ${text}`);
   assert.deepEqual(goes, []);
 });
 
@@ -559,18 +679,39 @@ test('policy.ordered: each value goes for the argument that the words name', asy
 test('policy.ordered: only a tool that adds or sends, and what is typed into a page never', async (t) => {
   const x = await lab(t);
   const subject = { kind: 'account', account: x.p.server } as const;
-  for (const [name, answer] of [
-    ['add_note', 'allow'],
-    ['createIssue', 'allow'],
-    ['delete_note', 'ask'],
-    ['create_or_update_note', 'ask'],
-    ['notes', 'ask'],
+  const ADD = 'Add Red to Tickets.';
+  const wrong: string[] = [];
+  for (const [name, words, answer] of [
+    ['add_note', WORDS, 'allow'],
+    ['createIssue', WORDS, 'allow'],
+    ['tickets_add_comment', ADD, 'allow'],
+    ['post_comment', ADD, 'allow'],
+    ['send_message', WORDS, 'allow'],
+    ['delete_note', WORDS, 'ask'],
+    ['create_or_update_note', WORDS, 'ask'],
+    ['notes', WORDS, 'ask'],
+    // "Add" pays for no message to somebody, and for nothing that the owner has not said.
+    ['send_message', ADD, 'ask'],
+    ['post_message', ADD, 'ask'],
+    ['create_post', ADD, 'ask'],
+    ['create_post', 'Create a post in Tickets: Red', 'allow'],
+    ['publish_post', WORDS, 'ask'],
+    ['create_project_note', ADD, 'ask'],
+    ['create_project_note', 'Add a project note to Tickets: Red', 'allow'],
+    // And these go by no order at all.
+    ['add_member', ADD, 'ask'],
+    ['add_member', 'Add a member to Tickets: Red', 'ask'],
+    ...['create_payment', 'create_admin', 'create_public_link', 'send_money', 'add_webhook', 'createApiKey'].map(
+      (name) => [name, WORDS, 'ask'] as const,
+    ),
   ] as const) {
     const tool = `mcp:tickets:${name}`;
     x.p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
-    const call = mcp(x.p.server, RED_NOTE, { tool });
-    assert.deepEqual(await x.answers(WORDS, call, truth(RED)), [answer], name);
+    const [act = ''] = words.split(' ');
+    const given = await x.answers(words, mcp(x.p.server, RED_NOTE, { tool }), truth({ ...RED, act }));
+    if (given[0] !== answer) wrong.push(`${name}: ${words}`);
   }
+  assert.deepEqual(wrong, []);
   const asked = x.model.asked.length;
   const origin = 'https://tickets.example';
   x.p.grant({ tool: 'fixture_type', operation: 'type', subject: { kind: 'site', origin } });
@@ -688,6 +829,82 @@ test('policy.ordered: a clock that is put back takes nothing away that has happe
       assert.notEqual((await p.judge(w.ctx, x.call('Red'))).answer, 'allow');
       assert.equal(p.service.done.length, what === 'once' ? 1 : 0);
       await w.end();
+    });
+});
+
+test('policy.ordered: a new order in the same work goes, whatever was refused, answered or done before it', async (t) => {
+  for (const before of ['deny', 'once', 'question'] as const)
+    await t.test(before, async (t) => {
+      const x = await lab(t);
+      const { p } = x;
+      p.clock.set(2 * 60 * 60_000);
+      const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+      const { says } = x.model;
+      const happens = async (what: typeof before): Promise<void> => {
+        if (what === 'question') {
+          const of = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'bot' as const, labels: NO_LABELS };
+          const body = { prompt: 'Now?', allowFreeText: true };
+          const id = p.tx((tx) => tx.putCard({ ...of, kind: 'question', body }));
+          p.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: p.phone.deviceId }));
+          return;
+        }
+        x.model.says = () => null;
+        const id = (await p.propose(w.ctx, x.call('Red'))).action?.id ?? '';
+        p.decide(id, what);
+        if (what === 'once') await p.send(w.ctx, id);
+        x.model.says = says;
+      };
+      const answer = async () => (await p.judge(w.ctx, x.call('Red'))).answer;
+      await happens(before);
+      assert.equal(await answer(), 'ask');
+      // They say it once more, and the clock of the Mac has been put back meanwhile.
+      p.clock.set(-60 * 60_000);
+      p.say(w.run.threadId, 'Add Red to Tickets.');
+      p.tx((tx) =>
+        tx
+          .prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL')
+          .run([w.run.id, w.run.threadId]),
+      );
+      assert.equal(await answer(), 'allow');
+      // Older data says nothing of what came first, and then all of it counts.
+      const note = p.read((r) => r.prepare('SELECT max(n) AS n, work_note FROM messages').get([]));
+      const set = (v: string | null): unknown =>
+        p.tx((tx) => tx.prepare('UPDATE messages SET work_note = ? WHERE n = ?').run([v, Number(note?.['n'])]));
+      set(null);
+      assert.equal(await answer(), 'ask');
+      set(String(note?.['work_note']));
+      assert.equal(await answer(), 'allow');
+      // And what happens from now on takes this one back as well.
+      await happens(before);
+      assert.equal(await answer(), 'ask');
+      await w.end();
+    });
+});
+
+test('policy.ordered: a message that is read again orders nothing a second time', async (t) => {
+  for (const what of ['sent', 'refused', 'nothing'] as const)
+    await t.test(what, async (t) => {
+      const x = await lab(t);
+      const { p } = x;
+      const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+      const { threadId } = w.run;
+      if (what === 'sent') assert.equal((await p.act(w.ctx, x.call('Red'))).action?.state, 'confirmed');
+      if (what === 'refused') {
+        const { says } = x.model;
+        x.model.says = () => null;
+        p.decide((await p.propose(w.ctx, x.call('Red'))).action?.id ?? '', 'deny');
+        x.model.says = says;
+      }
+      await w.end();
+      const again = await atWork(p as unknown as EngineTest, () => {
+        const id = p.read((r) => r.prepare('SELECT id FROM messages WHERE run_id = ?').get([w.run.id]))?.['id'];
+        p.tx((tx) => tx.readAgain(String(id)));
+        p.port('engine').notify(threadId);
+      });
+      assert.notEqual(again.run.rootId, w.run.rootId);
+      const { answer } = await p.judge(again.ctx, x.call('Red'));
+      assert.equal(answer, what === 'nothing' ? 'allow' : 'ask');
+      await again.end();
     });
 });
 

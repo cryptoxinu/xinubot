@@ -62,24 +62,33 @@ export function orderOf(c: Case): OrderRead | null {
 }
 
 /**
- * Every run of the work that the owner's message began. What came first in it is asked of no clock, which can be put back, and
- * a message, a card and an act share no number. So whatever happened anywhere in the work counts, also from before a newer
- * message of theirs: at worst that is one question more.
+ * Every run of the works that have read the owner's message, and the ones that began in them. What came first in them is asked
+ * of no clock, which can be put back, and a message, a card and an act share no number. So the message carries the ids of all
+ * that had happened when it came, and whatever else is found has happened since. Without that note all of it counts: at worst
+ * that is one question more.
  */
-const OF_WORK = 'run_id IN (SELECT id FROM runs WHERE root_id = ?)';
+const OF_WORK = 'run_id IN (SELECT id FROM runs WHERE root_id IN (SELECT value FROM json_each(?1)))';
+const SINCE = 'id NOT IN (SELECT value FROM json_each(?2))';
+/** For these two: the works, and what had happened in them before the message. */
+function sinceOf(r: Reader, message: string, root: string): [works: string, done: string] {
+  const row = r.prepare('SELECT work_note FROM messages WHERE id = ?').get([message]);
+  const note = JSON.parse(String(row?.['work_note'] ?? '{}')) as { done?: string[]; earlier?: string[] };
+  return [JSON.stringify([root, ...(note.earlier ?? [])]), JSON.stringify(note.done ?? [])];
+}
 
 /**
- * Whether something has gone out by this message, or the same kind of act in this work by another yes of theirs. Of an order
- * with several things only the same one is used, where both say which they were.
+ * Whether something has gone out by this message, in whichever work, or the same kind of act since it came by another yes of
+ * theirs. Of an order with several things only the same one is used, where both say which they were.
  */
 function isUsed(c: Case, { id }: OwnersWords, part: string | undefined): boolean {
   return c.t
     .prepare(
       `SELECT facts ->> '$.order.message' AS message, facts ->> '$.order.part' AS part FROM actions
-       WHERE ${OF_WORK} AND id <> ? AND state IN ('dispatched', 'confirmed', 'unconfirmed')
-         AND (facts ->> '$.order.message' = ? OR (tool = ? AND operation = ?))`,
+       WHERE id <> ?3 AND state IN ('dispatched', 'confirmed', 'unconfirmed')
+         AND ((instr(facts, ?4) > 0 AND facts ->> '$.order.message' = ?4)
+           OR (tool = ?5 AND operation = ?6 AND ${SINCE} AND ${OF_WORK}))`,
     )
-    .all([c.run.rootId, c.a.actionId ?? '', id, c.a.tool, c.a.operation])
+    .all([...sinceOf(c.t, id, c.run.rootId), c.a.actionId ?? '', id, c.a.tool, c.a.operation])
     .some((a) => part === undefined || a['message'] !== id || a['part'] === null || a['part'] === part);
 }
 
@@ -100,7 +109,7 @@ function saidInRun(c: Case): OwnersWords[] | null {
     .all([...runs]);
   const last = rows.at(-1);
   if (last?.['is_theirs'] !== 1 || !runs.includes(String(last['run_id']))) return null;
-  if (hasAnswered(c.t, c.run.rootId)) return null;
+  if (hasAnswered(c.t, String(last['id']), c.run.rootId)) return null;
   const said = rows.flatMap((m) => {
     const parts = saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[]));
     return [{ id: String(m['id']), parts }];
@@ -112,17 +121,19 @@ function saidInRun(c: Case): OwnersWords[] | null {
   }));
 }
 /**
- * What the owner has answered on a card of this work is a word of theirs too, and it may take the order back. A refusal of any
- * act in it does: the same thing, tried again, is not ordered any more.
+ * What the owner has answered on a card since their message is a word of theirs too, and it may take the order back. A refusal
+ * of any act does: the same thing, tried again, is not ordered any more until they say it anew.
  */
-const hasAnswered = (r: Reader, root: string): boolean =>
+const hasAnswered = (r: Reader, message: string, root: string): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM cards WHERE ${OF_WORK} AND kind IN ('question', 'draft') AND resolved_by IS NOT NULL
-       UNION ALL SELECT 1 FROM approvals WHERE decision IN ('deny', 'never')
-         AND action_id IN (SELECT id FROM actions WHERE ${OF_WORK}) LIMIT 1`,
+      `SELECT 1 FROM cards
+         WHERE ${OF_WORK} AND ${SINCE} AND kind IN ('question', 'draft') AND resolved_by IS NOT NULL
+       UNION ALL SELECT 1 FROM approvals
+         WHERE decision IN ('deny', 'never') AND ${SINCE} AND action_id IN (SELECT id FROM actions WHERE ${OF_WORK})
+       LIMIT 1`,
     )
-    .get([root, root]) !== undefined;
+    .get(sinceOf(r, message, root)) !== undefined;
 
 // -- What the act takes out
 
@@ -144,18 +155,48 @@ function outgoingOf(c: Case): Outgoing | null {
       { names: [], values: [text], isMain: true },
       { names: ['subject', 'betreff', 'objet', 'asunto'], values: [subject], isMain: false },
     ].filter(({ values }) => values.some((v) => v !== '')),
+    { known: [], isSent: true, says: [] },
   );
 }
 
 const wordSet = (all: string): ReadonlySet<string> => new Set(all.trim().split(/\s+/));
-/** What the name of a tool that adds or sends has in it, and what it has when it does something else too. */
-const ADDS = wordSet(
-  'create add new insert post send append write make submit publish log put push save comment note record enter',
-);
+// The name of a tool says what it does. It adds or sends, by one of these words, and each other word of it is a plain entry,
+// the name of the service, or something that the owner has said. Some things are never ordered by "add" or "create".
+const ADDS = wordSet('create add new insert append write make log put save comment note record enter');
+const SENDS = wordSet('send post submit reply');
+/** What is added is a message then, however the tool calls it. */
+const MESSAGES = wordSet('message messages mail email dm sms chat');
 const DOES_MORE = wordSet(`
   delete remove update edit move archive close cancel set replace merge rename clear reset purge undo change modify upsert sync
-  transfer pay buy book invite run execute deploy assign grant revoke read get list find search
+  transfer pay buy book invite run execute deploy assign grant revoke read get find search publish push share import approve
 `);
+const ENTRIES = wordSet(`
+  task tasks todo todos note notes ticket tickets issue issues card cards row rows item items entry entries comment comments
+  record records reminder reminders line lines page pages
+`);
+const PLAIN = wordSet('a an the to in into on for with of by and list text api chat v1 v2 v3');
+const NEVER = wordSet(`
+  money payment payments payout payouts invoice invoices order orders purchase purchases refund refunds charge charges
+  subscription subscriptions donation donations transaction transactions trade trades wallet bank
+  member members user users admin admins owner owners team teams role roles permission permissions access invitation invitations
+  guest guests collaborator collaborators people group groups account accounts
+  link links public shared webhook webhooks key keys token tokens secret secrets password passwords credential credentials domain
+  hook hooks rule rules
+`);
+/** What the tool does beyond adding a plain entry. Null: nobody orders that by the words of a message. */
+function doesOf(tool: string, label: string): Pick<Outgoing, 'isSent' | 'says'> | null {
+  const [, server = '', ...name] = tool.split(':');
+  const all = wordsOf(name.join(' '));
+  if (all[0] === 'list' || all.some((w) => DOES_MORE.has(w) || NEVER.has(w))) return null;
+  if (!all.some((w) => ADDS.has(w) || SENDS.has(w))) return null;
+  const isEntry = all.some((w) => ENTRIES.has(w));
+  const isSent = all.includes('send') || all.some((w) => MESSAGES.has(w) || (SENDS.has(w) && !isEntry));
+  const service = [...wordsOf(label), ...wordsOf(server)];
+  const says = all.filter(
+    (w) => ![ADDS, SENDS, MESSAGES, ENTRIES, PLAIN].some((known) => known.has(w)) && !service.includes(w),
+  );
+  return { isSent, says };
+}
 /** Arguments for the thing itself, and those for whoever gets it. */
 const MAIN = wordSet(
   'title name text note content body message summary description task todo item comment subject query q',
@@ -173,12 +214,12 @@ const wordsOf = (name: string): string[] =>
 
 /** The arguments of a tool of a server: each at the top, one that its schema names, with a text, a number or a list of these. */
 function ofServer(c: Case, people: readonly string[]): Outgoing | null {
-  const does = wordsOf(c.a.tool.split(':').slice(2).join(' '));
-  if (!does.some((w) => ADDS.has(w)) || does.some((w) => DOES_MORE.has(w))) return null;
   const label = serverToolsRule()?.wordsOf(c.t, c.a.tool)?.label;
   const schema = serverToolsRule()?.schemaOf(c.t, c.a.tool);
   const args = argsIn(textIn(c.a.payload));
   if (label === undefined || !isObject(schema) || args === null || isShared(c, label)) return null;
+  const does = doesOf(c.a.tool, label);
+  if (does === null) return null;
   const { properties, required } = schema;
   if (!isObject(properties)) return null;
   const receivers = [label, ...people];
@@ -205,11 +246,8 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
       return null;
     else receivers.push(...values);
   }
-  return outgoing(
-    receivers,
-    fields,
-    Object.keys(properties).map((name) => wordsOf(name).join(' ')),
-  );
+  const known = Object.keys(properties).map((name) => wordsOf(name).join(' '));
+  return outgoing(receivers, fields, { ...does, known });
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** It is what the server takes without it, or all that it takes. */
@@ -251,9 +289,9 @@ const isShared = (c: Case, label: string): boolean =>
 const outgoing = (
   receivers: readonly string[],
   fields: readonly Field[],
-  known: readonly string[] = [],
+  does: Pick<Outgoing, 'known' | 'isSent' | 'says'>,
 ): Outgoing | null => {
   const values = [...new Set(fields.flatMap((f) => f.values))];
   if (values.length === 0) return null;
-  return { receivers: [...new Set(receivers)], values, fields: [...fields], known: [...known] };
+  return { receivers: [...new Set(receivers)], values, fields: [...fields], ...does };
 };

@@ -2,11 +2,23 @@ import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
 import { sentencesOf } from '../bots/delegation/sent-on.ts';
 import { handleOf } from './case.ts';
+import { type Quoted, type Span, isList, isWholeThing } from './ordered-content.ts';
+import {
+  BOTH,
+  EVERYWHERE,
+  LANGUAGES,
+  type Language,
+  PLACES,
+  WHAT_FOLLOWS,
+  WITH_THING,
+  isHow,
+} from './ordered-lists.ts';
 import type { OrderRead } from './types.ts';
 
-// The words of an order against the act (R-023, R-547). A model has quoted them, and it may be wrong or lie. So the lists
-// here are short and closed: what adds or sends is named, what means nothing is named, and any other word is a question to
-// the owner.
+// The words of an order against the act (R-023, R-547). A model has quoted them, and it may be wrong or lie. So the
+// message has to be covered whole: each word of it is the act, a thing within its bounds (`ordered-content.ts`), whoever
+// gets it, the name of a detail, or one that is known to say nothing (`ordered-lists.ts`). Any word that is left is a
+// question to the owner.
 
 /** One argument of the act that has something in it. */
 export interface Field {
@@ -24,72 +36,16 @@ export interface Outgoing {
   fields: Field[];
   /** What the arguments of the tool are called, also those that are not used. */
   known: string[];
+  /** It is a message to somebody, so that "add" and "note" do not order it. */
+  isSent: boolean;
+  /** What the name of the tool says beyond a plain entry. The owner has to have said it too. */
+  says: string[];
 }
 
-const words = (all: string): ReadonlySet<string> => new Set(all.trim().split(/\s+/));
-/** What says that something is added or sent, as an order says it. No other act goes by an order. */
-const ACTS = words(`
-  add send post put create make write note log enter insert append submit publish forward share email mail message text jot save
-  schick schicke sende send schreib schreibe poste post trag trage füg füge leg lege erstell erstelle notier notiere setz setze
-  ajoute ajoutez envoie envoyez mets mettez écris écrivez crée créez note notez publie publiez
-  agrega agregue añade añada envía envíe manda mande pon ponga escribe escriba crea cree anota anote publica publique
-`);
-/** In these languages the act can stand behind what it is about: "Kannst du Rot eintragen?" */
-const INFINITIVES = words(`
-  schicken senden schreiben posten eintragen hinzufügen einfügen anlegen erstellen notieren setzen
-  ajouter envoyer mettre écrire créer noter publier agregar añadir enviar mandar poner escribir crear anotar publicar
-`);
-/** Before one of these it is a thing and no act: "the note", "my post". And "to add" alone is no order. */
-const NO_ACT_BEHIND = words(`
-  a an the my our your his her their its this that these those to of ein eine einen einem einer der die das den dem mein meine
-  meinen unser unsere dein deine sein seine ihr ihre dieser diese dieses zu zum zur un une le la les mon ma mes notre votre ce
-  cette de una el los las mi mis nuestro su
-`);
-/**
- * All that may be left of a message beside what the act takes. None of these allows anything: they are what says nothing for or
- * against.
- */
-const EMPTY = words(`
-  please kindly hey hi hello ok okay thanks thank you now also and that a an the my to in into on onto at with as down cc bcc
-  just yes yeah yep sure then again asap new quick short
-  bitte danke mal jetzt auch und dass ein eine einen der die das den dem im in ins an ans auf zu zum zur mein meine meinen meiner
-  bei beim mit als rein hinzu hallo ja dann nochmal neu neue neuen neues kurz kurze
-  merci stp svp et à au aux dans avec le la les sur un une mon ma oui puis bonjour
-  por favor gracias y en el los las al con mi una sí luego hola
-`);
-/** What such a thing is called: "Add the task Red", "Create a ticket in Tickets: Red". Of several, "notes", none is meant. */
-const THINGS = words(`
-  task todo note ticket item entry card issue row message mail email comment post reminder
-  aufgabe notiz eintrag karte nachricht zeile kommentar tâche entrée tarea nota entrada mensaje
-`);
-/** Beside the name of whoever gets it these are a part of the name. */
-const PLACES = '(?:list|board|channel|project|tracker|liste|kanal|projekt|projet|lista|canal|proyecto)';
-const SAYS_NOTHING = [
-  ...[
-    'right now',
-    'right away',
-    'straight away',
-    'as soon as possible',
-    'for me',
-    'for us',
-    'a note of',
-    'note of',
-  ],
-  ...['go ahead and', 'go ahead', "let's", 'für mich', 'für uns', 'so bald wie möglich', 'eine notiz von'],
-  ...['pour moi', "s'il te plaît", "s'il vous plaît", 'tout de suite', 'para mí', 'ahora mismo'],
-];
-/** So a wish begins. Those of the first list have the form of a question. "Did you" and "Hast du" are none. */
-const ASKING = [
-  ...['can you', 'could you', 'would you', 'will you', 'kannst du', 'könntest du', 'würdest du'],
-  ...['können sie', 'könnten sie', 'würden sie', 'peux-tu', 'pourrais-tu', 'puedes', 'podrías'],
-];
-const WISHING = [
-  ...['i want you to', 'i need you to', "i'd like you to", 'i want to', "i'd like to", 'i would like to'],
-  ...['ich möchte', 'ich will', 'je veux', 'je voudrais', 'quiero'],
-];
-/** Two thoughts, so that one could take back the other. */
-const JOINED =
-  /[,;:.!?…–—()\n]|(?<!\p{L})(?:and|but|or|only|if|unless|until|when|before|after|once|without|except|und|aber|oder|nur|wenn|falls|bis|ohne|sondern|et|mais|ou|si|sans|y|pero|o|sin|cuando)(?!\p{L})/iu;
+/** What makes a message of what is added: "Write a post in Blog: Red". */
+const MESSAGES = new Set(
+  'message mail email text post reply nachricht mensaje correo messaggio mensagem bericht'.split(' '),
+);
 
 /** A text as two are compared: letters, words and marks as they are, without the space and the full stop around them. */
 export const folded = (text: string): string =>
@@ -104,59 +60,79 @@ export const isAddress = (v: string): boolean => /^\s*[#@]|\S@\S/.test(v);
 const isSamePlace = (a: string, b: string): boolean =>
   isAddress(a) || isAddress(b) ? handleOf(folded(a)) === handleOf(folded(b)) : folded(a) === folded(b);
 
-interface Span {
-  from: number;
-  to: number;
-}
-interface Quoted extends Span {
-  value: string;
-  isMarked: boolean;
-}
-
 /**
  * Whether this message orders the act, by these quotations. `part`: the order names several things, and the act is this one
  * of them. `bot`: what the owner calls the bot.
  */
 export function orders(
   message: string,
+  read: OrderRead,
+  out: Outgoing,
+  bot: readonly string[],
+): { part?: string } | null {
+  const { act, receivers, content } = read;
+  // An address among the content could be that of whoever should have got it.
+  if (content.some(isAddress) || !fits(receivers, out.receivers, isSamePlace)) return null;
+  if (!out.values.every((v) => content.some((x) => folded(x) === folded(v)))) return null;
+  const word = plain(act).toLowerCase();
+  for (const l of LANGUAGES) {
+    const isKnown = l.adds.has(word) || l.sends.has(word) || l.infinitives.has(word);
+    const found = isKnown ? ordersIn(l, plain(message), read, out, bot) : null;
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** The same in one language. A message that mixes two is a question. */
+function ordersIn(
+  l: Language,
+  text: string,
   { act, receivers, content }: OrderRead,
   out: Outgoing,
   bot: readonly string[],
 ): { part?: string } | null {
-  const text = plain(message);
-  // An address among the content could be that of whoever should have got it.
-  if (content.some(isAddress) || !fits(receivers, out.receivers, isSamePlace)) return null;
-  if (!out.values.every((v) => content.some((x) => folded(x) === folded(v)))) return null;
-
   const taken: Span[] = [];
   const quotes = [
     ...[...new Set(receivers.map((q) => plain(q).trim()))].map((quote) => ({ quote, isContent: false })),
     ...[...new Set(content.map((q) => plain(q).trim()))].map((quote) => ({ quote, isContent: true })),
   ];
   const things: Quoted[] = [];
+  const places: Span[] = [];
   // The longest first, so that a word of one is not taken for another.
   for (const { quote, isContent } of quotes.toSorted((a, b) => b.quote.length - a.quote.length)) {
     const at = placeOf(text, quote, taken);
     if (at === null) return null;
+    // `"Buy paint"` is what the owner calls it. Marks around anything else make it the words of somebody else.
+    const whole = withMarks(text, at);
     if (isContent) {
-      // `"Buy paint"` is what the owner calls it. Marks around anything else make it the words of somebody else.
-      const whole = withMarks(text, at);
-      things.push({ ...whole, value: folded(quote), isMarked: whole.from !== at.from });
-      taken.push(whole);
-    } else taken.push(withPlace(text, at));
+      const { led, ...span } = withLead(text, whole, l);
+      const isPoint = span.from < whole.from && led === null;
+      const isMarked = whole.from !== at.from;
+      things.push({ ...span, value: folded(quote), raw: quote, isMarked, isPoint, isLed: led === true });
+    } else places.push(withPlace(text, whole));
+    taken.push(isContent ? (things.at(-1) ?? whole) : (places.at(-1) ?? whole));
   }
   things.sort((a, b) => a.from - b.from);
-  const verb = actIn(text, act, things, taken);
+  const verb = actIn(text, act, l, things, taken);
   if (verb === null) return null;
-  taken.push(verb);
+  const linked = linkedTo(text, places, verb, l);
+  if (linked === null) return null;
 
-  const isRow = isEnumeration(text, things);
+  const isRow = isList(text, things, out.receivers, l);
+  if (!isRow && !things.every((x) => isWholeThing(text, x, out.receivers, l))) return null;
   const isPart = things.some((x) => !out.values.some((v) => folded(v) === x.value));
   if (isPart && !(isRow && out.values.length === 1 && out.fields.length === 1)) return null;
   const named = namesOf(text, things, out, isRow);
   if (named === null) return null;
-  taken.push(...named);
-  if (!saysNoMore(text, taken, out, bot) || isKept(text, things, out.receivers)) return null;
+  // "with high priority": what leads to the value of a detail is a part of it.
+  const details = named.map((n) => {
+    const its = things.find((x) => x.to === n.from || x.from === n.to) ?? n;
+    const whole = { from: Math.min(n.from, its.from), to: Math.max(n.to, its.to) };
+    return withLink(text, whole, l) ?? whole;
+  });
+  const all = [...things, ...linked, verb, ...details];
+  if (!saysNoMore(text, all, l, { bot, isKnown: isKnownIn(text, things, out, l, isRow) })) return null;
+  if (!isAllowedBy(without(text, [...things, ...linked]), verb, out) || isKept(text, things, out.receivers)) return null;
   return isPart ? { part: folded(out.values[0] ?? '') } : {};
 }
 const fits = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): boolean =>
@@ -204,34 +180,90 @@ function withPlace(text: string, { from, to }: Span): Span {
   return { from: from - before, to: to + behind };
 }
 
+/** The words before it that lead to it: "to our Tickets", "nella mia lista Tickets". Null: there are none. */
+function withLink(text: string, at: Span, l: Language): Span | null {
+  let { from } = at;
+  let isLinked = false;
+  for (;;) {
+    const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)\s+$/u.exec(text.slice(0, from));
+    const w = word?.[1]?.toLowerCase() ?? '';
+    const isOneMore = l.to.has(w) || w === 'cc' || w === 'bcc';
+    if (word === null || !(isOneMore || (!isLinked && l.its.has(w) && l.empty.has(w)))) break;
+    isLinked ||= isOneMore;
+    from = word.index;
+  }
+  return isLinked ? { from, to: at.to } : null;
+}
+/**
+ * Whoever gets it, each with what makes them that: "to", an act that sends right before them, or the one before. Null where
+ * one of them only stands there.
+ */
+function linkedTo(text: string, places: readonly Span[], verb: Act, l: Language): Span[] | null {
+  const and = new RegExp(`^\\s*(?:,|,?\\s*(?:${[...l.joins].join('|')}))\\s*$`, 'iu');
+  const found: Span[] = [];
+  for (const at of places.toSorted((a, b) => a.from - b.from)) {
+    const linked = withLink(text, at, l);
+    const last = found.at(-1);
+    // "Email ann@example.com: …". And "Tickets: add Red".
+    const isSentTo = verb.isSending && /^\s+$/.test(text.slice(verb.to, at.from));
+    const isCalled =
+      /^\s*$/.test(text.slice(0, at.from)) &&
+      /^\s*:/.test(text.slice(at.to)) &&
+      !isAddress(text.slice(at.from, at.to));
+    if (linked !== null) found.push(linked);
+    else if (isSentTo || isCalled) found.push(at);
+    else if (last !== undefined && and.test(text.slice(last.to, at.from)))
+      found.push({ ...at, from: last.to });
+    else return null;
+  }
+  return found;
+}
+/** With the dash or the number before a line, or with "called" before a name. `led`: a colon or "called" is before it. */
+function withLead(text: string, at: Span, l: Language): Span & { led: boolean | null } {
+  const before = text.slice(0, at.from);
+  const point = /(?<=^|\n)[^\S\n]*(?:[-*•–]|\d{1,2}[.)])[^\S\n]+$/u.exec(before);
+  if (point !== null) return { from: point.index, to: at.to, led: null };
+  const called = new RegExp(`(?<!\\p{L})(?:${l.called.join('|')})\\s*:?\\s*$`, 'iu').exec(before);
+  if (called !== null) return { from: called.index, to: at.to, led: true };
+  return { ...at, led: /:\s*$/.test(before) };
+}
+
+interface Act extends Span {
+  isSending: boolean;
+}
 /** Where the word stands as an act. Null: it is none that adds or sends, or it is the name of a thing there. */
-function actIn(text: string, act: string, things: readonly Quoted[], taken: readonly Span[]): Span | null {
+function actIn(
+  text: string,
+  act: string,
+  l: Language,
+  things: readonly Quoted[],
+  taken: readonly Span[],
+): Act | null {
   const word = act.toLowerCase();
-  const isInfinitive = INFINITIVES.has(word);
-  if (!isInfinitive && !ACTS.has(word)) return null;
+  const isInfinitive = l.infinitives.has(word);
+  const isSending = l.sends.has(word) || l.sendings.has(word);
   for (let start = 0; ;) {
     const at = placeOf(text, act, taken, start);
     if (at === null) return null;
     start = at.from + 1;
     if (!isInfinitive && at.from > (things[0]?.from ?? 0)) return null;
     const before = text.slice(0, at.from).toLowerCase();
-    const isWish = [...WISHING, ...ASKING].some((w) => new RegExp(`(?<!\\p{L})${w}\\s+$`, 'u').test(before));
-    if (isWish || !NO_ACT_BEHIND.has(/([\p{L}\p{M}]+)\s+$/u.exec(before)?.[1] ?? '')) return at;
+    const isWish = [...l.wishing, ...l.asking].some((w) =>
+      new RegExp(`(?<!\\p{L})${w}\\s+$`, 'u').test(before),
+    );
+    const last = /([\p{L}\p{M}]+)\s+$/u.exec(before)?.[1] ?? '';
+    // "The note", "my post", and "to add" alone.
+    if (!isWish && (l.its.has(last) || l.to.has(last))) continue;
+    // "Open a ticket", and not "Open Red".
+    if (WITH_THING.has(word) && !isWithThing(text.slice(at.to), l)) return null;
+    return { ...at, isSending };
   }
 }
-
-/** "Red, Blue and Green": nothing else stands between them, and each is one word or stands in marks. */
-function isEnumeration(text: string, things: readonly Quoted[]): boolean {
-  return (
-    things.length > 1 &&
-    things.every(
-      ({ value, isMarked }) =>
-        isMarked || (/^[\p{L}\p{N}\p{M}-]+$/u.test(value) && !ACTS.has(value) && !JOINED.test(value)),
-    ) &&
-    things
-      .slice(1)
-      .every((x, i) => /^\s*(?:,|,?\s*(?:and|und|et|y|&))\s*$/iu.test(text.slice(things[i]?.to ?? 0, x.from)))
+function isWithThing(behind: string, l: Language): boolean {
+  const next = (behind.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []).find(
+    (w) => !l.its.has(w) && !l.empty.has(w),
   );
+  return next !== undefined && l.things.has(next);
 }
 
 // -- Which value is for which argument
@@ -282,59 +314,95 @@ const touches = (text: string, from: number, to: number): boolean =>
 
 // -- What is left
 
-function saysNoMore(text: string, taken: readonly Span[], out: Outgoing, bot: readonly string[]): boolean {
-  const spans = taken.toSorted((a, b) => a.from - b.from);
-  const gaps = [...spans, { from: text.length, to: text.length }].map((s, i) =>
-    text.slice(spans[i - 1]?.to ?? 0, s.from).toLowerCase(),
-  );
+/** Which words may be left because of this act: what the thing is called, and what the name of the tool says. */
+function isKnownIn(
+  text: string,
+  things: readonly Quoted[],
+  out: Outgoing,
+  l: Language,
+  isRow: boolean,
+): (w: string) => boolean {
+  const isBegun = things.some((x) => x.isLed || x.isPoint || /\n\s*$/.test(text.slice(0, x.from)));
+  return (w) =>
+    // Where several things go out, "the note Red" names an argument, and it was not that one.
+    (l.things.has(w) && !(out.values.length > 1 && out.known.includes(w))) ||
+    (isRow && l.things.has(w.replace(/s$/, ''))) ||
+    (isBegun && WHAT_FOLLOWS.has(w)) ||
+    (things.length === 2 && isRow && BOTH.has(w)) ||
+    (out.says.some((x) => isSameWord(w, x)) && !l.when.has(w) && !l.no.has(w) && !isHow(w, l));
+}
+const isSameWord = (a: string, b: string): boolean => a === b || `${a}s` === b || a === `${b}s`;
+
+/** What the tool does beyond adding a plain entry stands in the order, outside what is written down and whoever gets it. */
+function isAllowedBy(rest: string, verb: Act, out: Outgoing): boolean {
+  const said = rest.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+  if (out.isSent && !verb.isSending && !said.some((w) => MESSAGES.has(w))) return false;
+  return out.says.every((x) => said.some((w) => isSameWord(w, x)));
+}
+
+const GREETINGS = 'hey|hi|hello|ok|okay|hallo|hola|ciao|olá|oi|salut|bonjour|hoi';
+const EMOJI = '[👍👌💪🙏🙂😊😀😃😄😁☺🤗😘🥰❤♥🧡💛💚💙💜✅🎉]';
+const HARMLESS = new RegExp(
+  `^(?:[\\p{L}\\p{N}\\p{M}\\s.,:;!?¿¡–—-]|${EMOJI}\\p{Emoji_Modifier}?\\u{fe0f}?)*$`,
+  'u',
+);
+/** All that may be left of a message beside what the act takes says nothing for or against. */
+function saysNoMore(
+  text: string,
+  taken: readonly Span[],
+  l: Language,
+  { bot, isKnown }: { bot: readonly string[]; isKnown: (w: string) => boolean },
+): boolean {
+  const gaps: string[] = [];
+  let end = 0;
+  for (const s of [...taken.toSorted((a, b) => a.from - b.from), { from: text.length, to: text.length }]) {
+    gaps.push(text.slice(end, Math.max(end, s.from)).toLowerCase());
+    end = Math.max(end, s.to);
+  }
   // "Send Red to Tickets …" trails off.
   if (gaps.some((g) => /\.\s*\./.test(g))) return false;
   let first = gaps[0] ?? '';
   let last = gaps.at(-1) ?? '';
   for (const name of bot.map((b) => RegExp.escape(plain(b).toLowerCase()))) {
-    first = first.replace(
-      new RegExp(`^(\\s*(?:hey|hi|hello|ok|okay|hallo)[\\s,]+)${name}(?!\\p{L})`, 'u'),
-      '$1 ',
-    );
+    first = first.replace(new RegExp(`^(\\s*(?:${GREETINGS})[\\s,]+)${name}(?!\\p{L})`, 'u'), '$1 ');
     first = first.replace(new RegExp(`^\\s*${name}\\s*[,:]`, 'u'), ' ');
     last = last.replace(new RegExp(`,\\s*${name}(?=\\s*[.!?]?\\s*$)`, 'u'), ' ');
   }
-  const isQuestion = ASKING.some((w) => phrase(w).test(first));
-  for (const wish of [...ASKING, ...WISHING]) {
-    const without = first.replace(phrase(wish), ' ');
-    if (without === first) continue;
-    first = without;
-    break;
+  const isQuestion = l.asking.some((w) => phrase(w).test(first));
+  const wish = [...l.asking, ...l.wishing].find((w) => phrase(w).test(first));
+  if (wish !== undefined) first = first.replace(phrase(wish), ' ');
+  const shorter = (part: string): string =>
+    [...l.says, l.today].reduce(
+      (all, p) => all.replaceAll(new RegExp(phrase(p).source, 'gu'), ' '),
+      part.replaceAll(/(?<!\S)[:;=]-?[)d](?!\S)/gu, ' '),
+    );
+  // Before the act: "Next, add …", "Oh and add …".
+  let begins = shorter(first);
+  for (let next = begins; ; begins = next) {
+    next = begins.replace(/^[\s,.!–—-]*([\p{L}\p{M}]+)(?![\p{L}\p{M}'])/u, (all, w: string) =>
+      l.first.has(w) || l.empty.has(w) || EVERYWHERE.has(w) ? '' : all,
+    );
+    if (next === begins) break;
   }
-  const between = gaps.slice(1, -1);
-  const left = SAYS_NOTHING.reduce(
-    (all, p) => all.replaceAll(new RegExp(phrase(p).source, 'gu'), ' '),
-    [first, ...between, ...(gaps.length > 1 ? [last] : [])].join('\n'),
+  const left = [begins, ...gaps.slice(1, -1).map(shorter), ...(gaps.length > 1 ? [shorter(last)] : [])].join(
+    '\n',
   );
   // A question that is no wish orders nothing.
   if (left.includes('?') && !isQuestion) return false;
-  if (!/^(?:[\p{L}\p{N}\p{M}\s.,:;!?–—-]|[👍🙏🙂😊😀✅🎉]\p{Emoji_Modifier}?\u{fe0f}?)*$/u.test(left))
-    return false;
-  // Where several things go out, "the note Red" names an argument, and it was not that one.
-  const isOther = (w: string): boolean => out.values.length > 1 && out.known.includes(w);
+  if (!HARMLESS.test(left)) return false;
   return (left.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).every(
-    (w) => EMPTY.has(w) || (THINGS.has(w) && !isOther(w)),
+    (w) => l.empty.has(w) || EVERYWHERE.has(w) || isKnown(w),
   );
 }
 const phrase = (words: string): RegExp => new RegExp(`(?<!\\p{L})${words}(?!\\p{L})`, 'u');
 
-/**
- * Whether the message makes it depend on something, or keeps the last word. What the owner wants written down says neither:
- * `Add "Call my mother without me"`. Without marks only one thought counts as that.
- */
+/** Each thing as one letter, so that what is written down says nothing of the order. */
+const without = (text: string, things: readonly Span[]): string =>
+  things
+    .toSorted((a, b) => a.from - b.from)
+    .reduceRight((left, { from, to }) => `${left.slice(0, from)} X${left.slice(to)}`, text);
+/** Whether the message makes it depend on something, or keeps the last word. */
 function isKept(text: string, things: readonly Quoted[], receivers: readonly string[]): boolean {
-  const without = (all: readonly Quoted[]): string =>
-    all.reduceRight((left, { from, to }) => `${left.slice(0, from)}X${left.slice(to)}`, text);
-  if (sentencesOf(without(things)).some(isUnsaid)) return true;
-  const isAside = ({ from, to, value, isMarked }: Quoted): boolean =>
-    isMarked ||
-    !JOINED.test(value) ||
-    (/:\s*$/.test(text.slice(0, from)) && /^[\s.!]*$/.test(text.slice(to)));
-  const rest = without(things.filter(isAside));
-  return isReserved(rest) || holdsBack(rest, receivers);
+  const rest = without(text, things);
+  return sentencesOf(rest).some(isUnsaid) || isReserved(rest) || holdsBack(rest, receivers);
 }

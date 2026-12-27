@@ -332,17 +332,26 @@ thing only: whether the owner ordered exactly this.
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
   ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
   for another reason still asks.
-- **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
-  order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
-  else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
-  thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
-  what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
-  list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
-  gone out by a message, or an act of the same kind in its work, the next one asks. An order that names several things,
-  each one word or in quotation marks, covers each of them once. Any refusal on a card of this work ends the order, and so
-  does an answer to a question there. No clock says which came first, as it can be put back: what happened in the work
-  before a newer message counts too. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
-  this" and names the message (`action.state.ordered`).
+- **What code holds an order against (CHANGES 1404 and 1421).** The message has to be covered whole. Each word of it is the
+  act, a thing to add or send, whoever gets it with the word that leads to them, the name of a detail, or one of a closed
+  list that says nothing for or against. Any word that is left asks. The lists are kept by language, and a message in two
+  languages asks. **Code sets the bounds of a thing, and the model does not.** In quotation marks it is whatever the owner
+  wrote. Without them it is one line and one sentence. Behind a colon or "called" it asks when something after a comma could
+  be for the bot ("Red, but only if …", "Red, tomorrow"); inside the sentence it asks when any word in it says when, how or
+  whether. Several things need their "and", with no comma behind the last, or a line for each, and none of them is a word of
+  that kind. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for
+  the thing itself.
+- **Which tool an order reaches.** Its name says that it adds or sends. Every other word of the name is a plain entry (note,
+  task, comment), the name of the service, or a word that the owner has said outside of what is written down. "Add", "save"
+  and "note" order no message to somebody. Money, orders, members, roles, permissions, links, keys, publishing and sharing go
+  by no order. An argument that the schema does not name asks, and so does one that is empty, unless it holds what the server
+  takes by itself. Text typed into a page always asks.
+- **An order is used once.** When something has gone out by a message, in whichever work, the next act by it asks. An order
+  that names several things covers each of them once. An act of the same kind in its work by another yes, a refusal on a card
+  and an answer to a question there end the order too, if they came after the message. No clock says so, as it can be put
+  back: the message keeps the ids of what had happened in the work when it came (`messages.work_note`), and whatever else is
+  found there came later. Without that note, as in older data, all of it counts. The model has 8 seconds for everything, the
+  search for it included. What went out by an order says "You ordered this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
 - **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
