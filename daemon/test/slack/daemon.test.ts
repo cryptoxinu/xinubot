@@ -80,7 +80,10 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
     [['ok', 'New messages in Slack']],
   );
   // The clock of this test goes on by a minute at a time.
-  assert.match(reading[0]?.detail ?? '', /^Every conversation was read within the last (minute|2 minutes)\.$/);
+  assert.match(
+    reading[0]?.detail ?? '',
+    /^Every conversation was read within the last (minute|2 minutes)\.$/,
+  );
   const [draft, ...others] = x.cards();
   assert.ok(draft !== undefined, x.given().slice(-3000));
   assert.deepEqual(others, []);

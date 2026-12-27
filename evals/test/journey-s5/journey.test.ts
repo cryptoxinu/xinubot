@@ -72,7 +72,12 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     call('send_card', {
       ...{ op: 'digest', title: 'Everything from Slack', range: { from: 1, to: 2 }, leftOut: 0 },
       items: [
-        item('Dana wants the offer signed today', refOf('C0TEAM', asks[0]?.ts, begun.ts), 'In one line.', true),
+        item(
+          'Dana wants the offer signed today',
+          refOf('C0TEAM', asks[0]?.ts, begun.ts),
+          'In one line.',
+          true,
+        ),
         item('Kim asks which room', refOf('C0PLAN', asks[1]?.ts), 'In one line.', true),
         item('Dana asks for the key', refOf('D0DANA', asks[2]?.ts), 'In one line.', true),
         item('The launch is on Monday', refOf('C0PLAN', decided[0]?.ts), 'Decided: in one line.'),
@@ -115,8 +120,7 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
   // One is put away, and the others stay.
   const itemOf = (title: string) => card.items.find((i) => i.title === title) ?? assert.fail(title);
   const away = itemOf('Dana asks for the key');
-  const putAway = (): Promise<JsonObject> =>
-    d.phone.answer(cardId, { action: 'dismiss', item: away.id });
+  const putAway = (): Promise<JsonObject> => d.phone.answer(cardId, { action: 'dismiss', item: away.id });
   await putAway();
   await assert.rejects(putAway(), { code: 'conflict' }, 'that item is done');
   assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', cardId)[0]?.['state'], 'open');
@@ -146,7 +150,7 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     {
       // The bot answers what it was given, and knows no other name of it.
       get events() {
-        const found = /"thread":(\{[^{}]*\})/.exec(textOf(d.script.seen.at(-1)))?.[1] ?? '{}';
+        const found = /"thread":(\{[^{}]*\})/.exec(textOf(d.script.seen.at(-1)).replaceAll('\\"', '"'))?.[1] ?? '{}';
         const thread = JSON.parse(found) as { conversation?: string };
         return call('draft_message', {
           ...{ op: 'draft', channel: 'slack', brief: 'the key is at the front desk', thread },
@@ -156,8 +160,10 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     },
     says('It is on the card.'),
   );
-  const opened = await d.phone.answer(cardId, { item: question.id, action: 'draft_reply' });
-  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ?', String(opened['threadId']));
+  const opened = (await d.phone.answer(cardId, {
+    ...{ item: question.id, action: 'draft_reply' },
+  })) as { threadId: string };
+  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ?', opened.threadId);
   assert.equal(await d.settled(String(run?.['id'])), 'succeeded', d.lines.slice(-8).join(''));
   const [draft, ...more] = x.cards();
   assert.ok(draft !== undefined && more.length === 0, x.given().slice(-3000));
