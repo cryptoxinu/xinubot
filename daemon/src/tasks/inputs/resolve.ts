@@ -5,7 +5,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
-import { type Read, readIn } from './values.ts';
+import { type Read, movedBy, readIn, shiftIn } from './values.ts';
 
 export type From = 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer';
 export interface InputValue {
@@ -111,6 +111,19 @@ export function resolveInputs(
     }
     return { value: null, isDoubtful: false };
   };
+  /** The days of an earlier message, moved by every message since. Null: this message moves nothing. */
+  const moved = (i: TaskInput): string | null => {
+    const shifts = now.map((x) => shiftIn(x.words)).filter((n) => n !== null);
+    if ((i.type !== 'days' && i.type !== 'date') || shifts.length === 0) return null;
+    let days = shifts.reduce((sum, n) => sum + n, 0);
+    for (const { words, day } of before) {
+      const { value, isDoubtful } = readIn(i, words.replace(title, ' ').trim(), day);
+      if (isDoubtful) return null;
+      if (value !== null) return movedBy(value, days);
+      days += shiftIn(words) ?? 0;
+    }
+    return null;
+  };
   for (const i of task.inputs) {
     const given = known.find((k) => k.name === i.name && k.from === 'answer');
     const said = find(i, now);
@@ -122,6 +135,8 @@ export function resolveInputs(
     const sources: [From, () => string | null][] = [
       ['answer', () => given?.value ?? null],
       ['message', () => said.value],
+      // "And a day earlier?" moves the days that were said before it.
+      ['message', () => moved(i)],
       ['thread', () => (i.type === 'text' ? null : find(i, before).value)],
       ['memory', () => remembered(r, i, w)],
       ['default', () => i.assume?.value ?? null],
