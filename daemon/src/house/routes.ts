@@ -73,9 +73,9 @@ export function mountHouse(o: {
   const pairing = new Set<string>();
 
   mount<RouteInput, HouseView>('GET /house', {
-    handle(t) {
+    handle(t, _, c) {
       house().refresh(t);
-      return ok(house().view(t));
+      return ok(house().view(t, c.deviceId));
     },
   });
 
@@ -133,7 +133,10 @@ export function mountHouse(o: {
         let status: Parameters<typeof note>[0] = 'failed';
         try {
           const given = proof.code === undefined ? {} : { code: proof.code };
-          const { why, ...answer } = await house().pair(given, candidate);
+          const { why, ...answer } = await house().pair(given, candidate, {
+            deviceId: c.deviceId,
+            clientOpId,
+          });
           status = why === undefined ? answer.state : `${FAILED}${why}`;
           return answer;
         } finally {

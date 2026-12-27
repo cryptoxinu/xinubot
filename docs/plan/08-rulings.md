@@ -1293,6 +1293,25 @@ What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a 
 automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
 talk opens one of these to all devices.
 
+The rest of the same rule (CHANGES 1391):
+
+1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
+   named in a private talk is used there and becomes nobody's usual town.
+2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
+   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
+   on, and "From now on" in a private talk makes a sheet of its own.
+3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
+   work, its history and its Undo are for the device of that work, also after the work was opened to all.
+4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
+5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
+   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
+   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
+   work takes another free name, the same one each time.
+
+Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
 `Effects` has `freeze` for the slow part and `insert` for that transaction. A change in between proposes nothing and
@@ -2951,25 +2970,38 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
    They are one item, so no order and no limit parts them. A talk
-   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
-   more.
+   that already holds one side is given both at its next turn. Of a side that the bot may not know it is told only that
+   there is a doubt. Where such an item has no room the block says that there is more. The row that a search found, and a
+   value that the question names, are always among the sides that are shown.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
-   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
-   only when those words stand in that very message of the owner and the row is still open; then the older one is told
-   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
-   answer and an error leave them rivals.
-4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
-   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes an
+   answer only when those words are at least a whole clause of three words or more in that very message of the owner, and
+   that clause is the one that was read or holds the new value; a word or two that stand there by chance never. Then
+   "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
+   which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
+   error leave them rivals.
+4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
+   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
+   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
+7. **Whoever reads a value outside recall asks one function** (`standingOf` in `memory/now.ts`), never a key by itself: it
+   gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
+   An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
+   owner's name under a text is the newest one.
+8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
+   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
+   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
+   what it was said of.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
@@ -5966,7 +5998,7 @@ device, or read a file. Its digest is what he signed, and a change asks again.
 | `lock` | locked, unlocked, jammed | lock, unlock |
 | `cover` | 0 (closed) to 100 (open); moving | set, stop |
 | `sensor` | motion, contact, temperature, humidity, light, leak, smoke, gas, battery, a button's press | none |
-| `media` | playing, paused, volume 0 to 100, a title | play, pause, volume |
+| `media` | playing, paused, volume 0 to 100, a title; of a speaker that says so also who it is by, whether it is the radio, and which parts play along | play, pause, volume; where `limits.plays` names them also the next title, the radio, a step louder or quieter, and playing along or alone (CHANGES 1380) |
 | `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
 | `energy` | watts now, kilowatt-hours counted | none |
 | `camera` | present | none for a bot, a rule or a view; the owner's own look (R-639) |
@@ -6199,6 +6231,9 @@ a device tells, so nothing polls.
 3. **A restart in the middle.** A firing is an occurrence of L19: not lost, not twice. Each act is a value to set,
    so doing it again changes nothing. A firing that is older than its window when the host is back (5 minutes
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
+   The first word of a thing that nobody has heard for longer than that window says how it is and not when it
+   became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
+   starts the rule.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
@@ -10358,6 +10393,24 @@ by it; never a second dialling), `call.first_sentence`, `call.callback_number`, 
 dear voice stays under the signed amount; the look-ups before the sheet stand on their own line; no price of the voice:
 0 calls).
 
+**R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
+step 8 alone.
+
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
+   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
+   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
+   ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
+   tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
+   when a part cannot be wired, since a test may not look better than it is.
+3. **A module names in `requires` only ports of core modules,** and in `wants` those of the others. Whoever uses one that
+   is not there answers "Not available now". A test fails when a module requires a port that may be missing.
+4. **A protection never falls away with its part.** Whatever is judged, limited, redacted or asked for by a missing part
+   stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
+   skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
+   meanwhile is written down and counts before the first routine begins again.
+
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
 
@@ -10406,3 +10459,34 @@ yes and once after it), `place.one_request` (few results, none, and a service th
 time), `place.away` (lock, background, permission taken back, each before and after the question), `place.whose_run` (a
 child, a hand-off, an automation, another run of the owner, a message from a Mac), `place.not_kept` (no coordinate at
 either rounding in the database, the files, the logs, a backup set or a model request), `place.usual_town`.
+
+**R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
+until the desk has seen it work with a real account.
+
+1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
+   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
+   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
+   is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
+   repository is not used, also when it has the name now.
+3. **A token that only reads.** It is a connection of its own, with Actions, Pull requests and Contents to read. The
+   connection test reads one thing of each kind and says in plain words what is missing. A token with less is not refused.
+4. **Code reads, the model gets no tools.** Before the run code reads the end of the log and the change of the very commit
+   that failed, and says so when the branch has moved on. That is text from outside, and private: secrets are masked, and
+   its labels go wherever it goes.
+5. **The answer reaches the owner.** Code makes one card of the words of such a run, in the chat of its bot, and the
+   attention budget decides whether it makes a sound. An empty or broken answer gives a card that names the failed check,
+   with its link. This holds for every source whose runs have no tools.
+6. **Off is off.** Without its source nothing runs, is spent or is told, and what was found goes on once it is back. A
+   run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
+   for every source: missing is never the same as confirmed.
+7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
+   seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
+8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
+   confirmation takes at most 40 reads and the details at most 28, and the repositories take turns.
+9. **Everything from the account can go** (R-042): also the message of a run that never took a step, and the notices.
+
+*Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
+`github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
+`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.

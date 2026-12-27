@@ -1,4 +1,5 @@
 import type { Operation, SignedOperation } from '@xinu/proto';
+import { isPaused } from '../../engine/rows.ts';
 import type { PauseSwitch } from '../../engine/types.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Parts } from '../parts.ts';
@@ -24,10 +25,13 @@ export function mountSystem(p: Parts): void {
     after: () => pause().after(),
   });
 
-  mount<RouteInput<SignedOperation>, { paused: boolean }>('POST /resume', {
+  // Each holder lets go of its own hold alone (CHANGES 1366). `held`: a sentence for each that still holds it.
+  mount<RouteInput<SignedOperation>, { paused: boolean; held?: string }>('POST /resume', {
     handle(t, _q, c) {
-      pause().write(t, false, c.deviceId);
-      return { status: 200, response: { paused: false } };
+      if (c.signed?.kind === 'resume' && c.signed.only === 'restart') h().port('hostReturn').cancel(t);
+      else pause().write(t, false, c.deviceId);
+      const held = pause().stillHeld(t);
+      return { status: 200, response: { paused: isPaused(t), ...(held === null ? {} : { held }) } };
     },
     after: () => pause().after(),
   });

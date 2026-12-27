@@ -29,6 +29,7 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
@@ -227,6 +228,10 @@ export async function wholeDaemon(
     broken?: string;
     /** The modules of these names are not there. */
     without?: string[];
+    /** The module of this name fails while it is wired. */
+    unwired?: string;
+    /** The module of this name is not there, and the start knows that it ought to be. */
+    missing?: string;
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -255,7 +260,7 @@ export async function wholeDaemon(
       return { cancel };
     },
   };
-  const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
+  const { log, requireWhole } = hearsLeftOut(createLogger({ write: (l) => lines.push(l), clock, redactor }));
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
   const known = more.flatMap((s) =>
@@ -358,8 +363,12 @@ export async function wholeDaemon(
   const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
   const browser = o.browser === undefined ? {} : { browser: o.browser };
   const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
+  const tears = (): void => {
+    throw new Error('broken by the test');
+  };
   const running = await start({
     ...{ clock, log },
+    ...(o.missing === undefined ? {} : { expects: [o.missing] }),
     entries: [
       ...shipped(
         {
@@ -384,13 +393,14 @@ export async function wholeDaemon(
         },
         () => link,
       )
-        .filter((e) => !(o.without ?? []).includes(e.module.name))
+        .filter((e) => !(o.without ?? []).includes(e.module.name) && e.module.name !== o.missing)
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
           return { ...e, module };
         })
-        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
+        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e))
+        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e)),
       { module: extra },
     ],
     steps: {
@@ -444,6 +454,8 @@ export async function wholeDaemon(
       assert.deepEqual(left(), [], 'the daemon has stopped, and these timers go on');
     }));
   onEnd(t, stop);
+  // Without the part that a test takes out, others may be out as well.
+  if (o.unwired === undefined && o.missing === undefined) requireWhole();
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();

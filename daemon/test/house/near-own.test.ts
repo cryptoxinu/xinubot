@@ -296,14 +296,14 @@ test('house.lifecycle.unsure: home again after nobody knew the network, an act o
 });
 
 /** Connections as far as an act and a look need it. `key`: waited for before anybody has the key of the account. */
-function played(key: { ready: Promise<void> }) {
+function played(key: { ready: Promise<void> }, synced: string[] = []) {
   const c = { entry: () => KEY };
   return {
     async use(_: string, __: string, fn: (c: unknown, s: AbortSignal) => Promise<unknown>) {
       await key.ready;
       return fn(c, new AbortController().signal);
     },
-    noteSync: () => undefined,
+    noteSync: (id: string) => void synced.push(id),
     reportFailure: () => undefined,
   } as unknown as Connections;
 }
@@ -366,6 +366,35 @@ test('house.lifecycle.look: home again the lamp is really asked, also when a loo
   looks[0]?.reject(givenUp());
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(reach(), 'ok');
+});
+
+test('house.lifecycle.sync: an answer that came after its account was paused is no sync of it', async (t) => {
+  const looks: PromiseWithResolvers<ServiceSaid>[] = [];
+  t.mock.method(ByNear.prototype, 'ask', (_: string, __: ServiceAsk, what: NearAsk) => {
+    if (what === 'act') return new Promise(() => undefined);
+    const look = Promise.withResolvers<ServiceSaid>();
+    looks.push(look);
+    return look.promise;
+  });
+  const synced: string[] = [];
+  const h = await fakeHouse(t, {
+    near: NOBODY,
+    connections: () => played({ ready: Promise.resolve() }, synced),
+  });
+  const { account } = await tappedLamp(h);
+  const accounts = h.house.accounts ?? assert.fail('no maker accounts');
+  const answers = async (): Promise<void> => {
+    const n = looks.length;
+    const look = accounts.look(account);
+    await until('it asks', () => looks.length === n + 1);
+    if (n === 1) h.store.tx((x) => x.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([account]));
+    looks[n]?.resolve({ status: 200, body: { mac: MAC, name: 'Lamp', on: true } });
+    await look;
+  };
+  await answers();
+  assert.deepEqual(synced, [account]);
+  await answers();
+  assert.deepEqual(synced, [account], 'nobody has taken this answer');
 });
 
 test('house.near.may: no connector is for a hub, a lock, a thing of others or one that is not there alone', async (t) => {

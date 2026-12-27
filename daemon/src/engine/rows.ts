@@ -119,27 +119,58 @@ export const wasThereFirst = (m: string): string =>
        AND e.payload ->> '$.state' = 'running' AND e.seq < c.seq)`;
 
 export const EXPECTED_BACK = 'expected_back_at';
-/** Whose word the present pause is: a device, `host`, or a part of the daemon. */
-export const PAUSED_BY = 'paused_by';
 export function meta(r: Reader, key: string): string | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
   return row === undefined ? null : String(row['value']);
 }
 export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
+
 /** Those who pause it to change the build, and let go of it again by themselves. */
 export const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
-/** The pauses of the host itself: before a restart of the Mac, and on an empty battery (L85b). */
-export const OF_THE_HOST: ReadonlySet<string> = new Set(['restart', 'power']);
-/** Nobody has stopped the runs then, so what is at work is put down where it is and goes on afterwards. */
-export const isParking = (r: Reader): boolean => isPaused(r) && OF_THE_HOST.has(meta(r, PAUSED_BY) ?? '');
-/** In the place of the process that holds a run: put down on purpose, so that taking it up again counts as no crash. */
-export const PARKED = 'parked';
 /** After a way back only the owner lets the bots go on. So no later update may end this pause as one of its own. */
 export const WAY_BACK = 'way_back';
+
+/** Who can hold everything back. Each lets go of its own hold alone, and work goes on when nobody holds it any more. */
+export type Holder = 'owner' | 'update' | 'restart' | 'power';
+const HOLDERS: readonly Holder[] = ['owner', 'update', 'restart', 'power'];
+/** In `meta` a row for each hold, whose value is who asked for it: a device, `host`, or a part of the daemon. */
+export const HELD_BY = 'paused_by.';
+/** Whatever is no part that lets go by itself waits for the owner, as a restore does. */
+export const holderOf = (by: string): Holder =>
+  OF_AN_UPDATE.has(by) ? 'update' : by === 'restart' || by === 'power' ? by : 'owner';
+
+/** Who holds everything back now, the owner first. A pause of which nobody is known is ended by the owner alone. */
+export function holdsOf(r: Reader): { holder: Holder; by: string }[] {
+  if (!isPaused(r)) return [];
+  const all = HOLDERS.flatMap((holder) => {
+    const by = meta(r, `${HELD_BY}${holder}`);
+    return by === null ? [] : [{ holder, by }];
+  });
+  return all.length === 0 ? [{ holder: 'owner', by: '' }] : all;
+}
+export const isHeldBy = (r: Reader, holder: Holder): boolean => holdsOf(r).some((h) => h.holder === holder);
+
+/** The holds of the Mac itself: before a restart of it, and on an empty battery (L85b). */
+const OF_THE_HOST: ReadonlySet<Holder> = new Set(['restart', 'power']);
+/** Nobody has stopped the runs then, so what is at work is put down where it is and goes on afterwards. */
+export function isParking(r: Reader): boolean {
+  const all = holdsOf(r);
+  return all.length > 0 && all.every((h) => OF_THE_HOST.has(h.holder));
+}
+/**
+ * In the place of the process that holds a run: to be put down on purpose, and put down. It is written with the pause, so
+ * that taking it up again counts as no crash, whatever happens on the way. Until it is put down its worker may still
+ * write what it had on its way.
+ */
+export const PARKING = 'parking';
+export const PARKED = 'parked';
+
+/** An update alone holds it, or the way back from one: nobody has stopped what waits. */
 export function isPausedForUpdate(r: Reader): boolean {
-  const by = meta(r, PAUSED_BY) ?? '';
-  return isPaused(r) && (OF_AN_UPDATE.has(by) || by === WAY_BACK);
+  const all = holdsOf(r);
+  const own = all.find((h) => h.holder === 'owner');
+  return own === undefined ? all.some((h) => h.holder === 'update') : own.by === WAY_BACK;
 }
 
 /**

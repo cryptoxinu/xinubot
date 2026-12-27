@@ -3,6 +3,7 @@ import { type Reader, meta } from '../engine/rows.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
+import { forRun } from '../policy/mandates/audience.ts';
 import { everydayOf, readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -25,8 +26,8 @@ export function lastSign(r: Reader): number | null {
 /** Work under a mandate has its own days. Other work never has more than the usual limit, whatever a sheet says. */
 function limitOf(r: Reader, run: Run): number {
   if (run.mandate !== undefined) return readMandate(r, run.mandate).awayDays * DAY_MS;
-  const own = everydayOf(r, run.bot, run.space)?.awayDays;
-  return own === undefined ? SILENCE_MS : Math.min(SILENCE_MS, own * DAY_MS);
+  const sheets = [null, forRun(r, run.id)].map((whose) => everydayOf(r, run.bot, run.space, whose));
+  return Math.min(SILENCE_MS, ...sheets.flatMap((m) => (m === null ? [] : [m.awayDays * DAY_MS])));
 }
 
 /** Whether a run that nobody attends may have an effect outside now (rule 31 of L19). */

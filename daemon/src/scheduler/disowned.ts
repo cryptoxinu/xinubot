@@ -1,14 +1,14 @@
-import { ACTIVE, runsWhere } from '../engine/rows.ts';
 import { named } from '../gateway/card-lines.ts';
 import type { Disowned } from '../gateway/ports.ts';
-import { type Tx, openOf } from '../store/index.ts';
+import type { Tx } from '../store/index.ts';
 import type { Holds } from './holds.ts';
-import { type Stored, automationsWhere, findAutomation } from './rows.ts';
+import { stopAtWork } from './left-behind.ts';
+import { type Stored, audienceOf, automationsWhere, findAutomation } from './rows.ts';
 
 /**
  * Takes back what devices that were never the owner's had to do with work that begins by itself. Whatever they made or
  * changed in a file is held already, and what they only switched on with their signature is held here. What of it is at
- * work stops, and what they paused or switched off is named.
+ * work stops, and what they paused or switched off is named. Every device reads that, so private work has no name there.
  */
 export function takeBackAutomations(
   t: Tx,
@@ -24,16 +24,7 @@ export function takeBackAutomations(
   ).filter((s) => !isHeld(s));
   for (const s of signed) holds.add(t, s, 'device');
 
-  const atWork = automationsWhere(t, "enabled = 1 AND holds <> '[]'")
-    .filter(isHeld)
-    .flatMap((s) =>
-      runsWhere(
-        t,
-        'bot = ? AND automation = ? AND parent_id IS NULL AND state IN (SELECT value FROM json_each(?))',
-        [s.bot, s.slug, JSON.stringify(ACTIVE)],
-      ),
-    );
-  if (atWork.length > 0) openOf(t).afterCommit.push(() => atWork.forEach((run) => cancel(run.id, by)));
+  stopAtWork(t, automationsWhere(t, "enabled = 1 AND holds <> '[]'").filter(isHeld), cancel, by);
 
   const touched = new Set(
     deeds.flatMap(({ route, what }) =>
@@ -48,8 +39,13 @@ export function takeBackAutomations(
     if (s === null || isHeld(s)) return [];
     return !s.enabled || s.holds.some((h) => h.cause === 'owner') ? [s] : [];
   });
-  const names = (all: readonly Stored[]): string =>
-    named(all.map((s) => `“${holds.nameOf(t, s) ?? s.slug}” of ${s.bot}`));
+  const names = (all: readonly Stored[]): string => {
+    const shared = all.filter((s) => audienceOf(t, s) === 'space');
+    const some = shared.map((s) => `“${holds.nameOf(t, s) ?? s.slug}” of ${s.bot}`);
+    return named(
+      shared.length === all.length ? some : [...some, 'work of a talk that is only on one device'],
+    );
+  };
   return [
     ...(signed.length === 0 ? [] : [`Paused, for it had switched them on: ${names(signed)}.`]),
     ...(off.length === 0

@@ -6,7 +6,7 @@ import type { TaskInput } from '../../src/tasks/schema/types.ts';
 import { type LedgerLab, ledgerLab } from '../support/memory-lab.ts';
 import { decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
-const w = { bot: 'primary', space: 'personal', threadId: 'thr_1', runId: 'run_1' };
+const w = { bot: 'primary', space: 'personal', threadId: 'thr_1', runId: 'run_1', at: 0 };
 const input = (name: string, type: TaskInput['type'], more: Partial<TaskInput> = {}): TaskInput => ({
   ...{ name, type, required: true },
   ...more,

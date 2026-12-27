@@ -12,16 +12,16 @@ import {
 /** The effects are done as the daemon will do them, so that the next reading finds the pause that stands. */
 class Lab {
   state: PowerState = POWER_AT_FIRST;
-  pausedBy: string | null = null;
+  holds = false;
   readonly done: string[] = [];
 
   read(onMains: boolean | null, battery: HostPower['battery']): PowerEffect['do'][] {
-    const { state, effects } = powerStep(this.state, { onMains, battery }, this.pausedBy);
+    const { state, effects } = powerStep(this.state, { onMains, battery }, this.holds);
     // As after a start of the daemon: what is kept is plain JSON.
     this.state = JSON.parse(JSON.stringify(state)) as PowerState;
     for (const e of effects) {
-      if (e.do === 'pause') this.pausedBy = e.by;
-      if (e.do === 'resume') this.pausedBy = null;
+      if (e.do === 'pause') this.holds = true;
+      if (e.do === 'resume') this.holds = false;
       this.done.push(`${e.do} at ${String(battery)}`);
     }
     return effects.map((e) => e.do);
@@ -36,7 +36,7 @@ test('power.decide: from 100 to 5 percent and back, each step comes once and at 
   for (const percent of DOWN) {
     lab.read(false, percent);
     assert.equal(allowsBackground(lab.state), percent >= 20, `background work at ${percent}`);
-    assert.equal(lab.pausedBy, percent < 10 ? 'power' : null, `the pause at ${percent}`);
+    assert.equal(lab.holds, percent < 10, `the pause at ${percent}`);
   }
   assert.deepEqual(lab.done, ['notice at 19', 'pause at 9', 'tell at 9']);
   for (const percent of DOWN.toReversed()) {
@@ -47,31 +47,15 @@ test('power.decide: from 100 to 5 percent and back, each step comes once and at 
   assert.deepEqual(lab.state, POWER_AT_FIRST);
 });
 
-test('power.decide: a pause of somebody else is neither taken over nor ended', () => {
-  const lab = new Lab();
-  lab.pausedBy = 'phone';
-  assert.deepEqual(lab.read(false, 8), ['tell']);
-  assert.equal(lab.pausedBy, 'phone');
-  assert.deepEqual(lab.read(true, 80), []);
-  assert.equal(lab.pausedBy, 'phone');
-});
-
-test('power.decide: once the pause of an update ends on an empty battery, this one takes its place', () => {
-  const lab = new Lab();
-  lab.pausedBy = 'update';
-  assert.deepEqual(lab.read(false, 9), ['tell']);
-  lab.pausedBy = null;
-  assert.deepEqual(lab.read(false, 8), ['pause']);
-  assert.deepEqual(lab.read(true, 16), ['resume']);
-});
-
-test('power.decide: whoever lets it go on by hand is not paused again until the battery was charged', () => {
+test('power.decide: it holds until the battery was charged, whatever became of its hold meanwhile', () => {
   const lab = new Lab();
   assert.deepEqual(lab.read(false, 9), ['pause', 'tell']);
-  lab.pausedBy = null;
   assert.deepEqual([lab.read(false, 8), lab.read(false, 7)], [[], []]);
-  assert.deepEqual(lab.read(true, 50), []);
-  assert.deepEqual(lab.read(false, 9), ['pause', 'tell']);
+  // A restore has taken every hold away, and the battery is still empty.
+  lab.holds = false;
+  assert.deepEqual(lab.read(false, 6), ['pause']);
+  assert.deepEqual([lab.read(true, 6), lab.read(true, 15)], [[], []]);
+  assert.deepEqual([lab.read(true, 16), lab.read(true, 50)], [['resume'], []]);
 });
 
 test('power.decide: a plug that comes and goes near the mark says the low battery once', () => {
@@ -83,7 +67,7 @@ test('power.decide: a plug that comes and goes near the mark says the low batter
 
 test('power.decide: the pause ends also when only the pause was kept', () => {
   const lab = new Lab();
-  lab.pausedBy = 'power';
+  lab.holds = true;
   assert.deepEqual(lab.read(true, 15), []);
   assert.deepEqual(lab.read(true, 16), ['resume']);
 });
@@ -105,7 +89,7 @@ test('power.decide: a reading that is missing or senseless changes nothing', () 
     assert.deepEqual(lab.read(onMains, battery), []);
     assert.deepEqual(lab.state, state);
   }
-  assert.equal(lab.pausedBy, 'power');
+  assert.equal(lab.holds, true);
 });
 
 test('power.decide: a Mac without a battery is never low', () => {

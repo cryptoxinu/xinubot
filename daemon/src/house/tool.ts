@@ -1,6 +1,7 @@
 import type { HouseCandidate, HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { orderRun } from '../engine/again.ts';
+import { type Audience, audienceOfRun } from '../engine/automation-visibility.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
@@ -22,7 +23,7 @@ import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
 import { calledOf } from './describe/own.ts';
-import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
+import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
@@ -53,7 +54,7 @@ const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
 const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
 const VALUE = {
   description:
-    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with} and "alone". vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
 };
 const ACT = form(
   { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },
@@ -266,8 +267,9 @@ export function houseTool(p: HouseToolParts): Tool {
     });
   }
 
-  function explain({ part, around }: { part: string; around?: number }): ToolResult {
+  function explain({ part, around }: { part: string; around?: number }, ctx: ToolContext): ToolResult {
     return read((r) => {
+      const there = audienceOfRun(r, ctx.runId);
       const row = readPart(r, part);
       if (row === null) throw new XinuError('not_found', 'no such part in the house');
       const [from, to] =
@@ -280,7 +282,7 @@ export function houseTool(p: HouseToolParts): Tool {
         .all([part, from, to, MOST_LOG]);
       const changes = log.map((l) => ({
         ...{ at: Number(l['at']), ability: String(l['ability']), result: String(l['result']) },
-        ...{ from: parsed(l['value_from']), ...byOf(r, String(l['cause'])) },
+        ...{ from: parsed(l['value_from']), ...byOf(r, String(l['cause']), there) },
         // What was only asked for is no state that it had.
         ...{ [SO.has(String(l['result'])) ? 'to' : 'asked']: parsed(l['value_to']) },
         ...(l['left_out'] === null ? {} : { turnsBeforeItLeftOut: Number(l['left_out']) }),
@@ -291,10 +293,11 @@ export function houseTool(p: HouseToolParts): Tool {
   }
 
   /** Who did it. A rule is named beside it, as text that somebody has written. */
-  function byOf(r: Reader, cause: string): JsonObject {
+  function byOf(r: Reader, cause: string, there: Audience): JsonObject {
     const [who = '', id = ''] = cause.split(':');
     const by = SAID[who] ?? 'unknown';
-    const ran = who === 'rule' ? (p.rules()?.ranBy(r, id) ?? null) : null;
+    const ran = who === 'rule' ? (p.rules()?.ranBy(r, id, there) ?? null) : null;
+    if (ran === 'hidden') return { by: 'another rule' };
     return ran === null ? { by } : { by, rule: ran.name, ran: ran.how };
   }
 
@@ -496,7 +499,7 @@ export function houseTool(p: HouseToolParts): Tool {
       if (op === 'find') return find(ctx);
       if (op === 'read') return show(args as { room?: string; part?: string; group?: string }, ctx);
       return Promise.try(() => {
-        if (op === 'explain') return explain(args as { part: string; around?: number });
+        if (op === 'explain') return explain(args as { part: string; around?: number }, ctx);
         if (op === 'rule') return rule(args, ctx);
         return op === 'place' ? placeIs(args, ctx) : write(op, args, ctx);
       });
@@ -532,6 +535,7 @@ function brief(p: HousePart, now: number): JsonObject {
     ...(p.room === undefined ? {} : { room: p.room }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),
+    ...(p.limits.plays === undefined ? {} : { plays: p.limits.plays, loudest: loudestOf(p.limits) }),
     ...(p.limits.unsaid === true ? { ownerHasToSayWhatItMoves: true } : {}),
     ...(asked === undefined ? {} : { asked: { ability: asked.ability, value: asked.value } }),
     abilities: p.abilities,

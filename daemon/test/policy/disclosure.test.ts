@@ -192,6 +192,18 @@ test('reply_grant.elsewhere', async (t) => {
   assert.equal((await judge({ ...call, ...send(post(p.slack, 'C3')) }, from('mail:box'))).answer, 'ask');
 });
 
+test('own_voice.policy: the voice of a drafted message is no excuse for any other act', async (t) => {
+  const { p, judge } = await table(t);
+  const call: Call = { ...send(post(p.slack)), destination: 'slack:C1' };
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  p.grant({ tool, operation, subject });
+  const from = (...privateSources: string[]): Labels => ({ ...PRIVATE, privateSources });
+  assert.equal((await judge(call, from('slack:C1'))).answer, 'allow');
+  const d = await judge(call, from('slack:C1', 'voice:work-partner'), {}, { ownVoice: 'work-partner' });
+  assert.deepEqual([d.answer, d.covers], ['ask', ['disclosure']]);
+});
+
 /** Everything that the Work comms bot does before lunch, and how often it asks. */
 async function morning(
   p: PolicyTest,

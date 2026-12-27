@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
+import type { Audience } from '../../../src/engine/automation-visibility.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
 import type { Fault } from '../../../src/house/rules/check.ts';
-import type { Wished } from '../../../src/house/rules/maker.ts';
+import type { RanBy, Wished } from '../../../src/house/rules/maker.ts';
 import type { Place } from '../../../src/house/rules/types.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
 import { houseTool } from '../../../src/house/tool.ts';
@@ -47,7 +48,12 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
       return { slug: 'home-rule' };
     },
     place: (_: unknown, p: Place & { label: string }): void => void rules.places.push(p),
-    ranBy: () => ({ name: 'Evening', how: 'at sunset' }),
+    /** The rule is of a talk that is not for who asks, and who asked. */
+    ...{ hides: false, heardBy: [] as Audience[] },
+    ranBy(_: unknown, __: string, there: Audience): RanBy {
+      rules.heardBy.push(there);
+      return rules.hides ? 'hidden' : { name: 'Evening', how: 'at sunset' };
+    },
   };
   const tool = houseTool({
     ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },

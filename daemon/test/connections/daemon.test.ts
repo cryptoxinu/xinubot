@@ -16,6 +16,7 @@ import { readTask } from '../../src/tasks/schema/check.ts';
 import type { TaskJson, TaskRule } from '../../src/tasks/schema/types.ts';
 import { filesOf, textOf as textOfTask } from '../../src/tasks/teach/files.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import { app, journey, none } from '../support/connections-journey.ts';
 import { GOOGLE_CLIENT } from '../support/connections-start.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
@@ -165,10 +166,18 @@ test('daemon.connections: a phone connects two kinds of service, a bot of that s
   });
   assert.equal((await a.view(id))?.words, 'working');
 
+  // A chat that was opened to answer something in one of its parts.
+  const [part = ''] = ((await a.view(id))?.parts ?? []).map((p) => p.id);
+  const ref = { channel: 'mail', account: part, threadId: 't-1', messageId: 'm-1' } as const;
+  d.store.tx((tx) => openedFor(tx, 'thr_1', ref, d.host.clock.now()));
   await d.phone.change('DELETE', `/accounts/${id}`);
   await until('the access has ended', () => google.alive(sam).length === 0);
   await until('the row is gone', () => d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0);
   assert.equal(google.alive(samAtWork).length, 1);
+  assert.equal(
+    d.store.readTx((r) => repliesTo(r, 'thr_1')),
+    null,
+  );
   for (const secret of [...google.secrets(), 'a-pasted-key', sam.newest ?? ''])
     assert.ok(!written(d).includes(secret), secret);
 });

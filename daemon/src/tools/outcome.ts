@@ -196,6 +196,11 @@ const draftStands = (a: Action): Outcome => ({
   ),
   isError: false,
 });
+/** This try came to nothing, and the same draft has gone out by a later one. */
+const wentSince = (): Outcome => ({
+  ...said('the draft has been sent since, from its card. Do not write it or send it again'),
+  isError: false,
+});
 const NOT_SENT: ReadonlySet<ActionState> = new Set(['refused', 'expired', 'superseded', 'failed']);
 
 /**
@@ -207,20 +212,30 @@ export function standing(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): Ou
   if (isLookedUp(r, a)) return beingLookedUp(a);
   if (!sentByEngine(a)) return outcomeOf(a);
   if (a.state === 'proposed' || a.state === 'approved') return onItsCard();
-  return NOT_SENT.has(a.state) && hasOpenDraft(r, a, wait) ? draftStands(a) : outcomeOf(a);
+  if (!NOT_SENT.has(a.state)) return outcomeOf(a);
+  // One try came to nothing, and another one can have followed it: the draft knows how it ended.
+  const draft = draftBehind(r, a, wait);
+  if (draft?.state === 'sent') return wentSince();
+  if (draft?.state === 'sending') return underWay();
+  return draft?.isOnCard === true ? draftStands(a) : outcomeOf(a);
 }
 
-/** By the draft itself, or by the action that it or its card had last. */
-function hasOpenDraft(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): boolean {
+/** By the draft itself, by the action that it or its card had last, or by the step that wrote it. */
+function draftBehind(
+  r: Pick<Tx, 'prepare'>,
+  a: Action,
+  wait?: ToolWait,
+): { state: string; isOnCard: boolean } | null {
   const draftId = wait?.needs === 'draft_review' ? wait.draftId : '';
   const found = r
     .prepare(
-      `SELECT 1 AS n FROM drafts d JOIN cards c ON c.id = d.card_id
-       WHERE (d.id = ?1 OR d.action_id = ?2 OR c.action_id = ?2)
-         AND c.state = 'open' AND d.state NOT IN ('sent', 'discarded', 'expired') LIMIT 1`,
+      `SELECT d.state, c.state = 'open' AND d.state NOT IN ('discarded', 'expired') AS is_on_card
+       FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE d.id = ?1 OR d.action_id = ?2 OR c.action_id = ?2 OR ?3 IN (d.step_id, d.context ->> 'step')
+       ORDER BY d.id = ?1 DESC, is_on_card DESC LIMIT 1`,
     )
-    .get([draftId, a.id]);
-  return found !== undefined;
+    .get([draftId, a.id, a.stepId]);
+  return found === undefined ? null : { state: String(found['state']), isOnCard: found['is_on_card'] === 1 };
 }
 
 export function fieldsOf(args: unknown): { op: string; rest: Json } {

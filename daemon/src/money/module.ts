@@ -12,7 +12,8 @@ export function moneyModule(): DaemonModule {
   return {
     name: 'money',
     core: false,
-    requires: ['trackers'],
+    requires: [],
+    wants: ['trackers'],
     wire(h) {
       // Parts that are not core begin spread over the first minute. A payment that comes before does not wait for that.
       let isAwake = false;

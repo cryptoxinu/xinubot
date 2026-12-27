@@ -133,12 +133,12 @@ export function memoryModule(o: MemoryOptions): DaemonModule {
       'roster',
       'spaceContext',
       'proposals',
-      'modelClient',
       'budget',
       'promptSources',
       'toolRegistry',
       'labels',
     ],
+    wants: ['modelClient'],
     wire(h) {
       parts = build(h, o);
     },
@@ -399,6 +399,9 @@ function build(h: Host, o: MemoryOptions) {
       }),
     );
     p.onForget((e) => forgetter.again(e));
+    p.onRecord((t, refs) => {
+      ledger.forgotten(t, refs);
+    });
     p.onDone((t) => void readFiles(t));
   });
   const reviewed = (): ReviewParts => ({
