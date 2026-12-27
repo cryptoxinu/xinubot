@@ -28,6 +28,7 @@ import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
+import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { lookupsModule } from './lookups/module.ts';
@@ -112,6 +113,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
+  github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
   importer?: boolean;
   /** Only a test gives it: its stand-in for Apple's push service. */
@@ -229,6 +232,13 @@ export const modules = (o: {
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // Failed checks and requested reviews at GitHub, which start work of the owner's. Its switch is off.
+          {
+            module: githubNoticesModule({
+              ...(o.github === undefined ? {} : { isOpen: o.github }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]

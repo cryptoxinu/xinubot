@@ -200,6 +200,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** GitHub may start work, whatever the switch of the build says. */
+    github?: true;
     importer?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -369,6 +371,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),
           ...(o.tries === undefined ? {} : { tries: o.tries }),

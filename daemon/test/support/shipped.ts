@@ -28,6 +28,7 @@ interface Options {
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
   hookPort?: number;
   importer?: boolean;
+  github?: boolean;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
