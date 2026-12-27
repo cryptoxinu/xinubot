@@ -1,0 +1,71 @@
+import Foundation
+import Testing
+
+/// Sound stays in memory and on the device. The sources of both apps are read for whatever could change that.
+@Suite struct BannedApiTests {
+  private static let apps: URL = {
+    var root = URL(filePath: #filePath)
+    for _ in 0..<6 { root.deleteLastPathComponent() }
+    return root
+  }()
+  /// The only places that touch sound.
+  private static let sound = [
+    "shared/Packages/XinuSpeech/Sources/System/", "ios/Platform/Speech/",
+    "mac-client/Platform/Speech/",
+  ]
+
+  private static func files(_ endings: Set<String>) throws -> [(path: String, text: String)] {
+    var all: [(String, String)] = []
+    for folder in ["shared/Packages", "ios", "mac-client"] {
+      let base = apps.appending(path: folder)
+      let found = try #require(FileManager.default.enumerator(atPath: base.path))
+      for case let path as String in found {
+        guard endings.contains((path as NSString).pathExtension),
+          !path.contains(".build/"), !path.contains("Tests/")
+        else { continue }
+        all.append(
+          ("\(folder)/\(path)", try String(contentsOf: base.appending(path: path), encoding: .utf8))
+        )
+      }
+    }
+    return all
+  }
+
+  @Test func nothingCanSendOrKeepSound() throws {
+    let banned = [
+      // These may ask a server.
+      "SFSpeechRecognizer", "SFSpeechURLRecognitionRequest",
+      "SFSpeechAudioBufferRecognitionRequest",
+      // These write sound to a file.
+      "AVAudioFile", "AVAudioRecorder", "AVAssetWriter", "ExtAudioFile", "AudioFileCreate",
+      ".write(utterance", "AVCaptureAudioFileOutput",
+    ]
+    let files = try Self.files(["swift"])
+    #expect(files.count > 100)
+    for file in files {
+      for word in banned {
+        #expect(!file.text.contains(word), "\(file.path) has \(word)")
+      }
+    }
+  }
+
+  @Test func onlyThreeFoldersTouchSound() throws {
+    let imports =
+      /(?m)^\s*(?:@preconcurrency )?import (?:Speech|AVFAudio|CoreAudio|AudioToolbox|CallKit)\b/
+    var seen = 0
+    for file in try Self.files(["swift"]) where file.text.contains(imports) {
+      seen += 1
+      #expect(Self.sound.contains { file.path.hasPrefix($0) }, "\(file.path) touches sound")
+    }
+    #expect(seen > 0)
+  }
+
+  @Test func noAppGoesOnWithSoundInTheBackground() throws {
+    for file in try Self.files(["yml", "plist", "entitlements", "xcconfig"]) {
+      let modes = file.text.split(separator: "\n").filter { $0.contains("UIBackgroundModes") }
+      for line in modes { #expect(!line.contains("audio"), "\(file.path): \(line)") }
+      #expect(!file.text.contains("<string>audio</string>"), "\(file.path)")
+      #expect(!file.text.contains("NSSpeechRecognitionUsageDescription"), "\(file.path)")
+    }
+  }
+}
