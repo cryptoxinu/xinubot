@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { digestOf } from '../../src/access/manifest.ts';
+import { PRESENT } from '../../src/access/rows.ts';
+import { wordsOfNever } from '../../src/access/words.ts';
 import { registerAudience } from '../../src/policy/index.ts';
 import type { Audience } from '../../src/policy/types.ts';
 import { type Call, mail, post, send } from '../fakes/fixture-tools.ts';
@@ -45,7 +47,7 @@ test('access.setup: "Ask first" takes no signature, "Full access" and the kinds 
     // The sheet says what it turns on, what stays off, and the accepted risks.
     for (const words of [
       'What this turns on:',
-      'What stays off, or still asks:',
+      'What stays off:',
       'risk 23',
       'risk 25',
       'risk 26',
@@ -60,6 +62,46 @@ test('access.setup: "Ask first" takes no signature, "Full access" and the kinds 
     assert.equal(await answerOf(p, w), 'allow');
     assert.equal(p.auditRows('access').length, 1);
   });
+});
+
+/** The points that stand under a heading of the sheet. */
+function under(sheet: string, heading: string): string[] {
+  const lines = sheet.split('\n');
+  const from = lines.indexOf(heading);
+  assert.ok(from >= 0, heading);
+  const rest = lines.slice(from + 1);
+  const end = rest.findIndex((l) => !l.startsWith('• '));
+  return rest.slice(0, end < 0 ? rest.length : end).map((l) => l.slice(2));
+}
+
+test('access.words: the sheet keeps apart what asks and what stays off, and leaves nothing out', async (t) => {
+  const lists = manifests(PRESENT);
+  const p = await start(t, lists);
+  const { diff } = await stage(p, setting({ choice: 'on', manifest: digestOf(PRESENT) }, 'full_access'));
+  const [asks, off] = [under(diff, 'What still asks you first:'), under(diff, 'What stays off:')];
+  // No tool of a bot does these, or a block stops them, whatever the owner answers.
+  const blocked = ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'];
+  assert.deepEqual([...off].sort(), blocked.map((what) => wordsOfNever(what)).sort());
+  assert.deepEqual([...asks, ...off].sort(), [...lists.sheet().off].sort());
+  assert.ok(asks.some((l) => l.startsWith('Sending a message') && l.includes('from outside')));
+});
+
+test('access.words: a choice to send says what it does in this version, and what still asks', async (t) => {
+  const said = async (t: TestContext, m: typeof PRESENT, value: 'send' | 'show'): Promise<string> => {
+    const p = await start(t, manifests(m));
+    if (value === 'show') turnOn(p, ['known'], m);
+    return (await stage(p, setting(value, 'send.known'))).diff;
+  };
+  // Nothing on the present list reaches anybody else, so the sheet promises no message.
+  assert.equal(
+    PRESENT.on.some((r) => r.kind === 'operation' && r.reach === 'others'),
+    false,
+  );
+  assert.match(await said(t, PRESENT, 'send'), /In this version full access lets no bot send by itself/);
+  const sends = await said(t, FIXTURES, 'send');
+  assert.doesNotMatch(sends, /lets no bot send/);
+  assert.match(sends, /After a bot has read .* its message still asks you first/);
+  assert.match(await said(t, FIXTURES, 'show'), /People you have written to: show me first\.$/);
 });
 
 test('access.settings: only a signature turns it on, and each narrowing holds at once', async (t) => {

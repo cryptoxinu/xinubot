@@ -60,6 +60,10 @@ enum ChangeWords {
       .foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
   }
 
+  /// Over one list of both, as an older daemon writes it. A newer one has a list for what asks, and one for what is off.
+  static let offOrAsks = "What stays off, or still asks:"
+  static let off = "What stays off:"
+
   static func lines(_ text: String) -> [Line] {
     text.split(separator: "\n").map(String.init).map {
       if isSetting($0) { return .exact($0) }
@@ -89,9 +93,10 @@ struct WholeChange: View {
         ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
           switch line {
           case .heading(let words):
-            if fullAccess, words == "What stays off, or still asks:" { limits }
+            if fullAccess, words == ChangeWords.offOrAsks { limits }
             whole(words).font(Letters.second.semibold).padding(.top, Space.s)
               .accessibilityAddTraits(.isHeader)
+            if fullAccess, words == ChangeWords.off { blocked }
           case .point(let words):
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
               Text(verbatim: "•").accessibilityHidden(true)
@@ -124,15 +129,22 @@ struct WholeChange: View {
     }
   }
 
+  /// What the owner's own choices keep off, beside the list of what is off for everybody.
+  private var blocked: some View {
+    Text("Anything set to “Never” stays blocked. Permissions you turned off on your Mac stay off.")
+      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+  }
+
   @ViewBuilder private var limits: some View {
     SheetHeading("Still needs your approval")
     Text(
-      "Bots must ask before spending money, deleting files for good or getting more permissions. “Ask me” and “Always ask” still apply."
+      "Bots must ask before deleting files for good or getting more permissions. “Ask me” and “Always ask” still apply."
     )
     .font(Letters.second).fixedSize(horizontal: false, vertical: true)
     SheetHeading("Stays off")
-    Text("Anything set to “Never” stays blocked. Permissions you turned off on your Mac stay off.")
+    Text("Bots can’t spend real money.")
       .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+    blocked
   }
 
   private func whole(_ words: String) -> some View {

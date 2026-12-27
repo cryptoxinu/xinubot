@@ -94,7 +94,7 @@ test('access.daemon: one signature and the bot works without a question; one tap
 
   const sheet = await turnOn(d);
   assert.match(sheet, /^• Write and change files in the folders you opened for writing, also scripts/m);
-  assert.match(sheet, /^• Spending real money$/m);
+  assert.match(sheet, /^What stays off:\n• Spending real money$/m);
   assert.equal(await d.ask(await d.thread(), 'Make me a script and tidy up.'), 'succeeded');
   assert.equal(approvals(d), 1, 'three steps and no question');
   assert.deepEqual(readdirSync(at).sort(), ['notes.md', 'tidy.sh']);

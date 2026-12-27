@@ -182,8 +182,14 @@ import XinuSync
       !ChangeWords.isFullAccess(#"thing_setting full_access: {"choice":"on"} -> "ask_first""#))
   }
 
+  /// The sheet of a version whose list reaches other people, and that of a daemon that does not say whether it does.
+  private var sending: String {
+    Samples.access.split(separator: "\n").filter { !$0.hasPrefix("In this version") }
+      .joined(separator: "\n")
+  }
+
   @Test func fullAccessLeadsWithWhatCanHappenBeforeYouSeeIt() throws {
-    let page = try #require(FullAccessWords(Samples.access))
+    let page = try #require(FullAccessWords(sending))
     let lead = page.consequences.joined(separator: " ")
     #expect(lead.contains("people you’ve written to"))
     #expect(lead.contains("without your review"))
@@ -203,8 +209,34 @@ import XinuSync
     let shown = AddedHyphens.look(
       at: WholeChange(text: Samples.access, fullAccess: true), size: .large)
     #expect(signed.texts > Samples.access.split(separator: "\n").count)
-    // Two headings with examples of what asks and what stays off, then a heading for the signed risks.
-    #expect(shown.texts == signed.texts + 5 && shown.cut == 0)
+    // A line on what the owner's own choices keep off, then a heading for the signed risks.
+    #expect(shown.texts == signed.texts + 2 && shown.cut == 0)
+  }
+
+  /// An older daemon has one list for what asks and what is off, so the sheet says above it which is which.
+  @Test func theOneListOfAnOlderDaemonStillSaysWhatIsOff() {
+    let old = Samples.access.replacing("What still asks you first:", with: ChangeWords.offOrAsks)
+      .replacing("What stays off:\n", with: "")
+    let signed = AddedHyphens.look(at: WholeChange(text: old), size: .large)
+    let shown = AddedHyphens.look(at: WholeChange(text: old, fullAccess: true), size: .large)
+    #expect(shown.texts == signed.texts + 6 && shown.cut == 0)
+  }
+
+  /// The list of this version has nothing on it that reaches other people.
+  @Test func aChoiceToSendPromisesNoMessageThatCannotGoOut() throws {
+    let lead = try #require(FullAccessWords(Samples.access)).consequences.joined(separator: " ")
+    #expect(lead.contains("Messages to people you’ve written to still need your OK"))
+    #expect(lead.contains("once you sign for a version that can send"))
+    #expect(!lead.contains("without your review") && !lead.contains("can’t recall"))
+  }
+
+  @Test func theRiskOfOutsideTextSaysThatMessagesStillAsk() throws {
+    for text in [Samples.access, sending] {
+      let risks = try #require(FullAccessWords(text)).risks
+      let outside = try #require(risks.first { $0.contains("Outside text") })
+      #expect(outside.contains("changing files") && outside.contains("asks before it sends"))
+      #expect(outside.contains("could still reach people you set to “send”"), "the risk stays")
+    }
   }
 
   @Test func theLeadFollowsTheNewChoiceForEachRecipient() throws {

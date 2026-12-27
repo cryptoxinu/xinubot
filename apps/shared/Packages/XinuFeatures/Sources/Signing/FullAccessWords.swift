@@ -24,7 +24,10 @@ struct FullAccessWords {
       let page = choices.count == 1 ? "the bot’s page" : "each bot’s page"
       turnOff = "To turn this off, open \(page), choose “May do”, then “Ask first again”."
     }
-    var messages = Self.messages(settings)
+    let sendsNothing = signed.contains { line in
+      if case .plain(let text) = line { text.hasPrefix(Self.nothingSent) } else { false }
+    }
+    var messages = Self.messages(settings, sendsNothing: sendsNothing)
     if messages.isEmpty, signed.contains(.heading("What this turns on:")) {
       messages = ["Your existing message choices still apply."]
     } else if !every, !messages.isEmpty {
@@ -41,7 +44,7 @@ struct FullAccessWords {
   private static func risk(_ text: String) -> String? {
     if text.hasPrefix("Accepted risk 23:") {
       return
-        "Outside text can trick a bot into changing files or messaging people you set to “send”."
+        "Outside text, such as a web page or mail, can trick a bot into changing files. After reading it, a bot asks before it sends a message, unless you signed a permission that covers outside text. If that check misses something, a message could still reach people you set to “send”."
     }
     if text.hasPrefix("Accepted risk 25:") {
       return
@@ -53,7 +56,11 @@ struct FullAccessWords {
     return nil
   }
 
-  private static func messages(_ settings: [String]) -> [String] {
+  /// How the daemon says that nothing on its list reaches other people. An older one does not say it, and then the wider
+  /// reading stands here.
+  private static let nothingSent = "In this version full access lets no bot send by itself"
+
+  private static func messages(_ settings: [String], sendsNothing: Bool) -> [String] {
     var words: [String] = []
     var sends = false
     for setting in settings {
@@ -72,13 +79,21 @@ struct FullAccessWords {
         case .site: "Messages to sites and services"
         }
       if match.2 == #""send""# {
-        words.append("\(what) can go out without your review.")
+        words.append(
+          sendsNothing
+            ? "\(what) still need your OK in this version."
+            : "\(what) can go out without your review.")
         sends = true
       } else {
         words.append("You review \(what.lowercased()) before they go out.")
       }
     }
-    if sends { words.append("You can’t recall a sent message.") }
+    if sends {
+      words.append(
+        sendsNothing
+          ? "“Send” counts once you sign for a version that can send."
+          : "You can’t recall a sent message.")
+    }
     return words
   }
 

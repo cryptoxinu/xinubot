@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { staysOff } from '../access/words.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -83,14 +84,19 @@ function holdsNow(said: AccessValue | null): { holds: AccessHolds; news: boolean
   if (manifest?.byDigest(said.manifest) === undefined) return { holds: 'other_version', news: false };
   return { holds: 'full', news: manifest.added(said.manifest).length > 0 };
 }
+/** Whether what full access turns on reaches anybody but the owner. As long as nothing does, no message goes out by it. */
+function reachesOthers(): boolean {
+  const rows = accessManifest()?.current().manifest.on ?? [];
+  return rows.some((x) => x.kind === 'operation' && x.reach === 'others');
+}
+
 /** What the page "Full access" says, for every bot and for each one that is there. The app adds nothing to it. */
 export function accessNow(r: Reader, bots: readonly string[]): JsonObject {
   const manifest = accessManifest()?.current();
   const every = findItem(r, 'thing_setting', FULL_ACCESS);
   return {
     manifest: manifest?.digest ?? null,
-    // Whether what it turns on reaches anybody but the owner. As long as nothing does, no message goes out by itself.
-    reaches: manifest?.manifest.on.some((x) => x.kind === 'operation' && x.reach === 'others') ?? false,
+    reaches: reachesOthers(),
     every: holdsNow(
       every === null ? null : (countingAccess(every.key, every.value, every.trust) as AccessValue),
     ),
@@ -142,7 +148,7 @@ export function olderChoices(r: Reader): { key: string; from: string }[] {
 
 /** Accepted risks 23, 25 and 26 in words (04-security.md, section 6). */
 const RISKS = [
-  'Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.',
+  'Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.',
   'Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.',
   'Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.',
 ];
@@ -155,11 +161,19 @@ const PEOPLE: Record<RecipientKind, string> = {
   site: 'Sites and services',
 };
 
+/** What "send" comes to beside its own line. It never says that a message goes out where none can. */
+const NONE_SENDS =
+  'In this version full access lets no bot send by itself, so a message still waits for you or for a permission that you signed. This choice counts once you have signed for a version that can send.';
+const SENDS =
+  'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
+
 /** The words of the sheet for one item, after the line that says exactly what is signed. Fixed in the build. */
 export function accessText(r: Reader, key: string, value: Json): string[] {
   const kind = SEND_KEY.exec(key)?.[1] as RecipientKind | undefined;
   if (kind !== undefined)
-    return [`${PEOPLE[kind]}: ${value === 'send' ? 'send without showing you first' : 'show me first'}.`];
+    return value === 'send'
+      ? [`${PEOPLE[kind]}: send without showing you first.`, reachesOthers() ? SENDS : NONE_SENDS]
+      : [`${PEOPLE[kind]}: show me first.`];
   const bot = botOfAccess(key);
   const who = bot === null ? 'every bot' : `the bot ${bot}`;
   const said = accessValue(value);
@@ -176,12 +190,19 @@ export function accessText(r: Reader, key: string, value: Json): string[] {
   const { on, off } = manifest.sheet();
   return [
     `Full access for ${who}. It works without asking about your own things, also when you are away.`,
-    ...['What this turns on:', ...list(on), 'What stays off, or still asks:', ...list(off)],
+    ...under('What this turns on:', on),
+    ...under(
+      'What still asks you first:',
+      off.filter((l) => !staysOff(l)),
+    ),
+    ...under('What stays off:', off.filter(staysOff)),
     ...RISKS,
     'You can take this back at any time with one tap.',
   ];
 }
 const list = (lines: readonly string[]): string[] => lines.map((l) => `• ${l}`);
+const under = (heading: string, lines: readonly string[]): string[] =>
+  lines.length === 0 ? [] : [heading, ...list(lines)];
 
 export class StoredAccess implements Access {
   readonly #store: () => Store;

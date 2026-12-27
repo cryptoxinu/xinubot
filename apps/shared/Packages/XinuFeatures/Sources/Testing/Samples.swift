@@ -557,28 +557,30 @@
       • Read and export your bots, and suggest changes to them
       • Remember things for you, and look up what it knows and your earlier chats
       • See how things are at home, and keep the names, rooms and scenes you say
-      What stays off, or still asks:
-      • Spending real money
-      • Using a login, card or paper in your vault that is set to "Ask me" or "Never"
+      What still asks you first:
+      • Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed
       • Installing something new, or connecting an account
       • Deleting anything for good, or changing a file so that Undo could not bring it back
       • Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item
       • Taking something from one space to another
-      • Locks, garage doors, alarms, valves and heating at home
-      • Setting lamps, blinds, scenes and other things at home
-      • What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on
+      • Setting lamps, blinds, scenes and other things at home. A bot whose own mode is to work without asking does this unasked while you are there
+      • Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text
       • Sending again when an earlier copy may have gone
       • Sending a draft that failed its check twice
       • Giving a bot more rights, or raising a limit
       • Making a new bot. You sign its page once
       • Reaching outside from a chat that the command line started
-      • Anything you set to "Always ask" or "Never"
-      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
+      • Anything you set to "Always ask". What you set to "Never" stays blocked
+      What stays off:
+      • Spending real money
+      • Unlocking doors, opening garage doors, gates and valves, switching off alarms, and turning on what heats at home
+      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
       Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.
       Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
       You can take this back at any time with one tap.
       thing_setting send.known: not set -> "send" (loosens)
       People you have written to: send without showing you first.
+      In this version full access lets no bot send by itself, so a message still waits for you or for a permission that you signed. This choice counts once you have signed for a version that can send.
       """
 
     /// The same when a new version can do more than was signed for.

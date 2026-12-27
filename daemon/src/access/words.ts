@@ -37,7 +37,9 @@ const TRACKERS =
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
-const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+/** Full access leaves these to the mode of the bot, which can let them go. */
+const BY_MODE = 'A bot whose own mode is to work without asking does this unasked while you are there';
+const ACTS = `Setting lamps, blinds, scenes and other things at home. ${BY_MODE}`;
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
@@ -182,7 +184,8 @@ const ROWS: Readonly<Record<string, string>> = {
 
 const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
-  vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
+  vault:
+    'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
@@ -198,19 +201,19 @@ const NEVER: Readonly<Record<string, string>> = {
   starts_itself:
     'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
   other_space: 'Taking something from one space to another',
-  house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
+  house_guarded:
+    'Unlocking doors, opening garage doors, gates and valves, switching off alarms, and turning on what heats at home',
   'house.act': ACTS,
   'house.scene': ACTS,
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
-  'browser.act':
-    'Pressing and filling in on websites, except for looking something up where you told it to look',
+  'browser.act': `Pressing and filling in on websites, except for looking something up where you told it to look. ${BY_MODE}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
   'errand.submit': SENDS_FORM,
   outside_text:
-    'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
+    'Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text',
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',
@@ -221,7 +224,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
   command_line: 'Reaching outside from a chat that the command line started',
-  always_ask: 'Anything you set to "Always ask" or "Never"',
+  always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };
 
 /** Undefined for a row that nobody has put into words, which the check refuses. */
@@ -234,3 +237,10 @@ const said = (words: string | undefined, name: string): string => {
 };
 export const rowWords = (row: OnRow): string => said(wordsOfRow(row.rowId), row.rowId);
 export const neverWords = (what: string): string => said(wordsOfNever(what), what);
+
+/** What no bot does, whatever the owner answers: a block stops it, or no tool has a way there. All else of `NEVER` asks. */
+const OFF: ReadonlySet<string> = new Set(
+  ['money', 'backup', 'vm', 'docs', 'media', 'house', 'near', 'house_guarded'].map(neverWords),
+);
+/** Whether this sentence of `neverWords` tells of something that stays off, and not of something that asks. */
+export const staysOff = (sentence: string): boolean => OFF.has(sentence);
