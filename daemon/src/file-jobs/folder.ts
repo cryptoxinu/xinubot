@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { XinuError } from '../errors.ts';
 
 /** In the data folder. Xinu Host knows the same place, and reads and writes for a job nowhere else. */
@@ -12,6 +12,14 @@ const MOST = 50 * 1024 * 1024;
 export const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 export const placeOf = (data: string, jobId?: string): string =>
   join(data, ...PLACE, ...(jobId === undefined ? [] : [jobId]));
+
+/** A file as the owner knows it: without its folders, and without the mark of its bytes that `placedName` puts behind it. */
+export function plainName(path: string, digest: string): string {
+  const ending = extname(path);
+  const own = basename(path, ending);
+  const mark = `-${digest.slice(0, 6)}`;
+  return `${own.length > mark.length && own.endsWith(mark) ? own.slice(0, -mark.length) : own}${ending}`;
+}
 
 export async function makeFolder(data: string, jobId: string): Promise<string> {
   const folder = placeOf(data, jobId);

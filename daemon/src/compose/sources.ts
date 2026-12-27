@@ -6,6 +6,7 @@ import type { DocumentWork } from '../documents/module.ts';
 import { Unread } from '../documents/parser-process.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { plainName } from '../file-jobs/folder.ts';
 import type { Store } from '../store/index.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
@@ -121,7 +122,7 @@ export async function readSource(
   if (text === undefined || !holds(text, quote)) return wrong('the quote does not stand in this file');
   const tag = tags.input ?? '';
   const { labels } = await file.knownOf(tag);
-  const name = file.name.split('/').at(-1) ?? '';
+  const name = plainName(file.name, tag);
   return {
     field: {
       ...formed(quote, text, o),

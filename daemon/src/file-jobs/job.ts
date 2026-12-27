@@ -19,7 +19,7 @@ import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { joined } from '../tools/files/parts.ts';
 import { checkReturned } from './checks/returned.ts';
 import { CANCEL_MS, type DocsWorker } from './docs.ts';
-import { dropFolder, makeFolder, placeOf, readIn, sha256Of } from './folder.ts';
+import { dropFolder, makeFolder, placeOf, plainName, readIn, sha256Of } from './folder.ts';
 import { madeBy, markChecked } from './handoff.ts';
 import { compare } from './kinds/compare.ts';
 import { ocr } from './kinds/ocr.ts';
@@ -256,7 +256,7 @@ export class FileJobs {
         // Whoever sent the file has named it.
         throw labels.untrusted || labels.private ? new Quoted(e, labels) : e;
       }
-      inputs.push({ name: file.name, file: own, tag: copy.tag });
+      inputs.push({ name: plainName(file.name, copy.tag), file: own, tag: copy.tag });
       all.push(labels);
     }
     return { inputs, labels: joined(all) };

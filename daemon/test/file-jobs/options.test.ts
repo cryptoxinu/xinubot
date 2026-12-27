@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { helperMethods } from '@xinu/proto/validators';
 import { align, changedLines, likeness } from '../../src/file-jobs/checks/compare.ts';
+import { plainName } from '../../src/file-jobs/folder.ts';
 import { KINDS, optionsOf } from '../../src/file-jobs/options.ts';
 import { type Drawn, isSame, pngSize } from '../../src/file-jobs/picture.ts';
 import { APPS, NOT_YET, ROUTES, type RouteRow, choose } from '../../src/file-jobs/routes.ts';
@@ -107,6 +108,17 @@ test('route.off_never_runs: a row that is off is never chosen, and nothing exist
     { files: ['/etc/hosts'] },
   ])
     assert.equal(params({ ...start, ...more }), false, JSON.stringify(more));
+});
+
+test('a file has the name that the owner knows, and no folder of the Mac is in it', () => {
+  const digest = '3dd68f'.padEnd(64, '0');
+  for (const [path, name] of [
+    ['in/statement-3dd68f.pdf', 'statement.pdf'],
+    ['/a/folder/of the owner/statement.pdf', 'statement.pdf'],
+    ['in/statement-aaaaaa.pdf', 'statement-aaaaaa.pdf'],
+    ['-3dd68f.pdf', '-3dd68f.pdf'],
+  ] as const)
+    assert.equal(plainName(path, digest), name);
 });
 
 test('a job of the same Mac is asked for the one thing that the owner has to do while its row needs that', () => {
