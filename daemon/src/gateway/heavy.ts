@@ -6,6 +6,7 @@ export const HEAVY: ReadonlySet<RouteId> = new Set([
   'GET /sync',
   'GET /state',
   'GET /threads/{id}/events',
+  'GET /library/files',
   'GET /audit',
 ]);
 

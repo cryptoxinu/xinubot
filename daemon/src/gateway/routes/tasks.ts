@@ -5,7 +5,7 @@ import { Visibility, hidden } from '../private.ts';
 
 export interface TaskRoutes {
   /** Older than `after`, the newest first. */
-  older(t: Tx, q: TasksQuery): Iterable<TaskRecord>;
+  older(t: Tx, q: TasksQuery, after: TaskRecord | null): Iterable<TaskRecord>;
   find(t: Tx, id: string): TaskRecord | null;
   /** In the transaction of the request; `ended` follows it. */
   cancel(t: Tx, id: string, by: string): void;
@@ -18,9 +18,14 @@ export function mountTasks(o: TaskRoutes): void {
   mount<RouteInput<unknown, TasksQuery>, TasksPage>('GET /tasks', {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
+      const visible = (task: TaskRecord): boolean => seen.object({ task: task as unknown as Json });
       const tasks: TaskRecord[] = [];
-      for (const task of o.older(t, query)) {
-        if (!seen.object({ task: task as unknown as Json })) continue;
+      const after = query.after === undefined ? null : o.find(t, query.after);
+      // A private task id must give no more of a starting point than an unknown one.
+      if (query.after !== undefined && (after === null || !visible(after)))
+        return { status: 200, response: { tasks } };
+      for (const task of o.older(t, query, after)) {
+        if (!visible(task)) continue;
         if (tasks.length === PAGE) return { status: 200, response: { tasks, next: tasks.at(-1)?.id ?? '' } };
         tasks.push(task);
       }

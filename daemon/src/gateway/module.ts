@@ -26,6 +26,7 @@ import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
+import { mountLibrary } from './routes/library.ts';
 import { mountLink } from './routes/link.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
@@ -245,6 +246,7 @@ export function gatewayModule(o: {
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       acknowledged.add(CLOCK_WRONG, (t, card) => clockConfirmed(t, card.resolvedBy ?? '', host.clock.now()));
       mountReads(parts);
+      mountLibrary();
       mountTalk(parts);
       mountShelf(parts);
       mountTalkFile(parts);

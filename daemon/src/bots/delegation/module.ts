@@ -199,16 +199,16 @@ const both =
 
 const AT_ONCE = 50;
 /** One after the other, so that a page reads no more than it shows. */
-function* older(t: Tx, q: TasksQuery): Generator<TaskRecord> {
-  let last = q.after === undefined ? null : findTask(t, q.after);
-  if (q.after !== undefined && last === null) return;
+function* older(t: Tx, q: TasksQuery, after: TaskRecord | null): Generator<TaskRecord> {
+  let last: Pick<TaskRecord, 'createdAt' | 'id'> | null = after;
   for (;;) {
     const next = tasksWhere(
       t,
       `(?1 IS NULL OR space = ?1) AND (?2 IS NULL OR state = ?2)
-         AND (?3 IS NULL OR created_at < ?3 OR (created_at = ?3 AND id < ?4))
+         AND (?3 IS NULL OR from_bot = ?3 OR to_bot = ?3)
+         AND (?4 IS NULL OR created_at < ?4 OR (created_at = ?4 AND id < ?5))
        ORDER BY created_at DESC, id DESC LIMIT ${AT_ONCE}`,
-      [q.space ?? null, q.state ?? null, last?.createdAt ?? null, last?.id ?? null],
+      [q.space ?? null, q.state ?? null, q.bot ?? null, last?.createdAt ?? null, last?.id ?? null],
     );
     for (const task of next) yield recordOfTask(task);
     if (next.length < AT_ONCE) return;

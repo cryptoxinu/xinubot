@@ -1493,11 +1493,49 @@
       "required": ["rows"],
       "properties": { "rows": { "type": "array", "items": { "$ref": "#/$defs/SetupRow" } } }
     },
+    "LibraryFilesQuery": {
+      "description": "Choose a bot, a space or both. q is a literal part of a file name. Pass next as after with the same scope and search.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "q": { "type": "string", "maxLength": 255 },
+        "after": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "LibraryFile": {
+      "description": "The newest visible attachment or file card for this name and digest. Read the bytes through GET /blobs/{sha}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "name", "mediaType", "size", "threadId", "bot", "space", "createdAt"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "name": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "LibraryFilesPage": {
+      "description": "Newest first. next is absent at the end.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/LibraryFile" }, "maxItems": 50 },
+        "next": { "type": "string" }
+      }
+    },
     "TasksQuery": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "description": "Either the sender or the receiver.", "$ref": "common.json#/$defs/Slug" },
         "state": { "$ref": "entities.json#/$defs/TaskState" },
         "after": { "type": "string", "maxLength": 128 }
       }
@@ -5028,6 +5066,12 @@
     "GET /audit/head": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/AuditHead" } },
     "GET /inbox": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Inbox" } },
     "GET /setup": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/SetupAnswer" } },
+    "GET /library/files": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/LibraryFilesQuery" },
+      "response": { "$ref": "#/$defs/LibraryFilesPage" }
+    },
     "GET /tasks": {
       "auth": "device",
       "mutation": false,

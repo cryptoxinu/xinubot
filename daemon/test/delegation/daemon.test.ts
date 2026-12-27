@@ -85,6 +85,9 @@ test('the started daemon: a task that crosses waits for the signature, a questio
   const isDone = (): boolean => d.rows("SELECT 1 FROM tasks WHERE state = 'done'").length === 1;
   await until('the task is done', isDone);
   const [crossed] = await tasks('?space=work&state=done');
+  assert.deepEqual(await tasks('?bot=primary&space=work'), [crossed]);
+  assert.deepEqual(await tasks('?bot=ada&space=work'), [crossed]);
+  assert.deepEqual(await tasks('?bot=another'), []);
   assert.deepEqual(
     [crossed?.fromBot, crossed?.toBot, crossed?.space, crossed?.mode],
     ['primary', 'ada', 'work', 'ask'],

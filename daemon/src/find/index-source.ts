@@ -6,8 +6,9 @@ import type { Reader, Retriever } from '../memory/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { heldFile } from '../tools/files/attachments.ts';
-import { SEEN, threadsOf } from '../tools/session-search/index.ts';
+import { threadsOf } from '../tools/session-search/index.ts';
 import { without } from '../voices/without.ts';
+import { CHAT_FILES } from './chat-files.ts';
 import { kindOf } from './kinds.ts';
 import { better, rankOf } from './rank.ts';
 import type { Asked, Asker, FileSource, SourceAnswer, SourceHit } from './types.ts';
@@ -38,21 +39,13 @@ interface Row {
   usedAt: number | null;
 }
 
-const MINE = 'SELECT value FROM json_each($threads)';
 /** Every file that a message or a card of these chats holds, by reference. The bytes stay where they are. */
 const FILES = `
+  WITH file_threads(id) AS (SELECT value FROM json_each($threads))
   SELECT x.*, t.title, b.media_type AS stored_type, b.size,
-    (SELECT max(created_at) FROM file_records u WHERE u.sha256 = x.digest AND u.thread_id IN (${MINE})) AS used_at
-  FROM (
-    SELECT f.sha256 AS digest, a.value ->> 'name' AS name, f.media_type, m.created_at AS at, m.thread_id,
-        m.role = 'owner' AS is_owners
-      FROM file_refs f JOIN messages m ON m.id = f.message_id JOIN json_each(m.blocks) a
-      WHERE m.thread_id IN (${MINE}) AND a.value ->> 'type' = 'attachment' AND a.value ->> 'blob' = f.sha256
-        AND a.value ->> 'lost' IS NOT 1 AND ${SEEN}
-    UNION ALL
-    SELECT c.body ->> 'blob', c.body ->> 'name', NULL, c.created_at, c.thread_id, 0
-      FROM cards c WHERE c.kind = 'file' AND c.thread_id IN (${MINE}) AND c.body ->> 'lost' IS NOT 1
-  ) x JOIN threads t ON t.id = x.thread_id JOIN blobs b ON b.sha256 = x.digest
+    (SELECT max(created_at) FROM file_records u
+     WHERE u.sha256 = x.digest AND u.thread_id IN (SELECT id FROM file_threads)) AS used_at
+  FROM (${CHAT_FILES}) x JOIN threads t ON t.id = x.thread_id JOIN blobs b ON b.sha256 = x.digest
   ORDER BY x.at DESC LIMIT ${MOST_FILES}`;
 
 /**
