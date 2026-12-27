@@ -255,9 +255,12 @@ test('plan-leaves.restart: after a restart the mark decides whether a turn count
   const marked = run(s, { automation: 'morning' });
   const rm = pl.reserve({ runId: marked, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
   assert.ok('turn' in rm);
-  if ('turn' in rm) assert.deepEqual(pl.send(rm.turn.id, 'acc'), { ok: true });
+  // A second run reserves its turn before the first's prompt goes out: the one-in-flight guard refuses a reservation
+  // only once another prompt is marked as sent, not while both merely hold. Then the first is sent and the daemon dies.
   const bare = run(s, { automation: 'morning' });
-  pl.reserve({ runId: bare, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  const rb = pl.reserve({ runId: bare, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in rb);
+  if ('turn' in rm) assert.deepEqual(pl.send(rm.turn.id, 'acc'), { ok: true });
   s.store.tx((tx) => pl.recover(tx));
   const states = turnsOn(s, 'acc', 'all')
     .map((x) => x.state)
