@@ -209,37 +209,44 @@ export interface Start {
 export function countStart(
   t: Tx,
   e: CalendarEvent,
-  { bot, slug, member, space, key, side }: Start,
+  { bot, slug, member, space, key }: Start,
   { by, day, now }: { by: Vouches; day: string; now: number },
 ): 'too_many' | null {
   const standing = standingOf(e, by);
   if (standing === 'own' || madeBy(t, e).length > 0) return null;
   const isYes = standing === 'answered' || (standing === 'says_answered' && isAnswered(t, e, by, space));
-  const start = digest(t, 'start', bot, slug, String(member), key);
-  if (t.prepare('SELECT 1 AS n FROM invited_starts WHERE start = ?').get([start]) !== undefined) return null;
-  // Keep the two stored keys so starts from before the shared limit still count.
+  // The watcher adds the member to the key after this check. A retry belongs to that member alone.
+  const start = digest(t, 'start', bot, slug, String(member), key, space);
+  const oldStart = digest(t, 'start', bot, slug, String(member), key);
+  const seen = t
+    .prepare('SELECT 1 AS n FROM invited_starts WHERE start IN (?, ?) AND space = ?')
+    .get([start, oldStart, space]);
+  if (seen !== undefined) return null;
   const name = nameOf(t, e);
-  const event = (when: Side): string => digest(t, name, bot, slug, String(member), when);
-  const before = event('before');
-  const after = event('after');
+  const event = digest(t, name, bot, slug);
+  // Earlier starts named the side and one of up to five members, even if the group has since changed.
+  const earlier = ['0', '1', '2', '3', '4'].flatMap((i) => [
+    digest(t, name, bot, slug, i, 'before'),
+    digest(t, name, bot, slug, i, 'after'),
+  ]);
   // One that says it is the owner's names no sender, so it is one of all of them and of nobody.
   const sender = standing === 'says_own' ? null : digest(t, 'sender', handleOf(e.organiser ?? ''));
   // Migration 75 cannot assign old starts to a space or sender. Each uses one place for all of them.
   const said = t
     .prepare(
-      `SELECT count(iif(event IN (?1, ?2), 1, NULL)) AS same, count(iif(account_id = '', 1, NULL)) AS legacy,
-         count(iif(is_open = 1 AND space = ?3, 1, NULL)) AS n,
-         count(iif(is_open = 1 AND space = ?3 AND sender = ?4, 1, NULL)) AS own FROM invited_starts WHERE day = ?5`,
+      `SELECT count(*) FILTER (WHERE event IN (SELECT value FROM json_each(?))) AS same,
+         count(*) FILTER (WHERE is_open = 1) AS n,
+         count(*) FILTER (WHERE is_open = 1 AND (sender = ? OR account_id = '')) AS own
+       FROM invited_starts WHERE day = ? AND (space = ? OR account_id = '')`,
     )
-    .get([before, after, space, sender, day]);
+    .get([JSON.stringify([event, ...earlier]), sender, day, space]);
   const has = (what: string): number => Number(said?.[what]);
   if (has('same') >= OF_ONE_EVENT) return 'too_many';
-  if (!isYes && (has('own') + has('legacy') >= OF_ONE_SENDER || has('n') + has('legacy') >= OF_ALL_SENDERS))
-    return 'too_many';
+  if (!isYes && (has('own') >= OF_ONE_SENDER || has('n') >= OF_ALL_SENDERS)) return 'too_many';
   t.prepare(
     `INSERT INTO invited_starts (start, account_id, space, event, sender, is_open, day, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run([start, e.accountId, space, side === 'before' ? before : after, sender, isYes ? 0 : 1, day, now]);
+  ).run([start, e.accountId, space, event, sender, isYes ? 0 : 1, day, now]);
   return null;
 }
 /** What no day asks about any more. */
