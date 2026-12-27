@@ -132,10 +132,20 @@ test('try.ends: "Forget" for good does not wait for a copy that will not go, and
   const { id } = (await d.phone.change('POST', '/memory/facts', {
     ...{ space: 'personal', bot: 'primary', text: 'The umbrella is behind the door.', to: 'all' },
   })) as { id: string };
+  // Asked after the try-out and before any row goes.
+  let ranStill: boolean | null = null;
+  d.host.port('purger').place({
+    ...{ name: 'whoever comes next', find: () => Promise.resolve([]) },
+    remove() {
+      ranStill = tryRuns(d.root);
+      return Promise.resolve();
+    },
+  });
   const authority = d.phone.own({ kind: 'purge', refs: [id] }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs: [id], authority });
   await d.host.port('purger').idle();
   // Nothing says it any more: not the real data, and nobody who runs on the copy.
+  assert.equal(ranStill, false);
   assert.deepEqual(d.rows('SELECT 1 FROM facts'), []);
   assert.equal(tryRuns(d.root), false);
   await until('all else is gone', () => new TryFolder(d.root).note() === null && left(d).length === 1);
@@ -280,6 +290,11 @@ test('try.ends: no folder of the owner is measured, and none is taken away, whil
   await tryOut(d);
   await d.phone.change('DELETE', '/try');
   await tryIsGone(d);
+  // One that begins again, as a file was swept away meanwhile.
+  const folder = new TryFolder(d.root);
+  writeFileSync(join(await folder.begin('0a1b2c3d'), 'xinu.db'), 'x');
+  assert.deepEqual(readdirSync(await folder.begin('0a1b2c3d')), []);
+  await folder.remove();
   assert.deepEqual(waits, []);
 });
 
