@@ -3,6 +3,7 @@ import type { OpenServices } from '../connections/open-services.ts';
 import { readRun } from '../engine/rows.ts';
 import { isCoveredByAccess } from '../policy/access.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { forAnswer } from '../tools/cards/ask-owner.ts';
 import type { ToolContext, ToolResult, Unsupported, WaitEnd } from '../tools/types.ts';
 import { SERVICES, type Service } from './services.ts';
 
@@ -11,7 +12,6 @@ import { SERVICES, type Service } from './services.ts';
  * named. Both stand on one card when both are missing, so the owner is asked once.
  */
 
-const ANSWER_MS = 24 * 60 * 60_000;
 const YES = 'Yes';
 const NOT_NOW = 'Not now';
 
@@ -69,7 +69,7 @@ export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult |
   });
   return {
     ...{ origin: 'system', content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }] },
-    wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+    wait: forAnswer(ctx),
   };
 }
 

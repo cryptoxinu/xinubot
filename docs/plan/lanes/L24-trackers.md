@@ -221,7 +221,7 @@ hours?, status}[], gaps: {date, problem}[]}`, built by code from `send_card.trip
 | Rule | |
 |---|---|
 | 17 | Only the owner sets `status` to `approved`. A bot or a mail may add a `draft` row; any change it proposes to an approved row is a proposal, and the approved figure stands. |
-| 18 | `query` returns approved rows only, unless `includeDraft` is set, and `draftsLeftOut` counts the rest. With it, the result says which rows are drafts. An approved row carries `quote`, written by code: the value, the unit and "as of" with the date. The bot quotes that. With no approved row for the period it sends a `question` card. **In a draft** the request gets `approved()`, and each figure used is stored as a `Claim` with record id and `rev`. |
+| 18 | `query` returns approved rows only, unless `includeDraft` is set, and `draftsLeftOut` counts the rest. With it, the result says which rows are drafts. An approved row carries `quote`, written by code: the value, the unit and "as of" with the date. The bot quotes that. With no approved row for the period it sends a `question` card, and the run goes on by itself when such a row is approved. **In a draft** the request gets `approved()`, and each figure used is stored as a `Claim` with record id and `rev`. A figure without an approved row is said on the card of the draft, and its question stands as long as an open draft needs that figure: it ends with an answer, an approved row, another text or the end of the draft. |
 
 ### Pipeline
 

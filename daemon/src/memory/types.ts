@@ -155,6 +155,8 @@ export interface Side {
   words?: string;
   /** The day from which it holds. */
   from?: string;
+  /** When it ended. */
+  until?: number;
 }
 /** Nobody has said which of these holds, so none of them is a certain fact. */
 export interface Unsettled {
@@ -163,7 +165,7 @@ export interface Unsettled {
   asks?: 'card' | 'talk' | 'no';
   /** What was said, the newest first. Fewer than two: it may be over, or changed to what this bot may not know. */
   sides: Side[];
-  /** So many more were said before these. */
+  /** So many more were said and are not among these. */
   more?: number;
 }
 export interface Retriever {
