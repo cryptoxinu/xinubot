@@ -20,6 +20,7 @@ import {
 import { bringBack } from './at-rest.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
+import { receiptMail, receiptMails } from './receipts.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
 import {
   type Ask,
@@ -85,22 +86,36 @@ export function requireRight(r: Reader, c: Collection, bot: string): void {
 export class Keys {
   readonly #by = new Map<string, string>();
   readonly #c: Collection;
+  readonly #mails: Map<string, string> | null;
   constructor(r: Reader, c: Collection) {
     this.#c = c;
+    this.#mails = receiptMails(r, c);
     for (const row of liveRows(r, c)) this.add(row.id, row.data);
   }
-  of(data: Values): string {
+  of(data: Values, mail?: string): string {
+    if (mail !== undefined) return `mail:${mail}`;
     return JSON.stringify(this.#c.schema.key.map((k) => keyText(data[k])));
   }
-  find(data: Values): string | null {
-    return this.#by.get(this.of(data)) ?? null;
+  find(data: Values, id?: string): string | null {
+    const mail = id === undefined ? undefined : this.#mails?.get(id);
+    return this.#by.get(this.of(data, mail)) ?? null;
+  }
+  forWrite(key: Values, values: Values, evidence: readonly Evidence[]): string | null {
+    if (this.#mails === null) return this.find(key);
+    // Callers using the original key can still give the receipt number in values.
+    return this.#by.get(this.of({ ...values, ...key }, receiptMail(evidence))) ?? null;
   }
   /** The first keeps the key: two rows of one key come from a tracker whose key was changed. */
-  add(id: string, data: Values): void {
-    const key = this.of(data);
+  add(id: string, data: Values, evidence?: readonly Evidence[]): void {
+    if (this.#mails !== null && evidence !== undefined) {
+      const mail = receiptMail(evidence);
+      if (mail !== undefined) this.#mails.set(id, mail);
+    }
+    const key = this.of(data, this.#mails?.get(id));
     if (!this.#by.has(key)) this.#by.set(key, id);
   }
   move(id: string, from: Values, to: Values): void {
+    if (this.#mails?.has(id)) return;
     if (this.#by.get(this.of(from)) === id) this.#by.delete(this.of(from));
     this.add(id, to);
   }
@@ -227,7 +242,7 @@ export class RecordStore {
     const values = cleaned(t, given, thread);
     this.#requirePeople(t, c, { ...key, ...values });
 
-    const row = named ?? this.#byKey(t, c, key, way);
+    const row = named ?? this.#byKey(t, c, { key, values, evidence: w.evidence }, way);
     if (row === null && w.recordId === undefined && w.rev !== undefined)
       throw new XinuError('conflict', 'the row is not there any more', { reason: 'removed' });
     if (row !== null && w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
@@ -319,7 +334,7 @@ export class RecordStore {
       return { id: row.id, rev: row.rev, change: 'unchanged' };
     const data = withValues(row?.data ?? {}, take);
     if (row !== null && c.schema.key.some((k) => k in take)) {
-      const other = (way.keys ?? new Keys(t, c)).find(data);
+      const other = (way.keys ?? new Keys(t, c)).find(data, row.id);
       if (other !== null && other !== row.id)
         throw new XinuError('conflict', 'another row has this key', { reason: 'key_taken', id: other });
       if (c.schema.key.every((k) => isEmpty(data[k])))
@@ -331,7 +346,7 @@ export class RecordStore {
         `INSERT INTO records (id, space, collection, data, rev, origin, labels, updated_at, created_at)
          VALUES (?, ?, ?, '{}', 0, ?, '{}', ?, ?)`,
       ).run([id, c.space, c.slug, w.origin, this.#p.clock.now(), this.#p.clock.now()]);
-      way.keys?.add(id, data);
+      way.keys?.add(id, data, w.evidence);
       // Whoever goes on with it keeps it.
       bringBack(t, c, this.#p.clock.now());
     } else way.keys?.move(id, row.data, data);
@@ -433,8 +448,8 @@ export class RecordStore {
     if (row.deletedAt !== null) throw inTheWay(row, 'removed');
     return row;
   }
-  #byKey(t: Tx, c: Collection, key: Values, way: Way): RowOf | null {
-    const id = (way.keys ?? new Keys(t, c)).find(key);
+  #byKey(t: Tx, c: Collection, w: Pick<WriteRequest, 'key' | 'values' | 'evidence'>, way: Way): RowOf | null {
+    const id = (way.keys ?? new Keys(t, c)).forWrite(w.key, w.values, w.evidence);
     return id === null ? null : findRow(t, id);
   }
   /** A person is one of the same space. */

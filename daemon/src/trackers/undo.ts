@@ -136,7 +136,7 @@ export class Undo {
       const name = `${c.space}/${c.slug}`;
       const keys = w.keys?.get(name) ?? new Keys(t, c);
       w.keys?.set(name, keys);
-      const other = keys.find(data);
+      const other = keys.find(data, row.id);
       if (other !== null && other !== row.id)
         throw new XinuError('conflict', 'another row has this key', { reason: 'key_taken', id: other });
     }

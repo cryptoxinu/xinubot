@@ -1,4 +1,7 @@
 # What the owner paid, one row for each receipt.
+about: >-
+  For email, give the exact mail id as source. Each mail identifies one receipt,
+  even when the shop, date and total match. Include the printed receipt number when available.
 fields:
   - { name: shop, type: text, also: [seller, from, merchant] }
   - { name: date, type: date, also: [paid, day] }
@@ -6,7 +9,7 @@ fields:
   - { name: what, type: text, also: [items, description] }
   - { name: number, type: text, also: [receipt, invoice, order] }
   - { name: paid_with, type: text }
-key: [shop, date, total]
+key: [shop, date, total, number]
 views:
   - name: newest
     columns: [date, shop, what, total]
