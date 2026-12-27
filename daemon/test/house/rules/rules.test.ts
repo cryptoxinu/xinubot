@@ -5,10 +5,12 @@ import { PRESENT } from '../../../src/access/rows.ts';
 import type { Value } from '../../../src/house/model.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { houseOf } from '../../../src/house/rules/place.ts';
+import { keepPresenceSmall } from '../../../src/house/rules/presence.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
 import { setAccessManifest } from '../../../src/policy/registries.ts';
+import { emptyRegistries } from '../../../src/registry.ts';
 import type { AutomationId } from '../../../src/scheduler/automation.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { automation } from '../../support/automations.ts';
@@ -353,6 +355,43 @@ test('house.rules: what the owner turned on with a tap is theirs, and no bot put
   );
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual(l.acts(), ['act power "on"'], 'the rule of the owner goes on');
+
+  // The part that brings the rules is missing. Nobody can say then that it took a tap, and it is the owner's still.
+  emptyRegistries();
+  assert.deepEqual([isFree('another'), isFree(slug)], [true, false]);
+});
+
+test('house.presence: the last of us leaves only when nobody is unknown, and the log of the rule says that it was in doubt', async (t) => {
+  const l = await lab(t);
+  const [mine, other] = [l.enrolled('My phone'), l.enrolled('The other phone')];
+  const says = (device: string, state: 'home' | 'away') =>
+    l.b.route(
+      'POST /house/presence',
+      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+    );
+  await says(mine, 'home');
+  await says(other, 'home');
+  const slug = await l.on('Leaving', { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] });
+  await l.b.clock.jump(20 * DAY);
+  await says(other, 'home');
+  await l.b.clock.jump(11 * DAY);
+  l.b.tx((x) => keepPresenceSmall(x, l.b.clock.now()));
+  assert.deepEqual(l.acts(), []);
+  // Mine has said nothing for 31 days, and the other one has said the same again.
+  await says(other, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual(l.acts(), [], 'somebody may be at home');
+  assert.deepEqual(
+    l.lab.all(slug).map((o) => [o.state, o.reason]),
+    [['skipped', 'unseen']],
+  );
+  // One that says again where it is counts again.
+  await says(mine, 'home');
+  await l.passes(MINUTE);
+  await says(mine, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual(l.acts(), ['act power "off"']);
 });
 
 for (const [how, stop] of [

@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { type Ability, type Value, isWhatWasAsked } from '../model.ts';
+import { type Ability, DANGERS, type Value, isWhatWasAsked } from '../model.ts';
 import type { Cause } from '../acts.ts';
 import { isSunUp } from './sun.ts';
 import {
@@ -105,6 +105,17 @@ export function isStartedBy(when: HouseWhen, n: News): boolean {
       isSensed(when, n.before) === false
     );
   return false;
+}
+/** Smoke, gas or water: it is still there when it is heard of late. */
+export const isDanger = (when: HouseWhen): boolean =>
+  'sensor' in when && DANGERS.some((d) => d === when.what) && (when.value ?? true) === true;
+/**
+ * Of a rule for what goes on, a danger or "for ten minutes": whether it is so. Null: the thing has not said. Undefined: this
+ * rule waits for what happens in one moment, and that is past when it is heard of late.
+ */
+export function standsNow(when: HouseWhen, value: Value | undefined): boolean | null | undefined {
+  if ('state' in when && when.for !== undefined) return value == null ? null : isSo(when, value);
+  return 'sensor' in when && isDanger(when) ? isSensed(when, value) : undefined;
 }
 /** The part whose word starts it. */
 export const watchedBy = (when: HouseWhen): { part: string; ability: Ability } | null => {

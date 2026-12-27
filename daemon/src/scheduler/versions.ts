@@ -43,7 +43,7 @@ import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { templateProblem } from './ready/capabilities.ts';
-import { digestFor, isFree, isOurs, isWanted, takesTap } from './right.ts';
+import { digestFor, isFree, isOurs, isOwnersJob, isWanted, takesTap } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
@@ -154,7 +154,7 @@ const isOwners = (s: Stored, now: Automation | null): boolean =>
   s.provenance !== 'bot' ||
   (s.approvedVersion !== null && s.authority?.by !== 'free') ||
   // No bot turns such a one on, so the owner has.
-  (now !== null && takesTap(now, s.bot));
+  (now !== null && isOwnersJob(now, s.bot));
 /** The holds that a signature on "enable" ends (rule 29), with those that this lane set and nobody else ends. */
 const ENDED_BY_ENABLE = [
   ...['owner', 'budget', 'failures', 'restore', 'mandate', 'check_failed', 'model', 'device', LOOP],

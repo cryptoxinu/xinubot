@@ -93,9 +93,8 @@ export class FakeDriver implements HouseDriver {
     if (part !== undefined) part.told[ability] = value;
     this.#tell?.(this.#state(prt(n), ability, value, 'told'), by);
   }
-  isNow(n: number, state: Reach['state'], isAwaited?: true): void {
-    const since = this.#clock.now();
-    this.#reach?.({ device: dev(n), state, since, ...(isAwaited === undefined ? {} : { isAwaited }) });
+  isNow(n: number, state: Reach['state'], more: Pick<Reach, 'isAwaited' | 'heardAt'> = {}): void {
+    this.#reach?.({ device: dev(n), state, since: this.#clock.now(), ...more });
   }
   isAnew = (): void => this.#anew?.();
   says(link: string): void {
