@@ -12,7 +12,7 @@
       guard var talk = threads.first(where: { $0.id == id }) else { throw refusal(.notFound) }
       let now = now()
       guard request.place != nil || request.pinned != nil,
-        (request.until != nil) == (request.place == .asleep)
+        (request.until != nil || request.restoreUntil != nil) == (request.place == .asleep)
       else { throw refusal(.invalidArgument) }
       let was = talk
       switch request.place {
@@ -22,10 +22,17 @@
           was.archivedAt ?? now.millis, nil, nil
         )
       case .asleep:
-        guard let until = Self.morning(request.until ?? ""), until > now else {
-          throw refusal(.invalidArgument, ["field": .string("until")])
+        if let restored = request.restoreUntil {
+          guard request.until == nil, restored > now.millis, restored <= 253_402_300_799_999 else {
+            throw refusal(.invalidArgument, ["field": .string("restoreUntil")])
+          }
+          (talk.archivedAt, talk.asleepUntil) = (nil, restored)
+        } else {
+          guard let until = Self.morning(request.until ?? ""), until > now else {
+            throw refusal(.invalidArgument, ["field": .string("until")])
+          }
+          (talk.archivedAt, talk.asleepUntil) = (nil, until.millis)
         }
-        (talk.archivedAt, talk.asleepUntil) = (nil, until.millis)
       default: break
       }
       if let isPinned = request.pinned {

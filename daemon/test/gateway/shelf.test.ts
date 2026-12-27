@@ -5,7 +5,7 @@ import { ownerZone } from '../../src/engine/zone.ts';
 import { until } from '../support/model-lab.ts';
 import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { POSTS, letIn, notMe, pairAtHost, posting, says } from '../support/strangers.ts';
+import { POSTS, itIsMine, letIn, notMe, pairAtHost, posting, says } from '../support/strangers.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -151,6 +151,32 @@ test('shelf.sleep: a talk sleeps until the morning of a day and comes back with 
   assert.equal(notices(d, thread)[0]?.['state'], 'resolved');
 });
 
+test('shelf.undo: a different owner phone between Wake and Undo cannot move the wake time', async (t) => {
+  const { d, thread } = await talk(t);
+  await d.phone.connect();
+  d.phone.presence('active', 'Asia/Tokyo');
+  await until('the Tokyo phone is in use', () => d.store.readTx(ownerZone) === 'Asia/Tokyo');
+  const day = dayIn(d, 3);
+  const { asleepUntil } = await put(d, thread, { place: 'asleep', until: day });
+  assert.ok(asleepUntil);
+  await put(d, thread, { place: 'list' });
+  const undo = { place: 'asleep', restoreUntil: asleepUntil };
+
+  d.later(1_000);
+  const other = await letIn(d, d.phone, 'phone');
+  await other.connect();
+  other.presence('active', 'America/Los_Angeles');
+  await itIsMine(d, other);
+  await until('the Los Angeles phone is in use', () => d.store.readTx(ownerZone) === 'America/Los_Angeles');
+  assert.equal((await put(d, thread, undo)).asleepUntil, asleepUntil);
+  // A new Sleep still uses the current owner's clock.
+  const again = await put(d, thread, { place: 'asleep', until: day });
+  assert.equal(
+    again.asleepUntil,
+    Temporal.PlainDateTime.from(`${day}T08:00`).toZonedDateTime('America/Los_Angeles').epochMilliseconds,
+  );
+});
+
 test('shelf.sleep: who writes in it, or brings it back, has woken it, and no notice comes', async (t) => {
   const { d, thread } = await talk(t, [says('Good morning.')]);
   await put(d, thread, { place: 'asleep', until: dayIn(d, 2) });
@@ -185,6 +211,11 @@ test('shelf.form: what says no place, or no day that comes, is refused', async (
     { place: 'away', until: dayIn(d, 2) },
     { place: 'asleep', until: dayIn(d, -1) },
     { place: 'asleep', until: '2027-02-31' },
+    { place: 'asleep', restoreUntil: d.host.clock.now() - 1 },
+    { place: 'asleep', restoreUntil: Number.MAX_SAFE_INTEGER },
+    { place: 'asleep', until: dayIn(d, 2), restoreUntil: d.host.clock.now() + DAY },
+    { place: 'list', restoreUntil: d.host.clock.now() + DAY },
+    { pinned: true, restoreUntil: d.host.clock.now() + DAY },
     { place: 'gone' },
   ];
   for (const place of wrong)

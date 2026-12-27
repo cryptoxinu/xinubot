@@ -71,17 +71,11 @@ import XinuSync
     }
   }
 
-  @Test func undoPuttingAwayASleepingTalkRestoresItsDayAndPin() async throws {
+  @Test func undoPuttingAwayASleepingTalkRestoresItsWakeTimeAndPin() async throws {
     let desk = try await desk()
     defer { desk.following.cancel() }
-    // The fake reports UTC as the owner's zone. Give it a real 08:00 wake time.
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .gmt
-    let later = Date(millis: try #require(try desk.thread(DemoScenes.tent).asleepUntil))
-    let morning = try #require(calendar.date(bySettingHour: 8, minute: 0, second: 0, of: later))
-    let tent = sleepingTalk(await desk.demo.daemon.id("thr"), until: morning)
-    await desk.demo.daemon.add(thread: tent)
-    let day = TalkShelf.day(morning, in: .gmt)
+    let tent = try desk.thread(DemoScenes.tent)
+    let until = try #require(tent.asleepUntil)
     #expect(await desk.stage.move(tent, .pin))
     try await eventually("the sleeping talk is pinned") {
       desk.roster.threads[tent.id]?.thread.pinnedAt != nil
@@ -90,12 +84,11 @@ import XinuSync
     #expect(await desk.stage.move(pinned, .putAway))
     try await eventually("it is away") { try desk.thread(tent.id).archivedAt != nil }
     let undo = try #require(desk.stage.done?.undo)
-    #expect(undo.body["until"] == .string(day))
+    #expect(undo.body["restoreUntil"] == .integer(Int64(until)))
     _ = try await desk.workspace.now(undo)
     try await eventually("it sleeps again with its pin") {
       let restored = try desk.thread(tent.id)
-      guard let until = restored.asleepUntil else { return false }
-      return restored.pinnedAt != nil && TalkShelf.day(Date(millis: until)) == day
+      return restored.pinnedAt != nil && restored.asleepUntil == until
     }
   }
 
@@ -106,45 +99,32 @@ import XinuSync
       asleepUntil: until.millis, createdAt: 1)
   }
 
-  // The same instant can be eight in the morning on two different days.
-  @Test(arguments: [
-    ("Asia/Tokyo", "2027-01-18T23:00:00Z", "2027-01-19"),
-    ("Pacific/Kiritimati", "2027-01-18T18:00:00Z", "2027-01-19"),
-    ("Pacific/Honolulu", "2027-01-18T18:00:00Z", "2027-01-18"),
-  ])
-  func undoWakeUsesTheOwnersMorning(zone: String, instant: String, day: String) async throws {
+  @Test(arguments: [TalkShelf.Move.wake, .sleep(until: "2027-01-25")])
+  func undoKeepsTheOriginalInstantWhenTheOwnersClockChanges(_ move: TalkShelf.Move) async throws {
     let host = HarnessHost()
-    host.answers["/usage"] = try JSONEncoder().encode(["zone": zone])
+    host.answers["/usage"] = try JSONEncoder().encode(["zone": "Asia/Tokyo"])
     let stage = Stage(host: host, catalog: Catalog(registrations))
-    let morning = try Date(instant, strategy: .iso8601)
+    let morning = try Date("2027-01-18T23:00:00Z", strategy: .iso8601)
     let talk = sleepingTalk("thr_1", until: morning)
-    #expect(await stage.move(talk, .wake))
+    #expect(await stage.move(talk, move))
     let undo = try #require(stage.done?.undo)
-    #expect(undo.body == ["place": .string("asleep"), "until": .string(day)])
-    guard case .string(let sent)? = undo.body["until"] else { return }
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(identifier: zone))
-    let parts = sent.split(separator: "-").compactMap { Int($0) }
-    try #require(parts.count == 3)
-    let restored = calendar.date(
-      from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 8))
-    #expect(restored?.millis == talk.asleepUntil)
+    host.answers["/usage"] = try JSONEncoder().encode(["zone": "America/Los_Angeles"])
+    _ = try await host.now(undo)
+    #expect(
+      host.sentNow.last?.body == [
+        "place": .string("asleep"), "restoreUntil": .integer(Int64(morning.millis)),
+      ])
   }
 
-  @Test func wakeStillWorksWithoutGuessingAnUnknownOrChangedClock() async throws {
+  @Test func undoWakeNeedsNoUsageReport() async throws {
     let host = HarnessHost()
     let stage = Stage(host: host, catalog: Catalog(registrations))
     let morning = try Date("2027-01-18T23:00:00Z", strategy: .iso8601)
     let talk = sleepingTalk("thr_1", until: morning)
     #expect(await stage.move(talk, .wake))
-    #expect(stage.done?.words == "The talk is awake. The old wake time could not be checked.")
-    #expect(stage.done?.undo == nil)
-    for zone in ["Unknown/Place", "America/Los_Angeles"] {
-      host.answers["/usage"] = try JSONEncoder().encode(["zone": zone])
-      #expect(await stage.move(talk, .wake))
-      #expect(stage.done != nil && stage.done?.undo == nil)
-      #expect(stage.problem == nil)
-    }
+    #expect(stage.done?.words == "The talk is awake.")
+    #expect(stage.done?.undo?.body["restoreUntil"] == .integer(Int64(morning.millis)))
+    #expect(stage.problem == nil)
   }
 
   /// What still works or waits stays where the owner sees it, and the words say which of the two it is.

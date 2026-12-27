@@ -16,7 +16,7 @@ export const AWAKE = 'talk_awake';
 /** A talk comes back in the morning of its day, on the owner's clock. */
 const MORNING = '08:00';
 
-type Place = Pick<ThreadPlaceRequest, 'place' | 'until' | 'pinned'>;
+type Place = Pick<ThreadPlaceRequest, 'place' | 'until' | 'restoreUntil' | 'pinned'>;
 interface Stands {
   archived: number | null;
   pinned: number | null;
@@ -81,14 +81,23 @@ function assertIsDone(t: Tx, id: string): void {
 }
 
 /** Where it stands after this. */
-function placed(t: Tx, now: number, was: Stands, { place, until, pinned }: Place): Stands {
+function placed(t: Tx, now: number, was: Stands, { place, until, restoreUntil, pinned }: Place): Stands {
   if (place === undefined && pinned === undefined) return wrong('say where the talk belongs', 'place');
-  if ((until !== undefined) !== (place === 'asleep')) wrong('only a talk that sleeps has a day', 'until');
+  if (restoreUntil !== undefined) {
+    if (place !== 'asleep' || until !== undefined)
+      wrong('restore a wake time only in place of a sleep day', 'restoreUntil');
+    if (restoreUntil <= now) wrong('the old wake time has passed', 'restoreUntil');
+  } else if ((until !== undefined) !== (place === 'asleep')) {
+    wrong('only a talk that sleeps has a day', 'until');
+  }
   const next = { ...was };
   if (place === 'list') Object.assign(next, { archived: null, asleep: null });
   if (place === 'away') Object.assign(next, { archived: was.archived ?? now, asleep: null, pinned: null });
   if (place === 'asleep')
-    Object.assign(next, { archived: null, asleep: morningOf(until ?? '', ownerZone(t), now) });
+    Object.assign(next, {
+      archived: null,
+      asleep: restoreUntil ?? morningOf(until ?? '', ownerZone(t), now),
+    });
   if (pinned === true && next.archived !== null) wrong('a talk that is put away cannot be pinned', 'pinned');
   if (pinned !== undefined) next.pinned = pinned ? (was.pinned ?? now) : null;
   return next;
