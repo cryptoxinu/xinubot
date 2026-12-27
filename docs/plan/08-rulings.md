@@ -332,6 +332,16 @@ thing only: whether the owner ordered exactly this.
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
   ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
   for another reason still asks.
+- **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
+  order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
+  else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
+  thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
+  what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
+  list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
+  gone out by a message, or an act of the same kind since it, the next one asks. An order that names several things, each
+  one word or in quotation marks, covers each of them once. Any refusal on a card of this work since the message ends the
+  order. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
 - **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
@@ -7527,7 +7537,8 @@ a person taps without reading. Settled:
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
    goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
-   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356
+   and 1404).
    After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
    signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
