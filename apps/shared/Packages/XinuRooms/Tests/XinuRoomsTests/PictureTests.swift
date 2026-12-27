@@ -153,6 +153,21 @@ import XinuSync
     check(sheets.padding(Space.page), "held-speaker", size, width: 393)
   }
 
+  /// Long names and titles, a radio, a room that did not follow and one that is silent.
+  @Test(arguments: Self.sizes) func speakersWithLongNames(size: DynamicTypeSize) {
+    let house = SampleHouse.speakersWithLongNames()
+    let model = model(house)
+    let sheets = VStack(spacing: Space.xxl) {
+      RoomsList(model: model)
+      Hairline()
+      ForEach(["Children’s room speaker", "Workshop speaker"], id: \.self) { name in
+        PartView(model: model, part: model.part(house.id(name))!).padding(.horizontal, Space.page)
+        Hairline()
+      }
+    }
+    check(sheets.padding(.bottom, Space.page), "speakers-long", size, width: 393)
+  }
+
   // MARK: Adding
 
   @Test(arguments: Self.sizes) func adding(size: DynamicTypeSize) {

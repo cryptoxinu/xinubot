@@ -161,11 +161,22 @@ import XinuSync
     }
   }
 
-  @Test func aSpeakerLeavesWithItsAccount() {
-    let house = SampleHouse.speakers()
+  /// Whatever it is: the lamp of a maker too. A speaker that is itself at home is taken out in Rooms.
+  @Test func whatCameWithAnAccountLeavesWithIt() {
+    var house = SampleHouse.speakers()
+    house.room("Study") {
+      $0.light("Lamp of a maker", level: 40, light: nil)
+      $0.change("Lamp of a maker") { $0.ofAccount = true }
+      $0.light("Own lamp", level: 40, light: nil)
+      $0.part("Own speaker", .speaker, [(.media, .object(["play": .string("paused")]))])
+    }
     let model = RoomsModel(host: StandInHouse(house.view))
     model.show(house.view)
-    #expect(model.connected.count == 3 && model.connected.allSatisfy(\.isOfAccount))
-    #expect(model.connected[0].line == "Kitchen · remove it in Connections")
+    #expect(model.connected.map(\.isOfAccount) == [true, true, true, true, false, false])
+    #expect(
+      model.connected.map(\.line) == [
+        "Kitchen · remove it in Connections", "Living room · remove it in Connections",
+        "Bedroom · remove it in Connections", "Study · remove it in Connections", "Study", "Study",
+      ])
   }
 }
