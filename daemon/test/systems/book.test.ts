@@ -334,7 +334,8 @@ test('book.plan: another start or currency is another book, and a later comparis
   assert.equal(bookOf(PLAN), 'USD 10000');
   assert.notEqual(bookOf({ ...PLAN, startCash: 20_000 }), bookOf(PLAN));
   assert.notEqual(bookOf({ ...PLAN, currency: 'EUR' }), bookOf(PLAN));
-  assert.equal(bookOf({ ...PLAN, costBps: 50, perOrder: 1, against: 'BBB' }), bookOf(PLAN));
+  const changed: BookPlan = { ...PLAN, costBps: 50, perOrder: 1, against: 'BBB' };
+  assert.equal(bookOf(changed), bookOf(PLAN));
 
   const b = runs();
   b.run({ marks: [mark('SPY', 500, b.at(0)), mark('BBB', 50, b.at(0))] });

@@ -222,7 +222,10 @@ test('step.book: of two that have read the same book, the second looks again bef
   ]);
   const params = paramsOf(s, 'count');
   const now = host.clock.now();
-  const at = { bot: 'primary', slug: o.slug, key: 'n:x', dueAt: now, now, missed: 0, state: null };
+  const at = {
+    ...{ v: 1 as const, bot: 'primary', automation: o.slug, events: [] },
+    ...{ key: 'n:x', dueAt: now, now, missed: 0, state: null },
+  };
   for (const id of ['occ_one', 'occ_two'])
     await job.run({ ...at, occurrenceId: id }, params, AbortSignal.timeout(60_000));
   const writes = (id: string) => store.tx((tx) => job.parts.before?.(tx, { ...o, id }, params));

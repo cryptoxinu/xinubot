@@ -79,10 +79,14 @@ test('system.private: for another talk and another device a system of a private 
   await y.state('counter', 'pause');
   await y.state('counter', 'resume');
   await Promise.all([d.phone.sync(), other.sync()]);
-  const heard = (x: ScriptedDevice): number =>
-    x.applied().filter((e) => JSON.stringify(e.payload ?? {}).includes('counter')).length;
-  assert.ok(heard(d.phone) > 0);
-  assert.equal(heard(other), 0, 'no event names it on another device');
+  // In the shared talk the owner themself has asked about it by its name.
+  const heard = (x: ScriptedDevice): string[] =>
+    x
+      .applied()
+      .filter((e) => e.threadId !== shared && JSON.stringify(e).toLowerCase().includes('counter'))
+      .map((e) => e.type);
+  assert.ok(heard(d.phone).includes('system.changed'));
+  assert.deepEqual(heard(other), [], 'no event names it on another device');
 
   spoil(d);
   await y.start('counter', 'count');
