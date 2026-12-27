@@ -6,6 +6,7 @@ import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
+import { tellUnheard } from './found.ts';
 import {
   LEG_DEADLINE_MS,
   endOfHold,
@@ -435,6 +436,7 @@ export class Workers {
         waiting_since: e.clock.now(),
       },
     });
+    tellUnheard(t, run);
     return null;
   }
 
@@ -483,6 +485,7 @@ export class Workers {
         waiting_since: this.#e.clock.now(),
       },
     });
+    tellUnheard(t, run);
   }
 
   /**

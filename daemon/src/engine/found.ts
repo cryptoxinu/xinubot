@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { noteFound } from './health.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, runsWhere } from './rows.ts';
-import { type StoredInput, pushInput } from './run-states.ts';
+import { type StoredInput, pushInput, storedInputs } from './run-states.ts';
 import type { Action, Run } from './types.ts';
 
 /** Whether the call that made an action has given its answer, which was then that nobody knows yet what came of it. */
@@ -28,8 +28,8 @@ export function tellFound(t: Tx, a: Action, run: Run | null): void {
   // Whoever has settled it themself knows.
   if (a.stateReason === 'lookup') noteFound(t, a);
 }
-/** The same for what a run has left unread at its end, also of one that was stopped. That of another run has its card, too. */
-export function tellUnheard(t: Tx, run: Run, left: readonly StoredInput[]): void {
+/** A waiting run keeps its inputs. An ending run supplies what it had before they were cleared. */
+export function tellUnheard(t: Tx, run: Run, left: readonly StoredInput[] = storedInputs(t, run.id)): void {
   for (const i of left) {
     const a = i.kind === 'action_result' ? actionsWhere(t, 'id = ?', [i.actionId])[0] : undefined;
     if (a?.runId === run.id && !sentByEngine(a) && a.stateReason === 'lookup') noteFound(t, a);
