@@ -259,7 +259,10 @@ function ending(
   },
 ): Decided[] | null {
   const { at, now, row } = o;
-  const [spot, found] = [at ?? o.valueAt, endedBy(now, o.known)];
+  const spot = at ?? o.valueAt;
+  const sentence = sentencesOf(t.words).find((s) => spot !== null && overlap(s, spot))?.text ?? i.span;
+  // Where the reading names no thing, the owner's sentence does.
+  const found = endedBy({ ...now, value: now.value.trim() === '' ? sentence : now.value }, o.known);
   const isGuarded = (key: string): boolean => isCared(key) || isMoney(key);
   const rows =
     row === undefined || isGuarded(row.predicate)
@@ -267,7 +270,6 @@ function ending(
       : [row];
   const [first] = rows;
   if (first === undefined && (i.stance === 'done' || isDebt(now.predicate))) return null;
-  const sentence = sentencesOf(t.words).find((s) => spot !== null && overlap(s, spot))?.text ?? i.span;
   const words = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(0, MOST_AROUND);
   const kind = predicateOf(now.predicate);
   const sensitive = rows.some((f) => f.sensitive) || isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);

@@ -4,7 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { statedTimes, withIsoDays } from '../../src/memory/dates.ts';
 import { predicateKey, short, slug } from '../../src/memory/predicates.ts';
 import { holds, matchOf, plain } from '../../src/memory/tombstones.ts';
-import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, NOT_SAID, forget, isOver, item, row } from '../support/capture-lab.ts';
 
 /** What is in force: whom it is about, what it says and who knows it. */
 const now = (s: CaptureLab): unknown[] =>
@@ -145,9 +145,10 @@ test('replace.person: somebody else in the same place is a row about them, and n
   );
   // Only words about the role end it: whoever has left may still be the buyer, and that they left is kept too.
   const [hedda] = s.facts("subject = 'Hedda'");
+  s.settles = (note, words) => (words.includes('no longer') ? isOver(words) : NOT_SAID(note, words));
   for (const [text, left] of [
     ['Hedda has left', ['Hedda has left', 'the buyer']],
-    ['Hedda is no longer the buyer', ['(none)', 'Hedda has left']],
+    ['Hedda is no longer the buyer', ['(none)', 'Hedda has left', 'Hedda is no longer the buyer']],
   ] as const) {
     s.writer = says(
       item({
@@ -296,7 +297,8 @@ test('again.new: the same words said again bring a moved day, a promise that sta
   const chat = s.chat();
   const deck = (more: JsonObject): JsonObject =>
     item({ kind: 'promise', predicate: 'deck', value: 'send the deck', ...more });
-  const last = () => s.facts('valid_to IS NULL').at(-1);
+  const last = () => s.facts("valid_to IS NULL AND predicate NOT GLOB 'status/said*'").at(-1);
+  s.settles = (_, words) => isOver(words);
   s.writer = says(deck({ due: '2031-03-03', reason: 'the board asked' }));
   await s.say(chat, 'I will send the deck on 2031-03-03 because the board asked');
   s.writer = says(deck({ due: '2031-03-10' }));

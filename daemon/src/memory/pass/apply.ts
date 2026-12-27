@@ -10,7 +10,7 @@ import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
-import { isCared, isDebt, isMoney, isOtherThing } from './matter.ts';
+import { isCared, isOtherThing } from './matter.ts';
 import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
@@ -153,8 +153,8 @@ export function finish(t: Tx, ledger: Ledger, row: Fact, m: Pick<Said, 'id' | 'r
   return row.id;
 }
 /**
- * An end about money or health is told in one line under the talk, with an undo. `fact`: what the owner was asked about,
- * for when they take their answer back.
+ * An end about health is told in one line under the talk, with an undo. `fact`: what the owner was asked about, for when
+ * they take their answer back.
  */
 export function settled(
   t: Tx,
@@ -165,11 +165,10 @@ export function settled(
   fact?: NewFact,
 ): void {
   const now = ledger.read(t, by);
-  const isTold = isMoney(row.predicate) || isCared(row.predicate);
-  if (!isTold || now === null || now.id === row.id || g.threadId === '') return;
+  if (!isCared(row.predicate) || now === null || now.id === row.id || g.threadId === '') return;
   const card = putNotice(t, {
     ...{ code: SETTLED, threadId: g.threadId, actions: ['undo', 'ack'], labels: row.labels },
-    text: isMoney(row.predicate) ? lineOfMoney(row, now) : lineOfHealth(row, now, g.bot),
+    text: lineOfHealth(row, now, g.bot),
   });
   const after = JSON.stringify({ was: row.id, now: now.id, ...(fact === undefined ? {} : { fact }) });
   ledger.audit(t, { op: 'settled', target: card ?? '', after, origin: 'system' });
@@ -179,12 +178,6 @@ function lineOfHealth(row: Fact, now: Fact, bot: string): string {
   if (!isKnown && now.value !== NONE_VALUE) return `Changed: ${thing}.`;
   const [is, was] = isNewAmount(row, now) ? [amountOf(now), amountOf(row)] : [];
   return `${thing[0]?.toUpperCase() ?? ''}${thing.slice(1)}${is === undefined ? ' is over' : ` is now ${is}, not ${was ?? ''}`}.`;
-}
-function lineOfMoney(row: Fact, now: Fact): string {
-  const [who] = row.subject === 'owner' ? [secondOf(row.predicate).replaceAll('_', ' ')] : [row.subject];
-  const name = who === '' ? spoken(row.predicate) : who;
-  const what = `${name[0]?.toUpperCase() ?? ''}${name.slice(1)}${isDebt(row.predicate) && who !== '' ? "'s" : ':'} ${row.value}`;
-  return now.value === NONE_VALUE ? `${what}: settled.` : `${what} is now ${now.value}.`;
 }
 export const SETTLED = 'memory_settled';
 /**
@@ -224,7 +217,10 @@ const sameKey = ({ scope, subject, predicate }: Key): Key => ({ scope, subject, 
  * the owner's words themselves say that they are over.
  */
 function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | null {
-  const of = s.of.flatMap((f) => ledger.current(t, f.id) ?? []).filter((f) => !ledger.isHidden(t, f.id));
+  // What is only considered stands against nothing.
+  const of = (s.unsure ? [] : s.of)
+    .flatMap((f) => ledger.current(t, f.id) ?? [])
+    .filter((f) => !ledger.isHidden(t, f.id));
   const there = of[0] ?? (s.isEnd === true ? null : ledger.inForce(t, s));
   const other =
     there !== null &&
@@ -234,7 +230,12 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   if (s.unsure && other && !s.past) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   const starts = s.starts === undefined ? {} : { from: s.starts };
-  const fact = { ...factOf(t, ledger, g, s, m), beside: of.map((f) => f.id), ...starts };
+  // "It is over" is history itself once the owner has said the thing anew.
+  const isStale = s.isEnd === true && of.length > 0 && of.every((f) => ledger.saidAt(t, f) > m.at);
+  const fact = {
+    ...{ ...factOf(t, ledger, g, s, m), beside: of.map((f) => f.id), ...starts },
+    ...(isStale ? { validTo: m.at } : {}),
+  };
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
     return doubted(t, ledger, g, there, s.isEnd === true ? isOver(there, m) : { ...fact, instead: there.id }, m);
   // What was said after these words stands.

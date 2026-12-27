@@ -12,7 +12,7 @@ import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
-import { besideKey, predicateKey, predicateOf, secondOf, shownKey, spoken } from './predicates.ts';
+import { besideKey, isTimed, predicateKey, predicateOf, secondOf, shownKey, spoken } from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
@@ -142,9 +142,9 @@ export class Ledger {
 
   /**
    * Keeps one fact. A row of the owner ends only when the new one names it (`instead`): any other of the same key stays,
-   * and the new one stands beside it, tied to it as one that may not hold at the same time. Anything of a lesser origin that would stand in the place of a fact, or beside one
-   * of the owner's, waits as a proposal and names it. What was said later wins, whenever it is read: older words are
-   * history.
+   * and the new one stands beside it, tied to it as one that may not hold at the same time. Anything of a lesser origin
+   * that would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it. What was said
+   * later wins, whenever it is read: older words are history.
    */
   write(t: Tx, f: NewFact): Kept {
     let clean = this.#cleaned(t, f);
@@ -249,8 +249,8 @@ export class Ledger {
         (x) =>
           shownKey(x.predicate).toLowerCase() === key &&
           x.id !== f.instead &&
-          // Of two doses in one breath each has its own time of day.
-          !(kind?.many === true && x.source === f.source),
+          // Of two doses in one breath each may have its own time of day.
+          !(kind?.many === true && x.source === f.source && isTimed(x.value) && isTimed(f.value)),
       );
     return [...new Map([...named, ...own].map((x) => [x.id, x])).values()];
   }

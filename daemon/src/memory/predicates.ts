@@ -98,6 +98,8 @@ const AMOUNT = new RegExp(
 );
 const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
+/** Whether a value says how often or at what time of day: two of these in one breath are no change of each other. */
+export const isTimed = (value: string): boolean => value.replace(ONLY_NOW, ' ').search(HOW_OFTEN) >= 0;
 const ONLY_NOW = /(?<!\p{L})(?:now|instead|only)(?!\p{L})/giu;
 /** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
