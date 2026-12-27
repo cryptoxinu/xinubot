@@ -1268,6 +1268,25 @@ What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a 
 automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
 talk opens one of these to all devices.
 
+The rest of the same rule (CHANGES 1391):
+
+1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
+   named in a private talk is used there and becomes nobody's usual town.
+2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
+   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
+   on, and "From now on" in a private talk makes a sheet of its own.
+3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
+   work, its history and its Undo are for the device of that work, also after the work was opened to all.
+4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
+5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
+   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
+   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
+   work takes another free name, the same one each time.
+
+Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
 `Effects` has `freeze` for the slow part and `insert` for that transaction. A change in between proposes nothing and
