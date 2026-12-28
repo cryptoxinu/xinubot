@@ -277,6 +277,15 @@ export class Keep {
     const own = 'messageId' in wish ? said(wish.messageId) : [];
     return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
   }
+  /** Whether a button still has what it was made for. */
+  isThere(r: Reader, w: Where, { wish, option }: { wish: Wish; option: string }): boolean {
+    if (wish.do === 'drop_rule') {
+      const shown = this.#shownRule(r, w, wish, option);
+      return shown.do === 'drop_rule' && this.#ruleOf(r, w, shown) !== null;
+    }
+    const needs = wish.do === 'say' || wish.do === 'give' || wish.do === 'drop_task' || wish.do === 'rename';
+    return !needs || this.around(r, w).tasks.some((x) => x.id === wish.task);
+  }
   /**
    * A card from before rules were called by their words has a name on it that no rule has any more, and the words on its
    * button. They say which one is meant when exactly one rule has them, and none was cut short.

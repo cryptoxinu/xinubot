@@ -1,13 +1,14 @@
 import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { askedOf, askedOn, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
 import { aimsIn } from '../trackers/aims/rows.ts';
 import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import type { Collection } from '../trackers/types.ts';
-import { aboutOf, remember, settled } from './behind.ts';
+import { aboutOf, remember, settled, trackerBehind } from './behind.ts';
 import { dayWords, isLog, isShipped, labelsOf, nameOf } from './entry.ts';
 import {
   type Entry,
@@ -34,6 +35,17 @@ interface Over {
   /** The end that the owner has named comes before one that is only silence. */
   isNamed: boolean;
   days: number;
+}
+
+const TRACKER_END = 'tracker_end';
+/** In `wire`. It is over when the tracker is gone, or was put away or kept by other means (`trackers/at-rest.ts`). */
+export function onTrackerEnd(): void {
+  onQuestion(TRACKER_END, {
+    over: (r, { cardId }) => {
+      const c = trackerBehind(r, cardId);
+      return c !== null && askedOf(r, c).card === cardId ? null : 'That log is not there any more.';
+    },
+  });
 }
 
 /** A tracker ends itself (rule 59): one row asks, and with no answer it is put away. Its rows stay. */
@@ -71,9 +83,9 @@ export class TrackerEnds {
   #ask(t: Tx, c: Collection, prompt: string, now: number): boolean {
     const threadId = threadOf(t, c) ?? noticeThread(t, [c.space]);
     if (threadId === null) return false;
-    const cardId = t.putCard({
-      ...{ kind: 'question', threadId, createdBy: 'engine', labels: labelsOf(c) },
-      body: { prompt, options: [KEEP, CLOSE], allowFreeText: false },
+    const cardId = putQuestion(t, {
+      ...{ kind: TRACKER_END, asks: aboutOf(c), threadId, labels: labelsOf(c) },
+      ...{ prompt, options: [KEEP, CLOSE] },
     });
     askedOn(t, c, cardId, now);
     remember(t, { cardId, about: aboutOf(c), now });

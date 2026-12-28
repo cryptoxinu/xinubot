@@ -2,6 +2,7 @@ import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -16,7 +17,7 @@ import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
-import { answeredEnd, answeredEnds, closeOldEnds, withdrawEnd } from './ends/offer.ts';
+import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -37,7 +38,7 @@ import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
-import { type Doubted, Teacher } from './teach/teacher.ts';
+import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
@@ -117,6 +118,8 @@ export function tasksModule(): DaemonModule {
             ...h.store.readTx((r) => namesOfVault(r, space)),
           }),
       });
+      onQuestion(TAUGHT, teacher.question);
+      onTaskEnd();
       const ready = (): Promise<unknown> => h.need(NAME);
 
       const view = (r: Reader) => home().view(r);

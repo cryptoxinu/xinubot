@@ -1,7 +1,8 @@
 import { putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { onQuestion } from '../../gateway/asked.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
-import type { NoticeAct } from '../../gateway/ports.ts';
+import type { NoticeAct, QuestionAct } from '../../gateway/ports.ts';
 import type { Host } from '../../host.ts';
 import type { Tx } from '../../store/index.ts';
 import { registerFacts } from '../../policy/index.ts';
@@ -25,6 +26,22 @@ import {
   behind,
   tellMade,
 } from './notices.ts';
+
+const textOf = (a: FormKept['a']): string => {
+  const text = a.job?.params['text'];
+  return typeof text === 'string' ? text : a.name;
+};
+/** Another run has asked about the same words since. Two of one run are two reminders. */
+function isAskedAnew(r: Reader, q: { cardId: string; threadId: string; a: FormKept['a'] }): boolean {
+  return r
+    .prepare(
+      `SELECT x.position FROM cards mine JOIN cards c ON c.thread_id = mine.thread_id AND c.rowid > mine.rowid
+         AND c.run_id IS NOT mine.run_id JOIN cursors x ON x.stream = 'card:' || c.id AND x.account_id = ?
+       WHERE mine.id = ? AND c.state = 'open'`,
+    )
+    .all([`question:${REMINDER_FORM}`, q.cardId])
+    .some((x) => textOf((JSON.parse(String(x['position'])) as FormKept).a) === textOf(q.a));
+}
 
 /** In `wire` of the scheduler: the tool, and what the buttons of its notices do. */
 export function wireSchedule(h: Host, p: ScheduleParts): void {
@@ -63,7 +80,7 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
   ])
     onNoticeAction(code, undo, { alsoSettled: true });
 
-  onQuestion(REMINDER_FORM, (t, _, { answer, kept }, c) => {
+  const formAnswered: QuestionAct = (t, _, { answer, kept }, c) => {
     const { a, asked, runId, threadId } = kept as unknown as FormKept;
     const ctx = { runId, threadId };
     if (answer !== YES) {
@@ -71,12 +88,31 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
       putNotice(t, { code: 'reminder_not_set', text, ...ctx, labels: asked.labels });
       return;
     }
-    if (a.trigger.kind === 'once' && a.trigger.at <= p.clock.now())
-      throw new XinuError('conflict', 'that time is over by now', { reason: 'too_late' });
     // The tap is the owner's word for it.
     const from: Asked = { ...asked, provenance: 'user', deviceId: c.deviceId };
     tellMade(t, p.clock, p.reminders.put(t, a, from, { by: 'free' }), { ctx, labels: asked.labels });
     p.pulse();
+  };
+  onQuestion(REMINDER_FORM, {
+    act: formAnswered,
+    inTalk: true,
+    over: (r, { cardId, askedAt, kept, answer }) => {
+      if (answer !== undefined && answer !== YES) return null;
+      const { a, asked, threadId } = kept as unknown as FormKept;
+      if (a.trigger.kind === 'once' && a.trigger.at <= p.clock.now())
+        return 'That time is over by now, so nothing was set. Say when it should come.';
+      const id = { bot: asked.bot, slug: a.slug };
+      const isSetAnew = (): boolean =>
+        p.reminders
+          .list(r, asked.bot, [a.delivery.space])
+          .some(
+            (x) =>
+              x.text === textOf(a) && (findAutomation(r, { ...id, slug: x.slug })?.createdAt ?? 0) > askedAt,
+          );
+      return findAutomation(r, id) !== null || isSetAnew() || isAskedAnew(r, { cardId, threadId, a })
+        ? 'You have said that anew since, so I set no second one.'
+        : null;
+    },
   });
 
   function runNow(t: Tx, s: Stored, cardId: string): 'final' {
