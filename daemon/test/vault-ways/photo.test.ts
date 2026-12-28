@@ -24,7 +24,7 @@ function opened(t: TestContext): void {
     VAULT_SCAN.open = false;
   });
 }
-async function withVault(t: TestContext, d: PictureTest) {
+async function withVault(d: PictureTest) {
   await d.phone.sync();
   await d.phone.connect();
   const owner = vaultOwner(d.phone, d.mac.vault);
@@ -46,7 +46,7 @@ const lies = (d: PictureTest, blob: string): boolean => existsSync(join(dataDir(
 test('daemon.vault_ways: a photo of a card in a chat is offered to the vault, and leaves the chat with one tap', async (t) => {
   opened(t);
   const d = await pictureDaemon(t, [answers('I cannot see that one.'), answers('Fine.')], { joined: true });
-  const owner = await withVault(t, d);
+  const owner = await withVault(d);
   const { bytes, blob } = d.eyes.picture({ text: CARD });
   const thread = await d.thread();
   await d.shows(thread, 'Look at this', { bytes, name: 'IMG_7.png' });
@@ -94,7 +94,7 @@ test('scan.words: what a bot was told of a passport goes with its photo, the lin
   const d = await pictureDaemon(t, [answers('Your passport is L898902C3.'), answers('Fine.')], {
     joined: true,
   });
-  await withVault(t, d);
+  await withVault(d);
   const { bytes, blob } = d.eyes.picture({ text: PASSPORT });
   const thread = await d.thread();
   await d.shows(thread, 'Is it still good?', { bytes, name: 'IMG_8.png' });
@@ -112,7 +112,7 @@ test('scan.words: what a bot was told of a passport goes with its photo, the lin
 test('scan.keep_photo: the photo stays where the owner leaves it, and another chat with the same one keeps its own', async (t) => {
   opened(t);
   const d = await pictureDaemon(t, [answers('No.'), answers('No.')], { joined: true });
-  await withVault(t, d);
+  await withVault(d);
   const file = { ...d.eyes.picture({ text: CARD }), name: 'IMG_7.png' };
   await d.shows(await d.thread(), 'one', file);
   const first = messageWith(d, file.blob).id;
@@ -134,7 +134,7 @@ test('scan.keep_photo: the photo stays where the owner leaves it, and another ch
 test('scan.one_way: a scan without a chat goes to its space, and nothing of it is kept beside the item', async (t) => {
   opened(t);
   const d = await pictureDaemon(t, [], { joined: true });
-  const owner = await withVault(t, d);
+  const owner = await withVault(d);
   const done = await scan(d, { text: CARD, space: 'work' });
   const { item } = done['chip'] as { item: string };
   assert.equal(items(d)[0]?.['space'], 'work');
@@ -150,7 +150,7 @@ test('scan.one_way: a scan without a chat goes to its space, and nothing of it i
 test('scan.off: in what ships the vault takes no photo, and the line about one says what it always said', async (t) => {
   assert.equal(VAULT_SCAN.open, false);
   const d = await pictureDaemon(t, [answers('No.')], { joined: true });
-  await withVault(t, d);
+  await withVault(d);
   const { bytes, blob } = d.eyes.picture({ text: CARD });
   await d.shows(await d.thread(), 'Look', { bytes, name: 'IMG_7.png' });
   const [notice] = notices(d);
