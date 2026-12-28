@@ -714,6 +714,34 @@ test('chats.branches: a verified continuation leaves a restored position for its
   assert.equal(history(x).length, 6);
 });
 
+test('chats.branches: a divergent continuation leaves the restored key for its original', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(sibling) });
+  await bringAgain(before, { root });
+  const kept = ordinal(before, 0);
+  const removed = ordinal(before, 2);
+  assert.equal(chatOf(before, 'Dusk.'), kept);
+  await replay(before, 'och_01JZ0000000000000000000002', [removed], '1-1');
+  writeFileSync(join(root, path), file([...sibling, 'And tomorrow?']));
+  await bringAgain(before, { root });
+  assert.equal(chatOf(before, 'And tomorrow?'), kept);
+  const saved = history(before);
+  await before.d.stop();
+
+  const x = await importStart(t, { root: before.d.root });
+  writeFileSync(join(root, path), file([...sibling, 'Which harbour?']));
+  await bringAgain(x, { root });
+  const after = history(x);
+  writeFileSync(join(root, path), file(full));
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+  assert.deepEqual(after, saved);
+  assert.equal(chatOf(x, 'Which pier?'), removed);
+  assert.equal(chatOf(x, 'North pier.'), removed);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats WHERE chat = ?', ordinal(x, 1)), 0);
+  assert.equal(history(x).length, 6);
+});
+
 for (const whole of [true, false]) {
   test(`chats.branches: two restored positions leave ${whole ? 'all' : 'part'} of a file unresolved`, async (t) => {
     const x = await importStart(t);
