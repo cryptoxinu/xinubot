@@ -128,8 +128,10 @@ import XinuSecurity
     await desk.look().value
     #expect(server.words == [.home, .away, .unknown])
     #expect(desk.isOn && !desk.works)
+    #expect(region.ends == 0)
     region.allows(.always)
     try await eventually("it is watched again") { desk.works }
+    #expect(region.ends == 1 && region.watched != nil, "only a new watch says how it is now")
     region.crosses(.home, at: slept.date.addingTimeInterval(20))
     try await eventually("and told") { server.words.last == .home }
   }

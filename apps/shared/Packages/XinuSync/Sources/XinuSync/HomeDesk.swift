@@ -67,7 +67,7 @@ public final class HomeDesk {
     permission = watch.region.permission
     guard let book = try? watch.records.read() else { return tell() }
     show(book)
-    if let place = book.place, permission == .always { watch.region.watch(place) }
+    if permission == .always { goOn(book) }
     return book.place != nil && permission != .always ? note(.unknown, at: now()) : tell()
   }
 
@@ -127,15 +127,22 @@ public final class HomeDesk {
     case .permission(let new):
       let old = permission
       permission = new
-      guard new != old, let book = try? watch.records.read(), let place = book.place else { return }
+      guard new != old, let book = try? watch.records.read(), book.place != nil else { return }
       if new == .always {
-        // The watch says by itself how it is, as soon as it knows.
-        watch.region.watch(place)
+        goOn(book)
       } else {
         note(.unknown, at: now())
       }
     case .crossed(let word, let at): note(word, at: at)
     }
+  }
+
+  private func goOn(_ book: HomeBook) {
+    guard let place = book.place else { return }
+    // Nobody looked for a while. A watch that begins anew says by itself how it is, and one that goes on says only
+    // what changes.
+    if book.now?.word == .unknown { watch.region.watch(nil) }
+    watch.region.watch(place)
   }
 
   @discardableResult

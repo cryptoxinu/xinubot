@@ -10,8 +10,8 @@
     public var answers: HomePermission
     public var here: Here?
     public private(set) var watched: HomePlace?
-    /// How often a place was given to the system.
-    public private(set) var given = 0
+    /// How often a watch ended.
+    public private(set) var ends = 0
     /// How often the app asked not to be laid to rest.
     public private(set) var wakes = 0
     public private(set) var settingsOpened = 0
@@ -35,7 +35,7 @@
     public func find() async -> Here? { here }
     public func watch(_ place: HomePlace?) {
       watched = place
-      given += 1
+      if place == nil { ends += 1 }
     }
     public func awake(_ work: @MainActor () async -> Void) async {
       wakes += 1
