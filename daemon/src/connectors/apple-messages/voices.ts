@@ -12,6 +12,7 @@ import type {
   Recipient,
   ThreadRef,
 } from '../../voices/types.ts';
+import { unanswered } from '../../voices/unanswered.ts';
 import { confirmedAudience, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TextConnector } from './connector.ts';
@@ -22,6 +23,9 @@ import { namesIn, wordsOf } from './names.ts';
 
 const MOST_READ = 30;
 const MOST_OWN = 2;
+/** For what still waits for an answer: so far back, and so many texts of each talk. */
+const LATELY_MS = 30 * 86_400_000;
+const MOST_LATELY = 100;
 const CHARS_A_TOKEN = 3;
 /** The sampler reads the newest chats, and of each its newest texts. */
 const SAMPLED_CHATS = 60;
@@ -41,7 +45,7 @@ function chatOf(thread: ThreadRef): string {
 }
 const isOwn = (m: TextMessage): boolean => m.sender === 'owner';
 
-export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource => ({
+export const textThreads = ({ clock, store, texts, mask }: VoiceParts): ThreadSource => ({
   async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const chat = chatOf(thread);
     const a = texts.row(thread.account);
@@ -67,7 +71,12 @@ export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource =>
       },
       newest: { id: newest.id, own: isOwn(newest), at: newest.at, text: wordsOf(newest, mask) },
       newestIncomingId: all.findLast((m) => !isOwn(m))?.id ?? null,
+      ...{ unanswered: unanswered(all, isOwn).map((m) => wordsOf(m, mask)) },
     };
+  },
+  ...{
+    waiting: (account: VoiceAccount, to: string[]): Promise<WaitingText[]> =>
+      waitingFrom({ texts, mask }, texts.row(account.id), to, clock.now() - LATELY_MS),
   },
   async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = texts.row(account.id);
@@ -81,6 +90,49 @@ export const textThreads = ({ store, texts, mask }: VoiceParts): ThreadSource =>
       .map((m) => mask(m.text).text);
   },
 });
+
+interface WaitingText {
+  text: string;
+  thread: ThreadRef;
+  /** Who wrote it, unless the chat has exactly the people who were asked about: then an answer goes to the chat. */
+  from?: string;
+}
+/**
+ * What these people wrote lately and the owner has not answered, the newest last: in a chat with one of them, and in every
+ * group that they are in. The chats of one person, one for each service, are one talk.
+ */
+async function waitingFrom(
+  { texts, mask }: Pick<VoiceParts, 'texts' | 'mask'>,
+  a: Account,
+  to: readonly string[],
+  since: number,
+): Promise<WaitingText[]> {
+  const wanted = people(to);
+  const talks = new Map<string, TextChat[]>();
+  for (const c of await texts.chats(a)) {
+    const members = people(c.members);
+    if (c.own || c.lastAt < since || !members.some((m) => wanted.includes(m))) continue;
+    const talk = c.group ? c.chat : members.join();
+    talks.set(talk, [...(talks.get(talk) ?? []), c]);
+  }
+  const found: TextMessage[] = [];
+  for (const chats of talks.values()) {
+    const all = await texts.history(
+      a,
+      chats.map((c) => c.chat),
+      { limit: MOST_LATELY },
+    );
+    const isTheirs = (m: TextMessage): boolean => !m.group || wanted.includes(normal(m.sender));
+    found.push(...unanswered(all, isOwn).filter((m) => m.at >= since && isTheirs(m)));
+  }
+  return found
+    .toSorted((x, y) => x.at - y.at)
+    .map((m) => ({
+      text: wordsOf(m, mask),
+      thread: { channel: 'text', account: a.id, chat: m.chat },
+      ...(people(m.members).join() === wanted.join() ? {} : { from: normal(m.sender) }),
+    }));
+}
 
 /** Exactly these people, and this chat first. What the owner says in a group is no example for one of them alone. */
 async function ownChatWith(

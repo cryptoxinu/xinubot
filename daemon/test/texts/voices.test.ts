@@ -90,6 +90,56 @@ test('texts.excerpt: what was said is from outside, each line has its writer, an
   assert.deepEqual(await threads.ownLast(at(x), [KIM, LEE]), ['To both.']);
 });
 
+test('texts.waiting: what they wrote last and nobody answered, in each of their chats, with who gets an answer there', async (t) => {
+  const x = await textParts(t);
+  const { texts, clock } = x;
+  const threads = textThreads(parts(x)) as unknown as {
+    excerpt: (ref: ThreadRef, most: number) => Promise<{ unanswered: string[] }>;
+    waiting: (a: Account, to: string[]) => Promise<{ text: string; thread: ThreadRef; from?: string }[]>;
+  };
+  const waits = async (...to: string[]) =>
+    (await threads.waiting(at(x), to)).map((w) => [w.text, w.thread['chat'], w.from ?? null]);
+  const then = async (...a: Parameters<typeof texts.says>) => {
+    await clock.advance(1000);
+    return texts.says(...a);
+  };
+  const [alone, sms] = [texts.chat([NORA]), texts.chat([NORA], { chat: 'SMS;-;nora', service: 'sms' })];
+  const [both, others] = [texts.chat([NORA, KIM]), texts.chat([NORA, KIM, LEE])];
+  texts.says(alone, 'Too long ago.', { at: clock.now() - 31 * 86_400_000 });
+  await then(alone, 'Answered.');
+  // The other service is the same talk with the same person.
+  await then(sms, 'Yes.', { sender: 'owner' });
+  assert.deepEqual(await waits(NORA), []);
+  await then(alone, 'Am I talking to a bot?');
+  await then(both, 'Kim asks.', { sender: KIM });
+  await then(others, 'Nora asks them all.');
+  await then(sms, 'Hello? The verification code is 482913.');
+  const mine = await waits(NORA);
+  assert.deepEqual(mine.slice(0, 2), [
+    ['Am I talking to a bot?', alone.chat, null],
+    ['Nora asks them all.', others.chat, NORA],
+  ]);
+  assert.deepEqual([mine.length, mine[2]?.[1]], [3, sms.chat]);
+  assert.doesNotMatch(String(mine[2]?.[0]), /482913/);
+  // To both of them: what one asked alone is answered to that one, and what stands in their chat goes to the chat.
+  assert.deepEqual(
+    (await waits(KIM, NORA)).map(([, chat, from]) => [chat, from]),
+    [
+      [alone.chat, NORA],
+      [both.chat, null],
+      [others.chat, NORA],
+      [sms.chat, NORA],
+    ],
+  );
+  assert.deepEqual(await waits(LEE), []);
+  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, ['Kim asks.']);
+  await then(both, 'It is me.', { sender: 'owner' });
+  assert.deepEqual((await threads.excerpt(threadOf(x, both.chat), 100)).unanswered, []);
+  // Nobody may think that nothing waits when it could not be read.
+  texts.state = { reading: 'permission_missing', sending: 'ok' };
+  await assert.rejects(waits(NORA));
+});
+
 test('texts.samples: only the owner’s own words, to people whose audience they have confirmed, and none with a secret', async (t) => {
   const x = await textParts(t);
   const { texts } = x;
