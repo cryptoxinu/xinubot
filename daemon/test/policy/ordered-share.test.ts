@@ -1102,3 +1102,12 @@ for (const fixed of fixedRecipients)
     assert.deepEqual(await x.answers(`Send Red to Tickets Cc ${ANNA}.`, call, read), ['ask']);
     assert.deepEqual(await x.answers(`Send Red to Tickets Bcc ${ANNA}.`, call, read), ['allow']);
   });
+
+test('policy.ordered: a list cannot take a clock time into its last item', async (t) => {
+  const x = await lab(t);
+  const w = await chat(x, 'Add to Tickets: Red and Blue at seven', ['Red', 'Blue at seven']);
+  const { decision } = await x.p.act(w.ctx, x.call('Red'));
+  await w.end();
+  assert.equal(decision.answer, 'ask');
+  assert.deepEqual(x.p.service.done, []);
+});

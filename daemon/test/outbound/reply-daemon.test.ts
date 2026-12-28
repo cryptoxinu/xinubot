@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { DigestCard, DraftCard, JsonObject } from '@xinu/proto';
+import { withFront } from '../../src/bots/front-matter.ts';
+import { cardPath, shippedVoices } from '../../src/voices/load.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
@@ -190,7 +192,9 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
       questions.push(body);
       const message = [...body.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
       const quoted = { act: 'Send', receivers: [DANA], content: [subject, text] };
-      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now', begins: [], invites: '' }));
+      return says(
+        JSON.stringify({ ordered: true, message, ...quoted, time: 'now', begins: [], invites: '' }),
+      );
     },
     { spaces: ['personal', 'work'] },
   );
@@ -199,7 +203,16 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const { mail: account } = await x.connect('google', samAtWork, 'work');
   await allowMail(x, 'google', samAtWork, account);
   knowsDana(d);
-  d.store.tx((tx) => d.host.port('correspondents').confirm(tx, account, DANA));
+  // No greeting or sign-off in this voice. Every word sent must be in the order itself.
+  const path = cardPath('work-partner');
+  const card = shippedVoices().get(path) ?? assert.fail('missing voice');
+  const body = withFront(withFront(card, ['features', 'greeting'], []), ['features', 'sign_off'], []);
+  d.store.tx((tx) => {
+    const actor = { kind: 'system', job: 'test' } as const;
+    const files = [{ path, text: body }];
+    d.host.port('homeRepo').commitIn(tx, { verb: 'edit', files, origin: 'owner', actor });
+    d.host.port('correspondents').confirm(tx, account, DANA);
+  });
   const sheets = mandateApp(d, d.phone);
   const contact = { kind: 'contact', account, handle: DANA };
   const grant = { tool: 'draft_message', operation: 'send', subject: contact };
@@ -219,8 +232,10 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
       }),
     );
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${text}`);
-    const drafts = d.rows("SELECT body FROM cards WHERE kind = 'draft'");
-    assert.ok(questions.at(-1)?.includes(text), JSON.stringify(drafts));
+    const [draft] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
+    const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
+    assert.equal(shown.text, text);
+    assert.ok(questions.at(-1)?.includes(text), JSON.stringify([shown.flags, shown.notes, shown.lint]));
     return state;
   };
   const plain = 'Yes, I had a lovely trip';

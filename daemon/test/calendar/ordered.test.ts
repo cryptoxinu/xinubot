@@ -85,6 +85,11 @@ const TRUTH: Quoted = {
 const passes: readonly (readonly [words: string, event: Event, quoted: Quoted])[] = [
   [PLAIN, DINNER, TRUTH],
   [
+    'Put brunch with Tom on Monday at 11 am and invite him.',
+    { ...DINNER, title: 'Brunch', start: '2027-01-18T11:00' },
+    { ...TRUTH, content: ['brunch'], begins: ['on Monday at 11 am'] },
+  ],
+  [
     'Please add lunch with Tom Reed tomorrow at 1 pm to my calendar and invite him too.',
     { title: 'Lunch with Tom Reed', start: '2027-01-16T13:00', attendees: ['Tom Reed'] },
     {
