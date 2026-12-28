@@ -328,6 +328,20 @@ test('evidence_list: a part of others has its source and digest, and one that no
   wrong(/an archive that no list names/);
 });
 
+test('evidence_list: a Swift dependency needs a literal source even beside a locked one', (t) => {
+  const root = scratch(t);
+  const url = 'https://example.com/one.git';
+  const pin = { identity: 'one', location: url, state: { version: '1.0.0', revision: 'c1' } };
+  put(join(root, 'apps/a/Package.resolved'), JSON.stringify({ pins: [pin] }));
+  for (const source of ['url: dependencyURL', 'name: "two", url : makeURL()', 'id: packageID', `url: "${url}" + suffix`]) {
+    put(
+      join(root, 'apps/a/Package.swift'),
+      `.package(url: "${url}", exact: "1.0.0"),\n.package(\n  ${source}, exact: "1.0.0"),`,
+    );
+    assert.throws(() => swiftParts(root), /literal/, source);
+  }
+});
+
 test('evidence_list: the sheet of the owner has the words that the check asks for', () => {
   assert.deepEqual(ROUNDS, { apps: APPS, places: PLACES, builds: BUILDS, tries: TRIES });
 });

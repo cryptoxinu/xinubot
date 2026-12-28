@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Said, go, goBack, goRepair } from '../../src/release/act.ts';
+import { GitHubRemote } from '../../src/release/remote.ts';
 import { type MadeFrom, MADE_FROM, digestOf, releasesIn } from '../../src/released/folder.ts';
 import { buildable } from '../../src/released/versions.ts';
+import { scratchRepo } from '../helpers.ts';
 import { type Lab, releaseLab } from './stand-in.ts';
 
 const noteOf = (what: string): string =>
@@ -506,6 +508,33 @@ test('release.draft: going back offers the version before, and deletes nothing',
   hears(await go(l.desk), /^Release 0\.3\.0 begins\.$/);
 });
 
+test('release.withdraw: a fresh checkout skips a withdrawn version even with a green offer', (t) => {
+  const l = releaseLab(t);
+  for (const version of ['0.1.0', '0.2.0']) {
+    l.there.git('tag', `mac-v${version}`);
+    offers(l, version);
+  }
+  hears(goBack(l.desk, '0.2.0'), /0\.1\.0 is offered again/);
+  l.there.git('tag', 'mac-v0.3.0');
+  offers(l, '0.3.0');
+  const fresh = scratchRepo(t);
+  fresh.git('remote', 'add', 'origin', l.there.dir);
+  hears(goBack({ ...l.desk, repo: fresh.dir }, '0.3.0'), /0\.1\.0 is offered again/);
+  assert.equal(l.remote.latest, '0.1.0');
+});
+
+test('release.withdraw: a public version needs a successful readback of its own tag and commit', (t) => {
+  const l = releaseLab(t);
+  for (const version of ['0.1.0', '0.2.0', '0.3.0']) {
+    l.there.git('tag', `mac-v${version}`);
+    offers(l, version);
+  }
+  l.remote.forgets(offerOf(l.there, '0.2.0'));
+  l.remote.ends(offerOf(l.there, '0.2.0'), 'red', ['offer']);
+  hears(goBack(l.desk, '0.3.0'), /0\.1\.0 is offered again/);
+  assert.equal(l.remote.latest, '0.1.0');
+});
+
 /** From the branch of a repair to its two builds. */
 async function repairs(l: Lab, version: string): Promise<void> {
   const branch = `repair/${version}`;
@@ -641,6 +670,55 @@ test('release.anew: nothing is let go of while its offer goes on, or once it is 
   assert.ok(!l.remote.did.includes('end mac-v0.1.0'));
 });
 
+test('release.anew: a rerun on an older offer stops the command, even on the next page', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await signed(l, '0.1.0', 'red');
+  const run = l.remote.run.bind(l.remote);
+  const offer = {
+    ...{ event: 'workflow_dispatch', head_repository: { full_name: 'x/bot' }, head_branch: 'mac-v0.1.0' },
+    head_sha: l.there.git('rev-parse', 'mac-v0.1.0'),
+    html_url: 'https://example.com/1',
+  };
+  for (const status of ['waiting', 'in_progress']) {
+    const newer = Array.from({ length: status === 'waiting' ? 1 : 100 }, (_, i) => ({
+      ...offer,
+      id: i + 2,
+      status: 'completed',
+      conclusion: 'failure',
+    }));
+    const older = { ...offer, id: 1, status, conclusion: null };
+    const github = new GitHubRemote((args) => {
+      const path = args[1] ?? '';
+      if (path.includes('/jobs?')) return JSON.stringify({ jobs: [] });
+      assert.match(path, /workflows\/release-offer\.yml\/runs\?/);
+      const page = new URLSearchParams(path.split('?')[1]).get('page');
+      const first = newer.length === 100 ? newer : [...newer, older];
+      return JSON.stringify({ total_count: newer.length + 1, workflow_runs: page === '2' ? [older] : first });
+    }, 'x/bot');
+    l.remote.run = (workflow, wanted) =>
+      workflow === 'release-offer.yml' ? github.run(workflow, wanted) : run(workflow, wanted);
+    const said = await go(l.desk, { isAnew: true });
+    assert.equal(said.isRefused, true);
+    hears(said, /offer is under way: https:\/\/example.com\/1/);
+    assert.ok(!l.remote.did.includes('end mac-v0.1.0'));
+  }
+});
+
+test('release.anew: tagged drafts keep upgrade data without taking a predecessor slot', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  await signed(l, '0.2.0', 'red');
+  hears(await go(l.desk, { isAnew: true }), /is let go of/);
+  l.lands({ 'releases/next/third.md': noteOf('plants') });
+  await release(l, '0.3.0');
+  const tags = new Set(l.remote.releases().flatMap((r) => (r.isDraft ? [] : [`mac-v${r.version}`])));
+  assert.deepEqual(releasesIn(l.there.dir), ['0.3.0', '0.2.0', '0.1.0']);
+  assert.deepEqual(buildable(l.there.dir, tags), ['0.3.0', '0.1.0']);
+});
+
 test('release.anew: a draft that somebody has deleted holds up neither a repair nor the next version', async (t) => {
   const l = releaseLab(t);
   l.lands({ 'releases/next/table.md': NOTE });
@@ -731,9 +809,10 @@ test('release.anew: a version that main has overtaken is kept, and no later proo
   hears(late, /^main changed in the moment/);
   l.lands({ 'releases/next/more.md': noteOf('rooms') });
   hears(await go(l.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
-  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir)], [['0.1.0'], []]);
+  const tags = new Set(['mac-v0.1.0', 'mac-v0.2.0']);
+  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir, tags)], [['0.1.0'], []]);
   await release(l, '0.2.0');
-  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir)], [['0.2.0', '0.1.0'], ['0.2.0']]);
+  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir, tags)], [['0.2.0', '0.1.0'], ['0.2.0']]);
 });
 
 test('release.refuses: a tag that somebody made by hand, and a merge whose commit nobody knows', async (t) => {
