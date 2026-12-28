@@ -8,7 +8,7 @@ import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import type { RuleItem } from './registries.ts';
-import { effective } from './signed-items.ts';
+import { effective, isOverruled } from './signed-items.ts';
 import { type RuleChange, changesBy, putRuleRow, ruleRow } from './rule-log.ts';
 import type { Grants } from './types.ts';
 
@@ -56,9 +56,9 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
   }
   const asked = p.changes.takeBack(t, back, until, d);
   // Xinu Host remembers what they signed as the newest, so of what was there before only the least counts until the
-  // owner has signed it again.
+  // owner has signed it again. Of a task for which they have said another limit since, that one counts again.
   const isShut = ({ kind, key, value }: RuleItem): boolean =>
-    kind !== 'denial' && !sameJson(effective(t, kind, key) ?? null, value);
+    kind !== 'denial' && !isOverruled(t, kind, key) && !sameJson(effective(t, kind, key) ?? null, value);
   const shut = back.filter(isShut);
   const granted = endGrants(t, p.grants, d.devices);
   const renewed = renewedSince(t, d.devices);
@@ -107,7 +107,7 @@ function line(what: string, names: readonly string[]): string[] {
 
 function nameOf({ kind, key }: RuleItem): string {
   if (kind === 'denial') return 'a “Never”';
-  if (kind === 'limit') return `the limit “${key}”`;
+  if (kind === 'limit') return key.startsWith('run:') ? 'the limit of one task' : `the limit “${key}”`;
   const bot = kind === 'bot_permission' ? key.split('.', 1)[0] : undefined;
   return bot === undefined ? `the rule “${key}”` : `the rights of the bot “${bot}”`;
 }

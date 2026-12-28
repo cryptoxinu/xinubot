@@ -24,8 +24,9 @@ public enum Order: Codable, Equatable, Sendable {
   /// Asks Apple which macOS a guest would get, and starts nothing.
   case look
   /// Makes the guest in `folder`, from Apple's image to the copy `setup` (L60, rules 4 and 6). A `stop` or a `pause` ends it,
-  /// and then Xinu Host takes away what there is of it.
-  case make(attempt: Int, folder: String, size: GuestSize, kit: String, login: GuestLogin)
+  /// and then Xinu Host takes away what there is of it. `diskBytes`: the length of its disk, for good.
+  case make(
+    attempt: Int, folder: String, size: GuestSize, diskBytes: Int, kit: String, login: GuestLogin)
   /// For the view and the one folder. `number` comes back with the answer.
   case desk(attempt: Int, number: Int, ask: DeskAsk)
   /// The last picture of this capture was taken, so the next one may come.

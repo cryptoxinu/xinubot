@@ -5,6 +5,7 @@ import { type Finder, finderOf } from '../memory/purge/texts.ts';
 import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { promptOf } from '../pictures/make/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
@@ -301,6 +302,9 @@ export class Content {
         }
         // Where the owner had the text of a call kept, it stands under its card.
         if (card.kind === 'call') words.lines.push(...this.#callText(card.body.callId));
+        // A picture that a model has made says with what words, beside its file.
+        const prompt = card.kind === 'file' ? promptOf(this.#r, id) : null;
+        if (prompt !== null) words.lines.push(`Made by a model: ${prompt}`);
         const { title, lines, table } = words;
         const name = card.kind === 'file' ? card.body.name : '';
         const all = [title, name, ...lines, ...(table?.columns ?? []), ...(table?.rows.flat() ?? [])].join(

@@ -536,6 +536,11 @@ good(
     ...{ former: otherKey, ownerPub: publicKey, wraps: vaultWraps(2), items: 41, digest: digest('locks') },
   }),
 );
+good(
+  'owner, what no device sees is shown',
+  'OwnerBody',
+  owner('vault_show', { items: 3, digest: digest('unseen') }),
+);
 // A sheet, and the terms that are signed under the same gesture (R-153).
 const term = (n: number, handle: string, extra: JsonObject = {}): JsonObject =>
   grant({

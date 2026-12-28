@@ -1,6 +1,8 @@
 import type { DateRow, Operation, SignedOperation, UpdateStatus } from '@xinu/proto';
 import { registerResumeGuard, registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
+import { offAfterRescue } from '../features/after-rescue.ts';
+import { keepOffWhen } from '../features/switches.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -9,9 +11,10 @@ import { type Known, agesOf, known, upkeepOf } from './ages.ts';
 import { type Releases, releasesOver } from './fetch.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
-import { readyRescue, writeDoor } from './rescue.ts';
+import { readyRescue, wasInRescue, writeDoor } from './rescue.ts';
 import { TRIAL_MS, Updates } from './service.ts';
 import { stateIn } from './state.ts';
+import { isFeatureToRest } from './to-rest.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -66,7 +69,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
   return {
     name: 'update',
     core: true,
-    requires: ['helper', 'hostStatus', 'engine', 'pauseSwitch', 'audit'],
+    requires: ['helper', 'hostStatus', 'engine', 'pauseSwitch', 'audit', 'botList'],
     wire(h) {
       host = h;
       let releases: Releases | null = null;
@@ -100,6 +103,8 @@ export function updateModule(o: UpdateOptions): DaemonModule {
           return agesIn(host, its);
         }),
       );
+      // Without its switches nobody could switch a part on trial off again. What a way back has still to switch off is off.
+      keepOffWhen((r, id, bot) => h.without().includes('features') || isFeatureToRest(r, id, bot));
       registerResumeGuard('update', (r) => {
         if (o.waits !== null) return { reason: 'update_waits', text: 'an update waits for your word' };
         if (stateIn(r)?.state === 'installing')
@@ -124,6 +129,11 @@ export function updateModule(o: UpdateOptions): DaemonModule {
           noteDoor();
         }),
       );
+    },
+    reconcile(h) {
+      if (o.waits === null && wasInRescue(o.dir.root))
+        h.store.tx((t) => offAfterRescue(t, h, h.port('botList').list(t)));
+      return Promise.resolve();
     },
     async work() {
       followDevices();

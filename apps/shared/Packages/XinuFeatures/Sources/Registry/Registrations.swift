@@ -27,6 +27,7 @@ public let registrations: [Registration] = [
   .card(HouseModule.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
+  .surface(VaultUnseenSheet.self),
   .surface(VaultCopy.self),
   .card(MandateModule.self),
   .card(ReminderModule.self),

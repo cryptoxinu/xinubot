@@ -1388,6 +1388,17 @@
         }
         try room.rekey(signed)
         append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
+      case ("vault", "show"):
+        guard case .vaultShow(let signed) = try owner(fields, [.vaultShow], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try showUnseen(signed)
+      case ("vault", "throw-away"):
+        let said = try read(VaultThrowAwayRequest.self, body)
+        guard
+          VaultUnseen(items: said.items, digest: said.digest) == FakeVault.counted(room.notYours)
+        else { throw refusal(.conflict) }
+        room.notYours = []
       case ("vault", "put-back") where chipped[words[2]] == nil:
         try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
@@ -1418,7 +1429,7 @@
           }
           resolve(id, by: device)
         }
-        if let words = request.words { say(words, chip, device, request.clientOpId) }
+        if let words = request.words, let chip { say(words, chip, device, request.clientOpId) }
         return try json(answer)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)

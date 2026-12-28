@@ -976,7 +976,8 @@ final class SigningModel {
           reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
         let counts = try await workspace.submit(
-          limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
+          limits.map(OwnerBody.limit), reason: "Allow these amounts", from: card?.id,
+          ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .owner(.device(let new), _, _, _):
         guard case .device(let code) = self.item.request else { return }
@@ -987,7 +988,7 @@ final class SigningModel {
           self.ticked(body),
           reason: self.newBot == nil
             ? OwnerWords.title(body, change, of: self.account) : NewBotWords.act,
-          ifStill: self.isStillAsked)
+          from: card?.id, ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
         if counts, case .resume = body { self.note = self.workspace.stillHeld }
         if counts { await self.askForKeys(of: body, change) }

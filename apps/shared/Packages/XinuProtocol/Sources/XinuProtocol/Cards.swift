@@ -1488,8 +1488,49 @@ public struct NoticeOther: Codable, Sendable, Equatable {
   }
 }
 
-/// The limit that `raise` signs, through `POST /limits/raise` and in no other way.
+/// The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.
 public struct NoticeRaise: Codable, Sendable, Equatable {
+  public var limit: Limit
+  public var runId: RunId?
+  public var ceilingMicro: Int
+  public var also: [NoticeRaisePart]?
+
+  public init(limit: Limit, runId: RunId? = nil, ceilingMicro: Int, also: [NoticeRaisePart]? = nil) {
+    self.limit = limit
+    self.runId = runId
+    self.ceilingMicro = ceilingMicro
+    self.also = also
+  }
+
+  public enum Limit: OpenEnum {
+    case run
+    case day
+    case month
+    case unknown(String)
+
+    public static let known: [Self] = [.run, .day, .month]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "run": self = .run
+      case "day": self = .day
+      case "month": self = .month
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .run: "run"
+      case .day: "day"
+      case .month: "month"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NoticeRaisePart: Codable, Sendable, Equatable {
   public var limit: Limit
   public var runId: RunId?
   public var ceilingMicro: Int
@@ -1528,7 +1569,7 @@ public struct NoticeRaise: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `call`: the page of the call `id`, on its card. `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `call`: the page of the call `id`, on its card. `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `vault_unseen`: what no device can see any more, to show it on all of them (R-691).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1549,12 +1590,13 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case hostRestart
     case lostDevice
     case vaultTurnOn
+    case vaultUnseen
     case call
     case closedRequests
     case attempts
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .call, .closedRequests, .attempts]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen, .call, .closedRequests, .attempts]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1566,6 +1608,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "host_restart": self = .hostRestart
       case "lost_device": self = .lostDevice
       case "vault_turn_on": self = .vaultTurnOn
+      case "vault_unseen": self = .vaultUnseen
       case "call": self = .call
       case "closed_requests": self = .closedRequests
       case "attempts": self = .attempts
@@ -1583,6 +1626,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .hostRestart: "host_restart"
       case .lostDevice: "lost_device"
       case .vaultTurnOn: "vault_turn_on"
+      case .vaultUnseen: "vault_unseen"
       case .call: "call"
       case .closedRequests: "closed_requests"
       case .attempts: "attempts"
