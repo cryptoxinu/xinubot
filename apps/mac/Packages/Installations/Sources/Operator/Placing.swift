@@ -62,7 +62,7 @@ extension Command {
     try logged(.place, generation) {
       var journal = Journal(
         op: UUID().uuidString.lowercased(), from: from, to: made.version, step: .ready,
-        ranBefore: runs)
+        ranBefore: runs, at: system.now())
       try journal.write(paths, generation)
       try bring(build, made.version, generation)
       try turn(bound, &journal, to: made.version, step: .placed)
@@ -80,7 +80,7 @@ extension Command {
     try logged(.placeBack, generation) {
       var journal = Journal(
         op: UUID().uuidString.lowercased(), from: last.to, to: before, step: .ready,
-        ranBefore: last.ranBefore)
+        ranBefore: last.ranBefore, at: system.now())
       try turn(bound, &journal, to: before, step: .back)
       if journal.ranBefore {
         try system.startSession(bound.account, job: Self.signInJob(bound.account))
@@ -97,9 +97,11 @@ extension Command {
     let generation = bound.record.generation
     try WardenRound.stop(bound.record, system, talk.wait)
     journal.step = .stopped
+    journal.at = system.now()
     try journal.write(paths, generation)
     try pointCurrent(generation, to: version)
     journal.step = step
+    journal.at = system.now()
     try journal.write(paths, generation)
   }
 
@@ -115,6 +117,7 @@ extension Command {
         status.state == .running, status.appVersion == journal.to
       {
         journal.step = .healthy
+        journal.at = system.now()
         try journal.write(paths, generation)
         return "healthy"
       }

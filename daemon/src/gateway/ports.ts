@@ -23,6 +23,8 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RecoveryProofAnswer,
+  RecoveryProofRequest,
   RouteId,
   SetupRow,
   SignedAuthority,

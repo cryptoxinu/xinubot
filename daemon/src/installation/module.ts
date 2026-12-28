@@ -1,11 +1,4 @@
-import type {
-  CarriedRequest,
-  InstallationView,
-  Json,
-  OwnerSigned,
-  RelayAnswer,
-  SignedOperation,
-} from '@xinu/proto';
+import type { CarriedRequest, InstallationView, Json, RelayAnswer, SignedOperation } from '@xinu/proto';
 import { registerResumeGuard } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { beforeEachRequest } from '../gateway/mount.ts';
@@ -123,7 +116,7 @@ function mountAll(h: Host, place: InstallationService, relay: Relay): void {
       if (retireIn(t) !== null) throw new XinuError('conflict', LEAVES.text, { reason: LEAVES.reason });
       acceptReady(t, signed, h.clock.now());
       place.changed(t);
-      const authority = body.authority as OwnerSigned;
+      const { authority } = body;
       // It takes minutes, so nobody waits for it: the event says how it went.
       openOf(t).afterCommit.push(() => place.also(makeReady(h, signed, authority, () => place.settled())));
       return ok(t);
@@ -142,8 +135,8 @@ function mountAll(h: Host, place: InstallationService, relay: Relay): void {
       place.changed(t);
       return ok(t);
     },
-    after: () => {
-      h.port('pauseSwitch').after();
+    after: async () => {
+      await h.port('pauseSwitch').after();
       place.look();
     },
     present,

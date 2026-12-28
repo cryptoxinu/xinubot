@@ -9,6 +9,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { isHeld } from '../gateway/held.ts';
 import type { idMaker } from '../ids.ts';
+import { NOT_HERE, isPaidFor, isPlanOffered, paidIn } from '../installation/payer.ts';
 import { givesTo } from '../models/entry.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
@@ -42,6 +43,8 @@ export interface SignInParts {
   audit: () => AuditSink | null;
   /** Whether the word of the owner that nothing is paid beside a plan is signed and holds. */
   isPlanOnly: (runtime: PlanRuntime, id: string) => boolean;
+  /** On the computer of another person, where it has to be said whose account each sign-in is (R-248). */
+  isHosted: () => boolean;
 }
 /** What stood in the way when a sign-in was looked at just now, by its id. */
 export type Looked = ReadonlyMap<string, XinuError>;
@@ -129,6 +132,12 @@ export class SignIns {
     return this.#view(r, rowAt(r, id), deviceId, looked);
   }
 
+  /** What the person confirms of a sign-in on the computer of another person. Undefined on their own. */
+  paidAt(r: Reader, id: string, deviceId: string): { account: string | null } | undefined {
+    if (!this.#o.isHosted()) return undefined;
+    return { account: this.view(r, id, deviceId).email ?? null };
+  }
+
   #view(r: Reader, x: Row, deviceId: string, looked: Looked): ModelSignIn {
     const { clock } = this.#o;
     const facts = this.#o.facts();
@@ -179,6 +188,7 @@ export class SignIns {
       ...(trainsNot ? { trainsNot } : {}),
       ...(onlyPublic.length === 0 ? {} : { onlyPublic }),
       ...(isPlanOnly ? { noExtraUse: true } : {}),
+      ...this.#paid(r, x),
       ...(address === undefined ? {} : { address }),
       usedBy: this.#usedBy(r, x),
       ...(x.auth === 'api_key' ? { keyName: x.keyName } : {}),
@@ -298,6 +308,15 @@ export class SignIns {
       return [{ space, trains: (value as { trains?: unknown }).trains }];
     });
   }
+  /** Who pays, where that has to be said; `payerAsk` while the person has not said it since the last sign-in. */
+  #paid(r: Reader, x: Row): Pick<ModelSignIn, 'payer' | 'payerAsk'> {
+    if (!this.#o.isHosted()) return {};
+    const inForce = itemsInForce(r, 'provider_entry').filter(
+      ({ key, trust }) => trust === 'in_force' && key.endsWith(`/${x.slug}`),
+    );
+    const said = inForce.flatMap(({ value }) => (isPaidFor(r, value, x.id) ? [paidIn(value, x.id)] : []))[0];
+    return said === undefined || said === null ? { payerAsk: true } : { payer: said.by };
+  }
   /** The bots that have chosen a model of it for themselves. */
   #usedBy(r: Reader, x: Row): string[] {
     const { places } = this.#o;
@@ -322,7 +341,10 @@ export class SignIns {
     const ofVendors = vendors.flatMap((vendor): Way[] => {
       const { address } = vendor;
       const name = vendor.name ?? vendorName(vendor.wire);
-      const plans = planDoors.keys().filter((runtime) => vendor.plans?.includes(runtime));
+      const plans = planDoors
+        .keys()
+        .filter((runtime) => vendor.plans?.includes(runtime))
+        .filter((runtime) => !this.#o.isHosted() || isPlanOffered(runtime));
       return [
         ...plans.map((runtime): Way => {
           // The owner knows a plan by the product that they pay for.
@@ -506,6 +528,9 @@ export class SignIns {
         'unsupported',
         runtime === null ? 'a key has no sign-in to begin' : 'nothing here can use this plan',
       );
+    // One can have come along with a copy from a computer of the own.
+    if (act === 'start' && this.#o.isHosted() && !isPlanOffered(runtime))
+      throw new XinuError('unsupported', NOT_HERE);
     // Before it is done, as the answer can get lost, and the program goes on after it.
     if (act !== 'cancel') store.tx((t) => this.#note(t, row, act, by));
     if (act === 'start') await door.start(id);

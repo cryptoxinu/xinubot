@@ -15,7 +15,12 @@ import type { RouteInput } from '../routes.ts';
 export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
 /** These come before a device is known, or from a service. */
-type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
+type Unpaired =
+  | 'POST /pair/complete'
+  | 'POST /hello'
+  | 'POST /pair/successor'
+  | 'POST /recovery/proof'
+  | 'POST /hooks/{hook}';
 /** What only reads is a GET. */
 export type Changing = Exclude<RouteId, `GET ${string}` | Unpaired>;
 

@@ -9,9 +9,10 @@ import type { Answer, ScriptedDevice } from './scripted-client.ts';
 type Record = NonNullable<HelperResults['system.record']['record']>;
 
 /** What Xinu Host says to an installation that somebody else's computer holds. */
-export const hostedBy = (operatorName: string): Record => ({
+export const hostedBy = (operatorName: string, back?: Record['back']): Record => ({
   ...{ generation: 1, operatorName, nightlyHour: 4 },
   limits: { diskGB: 30, peakMB: 3500, runs: 2 },
+  ...(back === undefined ? {} : { back }),
 });
 
 /** The words themselves are the app's. The daemon knows only their version. */
@@ -32,7 +33,7 @@ export const signNotice = (
 /** A claim without the answer of its owner. */
 export async function claims(phone: ScriptedDevice, qr: string): Promise<JsonObject> {
   const claimed = await phone.raw('POST', '/pair/complete', phone.claim(qr), { unsigned: true });
-  if (claimed.status === 200) phone.daemonPub = String(claimed.body['daemonPub']);
+  if (claimed.status === 200) phone.daemonPub = claimed.body['daemonPub'] as string;
   return claimed.body;
 }
 

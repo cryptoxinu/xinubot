@@ -9689,7 +9689,7 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in.
 public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var profile: AccountId
@@ -9701,8 +9701,9 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var trainsNotIn: [Slug]?
   public var noExtraUse: Bool?
+  public var payer: SignInPayer?
 
-  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil) {
+  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil) {
     self.clientOpId = clientOpId
     self.profile = profile
     self.spaces = spaces
@@ -9713,6 +9714,32 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.trainsNotIn = trainsNotIn
     self.noExtraUse = noExtraUse
+    self.payer = payer
+  }
+}
+
+/// operator: whoever runs the computer that the installation is on.
+public enum SignInPayer: OpenEnum {
+  case `self`
+  case `operator`
+  case unknown(String)
+
+  public static let known: [Self] = [.`self`, .`operator`]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "self": self = .`self`
+    case "operator": self = .`operator`
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .`self`: "self"
+    case .`operator`: "operator"
+    case .unknown(let value): value
+    }
   }
 }
 
@@ -9750,11 +9777,13 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var trainsNot: Bool?
   public var onlyPublic: [String]?
   public var noExtraUse: Bool?
+  public var payer: SignInPayer?
+  public var payerAsk: Bool?
   public var address: String?
   public var usedBy: [String]?
   public var keyName: String?
 
-  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
     self.id = id
     self.label = label
     self.vendor = vendor
@@ -9778,6 +9807,8 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
     self.trainsNot = trainsNot
     self.onlyPublic = onlyPublic
     self.noExtraUse = noExtraUse
+    self.payer = payer
+    self.payerAsk = payerAsk
     self.address = address
     self.usedBy = usedBy
     self.keyName = keyName

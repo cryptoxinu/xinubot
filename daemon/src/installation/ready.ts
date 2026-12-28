@@ -61,13 +61,13 @@ export async function makeReady(
       const backups = h.port('backupService');
       if (backups.running) await backups.idle();
       await backups.run('pre_update');
-      await h.optional('wayBack')?.make();
+      await h.port('updates').makeWayBack();
     } finally {
       await h.port('engine').resume('update');
     }
     end('ready');
   } catch (e) {
-    const reason = e instanceof XinuError ? String(e.details?.['reason'] ?? e.code) : 'failed';
+    const reason = whyOf(e);
     log.error('installation.not_ready', e, { version, reason });
     end('failed', reason);
   }
@@ -81,4 +81,10 @@ async function answered({ clock, store }: Host): Promise<void> {
     undefined;
   while (isOpen() && clock.elapsed() < until)
     await new Promise<void>((resolve) => void clock.setTimer(LOOK_MS, resolve));
+}
+
+function whyOf(e: unknown): string {
+  if (!(e instanceof XinuError)) return 'failed';
+  const reason = e.details?.['reason'];
+  return typeof reason === 'string' ? reason : e.code;
 }

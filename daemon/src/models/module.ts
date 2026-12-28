@@ -1,4 +1,5 @@
 import { XinuError } from '../errors.ts';
+import { isHosted, isPaidFor } from '../installation/payer.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -90,7 +91,10 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
       const covering = new Covering({ profiles, prices, list });
-      const filter = new PolicyFilter(store, profiles, o.vendorHere, covering);
+      const filter = new PolicyFilter(
+        ...([store, profiles, o.vendorHere, covering] as const),
+        (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
+      );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
       const parts = { clock, profiles, breakers, prices, filter, health };

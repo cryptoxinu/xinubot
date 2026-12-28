@@ -972,18 +972,31 @@ public struct HostedLimits: Codable, Sendable, Equatable {
   }
 }
 
-/// What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves.
+/// What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. back: the operator went back from that build to the one that runs now, and when (R-254).
 public struct HostedSeen: Codable, Sendable, Equatable {
   public var generation: Int
   public var operatorName: String
   public var limits: HostedLimits
   public var nightlyHour: Int
+  public var back: HostedBack?
 
-  public init(generation: Int, operatorName: String, limits: HostedLimits, nightlyHour: Int) {
+  public init(generation: Int, operatorName: String, limits: HostedLimits, nightlyHour: Int, back: HostedBack? = nil) {
     self.generation = generation
     self.operatorName = operatorName
     self.limits = limits
     self.nightlyHour = nightlyHour
+    self.back = back
+  }
+}
+
+/// from: the version that was taken out of its place.
+public struct HostedBack: Codable, Sendable, Equatable {
+  public var from: String
+  public var at: Millis
+
+  public init(from: String, at: Millis) {
+    self.from = from
+    self.at = at
   }
 }
 

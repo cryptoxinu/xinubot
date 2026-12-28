@@ -95,6 +95,28 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     #expect(Set(record.keys) == ["generation", "operatorName", "limits", "nightlyHour"])
   }
 
+  @Test("place.back: the build that the operator went back to learns it, and no other one does")
+  func wentBack() throws {
+    let shared = try Shared()
+    defer { shared.clean() }
+    let one = ThisInstallation(shared.record, paths: shared.paths)
+    let folder = shared.paths.releases(1)
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    func journal(_ step: String) throws {
+      try shared.put(
+        [
+          "op": .string("1"), "from": .string("1.1.0"), "to": .string("1.0.0"),
+          "step": .string(step), "ranBefore": .bool(true), "at": .integer(77),
+        ], at: "\(folder)/journal.json")
+    }
+    #expect(one.seen(version: "1.0.0")?.back == nil)
+    try journal("back")
+    #expect(one.seen(version: "1.0.0")?.back == HostedBack(from: "1.1.0", at: 77))
+    #expect(one.seen(version: "1.1.0")?.back == nil)
+    try journal("placed")
+    #expect(one.seen(version: "1.0.0")?.back == nil)
+  }
+
   @Test("heavy.lock: one of both holds it, and it is let go of with the channel")
   func heavy() async throws {
     let shared = try Shared()

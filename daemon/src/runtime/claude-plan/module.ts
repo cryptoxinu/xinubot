@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -152,7 +153,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
       // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
       // (point 9), so a kill between the mark and the answer neither loses a turn nor sends it twice.
-      planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
+      planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock, isHosted: () => isHosted(h) });
 
       /**
        * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug

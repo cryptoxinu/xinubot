@@ -43,6 +43,8 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
   // Only the device that signed for an export sees it, and a command line has no key to sign with.
   if (kind === 'cli' && id.includes(' /exports')) return false;
+  // A whole copy goes to a device that keeps it for its owner.
+  if (kind === 'cli' && id.includes(' /backup/relay')) return false;
   // Reading, but only a device with a key of its own opens it.
   if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
@@ -128,10 +130,10 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   assert.equal(own.length, 23);
+  let op = 0;
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
-    let op = 0;
     const call = async (signed: unknown, from = phone): Promise<unknown> => {
       const body: JsonObject = { ...sampleBody(id), clientOpId: `op-${kind}-${op++}` };
       delete body[field];

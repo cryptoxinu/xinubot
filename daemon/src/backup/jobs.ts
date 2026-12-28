@@ -612,6 +612,8 @@ const SAYS: Record<Why, string> = {
   not_as_written: 'The backup disk does not keep what is written to it. Use another disk.',
   stopped: 'It was stopped before its end. It is tried again each hour.',
   switched_off: 'Backups are turned off. Turn them on in Xinu Host, under Permissions.',
+  host_short:
+    'This computer is short of memory, and other work on it goes first. It is tried again each hour.',
   disk_low: 'This Mac has too little free space to copy its data. Make room on it.',
   host_locked: 'The Mac is locked since it was started. Sign in there once.',
   set_forged:

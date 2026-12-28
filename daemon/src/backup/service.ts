@@ -16,7 +16,7 @@ import type { BlobStore } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { claimPlace, installIdIn, metaOf, noteLedger, noteTwin, putMeta } from './claim.ts';
-import { type Destination, reasonOf, trouble } from './destination.ts';
+import { type Destination, type Stored, reasonOf, trouble } from './destination.ts';
 import { DUE_MS, tellOnce } from './health.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
 import { type Shown, markLost, shownIn } from './let-go.ts';

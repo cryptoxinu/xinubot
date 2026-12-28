@@ -1,4 +1,5 @@
 /** The Claude plan at the owner's page of the sign-ins (R-563, R-579). */
+import { noteSignIn } from '../../installation/payer.ts';
 import type { PlanDoor } from '../../models/plan-door.ts';
 import { forgetRefusals } from '../../models/plan-refusals.ts';
 import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
@@ -75,6 +76,7 @@ export function signedInAs(
     const isOther = before !== null && !isSame && !(wasThere && before.email === undefined);
     if (isOther) lapseBilling(t, profile, now);
     signedInAgain(t, profile);
+    if (!wasThere) noteSignIn(t, profile, now);
     forgetRefusals(t, profile);
     closeSignInCards(t, profile);
     rememberAccount(t, profile, who, now, isOther ? null : before);

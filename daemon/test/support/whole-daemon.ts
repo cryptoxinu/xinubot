@@ -29,6 +29,8 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { turnBack } from '../../src/update/listener.ts';
+import { takeOperatorBack } from '../../src/update/operator-back.ts';
 import { hostedBy, signNotice } from './hosted.ts';
 import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
@@ -225,8 +227,11 @@ export async function wholeDaemon(
     bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
-    /** This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. */
-    hosted?: { operatorName: string; isUnsigned?: true };
+    /**
+     * This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. `back`:
+     * they went back from that build.
+     */
+    hosted?: { operatorName: string; isUnsigned?: true; back?: { from: string; at: number } };
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -310,7 +315,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
-  if (o.hosted !== undefined) mac.hosted = hostedBy(o.hosted.operatorName);
+  if (o.hosted !== undefined) mac.hosted = hostedBy(o.hosted.operatorName, o.hosted.back);
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
   mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
@@ -341,6 +346,7 @@ export async function wholeDaemon(
         ...(isFirst ? o.real?.at : {}),
         ...at,
         ...signs,
+        ...(o.hosted === undefined ? {} : { payer: 'self' as const }),
       });
     }
     const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
@@ -427,7 +433,10 @@ export async function wholeDaemon(
       restore: async () => {
         const lock = takeWriterLock(dir);
         try {
-          await placeRestore(link.client, root, { log, version: link.health.appVersion });
+          const version = link.health.appVersion;
+          await takeOperatorBack(link.client, root, { version, now: clock.now() });
+          await turnBack(root, version);
+          await placeRestore(link.client, root, { log, version });
         } catch (e) {
           lock.release();
           throw e;

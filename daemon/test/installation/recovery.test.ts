@@ -38,7 +38,7 @@ test('recovery.proof: a new phone gets in with the code at the host and the reco
   const answered = await next.raw(
     'POST',
     '/pair/complete',
-    next.answerPairing(String(claimed['deviceId']), true),
+    next.answerPairing(claimed['deviceId'] as string, true),
     {
       unsigned: true,
     },
@@ -47,7 +47,7 @@ test('recovery.proof: a new phone gets in with the code at the host and the reco
 
   const asked = await proves(next);
   assert.equal(asked.body['needed'], true);
-  const challenge = String(asked.body['challenge']);
+  const challenge = asked.body['challenge'] as string;
   // Nobody at the host is asked before: the one who sits there is not the owner.
   assert.equal(confirmed(), before);
   assert.equal((await next.status()).body['code'], 'pairing_pending');
@@ -75,7 +75,7 @@ test('recovery.proof: whoever is wrong too often begins anew, and without a reco
   const { d } = await lived(t);
   const other = d.device('phone');
   await claims(other, d.host.port('pairing').begin().qr);
-  const challenge = String((await proves(other)).body['challenge']);
+  const challenge = (await proves(other)).body['challenge'] as string;
   for (let i = 0; i < 5; i++)
     assert.equal((await proves(other, { challenge, key: randomBytes(32) })).body['code'], 'unauthenticated');
   assert.equal((await proves(other, { challenge })).body['code'], 'not_found');
@@ -83,7 +83,7 @@ test('recovery.proof: whoever is wrong too often begins anew, and without a reco
   d.mac.secrets.delete('backup.key');
   const late = d.device('phone');
   await claims(late, d.host.port('pairing').begin().qr);
-  const again = String((await proves(late)).body['challenge']);
+  const again = (await proves(late)).body['challenge'] as string;
   const said = await proves(late, { challenge: again, key: randomBytes(32) });
   assert.equal((said.body['details'] as JsonObject)['reason'], 'no_recovery_key');
   assert.equal((await view(d)).notice, 'signed');

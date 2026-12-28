@@ -2,7 +2,7 @@ import type { OperatorActLine } from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
-import type { AuditLog } from '../policy/types.ts';
+import type { AuditSink } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 
 const SEEN = 'operator_acts_n';
@@ -31,7 +31,7 @@ export function actsIn(r: Reader, since = 0): OperatorActLine[] {
 export function noteActs(
   t: Tx,
   given: readonly OperatorActLine[],
-  o: { audit: AuditLog; tells: boolean; now: number },
+  o: { audit: AuditSink; tells: boolean; now: number },
 ): number {
   const before = actsSeen(t);
   const isDone = (a: OperatorActLine): boolean => a.appliedAt !== undefined || a.kind === 'removing';

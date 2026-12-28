@@ -10,6 +10,8 @@ public struct Journal: Codable, Sendable, Equatable {
   public var step: Step
   /// One that was stopped before stays stopped after.
   public var ranBefore: Bool
+  /// When this step was written.
+  public var at: Int
 
   static func path(_ paths: HostPaths, _ generation: Int) -> String {
     "\(paths.releases(generation))/journal.json"
@@ -28,12 +30,12 @@ public struct Journal: Codable, Sendable, Equatable {
     case nothing
     /// The operator went back from this build: its snapshot takes the place of a store that the newer one has changed, and it
     /// starts paused.
-    case putSnapshotBack(from: String)
+    case putSnapshotBack(from: String, at: Int)
   }
   public static func atStart(_ journal: Journal?, version: String) -> AtStart {
     guard let journal, journal.step == .back, journal.to == version, let from = journal.from else {
       return .nothing
     }
-    return .putSnapshotBack(from: from)
+    return .putSnapshotBack(from: from, at: journal.at)
   }
 }

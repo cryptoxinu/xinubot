@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { paidIn } from '../installation/payer.ts';
 import { ceilingOf } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import { UP_TO_DOLLARS, everyModelIn, placeOf } from './every-model.ts';
@@ -162,7 +163,21 @@ export function entryWords(r: Reader, { key, value }: { key: string; value: Json
     ...(isObject(billing) && billing['overage'] === false
       ? ['You have seen that paid extra use is switched off in that plan.']
       : []),
+    ...profiles
+      .filter((p) => key.endsWith(`/${p.provider}`))
+      .flatMap((p) => paidWords(value, p.profile, nameOf(p))),
   ];
+}
+
+/** On the computer of another person: whose account it is, and whose money (R-248). */
+function paidWords(value: JsonObject, profile: string, at: string): string[] {
+  const paid = paidIn(value, profile);
+  if (paid === null) return [];
+  const whose =
+    paid.account === null
+      ? `${at} does not say whose account this is. You say that it is yours.`
+      : `The account at ${at} is ${paid.account}. You say that it is yours.`;
+  return [whose, paid.by === 'self' ? 'You pay for it.' : 'Whoever runs this computer pays for it.'];
 }
 
 /** The key of a sign-in has opened its catalogue, so it waits for none any more. */

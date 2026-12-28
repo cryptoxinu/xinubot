@@ -5913,7 +5913,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -5925,7 +5925,11 @@ export interface ModelAllowRequest {
   trainsNot?: boolean;
   trainsNotIn?: Slug[];
   noExtraUse?: boolean;
+  payer?: SignInPayer;
 }
+
+/** operator: whoever runs the computer that the installation is on. */
+export type SignInPayer = "self" | "operator" | "unknown";
 
 /** Without pendingId nothing had to change. */
 export interface ModelAllowAnswer {
@@ -5957,6 +5961,8 @@ export interface ModelSignIn {
   trainsNot?: boolean;
   onlyPublic?: string[];
   noExtraUse?: boolean;
+  payer?: SignInPayer;
+  payerAsk?: boolean;
   address?: string;
   usedBy?: string[];
   keyName?: string;
@@ -7051,12 +7057,19 @@ export interface HostedLimits {
   runs: number;
 }
 
-/** What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. */
+/** What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. back: the operator went back from that build to the one that runs now, and when (R-254). */
 export interface HostedSeen {
   generation: number;
   operatorName: string;
   limits: HostedLimits;
   nightlyHour: number;
+  back?: HostedBack;
+}
+
+/** from: the version that was taken out of its place. */
+export interface HostedBack {
+  from: string;
+  at: Millis;
 }
 
 /** Without a record it is the operator's own installation, or that of a Mac with one owner (R-242). */
@@ -9250,6 +9263,7 @@ export interface ReceivedTypes {
   "ModelPickerAnswer": ModelPickerAnswer;
   "ModelAutomaticRequest": ModelAutomaticRequest;
   "ModelAllowRequest": ModelAllowRequest;
+  "SignInPayer": SignInPayer;
   "ModelAllowAnswer": ModelAllowAnswer;
   "ModelSignIn": ModelSignIn;
   "ModelDoor": ModelDoor;
@@ -9412,6 +9426,7 @@ export interface ReceivedTypes {
   "UpdateOrderParams": UpdateOrderParams;
   "HostedLimits": HostedLimits;
   "HostedSeen": HostedSeen;
+  "HostedBack": HostedBack;
   "RecordAnswer": RecordAnswer;
   "HostLevel": HostLevel;
   "LevelAnswer": LevelAnswer;

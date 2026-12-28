@@ -589,7 +589,7 @@
       }
     },
     "HostedSeen": {
-      "description": "What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves.",
+      "description": "What an installation learns of its own record. operatorName: how the one who runs the computer calls themselves. back: the operator went back from that build to the one that runs now, and when (R-254).",
       "type": "object",
       "additionalProperties": false,
       "required": ["generation", "operatorName", "limits", "nightlyHour"],
@@ -597,7 +597,18 @@
         "generation": { "type": "integer", "minimum": 1 },
         "operatorName": { "type": "string", "maxLength": 80 },
         "limits": { "$ref": "#/$defs/HostedLimits" },
-        "nightlyHour": { "type": "integer", "minimum": 0, "maximum": 23 }
+        "nightlyHour": { "type": "integer", "minimum": 0, "maximum": 23 },
+        "back": { "$ref": "#/$defs/HostedBack" }
+      }
+    },
+    "HostedBack": {
+      "description": "from: the version that was taken out of its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "at"],
+      "properties": {
+        "from": { "type": "string", "maxLength": 32 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "RecordAnswer": {

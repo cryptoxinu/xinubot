@@ -109,6 +109,8 @@ export class HeavyTurns {
   #letGo(): void {
     this.#slice?.cancel();
     this.#slice = null;
-    void this.#after(() => (this.#users === 0 ? this.#ask(false) : Promise.resolve()));
+    void this.#after(async () => {
+      if (this.#users === 0) await this.#ask(false);
+    });
   }
 }

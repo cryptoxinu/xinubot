@@ -51,7 +51,9 @@ func placeAndBack() throws {
   #expect(one.run("place", "--back", "1") == 0 && one.text == "back")
   #expect(try FileManager.default.destinationOfSymbolicLink(atPath: current) == "1.0.0")
   let journal = Journal.read(host.paths, 1)
-  #expect(Journal.atStart(journal, version: "1.0.0") == .putSnapshotBack(from: "1.1.0"))
+  #expect(
+    Journal.atStart(journal, version: "1.0.0")
+      == .putSnapshotBack(from: "1.1.0", at: try #require(journal).at))
   #expect(Journal.atStart(journal, version: "1.1.0") == .nothing)
   // Once is enough: there is nothing before the one that it went back to.
   #expect(one.run("place", "--back", "1") == 1)

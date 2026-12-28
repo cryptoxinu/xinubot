@@ -18,7 +18,6 @@ import type {
   OwnerSigned,
   MandateSelection,
   RecoveryProofRequest,
-  RouteId,
   SignedAuthority,
   SignedPairing,
   SuccessorAnswer,

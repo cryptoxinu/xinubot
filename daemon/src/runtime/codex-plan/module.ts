@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { ownerZone } from '../../engine/zone.ts';
 import type { DaemonModule, Host } from '../../host.ts';
+import { isHosted } from '../../installation/payer.ts';
 import { Breakers } from '../../models/breakers.ts';
 import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
@@ -69,7 +70,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       // The same leave engine as the Claude plan (R-637): one engine, no rule of its own for Codex. Its crash recovery
       // runs at start (in `work`), not here — the store is not read while the modules are wired. A marked held turn
       // counts as used and one without the mark is given back (point 9).
-      planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),

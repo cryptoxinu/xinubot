@@ -4979,7 +4979,7 @@
       }
     },
     "ModelAllowRequest": {
-      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "profile", "spaces"],
@@ -4993,8 +4993,14 @@
         "automatic": { "type": "boolean" },
         "trainsNot": { "type": "boolean" },
         "trainsNotIn": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
-        "noExtraUse": { "type": "boolean" }
+        "noExtraUse": { "type": "boolean" },
+        "payer": { "$ref": "#/$defs/SignInPayer" }
       }
+    },
+    "SignInPayer": {
+      "description": "operator: whoever runs the computer that the installation is on.",
+      "type": "string",
+      "enum": ["self", "operator"]
     },
     "ModelAllowAnswer": {
       "description": "Without pendingId nothing had to change.",
@@ -5058,6 +5064,11 @@
         },
         "noExtraUse": {
           "description": "Of a plan: the word of the owner that nothing is paid beside it is signed and holds.",
+          "type": "boolean"
+        },
+        "payer": { "$ref": "#/$defs/SignInPayer" },
+        "payerAsk": {
+          "description": "On the computer of another person: nobody has said yet, since the last sign-in, whose account it is and who pays. Until then nothing uses it.",
           "type": "boolean"
         },
         "address": {

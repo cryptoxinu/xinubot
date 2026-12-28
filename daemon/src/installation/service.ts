@@ -11,7 +11,6 @@ import { actsIn, actsSeen, noteActs } from './acts.ts';
 import type { HostedClosed, HostedSeen, HostLevel, Installation, Joined, NoticeState } from './index.ts';
 import { BUSY, FOR_PARTS, HeavyTurns, isWorse, readLevel } from './level.ts';
 import { type Here, NOTICE, beforeNotice, noticeIn } from './notice.ts';
-import type { HostedOff } from './offered.ts';
 import { readyIn } from './ready.ts';
 import { readRecord } from './record.ts';
 import { carriedIn } from './relay.ts';
@@ -67,9 +66,8 @@ export class InstallationService implements Installation {
   beforeNotice(route: string): boolean {
     return beforeNotice(route);
   }
-  offered(_feature: HostedOff): boolean {
-    return !this.hosted();
-  }
+  /** All of them are out alike in the first delivery (R-250), so nothing is asked of which. */
+  offered: Installation['offered'] = () => !this.hosted();
   operatorActs(since: number): OperatorActLine[] {
     return this.#h.store.readTx((r) => actsIn(r, since));
   }

@@ -11,6 +11,7 @@ import type {
   SecretRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { noteSignIn } from '../../installation/payer.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import { keepSecret } from '../continuity.ts';
@@ -207,6 +208,7 @@ export function mountDevices(p: Parts): void {
         const waits = isHeld(t, c.deviceId);
         const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
         h().port('audit').append(t, { kind: 'secret', body });
+        if (name.startsWith('provider.')) noteSignIn(t, name, h().clock.now());
         if (!waits) p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
         return waits;
       });

@@ -414,7 +414,8 @@ final class HelperSession: Sendable {
       let told = try fromJSON(PolicyTold.self, params).told
       let verdicts = try service.policy.told(told, now: parts.clock.now())
       return try jsonValue(PolicyVerdicts(verdicts: verdicts.map { PolicyVerdict(verdict: $0) }))
-    case .systemRecord: return try jsonValue(RecordAnswer(record: parts.installation.seen))
+    case .systemRecord:
+      return try jsonValue(RecordAnswer(record: parts.installation.seen(version: parts.appVersion)))
     case .systemLevel:
       let level = parts.installation.level(parts.clock.millis())
       return try jsonValue(LevelAnswer(level: .init(rawValue: level.rawValue)))

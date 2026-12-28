@@ -79,13 +79,17 @@ public final class ThisInstallation: Sendable {
 
   // MARK: What the daemon asks
 
-  var seen: HostedSeen? {
+  /// `version`: of the build that runs. One that the operator went back to has to put its own data back (R-254).
+  func seen(version: String) -> HostedSeen? {
     record.map {
-      HostedSeen(
+      let start = Journal.atStart(Journal.read(paths, $0.generation), version: version)
+      var back: HostedBack?
+      if case .putSnapshotBack(let from, let at) = start { back = HostedBack(from: from, at: at) }
+      return HostedSeen(
         generation: $0.generation, operatorName: $0.operatorName,
         limits: HostedLimits(
           diskGB: $0.limits.diskGB, peakMB: $0.limits.peakMB, runs: $0.limits.runs),
-        nightlyHour: $0.nightlyHour)
+        nightlyHour: $0.nightlyHour, back: back)
     }
   }
 
