@@ -15,6 +15,7 @@ import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { sourceRef } from '../shared/handles.ts';
+import { type Limits, limitsNow } from '../shared/limits.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { accessOf, configOf } from './access.ts';
 import { SlackBusy } from './api.ts';
@@ -78,6 +79,8 @@ type State = {
   lookedAt?: Record<string, number>;
   /** By conversation: replies in threads that began before this were not looked at, and a card still has to say it. */
   olderThreads?: Record<string, { before: string }>;
+  /** What was not reached, as the owner was told of it. */
+  limits?: Limits;
   /** There was something to tell, so it is kept only once a card has told it. */
   isNews?: boolean;
 };
@@ -249,26 +252,31 @@ export class SlackUnread {
         if (news.some((n) => n.messages.length > 0)) looked.push({ of, news });
       }
     });
+    const withGaps = Object.keys(ranges).filter((id) => (ranges[id]?.gaps.length ?? 0) > 0);
+    const { limits, isNew } = limitsNow(
+      before,
+      [
+        ...(incomplete ? ['list'] : []),
+        ...(skipped === 0 ? [] : ['skipped']),
+        ...[...new Set([...unreadable, ...withGaps])].map((id) => `unread:${id}`),
+        ...Object.keys(olderThreads).map((id) => `older:${id}`),
+      ],
+      i.now,
+    );
     const state: State = {
       ...membership,
       ...{ starts, ranges, made, unreadable, skipped },
       ...(incomplete ? { incomplete } : {}),
       ...(skipped === 0 ? {} : { lookedAt }),
       ...(Object.keys(olderThreads).length === 0 ? {} : { olderThreads }),
+      ...(Object.keys(limits).length === 0 ? {} : { limits }),
     };
     const built = build(state, looked, names);
     const { given, written, omitted } = built.cut;
     if (given.length + written.length + omitted === 0) {
       const quiet = { wake: false, state: state as unknown as JsonObject };
+      if (!isNew) return quiet;
       const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
-      if (
-        !incomplete &&
-        skipped === 0 &&
-        unreadable.length === 0 &&
-        state.olderThreads === undefined &&
-        gaps.length === 0
-      )
-        return quiet;
       const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
       const body = {
         title: 'Slack could only be checked in part',

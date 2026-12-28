@@ -446,6 +446,32 @@ test('gather.partial: a quiet inbox cannot speak for another that was unavailabl
   assert.equal(d.script.seen.length, asked);
 });
 
+test('gather.limit_once: that only the newest mails were looked at is told once, and then beside real news', async (t) => {
+  const x = await desk(t);
+  const { d, mails, next } = x;
+  const box = mails.box(sam);
+  const now = d.host.clock.now();
+  for (let n = 0; n < 200; n += 1) box.sent({ id: `own-${n}`, thread: `own-${n}`, at: now - DAY - n * 1000 });
+  await x.connect('google', sam);
+  await x.make(gather());
+  const summaries = (): unknown[] =>
+    d
+      .rows("SELECT body FROM cards WHERE kind = 'digest' ORDER BY rowid")
+      .map((row) => (JSON.parse(String(row['body'])) as DigestCard).items.at(-1)?.summary);
+  const limit = 'Only the newest 200 mails of 1 mail account were looked at.';
+  for (const n of [1, 2, 3]) {
+    await x.app.run('post');
+    await over(x, 'post', n);
+  }
+  assert.deepEqual([x.states('post'), summaries()], [['done', 'gated_out', 'gated_out'], [limit]]);
+
+  box.put({ id: 'key-1', thread: 'key', at: d.host.clock.now(), subject: 'The key' });
+  next.push(digest(item('mail-1')), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 4);
+  assert.deepEqual([x.states('post')[3], summaries()], ['done', [limit, limit]]);
+});
+
 test('gather.scoped: the same provider id can wait in a second account', async (t) => {
   const x = await desk(t);
   const at = x.d.host.clock.now() - 3 * DAY;

@@ -11,6 +11,7 @@ import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
+import { type Limits, limitsNow } from '../shared/limits.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
 import { type MailConnector, configOf, ownOf } from './index.ts';
 import { cutText } from './message.ts';
@@ -56,6 +57,8 @@ type State = {
   unread?: Record<string, number>;
   /** In so many accounts there was more mail than is looked at. */
   cut?: number;
+  /** What was not reached, as the owner was told of it. */
+  limits?: Limits;
 };
 interface Found {
   a: Account;
@@ -122,7 +125,7 @@ export class WaitingMail {
     );
     const found: Found[] = [];
     const unread: Account[] = [];
-    let cut = 0;
+    const cut: Account[] = [];
     for (const a of accounts) {
       if (!isReadable(a)) {
         unread.push(a);
@@ -137,7 +140,7 @@ export class WaitingMail {
           const ref = sourceRef(a.id, h.id);
           if (told.delete(ref)) told.add(ref);
         }
-        if (isCut) cut += 1;
+        if (isCut) cut.push(a);
       } catch (e) {
         this.#p.log().error('mail.waiting', e, { account: a.id });
         unread.push(a);
@@ -152,6 +155,11 @@ export class WaitingMail {
     const some = found.slice(0, MOST_THREADS);
     for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
     const remembered = [...told];
+    const { limits, isNew } = limitsNow(
+      before,
+      [...unread.map((a) => `unread:${a.id}`), ...cut.map((a) => `cut:${a.id}`)],
+      i.now,
+    );
     const state: State = {
       ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
       scoped: true,
@@ -165,18 +173,18 @@ export class WaitingMail {
       })),
       omitted: found.length - some.length,
       ...(unread.length === 0 ? {} : { unread: Object.fromEntries(unread.map((a) => [a.id, sinceOf(a)])) }),
-      ...(cut === 0 ? {} : { cut }),
+      ...(cut.length === 0 ? {} : { cut: cut.length }),
+      ...(Object.keys(limits).length === 0 ? {} : { limits }),
     };
     if (some.length === 0) {
       const quiet = { wake: false, state: { ...state, listed: [] } };
-      const limits = limitsOf(state);
-      if (limits.length === 0) return quiet;
+      if (!isNew) return quiet;
       const gaps = unread.map((a) => ({ from: sinceOf(a), to: i.now }));
       const body = {
         title: 'Mail could only be checked in part',
         range: { from: state.from, to: state.at, gaps },
         leftOut: 0,
-        items: restOf(i.occurrenceId, limits),
+        items: restOf(i.occurrenceId, limitsOf(state)),
       };
       return {
         ...quiet,
