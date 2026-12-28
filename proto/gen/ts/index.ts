@@ -783,6 +783,18 @@ export interface OwnerVaultDevice {
   proof: string;
 }
 
+/** What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said. */
+export interface OwnerVaultShow {
+  v: 1;
+  kind: "vault_show";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  items: number;
+  digest: string;
+}
+
 /** Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them. */
 export interface OwnerVaultRekey {
   v: 1;
@@ -889,7 +901,72 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
+/** What the look-ups found, in the one form that is signed and compared again right before dialling. calledSidePays: false on every sheet, as no other number is called. page: the page of the business that has the number and the opening hours. When and from what bytes they were read is kept beside the call and is not signed. */
+export interface CallFacts {
+  page: string;
+  line: "landline";
+  country: "US";
+  calledSidePays: boolean;
+}
+
+/** days: 0 is Sunday. from and to are HH:MM in the zone of the business; 24:00 is midnight at the end of the day. */
+export interface CallOpenTime {
+  days: number[];
+  from: string;
+  to: string;
+}
+
+/** said: the words of the page that say so, as they stand there. */
+export interface CallHours {
+  zone: string;
+  open: CallOpenTime[];
+  said: string;
+}
+
+/** The connected phone service. Another generation is another connection, for which nothing was signed. */
+export interface CallService {
+  accountId: string;
+  generation: number;
+}
+
+/** Where the owner is reached, and when a code proved it. */
+export interface CallBack {
+  number: string;
+  provedAt: number;
+}
+
+/** One call to one business, whole (R-643). opening: the first sentences, spoken by code as they stand here. mostMicro: all that is paid from the signature on: the look-ups right before dialling, the line and the voice. until: after it nothing is dialled. */
+export interface CallSheet {
+  actionId: string;
+  service: CallService;
+  business: string;
+  number: string;
+  country: "US";
+  about: "table" | "opening_hours" | "appointment" | "question";
+  facts: CallFacts;
+  callback: CallBack;
+  opening: string;
+  asks: string;
+  tells: string[];
+  mayAgree: string[];
+  hours: CallHours;
+  mostSeconds: number;
+  mostMicro: number;
+  until: number;
+}
+
+/** One signature for one call. sheet is that of the card, unchanged: the daemon refuses any other. */
+export interface OwnerCall {
+  v: 1;
+  kind: "call";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  sheet: CallSheet;
+}
+
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2756,7 +2833,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "call";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -3025,6 +3102,18 @@ export interface SignInCard {
   reason: string;
   name?: string;
   ahead?: Millis;
+  of?: "connection" | "model_plan" | "site";
+  site?: SitePage;
+}
+
+/** A page of the bot's browser that waits until until for the owner to sign in there. label: the account as the owner calls it. address: its site, as https://name. computer and tab open the page itself in the view. */
+export interface SitePage {
+  label: string;
+  address: string;
+  computer: ComputerId;
+  tab: LeaseId;
+  until: Millis;
+  asksSame?: boolean;
 }
 
 export interface ProposalCard {
@@ -3152,9 +3241,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen";
   id?: string;
   values?: JsonObject;
 }
@@ -3640,6 +3729,74 @@ export interface ErrandClose {
 }
 
 export type ErrandAnswer = ErrandStart | ErrandEdit | ErrandClass | ErrandKeepAnswers | ErrandClose;
+
+/** number: the owner says where they are reached. code: the code that went there is asked for. sheet: it can be signed. checking, calling: signed, and nothing can be added. over: outcome says how. */
+export type CallStep = "number" | "code" | "sheet" | "checking" | "calling" | "over";
+
+/** not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again. */
+export type CallOutcome = "done" | "busy" | "no_answer" | "failed" | "not_called" | "closed" | "unknown";
+
+/** What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it. */
+export interface CallLookUps {
+  count: number;
+  micro: number;
+}
+
+/** One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer. */
+export interface CallCard {
+  callId: ActionId;
+  step: CallStep;
+  business: string;
+  number: string;
+  site: string;
+  asks: string;
+  ordered?: string;
+  sheet?: CallSheet;
+  lookUps: CallLookUps;
+  changes?: string[];
+  callback?: string;
+  problem?: string;
+  outcome?: CallOutcome;
+  said?: string;
+  seconds?: number;
+  costMicro?: number;
+  again?: boolean;
+  stopped?: boolean;
+}
+
+export interface CallNumber {
+  kind: "number";
+  name: string;
+  number: string;
+}
+
+export interface CallCode {
+  kind: "code";
+  code: string;
+}
+
+export interface CallOtherNumber {
+  kind: "other_number";
+}
+
+export interface CallAgain {
+  kind: "again";
+}
+
+export interface CallHangUp {
+  kind: "hang_up";
+}
+
+export interface CallNever {
+  kind: "never";
+}
+
+export interface CallClose {
+  kind: "close";
+}
+
+/** number: who calls and where the owner is reached. never: this number is not to be called again, for good. */
+export type CallAnswer = CallNumber | CallCode | CallOtherNumber | CallAgain | CallHangUp | CallNever | CallClose;
 
 /** Why a file was meant. `picked_before`: the owner chose it for words like these. */
 export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before";
@@ -6330,6 +6487,7 @@ export interface ConnectionView {
   checkedLongAgo?: boolean;
   own?: ServiceView;
   settings?: string;
+  botsKey?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];
@@ -6474,9 +6632,9 @@ export interface SignInProof {
   item: string;
 }
 
-/** proof comes with connected, the rest with pending_identity. */
+/** proof comes with connected, card and site with on_page, the rest with pending_identity. on_page: a page of that site waits for the owner, and card is its sign-in card, which POST /accounts/{id}/stage takes. */
 export interface SignInAnswer {
-  status: "connected" | "pending_identity";
+  status: "connected" | "pending_identity" | "on_page";
   proof?: SignInProof;
   choiceId?: string;
   why?: "space" | "other_account";
@@ -6484,8 +6642,11 @@ export interface SignInAnswer {
   takenIn?: Slug;
   until?: Millis;
   choices?: SignInChoice[];
+  card?: CardId;
+  site?: SitePage;
 }
 
+/** sign_in of a site needs no redirect: it opens the page for the owner, also where no bot asked for it. */
 export interface ReauthRequest {
   clientOpId: ClientOpId;
   mode: "check" | "sign_in";
@@ -6908,6 +7069,7 @@ export interface StageAnswer {
   isNew: boolean;
   fields: string[];
   until: Millis;
+  canKeep?: boolean;
 }
 
 /** One field of a login, for one stage. It is stored nowhere. */
@@ -6925,12 +7087,13 @@ export interface StageFieldAnswer {
 /** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
-  why?: string;
+  why?: SignInWhy;
   words: string;
+  next?: SignInNext;
   kept?: boolean;
 }
 
-/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them. */
+/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. `notYours`: the same of what came only from a device that the owner said was not theirs, for `POST /vault/throw-away` or `POST /vault/show`. Of none of these is more said here than the number (R-691). */
 export interface VaultItemsAnswer {
   items: VaultItem[];
   setUp: boolean;
@@ -6943,6 +7106,22 @@ export interface VaultItemsAnswer {
   asks?: DeviceId[];
   wereAlways?: ItemId[];
   renewed?: ItemId[];
+  deviceGone?: ItemId[];
+  elsewhere?: number;
+  unseen?: VaultUnseen;
+  notYours?: VaultUnseen;
+}
+
+/** Just the things that `notYours` of the list counted. Nobody has seen them, so no name of them stands here. */
+export interface VaultThrowAwayRequest {
+  clientOpId: ClientOpId;
+  items: number;
+  digest: string;
+}
+
+export interface VaultUnseen {
+  items: number;
+  digest: string;
 }
 
 /** `log`: the newest uses first. */
@@ -7078,14 +7257,21 @@ export interface VaultAddRequest {
   words?: VaultGivenWords;
 }
 
-/** `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
-  chip: VaultChip;
+  chip?: VaultChip;
+  unseen?: boolean;
   version?: number;
   messageId?: MessageId;
   runId?: RunId;
   leftOut?: string[];
 }
+
+/** Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence. */
+export type SignInWhy = "denied" | "expired" | "needs_owner" | "challenge_lost" | "wrong_page" | "unsafe_page" | "no_form" | "rejected" | "unconfirmed" | "flow_changed" | "needs_code" | "host_locked" | "cancelled" | "replaced" | "page_changed" | "account_changed" | "new_account" | "to_confirm" | "not_kept_yet";
+
+/** What the sheet offers after it. code: one field for the code. done: the page, and Done on the card. again: the fields once more, for a new stage on the same card. page: the page itself, where the owner signs in by hand. anew: this card is over, and a new sign-in begins from the chat or from Connections. leave: nothing here. */
+export type SignInNext = "code" | "done" | "again" | "page" | "anew" | "leave";
 
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
@@ -7246,8 +7432,10 @@ export interface RevokeRequest {
   stop?: boolean;
 }
 
+/** `vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it. */
 export interface DeviceWorkAnswer {
   work: DeviceWork[];
+  vault?: number;
 }
 
 /** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
@@ -8946,7 +9134,8 @@ export type CardRecord =
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
   | (CardFields & { kind: "files"; body: FilesCard })
-  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard });
+  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
+  | (CardFields & { kind: "call"; body: CallCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -9084,6 +9273,7 @@ export const ROUTES = {
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /errands": {"method":"GET","path":"/errands","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /calls/{id}/sign": {"method":"POST","path":"/calls/{id}/sign","auth":"device","approvalKey":["call"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /mandates": {"method":"GET","path":"/mandates","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /mandates/pending": {"method":"POST","path":"/mandates/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /mandates/confirm": {"method":"POST","path":"/mandates/confirm","auth":"device","approvalKey":["mandate","grant"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -9260,6 +9450,8 @@ export const ROUTES = {
   "GET /vault/locks": {"method":"GET","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/locks": {"method":"POST","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/rekey": {"method":"POST","path":"/vault/rekey","auth":"device","approvalKey":["vault_rekey"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /vault/throw-away": {"method":"POST","path":"/vault/throw-away","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/show": {"method":"POST","path":"/vault/show","auth":"device","approvalKey":["vault_show"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

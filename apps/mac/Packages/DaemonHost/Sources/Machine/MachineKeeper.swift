@@ -127,7 +127,8 @@ public actor MachineKeeper: NamespaceHandling {
   /// Those who wait for its next word, or its end.
   private var waiting: [Once<Bool>] = []
   /// What the view and the one folder have asked `xinu-vm`, by its number.
-  var desk = (last: 0, asked: [Int: Once<DeskAnswer>]())
+  /// `looks`: the captures that the daemon has asked for, and of which of them a picture is with it now.
+  var desk = (last: 0, asked: [Int: Once<DeskAnswer>](), looks: [Int: Bool]())
   var pendingTransitions: Int { waiting.count }
 
   public init(_ parts: Parts) { self.parts = parts }
@@ -435,6 +436,7 @@ public actor MachineKeeper: NamespaceHandling {
     parts.run.settle(record, parts.table)
     tellWaiting()
     for one in desk.asked.values { one.set(.refused(.failed)) }
+    desk.looks = [:]
   }
 
   private func take(_ report: Report) {
@@ -478,6 +480,8 @@ public actor MachineKeeper: NamespaceHandling {
       default:
         run?.stage = VmStatus.Stage(rawValue: stage.rawValue)
         run?.isResting = isResting
+        // It has ended them all before that.
+        if isResting { desk.looks = [:] }
         run?.inside = inside.map { VmInside($0) }
       }
     default: return

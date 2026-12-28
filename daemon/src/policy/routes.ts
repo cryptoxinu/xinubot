@@ -217,7 +217,7 @@ async function placeIn(o: RouteParts, items: readonly Json[]): Promise<FoundPlac
   }
 }
 
-/** The log as a device reads it, a page at a time and without the rows about a thread private to another, and its end. */
+/** The log as a device reads it, a page at a time and without the rows about what only another one sees, and its end. */
 export function mountAudit(log: StoredAuditLog): void {
   mount<RouteInput<unknown, { after?: unknown; q?: unknown }>, AuditPage>('GET /audit', {
     handle(t, { query }, c) {
@@ -229,7 +229,7 @@ export function mountAudit(log: StoredAuditLog): void {
       // A page that is hidden as a whole would leave the client without a number to go on from.
       for (;;) {
         const page = log.page(t, { after, q, limit: AUDIT_PAGE });
-        const entries = page.entries.filter((e) => seen.object(e.body));
+        const entries = page.entries.filter((e) => seen.audit(e));
         if (entries.length > 0 || !page.more) return ok({ entries, more: page.more });
         after = page.entries.at(-1)?.n ?? after;
       }

@@ -25,9 +25,10 @@ public enum CardKind: OpenEnum {
   case errand
   case files
   case screenHelp
+  case call
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp, .call]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -54,6 +55,7 @@ public enum CardKind: OpenEnum {
     case "errand": self = .errand
     case "files": self = .files
     case "screen_help": self = .screenHelp
+    case "call": self = .call
     default: self = .unknown(rawValue)
     }
   }
@@ -83,6 +85,7 @@ public enum CardKind: OpenEnum {
     case .errand: "errand"
     case .files: "files"
     case .screenHelp: "screen_help"
+    case .call: "call"
     case .unknown(let value): value
     }
   }
@@ -1026,12 +1029,62 @@ public struct SignInCard: Codable, Sendable, Equatable {
   public var reason: String
   public var name: String?
   public var ahead: Millis?
+  public var of: Of?
+  public var site: SitePage?
 
-  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil) {
+  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil, of: Of? = nil, site: SitePage? = nil) {
     self.accountId = accountId
     self.reason = reason
     self.name = name
     self.ahead = ahead
+    self.of = of
+    self.site = site
+  }
+
+  public enum Of: OpenEnum {
+    case connection
+    case modelPlan
+    case site
+    case unknown(String)
+
+    public static let known: [Self] = [.connection, .modelPlan, .site]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection": self = .connection
+      case "model_plan": self = .modelPlan
+      case "site": self = .site
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connection: "connection"
+      case .modelPlan: "model_plan"
+      case .site: "site"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A page of the bot's browser that waits until until for the owner to sign in there. label: the account as the owner calls it. address: its site, as https://name. computer and tab open the page itself in the view.
+public struct SitePage: Codable, Sendable, Equatable {
+  public var label: String
+  public var address: String
+  public var computer: ComputerId
+  public var tab: LeaseId
+  public var until: Millis
+  public var asksSame: Bool?
+
+  public init(label: String, address: String, computer: ComputerId, tab: LeaseId, until: Millis, asksSame: Bool? = nil) {
+    self.label = label
+    self.address = address
+    self.computer = computer
+    self.tab = tab
+    self.until = until
+    self.asksSame = asksSame
   }
 }
 
@@ -1475,7 +1528,7 @@ public struct NoticeRaise: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1496,9 +1549,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case hostRestart
     case lostDevice
     case vaultTurnOn
+    case vaultUnseen
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultUnseen]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1510,6 +1564,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "host_restart": self = .hostRestart
       case "lost_device": self = .lostDevice
       case "vault_turn_on": self = .vaultTurnOn
+      case "vault_unseen": self = .vaultUnseen
       default: self = .unknown(rawValue)
       }
     }
@@ -1524,6 +1579,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .hostRestart: "host_restart"
       case .lostDevice: "lost_device"
       case .vaultTurnOn: "vault_turn_on"
+      case .vaultUnseen: "vault_unseen"
       case .unknown(let value): value
       }
     }
@@ -3209,6 +3265,308 @@ public indirect enum ErrandAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// number: the owner says where they are reached. code: the code that went there is asked for. sheet: it can be signed. checking, calling: signed, and nothing can be added. over: outcome says how.
+public enum CallStep: OpenEnum {
+  case number
+  case code
+  case sheet
+  case checking
+  case calling
+  case over
+  case unknown(String)
+
+  public static let known: [Self] = [.number, .code, .sheet, .checking, .calling, .over]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "number": self = .number
+    case "code": self = .code
+    case "sheet": self = .sheet
+    case "checking": self = .checking
+    case "calling": self = .calling
+    case "over": self = .over
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .number: "number"
+    case .code: "code"
+    case .sheet: "sheet"
+    case .checking: "checking"
+    case .calling: "calling"
+    case .over: "over"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.
+public enum CallOutcome: OpenEnum {
+  case done
+  case busy
+  case noAnswer
+  case failed
+  case notCalled
+  case closed
+  case unknown(String)
+
+  public static let known: [Self] = [.done, .busy, .noAnswer, .failed, .notCalled, .closed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "done": self = .done
+    case "busy": self = .busy
+    case "no_answer": self = .noAnswer
+    case "failed": self = .failed
+    case "not_called": self = .notCalled
+    case "closed": self = .closed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .done: "done"
+    case .busy: "busy"
+    case .noAnswer: "no_answer"
+    case .failed: "failed"
+    case .notCalled: "not_called"
+    case .closed: "closed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it.
+public struct CallLookUps: Codable, Sendable, Equatable {
+  public var count: Int
+  public var micro: Int
+
+  public init(count: Int, micro: Int) {
+    self.count = count
+    self.micro = micro
+  }
+}
+
+/// One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.
+public struct CallCard: Codable, Sendable, Equatable {
+  public var callId: ActionId
+  public var step: CallStep
+  public var business: String
+  public var number: String
+  public var site: String
+  public var asks: String
+  public var ordered: String?
+  public var sheet: CallSheet?
+  public var lookUps: CallLookUps
+  public var changes: [String]?
+  public var callback: String?
+  public var problem: String?
+  public var outcome: CallOutcome?
+  public var said: String?
+  public var seconds: Int?
+  public var costMicro: Int?
+  public var again: Bool?
+  public var stopped: Bool?
+
+  public init(callId: ActionId, step: CallStep, business: String, number: String, site: String, asks: String, ordered: String? = nil, sheet: CallSheet? = nil, lookUps: CallLookUps, changes: [String]? = nil, callback: String? = nil, problem: String? = nil, outcome: CallOutcome? = nil, said: String? = nil, seconds: Int? = nil, costMicro: Int? = nil, again: Bool? = nil, stopped: Bool? = nil) {
+    self.callId = callId
+    self.step = step
+    self.business = business
+    self.number = number
+    self.site = site
+    self.asks = asks
+    self.ordered = ordered
+    self.sheet = sheet
+    self.lookUps = lookUps
+    self.changes = changes
+    self.callback = callback
+    self.problem = problem
+    self.outcome = outcome
+    self.said = said
+    self.seconds = seconds
+    self.costMicro = costMicro
+    self.again = again
+    self.stopped = stopped
+  }
+}
+
+public struct CallNumber: Codable, Sendable, Equatable {
+  public let kind: String
+  public var name: String
+  public var number: String
+
+  public init(name: String, number: String) {
+    self.kind = "number"
+    self.name = name
+    self.number = number
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, name, number
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "number", "kind")
+    self.name = try values.decode(String.self, forKey: .name)
+    self.number = try values.decode(String.self, forKey: .number)
+  }
+}
+
+public struct CallCode: Codable, Sendable, Equatable {
+  public let kind: String
+  public var code: String
+
+  public init(code: String) {
+    self.kind = "code"
+    self.code = code
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, code
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "code", "kind")
+    self.code = try values.decode(String.self, forKey: .code)
+  }
+}
+
+public struct CallOtherNumber: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "other_number"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "other_number", "kind")
+  }
+}
+
+public struct CallAgain: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "again"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "again", "kind")
+  }
+}
+
+public struct CallHangUp: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "hang_up"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hang_up", "kind")
+  }
+}
+
+public struct CallNever: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "never"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "never", "kind")
+  }
+}
+
+public struct CallClose: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "close"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "close", "kind")
+  }
+}
+
+/// number: who calls and where the owner is reached. never: this number is not to be called again, for good.
+public indirect enum CallAnswer: Codable, Sendable, Equatable {
+  case number(CallNumber)
+  case code(CallCode)
+  case otherNumber(CallOtherNumber)
+  case again(CallAgain)
+  case hangUp(CallHangUp)
+  case never(CallNever)
+  case close(CallClose)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "number": self = .number(try CallNumber(from: decoder))
+    case "code": self = .code(try CallCode(from: decoder))
+    case "other_number": self = .otherNumber(try CallOtherNumber(from: decoder))
+    case "again": self = .again(try CallAgain(from: decoder))
+    case "hang_up": self = .hangUp(try CallHangUp(from: decoder))
+    case "never": self = .never(try CallNever(from: decoder))
+    case "close": self = .close(try CallClose(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .number(let value): try value.encode(to: encoder)
+    case .code(let value): try value.encode(to: encoder)
+    case .otherNumber(let value): try value.encode(to: encoder)
+    case .again(let value): try value.encode(to: encoder)
+    case .hangUp(let value): try value.encode(to: encoder)
+    case .never(let value): try value.encode(to: encoder)
+    case .close(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
 /// Why a file was meant. `picked_before`: the owner chose it for words like these.
 public enum FileWhy: OpenEnum {
   case name
@@ -3538,6 +3896,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case errand(ErrandCard)
     case files(FilesCard)
     case screenHelp(ScreenHelpCard)
+    case call(CallCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -3565,6 +3924,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .errand: "errand"
       case .files: "files"
       case .screenHelp: "screen_help"
+      case .call: "call"
       case .unknown(let tag, _): tag
       }
     }
@@ -3621,6 +3981,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "errand": self.body = .errand(try values.decode(ErrandCard.self, forKey: .body))
     case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
     case "screen_help": self.body = .screenHelp(try values.decode(ScreenHelpCard.self, forKey: .body))
+    case "call": self.body = .call(try values.decode(CallCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -3660,6 +4021,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .errand(let value): try values.encode(value, forKey: .body)
     case .files(let value): try values.encode(value, forKey: .body)
     case .screenHelp(let value): try values.encode(value, forKey: .body)
+    case .call(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

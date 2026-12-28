@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import HelperCore
 import HelperTestSupport
+import LinkCore
 import MacCore
 import Synchronization
 import Testing
@@ -14,11 +15,14 @@ import XinuProtocol
 private final class PictureTaker: DaemonCalling {
   let frames = Mutex<[MacFrame]>([])
   let answer = Mutex<Result<Bool, HelperFailure>>(.success(true))
+  /// With one no picture is answered before it is set.
+  let holds = Mutex<Once<Bool>?>(nil)
 
   func ask(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     try HelperSchema.shared.check(method, from: "helper", params: params)
     let frame = try fromJSON(MacFrame.self, params)
     frames.withLock { $0.append(frame) }
+    if let held = holds.withLock({ $0 }) { _ = await held.wait() }
     return try jsonValue(MacFrameAnswer(wanted: try answer.withLock { $0 }.get()))
   }
 }
@@ -69,6 +73,10 @@ private struct DeskBench {
     let report = Report.picture(attempt: 1, picture: picture)
     b.launcher.last.far.send(try JSONEncoder().encode(report))
   }
+  func look(_ number: Int) async throws {
+    let want = VmLook(attempt: 1, look: number, small: false, maxEdge: 1280, fps: 15, kbps: 900)
+    _ = try await call(.vmSubscribe, want)
+  }
   func file(_ hand: String) -> URL { b.scratch.url.appending(path: "\(HandFile.folder)/\(hand)") }
 }
 
@@ -113,6 +121,7 @@ private func digest(_ data: Data) -> String {
   func pictures() async throws {
     let d = try await DeskBench { _ in .done }
     let jpeg = Data([0xff, 0xd8, 0xff, 1])
+    for number in [2, 5, 6] { try await d.look(number) }
     try d.show(ScreenPicture(look: 2, data: jpeg, app: "Notes", isSecret: false, x: 3, y: 4))
     await until { d.orders.has(.shown(attempt: 1, look: 2)) }
     #expect(
@@ -132,6 +141,52 @@ private func digest(_ data: Data) -> String {
     d.daemon.answer.withLock { $0 = .success(false) }
     await until { d.orders.asks.contains(.hide(look: 6)) }
     #expect(!d.orders.has(.shown(attempt: 1, look: 6)))
+  }
+
+  @Test(
+    "of what nobody asked for nothing goes to the daemon, and of each capture one picture at a time"
+  )
+  func flood() async throws {
+    let d = try await DeskBench {
+      if case .show(let want) = $0, want.number == 9 { .refused(.unsupported) } else { .done }
+    }
+    let jpeg = Data([0xff, 0xd8, 0xff, 1])
+    let open = Once<Bool>()
+    d.daemon.holds.withLock { $0 = open }
+    try await d.look(1)
+    try await d.look(2)
+    await #expect(throws: HelperFailure.self) { try await d.look(9) }
+    for number in [7, 9] + Array(repeating: 1, count: 200) {
+      try d.show(ScreenPicture(look: number, data: jpeg))
+    }
+    // Whatever came before this one has been judged once it is there.
+    try d.show(ScreenPicture(look: 2, data: jpeg))
+    await until { d.daemon.frames.withLock { $0.contains { $0.look == 2 } } }
+    #expect(d.daemon.frames.withLock { $0.map(\.look).sorted() } == [1, 2])
+    d.daemon.holds.withLock { $0 = nil }
+    open.set(true)
+    await until { d.orders.has(.shown(attempt: 1, look: 1)) }
+    try d.show(ScreenPicture(look: 1, data: jpeg))
+    await until { d.daemon.frames.withLock { $0.count == 3 } }
+
+    // One that was closed gets none any more, and neither does one of before a rest.
+    _ = try await d.call(.vmClose, VmLookId(attempt: 1, look: 1))
+    try d.show(ScreenPicture(look: 1, data: jpeg))
+    try d.b.say(.ready, isResting: true)
+    try await eventually { try await d.b.status().resting == true }
+    try d.show(ScreenPicture(look: 2, data: jpeg))
+    try d.b.say(.ready)
+    try await eventually { try await d.b.status().resting != true }
+    try await d.look(3)
+    try d.show(ScreenPicture(look: 3, data: jpeg))
+    await until { d.daemon.frames.withLock { $0.contains { $0.look == 3 } } }
+    #expect(d.daemon.frames.withLock { $0.count } == 4)
+  }
+
+  @Test("the daemon hears how a file ended before it stops waiting") func patience() {
+    // Its call for a file ends after five minutes, and the last piece may take as long as each answer.
+    let last = MachineKeeper.filePatience + Int(MachineKeeper.deskPatience * 1000)
+    #expect(last < 5 * 60 * 1000)
   }
 
   @Test("what only a program inside could say is unsupported, and at a hand-back nobody can say")
