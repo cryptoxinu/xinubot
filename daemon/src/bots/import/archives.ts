@@ -2,7 +2,6 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
-import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isOneOf, namesByKey, namesOf } from './chats/begins.ts';
 import { countedIn } from './chats/counted.ts';
@@ -282,6 +281,30 @@ function mentions(report: string, chats: ReadonlySet<string>): boolean {
   );
 }
 
+/** A receipt can expire before the file is swept. Walk the unused files in batches
+ * by the blobs_unused index, keeping only exact matches for retained roots. */
+function unusedArchives(r: Reader, wanted: Set<string>, roots: Map<string, string>): void {
+  const keyed = digests(r);
+  const batch = 256;
+  const next = r.prepare(
+    `SELECT created_at, rowid AS n, sha256 FROM blobs WHERE refs = 0 AND (created_at, rowid) > (?, ?)
+     ORDER BY created_at, rowid LIMIT ${batch}`,
+  );
+  let at = Number.MIN_SAFE_INTEGER;
+  let after = 0;
+  while (wanted.size > 0) {
+    const rows = next.all([at, after]);
+    for (const { created_at, n, sha256 } of rows) {
+      const archive = String(sha256);
+      const root = keyed(sha256Hex(archive));
+      if (wanted.delete(root)) roots.set(root, archive);
+      at = Number(created_at);
+      after = Number(n);
+    }
+    if (rows.length < batch) break;
+  }
+}
+
 /** Settlement clears the input and archive. Run.#from keeps a keyed mark of the
  * exact upload in known_by.root. The assistant mark can cover other exports too. */
 function archivesWith(
@@ -292,7 +315,16 @@ function archivesWith(
 ): string[] {
   const keyed = digests(r);
   const roots = new Map(uploads.map((archive) => [keyed(sha256Hex(archive)), archive]));
-  const sources = sourcesOf(r, refs);
+  const sources = JSON.stringify(sourcesOf(r, refs));
+  const marked = r
+    .prepare(
+      `SELECT DISTINCT known_by ->> '$.root' AS root FROM imports
+       WHERE archive IS NULL AND known_by IS NOT NULL AND (id IN ${REFS} OR ?2 > 0)`,
+    )
+    .all([sources, chats.size]);
+  const wanted = new Set(marked.map(({ root }) => String(root)));
+  for (const root of roots.keys()) wanted.delete(root);
+  if (wanted.size > 0) unusedArchives(r, wanted, roots);
   const rows = r
     .prepare(
       `SELECT archive, known_by ->> '$.root' AS root, iif(id IN ${REFS}, NULL, report) AS report
@@ -300,7 +332,7 @@ function archivesWith(
          OR (archive IS NULL AND known_by ->> '$.root' IN (SELECT value FROM json_each(?2))
            AND (id IN ${REFS} OR ?3 > 0))`,
     )
-    .all([JSON.stringify(sources), JSON.stringify([...roots.keys()]), chats.size]);
+    .all([sources, JSON.stringify([...roots.keys()]), chats.size]);
   return rows.flatMap(({ archive, root, report }) => {
     if (typeof archive === 'string') return archive;
     if (typeof report === 'string' && !mentions(report, chats)) return [];
@@ -324,18 +356,13 @@ export const withPickAgain = (items: readonly ReportItem[]): ReportItem[] =>
  */
 export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tombstoneId: string): void {
   fillArchives(t, blobs);
-  // A refreshed upload can have only its device receipt. Only an exact match
-  // in archivesWith can take those bytes without a list that names them.
   const uploads = t
-    .prepare(
-      `SELECT archive FROM imports WHERE archive IS NOT NULL
-       UNION SELECT sha256 FROM blobs WHERE refs = 0 AND sha256 IN (${UPLOADED})`,
-    )
+    .prepare('SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL')
     .all()
     .map((x) => String(x['archive']));
   const { keys, spaces } = conversationsOf(t, refs, tombstoneId);
   const affected = archiveScope(t, tombstoneId, spaces);
-  if (uploads.length === 0) return;
+  if (uploads.length === 0 && !t.prepare('SELECT 1 FROM blobs WHERE refs = 0 LIMIT 1').get()) return;
   const chats = new Set([...namesByKey(t, keys)].flat(2));
   const { known, ids } = archivesHolding(t, blobs, chats, affected);
   const archives = [...archivesWith(t, refs, chats, uploads), ...known];
