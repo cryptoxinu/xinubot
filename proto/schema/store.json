@@ -2491,7 +2491,8 @@
         "plain": { "type": "json", "mark": "content" },
         "offered": { "type": "integer", "values": [0, 1], "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "held_by": { "type": "text", "optional": true, "mark": "metadata" }
+        "held_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "source_thread": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]
     },
