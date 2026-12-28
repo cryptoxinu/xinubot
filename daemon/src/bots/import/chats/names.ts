@@ -117,17 +117,19 @@ function unnamed(
   gone: ReadonlyMap<string, number>,
   isGone: IsGone,
   space?: unknown,
-  earlier?: ReadonlyMap<string, Talks>,
+  earlier?: ReadonlyMap<string, string>,
 ): Counted | null {
   if (gone.size === 0) return null;
   const names = new Set(gone.keys());
   let isChanged = false;
   const all = [...counted].flatMap(([path, { chats, beyond }]) => {
-    const talks = chats.map((c) => talkOf(r, c, space));
-    // The first purge can erase a label needed for a later cross-key match. The recovered list still
-    // has the original keyed aliases for that file, even when the count has lost the label.
-    const saved = earlier?.get(path);
-    if (beyond === 0 && (isGone(talks) || (Array.isArray(saved) && isGone(saved)))) {
+    const talks = chats.map((c) => {
+      const talk = talkOf(r, c, space);
+      // An earlier purge may have cleared the label used to form the last alias.
+      if (c.begins !== undefined || c.name !== '') return talk;
+      return earlier?.get(keyAndDigest(talk)) ?? talk;
+    });
+    if (beyond === 0 && isGone(talks)) {
       isChanged = true;
       return [];
     }
@@ -144,18 +146,20 @@ function unnamed(
 export const withoutGone = (r: Reader, counted: Counted): Counted =>
   unnamed(r, counted, goneWhole(r), () => false) ?? counted;
 
-/** Only a recovered list took its membership directly from this same input. */
-function earlierFiles(report: unknown): Map<string, Talks> | undefined {
+/** In a four-field count the short key and the transcript mark survive a change of label. */
+const keyAndDigest = (talk: string): string => talk.split('.', 2).join('.');
+
+/** Only a recovered list took its membership directly from this same input. Use the marks
+ * themselves, since a grouped report does not display every file name. */
+function earlierAliases(report: unknown): Map<string, string> | undefined {
   if (typeof report !== 'string') return undefined;
-  const files = new Map<string, Talks>();
+  const aliases = new Map<string, string>();
   for (const item of (JSON.parse(report) as ImportReport).items) {
-    if (item.talks !== undefined) files.set(item.source, item.talks);
-    item.of?.slice(0, MOST_FILE_NAMES).forEach((talks, n) => {
-      const name = item.notes[n];
-      if (name !== undefined) files.set(item.source + name, talks);
-    });
+    for (const talks of item.of ?? [item.talks]) {
+      if (Array.isArray(talks)) for (const talk of talks) aliases.set(keyAndDigest(talk), talk);
+    }
   }
-  return files;
+  return aliases;
 }
 /** What was handed over is a file that never changes, so another one takes its place. */
 function inHanded(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
@@ -170,7 +174,7 @@ function inHanded(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void 
     const counted = countedIn(handed?.more ?? {});
     if (handed === null || counted === null) continue;
     const isGone = goneSince(gone, Number(since));
-    const left = unnamed(t, counted, gone, isGone, handed.input['space'], earlierFiles(earlier));
+    const left = unnamed(t, counted, gone, isGone, handed.input['space'], earlierAliases(earlier));
     if (left === null) continue;
     const now = putInput(t, blobs, { ...handed, more: { ...handed.more, ...asCounted(left) } });
     t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([now, String(id)]);

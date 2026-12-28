@@ -1,12 +1,15 @@
 import type { BlobStore, Tx } from '../../../store/index.ts';
 import { handedIn } from '../handed.ts';
 import { earlierCard } from '../report-card.ts';
-import { MOST_FILE_NAMES, type ImportReport, type Talks } from '../types.ts';
+import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { talkOf } from './begins.ts';
 import { countedIn } from './counted.ts';
 import { shortOf } from './gone.ts';
 
 type Earlier = ImportReport & { chatsBy?: string; chatsWere?: string[] };
+
+const shown = (item: ReportItem): string[] =>
+  item.notes.slice(0, Math.min(item.files ?? 0, MOST_FILE_NAMES)).map((name) => item.source + name);
 
 /**
  * Before 0176 the list pointed at the tap that kept its conversations. A finished tap let go of the
@@ -45,12 +48,22 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     if (seen === undefined || seen.beyond > 0) return 'many';
     return seen.chats.map((c) => talkOf(t, c, report.space));
   };
+  // A group names only its first files. The count still has every path, including those
+  // in the summary. Exclude files named separately or in another group of the same folder.
+  const hidden = new Set(counted?.keys());
+  for (const item of report.items) {
+    if (item.kind !== 'conversation') continue;
+    if (item.files === undefined) hidden.delete(item.source);
+    else for (const path of shown(item)) hidden.delete(path);
+  }
+  const byFolder = Map.groupBy(hidden, (path) => path.slice(0, path.lastIndexOf('/') + 1));
   const items = report.items.map((item) => {
     if (item.kind !== 'conversation' || item.talks !== undefined || item.of !== undefined) return item;
     if (item.files === undefined) return { ...item, talks: talksOf(item.source) };
-    const shown = item.notes.slice(0, Math.min(item.files, MOST_FILE_NAMES));
-    const of = shown.map((name) => talksOf(item.source + name));
-    if (shown.length < item.files) of.push('many');
+    const of = shown(item).map(talksOf);
+    // If several groups were cut short, the folder can go only when all candidates are gone.
+    if (of.length < item.files) of.push(...(byFolder.get(item.source) ?? []).map(talksOf));
+    if (of.length < item.files) of.push('many');
     return { ...item, of };
   });
   return { ...linked, items, earlierKeys: keys };
