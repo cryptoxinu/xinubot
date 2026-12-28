@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { SyncPage } from '@xinu/proto';
+import { putNotice } from '../../src/engine/health.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import type { Statement } from '../../src/store/index.ts';
-import { putNotice } from '../../src/engine/health.ts';
 import { chip } from '../../src/vault/chip.ts';
 import { until } from '../support/scripted-client.ts';
 import { says, withPaired } from '../support/strangers.ts';
@@ -386,7 +386,7 @@ test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async
 });
 
 for (const privateFirst of [true, false])
-  test(`vault.repeat: restart with a stale reminder for a ${privateFirst ? 'private' : 'shared'} item`, async (t) => {
+  test(`vault.repeat: restart restores a ${privateFirst ? 'private' : 'shared'} alert`, async (t) => {
     const { x, mac, own, shared, id } = await pair(t, privateFirst);
     // The surviving version already has the right source, but an older app left its reminder elsewhere.
     x.g.host.store.tx((tx) => {
