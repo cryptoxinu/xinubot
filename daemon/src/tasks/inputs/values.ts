@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { anotherField, numericText } from './labels.ts';
+import { anotherField, numericText, qualifiesAmount } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -97,7 +97,8 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?=[, ])/iu;
+const LINK = /\b(?:or|nor|oder|instead of|rather than|statt)(?=[, ])/iu;
+const WORD = /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u;
 const COMMA = /^\s*,\s*$/u;
 
 /** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
@@ -110,9 +111,16 @@ function linkBetween(
 ) {
   const link = LINK.exec(gap);
   if (!link) return null;
-  const qualifier = gap.slice(link[0].length);
+  // Find the connective first. A count noun or a whole phrase can qualify the first amount.
+  const left = gap
+    .slice(0, link.index)
+    .replace(/^-|, *$/gu, '')
+    .trim();
+  if (left && !left.split(' ').every((word) => WORD.test(word))) return null;
+  const qualifier = gap.slice(link.index + link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
   const conjunction = /^(?:and|und)$/iu;
+  if (/\b(?:and|und)\b/iu.test(left) && (differentUnits || !qualifiesAmount(left))) return null;
   if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
   // A bound can qualify the second alternative without starting a new answer.
   const join = words.findIndex((word) => conjunction.test(word));
@@ -120,8 +128,8 @@ function linkBetween(
     const between = words.slice(join + 1).join(' ');
     if (differentUnits || anotherField(fields, before, between, after)) return null;
   }
-  if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
-  return link;
+  if (!words.every((word) => WORD.test(word))) return null;
+  return { noun: left, correction: !/^(?:or|nor|oder)$/iu.test(link[0]) };
 }
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
@@ -155,8 +163,8 @@ function amountGroups(
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
-      group.correction = !/^(?:or|nor|oder)$/iu.test(link[2] ?? '');
-      group.noun = link[1] ?? group.noun;
+      group.correction = link.correction;
+      if (link.noun) group.noun = link.noun;
       continue;
     }
     // A comma can extend a list, but cannot turn a labelled count into a price or vice versa.

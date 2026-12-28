@@ -5,7 +5,7 @@ import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
-import { COUNT_BEFORE, labelOf, numericText, prefixOf, startsField } from './labels.ts';
+import { COUNT_BEFORE, labelOf, numericText, prefixOf, qualifiesAmount, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
 
@@ -41,13 +41,25 @@ interface Subject {
   spans: ReplySpan[];
 }
 
+interface Question {
+  start: number;
+  cut: number;
+  first: number;
+  subject: Subject | undefined;
+  refersBack: boolean;
+}
+
 /** When a question states a price, count nouns can qualify it. A named budget still owns its price. */
-function asksAboutAnother(previous: ReplySpan[], current: ReplySpan[]): boolean {
+function asksAboutAnother(previous: ReplySpan[], current: ReplySpan[], text: string, start: number): boolean {
   const prior = previous.find((span) => span.field)?.field;
   const priced = current.some((span) => span.priced);
-  const named = current.find((s) => s.field && !s.counted && (!priced || s.field.type === 'money'))?.field;
-  if (prior && named) return prior !== named;
   const type = prior?.type ?? (previous.some((span) => span.priced) ? 'money' : 'number');
+  const named = current.find((s) => {
+    if (!s.field || s.counted) return false;
+    if (s.field.type === 'money') return true;
+    return !priced && (type !== 'money' || !qualifiesAmount(text.slice(start, s.start)));
+  })?.field;
+  if (prior && named) return prior !== named;
   if (named) return named.type !== type;
   return type !== 'money' && priced;
 }
@@ -85,7 +97,7 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   // Keep cuts provisional until the sentence ends. A question can start before its first field
   // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
-  let question: { cut: number; first: number; subject: Subject | undefined; refersBack: boolean } | undefined;
+  let question: Question | undefined;
   let subject: Subject | undefined;
   let clauseStart = 0;
   let first = 0;
@@ -101,7 +113,7 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     if (question === undefined && lead) {
       const body = clause.slice(lead[0].length).trimStart();
       const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      question = { cut: cuts.length, first, subject, refersBack };
+      question = { start: clauseStart, cut: cuts.length, first, subject, refersBack };
     }
     if (/^[?？]/u.test(m[0])) {
       // The field or price can follow a parenthesis or a conjunction. Decide only
@@ -109,7 +121,8 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       if (question) {
         const prior = question.subject;
         const asked = spans.slice(question.first, index);
-        const related = prior && (question.refersBack || !asksAboutAnother(prior.spans, asked));
+        const related =
+          prior && (question.refersBack || !asksAboutAnother(prior.spans, asked, text, question.start));
         cuts.length = related ? prior.cut : question.cut;
       } else if (subject) cuts.length = subject.cut;
     }
