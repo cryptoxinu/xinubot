@@ -379,6 +379,9 @@ for (const reason of ['full', 'duplicate', 'edited'] as const) {
     await d.tells('Drop the second one', aim({ aim: 2, drop: true }));
     await d.taps(card, 'undo');
     assert.equal(d.aims()[0]?.['dropped_at'], null);
-    assert.equal(d.store.readTx((r) => findAim(r, 1)?.what.until), '2027-12-31');
+    assert.equal(
+      d.store.readTx((r) => findAim(r, 1)?.what.until),
+      '2027-12-31',
+    );
   });
 }

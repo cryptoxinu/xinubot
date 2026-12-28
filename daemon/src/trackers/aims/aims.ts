@@ -118,17 +118,7 @@ export class Aims {
     const today = this.#today(t);
     if (a['goal'] === undefined) refuse('goal', 'is needed: the number that the owner says');
     const what = whatOf(t, c, this.#p.keepers, a, { heard, today });
-    const there = aimsIn(t, { space: by.space, collection: slug });
-    const same = there.find((x) => isSameBut(x.what, what));
-    if (same !== undefined)
-      refuse(
-        'aim',
-        `is there already as number ${same.n}. When the owner wants it changed, give aim: ${same.n}`,
-      );
-    if (aimsIn(t, { space: by.space }).length >= MOST_AIMS)
-      throw new XinuError('conflict', `there are ${MOST_AIMS} aims already: the owner drops one first`, {
-        reason: 'too_many',
-      });
+    requireRoom(t, by.space, slug, what);
     if (schema !== null) {
       if (modeOf(t, by.bot) === 'read_only')
         throw new XinuError('policy_blocked', 'this bot only reads', { reason: 'read_only' });
@@ -166,6 +156,7 @@ export class Aims {
       return this.#told(t, c, aim.n, by, AIM_DROPPED, droppedText(c, aim.what, today));
     }
     const what = changedWhat(t, c, this.#p.keepers, aim.what, a, { heard, today });
+    requireRoom(t, aim.space, aim.collection, what, aim.n);
     const before = { ...aim.what, said: aim.said, period: aim.period, told: aim.told };
     putWhat(t, aim.n, { what, before, said: heard.id, period: spanOn(what, today).since, told: null });
     const text = setText(c, what, this.#state(t, c, what, today), today, aim.what);
@@ -188,13 +179,16 @@ export class Aims {
       throw new XinuError('conflict', 'it was changed since, or is not there any more', {
         reason: 'nothing_to_undo',
       });
-    putCardOf(t, aim.n, null);
-    if (code === AIM_DROPPED) putDropped(t, aim.n, null);
-    else if (aim.before === null) deleteAim(t, aim.n);
+    if (code === AIM_DROPPED) {
+      requireRoom(t, aim.space, aim.collection, aim.what, aim.n, true);
+      putDropped(t, aim.n, null);
+    } else if (aim.before === null) deleteAim(t, aim.n);
     else {
       const { said = aim.said, period, told = null, ...what } = aim.before;
+      requireRoom(t, aim.space, aim.collection, what, aim.n, true);
       putWhat(t, aim.n, { what, before: null, said, period: period ?? what.since, told });
     }
+    putCardOf(t, aim.n, null);
   }
 
   /** Once a day. Of those that have fallen behind the owner hears one a day and space, that which is behind the most. */
@@ -305,3 +299,28 @@ const hasMoved = ({ due, start }: State): boolean => due !== undefined && due !=
 const isSameBut = (a: What, b: What): boolean =>
   JSON.stringify([a.counts, a.field, a.where, a.every, a.until]) ===
   JSON.stringify([b.counts, b.field, b.where, b.every, b.until]);
+
+/** Count the other active aims in this transaction, before consuming an Undo or changing a tracker. */
+function requireRoom(
+  r: Reader,
+  space: string,
+  collection: string,
+  what: What,
+  except?: number,
+  undo = false,
+): void {
+  const others = aimsIn(r, { space }).filter((x) => x.n !== except);
+  const same = others.find((x) => x.collection === collection && isSameBut(x.what, what));
+  if (same !== undefined) {
+    if (undo)
+      throw new XinuError('conflict', 'another aim already counts this', { reason: 'duplicate' });
+    refuse(
+      'aim',
+      `is there already as number ${same.n}. When the owner wants it changed, give aim: ${same.n}`,
+    );
+  }
+  if (others.length >= MOST_AIMS)
+    throw new XinuError('conflict', `there are ${MOST_AIMS} aims already: the owner drops one first`, {
+      reason: 'too_many',
+    });
+}
