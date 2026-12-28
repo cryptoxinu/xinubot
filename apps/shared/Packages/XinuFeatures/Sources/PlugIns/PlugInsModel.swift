@@ -187,7 +187,7 @@ struct PlugInCatalogue: Codable, Equatable, Sendable {
     /// What the daemon says of it, for the owner.
     let text: String
 
-    var canImport: Bool { state == "can_import" }
+    var isImportable: Bool { state == "can_import" }
   }
   let name: String
   let entries: [Entry]

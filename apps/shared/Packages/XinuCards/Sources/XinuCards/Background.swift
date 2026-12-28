@@ -100,10 +100,19 @@ public final class NoticeDesk {
     let (client, catalog) = (client, catalog)
     listening = Task {
       await notifier.set(categories: catalog.categories)
+      // Ends when all answers so far stand in the outbox, or never will.
+      var before = Task {}
       for await reply in notifier.replies() {
-        // One that finds no way to the Mac holds up no other.
+        // They go out in the order in which the owner gave them. One that finds no way to the Mac holds up no other.
+        let earlier = before
+        let (kept, isKept) = AsyncStream<Void>.makeStream()
+        before = Task {
+          await earlier.value
+          for await _ in kept {}
+        }
         Task {
-          await Self.take(reply, client, catalog)
+          await Self.take(reply, client, catalog, after: earlier) { isKept.finish() }
+          isKept.finish()
           notifier.finished(reply)
         }
       }
@@ -112,7 +121,10 @@ public final class NoticeDesk {
 
   public func close() { listening?.cancel() }
 
-  private static func take(_ reply: NoticeReply, _ client: Client, _ catalog: Catalog) async {
+  private static func take(
+    _ reply: NoticeReply, _ client: Client, _ catalog: Catalog, after earlier: Task<Void, Never>,
+    isKept: @escaping @MainActor () -> Void
+  ) async {
     if reply.action == NoticeReply.open {
       client.destination = reply.url.flatMap(AppLink.init) ?? client.destination
       return
@@ -120,8 +132,9 @@ public final class NoticeDesk {
     guard let mutation = catalog.mutation(for: reply) else { return }
     let notifier = client.platform.notifier
     let standIns = await catalog.atOnce(reply, notifier, now: Date())
+    await earlier.value
     do {
-      let isSent = try await client.carry(mutation)
+      let isSent = try await client.carry(mutation, isKept: isKept)
       guard let standIns else {
         if !isSent { await say(NoticeReply.waits, about: reply, client) }
         return

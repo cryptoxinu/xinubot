@@ -77,6 +77,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',
+  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */

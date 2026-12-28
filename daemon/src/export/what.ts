@@ -116,7 +116,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'marks about other rows'),
   ),
   ...all(
-    ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing'],
+    ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
     out(null, 'work under way'),
   ),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
