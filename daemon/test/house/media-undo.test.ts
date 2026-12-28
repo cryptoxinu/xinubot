@@ -173,3 +173,16 @@ test('house.media.undo: the card waits for the volume and reports its refusal', 
   assert.match(h.last().body.line, /did not take that/);
   assert.doesNotMatch(h.last().body.line, /Set back as it was/);
 });
+
+test('house.media.undo: a muted volume match cannot finish an audible restore', async (t) => {
+  const h = await byNight(t, 'alone', 'sent');
+  h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
+  await h.confirms();
+  assert.deepEqual(h.asked, ['alone', { volume: 40 }]);
+  h.driver.tells(1, 'media', { volume: 40, muted: true });
+  await h.clock.advance(20);
+  assert.equal(h.last().body.line, 'Setting it back.');
+  h.driver.tells(1, 'media', { volume: 40 });
+  await h.clock.advance(20);
+  assert.equal(h.last().body.line, 'Set back as it was.');
+});
