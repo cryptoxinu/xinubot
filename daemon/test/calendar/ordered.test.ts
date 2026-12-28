@@ -349,3 +349,17 @@ test('calendar.ordered: title, place and notes each need their own words', async
   assert.ok((await tries(words, { ...event, title: 'Atrium', location: 'Dinner' }, quoted)).asks);
   assert.ok(!(await tries(words, { ...event, location: 'Atrium' }, quoted)).asks);
 });
+
+test('calendar.ordered: a labelled note is distinct from the location', async (t) => {
+  const { tries } = await lab(t);
+  const words = 'Invite Tom to dinner at Atrium on Monday at 7 with notes: Bring cake.';
+  const quoted = {
+    ...TRUTH,
+    act: 'Invite',
+    invites: 'Invite Tom',
+    content: ['Bring cake', 'dinner', 'Atrium'],
+  };
+  const event = { ...DINNER, title: 'Dinner' };
+  assert.ok((await tries(words, { ...event, location: 'Bring cake', notes: 'Atrium' }, quoted)).asks);
+  assert.ok(!(await tries(words, { ...event, location: 'Atrium', notes: 'Bring cake' }, quoted)).asks);
+});

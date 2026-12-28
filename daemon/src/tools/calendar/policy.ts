@@ -70,7 +70,7 @@ function invitedIn(target: JsonObject): Invited | null {
   const [from, to] = [start, end].map((t) => instantOf(t.at, t.timeZone, t.second));
   if (from === undefined || to !== from + HOUR_MS) return null;
   return {
-    ...{ title, more: [location, notes].filter((x) => x.trim() !== '') },
+    ...{ title, location, notes },
     ...{ guests: attendees, start: from },
   };
 }

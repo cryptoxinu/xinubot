@@ -309,8 +309,8 @@ export const audienceRule = (w: Where): AudienceRule | undefined => matching(aud
 /** An event with guests, as an order of the owner is held against it (R-608, point 4). */
 export interface Invited {
   title: string;
-  /** Where it is, and what is written with it. */
-  more: string[];
+  location: string;
+  notes: string;
   /** By their addresses. */
   guests: string[];
   /** When it begins, in milliseconds. It ends when one does of which nobody has said how long it is. */

@@ -34,6 +34,9 @@ import type { OrderRead } from './types.ts';
 export const invitedBy = (c: Case): Invited | null =>
   c.a.effect === 'read' ? null : (invitedRule(c.where)?.(c.a.target) ?? null);
 
+const eventTexts = ({ title, location, notes }: Invited): string[] =>
+  [title, location, notes].filter((x) => x !== '');
+
 /** Whether there is anything to ask a model about: the event and an invitation can stand in the newest message at all. */
 export function mayBeInvited(c: Case): { said: OwnersWords[]; event: Invited } | null {
   const event = invitedBy(c);
@@ -41,7 +44,7 @@ export function mayBeInvited(c: Case): { said: OwnersWords[]; event: Invited } |
   const newest = said?.at(-1);
   if (event === null || said === null || newest === undefined) return null;
   const text = folded(newest.text);
-  const isThere = [event.title, ...event.more].every((x) => text.includes(folded(x)));
+  const isThere = eventTexts(event).every((x) => text.includes(folded(x)));
   return isThere && INVITE.test(text) ? { said, event } : null;
 }
 
@@ -58,7 +61,7 @@ export function invitationAsked(c: Case): Pick<OrderAsked, 'said' | 'out' | 'eve
     .toPlainDateTime()
     .toString({ smallestUnit: 'minute' });
   return {
-    ...{ said, out: { receivers: [], values: [event.title, ...event.more], ...NO_TOOL } },
+    ...{ said, out: { receivers: [], values: eventTexts(event), ...NO_TOOL } },
     event: { guests: event.guests.length, begins },
   };
 }
@@ -78,7 +81,7 @@ export function invitationOf(c: Case): OrderRead | null {
     saysWhatIsMade(order, event) &&
     areTheGuests(c, order.receivers, event.guests) &&
     beginsAsSaid(c.t, order.begins ?? [], newest, { start: event.start, space: c.run.space }) &&
-    accountsFor(newest.text, order, calledIn(c)) &&
+    accountsFor(newest.text, order, event, calledIn(c)) &&
     !isUsed(c, newest);
   return isOrdered ? order : null;
 }
@@ -91,9 +94,13 @@ function isUnreserved(said: readonly OwnersWords[], names: readonly string[]): b
 // -- The event against the quotations
 
 /** Everything that goes out is quoted, and nothing is quoted beside it. */
-function saysWhatIsMade({ content }: OrderRead, { title, more }: Invited): boolean {
-  const [quoted, made] = [content.map(folded), [title, ...more].map(folded)];
-  return made.every((x) => quoted.includes(x)) && quoted.every((x) => made.includes(x));
+function saysWhatIsMade({ content }: OrderRead, event: Invited): boolean {
+  const [quoted, made] = [content.map(folded), eventTexts(event).map(folded)];
+  return (
+    new Set(made).size === made.length &&
+    made.length === quoted.length &&
+    made.every((x) => x !== '' && quoted.includes(x))
+  );
 }
 
 /** Each name means one of them, and each of them is named. */
@@ -166,8 +173,14 @@ const WITH = /(?<!\p{L})(?:with|to|for)\s+$/iu;
 /** What an event is put into, and what it is. "Today" is none of these: it is the time, and has to be quoted as that. */
 const EMPTY = words('to in into on onto at with for it calendar diary event entry');
 
+// A place or a note needs its own introduction. Otherwise a name left out of the guest list could be
+// passed off as another field. The title needs no label, but must come first.
+const LOCATION = /(?<!\p{L})(?:at|in|location)\s*:?\s+$/iu;
+const NOTES = /(?<!\p{L})(?:with\s+)?notes?\s*:?\s+$/iu;
+const TO_EVENT = /^\s+to\s+(?:(?:a|an|the)\s+)?$/iu;
+
 /** Whether the message is these quotations and nothing more that matters. */
-function accountsFor(message: string, order: OrderRead, bot: readonly string[]): boolean {
+function accountsFor(message: string, order: OrderRead, event: Invited, bot: readonly string[]): boolean {
   const text = plain(message);
   const quoted = (x: string): string => plain(x).trim();
   const [invites, begins] = [quoted(order.invites ?? ''), (order.begins ?? []).map(quoted)];
@@ -179,17 +192,29 @@ function accountsFor(message: string, order: OrderRead, bot: readonly string[]):
   const spans: Span[] = [invite];
   const texts: Span[] = [];
   const placed = new Map<string, Span>();
-  const titles = new Set(order.content.map(quoted));
+  const fields = new Set(order.content.map(quoted));
+  if (begins.some((x) => fields.has(x))) return false;
+  let title: Span | undefined;
   // The longest first, so that a word of one is not taken for another.
-  for (const quote of [...new Set([...titles, ...begins])].toSorted((a, b) => b.length - a.length)) {
+  for (const quote of [...new Set([...fields, ...begins])].toSorted((a, b) => b.length - a.length)) {
     const at = placeOf(text, quote, spans);
     if (at === null) return false;
-    const span = titles.has(quote) ? withMarks(text, at) : at;
-    if (titles.has(quote)) {
+    let span = fields.has(quote) ? withMarks(text, at) : at;
+    if (fields.has(quote)) {
       // A title takes in no word that says when, how or whether.
       const kind = { isMarked: span.from !== at.from, isPoint: false, isLed: false };
       const thing = { ...span, ...kind, value: folded(quote), raw: quote };
       if (!isWholeThing(text, thing, order.receivers, EN)) return false;
+      const before = text.slice(0, span.from);
+      if (thing.value === folded(event.title)) {
+        if (!thing.isMarked && /(?:^|\s)(?:at|location|notes?)\s*:?\s+/iu.test(quote)) return false;
+        title = span;
+      } else {
+        const label = thing.value === folded(event.location) ? LOCATION : NOTES;
+        const lead = label.exec(before);
+        if (lead === null || spans.some((s) => s.to > lead.index && s.from < span.from)) return false;
+        span = { from: lead.index, to: span.to };
+      }
       texts.push(span);
     }
     placed.set(quote, span);
@@ -198,7 +223,11 @@ function accountsFor(message: string, order: OrderRead, bot: readonly string[]):
   // "Invite Sam to dinner" does both with one word.
   const isAct = order.act.toLowerCase() === 'invite';
   const act = isAct ? invite : placeOfAct(text, quoted(order.act), EN, spans);
-  if (act === null) return false;
+  if (act === null || title === undefined || title.from < act.to) return false;
+  const first = title.from;
+  if (texts.some((s) => s.from < first || (!isAct && s.to > invite.from))) return false;
+  // A shortened "Invite Tom" cannot leave "and Anna" between the guest list and the title.
+  if (isAct && !TO_EVENT.test(text.slice(invite.to, first))) return false;
   if (!isAct) spans.push(act);
   // Before the act a time says when it is to be done, and behind another wish when they are to be invited.
   const times = begins.flatMap((x) => placed.get(x) ?? []);
