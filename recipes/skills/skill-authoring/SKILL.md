@@ -22,7 +22,7 @@ If a call answers `unsupported`, say in one sentence that it cannot be kept yet,
 
 ## Does it deserve one?
 
-Yes, when the same task came at least twice, or the owner says "whenever", "always" or "from now on", and there are
+Yes, when the owner asks for one, when the same task came at least twice, or the owner says "whenever", "always" or "from now on", and there are
 choices in it that you would have to ask about again: which places, in what order, what to leave out, how to show it.
 
 No, when it happens once, when it is one fact (that is for memory), when it is a rule for everything you do, or when

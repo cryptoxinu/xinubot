@@ -21,6 +21,7 @@ import { openFor } from './mandates/from-now-on.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
+import { STANDING, offersStanding } from './same-yes.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
 
 /** What `actions.offer` keeps: enough to work the offer out again, and no content. */
@@ -36,6 +37,8 @@ interface KeptOffer {
   notAfter?: number;
   /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
   asked?: { at: number; rule: string };
+  /** The card offered to make the owner's yes a standing one. That is done once for a kind of act. */
+  standing?: true;
 }
 
 export interface ApprovalParts {
@@ -152,6 +155,7 @@ export class Approvals {
       ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
       ...(sheet === null ? {} : { pendingId: sheet.offer.pendingId }),
       ...(asked === undefined ? {} : { asked }),
+      ...(sheet !== null && (last?.standing === true || offersStanding(t, a, now)) ? { standing: true } : {}),
     };
     t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
     return offerOf(t, a) ?? { choices: ['deny'], covers: [], earlier: [] };
@@ -246,12 +250,15 @@ export class Approvals {
       this.#copies(t, a).map((c) => c.rule),
     );
     const { sources } = labelsAround(t, this.#o.labels(), a.runId);
+    const words = wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot });
+    const isAgain = offer.choices.includes('always') && keptOffer(t, a.id)?.standing === true;
     return {
       ...{ actionId: a.id, target: a.target, machine: a.machine, payload: text ?? '' },
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
+      ...words,
+      ...(isAgain ? { rule: `${words.rule} ${STANDING}` } : {}),
       ...offer,
     };
   }

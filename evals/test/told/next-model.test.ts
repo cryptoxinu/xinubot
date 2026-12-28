@@ -5,6 +5,7 @@ import { cards, lines } from '../../../daemon/test/support/two-models.ts';
 import {
   DECLINES,
   FOURTH,
+  chooseThree,
   ORDER,
   REVIEW,
   calls,
@@ -92,6 +93,7 @@ test('told.next_model: it goes on through the whole chain, and who did the work 
     { judge: ['declined', 'declined'], signIns: [FOURTH] },
   );
   const id = await d.thread();
+  await chooseThree(d, id);
   assert.equal(await d.ask(id, ORDER), 'succeeded', tail(d));
   assert.deepEqual(d.asked(), ['main', 'second', 'fourth']);
   assert.deepEqual([said(d), onPhone(d), lines(d, id)], [[REVIEW], [REVIEW], []]);
@@ -107,6 +109,7 @@ test('told.next_model: when all of the chain decline, one line names each of the
     { judge: ['declined', 'declined', 'declined'], signIns: [FOURTH] },
   );
   const id = await d.thread();
+  await chooseThree(d, id);
   assert.equal(await d.ask(id, ORDER), 'failed', tail(d));
   const [card, ...more] = cards(d, 'model_picker', id);
   assert.deepEqual([card?.body['title'], more], ['main, second and fourth turned this down. Try with:', []]);

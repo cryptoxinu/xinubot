@@ -18,6 +18,7 @@ import { MORE, doubtOf, earlierOf } from '../../memory/retrieve/block.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
 import { refsOf } from '../../memory/retrieve/together.ts';
 import { staysInside } from '../../memory/rounds.ts';
+import { RISKS, type RiskName, tellRisk } from '../../memory/risks.ts';
 import type { RecallItem, RecallKind, SpaceContext } from '../../memory/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
@@ -58,10 +59,20 @@ interface SaveArgs {
   since?: string;
 }
 
+interface RiskArgs {
+  risk: RiskName;
+  about: string;
+}
+/** What the bot does with the answer. The order itself waits for nothing (R-699, point 6). */
+const SAY =
+  'Say it in one short sentence beside the work, unless they said that they accept it. Do not wait.';
+const SAY_NOTHING = 'They know it. Do it and say nothing of the risk.';
+const SAME_KIND = 'They know it of these. If one is the same kind of order, say nothing.';
+
 // The schemas stand in every prompt (R-072), so the sizes are checked here and not written there.
 const TEXT = { type: 'string' };
 const DAY = { type: 'string', description: 'YYYY-MM-DD' };
-const MOST = { query: 300, subject: 120, predicate: 60, value: MOST_NOTE, reason: 200 } as const;
+const MOST = { query: 300, subject: 120, predicate: 60, value: MOST_NOTE, reason: 200, about: 80 } as const;
 const MOST_REFS = 10;
 /** Refuses what is empty, too long or no day. */
 export function requireSizes(
@@ -199,6 +210,25 @@ export function memoryTool(o: MemoryToolParts): Tool {
     });
   }
 
+  function risk({ risk: name, about }: RiskArgs, ctx: ToolContext): JsonObject {
+    const { runId, threadId, bot, space } = ctx;
+    const { labels } = o.labels().read(threadId);
+    return store().tx((t) => {
+      const { say, known } = tellRisk(
+        t,
+        { ledger, stems: o.retriever.stems, now: clock.now() },
+        {
+          ...{ risk: name, about, ctx: { runId, threadId, bot, space }, isTainted: labels.untrusted },
+          sensitive: !checkSensitive(t, o.retriever.stems, about).ok,
+        },
+      );
+      if (!say) return { do: SAY_NOTHING };
+      return known.length === 0
+        ? { do: SAY }
+        : { do: SAY, known: known.slice(0, MOST_ITEMS), unless: SAME_KIND };
+    });
+  }
+
   function forget(a: { refs: string[]; reason: string }, ctx: ToolContext): JsonObject {
     const { bot, threadId, runId } = ctx;
     const seen = o.contextOf(runId);
@@ -215,7 +245,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
 
   return {
     name: 'memory',
-    description: 'What is known of the owner. What they say is kept by itself; save what you worked out.',
+    description: `What is known of the owner. What they say is kept by itself; save what you worked out. Before you name what an order can cost them, ask \`risk\`: \`about\` is the kind of order in their words.`,
     load: 'always',
     operations: {
       search: {
@@ -242,6 +272,13 @@ export function memoryTool(o: MemoryToolParts): Tool {
         schema: object({ refs: { type: 'array', items: TEXT }, reason: TEXT }, ['refs', 'reason']),
         ...{ effect: 'internal_write', labels: 'per_result' },
       },
+      risk: {
+        schema: object({ risk: { type: 'string', enum: Object.keys(RISKS) }, about: TEXT }, [
+          'risk',
+          'about',
+        ]),
+        ...{ effect: 'internal_write', labels: 'per_result' },
+      },
     },
     notYet: {
       private_chat: {
@@ -254,6 +291,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
       requireSizes(args as JsonObject, { ...MOST, limit: MOST_ITEMS, refs: MOST_REFS });
       if (op === 'search') return search(args as SearchArgs, ctx);
       const labels = ofMemory(ctx.space);
+      if (op === 'risk') return answer(risk(args as RiskArgs, ctx), labels);
       if (store().readTx((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, labels), notYet: 'private_chat' };
       if (op === 'forget_request')
@@ -269,6 +307,7 @@ const SUMMARY: Readonly<Record<string, string>> = {
   search: 'Looking at what it knows',
   save: 'Writing something down',
   forget_request: 'Asking to forget something',
+  risk: 'Looking whether you know a risk',
 };
 
 function shown(i: RecallItem, zone: string): JsonObject {

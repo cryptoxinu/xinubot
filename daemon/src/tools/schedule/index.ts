@@ -391,7 +391,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         throw new XinuError(
           'policy_blocked',
           p.policy().refusalText(d) ??
-            `the address ${url} is not allowed (rule ${d.rules.at(-1)?.ruleId ?? ''})`,
+            `the address ${url} needs the owner's word: ask them to name it in a message (${d.rules.at(-1)?.ruleId ?? ''})`,
         );
       given.push({ url, from: address.learnedFrom ?? (address.ownerNamed ? 'owner' : 'thread') });
     }

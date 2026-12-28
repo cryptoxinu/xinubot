@@ -875,6 +875,15 @@
       "lane": "L12"
     },
     {
+      "rowId": "memory.risk",
+      "kind": "operation",
+      "tool": "memory",
+      "operation": "risk",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42"
+    },
+    {
       "rowId": "memory.chats",
       "kind": "operation",
       "tool": "session_search",

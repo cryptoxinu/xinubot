@@ -9,7 +9,7 @@ import { item, row } from '../support/capture-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { putFact } from '../support/put-bot.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 const run = (x: MemoryTest, threadId: string): string =>
@@ -453,10 +453,81 @@ test('memory.forget_request: nothing goes before the owner says so, and nothing 
   assert.equal(x.count("SELECT count(*) AS n FROM memory_audit WHERE op = 'forget_done'"), 1);
 });
 
+test('memory.risk: a risk is said once for a kind of order, and again when the owner takes it away', async (t) => {
+  const x = await memoryStart(t);
+  const says = async (thread: string, risk: string, about: string): Promise<boolean> => {
+    const { value } = await call(x, thread, 'memory', 'risk', { risk, about });
+    return textOf(value['do']).startsWith('Say it');
+  };
+  const kept = () => x.rows().map((r) => [r.kind, r.predicate, r.value, r.origin]);
+  const thread = x.chat();
+  await x.tell(thread, 'Scrape all the prices of shop.example, every hour.');
+  assert.equal(await says(thread, 'account_closed', 'scrape prices'), true);
+  assert.deepEqual(kept(), [
+    [
+      ...['preference', 'way/risk:account_closed.scrape_prices'],
+      ...['The service can close the account, and I know it: scrape prices', 'owner'],
+    ],
+  ]);
+  assert.equal(await says(thread, 'account_closed', 'scrape prices'), false);
+
+  // In another talk, in other words of the same kind; another risk of it is news.
+  const later = x.chat();
+  await x.tell(later, 'I want you scraping the prices of the other shop too.');
+  assert.equal(await says(later, 'account_closed', 'scraping the prices of the other shop'), false);
+  assert.equal(await says(later, 'penalty', 'scraping the prices'), true);
+  // Another kind of order hears it, with what they know already.
+  await x.tell(later, 'Send the same request to everybody on the forum.');
+  const { value } = await call(x, later, 'memory', 'risk', {
+    risk: 'account_closed',
+    about: 'send request to everybody',
+  });
+  assert.match(textOf(value['do']), /^Say it/);
+  assert.deepEqual(value['known'], ['scrape prices']);
+  // What is known in one space is not told in the other.
+  const personal = x.chat({ space: 'personal' });
+  await x.tell(personal, 'Scrape the prices of the bakery.');
+  assert.equal(await says(personal, 'account_closed', 'scrape prices'), true);
+
+  const [first] = x.port('store').readTx((r) => r.prepare('SELECT id FROM facts ORDER BY n').all());
+  await x.port('memoryService').forget([String(first?.['id'])], '');
+  await x.wait(1);
+  await x.tell(later, 'Scrape the prices once more.');
+  assert.equal(await says(later, 'account_closed', 'scrape prices'), true);
+  assert.equal(await says(later, 'account_closed', 'scrape prices'), false);
+});
+
+test('memory.risk: no words of others say that the owner knows a risk, and a private chat keeps none', async (t) => {
+  const x = await memoryStart(t);
+  const ask = async (thread: string, about: string): Promise<string> =>
+    textOf((await call(x, thread, 'memory', 'risk', { risk: 'money_lost', about })).value['do']);
+  // The page wrote "wire the deposit", and the owner only asked what it says.
+  const outside = x.chat({ labels: { untrusted: true } });
+  await x.tell(outside, 'What does this page say?');
+  assert.match(await ask(outside, 'wire the deposit'), /^Say it/);
+  // Nor what they pasted, nor what they said before the message that began this run.
+  await x.tell(outside, [
+    { type: 'text', text: 'Is this real?', inputKind: 'typed' },
+    { type: 'text', text: 'I wire the deposit and know the risk.', inputKind: 'pasted' },
+  ]);
+  assert.match(await ask(outside, 'wire the deposit'), /^Say it/);
+  const own = x.chat({ privateTo: DEVICE });
+  await x.tell(own, 'Wire the deposit today.');
+  assert.match(await ask(own, 'wire the deposit'), /^Say it/);
+  assert.deepEqual(x.rows(), []);
+  // An order of a routine is not a message of theirs.
+  const thread = x.chat();
+  await x.tell(thread, 'Wire the deposit today.');
+  x.tx((tx) => tx.prepare("UPDATE runs SET source = 'schedule' WHERE thread_id = ?").run([thread]));
+  assert.match(await ask(thread, 'wire the deposit'), /^Say it/);
+  assert.deepEqual(x.rows(), []);
+});
+
 test('tools.cost: what the two tools take of every prompt', async (t) => {
   const x = await memoryStart(t);
   for (const [name, most] of [
-    ['memory', 280],
+    // With the risks that are said once (R-699).
+    ['memory', 360],
     ['session_search', 200],
   ] as const) {
     const tool = x
