@@ -207,7 +207,7 @@ enum ConnectorWords {
     case .remove: "Remove"
     case .switchOff: "Switch off"
     case .allow, .read: "Allow"
-    case .change: "Confirm change"
+    case .change: "Change this"
     }
   }
 

@@ -63,14 +63,14 @@ import XinuSync
   /// The words beside the tick say what the button does with it, and never the opposite.
   @Test func theWordsFollowTheTick() async throws {
     let (_, model) = try await removal()
-    #expect(model.fate.hasPrefix("Say first why it goes."))
+    #expect(model.fate?.hasPrefix("Say first why it goes.") == true)
     model.say(.lost)
-    #expect(model.stopsWork && model.fate == "These stop when you remove the device.")
+    #expect(model.stopsWork && model.fate == nil, "the tick says it")
     model.toggleWork()
-    #expect(!model.stopsWork && model.fate.hasPrefix("These go on, but ask you first."))
+    #expect(!model.stopsWork && model.fate?.hasPrefix("These go on, but ask you first.") == true)
     let (_, unseen) = try await removal([])
     unseen.say(.lost)
-    #expect(unseen.fate == "It stops when you remove the device.")
+    #expect(unseen.stopsWork && unseen.fate == nil)
   }
 
   @Test func whatItBeganGoesOnWhenTheOwnerLeavesIt() async throws {

@@ -11,7 +11,7 @@ enum OwnerWords {
   {
     switch body {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
-    case .policy: "Confirm a change of your rules"
+    case .policy: (change.map(RuleChange.init) ?? .other).title
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal) where proposal.confirmReplace: "Replace what is believed now"
     case .proposal where change.flatMap(PlugInQuestion.init) != nil:
@@ -55,7 +55,7 @@ enum OwnerWords {
   static func act(_ body: OwnerBody, _ change: String? = nil) -> String {
     switch body {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
-    case .policy: "Confirm change"
+    case .policy: (change.map(RuleChange.init) ?? .other).act
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal) where proposal.confirmReplace: "Replace"
     case .proposal where change.flatMap(PlugInQuestion.init) != nil:
@@ -105,7 +105,7 @@ enum OwnerWords {
       // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
-        [("Counts for", SpendingLimit(key: limit.limit).line), ("The task", limit.runId)]
+        [("Counts for", SpendingLimit(key: limit.limit).line)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):
@@ -120,12 +120,12 @@ enum OwnerWords {
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
       case .siteFill(let fill):
         [
-          ("Page", fill.address),
+          ("Page", PlainPlace.site(fill.address)),
           ("Keep it", fill.keep ? "In your vault, if the sign-in works" : "No"),
         ]
       case .linkRelay(let relay):
         [
-          ("Address", relay.url),
+          ("Address", relay.url.map(PlainPlace.site)),
           (
             "What it learns",
             relay.url == nil
@@ -149,7 +149,7 @@ enum OwnerWords {
         ]
       case .folder(let folder):
         [
-          ("Folder", folder.path),
+          ("Folder", PlainPlace.folder(folder.path)),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
           ("Used for", Words.space(folder.space)), ("Copied by", folder.copiedBy),
           (
@@ -161,7 +161,7 @@ enum OwnerWords {
           ),
           ("Folders inside", "One that you took back stays closed until you share it itself"),
         ]
-      case .resolve(let resolve): [("Action", resolve.actionId)]
+      case .resolve: []
       case .device(let device):
         [
           ("Name", device.name), ("Kind", Self.words(device.deviceKind)),
@@ -172,7 +172,7 @@ enum OwnerWords {
           ),
         ]
       case .release(let release):
-        [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+        [("Version", release.version)]
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
       case .restart(let restart):
@@ -186,11 +186,29 @@ enum OwnerWords {
       case .vaultSetup: []
       case .vaultChoice(let choice):
         [
-          ("Item", choice.item),
-          ("Bots may use", VaultWords.word(.init(rawValue: choice.choice.rawValue))),
+          ("Bots may use", VaultWords.word(.init(rawValue: choice.choice.rawValue)))
         ]
-      case .vaultDevice(let device): [("Device", device.forDevice)]
+      case .vaultDevice: []
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
+      }
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// Exact names and numbers that get signed too, and tell the owner nothing. What the act is about stands in its title
+  /// and in `fields`.
+  static func technical(_ body: OwnerBody) -> [ActionWords.Field] {
+    let pairs: [(String, String?)] =
+      switch body {
+      case .limit(let limit): [("The task", limit.runId)]
+      case .linkRelay(let relay): [("The address", relay.url)]
+      case .folder(let folder): [("The whole path", folder.path)]
+      case .resolve(let resolve): [("The act", resolve.actionId)]
+      case .release(let release): [("Commit", release.commit), ("Digest", release.digest)]
+      case .vaultChoice(let choice): [("The item", choice.item)]
+      case .vaultDevice(let device): [("The device", device.forDevice)]
+      default: []
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
@@ -268,7 +286,8 @@ enum OwnerWords {
   static func lines(_ change: WaitingChanges.Change) -> [String] {
     if let folder = change.folder {
       let may = folder.access == "write" ? "read and change" : "read"
-      let line = "Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"
+      let line =
+        "Your bots may \(may) \(PlainPlace.folder(folder.path)), for \(Words.space(folder.space))"
       let others: String? =
         switch folder.place {
         case "copied": "\(folder.copiedBy ?? "A service") copies it"

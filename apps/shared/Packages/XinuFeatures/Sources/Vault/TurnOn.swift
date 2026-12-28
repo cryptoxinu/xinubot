@@ -143,8 +143,7 @@ struct TurnOnView: View {
       CardHead(
         Text("Turn on “Always” again?"),
         line: Text(
-          verbatim: "\(why.line(items.count)) Only checked items go back to “Always”. "
-            + "Keep “Ask me” to clear a reminder without changing access."))
+          verbatim: "\(why.line(items.count)) Take the tick off what should keep asking."))
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("turn_on.problem")
@@ -152,12 +151,11 @@ struct TurnOnView: View {
       ForEach(items, id: \.id) { item in
         VStack(alignment: .leading, spacing: Space.s) {
           row(item)
-          if item.choice == .ask {
-            Pill(
-              "Keep “Ask me”", symbol: Compat.isPhone ? "faceid" : "touchid", .pale,
-              id: "turn_on.ask.\(item.id)"
-            ) { keepAsking(item) }
-            .accessibilityLabel(Text(verbatim: "Keep “Ask me” for \(item.title)"))
+          // Only for what goes on asking: it ends the reminder, and changes nothing else.
+          if item.choice == .ask, !isPicked(item) {
+            WordButton("Keep “Ask me”", id: "turn_on.ask.\(item.id)") { keepAsking(item) }
+              .frame(minHeight: Size.touch)
+              .accessibilityLabel(Text(verbatim: "Keep “Ask me” for \(item.title)"))
           }
         }
       }

@@ -117,7 +117,6 @@ struct MessageView: View {
         // Bots write nothing in Notes (R-640). The owner saves it there, so nothing here says that it was saved.
         ShareLink(item: message.words) {
           Label("Save in Notes", systemImage: "note.text")
-          Text("Pick Notes in the list that opens.")
         }
         .accessibilityIdentifier("message.notes")
       }

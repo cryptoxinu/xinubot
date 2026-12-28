@@ -140,6 +140,37 @@ enum PickerWords {
     )
   }
 
+  /// Where it leads and whose it is, in a sentence. A name that the owner gave can be that of any company, so an address that
+  /// the Mac does not know is always said.
+  static func whose(_ signIn: ModelSignIn, saysCompany: Bool = false) -> String? {
+    let company =
+      saysCompany && signIn.paid == .plan && !signIn.label.hasPrefix(signIn.vendorName)
+      ? signIn.vendorName : nil
+    let place = (signIn.address ?? company).map { " at \($0)" } ?? ""
+    let who = signIn.email.map { " as \($0)" } ?? ""
+    let plan = signIn.plan.map { ", with the plan \($0)" } ?? ""
+    let whole = place + who + plan
+    guard !whole.isEmpty else { return nil }
+    if signIn.email != nil { return "Signed in\(place)\(who)\(plan)." }
+    return (place.isEmpty ? "It is the plan \(signIn.plan ?? "")" : "It is\(place)\(plan)") + "."
+  }
+
+  /// Who may use it, and for what. Nil while nothing answers through it.
+  static func use(_ signIn: ModelSignIn) -> String? {
+    guard signIn.state == .works || signIn.state == .limit || signIn.state == .paused else {
+      return nil
+    }
+    let models = signIn.models.map { $0 == 1 ? " with 1 model" : " with \($0) models" } ?? ""
+    guard signIn.mayBeUsed else { return "None of your bots may use it yet." }
+    let list = { (all: [String]) in
+      all.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+    }
+    let spaces = (signIn.spaces ?? []).map { Words.space($0) }
+    let when = signIn.paid == .plan ? " when you write, not in routines" : ""
+    let chosen = signIn.usedBy.flatMap { $0.isEmpty ? nil : " \(list($0)) chose it." } ?? ""
+    return "It answers in \(list(spaces))\(models)\(when).\(chosen)"
+  }
+
   static func opens(_ count: Int) -> String {
     count == 1 ? "It opens 1 model." : "It opens \(count) models."
   }

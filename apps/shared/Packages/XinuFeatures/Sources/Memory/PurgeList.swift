@@ -51,7 +51,7 @@ struct PurgeList: Decodable, Equatable, Sendable {
       ? []
       : [
         "These could not be opened, and may still hold it: "
-          + notOpened.prefix(Self.shown).joined(separator: ", ")
+          + notOpened.prefix(Self.shown).map(PlainPlace.file).joined(separator: ", ")
           + (notOpened.count > Self.shown ? " and \(notOpened.count - Self.shown) more." : ".")
       ]
     let whole =

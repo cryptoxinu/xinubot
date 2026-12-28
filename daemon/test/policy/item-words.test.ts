@@ -27,6 +27,8 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Every bot needs your OK each time to use mail, send in Work',
     ],
     ['thing_setting', 'ada/*/shell.*', 'block', 'Ada may never run commands on your Mac'],
+    ['thing_setting', '*/work/shell.run', 'block', 'No bot may run commands on your Mac in Work'],
+    ['thing_setting', '*/*/mail.send', 'block', 'No bot may use mail, send'],
     ['thing_setting', 'ada/work/sheet', 'block', 'Ada may never read and change tables in Work'],
     ['thing_setting', 'ada/*/doc.pdf', 'always_ask', 'Ada needs your OK each time to make PDFs'],
     [
@@ -55,7 +57,7 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'thing_setting',
       'mcp:tasks:add_task',
       { setting: 'block' },
-      'Your bots may never use add_task of tasks',
+      'No bot may use add_task of tasks',
     ],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
     [

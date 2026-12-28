@@ -165,7 +165,7 @@ import XinuSync
       ([off], "Switch off the tool “Delete task”?", "Switch off"),
       (
         [new[0], off], "Change what your bots may do with these 2 tools of “tasks”?",
-        "Confirm change"
+        "Change this"
       ),
     ] {
       let text = try text(rules)

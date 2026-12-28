@@ -548,7 +548,7 @@
         words: "Poppy needs your OK each time to delete events in your personal calendar"),
       Rules.Item(
         kind: "thing_setting", key: "*/work/shell.run", value: .string("block"),
-        words: "Every bot may never run commands on your Mac in Work"),
+        words: "No bot may run commands on your Mac in Work"),
       Rules.Item(
         kind: "text_rule", key: "txt_1", value: .string("Never book a flight before eight."),
         words: "Never book a flight before eight."),
