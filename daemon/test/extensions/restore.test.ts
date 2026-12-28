@@ -13,7 +13,7 @@ import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { serveGit } from './git-web.ts';
+import { HELLO, answer, behindEmptyBlocks, greeting, packOf, packed, serveGit } from './git-web.ts';
 import {
   type Lab,
   TWO,
@@ -336,4 +336,56 @@ test('restore.owners_question: what is offered by itself never takes away a ques
   await until('the signed one is offered', () => targets(d).includes('extensions/beds'));
   const again = (await waiting(d)).find((p) => p.diff.includes('Its name here: beds'));
   assert.match(again?.diff ?? '', /^Install the plug-in "beds" again/);
+});
+
+test('restore.owners_question: a question of the owner outlives a start at which the version before is found changed', async (t) => {
+  const x = await lab(t);
+  const first = await installed(x, 'one', named('one'));
+  const newer = await importFolder(x, 'one', named('one', { 'new.md': 'New.' }));
+  assert.equal(newer.state, 'ready', JSON.stringify(newer.report));
+  const asked = (await waiting(x.d)).map((p) => p.id);
+  assert.deepEqual(asked, [newer.report.proposalId]);
+  await x.d.stop();
+  touch(x.d, first, 'plugin.json');
+
+  const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk });
+  assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+  // What has changed is told beside it, and the copy that it is about is whole.
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    asked,
+  );
+  assert.deepEqual(copies(d), [`one/${newer.report.digest}`]);
+  const [told = '', ...more] = openNotices(d);
+  assert.ok(told.includes('The plug-in "one" is off') && more.length === 0, told);
+  const [page] = await shown(d);
+  assert.deepEqual(
+    [page?.state, page?.digest, page?.update?.digest],
+    [...['files_changed', first.digest, newer.report.digest]],
+  );
+  await accept(d, newer.report.proposalId);
+  assert.deepEqual([await states(d), openNotices(d)], [['one installed'], []]);
+  assert.equal((await shown(d))[0]?.digest, newer.report.digest);
+});
+
+test('restore.damaged: what a repository gives out damaged is fetched once, and not with every answer of the owner', async (t) => {
+  const { x, web } = await spoiled(t, [named('beds')]);
+  web.set(`${GARDEN}/info/refs`, greeting(HELLO));
+  web.set(`${GARDEN}/git-upload-pack`, answer(packed(packOf([behindEmptyBlocks(5_000)]))));
+  const files = `${GARDEN}/git-upload-pack`;
+  const before = web.hits(files);
+  const y = await startAgain(t, x, web);
+  const { d } = y;
+  const looked = (): number => d.lines.filter((l) => l.includes('plug_ins.not_fetched')).length;
+  await until('it was judged', () => looked() === 1);
+  for (const name of ['one', 'two']) {
+    const { report } = await importFolder(y, name, named(name));
+    await d.phone.change('POST', `/proposals/${report.proposalId ?? ''}/resolve`, { decision: 'reject' });
+  }
+  // Each import comes behind the look that the answer before it has asked for.
+  await importFolder(y, 'three', named('three'));
+  assert.deepEqual([web.hits(files) - before, looked()], [1, 1]);
+  // One day the server may give it out whole.
+  await d.waited(61 * 60_000);
+  await until('the timer looks', () => looked() === 2);
 });

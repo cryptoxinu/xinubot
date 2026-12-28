@@ -9,7 +9,7 @@ const HIDDEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u2800]
 /** In a name or a subject a line break begins a line that looks like another field, and a space can look like none. */
 const NOT_IN_A_NAME = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}/gu;
 /** The one selector that keyboards write by themselves: this sign as a picture. */
-const PICTURE = /(?<=\p{Extended_Pictographic})\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)/gu;
+export const PICTURE = /(?<=\p{Extended_Pictographic})\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)/gu;
 /** Each of these signs but for that selector. */
 const UNSEEN = new RegExp(`(?!${PICTURE.source})${HIDDEN.source}`, 'gu');
 const PLAIN = new Set(['\n', '\r', '\t']);

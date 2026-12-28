@@ -13,6 +13,8 @@ export interface TreeFiles {
 }
 type Objects = ReadonlyMap<string, GitObject>;
 
+/** As `100644`. */
+const MODE_LENGTH = 6;
 const FOLDER = '40000';
 const RUNS = '100755';
 const PLAIN = new Set(['100644', '100664', RUNS]);
@@ -43,6 +45,8 @@ function entriesIn(body: Buffer): Entry[] {
     const space = body.indexOf(0x20, at);
     const zero = space < 0 ? -1 : body.indexOf(0, space);
     if (zero < 0 || zero + 21 > body.length) throw broken();
+    // Before it is made a text: one of 10 MB could stand in a folder that is named thousands of times.
+    if (space - at > MODE_LENGTH) throw broken();
     // Bytes that are no text stand there with the sign for it, which no path may hold.
     const name = body.toString('utf8', space + 1, zero);
     // The folder that is asked for would be the first of them, and what is shown could be the other.
