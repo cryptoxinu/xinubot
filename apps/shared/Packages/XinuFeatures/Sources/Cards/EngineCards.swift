@@ -202,6 +202,21 @@ public enum ProposalModule: CardModule {
         CardAction(id: "drop", title: no, effect: decide("reject")),
       ]
     }
+    if let rule = model.rule, model.contradicts == nil {
+      let isOffer = rule.offer != nil
+      let tries = RuleText.tries(rule).map {
+        CardAction(id: "try", title: "Try it now", effect: .atHome($0))
+      }
+      return [
+        CardAction(
+          id: "keep", title: isOffer ? "Make it" : "Turn it on", style: .main,
+          effect: decide("accept"))
+      ] + (tries.map { [$0] } ?? []) + [
+        // The no to an offer has no end, so it says that.
+        CardAction(
+          id: "drop", title: isOffer ? "Do not offer again" : "Not now", effect: decide("reject"))
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource =
@@ -237,7 +252,9 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty {
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
           Text(MarkedText.attributed(line))
         } else if model.task == nil {
           content(model)
@@ -266,7 +283,11 @@ public enum ProposalModule: CardModule {
         .disabled(context.stage.busy.contains(context.card.id))
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
-        if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
+        if let rule = model.rule {
+          RuleCard(rule: rule, context: context)
+        } else if let line = model.oneLine, !line.isEmpty {
+          Text(MarkedText.attributed(line))
+        }
         if let items = model.items {
           ProposalTicks(model: model, items: items, limit: nil, context: context)
         } else {

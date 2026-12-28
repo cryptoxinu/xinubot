@@ -63,6 +63,8 @@ public final class RoomsModel {
   private(set) var openedOn: String?
   public var isAdding = false
   public var showsConnected = false
+  /// Whether this phone says when its owner is home.
+  public var showsHome = false
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
 

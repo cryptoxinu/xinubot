@@ -264,6 +264,7 @@ struct WorkspaceView: View {
     stage.surface = nil
     stage.open(nil)
     (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
+    rooms.showsHome = false
     switch link {
     case .thread(let id): jump = .thread(id)
     case .card(let id, let thread):
@@ -281,6 +282,7 @@ struct HouseLayer: ViewModifier {
   @Bindable var rooms: RoomsModel
   let scanner: CodeScanner
   let stage: Stage
+  @Environment(Client.self) private var client: Client?
 
   private struct Held: Identifiable { let id: PartId }
   private struct Adding: Identifiable { let id = 0 }
@@ -289,6 +291,9 @@ struct HouseLayer: ViewModifier {
     content
       .sheet(item: held) { RoomsPartSheet(model: rooms, id: $0.id).sheetLook() }
       .sheet(isPresented: $rooms.showsConnected) { RoomsConnected(model: rooms).sheetLook() }
+      .sheet(isPresented: $rooms.showsHome) {
+        if let home = client?.home { RoomsHome(desk: home).sheetLook() }
+      }
       .cover(item: adding) { _ in
         RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {
           rooms.isAdding = false

@@ -28,7 +28,9 @@ import XinuProtocol
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
-  private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ cards: [Shown]) {
+  private func expectAlike(
+    _ name: String, _ size: DynamicTypeSize, _ cards: [Shown], hasMenu: Bool = false
+  ) {
     let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
     // As the Mac answers, which a picture does not wait for.
     let names = SignInNames.on(stage)
@@ -48,7 +50,8 @@ import XinuProtocol
       }
     }
     let problems = LookPicture.check(
-      page.padding(Space.l), "\(name)-\(size == .large ? "usual" : "largest")", size: size)
+      page.padding(Space.l), "\(name)-\(size == .large ? "usual" : "largest")", size: size,
+      hasMenu: hasMenu)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -124,6 +127,19 @@ import XinuProtocol
         Shown(
           body: Samples.house(until: until, ask: Samples.askWhich), example: "A separate choice"),
       ])
+  }
+
+  /// What the owner asked for, and what the house noticed and offers.
+  @Test(arguments: Self.sizes) func aRuleForTheHouse(size: DynamicTypeSize) {
+    let overlap = "“Evening light” sets Hall light too."
+    expectAlike(
+      "house-rules", size,
+      [
+        Shown(
+          body: Samples.rule(presence: .untold, overlaps: [overlap]), example: "Asked for"),
+        Shown(body: Samples.rule(offer: Samples.offerOfRule), example: "Offered"),
+        Shown(body: Samples.rule(presence: .told), example: "Turned on", state: .resolved),
+      ], hasMenu: true)
   }
 
   /// Without a time that is missing, which each region writes its own way.

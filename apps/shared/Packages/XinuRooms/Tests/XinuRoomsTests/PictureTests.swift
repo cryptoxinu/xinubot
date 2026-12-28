@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import Testing
 import XinuCompat
+import XinuPlatform
 import XinuProtocol
 import XinuSync
 
@@ -39,6 +40,39 @@ import XinuSync
 
   private func list(_ model: RoomsModel) -> some View {
     RoomsList(model: model).padding(.bottom, Space.xl)
+  }
+
+  // MARK: Whether this phone tells
+
+  private func desk(
+    _ permission: HomePermission, _ book: HomeBook, here: Here? = nil
+  ) -> HomeDesk {
+    let watch = HomeWatch(
+      region: TestRegion(permission, answers: permission, here: here),
+      records: MemoryHomeRecords(book))
+    let desk = HomeDesk(watch, now: { SampleHouse.now }, send: { _ in })
+    desk.look()
+    return desk
+  }
+
+  @Test(
+    .enabled(if: Size.target == Size.touch, "only a phone goes with its owner; runs on a phone"),
+    arguments: Self.sizes)
+  func whenIAmHome(size: DynamicTypeSize) async {
+    let place = HomePlace(lat: 1, lon: 2)
+    let home = HomeBook.Said(.home, at: SampleHouse.now)
+    let lost = desk(.always, HomeBook())
+    await lost.turnOn()
+    let pages = [
+      desk(.unasked, HomeBook()), lost,
+      desk(.always, HomeBook(place: place, now: home, told: home)),
+      desk(.whileOpen, HomeBook(place: place, now: home, told: home)),
+      desk(.refused, HomeBook()),
+    ]
+    let all = VStack(alignment: .leading, spacing: Space.l) {
+      ForEach(Array(pages.enumerated()), id: \.offset) { _, desk in RoomsHome(desk: desk).content }
+    }
+    check(all.padding(.bottom, Space.xl), "rooms-home", size)
   }
 
   // MARK: The page

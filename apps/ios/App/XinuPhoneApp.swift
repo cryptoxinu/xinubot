@@ -98,7 +98,9 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
-        whereabouts: PhoneWhereabouts(), alarms: alarms),
+        whereabouts: PhoneWhereabouts(), alarms: alarms,
+        home: HomeWatch(
+          region: PhoneRegion(), records: KeychainHomeRecords(service: PhoneKeychain.service))),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     shares = ShareDesk(
@@ -116,6 +118,8 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     desk.open()
+    // The system starts the app when its owner leaves or comes home, and tells it only when this listens.
+    client.home?.open()
     return true
   }
 
@@ -145,6 +149,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   func refreshed() async {
     Self.askForRefresh()
+    await client.home?.look().value
     await wake()
   }
 
@@ -159,6 +164,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
+    client.home?.look()
     guard isOpen else { return surfaces.rest() }
     surfaces.follow()
     follows.look()

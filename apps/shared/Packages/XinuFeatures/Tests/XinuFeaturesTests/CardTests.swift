@@ -127,6 +127,41 @@ private let makers: [String: [String]] = {
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
 
+  /// A rule is turned on, tried or left, and the no to one that nobody asked for says that it has no end.
+  @Test func aRuleForTheHouseIsOfferedAndNotImposed() throws {
+    func titles(_ body: CardRecord.Body) -> [String] {
+      catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.rule()) == ["Turn it on", "Try it now", "Not now"])
+    #expect(
+      titles(Samples.rule(offer: Samples.offerOfRule))
+        == ["Make it", "Try it now", "Do not offer again"])
+    #expect(titles(Samples.rule(version: nil)) == ["Turn it on", "Not now"], "an older server")
+
+    guard case .proposal(let card) = Samples.rule(presence: .told), let rule = card.rule else {
+      throw WrongBody()
+    }
+    let tries = catalog.actions(samples.card(.proposal(card)), CardStatus()).first {
+      $0.id == "try"
+    }
+    guard case .atHome(let mutation) = tries?.effect else { throw WrongBody() }
+    #expect(mutation.route == "POST /house/rules/primary/hall-light/try")
+    #expect(mutation.body["version"] == .integer(1))
+
+    let pieces = RuleText.pieces(rule)
+    #expect(pieces.first == .words("When") && pieces.last == .words("."))
+    #expect(pieces.count == 7)
+    #expect(RuleText.whole(rule) == "When the last of us leaves, turn off Hall light.")
+    let span = rule.spans[4]
+    let change = try #require(RuleText.change(rule, span, to: try #require(span.choices?.last)))
+    #expect(change.route == "PATCH /house/rules/primary/hall-light")
+    #expect(
+      change.body
+        == ["version": .integer(1), "field": .string("do.0"), "value": .string("on")])
+    let same = try #require(span.choices?.first)
+    #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
+  }
+
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
   @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
     let now = Date.now.millis

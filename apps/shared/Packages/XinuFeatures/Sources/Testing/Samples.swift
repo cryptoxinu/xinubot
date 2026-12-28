@@ -646,6 +646,43 @@
           oneLine: oneLine, fullAccess: fullAccess))
     }
 
+    /// A rule for the house. `offer`: nobody asked for it. `presence`: whether a phone says who is home.
+    public static func rule(
+      offer: String? = nil, presence: ProposedRule.Presence? = nil, version: Int? = 1,
+      overlaps: [String] = [], name: String = "Hall light"
+    ) -> CardRecord.Body {
+      func choices(_ words: [String]) -> [RuleChoice] {
+        words.map { RuleChoice(text: $0, value: .string($0)) }
+      }
+      let when = presence == nil ? "it is 23:00" : "the last of us leaves"
+      return .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000003",
+          diff: "+ When \(when), turn off \(name).",
+          rule: ProposedRule(
+            bot: "primary", slug: "hall-light", version: version, name: name,
+            spans: [
+              RuleSpan(text: "When "),
+              RuleSpan(
+                text: when, field: "when", value: .string(when),
+                choices: presence == nil
+                  ? nil : choices([when, "I leave", "I come home", "the first of us comes home"])),
+              RuleSpan(text: ", "), RuleSpan(text: "turn "),
+              RuleSpan(
+                text: "off", field: "do.0", value: .string("off"), choices: choices(["off", "on"])),
+              RuleSpan(text: " "),
+              RuleSpan(
+                text: name, field: "do.0", value: .string(name),
+                choices: choices(["everything", name, "Reading lamp"])),
+              RuleSpan(text: "."),
+            ],
+            tested: "In the last 7 days it would have run 5 times.",
+            changes: "Now it would turn off \(name).", overlaps: overlaps, isTapEnough: true,
+            offer: offer, presence: presence)))
+    }
+    public static let offerOfRule =
+      "You turned off Hall light at about 23:00 on three days. Shall I do that?"
+
     /// A better way to do something, as a bot asks for it. One that is given up is shown as it is, as the daemon does.
     public static func betterWay(
       becomes: ProposedTask.Becomes = .changed, pasted: [String]? = nil,
@@ -1231,7 +1268,9 @@
           Self.proposal(), Self.proposal(long), Self.proposal(""),
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
           Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
-          Self.offered([trick, ""]),
+          Self.offered([trick, ""]), Self.rule(), Self.rule(offer: Self.offerOfRule),
+          Self.rule(presence: .untold, overlaps: [long]), Self.rule(version: nil, name: long),
+          Self.rule(offer: "", name: trick), Self.rule(presence: .told, name: ""),
         ]
       case .screenHelp:
         return [
