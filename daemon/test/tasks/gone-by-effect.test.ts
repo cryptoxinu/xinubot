@@ -246,6 +246,17 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
   assert.match(stale.answer, /Nothing was written/);
   assert.deepEqual(held(), before);
 
+  // A private chat cannot fill a tracker. Even a check for removed lots must leave its file alone.
+  const inside = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, inside]));
+  const thread = t.mock.method(d, 'thread', async () => inside);
+  const unopened = t.mock.method(books, 'rows');
+  const hidden = await askFor('Import my latest statement.', fill(next));
+  thread.mock.restore();
+  assert.equal(unopened.mock.callCount(), 0, hidden.answer);
+  unopened.mock.restore();
+  assert.deepEqual(held(), before);
+
   const ordinary = await askFor('Import my latest statement.', fill(next));
   assert.equal(ordinary.state, 'succeeded', ordinary.answer);
   assert.deepEqual(
