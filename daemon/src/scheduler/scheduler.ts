@@ -603,26 +603,24 @@ export class Scheduler {
     this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
-  async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
-    let found: WorkResult | null = null;
-    let reason = '';
+  async #do(asked: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
+    let result: WorkResult;
     try {
-      found = await doWork(this.#p, f.s, f.a, f.all, signal);
-    } catch (e) {
-      if (!signal.aborted) {
-        reason = reasonOf(e);
-        this.#p.log().error('scheduler.failed', e, { automation: nameOf(f.s) });
-      }
+      result = await doWork(this.#p, asked.s, asked.a, asked.all, signal);
+    } catch (error) {
+      result = { is: 'failed', error };
     }
+    if (result.is === 'failed' && !signal.aborted)
+      this.#p.log().error('scheduler.failed', result.error, { automation: nameOf(asked.s) });
     const store = this.#p.store();
-    // A source may have settled part of the batch while another request was in flight. The old
-    // answer cannot settle the survivors, even when a hold or a pause interrupted that request.
-    if (found?.is === 'held' || !store.readTx((r) => stillTogether(r, f.all))) {
+    const batch = store.readTx((r) => remaining(r, asked, result));
+    if (batch === null) {
       this.#unknown.delete(occurrence);
       return void store.tx((t) => this.#giveBack(t, occurrence));
     }
     if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
-    if (found?.is === 'unknown') return this.#notKnown(f, occurrence);
+    const { f, found } = batch;
+    if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
     const threadId = store.tx((t) => {
@@ -631,16 +629,18 @@ export class Scheduler {
       // Somebody stopped it meanwhile, so nothing that it found is told, but for what is not safe now.
       if (s?.enabled !== true || s.holds.length > 0) {
         const over = s?.enabled === true ? 'held' : 'disabled';
-        if (s !== null && found?.is === 'job' && found.toldIfStopped === true)
+        if (s !== null && found.is === 'job' && found.toldIfStopped === true)
           return this.#outcomes.found(t, { ...f, s }, { ...found, over });
         // A hold after the work began must not replay it. Only the keys it left out still wait.
-        if (over === 'held' && found?.later?.length) splitOff(t, f.all, found.later);
+        if (over === 'held' && found.later?.length) splitOff(t, f.all, found.later);
         move(this.#p, t, o.id, 'skipped', { reason: over });
         return null;
       }
       const now = { ...f, s };
       const runId =
-        found === null ? this.#outcomes.failed(t, now, reason) : this.#outcomes.found(t, now, found);
+        found.is === 'failed'
+          ? this.#outcomes.failed(t, now, reasonOf(found.error), found.later)
+          : this.#outcomes.found(t, now, found);
       return runId === null ? null : (findAutomation(t, s)?.threadId ?? null);
     });
     FAULT: fault('after_occ_answer');
@@ -665,6 +665,28 @@ export class Scheduler {
     this.#wakeAt = at;
     this.#wakes.set('next', at, () => this.pulse());
   }
+}
+
+/** A changed batch needs confirmation again unless only keys left out of the work retired.
+ * Retirement can swap the head's key, so settle against the rows as they stand now. */
+function remaining(
+  r: Reader,
+  f: Fired,
+  found: WorkResult,
+): { f: Fired; found: Exclude<WorkResult, { is: 'held' }> } | null {
+  if (found.is === 'held') return null;
+  if (stillTogether(r, f.all)) return { f, found };
+  const [first] = f.all;
+  if (first === undefined || found.is === 'unknown' || found.is === 'gone' || !found.later?.length)
+    return null;
+  const head = readOccurrence(r, first.id);
+  if (head.state !== 'due') return null;
+  const all = foldedIn(r, head);
+  const keys = new Set(all.map((o) => o.key));
+  const later = found.later.filter((key) => keys.has(key));
+  const worked = f.all.filter((o) => !found.later?.includes(o.key));
+  if (worked.length + later.length !== all.length || worked.some((o) => !keys.has(o.key))) return null;
+  return { f: { ...f, all }, found: { ...found, later } };
 }
 
 /** Code may wait a little for a quieter Mac (rule 59). */

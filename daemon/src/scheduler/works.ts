@@ -59,8 +59,12 @@ declare module '../host.ts' {
 
 /** What the code of a firing found. `later`: of these keys nobody can say yet whether they hold, and they wait. */
 export type Found = Answer & { later?: readonly string[] };
-/** A hold during confirmation stopped the work before any gate, script or job ran. */
-export type WorkResult = Found | { is: 'held' };
+export type WorkResult =
+  | Found
+  /** A hold during confirmation stopped the work before any gate, script or job ran. */
+  | { is: 'held' }
+  /** A failure belongs only to the keys that went on to the work. */
+  | { is: 'failed'; error: unknown; later?: readonly string[] };
 /** Without code before it a prompt is always wanted. */
 type Answer =
   // Nothing of what fired it holds any more.
@@ -190,7 +194,12 @@ export async function doWork(
   // The first of those that hold stands for all of them, as it will once the others wait by themselves.
   const now = all.filter((x) => asked.later?.includes(x.key) !== true);
   const forJob: JobInput = { ...input, missed: now.length - 1, key: (now[0] ?? o).key };
-  const found = await answerOf(p, s, a, { input, forJob }, signal);
+  let found: Extract<Answer, { is: 'gate' | 'job' }>;
+  try {
+    found = await answerOf(p, s, a, { input, forJob }, signal);
+  } catch (error) {
+    return { is: 'failed', error, ...later };
+  }
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
   if (labels.length === 0) return { ...found, ...later };
   return { ...found, ...later, labels: labels.reduce(unionLabels, found.labels ?? NONE) };

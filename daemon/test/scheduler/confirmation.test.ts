@@ -75,29 +75,112 @@ test('confirmation.hold: a pause during confirmation keeps the whole batch ahead
   );
 });
 
-test('confirmation.hold: a script that already ran is not repeated with the deferred key', async (t) => {
+for (const end of ['returns', 'throws', 'retires the deferred key']) {
+  test(`confirmation.hold: a script that ${end} while held runs only once`, async (t) => {
+    const feed = new Feed();
+    const lab = await triggersLab(t, { 'message:slack': feed });
+    const { b } = lab;
+    await lab.make(watches('waiting', bySlack));
+    const holds = b.port('accountHolds');
+    const retired = end === 'retires the deferred key';
+    feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
+    lab.scripts.answer = () => {
+      b.tx((tx) => {
+        if (retired)
+          retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'deferred', b.clock.now());
+        holds.hold(tx, ACCOUNTS.slack);
+      });
+      if (end === 'throws') throw new Error('script failed');
+      return { result: 'nothing' };
+    };
+    feed.add('deferred');
+    feed.add('live');
+    await lab.tell('message:slack');
+    const state = (key: string) => lab.all('waiting').find((o) => o.key === key)?.state;
+    const held = [state('live'), state('deferred')];
+    feed.confirm = (_, keys) => Promise.resolve({ keys });
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
+    await rest();
+    assert.deepEqual(
+      lab.scripts.seen.map((j) => j.input.events),
+      retired ? [[{ key: 'live' }]] : [[{ key: 'live' }], [{ key: 'deferred' }]],
+    );
+    assert.deepEqual(held, ['skipped', retired ? 'gated_out' : 'due']);
+    const after = [state('live'), state('deferred')];
+    assert.deepEqual(after, ['skipped', retired ? 'gated_out' : 'nothing_to_do']);
+  });
+}
+
+test('confirmation.retire: losing a deferred head leaves the live script result in place', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'message:slack': feed });
   const { b } = lab;
   await lab.make(watches('waiting', bySlack));
-  const holds = b.port('accountHolds');
   feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
   lab.scripts.answer = () => {
-    b.tx((tx) => holds.hold(tx, ACCOUNTS.slack));
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'deferred', b.clock.now()));
+    feed.confirm = (_, keys) => Promise.resolve({ keys });
     return { result: 'nothing' };
   };
   feed.add('deferred');
   feed.add('live');
   await lab.tell('message:slack');
-  const state = (key: string) => lab.all('waiting').find((o) => o.key === key)?.state;
-  assert.deepEqual([state('live'), state('deferred')], ['skipped', 'due']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'live' }]],
+  );
+  assert.deepEqual(
+    lab.all('waiting').map((o) => [o.key, o.state]),
+    [
+      ['live', 'nothing_to_do'],
+      ['deferred', 'gated_out'],
+    ],
+  );
+});
+
+test('confirmation.retire: a failed script leaves only the surviving deferred key to run', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['left', 'waiting'] });
+  lab.scripts.answer = () => {
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'left', b.clock.now()));
+    feed.confirm = (_, keys) => Promise.resolve({ keys });
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    throw new Error('script failed');
+  };
+  feed.add('live');
+  feed.add('left');
+  feed.add('waiting');
+  await lab.tell('message:slack');
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'live' }], [{ key: 'waiting' }]],
+  );
+  assert.deepEqual(lab.states('waiting'), ['failed', 'gated_out', 'nothing_to_do']);
+});
+
+test('confirmation.cancel: a global pause interrupts a script and keeps both keys for resume', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  await lab.make(watches('waiting', bySlack));
+  feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
+  lab.scripts.answer = () => Promise.withResolvers<never>().promise;
+  feed.add('deferred');
+  feed.add('live');
+  await lab.tell('message:slack');
+  const engine = lab.b.port('engine');
+  await engine.pause('dev_1');
+  await rest();
+  assert.deepEqual(lab.states('waiting'), ['due', 'coalesced']);
   feed.confirm = (_, keys) => Promise.resolve({ keys });
   lab.scripts.answer = () => ({ result: 'nothing' });
-  b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
+  await engine.resume('dev_1');
   await rest();
   assert.deepEqual(
     lab.scripts.seen.map((j) => j.input.events),
-    [[{ key: 'live' }], [{ key: 'deferred' }]],
+    [[{ key: 'live' }], [{ key: 'deferred' }, { key: 'live' }]],
   );
-  assert.deepEqual([state('live'), state('deferred')], ['skipped', 'nothing_to_do']);
 });
