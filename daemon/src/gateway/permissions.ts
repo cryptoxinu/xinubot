@@ -279,6 +279,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'PATCH /house/parts/{id}': 'write',
   'PATCH /house/rooms/{id}': 'write',
   'PATCH /house/groups/{id}': 'write',
+  'DELETE /house/groups/{id}': 'write',
   'PATCH /house/candidates/{id}': 'write',
 };
 

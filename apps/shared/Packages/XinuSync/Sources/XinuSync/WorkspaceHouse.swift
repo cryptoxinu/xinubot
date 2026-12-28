@@ -144,7 +144,7 @@ extension Workspace {
     let _: JSONValue = try await ask("PATCH /house/candidates/\(name)", ["notMine": .bool(true)])
   }
 
-  private func ask<Answer: Decodable>(
+  func ask<Answer: Decodable>(
     _ route: String, _ body: JSONObject = [:], as op: UUID = UUID(), times: TapTimes? = nil
   ) async throws -> Answer {
     try JSONDecoder().decode(

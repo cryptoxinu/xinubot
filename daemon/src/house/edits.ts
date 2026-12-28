@@ -191,6 +191,13 @@ export class Edits {
     return edited(said);
   }
 
+  /** Forgets a scene or a group. Its things stay, and the names that were used for it mean nothing any more. */
+  removeGroup(t: Tx, id: string): void {
+    const { changes } = t.prepare('DELETE FROM house_groups WHERE id = ?').run([id]);
+    if (Number(changes) === 0) throw new XinuError('not_found', 'no such group in the house');
+    changed(t, { groups: [id] });
+  }
+
   /** What he called a part, so that the same words never ask again (R-470). */
   alias(t: Tx, said: string, part: string): void {
     const alias = bareOf(said);

@@ -103,6 +103,26 @@ private struct Story: Decodable {
     #expect(await daemon.house?.acts.count == 1)
   }
 
+  /// A scene goes the way of a tap: once, with its end. What is changed of it is asked for by its own route.
+  @Test func aSceneIsSavedSetNamedAndRemoved() async throws {
+    let workspace = try await open()
+    let saved = try await workspace.saveScene("Reading")
+    #expect(saved.group.kind == .scene && saved.words == "Saved: Reading.")
+    let answer = try await workspace.act(group: saved.group.id, on)
+    #expect(answer.outcomes.map(\.result) == [.confirmed])
+    let asked = try #require(await daemon.house?.acts.last)
+    #expect(asked.group == saved.group.id && asked.part == nil)
+    #expect(asked.until != nil && asked.tTap != nil)
+    #expect(try await workspace.change(group: saved.group.id, ["name": .string("Evening")]) == nil)
+    #expect(try await workspace.readHouse().groups.map(\.name) == ["Evening"])
+    try await workspace.remove(group: saved.group.id)
+    #expect(try await workspace.readHouse().groups.isEmpty)
+    let id = saved.group.id
+    #expect(
+      await daemon.house?.changes.map(\.route)
+        == ["POST /house/scenes", "PATCH /house/groups/\(id)", "DELETE /house/groups/\(id)"])
+  }
+
   /// A tap goes with the time of the daemon and is asked for once. What the camera shows comes to who listens to this
   /// look, and with its end nothing follows.
   @Test func aLookAtACameraIsAskedForOnceAndEnds() async throws {

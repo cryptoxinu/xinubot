@@ -108,6 +108,7 @@
       while house?.holdsActs == true { try await Task.sleep(for: .milliseconds(5)) }
       if let until = request.until, time > until { throw refusal(.houseTooLate) }
       house?.acts.append(request)
+      if let group = request.group { return try await act(all: group, request) }
       guard let id = request.part, let part = part(id) else { throw refusal(.notFound) }
       let isLocking = request.ability == .lock && request.value == .string("locked")
       guard part.class != .guarded || isLocking else {
@@ -136,6 +137,30 @@
       }
       set(id, request, .set)
       return HouseActAnswer(outcomes: [HouseActOutcome(part: id, result: .confirmed, at: time)])
+    }
+
+    /// Each thing of a group takes the one value, and each of a scene its own.
+    private func act(
+      all id: HouseGroupId, _ request: HouseActRequest
+    ) async throws -> HouseActAnswer {
+      guard let group = house?.view.groups.first(where: { $0.id == id }) else {
+        throw refusal(.notFound)
+      }
+      try? await Task.sleep(for: house?.delay ?? .zero)
+      var outcomes: [HouseActOutcome] = []
+      for member in group.members {
+        let isSilent = house?.silent.contains(member.part) == true
+        let one = HouseSetting(ability: request.ability, value: request.value)
+        for setting in member.set ?? [one] {
+          var asked = request
+          (asked.ability, asked.value) = (setting.ability, setting.value)
+          if !isSilent { set(member.part, asked, .set) }
+          outcomes.append(
+            HouseActOutcome(
+              part: member.part, result: isSilent ? .noAnswer : .confirmed, at: time))
+        }
+      }
+      return HouseActAnswer(outcomes: outcomes)
     }
 
     /// How a lock ends that does not lock, in the words of the house.
@@ -233,6 +258,11 @@
     private func change(_ route: String, _ words: [String], _ fields: JSONObject) throws -> Data {
       house?.changes.append((route, fields))
       let id = words.last?.removingPercentEncoding ?? ""
+      if words.last == "scenes" { return try encodedHouse(saveScene(fields)) }
+      if words.dropFirst().first == "groups" || words.dropFirst().first == "rooms" {
+        arrange(id, fields, isGone: route.hasPrefix("DELETE"))
+        return Data("{}".utf8)
+      }
       if route.hasPrefix("DELETE") {
         houseChanged { view in
           view.parts.removeAll { $0.device == id || $0.link == id }
@@ -246,6 +276,51 @@
       }
       if words.dropFirst().first == "parts" { change(part: id, fields) }
       return Data("{}".utf8)
+    }
+
+    private func saveScene(_ fields: JSONObject) throws -> HouseSceneAnswer {
+      guard case .string(let name)? = fields["name"] else { throw refusal(.invalidArgument) }
+      let view = house!.view
+      guard !view.rooms.contains(where: { $0.name == name }) else { throw refusal(.conflict) }
+      let old = view.groups.first { $0.name == name }
+      let lights = view.parts.filter { $0.kind == .light && $0.reach == .ok }
+      let group = HouseGroup(
+        id: old?.id ?? "grp_\(view.groups.count + 1)", name: name, kind: .scene,
+        members: lights.map { part in
+          HouseMember(
+            part: part.id,
+            set: part.state.filter { $0.ability == .power }.map {
+              HouseSetting(ability: $0.ability, value: $0.value)
+            })
+        })
+      houseChanged {
+        $0.groups.removeAll { $0.id == group.id }
+        $0.groups.append(group)
+      }
+      return HouseSceneAnswer(group: group, words: "Saved: \(name).")
+    }
+
+    private func arrange(_ id: String, _ fields: JSONObject, isGone: Bool) {
+      houseChanged { view in
+        if isGone { view.groups.removeAll { $0.id == id } }
+        if let index = view.rooms.firstIndex(where: { $0.id == id }) {
+          if case .string(let name)? = fields["name"] { view.rooms[index].name = name }
+          if case .integer(let order)? = fields["order"] { view.rooms[index].order = Int(order) }
+        }
+        guard let index = view.groups.firstIndex(where: { $0.id == id }) else { return }
+        if case .string(let name)? = fields["name"] { view.groups[index].name = name }
+        guard case .array(let members)? = fields["members"] else { return }
+        let left = members.compactMap { member -> PartId? in
+          guard case .object(let one) = member, case .string(let part)? = one["part"] else {
+            return nil
+          }
+          return part
+        }
+        let before = view.groups[index].members
+        view.groups[index].members = left.map { part in
+          before.first { $0.part == part } ?? HouseMember(part: part)
+        }
+      }
     }
 
     private func change(part id: PartId, _ fields: JSONObject) {

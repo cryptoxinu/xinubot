@@ -204,6 +204,12 @@ export function mountHouse(o: {
     return {};
   });
 
+  mount<RouteInput<Operation>, Done>('DELETE /house/groups/{id}', {
+    handle(t, q) {
+      house().edits.removeGroup(t, idOf(q));
+      return ok({ ok: true });
+    },
+  });
   mount<RouteInput<HouseSceneRequest>, HouseSceneAnswer>('POST /house/scenes', {
     handle(t, { body: { name, parts } }) {
       const { group, words } = house().edits.saveScene(t, name, parts);

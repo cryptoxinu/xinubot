@@ -7641,6 +7641,12 @@
       "request": { "$ref": "#/$defs/HouseGroupPatch" },
       "response": { "x-json": true }
     },
+    "DELETE /house/groups/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
     "PATCH /house/candidates/{id}": {
       "auth": "device",
       "mutation": true,

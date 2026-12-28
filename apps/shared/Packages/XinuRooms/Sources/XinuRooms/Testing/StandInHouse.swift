@@ -13,6 +13,13 @@
     @ObservationIgnored public private(set) var acts: [(part: PartId, setting: HouseSetting)] = []
     @ObservationIgnored public private(set) var reads = 0
     @ObservationIgnored public private(set) var changes: [(part: PartId, body: JSONObject)] = []
+    /// What was asked of a room, a scene or a group, by its id.
+    @ObservationIgnored public private(set) var groupActs:
+      [(group: HouseGroupId, setting: HouseSetting)] = []
+    @ObservationIgnored public private(set) var arranged: [(id: String, body: JSONObject)] = []
+    @ObservationIgnored public private(set) var saved: [String] = []
+    /// So a change of a room, a scene or a group fails.
+    @ObservationIgnored public var arrangeFails: HouseError?
     @ObservationIgnored public private(set) var codes: [String?] = []
     @ObservationIgnored public private(set) var putAway: [String] = []
     @ObservationIgnored public private(set) var removed: [String] = []
@@ -97,6 +104,42 @@
     public func change(_ part: PartId, _ change: JSONObject) async throws -> String? {
       changes.append((part, change))
       return also
+    }
+    public func act(group: HouseGroupId, _ setting: HouseSetting) async throws -> HouseActAnswer {
+      groupActs.append((group, setting))
+      while ending == nil, answer == nil { try await Task.sleep(for: .milliseconds(1)) }
+      if let answer { return answer }
+      let result = try ending!.get()
+      let parts = view.groups.first { $0.id == group }?.members.map(\.part) ?? []
+      return HouseActAnswer(
+        outcomes: parts.map {
+          HouseActOutcome(part: $0, result: result, at: SampleHouse.evening + 500)
+        })
+    }
+    public func saveScene(_ name: String) async throws -> HouseSceneAnswer {
+      saved.append(name)
+      if let arrangeFails { throw arrangeFails }
+      let group = HouseGroup(
+        id: "grp_\(SampleHouse.ulid(900 + saved.count))", name: name, kind: .scene, members: [])
+      view.groups.append(group)
+      return HouseSceneAnswer(group: group, words: "\(name) is saved.")
+    }
+    public func change(room: RoomId, _ change: JSONObject) async throws -> String? {
+      arranged.append((room, change))
+      if let arrangeFails { throw arrangeFails }
+      guard let index = view.rooms.firstIndex(where: { $0.id == room }) else { return nil }
+      if case .string(let name)? = change["name"] { view.rooms[index].name = name }
+      if case .integer(let order)? = change["order"] { view.rooms[index].order = Int(order) }
+      return also
+    }
+    public func change(group: HouseGroupId, _ change: JSONObject) async throws -> String? {
+      arranged.append((group, change))
+      if let arrangeFails { throw arrangeFails }
+      return also
+    }
+    public func remove(group: HouseGroupId) async throws {
+      if let arrangeFails { throw arrangeFails }
+      view.groups.removeAll { $0.id == group }
     }
     public func findDevices() async throws -> Millis { view.asOf + 30_000 }
     public func pair(

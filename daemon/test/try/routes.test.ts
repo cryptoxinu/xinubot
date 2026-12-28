@@ -153,6 +153,7 @@ const CLOSED: readonly string[] = [
     'PATCH /house/parts/{id}',
     'PATCH /house/rooms/{id}',
     'PATCH /house/groups/{id}',
+    'DELETE /house/groups/{id}',
     'PATCH /house/candidates/{id}',
   ],
 ];

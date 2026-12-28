@@ -264,6 +264,7 @@ struct WorkspaceView: View {
     stage.surface = nil
     stage.open(nil)
     (rooms.opened, rooms.showsConnected, rooms.isAdding) = (nil, false, false)
+    rooms.arranging.isOpen = false
     rooms.showsHome = false
     switch link {
     case .thread(let id): jump = .thread(id)
@@ -291,6 +292,9 @@ struct HouseLayer: ViewModifier {
     content
       .sheet(item: held) { RoomsPartSheet(model: rooms, id: $0.id).sheetLook() }
       .sheet(isPresented: $rooms.showsConnected) { RoomsConnected(model: rooms).sheetLook() }
+      .sheet(isPresented: Bindable(rooms.arranging).isOpen) {
+        RoomsArrange(model: rooms).sheetLook()
+      }
       .sheet(isPresented: $rooms.showsHome) {
         if let home = client?.home { RoomsHome(desk: home).sheetLook() }
       }

@@ -195,6 +195,25 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   await cold(two.id, 'Tall one');
   assert.equal(await heats(), undefined);
 
+  // A scene that is removed is gone with the names that meant it. What was in it stays, as it is.
+  d.store.tx((x) => {
+    x.prepare('INSERT INTO house_names (alias, group_id, uses, created_at) VALUES (?, ?, 1, 0)').run([
+      ...['book time', kept.id],
+    ]);
+  });
+  assert.ok((await view(d)).names.some((n) => n.group === kept.id));
+  assert.deepEqual(await change('DELETE', `/house/groups/${kept.id}`), { ok: true });
+  const without = await view(d);
+  assert.deepEqual(
+    without.groups.map((g) => g.id),
+    [group],
+  );
+  assert.equal(
+    without.names.some((n) => n.group === kept.id),
+    false,
+  );
+  assert.equal(without.parts.length, 2);
+
   // What cannot be is refused by its code, and nothing happens.
   const nobody = `prt_${'0'.repeat(26)}`;
   const wrong: [string, string, JsonObject, RegExp][] = [
@@ -206,6 +225,7 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     ['PATCH', `/house/parts/${nobody}`, { name: 'x' }, /not_found/],
     ['PATCH', `/house/rooms/rm_${'0'.repeat(26)}`, { name: 'x' }, /not_found|invalid_argument/],
     ['DELETE', `/house/devices/dev_${'0'.repeat(26)}`, {}, /not_found/],
+    ['DELETE', `/house/groups/${kept.id}`, {}, /not_found/],
   ];
   for (const [method, path, form, code] of wrong)
     await assert.rejects(change(method, path, form), code, `${method} ${path} ${JSON.stringify(form)}`);

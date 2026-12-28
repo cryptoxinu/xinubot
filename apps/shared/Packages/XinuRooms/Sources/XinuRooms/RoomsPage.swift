@@ -42,10 +42,15 @@ public struct RoomsPage: View {
       TitlePill("Rooms")
     } trailing: {
       RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
-      if home != nil || !model.connected.isEmpty {
+      if home != nil || model.hasDevices || !model.connected.isEmpty {
         Menu {
           if home != nil {
             Button("When I am home", systemImage: "house") { model.showsHome = true }
+          }
+          if model.hasDevices {
+            Button("Rooms and scenes", systemImage: "square.split.2x2") {
+              model.arranging.isOpen = true
+            }
           }
           if !model.connected.isEmpty {
             Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
@@ -113,6 +118,8 @@ struct RoomsList: View {
         .padding(.horizontal, Self.words).padding(.top, Space.m)
     }
     if model.hasDevices {
+      SceneRow(arranging: model.arranging)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
       if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
       Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
         .frame(maxWidth: .infinity).padding(.top, Space.xl)

@@ -62,6 +62,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /house/find': NOT_DONE,
   'POST /house/look': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
+  'DELETE /house/groups/{id}': NOT_DONE,
   'POST /house/remove': NOT_DONE,
 };
 /** The events that do not come about here, each with its reason. */

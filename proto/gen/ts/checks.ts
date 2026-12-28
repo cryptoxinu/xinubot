@@ -266,5 +266,6 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "PATCH /house/parts/{id}": { body: validateHousePartPatch, query: null, whole: [] },
   "PATCH /house/rooms/{id}": { body: validateHouseRoomPatch, query: null, whole: [] },
   "PATCH /house/groups/{id}": { body: validateHouseGroupPatch, query: null, whole: [] },
+  "DELETE /house/groups/{id}": { body: validateOperation, query: null, whole: [] },
   "PATCH /house/candidates/{id}": { body: validateHouseCandidatePatch, query: null, whole: [] },
 };

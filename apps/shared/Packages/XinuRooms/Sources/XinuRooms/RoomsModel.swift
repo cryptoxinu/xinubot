@@ -65,6 +65,8 @@ public final class RoomsModel {
   public var showsConnected = false
   /// Whether this phone says when its owner is home.
   public var showsHome = false
+  /// The rooms, groups and scenes, and what is changed in them.
+  @ObservationIgnored public private(set) lazy var arranging = Arranging(self)
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
 

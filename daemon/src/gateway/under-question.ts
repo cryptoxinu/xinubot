@@ -178,6 +178,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/parts/{id}': 'refused',
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
+  'DELETE /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
   // The way to this Mac for every device, and what it costs. How it stands can be read.
   'PUT /link/choice': 'refused',
