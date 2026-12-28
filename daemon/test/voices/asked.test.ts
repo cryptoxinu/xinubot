@@ -226,6 +226,15 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
   }
 });
 
+test('owner.dictation: apostrophes inside a field leave the next instruction outside', () => {
+  for (const body of ["'It's Dana's call. Don't send it.'", '‘It’s Dana’s call. Don’t send it.’']) {
+    const request = `Email Dana with body: ${body}`;
+    assert.ok(isAsked(wishOf(request, [dana], false), [dana.handle]), request);
+    assert.ok(wishOf(`${request} Wait.`, [dana], false).isHeld, request);
+    assert.ok(wishOf(`${request} Don’t send it yet.`, [], true).isHeld, request);
+  }
+});
+
 for (const text of [
   ...waitForApproval,
   'Email Dana and ask if she got my approval before lunch and whether the dates work before the reply can go out.',

@@ -109,18 +109,23 @@ const HEAD = "(?!(?:is|are|has|have|had|was|were|will|can|must|needs?|to|of|for|
 const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
 const NAME = "(?-i:\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
 const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) (?:${NOUN}|${NAME}))?(?: ${PAST_TIME})?$`, 'iu');
-// Before “with my approval”, only a single head is unambiguous. A second
-// word could be a predicate (“my assistant replies”, “our team proceeds”).
-const APPROVAL_ITEM = new RegExp(
-  `^(?:${DETERMINER} ${HEAD} (?:along |together )?with )?(?:a copy of )?${MINE}` +
-    `(?: for (?:${TEXT}|${NOUN}))?(?: ${PAST_TIME})?$`,
-  'iu',
-);
+// Extra words can be a predicate before “with my approval” (“my assistant
+// replies”) or after “approval for the trip” (“comes through”). In a send
+// condition, only absorb a single head on either side of the approval.
+const SINGLE = `${DETERMINER} ${HEAD}`;
+const approvalItem = (subject: string): RegExp =>
+  new RegExp(
+    `^(?:${SINGLE} (?:along |together )?with )?(?:a copy of )?${MINE}` +
+      `(?: for (?:${TEXT}|${subject}))?(?: ${PAST_TIME})?$`,
+    'iu',
+  );
+const APPROVAL_ITEM = approvalItem(NOUN);
+const CONDITIONAL_ITEM = approvalItem(SINGLE);
 const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
 
 // Only extend a receipt across a join for another object. Approval can itself
 // be the subject of a condition, even with “for this reply” in between.
-function objectEnd(question: string): number {
+function objectEnd(question: string, approval: RegExp): number {
   const [list = ''] = question.split(/\bif\b/iu, 1);
   const joins = [...list.matchAll(JOIN)];
   for (const [i, join] of joins.entries()) {
@@ -129,7 +134,7 @@ function objectEnd(question: string): number {
     if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
     const item = step.trimEnd().replace(/^(?:(?:also|only|just|solely|strictly) )+/iu, '');
     if (APPROVAL.test(item)) {
-      if (!APPROVAL_ITEM.test(item)) return join.index;
+      if (!approval.test(item)) return join.index;
       continue;
     }
     if (ITEM.test(item)) continue;
@@ -144,15 +149,16 @@ function objectEnd(question: string): number {
 // “Ask” can govern several past receipts. Do not jump over an intervening
 // instruction to reach another “if” that might belong to it.
 function receiptEnd(question: string, conditional: boolean): number {
+  const approval = conditional ? CONDITIONAL_ITEM : APPROVAL_ITEM;
   let from = 0;
   for (const next of question.matchAll(NEXT_RECEIPT)) {
-    const end = from + objectEnd(question.slice(from, next.index));
+    const end = from + objectEnd(question.slice(from, next.index), approval);
     if (end < next.index) return end;
     // In “only if you ask … and if …” the second “if” can govern the send.
     if (conditional && /\bif\b/iu.test(next[0])) return next.index;
     from = next.index + next[0].length;
   }
-  return from + objectEnd(question.slice(from));
+  return from + objectEnd(question.slice(from), approval);
 }
 
 const PAST_EVENT =
@@ -258,7 +264,8 @@ const NEXT = new RegExp(
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
 // Only a named field or the position of the body just after the address
 // (and optional subject) identifies dictation. A colon also introduces instructions.
-const QUOTED = /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'[^'\n]*'(?!\p{L}))/u;
+// After straightening, an apostrophe between letters belongs to the word.
+const QUOTED = /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'(?:[^'\n]|(?<=\p{L})'(?=\p{L}))*'(?!\p{L}))/u;
 const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
 // Only a closed quote or a single token gives the subject an unambiguous
