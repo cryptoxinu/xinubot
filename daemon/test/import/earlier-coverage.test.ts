@@ -321,7 +321,7 @@ async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewh
   const originalReport = await before.keepChats(list.id);
   earlier(before, originalReport.id);
   // The first recovery shared the fully counted marks and added an empty slot to each group.
-  before.d.store.tx((tx) => {
+  const shared = before.d.store.tx((tx) => {
     const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
     const report = JSON.parse(String(row?.['report'])) as ImportReport;
     report.earlierKeys = [];
@@ -345,6 +345,7 @@ async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewh
     // Another recovery already dropped the slot on both siblings.
     groups[1]?.of?.pop();
     put.run([JSON.stringify({ ...report, importId: upgraded.id }), upgraded.id]);
+    return first.talks;
   });
   const x = await restart(t, before);
   const original = chats(x);
@@ -360,13 +361,30 @@ async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewh
     ...Array<string>(200).fill(removed),
     'and 1 more',
   ]);
+  if (partial !== 'none') {
+    // One upgrade already reconsidered the shorter list and put 'many' on both siblings.
+    x.d.store.tx((tx) => {
+      const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([upgraded.id]);
+      const report = JSON.parse(String(row?.['report'])) as ImportReport;
+      const groups = siblings(report);
+      const [first] = groups;
+      assert.ok(first);
+      first.talks = shared;
+      for (const item of groups) {
+        assert.ok(item.of);
+        item.of[200] = 'many';
+      }
+      tx.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify(report), upgraded.id]);
+    });
+  }
   const y = await restart(t, x);
   const remaining = chats(y);
   assert.equal(remaining.length, partial === 'elsewhere' ? 202 : 201);
   await purge(y, ...remaining);
   for (const { id } of [failed, linked, upgraded, originalReport]) {
     const { report } = await ended(y.d, id);
-    assert.doesNotMatch(JSON.stringify(report), /"earlierKeys"|"talks"|"of"/);
+    assert.equal('earlierKeys' in report, false);
+    assert.ok(report.items.every((item) => !('talks' in item || 'of' in item)));
     if (partial === 'elsewhere') assert.ok(report.items.some((i) => i.source === other));
     const done = siblings(report);
     assert.deepEqual(
