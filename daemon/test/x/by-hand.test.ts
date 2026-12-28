@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { until } from '../support/model-lab.ts';
 import { X_CLIENT, calls } from '../support/x-daemon.ts';
 import {
   type Shown,
@@ -154,7 +155,10 @@ test('x.hand_off: the owner can close a hand-off after removing the account', as
   const { s } = await offered(x);
   const given = await x.open(s);
   await x.d.phone.change('DELETE', `/accounts/${x.account}`);
-  assert.equal(x.d.rows('SELECT id FROM accounts WHERE id = ?', x.account).length, 0);
+  await until(
+    'the account is gone',
+    () => x.d.rows('SELECT id FROM accounts WHERE id = ?', x.account).length === 0,
+  );
   await x.d.phone.answer(s.cardId, { action: 'not_sent', handoffId: given.id });
   assert.deepEqual(holds(x), [['handoff', 'ended', 'not_there']]);
   await x.connect(undefined, { use: 'read_write' });
