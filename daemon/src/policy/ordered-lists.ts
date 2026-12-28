@@ -26,6 +26,8 @@ export interface Language {
   wishing: readonly string[];
   /** Right before the name of whoever gets it or of a detail, and nowhere else: "Red a Tickets, no" is a refusal. */
   to: WordSet;
+  /** Only this can introduce a field after dictated text. Other prepositions can end the text itself. */
+  withDetail: string;
   /** Articles, and whose it is. Before one of these a word is a thing and no act: "the note", "my post". */
   its: WordSet;
   /** What says nothing for or against, wherever it stands. */
@@ -74,6 +76,7 @@ export const EN: Language = {
     to, i have to, we need to, we have to, i wanna, i gotta
   `),
   to: words('to into in onto on at with'),
+  withDetail: 'with',
   its: words('a an the my our your his her their its this that these those of another'),
   empty: words(`
     please kindly hey hi hello ok okay thanks thank you now also and that a an the my our as down
@@ -134,6 +137,7 @@ const DE: Language = {
   asking: phrases('kannst du, könntest du, würdest du, können sie, könnten sie, würden sie, magst du'),
   wishing: phrases('ich möchte, ich will, ich muss, wir müssen'),
   to: words('in im ins an am ans auf aufs zu zum zur bei beim mit'),
+  withDetail: 'mit',
   its: words(`
     ein eine einen einem einer der die das den dem mein meine meinen meiner meinem unser unsere
     unseren unserer unserem dein deine sein seine ihr ihre dieser diese dieses
@@ -189,6 +193,7 @@ const FR: Language = {
   `),
   wishing: phrases('je veux, je voudrais, je dois, il faut, on doit'),
   to: words('à au aux dans sur en avec'),
+  withDetail: 'avec',
   its: words('un une le la les mon ma mes notre nos votre ce cet cette de du'),
   empty: words(`
     merci stp svp et un une le la les mon ma mes notre nos oui puis bonjour salut maintenant aussi
@@ -234,6 +239,7 @@ const ES: Language = {
   asking: phrases('puedes, podrías, me puedes, me podrías, puede, podría'),
   wishing: phrases('quiero, quisiera, necesito, tengo que, hay que'),
   to: words('a al en con'),
+  withDetail: 'con',
   its: words('un una el los las la mi mis nuestro nuestra su este esta de del'),
   empty: words(`
     gracias y un una el los las la mi mis nuestro nuestra sí hola ahora también ya nuevo nueva otra
@@ -278,6 +284,7 @@ const IT: Language = {
   asking: phrases('puoi, potresti, mi puoi, mi potresti, può, potrebbe'),
   wishing: phrases('voglio, vorrei, devo, dobbiamo, bisogna'),
   to: words("a ad al alla allo ai alle in nel nella nello nei nelle nell' su sul sulla sullo sui sulle con"),
+  withDetail: 'con',
   its: words('un una uno il lo la i gli le mio mia miei mie nostro nostra questo questa di del della'),
   empty: words(`
     grazie e un una uno il lo la i gli le mio mia miei mie nostro nostra sì ciao ora adesso subito
@@ -323,6 +330,7 @@ const PT: Language = {
   asking: phrases('podes, pode, poderias, poderia, você pode, você poderia, consegues, consegue, me pode'),
   wishing: phrases('quero, queria, gostaria de, preciso, preciso de, tenho que, tenho de'),
   to: words('a ao à aos às em no na nos nas para com'),
+  withDetail: 'com',
   its: words('um uma o os as a meu minha meus minhas nosso nossa este esta esse essa de do da'),
   empty: words(`
     obrigado obrigada e um uma o os as a meu minha meus minhas nosso nossa sim olá oi agora também
@@ -365,6 +373,7 @@ const NL: Language = {
   asking: phrases('kun je, kan je, kunt u, zou je, wil je, kun jij, wilt u'),
   wishing: phrases('ik wil, ik moet, ik wil graag, ik zou graag, we moeten'),
   to: words('aan in op bij naar met'),
+  withDetail: 'met',
   its: words('een de het mijn onze ons je jouw uw zijn haar hun dit dat deze die van'),
   empty: words(`
     alsjeblieft alstublieft aub graag bedankt dank je nu ook en een de het mijn onze ons ja hallo

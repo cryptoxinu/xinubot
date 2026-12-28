@@ -140,7 +140,7 @@ const qualifies = (raw: string): boolean =>
 function isAside(clause: string, l: Language): boolean {
   return isReserved(clause) || wordsIn(clause).some((w) => isTurn(w, l));
 }
-const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()]|\s-\s/u);
+const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()&]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
 
 /** An explicit role still chooses the sender in "help with my account as sender". */
@@ -157,7 +157,7 @@ const DIRECTS =
  * use my work account to send it" this covers both verbs. A new instruction, even in the
  * same clause, breaks the match. "Remember that you" needs a subject of its own too. */
 const DESCRIBES = new RegExp(
-  String.raw`(?:^| )(?:i|we|they)(?:'ll|'d)?(?: (?:will|can|could|would|should|may|might|must))?` +
+  String.raw`(?:^| )(?:i|we|they)(?:'ll|'d)?(?: (?:do|will|can|could|would|should|may|might|must))?` +
     String.raw`(?: (?:often|sometimes|always|seldom))?` +
     String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure|used) to| remember(?: that)? you(?:'ll| will)?)?` +
     String.raw`(?: use ${MAILBOX} to)?$`,
@@ -175,8 +175,17 @@ function isSending(all: readonly string[], i: number, l: Language): boolean {
 
 /** At the start of a new instruction, "email" can take a recipient just like "send".
  * In "email is working" and "email delivery has resumed" it is part of the subject. */
-const PREDICATE = words('is was has had works worked seems looks sounds arrived came went');
-const MAIL_NOUN = words('address account delivery service server provider system inbox');
+const PREDICATE = words('is are was were has have had works worked seems looks sounds arrived came went');
+const MAIL_NOUN = words('address account delivery service server provider system inbox notifications alerts');
+const MODAL = words('will can could would should may might must');
+const VERB = words('be have work resume start stop seem look sound arrive come go');
+
+/** "Email Will" still names a recipient unless a verb follows the auxiliary. */
+function isStatement(all: readonly string[], after: number): boolean {
+  const at = MAIL_NOUN.has(all[after] ?? '') ? after + 1 : after;
+  const word = all[at] ?? '';
+  return PREDICATE.has(word) || (MODAL.has(word) && VERB.has(all[at + 1] ?? ''));
+}
 
 /** A second instruction can specify any time or condition. Recognise the act itself, even
  * without a comma. "I will send it" is a statement and "Send flowers" can be a task. */
@@ -191,15 +200,14 @@ export function isDispatch(raw: string, l: Language): boolean {
       if (REQUEST.has(before) || l.asking.includes(`${all[i - 2] ?? ''} ${before}`)) return true;
       const prefix = all.slice(0, i).join(' ');
       if (DESCRIBES.test(prefix)) return false;
-      if (DIRECTS.test(prefix)) return true;
+      if (DIRECTS.test(prefix) || (l === ENGLISH && before === 'do')) return true;
       if (STATEMENT.has(before)) return false;
       if (chooses) return true;
       const next = all[i + 1] ?? '';
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
       const starts = l.joins.has(before) || (index > 0 && i === 0);
       if (!l.things.has(word)) return before === 'to' || starts;
-      if (l !== ENGLISH || !starts || !next || PREDICATE.has(next)) return false;
-      return !(MAIL_NOUN.has(next) && PREDICATE.has(all[i + 2] ?? ''));
+      return l === ENGLISH && starts && next !== '' && !isStatement(all, i + 1);
     });
   });
 }
@@ -222,20 +230,36 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
       .some((c) => isAside(c, l))
   );
 }
+/** A stated subject governs the act, its object and its frequency together. A comma,
+ * a new request or another word after the frequency leaves the timing in doubt. */
+const PERIOD = words('day week month year');
+function reportsHabit(raw: string, all: readonly string[]): boolean {
+  if (all.at(-2) !== 'every' || !PERIOD.has(all.at(-1) ?? '') || clausesOf(raw).length !== 1) return false;
+  // "... you email Dana every week"
+  const act = all.length - 4;
+  return act > 0 && isSending(all, act, ENGLISH) && DESCRIBES.test(all.slice(0, act).join(' '));
+}
+
 /** Within the sentence of the order: nothing in it says when, how or whether. */
-function isPhrase({ raw, isLed }: Quoted, receivers: readonly string[], l: Language): boolean {
+function isPhrase(
+  { raw, isLed }: Quoted,
+  receivers: readonly string[],
+  l: Language,
+  beforeField: boolean,
+): boolean {
   const all = wordsIn(raw);
   const [first = '', second = ''] = all;
   // "Don't forget milk" begins as a thing to do does. So does "Check the oven".
   const isReminder = /^(?:don't|do)$/.test(first) && /^(?:not|forget)$/.test(second);
   const rest = all.slice(isReminder ? (first === 'do' ? 3 : 2) : 1);
+  const habit = beforeField && isLed && l === ENGLISH && reportsHabit(raw, all);
   return (
     all.length <= MOST.inside &&
     !isReserved(raw) &&
     !holdsBack(raw, receivers) &&
     !qualifies(raw) &&
     (isReminder || !isTurn(first, l) || (l.stops.has(first) && rest.length > 0)) &&
-    !rest.some((w) => isTurn(w, l)) &&
+    !rest.some((w, i) => isTurn(w, l) && !(habit && i === rest.length - 1)) &&
     // At the end of a dictated phrase ("Count me in"), a preposition has no detail to introduce.
     !rest.some((w, i) => l.detail.has(w) && !(isLed && i === rest.length - 1 && l.to.has(w)))
   );
@@ -299,9 +323,15 @@ export function isList(
   );
 }
 /** Whether all of it is the thing itself, and nothing in it a word for the bot. */
-export function isWholeThing(text: string, x: Quoted, receivers: readonly string[], l: Language): boolean {
+export function isWholeThing(
+  text: string,
+  x: Quoted,
+  receivers: readonly string[],
+  l: Language,
+  beforeField = false,
+): boolean {
   if (x.isMarked) return true;
   if (x.raw.includes('\n') || goesOn(x.raw) || wordsIn(x.raw).length > MOST_WORDS) return false;
   const isEnd = (x.isLed || x.isPoint) && ENDS.test(text.slice(x.to));
-  return isEnd ? isText(x.raw, receivers, l) : isPhrase(x, receivers, l);
+  return isEnd ? isText(x.raw, receivers, l) : isPhrase(x, receivers, l, beforeField);
 }

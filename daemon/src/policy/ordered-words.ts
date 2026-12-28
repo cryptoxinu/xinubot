@@ -120,13 +120,7 @@ function ordersIn(
   const linked = linkedTo(text, places, verb, l, out.mailboxes);
   if (linked === null) return null;
 
-  // "Send" can be English or German. Neither reading may turn the other's "tomorrow" into content.
   const isRow = isList(text, things, out.receivers, l, possible);
-  if (
-    !isRow &&
-    !possible.every((language) => things.every((x) => isWholeThing(text, x, out.receivers, language)))
-  )
-    return null;
   const isPart = things.some((x) => !out.values.some((v) => folded(v) === x.value));
   if (isPart && !(isRow && out.values.length === 1 && out.fields.length === 1)) return null;
   const named = namesOf(text, things, out, isRow);
@@ -135,11 +129,19 @@ function ordersIn(
   const details = named.map((n) => {
     const its = things.find((x) => x.to === n.from || x.from === n.to) ?? n;
     const whole = { from: Math.min(n.from, its.from), to: Math.max(n.to, its.to) };
-    return withLink(text, whole, l) ?? whole;
+    return withLink(text, whole, l, out.isSent ? l.withDetail : undefined) ?? whole;
   });
   const all = [...things, ...linked, verb, ...details];
   if (out.isSent && !things.every((x) => coversDictation(text, x, all, isRow && x !== things.at(-1))))
     return null;
+  // "Send" can be English or German. Neither reading may turn the other's "tomorrow" into content.
+  if (!isRow) {
+    for (const x of things) {
+      const beforeField = out.isSent && details.some((d) => d.from >= x.to);
+      if (!possible.every((language) => isWholeThing(text, x, out.receivers, language, beforeField)))
+        return null;
+    }
+  }
   const isKnown = isKnownIn(text, things, out, l, isRow);
   if (!saysNoMore(text, all, l, { bot, isKnown, says: [l.today] })) return null;
   if (!isAllowedBy(without(text, [...things, ...linked]), verb, out)) return null;
@@ -239,14 +241,15 @@ function withPlace(text: string, { from, to }: Span): Span {
 
 /** One preposition and an optional article or possessive: "to our Tickets", "with the subject".
  * Stop at the preposition and stay on the same line. A new field cannot take the last word
- * of the preceding line as its preposition. */
-function withLink(text: string, at: Span, l: Language): Span | null {
+ * of the preceding line as its preposition. In a send only "with" links a field:
+ * "in" in "Count me in subject: Travel" belongs to the message. */
+function withLink(text: string, at: Span, l: Language, only?: string): Span | null {
   let { from } = at;
   for (;;) {
     const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)[\p{Zs}\t]+$/u.exec(text.slice(0, from));
     if (word === null) return null;
     const w = word[1]?.toLowerCase() ?? '';
-    if (l.to.has(w)) return { from: word.index, to: at.to };
+    if (l.to.has(w)) return only === undefined || w === only ? { from: word.index, to: at.to } : null;
     if (from !== at.from || !l.its.has(w) || !l.empty.has(w)) return null;
     from = word.index;
   }
