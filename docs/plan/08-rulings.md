@@ -329,9 +329,10 @@ thing only: whether the owner ordered exactly this.
   by the owner, in this run, with nothing pasted, quoted, forwarded or attached. Each receiver is compared whole: every
   address, `Cc` and `Bcc`, and for an MCP server its name and each address in the arguments. Every text that goes out
   stands in a quotation, whole. No word is left over that puts it off, sets a condition, reports it or takes it back,
-  there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
-  ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
-  for another reason still asks.
+  there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds ("my
+  list") and anything else that the owner did not type always ask, with one card for the whole act: it names every
+  receiver, a long list by their number, the first of them and all of them one tap away (CHANGES 1402). An order covers
+  this question alone: what asks for another reason still asks.
 - **What code holds an order against (CHANGES 1404 and 1421).** The message has to be covered whole. Each word of it is the
   act, a thing to add or send, whoever gets it with the word that leads to them, the name of a detail, or one of a closed
   list that says nothing for or against. Any word that is left asks. The lists are kept by language, and a message in two
@@ -8066,8 +8067,20 @@ to 10.
 9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them, counted
    over all automations together. An invitation is an event that anybody can put there. Only "yes" and "perhaps" are an
    answer that wants it; whatever else the service says counts.
+10. **The owner's own order is a yes to an invitation (CHANGES 1402).** "Put dinner with Sam on Friday at 7 and invite him",
+    typed or spoken by the owner, is held against the event as R-023 holds an order against a mail: the title, the place
+    and the notes are quoted whole, the words for the time mean this beginning alone, the message says "invite", and each
+    guest is somebody whom the owner knows by one address. It is for a new event of one hour or of an unsaid length, in a
+    calendar that only the owner sees, and only while the chat has read nothing from outside. It counts once and not after
+    a refusal. A longer event, a change, a deletion, a series, a room, a calendar that others see and an unclear hour
+    still ask.
+11. **An event that the chat has made itself tells it nothing new (CHANGES 1402).** The answer to a new event, or to a
+    change of one that this chat had made, is not private to the chat when code has compared every field with what was
+    asked and found nothing else: no other words, no answer of a guest, no room, nobody who was not named. Then "Always"
+    for guests or for a shared calendar covers the next event of the chat too. As soon as a guest or another program has
+    written into it, it is private as everything that is read of a calendar.
 
-Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+Tests: `calendar.ordered`, `calendar.of_chat`, `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
 `calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
 
 **R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
