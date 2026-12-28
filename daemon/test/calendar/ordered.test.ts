@@ -401,3 +401,21 @@ test('calendar.ordered: a second guest phrase leaves the pronoun unclear', async
   assert.ok((await tries(`Put ${title} on Monday at 7 and invite him`, event, quoted)).asks);
   assert.deepEqual(x.book(sam).mails, []);
 });
+
+for (const title of ['"dinner with Tom"', '“dinner with Tom”'])
+  test(`calendar.ordered: the guest in ${title} is the one invited`, async (t) => {
+    const { x, tries } = await lab(t);
+    const words = `Put ${title} on Monday at 7 and invite him`;
+    const event = { ...DINNER, title: 'dinner with Tom' };
+    assert.equal((await tries(words, event, TRUTH)).asks, false);
+    assert.deepEqual(x.book(sam).mails.map((m) => m.to), [TOM]);
+  });
+
+test('calendar.ordered: a marked event title keeps its exact wording', async (t) => {
+  const { x, tries } = await lab(t);
+  const words = 'Invite Tom to “Call US!” on Monday at 7 pm';
+  const quoted = { act: 'Invite', invites: 'Invite Tom', content: ['Call US!'], begins: ['on Monday at 7 pm'] };
+  const order = { ...TRUTH, ...quoted };
+  assert.ok((await tries(words, { ...DINNER, title: 'Call us' }, order)).asks);
+  assert.deepEqual(x.book(sam).mails, []);
+});

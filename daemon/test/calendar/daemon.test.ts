@@ -156,11 +156,16 @@ test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done a
   assert.match(questions[0] ?? '', /<owner_said>\nid: \S+\nPut dinner with Sam/);
   assert.ok(!(questions[0] ?? '').includes(SAM), 'the model learns no address');
 
+  next.push(create('dinner with Sam'), reads, () => says('Sam is invited.'));
+  const marked = words.replace('dinner with Sam', '“dinner with Sam”');
+  assert.equal(await d.ask(await d.thread(), marked), 'succeeded');
+  assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
+
   // The same yes of the model, and the owner has not said that he is invited to it.
   next.push(create('Dinner with Sam and the band'), reads);
   assert.equal(await d.ask(await d.thread(), `${words}, and tell the band`), 'needs_owner');
   assert.equal(waiting(x).length, 1);
-  assert.equal(mails.length, 1);
+  assert.equal(mails.length, 2);
 });
 
 test('daemon.calendar_killed: killed right after the service took it, the next daemon finds the event and makes no other', async (t) => {

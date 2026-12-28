@@ -1111,3 +1111,78 @@ test('policy.ordered: a list cannot take a clock time into its last item', async
   assert.equal(decision.answer, 'ask');
   assert.deepEqual(x.p.service.done, []);
 });
+
+for (const [act, text] of [
+  ['Send', 'Red only after Max agrees'],
+  ['Send', 'Red at noon'],
+  ['Send', 'Red at midnight'],
+  ['Schick', 'Rot um Mitternacht'],
+  ['Envoie', 'Rouge à sept heures'],
+  ['Envía', 'Rojo, a las siete'],
+  ['Invia', 'Rosso alle sette'],
+  ['Envia', 'Vermelho às sete'],
+  ['Stuur', 'Rood om zeven'],
+] as const) {
+  test(`policy.ordered: only quotation marks make ${text} part of the message`, async (t) => {
+    const x = await lab(t);
+    for (const marked of [true, false]) {
+      const words = `${act} ${ANN}: ${marked ? `“${text}”` : text}`;
+      const w = await chat(x, words, [text], [ANN]);
+      const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
+      await w.end();
+      assert.equal(decision.answer, marked ? 'allow' : 'ask', words);
+    }
+    assert.deepEqual(x.p.service.texts(), [text]);
+  });
+}
+
+test('policy.ordered: an adjective after a comma leaves the message intact', async (t) => {
+  const x = await lab(t);
+  for (const [text, answer] of [
+    ['Red, please send it quietly', 'ask'],
+    ['Yes, everyone was friendly', 'allow'],
+  ] as const) {
+    const w = await chat(x, `Send ${ANN}: ${text}`, [text], [ANN]);
+    const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
+    await w.end();
+    assert.equal(decision.answer, answer, text);
+  }
+  assert.deepEqual(x.p.service.texts(), ['Yes, everyone was friendly']);
+});
+
+test('policy.ordered: quoted letters and punctuation survive the trip to the tool', async (t) => {
+  const x = await lab(t);
+  const words = `Send ${ANN}: “Call US!”`;
+  const read = truth(quotes('Send', 'Call US!', ANN));
+  assert.deepEqual(await x.answers(words, x.call('Call US!', ANN), read), ['allow']);
+  for (const changed of ['Call us', 'Call us!', 'Call US'])
+    assert.deepEqual(await x.answers(words, x.call(changed, ANN), read), ['ask'], changed);
+});
+
+test('policy.ordered: a list keeps the time outside each item unless marked', async (t) => {
+  const x = await lab(t);
+  const wrong: string[] = [];
+  for (const [act, lead, join, text] of [
+    ['Add', 'to Tickets:', 'and', 'Red at noon'],
+    ['Agrega', 'a Tickets:', 'y', 'Rojo a las siete'],
+    ['Add', 'to Tickets:', '\n', 'Red only after Max agrees'],
+    ['Add', 'to Tickets:', '\n', 'Red at noon'],
+  ] as const) {
+    const read = truth(several(act, 'Blue', text));
+    for (const marked of [true, false]) {
+      const row = join === '\n' ? '\nBlue\n' : ` Blue ${join} `;
+      const words = `${act} ${lead}${row}${marked ? `"${text}"` : text}`;
+      const [answer] = await x.answers(words, x.call('Blue'), read);
+      if (answer !== (marked ? 'allow' : 'ask')) wrong.push(words);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('policy.ordered: a quoted list item cannot be sent with different wording', async (t) => {
+  const x = await lab(t);
+  const words = 'Add to Tickets: "Red" and "Call US!"';
+  const read = truth(several('Add', 'Red', 'Call US!'));
+  assert.deepEqual(await x.answers(words, x.call('Call US!'), read), ['allow']);
+  assert.deepEqual(await x.answers(words, x.call('Call us'), read), ['ask']);
+});

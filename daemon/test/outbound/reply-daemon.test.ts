@@ -182,6 +182,7 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const turns: Turn[] = [];
   const subject = 'Travel';
   let text = '';
+  let ownerText = '';
   const questions: string[] = [];
   const x = await mailDaemon(
     t,
@@ -191,7 +192,7 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
       if (!body.includes('</act>')) return turns.shift() ?? says('Done.');
       questions.push(body);
       const message = [...body.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
-      const quoted = { act: 'Send', receivers: [DANA], content: [subject, text] };
+      const quoted = { act: 'Send', receivers: [DANA], content: [subject, ownerText] };
       return says(
         JSON.stringify({ ordered: true, message, ...quoted, time: 'now', begins: [], invites: '' }),
       );
@@ -219,8 +220,9 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
   await sheets.confirm(sheets.sign(offer));
 
-  const send = async (words: string) => {
-    text = words;
+  const send = async (words: string, output?: string) => {
+    ownerText = words;
+    text = output ?? words;
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const { id } = thread as { id: string };
     const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: ['mail:box'] };
@@ -231,7 +233,8 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
         intent: 'send_if_allowed',
       }),
     );
-    const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${text}`);
+    const message = output === undefined ? words : `“${words}”`;
+    const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
     const [draft] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
     assert.equal(shown.text, text);
@@ -241,10 +244,19 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   const plain = 'Yes, I had a lovely trip';
   assert.equal(await send(plain), 'succeeded');
   assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
-  assert.equal(questions.length, 2);
+  const friendly = 'Yes, everyone was friendly';
+  const states = [
+    await send(friendly),
+    await send('Red only after Max agrees'),
+    await send('Red at noon'),
+    await send('Call US!', 'Call us'),
+    await send('Call US!', 'Call US!'),
+  ];
+  assert.deepEqual(states, ['succeeded', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
+  assert.equal(questions.length, 7);
   assert.deepEqual(
     mails.taken.map((m) => m.text),
-    [plain],
+    [plain, friendly, 'Call US!'],
   );
-  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").length, 1);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").length, 4);
 });
