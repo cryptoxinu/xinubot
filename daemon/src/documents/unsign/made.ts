@@ -12,11 +12,11 @@ export function signedMade(file: NewFile, made: Buffer): Signed[] {
   const parts = new Parts(file.kind === 'pdf' ? makeWord(file.markdown) : made);
   return namesIn(parts, signedOffice(parts));
 }
-/** What is new is signed by nobody. */
+/** What is new is signed by nobody, unless the owner has ordered it (R-710). */
 export function requireUnsigned(file: NewFile, made: Buffer): void {
   const all = signedMade(file, made);
   if (all.length > 0)
     throw needsApp(
-      `${outOf(all).slice(0, 3).join('; ')} would stand in the new file as a signature, which only the owner does. Leave its place empty; who has signed another document is said in a sentence`,
+      `${outOf(all).slice(0, 3).join('; ')} would stand in the new file as a signature, which goes in when the owner tells you to sign. If they have, call again with \`signs\`: true; else leave its place empty. Who has signed another document is said in a sentence`,
     );
 }

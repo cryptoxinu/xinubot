@@ -10,6 +10,7 @@ import { ownersPart, picturesIn, valuesIn } from './read.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
 import type { OwnersWord } from '../signed.ts';
 import { signsAnew } from '../signing.ts';
+import { type Signing, checkSigned } from './sign.ts';
 import { goesWith, openedIn, standingIn } from './take-out.ts';
 
 /** What filling a field may touch: its value, its picture and which of its pictures is shown. */
@@ -20,6 +21,7 @@ const OF_FIELD = ['V', 'AP', 'AS', 'I'];
  * fields that were named only that may be gone which belongs to the signature of the publisher and to the older form. Gives
  * the value of every field that had to change: those that were given, and those that the form works out from them. `told`:
  * what the answer says of the others. `word`: with `take_out` signatures of the old form are to be gone, each one, and nothing else.
+ * `signing`: the owner has ordered that the fields for a signature are filled as well (R-710).
  */
 export async function checkFilled(
   old: Buffer,
@@ -27,8 +29,11 @@ export async function checkFilled(
   fields: FieldValues,
   told: Told = {},
   word?: OwnersWord,
+  signing?: Signing,
 ): Promise<FieldValues> {
   const l = await library();
+  const picture = signing?.picture;
+  const named = [...Object.keys(fields), ...(picture === undefined ? [] : [picture.field])];
   const [a, b] = [await loaded(l, old, false), await loaded(l, next, false)];
   const was = signaturesIn(l, a, old);
   const isAdded = next.subarray(0, old.length).equals(old);
@@ -64,41 +69,52 @@ export async function checkFilled(
     const now = signaturesIn(l, b, next);
     if (isSigned(now)) throw failed('a part of a signature is left in it');
     const { fixed, ...rest } = await ownersPart(next);
-    const left = standingIn(l, b, now, { ...rest, fixed });
+    const isOrdered = (name?: string): boolean =>
+      signing !== undefined && name !== undefined && named.includes(name);
+    const left = standingIn(l, b, now, { ...rest, fixed }).filter(
+      (s) => s.as === 'digital' || !isOrdered(s.name),
+    );
     if (word !== 'blank' && (fixed.length > 0 || left.length > 0)) throw failed('a signature is left in it');
     for (const [d, keys] of leavable(l, b, { ...was, certified: null }))
       for (const key of keys)
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
   }
   const form = a.getForm();
-  for (const [name, value] of Object.entries(fields)) {
+  // A field that is made for a key holds no text, so what it shows is looked at by itself.
+  const isShown = (name: string): boolean => form.getFieldMaybe(name) instanceof l.PDFSignature;
+  const typed = Object.fromEntries(Object.entries(fields).filter(([name]) => !isShown(name)));
+  if (signing === undefined && named.some(isShown)) throw failed('it was signed without an order');
+  for (const [name, text] of Object.entries(fields))
+    if (isShown(name)) await checkSigned(l, b, name, { text: String(text) });
+  if (picture !== undefined) await checkSigned(l, b, picture.field, { picture: picture.bytes });
+  for (const [name, value] of signing === undefined ? Object.entries(fields) : []) {
     if (around.owners.has(name)) throw failed(`"${name}" is a place that only the owner fills in`);
     if (typeof value === 'string' && signsAnew(word === 'blank' ? stoodIn(l, form, name) : '', value))
       throw failed(`"${name}" would hold a signature, and nobody but the owner signs`);
   }
   const seen = await picturesIn(next);
-  const totals = totalsIn(l, a, b, fields, told, around.pictures, seen);
+  const totals = totalsIn(l, a, b, typed, told, around.pictures, seen);
   const emptied = standing.flatMap(({ name }) =>
     name !== undefined && form.getFieldMaybe(name) instanceof l.PDFTextField ? [[name, '']] : [],
   );
   const all = {
     ...{ ...totals, ...(Object.fromEntries(emptied) as Record<string, string>) },
-    ...{ ...fields, ...numbersIn(l, b, fields, seen) },
+    ...{ ...typed, ...numbersIn(l, b, typed, seen) },
   };
-  for (const name of Object.keys(all)) {
+  for (const name of new Set([...Object.keys(all), ...named])) {
     const { acroField } = form.getField(name);
     for (const { dict } of [acroField, ...acroField.getWidgets()])
       free.set(dict, [...(free.get(dict) ?? []), ...OF_FIELD, ...(isKept ? [] : ['DA'])]);
   }
   // Closed by a signature that is gone, a field is open now, and nothing else of its kind may be another one.
-  const opened = isAdded ? [] : openedIn(l, a, was, Object.keys(fields));
+  const opened = isAdded ? [] : openedIn(l, a, was, named);
   for (const x of opened) {
     const y = b.getForm().getFieldMaybe(x.getName());
     if (y?.isReadOnly() !== false || x.acroField.getFlags() !== (y.acroField.getFlags() | 1))
       throw failed(`"${x.getName()}" is still closed, or another field`);
     free.set(x.acroField.dict, [...(free.get(x.acroField.dict) ?? []), 'Ff']);
   }
-  for (const name of Object.keys(fields))
+  for (const name of named)
     if (!isAdded && form.getField(name).isReadOnly() && !opened.some((x) => x.getName() === name))
       throw failed(`"${name}" was closed by the form`);
   same(l, a, b, free, out.whole);

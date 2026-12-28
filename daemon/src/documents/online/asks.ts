@@ -2,7 +2,7 @@ import type { NamedFile } from '../../connections/files/which.ts';
 import { isInExcel } from '../../connections/files/excel.ts';
 import type { Proof } from '../../connections/files/types.ts';
 import type { Separator } from '../csv/read.ts';
-import { type CellChange, type LocalChange, type TextChange, valuesOf } from '../edits.ts';
+import { type CellChange, type LocalChange, type TextChange, beginsAsFormula, valuesOf } from '../edits.ts';
 import type { ByCode } from '../editor.ts';
 import type { OwnersWord } from '../signed.ts';
 import type { Change } from '../work.ts';
@@ -19,6 +19,7 @@ export type OnlineChange =
       isCopy?: boolean;
       separator?: Separator;
       onSigned?: OwnersWord;
+      signs?: true;
       byCode?: ByCode;
     }
   | {
@@ -28,6 +29,7 @@ export type OnlineChange =
       change: TextChange;
       isUntracked: boolean;
       onSigned?: OwnersWord;
+      signs?: true;
     };
 /** What a tool asks for of a file at a service. */
 export type OnlineEditAsk = OnlineChange | { op: 'undo'; editId: string };
@@ -53,11 +55,18 @@ export function extraIn(ask: OnlineChange): string | null {
 
 /** The change as it is made on a file here. */
 export function changeOf(ask: OnlineChange, changes: LocalChange[], isUntrusted: boolean): Change {
-  const onSigned = ask.onSigned === undefined ? {} : { onSigned: ask.onSigned };
+  const onSigned = {
+    ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
+    ...(ask.signs === true ? { signs: ask.signs } : {}),
+  };
   if (ask.op === 'online_text')
     return { op: 'text', change: ask.change, isUntracked: ask.isUntracked, ...onSigned };
-  const { separator } = ask;
-  const how = { formulasAsText: isUntrusted, ...(separator === undefined ? {} : { separator }) };
+  const { separator, byCode } = ask;
+  const how = {
+    // The tool lets only a text begin like a formula (`typedValue`).
+    formulasAsText: isUntrusted || (byCode === undefined && changes.flatMap(valuesOf).some(beginsAsFormula)),
+    ...(separator === undefined ? {} : { separator }),
+  };
   return { op: 'cells', changes, ...how, ...onSigned };
 }
 

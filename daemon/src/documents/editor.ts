@@ -15,10 +15,11 @@ import {
   asNamed,
   holdOf,
   isFree,
+  isUnopened,
   joined,
   nameOf,
+  readable,
   requireOpen,
-  writable,
 } from '../tools/files/parts.ts';
 import { isDigest } from '../tools/files/read.ts';
 import { lookAt } from '../tools/files/reading.ts';
@@ -30,16 +31,25 @@ import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
-import { type DiffLine, type LocalChange, type TextChange, arrangedOf, valuesOf } from './edits.ts';
+import {
+  type DiffLine,
+  type LocalChange,
+  type TextChange,
+  arrangedOf,
+  beginsAsFormula,
+  valuesOf,
+} from './edits.ts';
 import { type DocFile, docFile, madeFile } from './files.ts';
+import { SOURCES } from './request.ts';
 import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
 import { DocFault, LOCKED } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
-import { requireOwner } from './order.ts';
+import { isOrdered, requireOwner } from './order.ts';
 import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
 import type { FieldValues, FilledField } from './pdf/change.ts';
 import type { DocSource, DocText } from './reader.ts';
 import { onlineFile } from './online/source.ts';
+import type { OnlineChange } from './online/asks.ts';
 import { tellingWaits } from './online/waiting.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Change } from './work.ts';
@@ -63,8 +73,9 @@ export type EditAsk =
       changes: LocalChange[];
       separator?: Separator;
       isCopy: boolean;
-      /** What the owner has said of this file, where it looks signed (R-548). */
+      /** What the owner has said of this file, where it looks signed (R-548), and whether they have ordered to sign it (R-710). */
       onSigned?: OwnersWord;
+      signs?: true;
       byCode?: ByCode;
     }
   | {
@@ -74,8 +85,18 @@ export type EditAsk =
       change: TextChange;
       isUntracked: boolean;
       onSigned?: OwnersWord;
+      signs?: true;
     }
-  | { op: 'fill'; path: DocSource; fields: FieldValues; onSigned?: OwnersWord; to: string }
+  | {
+      op: 'fill';
+      path: DocSource;
+      fields: FieldValues;
+      onSigned?: OwnersWord;
+      signs?: true;
+      /** The picture of the owner's signature, for one field. */
+      signature?: { path: DocSource; field: string };
+      to: string;
+    }
   | {
       op: 'pages';
       path: DocSource;
@@ -84,7 +105,7 @@ export type EditAsk =
       onSigned?: OwnersWord;
       to: string;
     }
-  | { op: 'make'; file: NewFile; to: string }
+  | { op: 'make'; file: NewFile; signs?: true; to: string }
   /** Bytes that were made and checked elsewhere (L50) and lie in the store. `says`: how, for whoever is asked. */
   | {
       op: 'given';
@@ -146,7 +167,10 @@ export interface Edited {
  */
 export interface Formats {
   /** `isUntrusted`: words of somebody else are in it, so nothing in it becomes a formula. */
-  build(file: NewFile, o: { isUntrusted: boolean; signal: AbortSignal }): Promise<Built>;
+  build(
+    file: NewFile,
+    o: { isUntrusted: boolean; signal: AbortSignal; pictures?: readonly Uint8Array[] },
+  ): Promise<Built>;
   read: DocText['read'];
   /** The file with the change, always as new bytes. `told` says what was not found or shows old numbers. */
   patch(file: { name: string; bytes: Uint8Array }, change: Change, signal: AbortSignal): Promise<Built>;
@@ -212,8 +236,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 
   async build(file: NewFile, o: Parameters<Formats['build']>[1]): Promise<Built> {
-    const { isUntrusted } = o;
-    return built(await this.#work({}, { op: 'make', file, isUntrusted }, o).catch(told));
+    const { isUntrusted, pictures = [] } = o;
+    if (pictures.length > SOURCES.length)
+      throw new XinuError('too_large', `a document takes ${SOURCES.length} pictures at most`);
+    const files = Object.fromEntries(
+      pictures.map((bytes, i) => [SOURCES[i], madeFile(`picture ${i + 1}.jpg`, bytes)]),
+    ) as Sources;
+    const made = { ...file, ...(pictures.length === 0 ? {} : { pictures: pictures.length }) } as NewFile;
+    return built(await this.#work(files, { op: 'make', file: made, isUntrusted }, o).catch(told));
   }
   async patch(
     file: { name: string; bytes: Uint8Array },
@@ -239,6 +269,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...{ bytes: done.made, tag: done.tag, beforeTag: done.tags.input ?? '', ...of },
       isSigned: of.told['takenOut'] !== undefined || isUnsure,
     };
+  }
+
+  /**
+   * It signs for the owner, and nothing that they wrote or said led to this run. Then they are asked once, and with their
+   * order it is done (R-710).
+   */
+  isSignedUnasked(ask: EditAsk | OnlineChange, ctx: Pick<ToolContext, 'runId'>): boolean {
+    return 'signs' in ask && ask.signs === true && !isOrdered(this.#p.store(), ctx.runId);
   }
 
   /** Whether it is written outside of the workspace. Throws for a place where nothing may be written. */
@@ -321,7 +359,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
   /** The bytes stay; the place and whether anybody has to be asked are looked at afresh. */
   async #again(plan: Plan, ask: EditAsk, ctx: ToolContext): Promise<Plan> {
-    const at = writable(this.#p.files(), plan.at.real, ctx.runId);
+    const at = readable(this.#p.files(), plan.at.real, ctx.runId);
     if (at.real !== plan.at.real || at.zone !== plan.at.zone || at.folderId !== plan.at.folderId)
       throw new XinuError('conflict', 'the folder is not what it was; nothing was changed');
     return { ...plan, ...(await this.#judge({ ...plan, at }, ask, ctx)) };
@@ -349,7 +387,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (ask.op === 'make') {
       const { file, to } = ask;
       const at = this.#newPlace(to, file.kind, ctx);
-      const change: Change = { op: 'make', file, isUntrusted: context.untrusted };
+      const given = 'sheets' in file ? file.sheets.flatMap((s) => s.rows.flat()) : [];
+      const change: Change = {
+        ...{ op: 'make', file, ...signsOf(ask) },
+        // The tool lets only a text begin like a formula (`typedValue`).
+        isUntrusted: context.untrusted || given.some(beginsAsFormula),
+      };
       const done = await this.#work({}, change, ctx);
       const open = done.answer['open'];
       return this.#placed(ask, ctx, {
@@ -362,7 +405,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if ('onSigned' in ask && ask.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const source = await this.#source(ask.path, ctx);
     const change = changeOf(ask, context.untrusted);
-    const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
+    const second = ask.op === 'pages' ? ask.add : ask.op === 'fill' ? ask.signature : undefined;
+    const other = second === undefined ? null : await this.#source(second.path, ctx);
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
     let done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
     const { journal } = this.#p;
@@ -375,14 +419,16 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       await source.file.knownOf(beforeTag),
       ...(other === null ? [] : [await other.file.knownOf(done.tags.other ?? '')]),
     ];
-    // An answer names what stands in the file, so the conversation must have it already.
+    // An answer names what stands in the file, so the conversation must have it already. Of a picture it says nothing.
     if (
-      known.some(
-        ({ labels }) =>
-          (labels.private && !context.private) ||
-          (labels.untrusted && !context.untrusted) ||
-          (isFromOutside(labels) && !isFromOutside(context)),
-      )
+      known
+        .slice(0, ask.op === 'fill' ? 1 : 2)
+        .some(
+          ({ labels }) =>
+            (labels.private && !context.private) ||
+            (labels.untrusted && !context.untrusted) ||
+            (isFromOutside(labels) && !isFromOutside(context)),
+        )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
     const { pictures } = done.answer;
@@ -491,15 +537,17 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
   /** Undo gives nothing out of a folder that the owner has closed since (as the keeper of plain files, `kept.ts`). */
   #stillOpen(path: string, ctx: ToolContext): Resolved {
+    const closed = new XinuError(
+      'policy_blocked',
+      `the folder of ${basename(path)} is not open for writing now, so nothing was put back. Tell the owner: once they open it for writing again, this edit can be undone while the version before is kept`,
+    );
     try {
-      return writable(this.#p.files(), path, ctx.runId);
+      const at = readable(this.#p.files(), path, ctx.runId);
+      if (!isUnopened(at)) return at;
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
-      throw new XinuError(
-        'policy_blocked',
-        `the folder of ${basename(path)} is not open for writing now, so nothing was put back. Tell the owner: once they open it for writing again, this edit can be undone while the version before is kept`,
-      );
     }
+    throw closed;
   }
 
   async #earlier(tag: string, ctx: ToolContext, isGone = notKept): Promise<Buffer> {
@@ -530,12 +578,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     // What the conversation has read since has no part in a change that code makes.
     const labels = codeOf(ask) === undefined ? joined([plan.labels, p.labels(ctx.threadId)]) : plan.labels;
     const { at } = plan;
-    if (at.zone !== 'folder_write') return { keeps: true, isPlain: false, starts: undefined, labels };
+    if (at.inWorkspace !== undefined) return { keeps: true, isPlain: false, starts: undefined, labels };
     // An editor or an agent finds it by the name that the bot gave, too, when that leads there through a link.
     const given = 'to' in ask ? ask.to : 'path' in ask ? ask.path : at.real;
     const named = join(dirname(asNamed(given, at.real)), basename(at.real));
     const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
-    const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
+    const keeps = !isUnopened(at) && p.kept.hasRoomFor(plan.old?.data.length ?? 0);
     // Whoever has rows taken out or moved sees which ones before it happens (rule 15b).
     const isArranged = ask.op === 'cells' && arrangedOf(ask.changes) !== null;
     const isPlain = keeps && what.isPlain && !reachesOut(plan.told) && !isArranged;
@@ -578,7 +626,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (!isFree(at))
       throw new XinuError(
         'policy_blocked',
-        `${path} is in no folder that the owner has opened. Ask for it as an attachment, or for its folder to be opened`,
+        `${path} is in no folder that the owner has opened. Take a copy into your workspace first (files_write, move), and work on that`,
       );
     return { file, at };
   }
@@ -595,7 +643,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   #newPlace(path: string, kind: string, ctx: ToolContext): Resolved {
     if (extname(path).toLowerCase() !== `.${kind}`)
       throw new XinuError('invalid_argument', `the name of the new file must end in .${kind}`);
-    const at = writable(this.#p.files(), path, ctx.runId);
+    const at = readable(this.#p.files(), path, ctx.runId);
     if (isThere(at.real))
       throw new XinuError('conflict', `${path} is there already. Give the new file another name`);
     return at;
@@ -625,13 +673,13 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         named.endsWith(tail) &&
         /^\d{4}-\d\d-\d\d(?: \d+)?$/.test(named.slice(head.length, -tail.length));
       if (isOne && !isThere(allowed)) {
-        const copy = writable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId);
+        const copy = readable(p, isBeside ? join(dirname(at.real), named) : named, ctx.runId);
         if (copy.real === allowed) return copy;
       }
     }
     for (let n = 1; ; n++) {
       const file = `${stem} (${word} ${day}${n === 1 ? '' : ` ${n}`})${kind}`;
-      const copy = writable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
+      const copy = readable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
       if (!isThere(copy.real)) return copy;
     }
   }
@@ -659,7 +707,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (baseTag !== undefined && done.tags.input !== baseTag) throw changedSince();
     const tag = sha256(made);
     const { input } = files;
-    const next = madeFile(input?.name ?? `new.${done.kind}`, made);
+    const isNew = change.op === 'make' || input === undefined;
+    const next = madeFile(isNew ? `new.${done.kind}` : input.name, made);
     const { stated } = done;
     const checked = await parser.work(
       { ...files, next },
@@ -764,8 +813,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       await replaceFile(at.real, next, { old: old?.sha256 ?? null, folders: true });
       return 'written';
     }
-    const { real: path, folderId } = at;
-    if (folderId === undefined) throw new XinuError('policy_blocked', 'this lies in no folder of the owner');
+    const { real: path, folderId = '' } = at;
     if (isFromOutside(labels)) p.outside.note([{ path, folderId, sha256: tag }]);
     const hold = holdOf(p, [at], ctx);
     const mayGo = (): void => {
@@ -802,6 +850,7 @@ const built = ({ made, tag, answer }: Written): Built => ({
   ),
 });
 
+const signsOf = ({ signs }: { signs?: true }): { signs?: true } => (signs === true ? { signs } : {});
 const codeOf = (ask: EditAsk): ByCode | undefined => (ask.op === 'cells' ? ask.byCode : undefined);
 
 /** Whether the new file hands something on, or takes something in, as soon as somebody opens it. */
@@ -854,18 +903,22 @@ function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' | 'given' }>, isUn
         op: 'cells',
         changes,
         ...(onSigned === undefined ? {} : { onSigned }),
-        formulasAsText: isUntrusted,
+        ...signsOf(ask),
+        // The tool lets only a text begin like a formula (`typedValue`).
+        formulasAsText:
+          isUntrusted || (codeOf(ask) === undefined && changes.flatMap(valuesOf).some(beginsAsFormula)),
         ...(separator === undefined ? {} : { separator }),
       };
     }
     case 'text':
       return {
-        ...{ op: 'text', change: ask.change, isUntracked: ask.isUntracked },
+        ...{ op: 'text', change: ask.change, isUntracked: ask.isUntracked, ...signsOf(ask) },
         ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
       };
     case 'fill':
       return {
-        ...{ op: 'fill', fields: ask.fields },
+        ...{ op: 'fill', fields: ask.fields, ...signsOf(ask) },
+        ...(ask.signature === undefined ? {} : { picture: ask.signature.field }),
         ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
       };
     case 'pages': {

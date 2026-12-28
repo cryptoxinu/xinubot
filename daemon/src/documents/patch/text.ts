@@ -410,10 +410,10 @@ export interface PatchedText {
 export function patchText(
   bytes: Buffer,
   change: TextChange,
-  o: { isUntracked: boolean; onSigned?: OwnersWord },
+  o: { isUntracked: boolean; onSigned?: OwnersWord; signs?: true },
 ): PatchedText {
   const parts = new Parts(bytes);
-  const unsigned = new Unsigned(parts, o.onSigned);
+  const unsigned = new Unsigned(parts, o.onSigned, o.signs);
   const main = parts.links('').find((l) => l.type === 'officeDocument')?.part;
   if (main === undefined) throw broken('it is no Office file');
   const isSlide = /<(?:[\w.-]+:)?presentation[\s>]/.test(parts.text(main));

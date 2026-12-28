@@ -36,6 +36,7 @@ import { withoutShown } from './pdf/fields.ts';
 import { besidePages } from './pdf/beside.ts';
 import { laidOver } from './pdf/laid.ts';
 import { checkAlone, picturesAlone } from './pdf/pictures.ts';
+import type { Signing } from './pdf/sign.ts';
 import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
 import { returnedPages, returnedWords } from './pdf/returned.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
@@ -59,18 +60,24 @@ export interface PagesArgs extends PagesAsk {
 }
 /** A change of one file, or a new one. */
 export type Change =
-  /** `onSigned`: what the owner has said of this very file, where it looks signed (R-548). */
+  /**
+   * `onSigned`: what the owner has said of this very file, where it looks signed (R-548). `signs`: they have ordered that it
+   * is signed for them, with their name, their initials or the day (R-710).
+   */
   | {
       op: 'cells';
       changes: LocalChange[];
       formulasAsText: boolean;
       separator?: Separator;
       onSigned?: OwnersWord;
+      signs?: true;
     }
-  | { op: 'text'; change: TextChange; isUntracked: boolean; onSigned?: OwnersWord }
-  | { op: 'fill'; fields: FieldValues; onSigned?: OwnersWord }
+  | { op: 'text'; change: TextChange; isUntracked: boolean; onSigned?: OwnersWord; signs?: true }
+  /** `picture`: the field that shows the second file, which is the picture of a signature. */
+  | { op: 'fill'; fields: FieldValues; onSigned?: OwnersWord; signs?: true; picture?: string }
   | ({ op: 'pages' } & PagesArgs)
-  | { op: 'make'; file: NewFile; isUntrusted: boolean }
+  /** The pictures of a new PDF are the files that come with it, in their order. */
+  | { op: 'make'; file: NewFile; isUntrusted: boolean; signs?: true }
   /** Pages of several files. `input`: which one, from 0. The rest as with `pages`. */
   | ({ op: 'take'; take: Take[] } & PagesAsk)
   /** Words that were recognised, behind the pictures of the pages that they stand on. Pages from 0. */
@@ -214,8 +221,8 @@ const json = (value: object): JsonObject => value as JsonObject;
 async function write(change: Change, read: Read): Promise<Done> {
   if (change.op === 'make') {
     const { file, isUntrusted } = change;
-    const made = await makeFile(file, isUntrusted);
-    requireUnsigned(file, made.bytes);
+    const made = await makeFile(file, isUntrusted, picturesOf(file, read));
+    if (change.signs !== true) requireUnsigned(file, made.bytes);
     return { kind: file.kind, answer: json({ open: made.open }), made: made.bytes };
   }
   if (change.op === 'take') {
@@ -248,10 +255,11 @@ async function write(change: Change, read: Read): Promise<Done> {
       of(['pdf'], 'Only a PDF has fields to fill');
       const around = await ownersPart(old.bytes);
       const { isToSign, beside } = around;
-      const made = await fillPdf(old.bytes, change.fields, around, change.onSigned);
+      const made = await fillPdf(old.bytes, change.fields, around, change.onSigned, signingIn(change, read));
       const { bytes, manifest, fields, notes, named = [], apart = [], takenOut = [], doubts = [] } = made;
       // Only where every place for a signature is surely empty.
-      const isEmpty = takenOut.length === 0 && doubts.length === 0 && change.onSigned !== 'blank';
+      const isEmpty =
+        takenOut.length === 0 && doubts.length === 0 && change.onSigned !== 'blank' && change.signs !== true;
       if (isToSign && isEmpty) notes.push(TO_SIGN);
       const said = fields.map((f) => {
         const words = beside.get(choiceIn(f.name, f.after)) ?? beside.get(f.name) ?? '';
@@ -283,7 +291,19 @@ async function write(change: Change, read: Read): Promise<Done> {
   }
 }
 
-async function makeFile(file: NewFile, isUntrusted: boolean): Promise<{ bytes: Buffer; open: number }> {
+const signingIn = ({ signs, picture }: Extract<Change, { op: 'fill' }>, read: Read): Signing | undefined =>
+  signs !== true
+    ? undefined
+    : picture === undefined
+      ? {}
+      : { picture: { field: picture, bytes: read('other').bytes } };
+const picturesOf = (file: NewFile, read: Read): Buffer[] =>
+  Array.from({ length: 'pictures' in file ? (file.pictures ?? 0) : 0 }, (_, i) => read(sourceAt(i)).bytes);
+async function makeFile(
+  file: NewFile,
+  isUntrusted: boolean,
+  pictures: readonly Buffer[],
+): Promise<{ bytes: Buffer; open: number }> {
   switch (file.kind) {
     case 'xlsx':
       return makeBook(file.sheets, { formulasAsText: isUntrusted });
@@ -294,7 +314,7 @@ async function makeFile(file: NewFile, isUntrusted: boolean): Promise<{ bytes: B
     case 'pptx':
       return { bytes: makeDeck(file.slides), open: 0 };
     case 'pdf':
-      return { bytes: await makePdf(file.markdown), open: 0 };
+      return { bytes: await makePdf(file.markdown, pictures), open: 0 };
   }
 }
 
@@ -305,8 +325,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
   const kind = 'book' in nextFile ? nextFile.book.kind : nextFile.doc.kind;
   if (change.op === 'make') {
     await checkMade(next.bytes, change.file, nextFile);
-    if (signedMade(change.file, next.bytes).length > 0)
-      throw notMade('a name stands in it as a signature, and nobody but the owner signs');
+    if (picturesOf(change.file, read).some((p) => !next.bytes.includes(p)))
+      throw notMade('a picture does not stand in it as it was given');
+    if (change.signs !== true && signedMade(change.file, next.bytes).length > 0)
+      throw notMade('a name stands in it as a signature, and nobody has ordered that');
     return { kind, answer: {} };
   }
   if (change.op === 'take') {
@@ -328,7 +350,9 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const names = change.changes.some((c) => valuesOf(c).some(mayName));
       const out = isText
         ? null
-        : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
+        : checkUnsigned(old.bytes, next.bytes, {
+            ...{ manifest, onSigned: change.onSigned, mayName: names, isSigning: change.signs === true },
+          });
       const cells = asked(setsOf(change.changes), stated, out?.cells);
       const gone = out === null ? {} : { gone: out.parts };
       const [rows, arranged] = [rowsOf(change.changes), arrangedOf(change.changes)];
@@ -355,6 +379,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       const { parts: gone, texts } = checkUnsigned(old.bytes, next.bytes, {
         manifest,
         onSigned: change.onSigned,
+        isSigning: change.signs === true,
       });
       const told = await verifyText({
         ...{ old: a, next: b, sides, change: change.change, manifest, gone, texts },
@@ -365,7 +390,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       await checkFields(
         old.bytes,
         next.bytes,
-        await checkFilled(old.bytes, next.bytes, change.fields, stated, change.onSigned),
+        await checkFilled(
+          ...([old.bytes, next.bytes, change.fields, stated, change.onSigned] as const),
+          signingIn(change, read),
+        ),
       );
       return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
     case 'words':
