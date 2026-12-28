@@ -48,18 +48,19 @@ export const ownerWords = (r: Reader, runId: string, after = -1): string =>
       )
       .all([runId, after]),
   );
-/** All that they have said in the talk that this run is of, whichever run heard it, after the event with this number. */
-export const ownerWordsSince = (r: Reader, runId: string, seq: number): string =>
+/** What the owner said after the event, in the talk or just to this run. */
+export const ownerWordsSince = (r: Reader, runId: string, seq: number, scope: 'talk' | 'run'): string =>
   typedIn(
     r
       .prepare(
         `SELECT m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
            JOIN devices d ON d.id = m.device_id
+           JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
          WHERE e.type = 'message.created' AND e.seq > ?2 AND ${BY_HAND}
-           AND e.thread_id = (SELECT thread_id FROM runs WHERE id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1))
+           AND e.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
          ORDER BY e.seq`,
       )
-      .all([runId, seq]),
+      .all([runId, seq, scope]),
   );
 
 type Word = { word: string; audience: string };

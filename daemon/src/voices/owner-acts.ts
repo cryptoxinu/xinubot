@@ -88,7 +88,7 @@ export function keptByOwner(r: Reader, d: Draft, runId: string): Theirs | null {
   if (now.isHeld) return 'see_first';
   const talk = talkOf(r, runId);
   const since = (n: number, threadId: string): Wish =>
-    wishOf(ownerWordsSince(r, runId, n), readers, threadId === talk);
+    wishOf(ownerWordsSince(r, runId, n, 'talk'), readers, threadId === talk);
 
   for (const act of actsOn(r, d)) {
     const about = d.context.recipients.filter((p) => act.people.some((q) => isSame(p, q)));
@@ -110,5 +110,5 @@ export function keptByOwner(r: Reader, d: Draft, runId: string): Theirs | null {
 /** Whether a bot may put another text in the place of this one. One that the owner has had a hand in is theirs to give back. */
 export function mayBeReplaced(r: Reader, { context }: Draft, runId: string): boolean {
   const { touched, acted } = context;
-  return touched !== true || (acted !== undefined && asksForAnother(ownerWordsSince(r, runId, acted)));
+  return touched !== true || (acted !== undefined && asksForAnother(ownerWordsSince(r, runId, acted, 'run')));
 }

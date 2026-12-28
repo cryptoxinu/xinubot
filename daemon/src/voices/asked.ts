@@ -1,7 +1,6 @@
 import { namesHandle } from './addresses.ts';
 import { plain, wordsOf } from './normalise.ts';
 import { TITLE } from './prompt.ts';
-import { aboutStyle } from './remarks.ts';
 
 /*
  * What the owner wants sent, and what they want to see first, read by code in their own words. A permission sends nothing
@@ -34,7 +33,7 @@ const ASKING =
   `^(?:${FILLER}[\\s,]+)*(?:(?:can|could|would|will) you\\s+|you (?:can|may|should|must)\\s+` +
   `|i(?: would|'d)? (?:want|need|like) you to\\s+|let's\\s+)?(?:${FILLER}\\s+)*`;
 const REQUEST = new RegExp(`${ASKING}${VERB}\\b`, 'iu');
-const REWRITE = new RegExp(`${ASKING}(?:write|${CHANGE})\\b`, 'iu');
+
 const NOT = "(?:don't|do not|never|not|won't|no need to|stop|without)";
 const REFUSAL = new RegExp(`\\b${NOT}\\s+(?:[\\p{L}']+\\s+){0,2}?${VERB}(?:ing|ting)?\\b`, 'iu');
 const NO = /^(?:no|nope|stop|wait|hold on|cancel(?: (?:it|that))?|forget (?:it|that)|leave it)$/i;
@@ -78,7 +77,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
     return (
       namesHandle(clause, handle) || names.some((n) => plain(clause).includes(plain(n).split(' ')[0] ?? ''))
     );
-  const address = request.replace(/^(?:\s+(?:it|back|again|to))*/iu, '').trimStart();
+  const address = request.replace(/^(?:\s+(?:it|back|again|to)(?=\s))*/iu, '').trimStart();
   if (namesHandle(address.split(/\s/u)[0] ?? '', handle)) return true;
   const between =
     "(?:\\s+(?i:it|back|again|to|a|an|the|another|one|more|new|short|quick|second|mail|e-?mail|message|text|reply|answer|note|line))*\\s+(?:\\p{Lu}[\\p{L}'-]*(?:\\s\\p{Lu}[\\p{L}'-]*)?(?:,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*))*";
@@ -131,9 +130,18 @@ const namesSomebody = (clause: string): boolean =>
 export const isAsked = ({ isHeld, isAll, who }: Wish, needed: readonly string[]): boolean =>
   !isHeld && (isAll || (needed.length === 0 ? who.size > 0 : needed.every((h) => who.has(h))));
 
-/** Whether they want another text in the place of one: what it is to say, how, or that it is written at all. */
-export const asksForAnother = (said: string): boolean =>
-  aboutStyle(said) !== null ||
-  sentencesOf(said)
-    .flatMap(clausesOf)
-    .some((c) => REWRITE.test(c));
+// A request to write something else, or a remark about style, cannot give away an edit.
+const REWORD = '(?:write|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|say|make)';
+const WHAT = '(?:it|this|that|the (?:draft|reply|message|wording|text|answer))';
+const REWRITE = new RegExp(`${ASKING}(?:try again|write to .+ instead|${REWORD} ${WHAT})\\b`, 'iu');
+const KEEP = new RegExp(`\\b${NOT}\\b`, 'iu');
+
+/** Whether the owner wants another text in place of this one. A later cancellation counts too. */
+export function asksForAnother(said: string): boolean {
+  let asked = false;
+  for (const clause of sentencesOf(said).flatMap(clausesOf)) {
+    if (NO.test(clause) || KEEP.test(clause)) asked = false;
+    else if (REWRITE.test(clause)) asked = true;
+  }
+  return asked;
+}
