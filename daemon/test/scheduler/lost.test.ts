@@ -56,7 +56,7 @@ for (const gone of KEYS) {
     const { lab, feed, come, state } = await waiting(t);
     lab.scripts.answer = ({ input }) => {
       feed.holds = (keys) => ({ keys: keys.filter((k) => k !== gone) });
-      const said = input.events.map((e) => String(e['key'])).join(' and ');
+      const said = eventsOf([input]).flat().join(' and ');
       return { result: 'report', text: `New: ${said}.`, state: said };
     };
     await come();

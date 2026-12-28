@@ -271,12 +271,18 @@ test('tg.leave_waits: told to wait it leaves the group later, and says so only w
   const { d, api } = x;
   await d.thread();
   const { bot } = await connectTelegram(x);
-  api.thenRefuses.set('leaveChat', [refuses(429, 'Too Many Requests', { retry_after: 20 })]);
+  api.thenRefuses.set('leaveChat', [refuses(429, 'Too Many Requests', { retry_after: 47 })]);
+  const before = d.due();
+  const isWait = (at: number): boolean => {
+    const left = at - d.host.clock.elapsed();
+    return !before.includes(at) && left > 45_000 && left <= 47_000;
+  };
   api.add(bot, { id: -1_000_001, title: 'The crew' });
-  await until('it was asked', () => api.count('leaveChat') === 1);
-  await d.waited(10_000);
+  // That it was asked is not enough: time that passes before the bot waits is not of its wait.
+  await until('it waits', () => d.due().some(isWait));
+  await d.waited(40_000);
   assert.deepEqual([notices(d), api.count('leaveChat')], [[], 1]);
-  await d.waited(11_000);
+  await d.waited(8000);
   await quiet(x, bot);
   assert.equal(api.count('leaveChat'), 2);
   assert.deepEqual(

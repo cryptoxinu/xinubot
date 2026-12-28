@@ -99,6 +99,8 @@ export interface WholeDaemon {
   later(ms: number): void;
   /** So much time has passed at once, and what waited for a moment in it is called, as the timers of a computer do. */
   waited(ms: number): Promise<void>;
+  /** When each thing that waits goes on, by the clock of the host that nobody can set. */
+  due(): number[];
   /** The owner, or a time server, sets the time of day. No time passes. */
   setClock(by: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
@@ -526,6 +528,7 @@ export async function wholeDaemon(
         await Promise.resolve();
       }
     },
+    due: () => [...timers].map((x) => x.at),
     setClock: (by) => void (off += by),
     stop,
     signIn: () =>
