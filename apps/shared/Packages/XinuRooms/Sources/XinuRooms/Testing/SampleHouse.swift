@@ -112,13 +112,19 @@
           }
         }
       }
-      let garden = house.id("Terrace and winter garden speaker")
-      house.change("Children’s room speaker") {
-        $0.state[0].value = .object([
-          "play": .string("playing"), "volume": .integer(50), "with": .array([.string(garden)]),
-          "title": .string("Suite for Strings and a Very Small Orchestra, Second Movement"),
-          "by": .string("The Samples with the Choir of the Old Town and Many Friends"),
-        ])
+      let both: [(name: String, volume: Int64)] = [
+        ("Children’s room speaker", 50), ("Terrace and winter garden speaker", 18),
+      ]
+      for (speaker, other) in zip(both, both.reversed()) {
+        let with = house.id(other.name)
+        house.change(speaker.name) {
+          $0.state[0].value = .object([
+            "play": .string("playing"), "volume": .integer(speaker.volume),
+            "with": .array([.string(with)]),
+            "title": .string("Suite for Strings and a Very Small Orchestra, Second Movement"),
+            "by": .string("The Samples with the Choir of the Old Town and Many Friends"),
+          ])
+        }
       }
       house.change("Workshop speaker") {
         $0.state[0].value = .object([
