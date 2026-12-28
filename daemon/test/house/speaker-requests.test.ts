@@ -19,10 +19,10 @@ async function rooms(t: TestContext, together: boolean) {
   kitchen.tracks.push({ title: 'Third song' }, { title: 'Fourth song' });
   const bath = speakers.speaker('Bath');
   if (together) speakers.joins(bath, kitchen);
-  const gate = { before: (_action: string): Promise<void> => Promise.resolve() };
+  const gate: { before?: (action: string) => Promise<void> } = {};
   t.mock.method(ByNear.prototype, 'ask', async (thing: string, { soap }: NearQuestion) => {
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
-    await gate.before(action);
+    await gate.before?.(action);
     return speakers.answer(thing.slice('sonos:'.length), action, soap?.body ?? '');
   });
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
