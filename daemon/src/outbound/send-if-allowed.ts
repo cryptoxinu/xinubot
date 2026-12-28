@@ -27,7 +27,7 @@ import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
 import { refusalOf, waysOf } from './senders.ts';
-import { heldBack } from './words.ts';
+import { heldBack, heldFor } from './words.ts';
 
 const EXPIRES_MS = 60 * 60_000;
 /** For each thing that is asked outside before the answer. */
@@ -74,7 +74,10 @@ const not = (code: ErrorCode, why?: string): SentOrNot => ({
 /** All of a draft but what others write on it: a look at its thread, another draft, a try. `keptFor` judges those each time. */
 const ownPart = (d: Draft): unknown => ({
   ...d,
-  context: without(d.context, 'flags', 'notes', 'replySource', 'canSend', 'notSent', 'copies'),
+  context: {
+    ...without(d.context, 'flags', 'notes', 'replySource', 'canSend', 'notSent', 'copies'),
+    ...{ asksWho: undefined, unread: undefined },
+  },
 });
 /** By whom it goes, too: the same person who signs in again can have another right and another address. */
 const isAsNoted = (then: Noted, now: Noted): boolean =>
@@ -114,7 +117,8 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
   const why = grantMaySend(d);
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
-  if (d.context.asksWho === true) return { code: 'needs_approval', why: 'who_writes' };
+  if (d.context.asksWho !== undefined) return { code: 'needs_approval', why: 'who_writes' };
+  if (d.context.unread === true) return { code: 'needs_approval', why: 'unread' };
   const { flags, notes } = d.context;
   if (flags.includes('you_replied')) return { code: 'needs_approval', why: 'you_replied' };
   // The note alone stands there when the thread could not be read again.
@@ -224,7 +228,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
     }
     const d = asNoted(noted);
     const kept = keptFor(d);
-    if (kept !== null) return { came: not(kept.code, kept.why) };
+    if (kept !== null) return { came: not(kept.code, kept.why), card: heldFor(d.context) };
 
     const j = await judged({ ...noted, d }, text, by);
     if ('refused' in j) return j.refused;
@@ -357,6 +361,8 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       });
       if (['confirmed', 'unconfirmed', 'dispatched'].includes(a.state)) return { came: stands(a) };
       const came = not(e instanceof XinuError ? e.code : 'tool_failed', a.stateReason);
+      const { context } = o.store().readTx((r) => draftOfAction(r, o.drafts(), actionId));
+      if (context.asksWho !== undefined || context.unread === true) return { came, card: heldFor(context) };
       // Why it did not go stands on the card since the action ended (`DraftStates`).
       if (e instanceof Unread) return { came, card: UNREAD };
       const copies = e instanceof XinuError ? e.details?.['earlier'] : undefined;

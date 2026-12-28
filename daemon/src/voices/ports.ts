@@ -19,6 +19,12 @@ export interface ThreadSource {
    * text and signature block, masked.
    */
   ownLast(account: Account, to: string[], ref?: ThreadRef): Promise<string[]>;
+  /**
+   * What these people have written there and the owner has not answered, in whatever talk it stands, but for that of `ref`
+   * where `excerpt` reads all of it. It throws when it cannot be read. Without it nobody can say so, and a new message
+   * waits for the owner.
+   */
+  waiting?(account: Account, to: string[], ref?: ThreadRef): Promise<string[]>;
   /** Where those are from. Without it they are the owner's own words from this account. */
   ownLabels?(account: Account, to: string[]): Labels;
 }

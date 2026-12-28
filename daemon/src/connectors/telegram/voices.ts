@@ -79,6 +79,17 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       throw e;
     }
   },
+  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
+    // One chat is one talk, and `excerpt` has read it.
+    if (thread !== undefined) return [];
+    const a = telegram.row(account.id);
+    const found: string[] = [];
+    for (const chat of new Set(to)) {
+      const { items } = await telegram.of(a).history(a, chat, null, MOST_READ);
+      found.push(...unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text));
+    }
+    return found;
+  },
   // Anybody can write to the bot under the name of the owner's account, and what stands there came from outside (rule 4).
   ownLabels: (account: VoiceAccount, to: string[]): Labels => ({
     ...{ spaces: [], private: true, untrusted: true },

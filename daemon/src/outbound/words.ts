@@ -1,4 +1,5 @@
 import type { Action } from '../engine/types.ts';
+import type { DraftContext } from '../voices/types.ts';
 
 /** Those that the owner did themself, or was told of in another way. */
 const UNTOLD = new Set([
@@ -46,3 +47,11 @@ export const heldBack = (why: string): string => {
   const what = 'Xinu Bot did not send this by itself.';
   return words === undefined ? what : `${what} ${words}`;
 };
+/** The same of a draft that waits because of who asks, or because nobody could read whether they do (R-547, point 6). */
+export function heldFor({ asksWho, unread }: Pick<DraftContext, 'asksWho' | 'unread'>): { notSent?: string } {
+  if (typeof asksWho === 'string') return { notSent: heldBack(`They ask who is writing: “${asksWho}”`) };
+  if (asksWho === true) return { notSent: heldBack('They ask who is writing.') };
+  return unread === true
+    ? { notSent: heldBack('What they wrote last could not be read, so look there before you send it.') }
+    : {};
+}

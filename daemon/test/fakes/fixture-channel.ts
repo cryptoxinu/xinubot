@@ -5,7 +5,12 @@ import { registerRepliedTo, registerSubjectRule } from '../../src/policy/registr
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
 import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
-import { registerPeopleSource, registerTargetBuilder, registerThreadSource } from '../../src/voices/ports.ts';
+import {
+  type ThreadSource,
+  registerPeopleSource,
+  registerTargetBuilder,
+  registerThreadSource,
+} from '../../src/voices/ports.ts';
 import { unanswered } from '../../src/voices/unanswered.ts';
 import type { Account, Attachment, Excerpt, Recipient, ThreadRef } from '../../src/voices/types.ts';
 import { Counting } from '../support/counting.ts';
@@ -104,6 +109,18 @@ export class FixtureChannel {
     this.asked.push('ownLast');
     return Promise.resolve(to.length === 1 ? (this.own.get(to[0] ?? '') ?? []).slice(0, 2) : []);
   }
+  /** What waits for the owner in every conversation with these people, or in the one that is named as the recipient. */
+  waiting(to: string[]): Promise<string[]> {
+    return this.#asks('waiting').then(() => {
+      if (this.down) throw new Error('the fixture cannot be read');
+      const theirs = [...this.threads.values()].filter(
+        (t) => to.includes(t.conversation) || t.people.some((p) => to.includes(p)),
+      );
+      return theirs.flatMap((t) => unanswered(t.messages, (m) => m.from === null).map((m) => m.text));
+    });
+  }
+  /** What it has registered to read by, for a test of a channel that can do less. */
+  readonly sources = new Map<string, ThreadSource>();
   build(
     kind: Kind,
     account: Account,
@@ -143,10 +160,13 @@ export class FixtureChannel {
     return fakeModule('fixture-channel', {
       wire: () => {
         for (const kind of kinds) {
-          registerThreadSource(kind, {
+          const source: ThreadSource = {
             excerpt: (ref, most) => this.excerpt(ref, most),
             ownLast: (account, to) => this.ownLast(account, to),
-          });
+            waiting: (_, to) => this.waiting(to),
+          };
+          this.sources.set(kind, source);
+          registerThreadSource(kind, source);
           registerTargetBuilder(kind, {
             channel: KINDS[kind],
             build: (account, to, subject, thread, files) =>

@@ -106,7 +106,7 @@ function build(h: Host) {
     });
   const catchUp = (id: string): void =>
     later('again', async () => {
-      await pipeline.look(id, true);
+      await pipeline.look(id, 'place');
       await pipeline.again(id, stopping.signal);
     });
   const follow = (events: readonly EventRow[]): void => {
@@ -166,7 +166,7 @@ function build(h: Host) {
       return found !== undefined && (found.space ?? space) === space;
     },
     edit,
-    look: (id) => pipeline.look(id),
+    look: (id) => pipeline.look(id, 'people'),
   });
   onCardAnswer(
     'draft',
