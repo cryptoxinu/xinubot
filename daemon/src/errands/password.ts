@@ -51,6 +51,11 @@ function userOf(e: Errand, lines: readonly LineRow[]): string | undefined {
   return user === '' ? undefined : user;
 }
 
+/** Another name than the vault has it by, since the owner has changed that line: this account gets a password of its own. */
+export function dropOther(tabs: ErrandTabs, e: Errand, lines: readonly LineRow[]): void {
+  const there = tabs.made(e.id);
+  if (there !== undefined && there.user !== userOf(e, lines)) tabs.dropMade(e.id);
+}
 /** What is typed into the fields for a new password of this page. The vault has it when this returns. */
 export async function passwordFor(
   p: ErrandParts,
@@ -61,7 +66,7 @@ export async function passwordFor(
   const fields = map.fields.filter((f) => f.isNew === true);
   const user = userOf(e, o.lines);
   const there = tabs.made(e.id);
-  if (there !== undefined && there.user === user && fits(there.password, fields)) return there.password;
+  if (there !== undefined && fits(there.password, fields)) return there.password;
   const password = passwordThatFits(fields);
   if (password === null)
     throw new XinuError('unsupported', 'the page takes no password that can be made here', {

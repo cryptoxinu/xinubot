@@ -41,6 +41,8 @@ interface Open {
 }
 
 const MOST_PIECES = 6;
+/** In the place of the digest of a file: the field was given the password that was made here. */
+export const MADE_HERE = '';
 /** The password that was made for the new account of a form, and by which name the vault has it. */
 export interface Made {
   password: string;
@@ -110,9 +112,12 @@ export class ErrandTabs {
   keepMade(id: string, made: Made): void {
     this.#made.set(id, made);
   }
-  /** The page is the owner's from here on, and the vault has it. */
+  /** The vault has it, and nothing here goes on with it. A field that still holds it does not hold what it should. */
   dropMade(id: string): void {
     this.#made.delete(id);
+    const there = this.#open.get(id);
+    if (there !== undefined)
+      there.files = new Map([...there.files].filter(([, of]) => of.last !== MADE_HERE));
   }
   /** What a page shows of the password that was typed into it goes no further than here. */
   #without<T extends string | FormFacts>(id: string, seen: T): T {

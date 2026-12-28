@@ -28,6 +28,7 @@ const JOINS: PlayedSite = {
   press: () => ({ page: 1, status: 200 }),
 };
 
+type Do = ReturnType<typeof goesThrough>[number];
 interface Login {
   user?: string;
   password?: string;
@@ -43,15 +44,21 @@ const loginsIn = (d: WholeDaemon): Login[] =>
       ),
     );
 
-async function signsUp(t: TestContext): Promise<{ d: WholeDaemon; forms: PlayedForms; talk: string }> {
+async function signsUp(
+  t: TestContext,
+  {
+    site = JOINS,
+    turns = goesThrough(AT),
+  }: { site?: PlayedSite; turns?: ReturnType<typeof goesThrough> } = {},
+): Promise<{ d: WholeDaemon; forms: PlayedForms; talk: string }> {
   const now: { d?: WholeDaemon } = {};
   const d = await wholeDaemon(
     t,
-    inOrder(() => now.d ?? assert.fail('it has not started'), goesThrough(AT)),
+    inOrder(() => now.d ?? assert.fail('it has not started'), turns),
     { forms: true },
   );
   now.d = d;
-  const forms = playedForms({ [AT]: JOINS });
+  const forms = playedForms({ [AT]: site });
   assert.equal(await d.host.need('errands'), 'ready');
   Object.assign(d.host.port('browser'), forms.browser);
   const talk = await d.thread();
@@ -133,4 +140,32 @@ test('account.no_vault: without the vault nothing is typed that nobody could fin
   assert.deepEqual(forms.sent, []);
   assert.deepEqual(d.rows('SELECT 1 FROM vault_items'), []);
   assert.notEqual(formState(d, id), 'accepted');
+});
+
+test('account.other_address: after a no of the site the owner gives another address, and the vault has the login by that one', async (t) => {
+  const OTHER = 'heron@lark.example';
+  const [open, ask, fill, submit, end] = goesThrough(AT) as [Do, Do, Do, Do, Do];
+  let n = 0;
+  const { d, forms, talk } = await signsUp(t, {
+    site: { ...JOINS, press: () => (++n === 1 ? { page: 0, status: 422 } : { page: 1, status: 200 }) },
+    turns: [open, ask, fill, submit, ask, fill, submit, end],
+  });
+  const id = await fillsForm(d, talk, { Email: MAIL });
+  await signsForm(d, talk);
+  await until('the site has said no', () => formState(d, id) === 'waiting_owner' && forms.sent.length === 1);
+  const { id: card, body } = formCard(d, talk);
+  const field = body.record?.lines.find((l) => l.label === 'Email')?.field ?? assert.fail('it has no line');
+  await d.phone.change('POST', `/cards/${card}/answer`, {
+    answer: {
+      ...{ kind: 'edit', rev: body.record?.rev ?? 0, submit: true },
+      values: [{ field, text: OTHER }],
+    },
+  });
+  await signsForm(d, talk);
+  await until('the account is made', () => formState(d, id) === 'accepted').catch((e: unknown) =>
+    assert.fail(`${String(e)} it is ${formState(d, id)}\n${d.lines.slice(-14).join('')}`),
+  );
+  const [mail, password, again] = forms.sent.at(-1)?.values ?? [];
+  assert.deepEqual([mail, again], [OTHER, password]);
+  assert.deepEqual({ ...loginsIn(d).at(-1) }, { user: OTHER, password });
 });

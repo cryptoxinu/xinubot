@@ -6,9 +6,9 @@ import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import { passwordFor } from './password.ts';
+import { dropOther, passwordFor } from './password.ts';
 import type { ErrandTabs, FileGiven, Look } from './tab.ts';
-import { click, refOf } from './tab.ts';
+import { MADE_HERE, click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
 import type { Errand, ErrandRecord, Field } from './types.ts';
@@ -92,6 +92,7 @@ export async function fillPage(
   let sendsItself = false;
   let refused: string | undefined;
   const given: Given = (field) => tabs.file(e, field);
+  dropOther(tabs, e, lines);
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
@@ -131,7 +132,7 @@ export async function fillPage(
         const act = known ?? (await newPassword(p, tabs, { e, lines, look, f }));
         const sent = await put(p, tabs, { ...o, look, act, f, l });
         touched = true;
-        if (isNew) tabs.gave(e, f.id, { digest: '', is: 'stands' });
+        if (isNew) tabs.gave(e, f.id, { digest: MADE_HERE, is: 'stands' });
         if (f.kind === 'file') {
           look = await tabs.look(e);
           const { file, why } = afterFile(sent, look, l.value);
