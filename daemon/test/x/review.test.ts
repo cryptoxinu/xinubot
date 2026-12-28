@@ -215,16 +215,17 @@ test('x.review: empty reviews for two signed accounts cannot be exchanged', asyn
   assert.equal((await review(tablet, x.account)).looked, false);
 });
 
-test('x.review: matching replies identify their posts without copying the original text or target', async (t) => {
+test('x.review: matching replies identify the published reply before the owner marks one', async (t) => {
   const x = await xDesk(t);
-  const first = x.x.add({ by: x.other, text: 'When on Friday?', names: [x.me.id] });
-  const second = x.x.add({ by: x.other, text: 'When on Sunday?', names: [x.me.id] });
+  const first = x.x.add({ by: x.other, text: 'When on Friday?', names: [x.me.id] }, '12');
+  const second = x.x.add({ by: x.other, text: 'When on Sunday?', names: [x.me.id] }, '13');
   const own = x.x.add({ by: x.me, text: 'The garden opens at one.' });
   const one = await x.draft(TEXT, { answers: first.id });
   const two = await x.draft(TEXT, { answers: second.id });
   const edit = await x.draft(TEXT, { corrects: own.id });
   const post = await x.draft(TEXT);
   assert.equal(one.rev, two.rev);
+  const published = x.x.add({ by: x.me, text: TEXT, answers: second.id });
   const tablet = await restore(x);
   const before = x.x.requests.length;
   const page = await review(tablet, x.account);
@@ -240,12 +241,33 @@ test('x.review: matching replies identify their posts without copying the origin
   check(two, { replyTo: { postId: second.id, author } });
   check(edit, { edits: own.id });
   check(post, { newPost: true });
+  assert.deepEqual(page.posts?.find((p) => p.postId === published.id), {
+    postId: published.id,
+    text: TEXT,
+    url: `https://x.com/${x.me.handle}/status/${published.id}`,
+    at: published.at,
+    replyToPostId: '13',
+  });
+  assert.deepEqual([x.card(one).state, x.card(two).state], ['open', 'open']);
+  const booked = x.booked();
   await review(tablet, x.account, confirm(page, [two]));
   assert.deepEqual(
     [one, two, edit, post].map((d) => x.card(d).state),
     ['open', 'sent', 'open', 'open'],
   );
   assert.equal(x.x.requests.length, before + 1);
+  assert.deepEqual(x.booked(), booked);
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.review: a quote or malformed reply reference adds no destination to a recent post', async (t) => {
+  const x = await xDesk(t);
+  await x.draft(TEXT);
+  x.x.add({ by: x.me, text: TEXT, quotes: '13' });
+  x.x.add({ by: x.me, text: TEXT, answers: '13 extra' });
+  const page = await review(await restore(x), x.account);
+  assert.equal(page.posts?.length, 2);
+  for (const post of page.posts ?? []) assert.ok(!('replyToPostId' in post));
 });
 
 test('x.review: repeating a confirmed operation with a different selection only reads present state', async (t) => {

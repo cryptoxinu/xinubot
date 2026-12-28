@@ -87,9 +87,9 @@ export class FakeX {
     return user;
   }
   /** Somebody has posted, by hand or anywhere else. */
-  add(p: { by: User; text: string; at?: number } & Partial<FakePost>): FakePost {
+  add(p: { by: User; text: string; at?: number } & Partial<FakePost>, postId?: string): FakePost {
     this.#ids += 1;
-    const id = String(this.#ids);
+    const id = postId ?? String(this.#ids);
     const above = this.posts.find((x) => x.id === p.answers);
     const post: FakePost = {
       ...{ at: this.#clock.now(), names: above === undefined ? [] : [above.author], history: [id] },
