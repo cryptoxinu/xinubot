@@ -5,29 +5,24 @@ import { folded } from './values.ts';
 // Whether a mail says that something does not take place any more. The word alone says nothing: nearly every booking has a
 // line on what a cancellation would cost. Whoever finds none asks the owner, so in doubt it is no.
 
-/** It has happened: `Your flight was cancelled`, `Status: storniert`. */
-const STATE =
-  /(?<!\p{L})(?:cancell?ed|called off|storniert|abgesagt|annulliert|annul[eé]e?s?|cancelad[oa]s?|anulad[oa]s?|annullat[oaie]|geannuleerd)(?!\p{L})/u;
+/** It has happened: `Your flight was cancelled`. */
+const STATE = /(?<!\p{L})(?:cancell?ed|called off)(?!\p{L})/u;
 /** A heading or a line that is about nothing else. */
 const NOTICE =
-  /^(?:subject: |betreff: )?(?:[\p{L}\p{N} ]{0,60}: ?)?(?:(?:your |ihre |su |votre |la tua |a sua |uw )?(?:(?:booking|flight|reservation|hotel|train|trip) )?(?:cancellation (?:confirm\p{L}*|notice)|confirmation of (?:your )?cancellation|cancellation of (?:your|flight|booking|reservation)|(?:buchungs)?(?:stornierungs|storno|annullierungs)bestätigung|bestätigung (?:der|ihrer) stornierung|stornierung (?:ihrer|ihres)|confirmaci[oó]n de (?:la |su )?(?:cancelaci[oó]n|anulaci[oó]n)|confirmation (?:de (?:l’|l')|d’|d')annulation|annulation de votre|conferma (?:di |della )?cancellazione|conferma (?:dell’|dell')annullamento|confirmaç[aã]o (?:de|do) cancelamento|annuleringsbevestiging|bevestiging (?:van )?(?:uw |de )?annulering))/u;
+  /^(?:subject: )?(?:[\p{L}\p{N} ]{0,60}: ?)?(?:your )?(?:(?:booking|flight|reservation|hotel|train|trip) )?(?:cancellation (?:confirm\p{L}*|notice)|confirmation of (?:your )?cancellation|cancellation of (?:your|flight|booking|reservation))/u;
 /** What could be, what is not, and what holds for everybody. */
 const NOT_SO = new RegExp(
   [
     String.raw`(?<!\p{L})(?:if|unless|until|when|whenever|once|can|cannot|may|might|could|must|should|would|not|never|any|any\s?time`,
-    'policy|policies|terms|conditions|rules?|insurance',
-    'wenn|falls|sofern|soweit|kann|können|könnte|darf|dürfen|muss|müssen|nicht|kein(?:e|er|en|em)?|bedingungen',
-    'si|puede|pueden|podr[aá]n?|pol[ií]tica|condiciones|peut|peuvent|pourra|pas|conditions|può|possono|non|condizioni',
-    'pode|podem|poder[aá]|não|condiç[oõ]es|als (?:u|je|de)|kan|kunnen|niet|voorwaarden)' +
-      String.raw`(?!\p{L})|can[’']t|n[’']t(?!\p{L})|(?<!\p{L})no (?:se )?(?:cancel|anul|puede)`,
+    'policy|policies|terms|conditions|rules?|insurance)' +
+      String.raw`(?!\p{L})|can[’']t|n[’']t(?!\p{L})|(?<!\p{L})no cancel`,
     // `Cancelled bookings are paid back in ten days.`
-    String.raw`(?<!\p{L})(?:cancell?ed|stornierte|canceladas?|annul[eé]es|annullate) (?:bookings|flights|tickets|reservations|orders|stays|reservas|vuelos)`,
+    String.raw`(?<!\p{L})cancell?ed (?:bookings|flights|tickets|reservations|orders|stays)`,
   ].join('|'),
   'u',
 );
 /** The line in which a ticket names its state. */
-const STATUS =
-  /^(?:(?:booking|reservation|flight|ticket|trip) )?(?:status|buchungsstatus|estado|statut|stato|situação)(?!\p{L})/u;
+const STATUS = /^(?:(?:booking|reservation|flight|ticket|trip) )?status(?!\p{L})/u;
 /** So many lines are the title of a file. */
 const TITLE_LINES = 3;
 
@@ -43,7 +38,7 @@ function sentencesOf(text: string): string[] {
       lines[lines.length - 1] = `${before} ${line}`;
     else lines.push(line);
   }
-  // `Bis zum 5. Mai` goes on after its day.
+  // `Until the 5. May` goes on after its day.
   return lines.flatMap((x) => folded(x).split(/(?<=[.!?;])(?<!(?<!\d)\d{1,2}\.)\s+/)).filter((x) => x !== '');
 }
 
