@@ -285,7 +285,9 @@ private struct WholeLine: View {
         if HomeWords.files(whole).isEmpty {
           WholeChange(text: whole)
         } else {
-          FilesDiff(diff: whole, path: "")
+          FilesDiff(diff: whole, path: "") { slug in
+            model.list?.bots.first { $0.slug == slug }?.name ?? Words.space(slug)
+          }
         }
       }
       .padding(.bottom, Space.m)
