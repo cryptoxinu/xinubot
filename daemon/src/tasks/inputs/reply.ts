@@ -33,10 +33,10 @@ interface ReplySpan {
 }
 
 const QUESTION =
-  /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
+  /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how)(?!\p{L})/iu;
 /** "Is that right?" asks about what was said before it, also on the line above. */
 const ASKS_BACK =
-  /^\s*(?:\p{L}+(?:['’]t)?\s+)?(?:that|this|it|those|these|right|correct|ok(?:ay)?|das|es|stimmt|richtig)(?!\p{L})[^\n.!;]*[?？]/iu;
+  /^\s*(?:\p{L}+(?:['’]t)?\s+)?(?:that|this|it|those|these|right|correct|ok(?:ay)?)(?!\p{L})[^\n.!;]*[?？]/iu;
 
 /**
  * Which clause of a sentence its question begins with. It takes every price of the sentence along, whatever it asks, so
@@ -170,6 +170,10 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
+/** The words of a name that no other of these has: "hotel" of "hotel budget" beside "flight budget". */
+const ownWords = (input: TaskInput, all: TaskInput[]): string[] =>
+  [...meant(input.name)].filter((w) => !all.some((i) => i !== input && meant(i.name).has(w)));
+
 /**
  * The budgets that these words leave open. A price settles one only when no other could be meant: neither a second one in
  * the same words, nor one without a label that comes after a labelled one. "Hotel budget: 180 EUR. Hmm, 220 EUR" can
@@ -187,14 +191,16 @@ function unsettled(answer: string, inputs: TaskInput[], today: Day, isCounting: 
     if (named !== undefined) {
       if (prices.size > 1 && others.length === 0) open.add(named.name);
       last = { input: named, prices };
-    } else if (last !== undefined) {
-      const { prices: before } = last;
-      const known = meant(last.input.name);
+    } else {
+      // "180 EUR for the hotel" is no answer about the flight, even when only that was asked for.
       const said = meant(part);
-      if (budgets.some((i) => [...meant(i.name)].some((w) => !known.has(w) && said.has(w)))) continue;
+      const about = budgets.filter((i) => ownWords(i, budgets).some((w) => said.has(w)));
+      for (const i of budgets)
+        if (about.length > 0 ? !about.includes(i) : last !== undefined)
+          if (!labelOf(i).test(answer)) open.add(i.name);
       // The same price once more says nothing new of the first, and nothing of the others.
-      if ([...prices].some((p) => !before.has(p))) open.add(last.input.name);
-      for (const i of budgets) if (!labelOf(i).test(answer)) open.add(i.name);
+      const { input, prices: before } = last ?? {};
+      if (about.length === 0 && input && [...prices].some((p) => !before?.has(p))) open.add(input.name);
     }
   }
   return open;

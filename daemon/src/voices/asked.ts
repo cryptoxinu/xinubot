@@ -54,9 +54,6 @@ const LOOKS = new RegExp(
     '|\\b(?:only|just|as|an?) (?:an? |the |short |quick |rough )*draft\\b|\\bdraft only\\b',
   'iu',
 );
-/** The same in German, where the request itself is not understood. */
-const GERMAN =
-  /(?<!\p{L})(?:wenn|falls|sobald|bevor|nachdem|erst|nur|ohne|nicht|vorher|zuerst|später|selbst|warte|zeig\p{L}*|freigabe|freigeb\p{L}*|freigegeben|genehmig\p{L}*|zustimm\p{L}*|erlaub\p{L}*)(?!\p{L})/iu;
 /** "Send it if you may" leaves the decision with the permission itself. */
 const IF_YOU_MAY = /,? if you (?:may|can|are allowed(?: to)?)$/iu;
 const READER = "(?:(?i:her|him|them)|\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
@@ -87,7 +84,7 @@ const SENDS_IT =
 /** Whether anything in a sentence could keep the message back. `asked`: a message is asked for in it or before it. */
 function isDoubtful(sentence: string, asked: boolean, isRequest: boolean): boolean {
   const words = sentence.replace(LEAD, '').replace(IF_YOU_MAY, '').replace(HER_QUESTION, '$1');
-  if ([LOOKS, TAKEN_BACK, GERMAN].some((form) => form.test(words))) return true;
+  if ([LOOKS, TAKEN_BACK].some((form) => form.test(words))) return true;
   if (words.split(/,|\s-+\s|[–—]/u).some((part) => NO.test(part.trim()))) return true;
   if (DRAFTS.test(sentence) && !SENDS_IT.test(sentence)) return true;
   if (isRequest && DELAYED.test(words)) return true;

@@ -17,7 +17,7 @@ export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
 const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
-const MODIFIER = /\b(?:for|per|with|für|pro|mit)\s+/iu;
+const MODIFIER = /\b(?:for|per|with)\s+/iu;
 
 /** "3 passengers" names what is counted. "220 including taxes" and "180 instead of 220" count nothing. */
 export function countNoun(after: string): boolean {
@@ -49,7 +49,7 @@ function afterAmount(words: string): string {
 function subjectPhrase(clause: string): string {
   const modifier = /\b(?:excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
   return clause
-    .split(/[—–]|\s-\s|\b(?:but|sondern)\b/iu)
+    .split(/[—–]|\s-\s|\bbut\b/iu)
     .map((part) => part.split(modifier, 1)[0])
     .join(' ');
 }
@@ -73,7 +73,7 @@ export function startsField(words: string, previous: Field | undefined, fields: 
   if (!heading?.[1]) return false;
   const title = heading[1];
   const name = title.replaceAll(/\([^()]*\)/gu, '').trim();
-  if (!previous || !/^(?:correction|actually|update|korrektur)$/iu.test(name)) return true;
+  if (!previous || !/^(?:correction|actually|update)$/iu.test(name)) return true;
   // Use the first distinctive subject, whether in the heading, before the price or after it.
   // A shared word like "budget" says nothing about which field owns the correction.
   // Before the value a comma or conjunction can still introduce the positive subject.

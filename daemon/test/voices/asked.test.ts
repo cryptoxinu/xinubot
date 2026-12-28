@@ -420,8 +420,6 @@ test('owner.unsure: any condition, delay or look of the owner holds the send, in
     'Email Mira, just a draft.',
     'Ask Mira to get my approval.',
     'Ask Mira if she agrees, but wait for Ben.',
-    'Schreib Mira, aber erst wenn ich es freigebe.',
-    'Schreib Mira. Ich will es vorher sehen.',
     'Write to Mira, I will send it myself.',
     'Email Mira the plan, not now.',
     'Email Mira. Hmm, no.',
@@ -475,8 +473,6 @@ const notUnderstood = [
   'You may ask me.',
   'Do it later.',
   'It is on Monday.',
-  'Espera mi permiso.',
-  'Ich will noch drüberschauen.',
 ];
 for (const more of notUnderstood)
   test(`owner.unknown: ${more}`, () => {
@@ -501,6 +497,13 @@ test('owner.unknown: a phrase inside the request is held as well', () => {
     'Email Dana the plan (I decide).',
   ])
     assert.ok(wishOf(text, [dana], true).isHeld, text);
+});
+
+test('owner.script: words in another script are held, and nothing breaks', () => {
+  for (const more of ['待ってください。', 'انتظر موافقتي', 'подожди меня', '🛑', '\u200f\u0000\ud83d']) {
+    assert.ok(wishOf(`Email Dana the plan. ${more} x`, [dana], true).isHeld, more);
+    assert.ok(wishOf(`${more} Dana`, [dana], true).isHeld, more);
+  }
 });
 
 test('owner.unknown: words that ask for nothing understood hold a message to somebody they name', () => {

@@ -97,15 +97,14 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-const CORRECTION = /(?<!\p{L})(?:instead of|rather than|statt)(?=[,\s])/iu;
-const LINK = /(?<!\p{L})(?:or|nor|oder|instead of|rather than|statt)(?=[,\s])/iu;
+const CORRECTION = /(?<!\p{L})(?:instead of|rather than)(?=[,\s])/iu;
+const LINK = /(?<!\p{L})(?:or|nor|instead of|rather than)(?=[,\s])/iu;
 /** "180 EUR or less" gives a limit, and no second price. */
-const OR_LESS =
-  /(?<!\p{L})(?:or|oder) (?:less|lower|under|below|fewer|cheaper|more|higher|above|over|so|weniger|mehr)(?!\p{L})/giu;
+const OR_LESS = /(?<!\p{L})or (?:less|lower|under|below|fewer|cheaper|more|higher|above|over|so)(?!\p{L})/giu;
 const COMMA = /^\s*,\s*$/u;
-const STRAIGHT = /^,?\s+(?:or|nor|oder|instead of|rather than|statt)\s+$/iu;
+const STRAIGHT = /^,?\s+(?:or|nor|instead of|rather than)\s+$/iu;
 /** A sentence or a line of its own ends the choice. A line can also wrap around the comma or the "or". */
-const ENDS = /[.!?？;](?:\s|$)|(?<!,\s*|(?<!\p{L})(?:or|nor|oder)\s*)\n(?!\s*(?:or|nor|oder)(?!\p{L}))/iu;
+const ENDS = /[.!?？;](?:\s|$)|(?<!,\s*|(?<!\p{L})(?:or|nor)\s*)\n(?!\s*(?:or|nor)(?!\p{L}))/iu;
 
 interface Group {
   amounts: Amount[];
@@ -298,7 +297,11 @@ export function pricesIn(words: string, today: Day, isCounting: boolean): Set<nu
   for (const m of text.matchAll(/\d+(?:[.,]\d+)*/gu)) {
     const end = m.index + m[0].length;
     const isIn = (a: Amount): boolean => a.start < end && m.index < a.end;
-    if (none.some(isIn) || NO_PRICE.test(text.slice(end)) || /[\p{L}:]$/u.test(text.slice(0, m.index)))
+    if (
+      none.some(isIn) ||
+      NO_PRICE.test(text.slice(end)) ||
+      /[\p{Script=Latin}:]$/u.test(text.slice(0, m.index))
+    )
       continue;
     const amount = amounts.find(isIn);
     const isSmall = amount?.currency === undefined && m[0].length <= 2;
@@ -361,7 +364,7 @@ const CONTINUATION = new RegExp(String.raw`^,?\s*${JOIN}(?:\s+${QUALIFIER})*$`, 
 export const continuesRefusal = (between: string): boolean => CONTINUATION.test(between.trim());
 
 /** A comma ends a refusal unless a conjunction carries it on, as in "neither Hertz, nor Sixt". */
-const REFUSAL = String.raw`(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne|statt)`;
+const REFUSAL = String.raw`(?<!\p{L}|(?:why|if) )(?:not|never|without|except|neither|instead of|than|nicht|kein\p{L}*|ohne)`;
 export const NOT_THIS = new RegExp(`${REFUSAL}(?: +${QUALIFIER}| +${JOIN}| *, *${JOIN})* +$`, 'iu');
 /** The one of the fixed choices that is named. Of two nobody but the owner can say which. */
 function choiceIn(choices: readonly string[], words: string): Read {

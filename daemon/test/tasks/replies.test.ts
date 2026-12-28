@@ -742,7 +742,7 @@ for (const words of [
 
 for (const words of [
   'Passengers: 3, or maybe just 2, 180 EUR.',
-  '180 EUR. Passengers: 3, oder vielleicht nur 2',
+  '180 EUR. Passengers: 3, or perhaps only 2',
   'Passengers: three, or possibly only two. Hotel budget:180 EUR.',
 ]) {
   test(`tasks.scope: an independent price survives the alternatives in "${words}"`, async (t) => {
@@ -753,7 +753,7 @@ for (const words of [
 }
 
 test('tasks.scope: a separate flight answer survives a wrapped hotel correction', async (t) => {
-  const words = '900 EUR, Hotel budget —\nKorrektur, 180 EUR statt 150 EUR.';
+  const words = '900 EUR, Hotel budget —\nCorrection, 180 EUR instead of 150 EUR.';
   const plan = await answer(t, 'flight budget', 'money', words, '180 EUR');
   checkReply(plan, { 'flight budget': '900 EUR', 'hotel budget': '180 EUR' }, []);
   assert.equal(plan.requests.length, 1);
@@ -1300,3 +1300,22 @@ for (const [words, flight, room] of [
     const value = (name: string) => plan.inputs.find((i) => i.name === name)?.value;
     assert.deepEqual([value('flight budget'), value('hotel budget')], [flight, room]);
   });
+
+for (const words of ['180 EUR for the hotel.', 'The hotel is 180 EUR.', 'Hotel 180 EUR.'])
+  test(`tasks.rival: a price that is for the hotel settles no flight in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '999 EUR', false);
+    assert.ok(plan.missing.includes('flight budget'));
+    assert.deepEqual(plan.requests, []);
+  });
+
+test('tasks.script: words in another script settle nothing between two prices, and nothing breaks', async (t) => {
+  for (const words of [
+    '予算は180 EURか220 EUR',
+    'ميزانية 180 EUR أو 220 EUR',
+    'бюджет 180 EUR, нет 220 EUR',
+    '🏨 180 / 220 EUR',
+  ]) {
+    const plan = await answer(t, 'flight budget', 'money', words, undefined, false);
+    assert.deepEqual([plan.inputs, plan.missing], [[], ['flight budget', 'hotel budget']], words);
+  }
+});
