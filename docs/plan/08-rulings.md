@@ -10511,3 +10511,21 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-673. The house outside the app: what may be shown and done there (L92e).** Adds to R-474, point 8, and to SEC-447.
+
+1. **The key stays in the app.** A control, a widget's tile, Siri and a shortcut each run their intent in the app's own
+   process. The extension that draws has no key and speaks to nobody.
+2. **One way in.** The intent reads the house and sends the request that a tile sends, with the time of that house and five
+   seconds to live. It is never sent a second time by itself. What came late or got no answer is said so, not as done.
+3. **What needs no face:** a light, a plug, a fan and a scene, also on a locked phone. That is what anybody in the room can do
+   at the switch. **Locking a door asks for an unlocked phone.** Nothing outside the app unlocks, opens or disarms: there is
+   no intent for it, and the server refuses it from whoever asks.
+4. **The file that the widgets draw** can be read from the first unlock after a start on, as a widget of the lock screen has
+   to be drawn while the phone is locked. So it holds names, rooms and on or off of what may be switched there, and nothing
+   of a door, a lock, an alarm or a camera but the name and "Look in Rooms". It holds no history, address or key. It goes
+   when the phone leaves the server.
+5. **Old is said.** What is older than 15 minutes is drawn with its time. A tap says what it wants, on or off, and never
+   "the other way round", so an old picture cannot turn a wish around.
+
+*Tests:* `daemon.house_outside`, `HouseOutsideTests`, `GlanceTests`, `IntentTests`, `AppGroupTests`.

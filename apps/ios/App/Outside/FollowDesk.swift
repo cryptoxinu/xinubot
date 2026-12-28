@@ -109,6 +109,7 @@ final class FollowDesk {
 enum OutsideApp {
   static func clear() {
     WidgetCenter.shared.reloadAllTimelines()
+    ControlCenter.shared.reloadAllControls()
     Task {
       for activity in Activity<TaskActivityAttributes>.activities {
         await activity.end(nil, dismissalPolicy: .immediate)

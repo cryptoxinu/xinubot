@@ -328,8 +328,23 @@ public final class Client {
     return store
   }
 
-  /// Goes to the server without the store, which a locked phone cannot read: that is how it is when its owner leaves.
+  /// Whether the owner is home, which a phone says also when it is locked.
   private func tell(_ said: HomeBook.Said) async throws {
+    let body: JSONObject = [
+      "clientOpId": .string(UUID().uuidString.lowercased()), "state": .string(said.word.rawValue),
+      "at": .integer(Int64(said.at.millis)),
+    ]
+    try await direct { let _: Done = try await $0.call("POST", "/house/presence", body) }
+  }
+
+  /// Whether this device belongs to a server at all, which can be told without opening anything.
+  var isPairedOutside: Bool { (try? identities.identity())?.isBound == true }
+
+  /// Speaks to the server without the store, which a locked phone cannot read: that is how it is when its owner leaves,
+  /// and when they touch a control on the locked screen.
+  func direct<Answer: Sendable>(
+    _ work: @MainActor (Daemon) async throws -> Answer
+  ) async throws -> Answer {
     guard let identity = try identities.identity(), identity.isBound else {
       throw KeyVaultError.noKeys
     }
@@ -340,11 +355,7 @@ public final class Client {
       transport: way, signer: try platform.keys.signers(identity.keys).device,
       deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now)
     daemon.spoken.max = try await daemon.hello()
-    let body: JSONObject = [
-      "clientOpId": .string(UUID().uuidString.lowercased()), "state": .string(said.word.rawValue),
-      "at": .integer(Int64(said.at.millis)),
-    ]
-    let _: Done = try await daemon.call("POST", "/house/presence", body)
+    return try await work(daemon)
   }
 
   /// One after the other: two that open the store at the same moment would each see half of what the other does.

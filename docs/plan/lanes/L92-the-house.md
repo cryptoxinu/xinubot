@@ -581,7 +581,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
   limits and "Unlock" on `RoomsPartSheet`; the proposal card.
 - **Group D.** `daemon/src/house/makers.json`, `helped.ts`, `accounts.ts`, `describe/` (`check.ts`, `run.ts`);
   `daemon/src/house/local/drivers/hue.ts`, `drivers/shelly.ts`, `drivers/hass.ts`, each when a house needs it.
-- **Group E.** `apps/shared/HouseIntents/`, the widget and control targets.
+- **Group E.** `apps/ios/HouseIntents/` (R-673), the widget and control targets.
 - **Group F.** `apps/ios/HousePairing/`. **Group G.** the node's namespace. **Group H.** `daemon/src/house/built.ts`.
 
 ## Tests to write first

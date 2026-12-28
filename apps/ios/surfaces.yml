@@ -59,11 +59,12 @@ targets:
         com.apple.security.application-groups: [$(XINU_APP_GROUP)]
         keychain-access-groups:
           - $(XINU_SHARED_GROUP)
-  # Draws what the app wrote for it, and what comes with a push for a run that the owner follows. It asks nobody.
+  # Draws what the app wrote for it, and what comes with a push for a run that the owner follows. It asks nobody: what a
+  # tap on a tile or a control asks for is asked by the app.
   XinuWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets]
+    sources: [Widgets, HouseIntents]
     dependencies:
       - package: XinuShared
       - package: Look

@@ -34,6 +34,7 @@ struct XinuPhoneApp: App {
       if scene == .active { phone.cameToFront() }
       guard scene == .background else { return }
       phone.surfaces.rest()
+      phone.leavesHouse()
       PhoneDelegate.askForRefresh()
       // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
       BotShortcuts.updateAppShortcutParameters()
@@ -111,6 +112,8 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     // The system can start the app for an intent alone, and looks for this before any screen is there.
     let intents = IntentDesk(client: client, shares: shares)
     AppDependencyManager.shared.add(dependency: intents)
+    let door = HouseDoor(client: client, surfaces: surfaces)
+    AppDependencyManager.shared.add(dependency: door)
   }
 
   func application(
@@ -158,6 +161,18 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       await catalog.wake($0)
       await surfaces.write(from: $0)
     }
+    await surfaces.writeHouse()
+  }
+
+  /// The widgets of the house show how it was when the app was left. The system gives the app a moment for it.
+  func leavesHouse() {
+    let application = UIApplication.shared
+    var turn = UIBackgroundTaskIdentifier.invalid
+    turn = application.beginBackgroundTask { application.endBackgroundTask(turn) }
+    Task {
+      await surfaces.writeHouse()
+      application.endBackgroundTask(turn)
+    }
   }
 
   var isOpen: Bool { if case .open = client.phase { true } else { false } }
@@ -169,6 +184,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     surfaces.follow()
     follows.look()
     Task { await shares.look() }
+    Task { await surfaces.writeHouse() }
   }
 
   /// A push without words: notices that were answered elsewhere go.

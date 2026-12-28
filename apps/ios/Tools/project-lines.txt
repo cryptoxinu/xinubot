@@ -53,6 +53,7 @@ ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuShared; pat
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path = ../shared/Packages/XinuLink; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuRooms; path = ../shared/Packages/XinuRooms; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -258,6 +259,7 @@ relativePath = ../shared/Packages/XinuSync;
 relativePath = ../shared/Packages/XinuFeatures;
 relativePath = ../shared/Packages/Look;
 relativePath = ../shared/Packages/XinuCards;
+relativePath = ../shared/Packages/XinuRooms;
 relativePath = ../shared/Packages/XinuLink;
 relativePath = ../shared/Packages/XinuSpeech;
 relativePath = Packages/XinuShared;
@@ -268,6 +270,7 @@ productName = XinuPlatform;
 productName = XinuDemo;
 productName = XinuSecurity;
 productName = XinuCards;
+productName = XinuRooms;
 productName = Look;
 productName = XinuLink;
 productName = XinuSync;

@@ -25,7 +25,7 @@ targets:
   XinuPhone:
     type: application
     platform: iOS
-    sources: [App, Platform, Shared]
+    sources: [App, Platform, Shared, HouseIntents]
     dependencies:
       - target: XinuNotices
       - package: XinuPlatform
@@ -41,6 +41,7 @@ targets:
         product: XinuCards
       - package: XinuFeatures
         product: XinuFeatures
+      - package: XinuRooms
       - package: XinuSpeech
         product: XinuSpeech
       - package: XinuSpeech
@@ -162,6 +163,8 @@ packages:
     path: ../shared/Packages/XinuCards
   XinuFeatures:
     path: ../shared/Packages/XinuFeatures
+  XinuRooms:
+    path: ../shared/Packages/XinuRooms
   XinuSpeech:
     path: ../shared/Packages/XinuSpeech
 schemes:

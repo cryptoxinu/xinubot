@@ -9,6 +9,8 @@ public enum AppLink: Hashable, Sendable {
   case device(DeviceId)
   case mac
   case phone
+  /// The page of the rooms.
+  case rooms
   /// A computer of a bot, for the notice that it waits to be given back.
   case computer(ComputerId)
 
@@ -29,6 +31,7 @@ public enum AppLink: Hashable, Sendable {
     case ("device", 1): self = .device(parts[0])
     case ("mac", 0): self = .mac
     case ("phone", 0): self = .phone
+    case ("rooms", 0): self = .rooms
     default: return nil
     }
   }
@@ -41,6 +44,7 @@ public enum AppLink: Hashable, Sendable {
       case .device(let id): "device/\(id)"
       case .mac: "mac"
       case .phone: "phone"
+      case .rooms: "rooms"
       case .computer(let id): "computer/\(id)"
       }
     return URL(string: "\(Self.scheme)://\(path)")!

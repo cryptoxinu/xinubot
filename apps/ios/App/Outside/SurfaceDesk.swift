@@ -21,9 +21,7 @@ final class SurfaceDesk {
   init(
     client: Client, folder: SharedFolder?,
     placed: @escaping @MainActor () async -> Set<String>? = SurfaceDesk.onTheHomeScreen,
-    reload: @escaping @MainActor (String) -> Void = {
-      WidgetCenter.shared.reloadTimelines(ofKind: $0)
-    },
+    reload: @escaping @MainActor (String) -> Void = SurfaceDesk.draw,
     now: @escaping @MainActor () -> Date = { Date() }
   ) {
     self.client = client
@@ -33,8 +31,20 @@ final class SurfaceDesk {
     self.now = now
   }
 
+  /// The controls are among them, wherever the owner has put them.
   static func onTheHomeScreen() async -> Set<String>? {
-    (try? await WidgetCenter.shared.currentConfigurations()).map { Set($0.map(\.kind)) }
+    guard let widgets = try? await WidgetCenter.shared.currentConfigurations(),
+      let controls = try? await ControlCenter.shared.currentControls()
+    else { return nil }
+    return Set(widgets.map(\.kind) + controls.map(\.kind))
+  }
+
+  static func draw(_ kind: String) {
+    if kind.hasPrefix("house.") {
+      ControlCenter.shared.reloadControls(ofKind: kind)
+    } else {
+      WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    }
   }
 
   /// The app is open: writes them now and at each change of the list, until `rest`.
@@ -98,6 +108,43 @@ final class SurfaceDesk {
     guard (try? folder.write(Dated(content, asOf: now()), for: surface)) != nil else { return }
     for kind in surface.kinds { reload(kind) }
   }
+
+  // MARK: The house
+
+  /// Reads the house and writes it, when something that shows it is placed. It needs no open app: a widget is looked at
+  /// just when the app is not.
+  func writeHouse() async {
+    guard await showsHouse(), let house = await client.houseOutside() else { return }
+    write(house)
+  }
+
+  private func showsHouse() async -> Bool {
+    guard folder != nil, let kinds = await placed() else { return false }
+    return !XinuShared.Surface.house.kinds.isDisjoint(with: kinds)
+  }
+
+  /// The file as it is, for whoever may not open the store now.
+  var shownHouse: ShownHouse? { folder?.read(ShownHouse.self, of: .house)?.content }
+
+  /// What a tap out there has brought about. Without a new word of the house the old one keeps its time.
+  func write(_ house: HouseView?, trouble: String?) async {
+    guard await showsHouse(), let folder else { return }
+    let until = now().addingTimeInterval(Self.troubleShows)
+    let said = trouble.map { ShownHouse.Trouble($0, until: until) }
+    if let house { return write(house, said) }
+    guard isPaired, let before = folder.read(ShownHouse.self, of: .house) else { return }
+    let after = Dated(before.content.with(said), asOf: before.asOf)
+    guard (try? folder.write(after, for: .house)) != nil else { return }
+    for kind in XinuShared.Surface.house.kinds { reload(kind) }
+  }
+
+  private func write(_ house: HouseView, _ trouble: ShownHouse.Trouble? = nil) {
+    guard let folder, isPaired else { return }
+    put(ShownHouse(house, at: now(), trouble: trouble), for: .house, in: folder)
+  }
+
+  /// Long enough to read it.
+  private static let troubleShows: TimeInterval = 60
 
   // MARK: What stands in them
 

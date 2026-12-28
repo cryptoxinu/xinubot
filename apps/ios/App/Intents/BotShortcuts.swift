@@ -22,5 +22,17 @@ struct BotShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: StartTalking(), phrases: ["Start talking in \(.applicationName)"],
       shortTitle: "Start Talking", systemImageName: "mic")
+    AppShortcut(
+      intent: SetPartIntent(on: true), phrases: ["Turn on \(\.$part) with \(.applicationName)"],
+      shortTitle: "Turn On", systemImageName: "lightbulb")
+    AppShortcut(
+      intent: SetPartIntent(on: false), phrases: ["Turn off \(\.$part) with \(.applicationName)"],
+      shortTitle: "Turn Off", systemImageName: "lightbulb.slash")
+    AppShortcut(
+      intent: RunSceneIntent(), phrases: ["Set \(\.$scene) with \(.applicationName)"],
+      shortTitle: "Set a Scene", systemImageName: "sparkles")
+    AppShortcut(
+      intent: LockPartIntent(), phrases: ["Lock \(\.$part) with \(.applicationName)"],
+      shortTitle: "Lock a Door", systemImageName: "lock")
   }
 }
