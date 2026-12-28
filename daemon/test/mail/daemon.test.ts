@@ -203,7 +203,13 @@ const later = userLabel(3, 'Later');
 for (const [reason, at, labels, add, remove] of [
   ['attached Work changes id before adding New', 2, [userLabel(5, 'Work'), old], ['work', 'New'], []],
   ['absent Later changes id before adding New', 2, [work, old, userLabel(5, 'Later')], ['New'], ['Later']],
-  ['Work changes id before dispatch', 1, [userLabel(1, 'Other'), old, userLabel(4, 'Work')], ['Work', 'New'], []],
+  [
+    'Work changes id before dispatch',
+    1,
+    [userLabel(1, 'Other'), old, userLabel(4, 'Work')],
+    ['Work', 'New'],
+    [],
+  ],
   ['Old takes the id of Work', 2, [userLabel(1, 'Old')], ['New'], ['old']],
   ['Old changes id', 2, [work, userLabel(5, 'Old')], [], ['Old']],
   ['Later takes the id of Work', 2, [userLabel(1, 'Later'), old], ['Later'], []],
@@ -250,7 +256,10 @@ for (const [reason, reply, add] of [
       return Promise.resolve();
     };
     await ask(add, []);
-    assert.deepEqual(mails.writes().map((w) => w.path), add.map(() => '/labels'));
+    assert.deepEqual(
+      mails.writes().map((w) => w.path),
+      add.map(() => '/labels'),
+    );
     assert.deepEqual(state(), [['failed', null]]);
     assert.deepEqual(m.labels, ['Work', 'Old']);
   });
@@ -288,8 +297,42 @@ for (const change of ['remove', 'add', 'create'] as const)
     box.labels[index] = name;
     if (change === 'remove') m.labels = ['Work'];
     assert.equal((await reconcile()).state, 'confirmed');
-    assert.equal(mails.writes().filter((w) => w.path.endsWith('/modify')).length, 1);
+    assert.equal(
+      mails.writes().filter((w) => w.path.endsWith('/modify')).length,
+      1,
+    );
   });
+
+test('daemon.mail_label: Gmail needs both Work and New in the modify reply', async (t) => {
+  const { d, mails, ask, state, m } = await gmailLabels(t);
+  mails.before = ({ path }) => {
+    if (path.endsWith('/modify')) mails.refuse(json({ id: m.id, labelIds: ['Label_5'] }));
+    if (path === '/labels' && mails.writes().length === 2) d.later(31_000);
+    return Promise.resolve();
+  };
+  assert.equal(await ask(['Work', 'New'], []), 'outcome_unknown');
+  assert.deepEqual(state(), [['unconfirmed', null]]);
+  assert.equal(mails.writes().length, 2);
+});
+
+test('daemon.mail_label: Gmail leaves an older name-only action open', async (t) => {
+  const { d, mails, ask, m } = await gmailLabels(t);
+  mails.before = ({ path }) => {
+    if (path.endsWith('/modify')) mails.refuse({ status: 202, body: '' });
+    if (path === '/labels' && mails.writes().length > 0) d.later(31_000);
+    return Promise.resolve();
+  };
+  assert.equal(await ask([], ['Old']), 'outcome_unknown');
+  const [row] = d.rows('SELECT id FROM actions');
+  const id = String(row?.['id']);
+  d.store.tx((tx) => {
+    tx.prepare("UPDATE actions SET target = json_remove(target, '$.gmailLabelIds') WHERE id = ?").run([id]);
+  });
+  mails.before = () => Promise.resolve();
+  m.labels = ['Work'];
+  assert.equal((await d.host.port('effects').reconcile(id)).state, 'unconfirmed');
+  assert.equal(mails.writes().length, 1);
+});
 
 test('daemon.mail_label: Gmail confirms a known no-op without writing', async (t) => {
   const { mails, m, ask, state } = await gmailLabels(t);
