@@ -85,6 +85,6 @@ test('slack.restored: the right to write from the earlier installation does not 
   const { x, account } = await ready(t);
   const row = x.account(account);
   assert.equal(x.read((r) => accessOf(r, row, room)), 'write');
-  x.tx((tx) => tx.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'epoch'").run([]));
+  (x.f.store ?? assert.fail('store missing')).bumpEpoch('restore', 7);
   assert.equal(x.read((r) => accessOf(r, row, room)), 'read');
 });
