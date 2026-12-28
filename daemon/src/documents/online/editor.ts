@@ -21,7 +21,7 @@ import { type Changed, type DocumentEditor, quoting, reachesOut, told as toldOf 
 import type { CellChange, LocalChange } from '../edits.ts';
 import { type EditJournal, type EditRow, type OnlineEdit, type OpenEdit, wasSeen } from '../journal.ts';
 import { type ParserProcess, Unread } from '../parser-process.ts';
-import { type Found, countsEachTime, isOnceMore, whyNotAgain, whyNotBlindly } from './again.ts';
+import { type Found, countsEachTime, repeatOf, whyNotAgain, whyNotBlindly } from './again.ts';
 import { Alone, type AtService } from './alone.ts';
 import {
   AS_ASKED,
@@ -243,8 +243,11 @@ export class OnlineEditor {
   ): string[] {
     const { online: place, tag } = planned.file;
     const next = 'copy' in planned ? { copy: planned.copy, tag } : planned;
-    const same = this.#openAt(place, but).filter((e) => isOnceMore(next, e));
-    const open = same.find((e) => e.found === null);
+    const same = this.#openAt(place, but).flatMap((edit) => {
+      const match = repeatOf(next, edit);
+      return match === null ? [] : [{ edit, match }];
+    });
+    const open = same.find(({ edit }) => edit.found === null)?.edit;
     if (open !== undefined) {
       const isLooked = looked.some((l) => l.edit.id === open.id && l.isLooked);
       throw new XinuError('conflict', whyNotAgain(open, isLooked));
@@ -257,7 +260,12 @@ export class OnlineEditor {
         'conflict',
         'this would repeat more than one earlier edit. Nothing was sent. Read the file and ask for each edit separately',
       );
-    const found = same[0];
+    if (same[0]?.match === 'overlap')
+      throw new XinuError(
+        'conflict',
+        'this overlaps an earlier edit. Nothing was sent. A repeat needs the same rows, each the same number of times',
+      );
+    const found = same[0]?.edit;
     const id = found?.id ?? lost[0]?.id;
     if (id === named) return id === undefined ? [] : [id];
     if (id === undefined)
