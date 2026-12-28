@@ -12,6 +12,7 @@ import type { Result } from './rows.ts';
 export type Over = 'well' | 'stopped' | 'broken';
 export interface AtEnd {
   reached: Reached;
+  codes: ReadonlySet<string>;
   /** What the owner was asked for and did not say. */
   missing: readonly string[];
   /** How the rules stood at the end of the leg before. */
@@ -42,7 +43,7 @@ function sourcesAt(task: TaskJson, { reached, result }: AtEnd): SourceRow[] {
  */
 export function closingOf(task: TaskJson, now: AtEnd): Closing {
   const sources = sourcesAt(task, now);
-  const rules = rulesAt(task, { result: now.result, sources }).map((row) => {
+  const rules = rulesAt(task, { result: now.result, sources, codes: now.codes }).map((row) => {
     const was = now.rules.find((x) => x.id === row.id);
     return now.result === null && row.state === 'not_checked' && was !== undefined ? was : row;
   });
@@ -92,7 +93,7 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
         : [`No sign that anything was looked up here: ${flat(s.label)}.`];
     return ofSteps.has(s.id) ? [] : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
   });
-  const left = isRuled ? [] : missingOf(task, { result: now.result, sources });
+  const left = missingOf(task, { result: now.result, sources, codes: now.codes });
   return [
     ...steps,
     ...places,

@@ -158,6 +158,8 @@ export interface Ended {
   /** Null when the answer is plain text or a file, of which code reads no rows. */
   result: Result | null;
   sources: readonly SourceRow[];
+  /** Source ids with a code or membership in this space, as on the teaching receipt. */
+  codes: ReadonlySet<string>;
 }
 const kept: Pick<RuleRow, 'state' | 'by'> = { state: 'kept' };
 type Found = Pick<RuleRow, 'state' | 'by'>;
@@ -169,7 +171,11 @@ const named = (labels: readonly string[]): string => {
 };
 
 /** How one check stands at the end. A check that was held before each act is kept, for nothing passed it. */
-function found(c: RuleCheck, task: Pick<TaskJson, 'rules' | 'sources'>, { result, sources }: Ended): Found {
+function found(
+  c: RuleCheck,
+  task: Pick<TaskJson, 'rules' | 'sources'>,
+  { result, sources, codes }: Ended,
+): Found {
   const labelOf = (id: string): string => task.sources.find((s) => s.id === id)?.label ?? id;
   const ofRows = (rows: readonly ResultRow[], field: string): string =>
     named(
@@ -229,7 +235,7 @@ function found(c: RuleCheck, task: Pick<TaskJson, 'rules' | 'sources'>, { result
         : { state: 'not_checked', by: `whether the answer has ${named(open.map((s) => s.label))}` };
     }
     case 'codes_all': {
-      const withCode = task.sources.filter((s) => (s.items ?? []).length > 0);
+      const withCode = task.sources.filter((s) => codes.has(s.id));
       const rowsOf = (id: string): ResultRow[] => (result?.rows ?? []).filter((r) => r.source === id);
       const isOver = (id: string): boolean => sources.find((x) => x.id === id)?.why !== undefined;
       const untried = withCode.filter(
@@ -277,6 +283,7 @@ export const rulesAt = (task: Pick<TaskJson, 'rules' | 'sources'>, ended: Ended)
 export function missingOf(task: Pick<TaskJson, 'rules' | 'sources' | 'result'>, ended: Ended): string[] {
   if (task.result.form !== 'comparison') return [];
   return (['sources_all', 'codes_all'] as const).flatMap((kind) => {
+    if (task.rules.some((r) => r.check?.kind === kind)) return [];
     const f = found({ kind }, task, ended);
     return f.state === 'kept' ? [] : [f.by ?? ''];
   });

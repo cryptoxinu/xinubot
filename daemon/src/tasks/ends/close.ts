@@ -9,6 +9,7 @@ import type { Tx } from '../../store/index.ts';
 import { type TaskRun, isNotFor, taskRunsOf, waitingIn, writeEnd, writeNote } from '../pick/runs.ts';
 import { hasOnlyTaught, saysNotThis, wordsThatBegan } from '../pick/not-this.ts';
 import type { TaskJson } from '../schema/types.ts';
+import { codesOf, NO_CODES } from '../teach/codes.ts';
 import { taskOf } from '../teach/files.ts';
 import { meant } from '../teach/words.ts';
 import { ownText } from '../../engine/stop-words.ts';
@@ -111,7 +112,11 @@ const shownIn = (answers: readonly string[], task: TaskJson): Result | null => {
   }
   return null;
 };
-const atEnd = ({ row, task }: AtWork, answers: readonly string[]): AtEnd => ({
+const atEnd = (r: Reader, { row, task }: AtWork, answers: readonly string[]): AtEnd => ({
+  codes:
+    task.result.form === 'comparison' || task.rules.some((x) => x.check?.kind === 'codes_all')
+      ? codesOf(r, readRun(r, row.runId).space, task).has
+      : NO_CODES.has,
   ...{ reached: row.reached ?? { steps: [], sources: [] }, missing: row.missing },
   ...{ rules: row.rules ?? [], result: shownIn(answers, task) },
 });
@@ -120,7 +125,7 @@ const atEnd = ({ row, task }: AtWork, answers: readonly string[]): AtEnd => ({
 export function closeLegOf(t: Tx, view: View, runId: string): void {
   const answers = answersOf(t, runId);
   for (const x of tasksIn(t, view, runId)) {
-    const closing = closingOf(x.task, atEnd(x, answers));
+    const closing = closingOf(x.task, atEnd(t, x, answers));
     if (isBegun(x) || closing.rules.some((r) => r.state === 'broken')) writeEnd(t, x.row, closing);
   }
 }
@@ -214,7 +219,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
   for (const x of [...own, ...atWork(t, view, left)]) {
     const wasLeft = !own.includes(x);
     const hasWorked = isAtWork || wasLeft;
-    const at = { ...atEnd(x, answers), hasWorked };
+    const at = { ...atEnd(t, x, answers), hasWorked };
     const closing = closingOf(x.task, at);
     const isWorked =
       hasWorked || isBegun(x) || at.result !== null || (isOrder && hasAnswered && isAskedFor(t, runId, x));

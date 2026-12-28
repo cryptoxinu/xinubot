@@ -23,7 +23,7 @@ const CHEAP: RuleCheck = { kind: 'order', by: [{ field: 'price', dir: 'asc' }] }
 const NO_STOPS: RuleCheck = { kind: 'leave_out', field: 'stops', op: 'gt', value: '1' };
 const lines = (...all: string[]): string => all.join('\n');
 const statesAt = (text: string, task: Task): string[] =>
-  rulesAt(task, { result: resultIn(text, task), sources: [] }).map((r) =>
+  rulesAt(task, { result: resultIn(text, task), sources: [], codes: new Set() }).map((r) =>
     r.by === undefined ? r.state : `${r.state}: ${r.by}`,
   );
 

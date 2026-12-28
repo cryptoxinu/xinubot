@@ -45,6 +45,7 @@ const reachedOf = (task: TaskJson, ...states: (Omit<StepRow, 'id'> | null)[]): A
 });
 const at = (task: TaskJson, more: Partial<AtEnd> = {}): AtEnd => ({
   ...{ reached: reachedOf(task, { state: 'done' }, { state: 'done' }), missing: [], rules: [], result: null },
+  codes: new Set(),
   ...more,
 });
 const says = (task: TaskJson, now: AtEnd, over: Over = 'well', hasAnswer = true): [string, string[]] => {
