@@ -257,8 +257,8 @@ export class CalendarUndo {
     if (now === null || (found.is === 'there' && found.isMoved)) return 'changed';
     const before = k.before ?? {};
     if (now.version !== k.version) return calendar.isAs(now, before) ? 'back' : 'changed';
-    await calendar.update(a, k.calendarId, { id: k.eventId, version: now.version }, before, under);
-    return 'back';
+    const atNow = { id: k.eventId, version: now.version };
+    return (await calendar.update(a, k.calendarId, atNow, before, under)).isSeen ? 'back' : 'unknown';
   }
 
   #tell(t: Tx, cardId: string, k: Kept, ended: Ended): void {

@@ -152,7 +152,10 @@ export function calendarTool(p: CalendarParts): Tool {
     // Whoever sees the calendar now is among those whom the owner, or a permission of theirs, has allowed.
     const o = { ...under, seen: seenIn(aim.seen ?? { audience: 'only_owner', readers: [] }) };
     if (aim.act === 'create') return doneOf(await make(aim, a, key, o));
-    if (aim.act === 'update') return doneOf(await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o));
+    if (aim.act === 'update') {
+      const wrote = await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o);
+      return wrote.isSeen ? doneOf(wrote) : { made: null, left: null, isSeen: false };
+    }
     if (aim.act === 'respond') {
       const { calendarId, response = 'tentative', comment } = aim;
       const answered = await calendar.respond(a, calendarId, at, response, comment, o);
