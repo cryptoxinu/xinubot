@@ -10497,8 +10497,9 @@ until the desk has seen it work with a real account.
 **R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
 7, 13, 17 and 21 of L23.
 
-1. **Every text asks.** No grant, no mode and no automation sends one. The daemon states it as a floor, and Xinu Host
-   refuses a grant for a text by itself, so either of them alone is enough.
+1. **Every text is signed by itself.** No grant, no mode and no automation takes the place of that signature. The daemon
+   states it as a floor, and Xinu Host refuses a grant for a text by itself, so either of them alone is enough. How the
+   owner gives it is a matter of the app: here, on the card of the text.
 2. **Whom it goes to.** A draft names one chat and everybody in it. One person with several chats has the newest of them.
    Several groups with exactly the same people, several people of one name, or several numbers of one person are a question
    to the owner, never a choice. Who is in the chat is compared at the draft, at the signature and by Xinu Host right

@@ -39,7 +39,7 @@ const NOT_SENT: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'policy_blocked',
 ]);
 
-/** What a grant could name. Every text asks all the same (R-668). */
+/** What a grant could name. Every text is signed all the same (R-668). */
 export const textSubjects = (target: JsonObject): Subject[] => sendSubjects(target as unknown as SendTarget);
 export const textFacts =
   ({ store }: Pick<SendParts, 'store'>) =>

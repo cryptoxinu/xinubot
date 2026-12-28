@@ -38,7 +38,7 @@ declare module '../../host.ts' {
 
 /**
  * The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them; without its rights every other part goes
- * on, and a text opens in the owner's own Messages instead. Each text waits for a signature.
+ * on, and a text opens in the owner's own Messages instead. Each text is signed by itself.
  */
 export function appleMessagesModule(): DaemonModule {
   return {
