@@ -50,7 +50,8 @@ const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly
 // Permission can come last in a list of things the owner will give. A booking confirmation
 // is a document, whereas “my confirmation” is a decision. Neither is a confirmation number.
 const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?) `, 'iu');
-const ASSENT = /\b(?:ok|okay|approval|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
+const ASSENT =
+  /\b(?:ok|okay|approval|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
 const CONFIRMATION =
   /(?:^|\b(?:my|the|explicit|final|you|them|her|him|us) )confirmation\b(?! (?:number|code|id|link|receipt)\b)/iu;
 

@@ -38,7 +38,10 @@ for (const [kind, request] of [
   ['handoff', 'Email Dana only after I give my explicit approval.'],
   ['handoff', 'Email Dana only after I give it my explicit approval.'],
   ['handoff', 'Email Dana only after I give this one my explicit approval.'],
-  ['handoff', 'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.'],
+  [
+    'handoff',
+    'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
+  ],
   ['handoff', 'Email Dana only after I give the revised draft my approval.'],
   ['handoff', 'Email Dana once I’ve granted approval.'],
 ] as const)
