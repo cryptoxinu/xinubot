@@ -228,6 +228,7 @@ test('chats.repeat: the same opening in front of a removed branch cannot bring i
   writeFileSync(join(root, path), file('Low tide.', 'High tide.'));
   await bringAgain(x, { root });
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'High tide.'"), 0);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Low tide.'"), 1);
 });
 
 for (const legacy of [false, true])
