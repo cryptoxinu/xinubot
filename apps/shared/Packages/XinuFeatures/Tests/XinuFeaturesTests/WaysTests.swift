@@ -92,11 +92,10 @@ import XinuSync
     #expect(await demo.daemon.ways.talksIn == thread)
     #expect(model.known?.talk == .open)
     await demo.daemon.turn { $0.ways.talksIn = nil }
-    await #expect {
+    do {
       _ = try await model.startTalk()
-    } throws: {
-      WaysPage.problem($0, .startTalk).contains("Open one with a bot")
-    }
+      Issue.record("a space without a chat has no place for the questions")
+    } catch { #expect(WaysPage.problem(error, .startTalk).contains("Open one with a bot")) }
   }
 
   @Test func oneSpaceNeverStandsUnderTheNameOfAnother() async throws {

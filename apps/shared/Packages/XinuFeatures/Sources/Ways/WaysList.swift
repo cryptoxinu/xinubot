@@ -124,7 +124,7 @@ struct WaysList: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .toggleStyle(.switch).tint(Tint.ink)
+      .toggleStyle(.switch)
       .disabled(isBusy(area.rawValue))
       .accessibilityHint("Learns from what you do")
       .accessibilityIdentifier("ways.area.\(area.rawValue)")
@@ -206,7 +206,7 @@ struct WayLine: View {
   }
 
   /// What it rests on, and that it is not certain where it is not.
-  static func line(_ way: WayRow) -> String {
+  nonisolated static func line(_ way: WayRow) -> String {
     if way.removed { return "Removed. No bot goes by it." }
     let rests = way.evidence.prefix(1).uppercased() + way.evidence.dropFirst()
     return way.sure == .likely ? "Not certain yet. \(rests)." : "\(rests)."

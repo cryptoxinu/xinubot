@@ -106,7 +106,7 @@
   }
 
   extension FakeDaemon {
-    func ways(_ query: (String) -> String?) throws -> Data {
+    func decided(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
       var answer = ways.answer(space)
       answer.ways.removeAll { answer.off.contains($0.area) }

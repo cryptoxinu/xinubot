@@ -24,8 +24,8 @@ final class WaysModel {
   /// That of another space is never shown under the name of this one.
   var known: WaysAnswer? {
     guard var known = answer, known.space == space else { return nil }
-    let there = Set(known.ways.map(\.key))
-    known.ways += takenBack.filter { !there.contains($0.key) && !known.off.contains($0.area) }
+    let (there, off) = (Set(known.ways.map(\.key)), known.off)
+    known.ways += takenBack.filter { !there.contains($0.key) && !off.contains($0.area) }
     return known
   }
 
