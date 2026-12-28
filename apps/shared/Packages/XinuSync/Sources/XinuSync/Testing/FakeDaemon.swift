@@ -958,13 +958,29 @@
       case ("GET", "try", 1): return try json(tryStatus)
       case ("DELETE", "try", 1):
         // One that the page still shows and that is over takes no other with it.
-        let isIt = try read(TryEnd.self, body).id.map { $0 == tryStatus.id } ?? true
+        let id = try read(TryEnd.self, body).id
+        let isIt = id == nil || tryStatus.state == .none || id == tryStatus.id
         if isIt { await endTryOut() }
         return try json(["deleted": .bool(isIt)] as JSONObject)
       case ("POST", "try", 1):
         let asked = try read(TryStart.self, body)
         if let id = asked.id, id != tryStatus.id {
           throw refusal(.notFound, ["reason": .string("no_try")])
+        }
+        if let id = tryStatus.id {
+          // Starting it again keeps the same copy, including its deadline and what it has spent.
+          guard tryStatus.state == .stopped else { return try json(tryStatus) }
+          tryStatus.state = .making
+          tryStatus.fault = nil
+          if let copyToTry {
+            await copyToTry.knows(devices)
+            guard tryStatus.id == id else {
+              throw refusal(.notFound, ["reason": .string("no_try")])
+            }
+            tryOut = copyToTry
+            tryStatus.state = .on
+          }
+          return try json(tryStatus)
         }
         let (model, version) = (asked.model, asked.version)
         tryStatus = TryStatus(
