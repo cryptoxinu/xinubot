@@ -261,7 +261,7 @@ test('run.goes_on_beside: a question that nobody has answered holds up no other 
   ]);
   const first = await fires('n:1', 'needs_owner');
   x.later(25 * HOUR);
-  await fires('n:2', 'succeeded');
+  await fires('n:2', 'nothing_to_do');
   assert.deepEqual([runs()[0]?.['state'], open()], ['needs_owner', 1], 'the question stands');
   assert.notEqual(runs()[0]?.['thread_id'], runs()[1]?.['thread_id']);
 

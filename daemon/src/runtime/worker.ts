@@ -2,6 +2,7 @@ import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
+import { isBelow } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
@@ -512,8 +513,9 @@ export class Worker implements RunWorker {
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself
     // (R-707). The owner of what has only begun is told at once, for they may look at it. What works below another run says
-    // so to that one.
-    if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#mayWait(run)) {
+    // so to that one. A request that was lost on its way may be billed, so short work is not sent again unasked.
+    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
+    if (isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])))) {
       if (!this.#isLong(run) && ctx.resumed?.by !== 'limit')
         screen?.say(`${details?.['ownText'] === true ? message : (WAITS[code] ?? WAITS_NOW)} ${BY_ITSELF}`);
       const at = details?.['resetsAt'];
@@ -540,7 +542,6 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
-  readonly #mayWait = (run: Run): boolean => run.link === undefined || this.#isLong(run);
   /** Work in legs that has come so far that its owner may be gone. */
   #isLong({ id, leg }: Run): boolean {
     if (leg === undefined) return false;

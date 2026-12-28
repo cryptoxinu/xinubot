@@ -75,6 +75,8 @@ test('alone.helpers: a bot that was given a part of it works on by itself for mo
     d.rows("SELECT 1 AS n FROM messages WHERE role = 'bot' AND blocks LIKE '%Ada is done%'").length > 0;
   await until('the talk hears of it', isTold, 120_000).catch(() => assert.fail(x.why()));
   assert.equal(desk.ran.length, PARTS);
+  const [task, ...again] = d.rows("SELECT state, leg FROM runs WHERE link = 'handoff'");
+  assert.deepEqual([task?.['state'], Number(task?.['leg']) > 1, again], ['succeeded', true, []], x.why());
   await x.hears((p) => p.body.includes('Ada is done'));
 });
 

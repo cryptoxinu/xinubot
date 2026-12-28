@@ -10,6 +10,7 @@ import { tellUnheard } from './found.ts';
 import {
   LEG_DEADLINE_MS,
   LIMIT_WAIT_MS,
+  endOfFiring,
   endOfHold,
   claimsAgain,
   hasAsked,
@@ -426,11 +427,19 @@ export class Workers {
       endRun(e, t, run, { state: 'outcome_unknown' });
       return null;
     }
+    const isRoutine = run.automation !== undefined && run.mandate === undefined;
     if (run.leg !== undefined) {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
-      if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1))
+      if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') {
+        const over = endOfFiring(e, t, run, outcome.ref);
+        if (over !== null) {
+          endRun(e, t, run, over);
+          return null;
+        }
+        if (!isRoutine || outcome.ref !== PROVIDER) return this.#hold(t, h, run, outcome);
+      }
     }
     if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref === PROVIDER) {
       this.#waitForModel(t, run, outcome.until);
@@ -511,14 +520,16 @@ export class Workers {
   }
 
   /** A firing waits a day for a model, and what fires meanwhile is one with it. Then it ends, and its routine says so. */
-  #waitForModel(t: Tx, run: Run, resetsAt: number | null): void {
+  #waitForModel(t: Tx, was: Run, resetsAt: number | null): void {
     const now = this.#e.clock.now();
+    const run = takeTime(t, was, now);
     const ends = run.createdAt + LIMIT_WAIT_MS;
     if (now >= ends) return void endRun(this.#e, t, run, { state: 'failed', reason: NO_MODEL });
     // A try that nobody answered is none of the steps that it has for its work.
     t.prepare('UPDATE runs SET step_limit = step_limit + 1 WHERE id = ?').run([run.id]);
     const next = resetsAt ?? now + nextTry(t, run);
-    this.#tryLater(t, run, Math.min(next, ends));
+    // One in legs is looked at before its hours are over, so that it has new ones.
+    this.#tryLater(t, run, Math.min(next, ends, run.leg === undefined ? Infinity : (run.deadlineAt ?? Infinity)));
   }
   #tryLater(t: Tx, run: Run, until: number): void {
     // They were not its own failures, and it shall not end for them.

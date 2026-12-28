@@ -48,6 +48,7 @@ const NO_END = Number.MAX_SAFE_INTEGER;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
+const TITLE = 'SELECT title FROM threads WHERE id = ?';
 /** What follows the name of the work on its card. */
 const WAITS = '” waits for you after ';
 const DOLLAR = 1_000_000;
@@ -89,6 +90,20 @@ function needed(e: Engine, r: Reader, run: Run): number {
 export function limitReason(e: Engine, r: Reader, run: Run): string {
   const no = e.budget.refusal(r, run.id, Math.max(needed(e, r, run), 1));
   return no === null ? 'budget' : waitReason(no);
+}
+
+/**
+ * How a routine without a mandate ends where long work would wait for the owner: what one time of it may cost was agreed, and
+ * its next time comes anyway. Null: it waits, as when it is paused.
+ */
+export function endOfFiring(e: Engine, t: Tx, run: Run, why: string): End | null {
+  if (run.leg === undefined || run.automation === undefined || run.mandate !== undefined) return null;
+  if (why === 'no_progress') return { state: 'failed', reason: why };
+  // It was taken away, or the time that the owner gave it is over.
+  if (why === 'mandate') return { state: 'cancelled', reason: 'owner' };
+  if (why !== 'budget') return null;
+  const no = e.budget.refusal(t, run.id, Math.max(needed(e, t, run), 1));
+  return { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, no?.limit ?? 'run') };
 }
 
 /** What has become of the mandate and of the automation that a run began under. */
@@ -277,6 +292,9 @@ function taskWords(e: Engine, r: Reader, run: Run): string {
     const own = wordsOf(e, r, id);
     if (own !== null && flat(own.text) !== '') return cut(own.text, TASK_CHARS);
   }
+  // The talk of a task has the name of the task.
+  const talk = run.link !== 'handoff' ? undefined : r.prepare(TITLE).get([run.threadId])?.['title'];
+  if (typeof talk === 'string' && flat(talk) !== '') return cut(talk, TASK_CHARS);
   return 'Long work';
 }
 
@@ -472,7 +490,8 @@ export function waitFor(e: Engine, t: Tx, run: Run, w: { ref: string; until: num
 /** It waits for the owner, with the one card. */
 export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
   // What the owner has ordered waits for them, however long they are away. A firing makes room for the next one.
-  const isTheirs = run.attended && run.automation === undefined;
+  const { attended, automation } = run.link === 'handoff' ? readRun(t, run.parentId ?? run.id) : run;
+  const isTheirs = attended && automation === undefined;
   waitFor(e, t, run, { ref: why, until: isTheirs ? NO_END : e.clock.now() + LIMIT_WAIT_MS });
   showHold(e, t, readRun(t, run.id), why);
 }

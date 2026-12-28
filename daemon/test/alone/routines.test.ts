@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { Today } from '@xinu/proto';
+import type { PushBody, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -82,6 +82,46 @@ for (const [name, sleeps] of [
     assert.equal(notices(x, 'automation_late').length, 1);
   });
 
+test('alone.long_routine: a routine with many steps over many hours goes to its end, and its result reaches the closed phone', async (t) => {
+  const PARTS = 40;
+  let done = 0;
+  const desk = fakeTool('desk', {
+    read: {
+      does: () => {
+        x.d.later(HOUR / 4);
+        return words(`Part ${++done} is read.`);
+      },
+    },
+  });
+  const show = shows();
+  const x = await alone(
+    t,
+    () => (done < PARTS ? calls({ name: 'desk', args: { op: 'read', n: done } }) : show()),
+    { tools: [desk] },
+  );
+  const money = { perRunMicro: 5_000_000, perDayMicro: 5_000_000 };
+  await automationApp(x.d.phone).on(daily({ tools: ['desk'], budget: money }));
+  x.d.phone.close();
+  assert.equal(await x.comes('shop'), 'done', x.why());
+  assert.equal(done, PARTS);
+  await x.hears((p) => p.body === FOUND);
+});
+
+test('alone.stuck_routine: one that brings nothing new ends without a question, and its next time comes', async (t) => {
+  let isStuck = true;
+  const desk = fakeTool('desk', { read: { does: () => words('The same page.') } });
+  const show = shows();
+  const x = await alone(t, () => (isStuck ? calls({ name: 'desk', args: { op: 'read' } }) : show()), {
+    tools: [desk],
+  });
+  await automationApp(x.d.phone).on(daily({ tools: ['desk'] }));
+  x.d.phone.close();
+  assert.equal(await x.comes('shop'), 'failed', x.why());
+  isStuck = false;
+  assert.equal(await x.comes('shop'), 'done', x.why());
+  assert.deepEqual(notices(x, 'long_work_waits'), []);
+});
+
 test('alone.mail: a mail that comes starts the work for it, and its result reaches the closed phone', async (t) => {
   const web = await startFixtureWeb(t);
   const world = mailWorld(web);
@@ -142,12 +182,12 @@ test('alone.told: the end of an order reaches a closed phone and a sleeping Mac 
   const bad = await x.orders('And the other room?');
   assert.equal(await x.d.settled(bad), 'failed', x.why());
   await x.hears((p) => p.body === 'It stopped before it was done.');
-  await until('all went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
-  const ends = (shown: Awaited<ReturnType<typeof mac>>): string[] =>
-    shown.filter((p) => p.kind === 'answer').map((p) => p.body);
+  const ends = (shown: PushBody[]): string[] => shown.filter((p) => p.kind === 'answer').map((p) => p.body);
   const phone = ends(await x.heard());
   assert.equal(phone.length, 2, JSON.stringify(await x.heard()));
-  assert.deepEqual(ends(await mac()), phone);
+  const shown = await mac();
+  await until('the Mac is awake and shows both', () => ends(shown()).length >= 2);
+  assert.deepEqual(ends(shown()), phone);
   await x.d.phone.resume();
   const said = JSON.stringify(x.d.phone.applied().filter((e) => e.type === 'message.created'));
   assert.match(said, /The room is free\./);

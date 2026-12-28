@@ -39,10 +39,13 @@ export const freeTalks = (r: Reader, { bot, slug }: AutomationId): string[] =>
     .map((row) => String(row['id']));
 
 /** A later firing has begun meanwhile, and what its check remembers is newer. */
-export const isOvertaken = (r: Reader, { bot, slug, startedAt = 0 }: Occurrence): boolean =>
+export const isOvertaken = (r: Reader, { id }: Pick<Occurrence, 'id'>): boolean =>
   r
-    .prepare('SELECT 1 AS n FROM occurrences WHERE bot = ? AND automation = ? AND started_at > ? LIMIT 1')
-    .get([bot, slug, startedAt]) !== undefined;
+    .prepare(
+      `SELECT 1 AS n FROM occurrences o JOIN occurrences b ON b.bot = o.bot AND b.automation = o.automation
+       WHERE o.id = ? AND b.started_at > o.started_at LIMIT 1`,
+    )
+    .get([id]) !== undefined;
 
 /** Why the run of an earlier firing has ended: a newer one asks. */
 export const NEWER = 'newer';
