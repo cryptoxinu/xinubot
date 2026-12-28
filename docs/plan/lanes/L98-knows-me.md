@@ -84,8 +84,9 @@ they turn down. They see it on one page and can put it right.
    thing, at most 2. A bot that may not read the facts of the space gets none.
 8. **It gives no right.** The block says so, and nothing in `policy/` reads this module. A way can be told to the owner as
    something for "From now on"; the card and the signature stay.
-9. **Why.** After "why did you …" the notes hold what the run before was given, with the evidence as it was then, or that it
-   was given nothing. The bot says that, or its other real reason.
+9. **Why.** After "why did you …" the notes hold what this bot was given for its run before in the chat, with the evidence
+   as it was then and without a fact that is kept from it, or that it was given nothing. The bot says that, or its other
+   real reason.
 10. **The page.** Each way with its evidence, one tap to correct, to remove (it is not learned again until they bring it
     back), and a switch for each area. An area that is off is neither read, shown to a run nor asked about.
 11. **The first talk** begins only when the owner taps it: ten questions, one at a time, each with choices, "Skip" and
@@ -112,6 +113,7 @@ they turn down. They see it on one page and can put it right.
 | `ways.talk` | integration | 11 |
 | `ways.past` | integration | 12 |
 | `ways.measure` | integration | 14 |
+| `purge.account` | store | a removed account takes at once what its past mail taught, and that of another one stays |
 | `daemon.ways` | journey | acts over HTTP to the request of the next run, the page, why, purge |
 | `daemon.ways_killed` | journey | 11 over a kill in the middle |
 | `daemon.ways_past` | journey | 12 from the tap to the run, over a played mailbox |
