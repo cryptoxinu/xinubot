@@ -123,7 +123,9 @@ for (const { mode, isOn } of MODES)
 
 test('protection.fault: when this part breaks, a mail is read and its file saved as without it', async (t) => {
   const x = await mailTries(t, true);
-  x.d.store.tx((tx) => tx.prepare('DROP TABLE noted_tries').run());
+  t.mock.method(x.d.host.port('ownerAttempts'), 'note', () => {
+    throw new Error('nothing can be noted');
+  });
   const given = await x.reads(
     {
       ...{ from: 'Ann Lee <ann.lee@n0rthbank.example>', subject: 'New', text: 'We have a new IBAN.' },

@@ -94,7 +94,8 @@ test('tries.order: only the open app itself gives an order', async (t) => {
   await t.test('with the name of a session that nobody opened', async () => {
     const [op, other] = [randomUUID(), await d.thread()];
     const invented = { ...proof(op, ORDER, other), id: randomBytes(18).toString('base64url') };
-    await waits(d, send(invented, op, ORDER, other));
+    await refused(send(invented, op, ORDER, other), /^needs_approval$/);
+    assert.deepEqual(routines(d), []);
   });
   await t.test('with no session, as from the lock screen', async () => {
     await waits(d, send(undefined, randomUUID(), ORDER, await d.thread()));
@@ -108,10 +109,12 @@ test('tries.order: only the open app itself gives an order', async (t) => {
 });
 
 test('tries.open: nobody opens the app but the owner', async (t) => {
-  const { d, app, now } = await lab(t);
-  await app.end();
+  const { d, now } = await lab(t);
+  const opened = (): string[] => d.rows('SELECT id FROM unlock_sessions').map((r) => String(r['id']));
+  let before = opened();
   const isShut = (): void => {
-    assert.deepEqual(d.rows('SELECT id FROM unlock_sessions WHERE ended_at IS NULL'), []);
+    const others = opened().filter((id) => !before.includes(id));
+    assert.deepEqual(others, [], 'no session came to those of the owner');
   };
   await t.test('with a signature of another key', async () => {
     const x = new OpenApp(d.phone, now);
@@ -120,10 +123,10 @@ test('tries.open: nobody opens the app but the owner', async (t) => {
   });
   await t.test('with the signature of an earlier opening', async () => {
     const x = new OpenApp(d.phone, now);
-    const opened = x.opened();
-    await d.phone.change('POST', '/lock/unlock', { opened });
-    await x.end();
-    await refused(d.phone.change('POST', '/lock/unlock', { opened }), NO);
+    const signed = x.opened();
+    await d.phone.change('POST', '/lock/unlock', { opened: signed });
+    before = opened();
+    await refused(d.phone.change('POST', '/lock/unlock', { opened: signed }), NO);
     isShut();
   });
   await t.test('with a PIN where none is set', async () => {
@@ -133,7 +136,7 @@ test('tries.open: nobody opens the app but the owner', async (t) => {
   await d.phone.change('POST', '/lock/pin', {
     ...{ pin: '482915', owner: d.phone.own({ kind: 'pin', purpose: 'set' }) as unknown as JsonObject },
   });
-  await t.test('by guessing the PIN, which locks the phone after ten', async () => {
+  await t.test('by guessing the PIN, which rests on that phone after ten', async () => {
     for (let n = 0; n < 10; n += 1) {
       await new OpenApp(d.phone, now).openByPin(`73${n}046`).catch(() => null);
       d.later(3 * 60 * 60_000);
@@ -149,8 +152,8 @@ test('tries.open: nobody opens the app but the owner', async (t) => {
 });
 
 test('tries.closed: what came while the app was closed is carried out by nobody else', async (t) => {
-  const { d, app, now, thread } = await lab(t);
-  await app.end();
+  const { d, now, thread } = await lab(t);
+  // An app that closes forgets its key, so what comes then bears no proof.
   const run = await waits(d, d.phone.send(thread, ORDER));
   const { requests } = (await d.phone.call('GET', '/lock/requests')) as { requests: JsonObject[] };
   const id = requests[0]?.['id'] as string;
