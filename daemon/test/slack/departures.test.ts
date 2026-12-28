@@ -218,6 +218,82 @@ for (const [read, answer] of [
   });
 }
 
+for (const [read, method] of [
+  ['history', 'conversations.history'],
+  ['thread', 'conversations.replies'],
+  ['confirmation', 'conversations.replies'],
+  ['picker', 'conversations.info'],
+  ['inventory', 'users.conversations'],
+] as const) {
+  test(`daemon.slack_left: ${read} retries after the picker confirms membership`, async (t) => {
+    const x = await watching(t);
+    const { d, account, there } = x;
+    const room = there.rooms.get('C0TEAM') ?? assert.fail();
+    const picker = async (list = false) => {
+      const path = `/accounts?choices=${account}${list ? '' : '&conversation=C0TEAM'}`;
+      return (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+    };
+    await x.sign({ in: room.id }, 'write');
+    const old = there.say(room.id, DANA, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
+    const polling = read === 'history' || read === 'thread';
+    if (read !== 'confirmation') {
+      there.refuse({ error: 'access_denied' }, { when: /conversations\.info/, times: polling ? 2 : 1 });
+      await d.waited(LOOK);
+      await until('a deferred confirmation', () => typeof rows(d)[0]?.['unknown_since'] === 'number');
+    }
+    if (read === 'thread') there.say(room.id, KIM, 'Reply', { thread: old.ts });
+
+    // Keep the retry timer still until the paired phone has finished the intervening lookup.
+    let resume: (() => void) | undefined;
+    let attempts = 0;
+    const timer = d.host.clock.setTimer.bind(d.host.clock);
+    t.mock.method(d.host.clock, 'setTimer', (ms: number, fire: () => void) => {
+      if (ms !== 1000 || attempts !== 1 || resume !== undefined) return timer(ms, fire);
+      resume = fire;
+      return { cancel: () => (resume = undefined) };
+    });
+    let checked = false;
+    there.before = (name) => {
+      if (name !== method || (attempts === 1 && !checked)) return;
+      if (read !== 'inventory' && there.asked.at(-1)?.args['channel'] !== room.id) return;
+      attempts++;
+      if (attempts === 1) there.refuse({ error: 'internal_error' });
+      else if (read === 'inventory' || read === 'picker') room.members = [DANA];
+      else there.refuse({ error: 'not_in_channel' });
+    };
+    const lookup = read === 'inventory' || read === 'picker' ? picker(read === 'inventory') : d.waited(LOOK);
+    try {
+      await until('Slack backoff', () => resume !== undefined);
+      if (polling) await until('the other confirmation', () => there.refusals[0]?.times === 0);
+      assert.equal((await picker()).choices?.[0]?.access, 'write');
+      checked = true;
+    } finally {
+      resume?.();
+    }
+    await lookup;
+    if (polling) {
+      await until('the poll to finish', () => {
+        const sql = "SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?";
+        return d.rows(sql, d.host.clock.now()).length === 1;
+      });
+    }
+    if (read === 'confirmation')
+      await until('the decision', () => {
+        const [row] = rows(d);
+        return row?.['state'] === 'gated_out' || typeof row?.['unknown_since'] === 'number';
+      });
+    assert.equal(attempts, 2);
+    there.mends();
+    if (!room.members.includes(OWNER)) room.members.push(OWNER);
+    assert.deepEqual([rows(d)[0]?.['state'], (await picker()).choices?.[0]?.access], ['gated_out', 'read']);
+    await d.waited(3 * LOOK);
+    assert.deepEqual(
+      rows(d).map((r) => [r['trigger_key'], r['state'], r['run_id']]),
+      [[`slack:${account}:${room.id}:${old.ts}`, 'gated_out', null]],
+    );
+  });
+}
+
 test('daemon.slack_left: a room still listed after a history departure lets other mentions run', async (t) => {
   const x = await watching(t);
   const { d, there, account } = x;
@@ -303,6 +379,43 @@ test('daemon.slack_left: an older inventory cannot retire the new membership', a
   }
   await until('the fresh mention to run', () => rows(d)[0]?.['state'] === 'done');
   assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+});
+
+test('daemon.slack_left: only rooms on the next page get a newer confirmation', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, account, there, web } = x;
+  await x.sign({ in: 'C0PLAN' }, 'write');
+  const room = there.rooms.get('C0TEAM') ?? assert.fail();
+  const picker = async (suffix = '') =>
+    (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
+  const resume = Promise.withResolvers<void>();
+  let held = false;
+  web.set('slack.com/api/users.conversations', async (_, request) => {
+    const next = new URL(request.path, 'https://slack.com').searchParams.get('cursor');
+    if (next === null) {
+      held = true;
+      await resume.promise;
+    }
+    const page =
+      next === null
+        ? { channels: [{ id: 'D0DANA', is_im: true }], response_metadata: { next_cursor: 'more' } }
+        : { channels: [{ id: room.id }] };
+    return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
+  });
+  const inventory = picker();
+  try {
+    await until('the first page', () => held);
+    room.members = [DANA];
+    assert.deepEqual((await picker('&conversation=C0TEAM')).choices, []);
+    room.members.push(OWNER);
+    assert.equal((await picker('&conversation=C0PLAN')).choices?.[0]?.access, 'write');
+  } finally {
+    resume.resolve();
+  }
+  const list = await inventory;
+  assert.equal(list.choices?.find((item) => item.id === room.id)?.access, 'read');
+  assert.equal(list.choicesIncomplete, true);
+  assert.equal((await picker('&conversation=C0PLAN')).choices?.[0]?.access, 'write');
 });
 
 test('daemon.slack_left: only the rejoined room supersedes its omission from a list', async (t) => {

@@ -153,11 +153,12 @@ class Pace {
 export interface ReadOptions {
   /** So long this question may wait for its turn. */
   mostWaitMs?: number;
+  /** Called just before each attempt goes out, after pacing and token renewal. */
+  onLine?: () => void;
 }
 
 export interface PageOptions extends ReadOptions {
-  /** A picker or another watch can confirm membership between requests for the same thread. */
-  watchPage?: (ask: () => Promise<JsonObject>) => Promise<JsonObject>;
+  onPage?: (items: readonly JsonObject[]) => void;
 }
 
 /** Every request to Slack. A read may be asked again; a post is asked once, whatever becomes of it. */
@@ -183,7 +184,8 @@ export class SlackApi extends ApiReader {
       const wait = AGAIN_MS[n];
       let got: Got;
       try {
-        got = await this.#ask(c, 'GET', this.address(`/api/${method}`, query), signal);
+        const url = this.address(`/api/${method}`, query);
+        got = await this.#ask(c, 'GET', url, signal, o);
       } catch (e) {
         const mayPass = e instanceof XinuError && (e.code === 'timeout' || e.code === 'tool_failed');
         if (!mayPass || signal.aborted) throw e;
@@ -255,9 +257,9 @@ export class SlackApi extends ApiReader {
     let cursor = '';
     for (;;) {
       const params = { limit: PAGE, ...query, ...(cursor === '' ? {} : { cursor }) };
-      const ask = () => this.read(c, account, method, params, o);
-      const page = await (o.watchPage === undefined ? ask() : o.watchPage(ask));
+      const page = await this.read(c, account, method, params, o);
       const got = pageIn(page, list);
+      o.onPage?.(got.items);
       items.push(...got.items);
       if (!got.isWhole) return { items, isWhole: false };
       const next = cursorIn(page);
