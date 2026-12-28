@@ -156,3 +156,11 @@ test('tasks.named: an amount labelled for the hotel answers only that question',
   assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
   assert.deepEqual(plan.missing, ['flight budget']);
 });
+
+test('tasks.both: the missing amount and a named correction have separate values', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', '900 euros, hotel budget: 180 euros.');
+  assert.deepEqual(plan.inputs, [
+    { name: 'flight budget', value: '900 EUR', from: 'answer' },
+    { name: 'hotel budget', value: '180 EUR', from: 'answer' },
+  ]);
+});
