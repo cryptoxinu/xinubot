@@ -60,8 +60,11 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed' | 'held' | 'disabled';
-  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  over?: 'missed' | 'held' | 'disabled' | 'removed';
+  /**
+   * It says what is not safe now because of what was done already. So the owner hears it whatever has become of the
+   * automation or of what started it meanwhile.
+   */
   toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
@@ -86,6 +89,8 @@ export interface JobParts {
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
+  /** Of a firing that had begun and does not go on: what is not safe because of that. Null: nothing. */
+  cutOff?(r: Reader, o: Occurrence): Pick<JobOutput, 'result' | 'card' | 'cards' | 'labels'> | null;
   /** In the transaction that ends the firing, with its card if it has one. */
   ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */

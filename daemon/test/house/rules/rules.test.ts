@@ -358,6 +358,7 @@ test('house.rules: what the owner turned on with a tap is theirs, and no bot put
 for (const [how, stop] of [
   ['switched off', (l, x, id) => l.lab.versions.disable(x, id)],
   ['held', (l, x, id) => void l.b.port('holds').add(x, id, 'owner')],
+  ['removed', (l, x, id) => l.lab.versions.remove(x, id, { bot: 'primary', by: 'owner', labels: NO_LABELS })],
 ] as [string, (l: RulesLab, x: Tx, id: AutomationId) => void][])
   test(`house.trouble: a rule that is ${how} between two tries asks no more, and what may stand open is told`, async (t) => {
     const l = await lab(t);
@@ -372,6 +373,33 @@ for (const [how, stop] of [
     await l.passes(MINUTE, 1_000);
     assert.equal(l.acts().length, 1, 'no further try');
     assert.equal(l.notices().filter((n) => n.code === 'house_not_safe').length, 1);
+  });
+
+for (const [what, goesOn] of [
+  [
+    'everything is paused',
+    async (l) => {
+      await l.b.port('engine').pause('owner');
+      await l.passes(1_000);
+      assert.equal(l.notices().filter((n) => n.code === 'house_not_safe').length, 1, 'and not an hour later');
+      await l.passes(HOUR, 10 * MINUTE);
+      await l.b.port('engine').resume('owner');
+    },
+  ],
+  ['the daemon dies and is away for an hour', (l) => l.dies(HOUR)],
+] as [string, (l: RulesLab) => Promise<void>][])
+  test(`house.trouble: when ${what} between two tries, what may stand open is told once and not asked again`, async (t) => {
+    const l = await lab(t);
+    await l.on('Night', { when: MOTION, do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }] });
+    l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+    await l.tells(SENSOR, 'sensor', moves(true));
+    assert.equal(l.acts().length, 1);
+    await goesOn(l);
+    await l.passes(2 * MINUTE, 1_000);
+    assert.equal(l.acts().length, 1, 'a door is not locked an hour later');
+    const told = l.notices().filter((n) => n.code === 'house_not_safe');
+    assert.equal(told.length, 1);
+    assert.match(told[0]?.text ?? '', /[Ff]ront door.*“Night” asked for it\./);
   });
 
 test('house.trouble: a scene that a rule has set starts the rules that wait for it once, also when a restart cuts the rule off', async (t) => {

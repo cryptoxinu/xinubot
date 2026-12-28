@@ -117,7 +117,7 @@ for (const effect of ['asks', 'free'] as const) {
     assert.deepEqual(state('two'), ['done', undefined]);
     assert.deepEqual(lab.told('text'), [], 'its words may speak of the one that has gone');
     assert.deepEqual(lab.notices('automation_failed'), [
-      '“On waiting” is done, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
+      '“On waiting” has run, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
     ]);
     // What it has saved stands, so that its next work does not do the same again.
     feed.add('four');
@@ -142,6 +142,51 @@ test('lost.effects: a job that failed is not begun again because one of its mess
 const without =
   (...gone: string[]): Feed['holds'] =>
   (keys) => ({ keys: keys.filter((k) => !gone.includes(k)) });
+
+for (const [what, holds] of Object.entries<Feed['holds']>({
+  'all of it has gone': () => ({ keys: [] }),
+  'one of it has gone': without('one'),
+  'nobody can say whether it holds': (keys) => ({ keys, unknown: true }),
+}))
+  test(`lost.unsafe: what is not safe now is told also when ${what}`, async (t) => {
+    let lose = (): void => {};
+    const answer = (): JobOutput => {
+      lose();
+      return { result: 'report', text: 'The door may be open.', toldIfStopped: true };
+    };
+    const { lab, feed, seen, come } = await waiting(t, { effect: 'asks', answer });
+    lose = () => void (feed.holds = holds);
+    await come();
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.deepEqual(
+      [seen.length, lab.told('text'), lab.notices('automation_failed')],
+      [1, ['The door may be open.'], []],
+    );
+  });
+
+test('lost.missed: work that did nothing says so of those that still hold, and never that it has run', async (t) => {
+  let lose = (): void => {};
+  const answer = (): JobOutput => {
+    lose();
+    return { result: 'report', text: 'It came too late.', over: 'missed' };
+  };
+  const { lab, feed, seen, come, state } = await waiting(t, { effect: 'asks', answer });
+  lose = () => void (feed.holds = without('one'));
+  await come();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual(
+    [seen.length, lab.told('text'), lab.notices('automation_failed')],
+    [1, ['It came too late.'], []],
+  );
+  assert.deepEqual(
+    [state('one'), state('two')],
+    [
+      ['gated_out', 'changed'],
+      ['skipped', 'missed'],
+    ],
+  );
+});
+
 /** Reads what has come, does `calls`, and shows a card of what it was given. `before` go before it, `during` meanwhile. */
 async function prompted(
   t: TestContext,
@@ -201,7 +246,7 @@ test('lost.run: a run that may have done something is not done again, and the ow
     ],
   );
   assert.deepEqual(lab.notices('automation_failed'), [
-    '“On asks” is done, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
+    '“On asks” has run, but part of what started it is gone since. So its result was not sent. Look for yourself: the message two , the message three',
   ]);
 });
 
@@ -224,10 +269,13 @@ test('lost.before: a run that loses another one is done again with the last', as
   const { given, open, ends } = await prompted(t, looks, 'New:', { before: ['one'], during: ['two'] });
   assert.deepEqual([given, open], [['two and three', 'three'], ['New: three']]);
   // The first had gone before, and is over with the one that went now.
-  assert.deepEqual([ends[1], ends[2]], [
-    ['gated_out', 'changed'],
-    ['done', undefined],
-  ]);
+  assert.deepEqual(
+    [ends[1], ends[2]],
+    [
+      ['gated_out', 'changed'],
+      ['done', undefined],
+    ],
+  );
 });
 
 test('lost.before: a model that takes over a failed script loses nothing by it either', async (t) => {

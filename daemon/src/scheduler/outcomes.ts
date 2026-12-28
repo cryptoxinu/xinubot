@@ -155,18 +155,22 @@ export class Outcomes {
     if (found.wake !== undefined)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
     const job = findJob(f.a.job?.runner ?? '');
-    const may = job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire';
+    const isUnsafe = found.toldIfStopped === true;
+    const may = isUnsafe ? 'fire' : (job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire');
     if (may !== 'fire') {
       if (may === 'skip') move(this.#p, t, o.id, 'skipped', { reason: 'not_now' });
       else putOff(t, o.id, may.moveTo);
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
-    if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
+    // What is not safe now is so whether or not what started it still holds.
+    const isChecked = !isUnsafe && (cards.length > 0 || found.cardAtDelivery !== undefined);
+    if (found.result === 'report' && isChecked) {
+      const hasRun = found.over === undefined;
       // What the work was not given cannot stand in its words. A rebuilt card is asked for with all of them.
       const notGiven = cards.length > 0 ? before : [];
       const still = atDelivery(t, f, notGiven);
-      if (still.unknown === true) {
+      if (still.unknown === true && hasRun) {
         this.#keptBack(t, f);
         return null;
       }
@@ -175,9 +179,12 @@ export class Outcomes {
       if (lost.length > 0) {
         // The others are told of all the same, by a new look that knows nothing of the one that has gone.
         f.all = this.#without(t, f.all, lost);
-        if (mayRepeat(f.a) && found.over === undefined) giveBack(t, f.all[0]?.id ?? o.id);
-        else this.#doneUntold(t, f, found.state);
-        return null;
+        // One that did nothing says only that, and it is true of the others.
+        if (hasRun) {
+          if (mayRepeat(f.a)) giveBack(t, f.all[0]?.id ?? o.id);
+          else this.#doneUntold(t, f, found.state);
+          return null;
+        }
       }
       const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
@@ -215,13 +222,13 @@ export class Outcomes {
     if (head !== undefined) move(this.#p, t, head.id, 'gated_out', { reason: CHANGED });
     return stay;
   }
-  /** Its work is done and is not done twice, and its words may speak of something that has gone since. */
+  /** Its code has run and does not run twice, and its words may speak of something that has gone since. */
   #doneUntold(t: Tx, f: Fired, state: Json | undefined): void {
     this.tell(
       t,
       f.s,
       'automation_failed',
-      `“${f.a.name}” is done, but part of what started it is gone since. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” has run, but part of what started it is gone since. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#well(t, f, 'done', 0, state);
@@ -366,7 +373,7 @@ export class Outcomes {
     this.#countFailure(t, s, a.name, isTold);
   }
   /**
-   * The work is done, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
+   * The code has run, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
    * done again, for that costs again; and the owner hears that there was something.
    */
   #keptBack(t: Tx, f: Fired): void {
@@ -374,7 +381,7 @@ export class Outcomes {
       t,
       f.s,
       'automation_failed',
-      `“${f.a.name}” is done, but nobody could check whether what started it still holds. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” has run, but nobody could check whether what started it still holds. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
       labelsOfAll(f.all, NONE),
     );
     this.#badly(t, f, 'not_known', { mayAgain: false, isTold: true });

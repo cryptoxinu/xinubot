@@ -32,7 +32,7 @@ import {
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
+import { awayOf, findJob, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
 import {
@@ -467,7 +467,8 @@ export class Scheduler {
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
-      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
+      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS)
+        return this.#cutOff(t, { s, a, all }, 'missed') ? { go: false } : skip('missed');
     } else if (!isManual && !isOnTime(a)) {
       if (this.#isCatchUp(all)) {
         if (now < this.#since + CATCH_UP_MS) return { go: false, again: this.#since + CATCH_UP_MS };
@@ -610,7 +611,12 @@ export class Scheduler {
       this.#p.log().error('scheduler.failed', found.error, { automation: nameOf(f.s) });
     const store = this.#p.store();
     if (found.is === 'held') this.#unknown.delete(occurrence);
-    if (found.is === 'held' || signal.aborted) return void store.tx((t) => giveBack(t, occurrence));
+    const isUnsafe = found.is === 'job' && found.toldIfStopped === true;
+    if (found.is === 'held' || (signal.aborted && !isUnsafe))
+      return void store.tx((t) => {
+        // After a pause nobody may be there who goes on with it, so what may stand open is told now.
+        if (!signal.aborted || !isPaused(t) || !this.#cutOff(t, f, 'held')) giveBack(t, occurrence);
+      });
     if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
@@ -619,9 +625,9 @@ export class Scheduler {
       if (o.state !== 'due') return null;
       // Somebody stopped it meanwhile, so nothing that it found is told, but for what is not safe now.
       if (s?.enabled !== true || s.holds.length > 0) {
-        const over = s?.enabled === true ? 'held' : 'disabled';
-        if (s !== null && found.is === 'job' && found.toldIfStopped === true)
-          return this.#outcomes.found(t, { ...f, s }, { ...found, over });
+        const over = s === null ? 'removed' : s.enabled ? 'held' : 'disabled';
+        if (found.is === 'job' && found.toldIfStopped === true)
+          return this.#outcomes.found(t, { ...f, s: s ?? f.s }, { ...found, over });
         // A hold after the work began must not replay it. Only the keys it left out still wait.
         if (over === 'held' && found.later?.length) splitOff(t, f.all, found.later);
         move(this.#p, t, o.id, 'skipped', { reason: over });
@@ -636,6 +642,15 @@ export class Scheduler {
     });
     FAULT: fault('after_occ_answer');
     if (threadId !== null) this.#p.notify(threadId);
+  }
+
+  /** What had begun and does not go on leaves word of what is not safe because of that. False: there is nothing to say. */
+  #cutOff(t: Tx, f: Fired, over: 'held' | 'missed'): boolean {
+    const [o] = f.all;
+    const left = o === undefined ? null : (findJob(f.a.job?.runner ?? '')?.cutOff?.(t, o) ?? null);
+    if (left === null) return false;
+    this.#outcomes.found(t, f, { is: 'job', ...left, toldIfStopped: true, over });
+    return true;
   }
 
   // -- Sleep

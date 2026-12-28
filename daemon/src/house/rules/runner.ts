@@ -18,7 +18,9 @@ import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
 import { isSafer } from '../classes.ts';
 import type { House } from '../house.ts';
 import { LIGHT } from '../model.ts';
+import { askedIn } from '../results.ts';
 import { readPart } from '../rows.ts';
+import { didNot } from '../words.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
@@ -81,6 +83,10 @@ export class Runs {
             { text: 'At home: ' },
             { name: textOf(sentence(params as unknown as HouseRule, houseOf(this.#p.house, r))) },
           ],
+    cutOff: (r, o) => {
+      const left = this.#unsaid(r, o.id).filter(isWatched);
+      return left.length === 0 ? null : report(this.#toldOf(r, { bot: o.bot, automation: o.slug }, left));
+    },
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
 
@@ -167,6 +173,29 @@ export class Runs {
     };
   };
 
+  /** What this start has asked of things, as far as nobody knows that it is so. */
+  #unsaid(r: Reader, occurrence: string): Happened[] {
+    const { acts } = this.#p.house;
+    return r
+      .prepare(
+        `SELECT * FROM house_log WHERE id IN (SELECT max(id) FROM house_log WHERE cause = ? GROUP BY part_id, ability)
+           AND result IN ('sent', 'no_answer', 'refused', 'failed') ORDER BY id`,
+      )
+      .all([`rule:${occurrence}`])
+      .flatMap((row): Happened[] => {
+        const part = readPart(r, String(row['part_id']));
+        if (part === null) return [];
+        const { ability, asked: value } = askedIn(row);
+        const { name, kind, limits } = part;
+        const words = didNot({ name, kind, ability, value, isSafer: isSafer(kind, ability, value, limits) });
+        const outcome = acts.outcomeOf(Number(row['id']), r) ?? {
+          ...{ part: part.id, result: 'no_answer' as const, at: Number(row['at']) },
+          ...(words === null ? {} : { words }),
+        };
+        return [{ part, ability, value, outcome }];
+      });
+  }
+
   /** Whether this rule may still do something: it is on, nobody holds it, and it says what it said when this began. */
   #stands(r: Reader, i: JobInput, params: JsonObject): boolean {
     const s = findAutomation(r, idIn(i));
@@ -234,7 +263,7 @@ export class Runs {
   }
 
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
-  #toldOf(r: Reader, i: JobInput, failed: readonly Happened[]): Told[] {
+  #toldOf(r: Reader, i: Named, failed: readonly Happened[]): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
     const [watched, others] = [failed.filter(isWatched), failed.filter((h) => !isWatched(h))];
     const name = this.#nameIn(r, i);
@@ -268,12 +297,12 @@ export class Runs {
           ]),
     ];
   }
-  #card(r: Reader, i: JobInput, line: string, parts: string[] = []): Told {
+  #card(r: Reader, i: Named, line: string, parts: string[] = []): Told {
     const space = findAutomation(r, idIn(i))?.space ?? 'personal';
     const { labels, ...card } = houseCard(r, { line, parts: [...new Set(parts)], space });
     return { content: { kind: 'house', ...card }, labels };
   }
-  readonly #nameIn = (r: Reader, i: JobInput): string =>
+  readonly #nameIn = (r: Reader, i: Named): string =>
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
@@ -292,7 +321,8 @@ const report = (told: readonly Told[]): JobOutput => ({
   labels: told.map((x) => x.labels).reduce(unionLabels, NONE),
 });
 
-const idIn = (i: Pick<JobInput, 'bot' | 'automation'>): AutomationId => ({ bot: i.bot, slug: i.automation });
+type Named = Pick<JobInput, 'bot' | 'automation'>;
+const idIn = (i: Named): AutomationId => ({ bot: i.bot, slug: i.automation });
 /** The first row of the log with one of these causes. Null: there is none. */
 function idsOf(r: Reader, causes: readonly string[], part?: string): number | null {
   const id = r
