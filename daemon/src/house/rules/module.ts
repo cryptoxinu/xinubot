@@ -56,7 +56,7 @@ export function houseRulesModule(): DaemonModule {
           ...{ firedBy: 'owner', immediate: true, keeps: true },
         });
         registerTriggerSource('house', starts.source);
-        registerJob('house', runs.run, { ...runs.parts, offerRefused: habits.refused });
+        registerJob('house', runs.run, runs.parts);
         registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
         registerHoldWords(AWAY, 'The server is not at home.');
         registerHoldWords(NO_ANSWER, 'The house does not answer.');

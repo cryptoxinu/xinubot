@@ -87,7 +87,7 @@ function habitAt(r: Reader, n: News, wish: Value, zone: string): number | null {
   const rows = r
     .prepare(
       `SELECT at, value_from, value_to FROM house_log WHERE part_id = ? AND ability = ? AND at >= ? AND at < ?
-         AND result IN ('told', 'confirmed') AND ${BY_HAND}`,
+         AND (result = 'confirmed' OR (result = 'told' AND after_silence = 0)) AND ${BY_HAND}`,
     )
     .all([n.part, n.ability, before.at(-1)?.from ?? today.from, today.from])
     .map((x) => ({
@@ -138,14 +138,6 @@ export class Habits {
       this.#p.log().error('house.habit', e);
     }
   }
-
-  /** "Do not offer again": this act of this thing, at any hour and for good. */
-  readonly refused = (t: Tx, about: string): void => {
-    const [part = '', act = ''] = about.split(':');
-    t.prepare('UPDATE house_habits SET refused_at = ? WHERE part_id = ? AND act = ?').run([
-      ...[this.#p.clock.now(), part, act],
-    ]);
-  };
 
   #offer(t: Tx, deed: Deed, minute: number, weekend: boolean): void {
     const { house, clock, maker } = this.#p;

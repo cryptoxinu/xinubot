@@ -11,6 +11,7 @@ import {
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { refuseHabit } from '../house/rules/refusal.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
@@ -751,7 +752,11 @@ export class Versions implements Automations, AutomationDigests {
   /** The owner said no to it. The job that had offered it does not do so again. */
   refused(t: Tx, p: Pick<Proposal, 'change'>): void {
     const about = waitingOf(p)?.offer?.about;
-    if (about !== undefined) findJob(textIn(p).job?.runner ?? '')?.offerRefused?.(t, about);
+    if (about === undefined) return;
+    const runner = textIn(p).job?.runner ?? '';
+    // A refusal must commit with the proposal even in a start without the house module.
+    if (runner === 'house') refuseHabit(t, about, this.#p.clock.now());
+    else findJob(runner)?.offerRefused?.(t, about);
   }
 
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */

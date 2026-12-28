@@ -90,6 +90,7 @@ export function replay(rule: HouseRule, past: Past): Replayed {
   let since: number | null = null;
   const runs: number[] = [];
   const run = (at: number): void => {
+    if (at < from || at > now) return;
     const isFit = onlyIf.every((c) =>
       holds(c, {
         ...{ at, place: past.place, zone: past.zone, isHome: isSomebodyHome(phones) },

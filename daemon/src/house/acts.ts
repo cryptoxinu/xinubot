@@ -645,7 +645,10 @@ export class Acts {
       ...(since === undefined ? {} : { since }),
     });
     if (again !== null) this.#o.again?.(t, again);
-    const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
+    const row = {
+      ...{ part: s.part, ability, from: before?.value ?? null, to: value, cause, at },
+      afterSilence: again !== null,
+    };
     if (news === 'turn')
       this.#turns.add(
         t,
