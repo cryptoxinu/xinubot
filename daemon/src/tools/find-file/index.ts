@@ -1,5 +1,6 @@
 import type { FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
 import type { SpaceContext } from '../../bots/space-context.ts';
+import { plain } from '../../connections/identity.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import {
@@ -17,9 +18,10 @@ import {
 } from '../../find/card.ts';
 import type { FindAnswer, Finder } from '../../find/finder.ts';
 import { type Handed, type Hands, NotHad } from '../../find/hand.ts';
-import { type Goal, type Picks, type Search, asJson } from '../../find/picks.ts';
+import { type Goal, type Picks, type Search, asJson, isSameGoal } from '../../find/picks.ts';
+import { askedOf } from '../../find/query.ts';
 import { changedAt } from '../../find/rank.ts';
-import { FILE_KINDS, type FindQuery, type Ranked } from '../../find/types.ts';
+import { FILE_KINDS, type FindQuery, type Group, type Ranked } from '../../find/types.ts';
 import { sayingOf } from '../../find/words.ts';
 import { dayIn } from '../../memory/dates.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -38,8 +40,11 @@ const HAND_MS = 120_000;
 const ANSWER_MS = 24 * 60 * 60_000;
 /** For one run, whether its card was answered, put away or replaced since (rule 1). */
 const MOST_SEARCHES = 3;
-/** The runs whose searches are remembered beside the rows, for those that are under way or have failed. */
-const MOST_RUNS = 200;
+/** What the model reads of all files together. The owner sees all of them on the card. */
+const MOST_VERSIONS_TOLD = 6;
+const MOST_PLACES_TOLD = 40;
+const NAME_TOLD = 120;
+const PLACE_TOLD = 160;
 
 export interface FindToolParts {
   store: () => Store;
@@ -85,23 +90,14 @@ const FOR = {
 
 /** Finds a file of the owner by its name and its facts, and opens none before the owner has tapped it (R-180). */
 export function findFileTool(p: FindToolParts): Tool {
-  /** Two searches of a run can go on at once, and one that broke off has asked every place and left no row. */
-  const begun = new Map<string, number>();
+  /** Counted before any place is asked: one that breaks off has asked them and leaves no row. */
   function nextTurn(runId: string): number {
-    const turn =
-      Math.max(
-        begun.get(runId) ?? 0,
-        p.store().readTx((r) => p.picks().searchesOf(r, runId)),
-      ) + 1;
-    if (turn > MOST_SEARCHES)
+    const turn = p.store().tx((t) => p.picks().countSearch(t, runId, MOST_SEARCHES));
+    if (turn === null)
       throw new XinuError(
         'conflict',
         'that were three searches for one request. Tell the owner what was not found and where you looked, and ask for a name, a date, a sender or another place',
       );
-    begun.delete(runId);
-    begun.set(runId, turn);
-    const [oldest] = begun.keys();
-    if (begun.size > MOST_RUNS && oldest !== undefined) begun.delete(oldest);
     return turn;
   }
 
@@ -130,42 +126,41 @@ export function findFileTool(p: FindToolParts): Tool {
     const { runId, threadId, bot, space, signal } = ctx;
     const goal = goalOf(a.for, ctx);
     const draft = shownDraft(goal);
-    const before = p.store().readTx((r) => p.picks().openOf(r, runId));
+    // What cannot be asked at all is sent to no place, so it is no search.
+    const zone = p.store().readTx(ownerZone);
+    askedOf(a.query, zone);
+    const open = (): Search | null => p.store().readTx((r) => p.picks().openOf(r, runId));
+    const first = open();
     const turn = nextTurn(runId);
     const { askedBy } = p.contextOf(runId);
-    const found = await p
-      .finder()
-      .find(a.query, { runId, threadId, bot, space, askedBy }, signal)
-      .catch((e: unknown) => {
-        // Such a query was sent to no place, so it was no search.
-        if (e instanceof XinuError && e.code === 'invalid_argument')
-          begun.set(runId, (begun.get(runId) ?? 1) - 1);
-        throw e;
-      });
-    const zone = p.store().readTx(ownerZone);
+    const found = await p.finder().find(a.query, { runId, threadId, bot, space, askedBy }, signal);
+    const fresh = candidatesOf(found, turn);
+    const isNothing = fresh.shown.length === 0;
+    // The owner may have tapped it while the places were asked. Then that card is settled, and there is a new one.
+    const now = open();
+    const there = now !== null && now.id === first?.id ? now : null;
+    // Files that the owner sees for one goal stay with it. A search for another one that finds none has a card of its own.
+    const isElsewhere =
+      isNothing && there !== null && there.candidates.shown.length > 0 && !isSameGoal(there.goal, goal);
+    const before = isElsewhere ? null : there;
     const mine = labelsOf(found, space);
     const labels = before === null ? mine : unionLabels(mine, before.labels);
-    const fresh = candidatesOf(found, turn);
-    // What an earlier search has found stays on the card when a later one finds nothing.
-    const candidates = fresh.shown.length === 0 && before !== null ? before.candidates : fresh;
+    // What an earlier search for the same has found stays on the card when a later one finds nothing.
+    const candidates = isNothing && before !== null ? before.candidates : fresh;
     const looked = lookedOf(found.looked);
     const next = {
       ...{ space, threadId, runId, request: requestOf(found.asked), goal, candidates, searches: turn },
       ...{ words: [...new Set([...found.asked.words, ...sayingOf(found.asked.about)])], labels },
     };
     const body = (t: Tx): MadeBody => {
-      const there = before === null ? null : p.picks().openOf(t, runId);
-      const isSame = there !== null && there.id === before?.id;
-      const row = isSame ? p.picks().again(t, there.id, next) : p.picks().add(t, next);
+      const row = before === null ? p.picks().add(t, next) : p.picks().again(t, before.id, next);
       const card = cardOf(row, { looked, draft, isClear: found.isClear && candidates === fresh });
       return {
         ...{ body: asJson(card), fallback: inWords(card, zone) },
         then: (id) => p.picks().shownOn(t, row.id, id),
       };
     };
-    // The owner may have tapped it while the places were asked. Then that card is settled, and there is a new one.
-    const now = p.store().readTx((r) => p.picks().openOf(r, runId));
-    const cardId = now?.id === before?.id ? (before?.cardId ?? null) : null;
+    const cardId = before?.cardId ?? null;
     if (cardId === null) ctx.cards.create('files', body, labels);
     else ctx.cards.update(cardId, body, labels);
     return {
@@ -298,10 +293,9 @@ function resultOf(h: Handed, s: Search): ToolResult {
       ? { attachedTo: s.goal.draftId, rev: h.draftRev ?? s.goal.rev }
       : {
           path: `in/${placedName(h)}`,
-          // The copy is for reading. Whoever is to change the file of the owner changes it there.
-          ...(h.liesAt === undefined
-            ? {}
-            : { original: typeof h.liesAt === 'string' ? h.liesAt : { ...h.liesAt } }),
+          // Of a file online its ids, with which the tools change it there. Where one lies on this Mac is not told: this
+          // copy is what the owner has handed over.
+          ...(h.liesAt === undefined ? {} : { original: { ...h.liesAt } }),
         };
   const text = { handedOver: true, name: h.name, size: h.size, sha256: h.blob, ...where, cardId: h.cardId };
   return {
@@ -322,27 +316,41 @@ function labelsOf(f: FindAnswer, space: string): Labels {
 }
 
 function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal: Goal): JsonObject {
-  const looked = places.map(lineOf);
+  const looked = places.slice(0, MOST_PLACES_TOLD).map(lineOf);
+  const more = places.length - looked.length;
+  const wheres: JsonObject = { looked, ...(more === 0 ? {} : { morePlaces: more }) };
   if (f.groups.length === 0)
     return {
-      ...{ found: false, looked },
+      ...{ found: false, ...wheres },
       next: 'Say that it was not found, and name every place in `looked` with what happened there. Ask for a name, a date, a sender or another place.',
     };
   const factsOf = (r: Ranked): JsonObject => ({
-    ...{ name: r.hit.name, date: dayIn(changedAt(r.hit), zone), size: r.hit.size, place: placeOf(r) },
+    ...{ name: plain(r.hit.name, NAME_TOLD), date: dayIn(changedAt(r.hit), zone), size: r.hit.size },
+    place: plain(placeOf(r), PLACE_TOLD),
   });
+  let left = MOST_VERSIONS_TOLD;
+  /** The versions of the best files come first, and of all the others it is said how many there are. */
+  const versionsOf = ({ others }: Group): JsonObject => {
+    const all = others.slice(0, left).map(factsOf);
+    left -= all.length;
+    const untold = others.length - all.length;
+    return {
+      ...(all.length === 0 ? {} : { versions: all }),
+      ...(untold === 0 ? {} : { moreVersions: untold }),
+    };
+  };
   return {
     found: true,
     // One far ahead of the others. Else the owner is shown the best three and chooses.
     isClear: f.isClear,
     candidates: f.groups.slice(0, MOST_CANDIDATES).map((g) => ({
       ...{ ...factsOf(g), kind: g.hit.kind, why: g.why },
-      ...(g.hit.sharedBy === undefined ? {} : { sharedBy: g.hit.sharedBy }),
+      ...(g.hit.sharedBy === undefined ? {} : { sharedBy: plain(g.hit.sharedBy, NAME_TOLD) }),
       ...(g.chosenAt === undefined ? {} : { chosenOn: dayIn(g.chosenAt, zone) }),
-      ...(g.others.length === 0 ? {} : { versions: g.others.slice(0, MOST_VERSIONS).map(factsOf) }),
+      ...versionsOf(g),
     })),
     more: Math.max(0, f.groups.length - MOST_CANDIDATES),
-    looked,
+    ...wheres,
     ...(goal.kind === 'chat'
       ? {
           next: 'The owner sees these on a card and taps the right one, which then comes into this chat; your tools find it under in/ from then on. Say in a sentence which one fits best, where it lies and why, and name every place that did not answer.',
@@ -351,7 +359,7 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
   };
 }
 const lineOf = ({ label, state, found, namesOnly, cut, limits }: LookedPlace): JsonObject => ({
-  ...{ place: label, state },
+  ...{ place: plain(label, PLACE_TOLD), state },
   ...(state === 'searched' ? { found } : {}),
   ...(namesOnly === undefined ? {} : { byNameOnly: true }),
   ...(cut === undefined ? {} : { hadMore: true }),

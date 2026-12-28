@@ -11,6 +11,7 @@ import type { ModelChoice } from '../model-control/module.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { isOnlyChosen } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
 import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
@@ -123,7 +124,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by.threadId) },
+        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -334,9 +335,14 @@ export class Pipeline {
   }
   /**
    * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
-   * and whatever the call says of that counts for nothing.
+   * and whatever the call says of that counts for nothing. That the owner once chose it for another run is no permission for
+   * one without them.
    */
-  #filesHere(r: Reader, files: readonly Attachment[], threadId: string): Attachment[] {
+  #filesHere(
+    r: Reader,
+    files: readonly Attachment[],
+    { runId, threadId }: Pick<Asker, 'runId' | 'threadId'>,
+  ): Attachment[] {
     return files.map((f, n) => {
       const there = r
         .prepare(
@@ -345,7 +351,7 @@ export class Pipeline {
         )
         .get([threadId, f.sha256]);
       const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
-      if (there === undefined || kept === undefined)
+      if (there === undefined || kept === undefined || isOnlyChosen(r, f.sha256, { runId, threadId }))
         // By its place and not by its name, which can be a stranger's word and would stand in the log.
         throw new XinuError(
           'not_found',

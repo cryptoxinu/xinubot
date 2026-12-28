@@ -318,10 +318,39 @@ public enum DraftFlag: OpenEnum {
 public struct RecipientName: Codable, Sendable, Equatable {
   public var handle: String
   public var name: String?
+  public var kind: Kind?
 
-  public init(handle: String, name: String? = nil) {
+  public init(handle: String, name: String? = nil, kind: Kind? = nil) {
     self.handle = handle
     self.name = name
+    self.kind = kind
+  }
+
+  public enum Kind: OpenEnum {
+    case to
+    case cc
+    case bcc
+    case unknown(String)
+
+    public static let known: [Self] = [.to, .cc, .bcc]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "to": self = .to
+      case "cc": self = .cc
+      case "bcc": self = .bcc
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .to: "to"
+      case .cc: "cc"
+      case .bcc: "bcc"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

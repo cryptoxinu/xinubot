@@ -2792,6 +2792,7 @@ export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cros
 export interface RecipientName {
   handle: string;
   name?: string;
+  kind?: "to" | "cc" | "bcc";
 }
 
 /** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */

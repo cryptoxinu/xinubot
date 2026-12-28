@@ -640,15 +640,35 @@ private let makers: [String: [String]] = {
 
   @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {
     var model = try card(Samples.files())
-    #expect(FilesModule.goal(model) == nil)
+    #expect(FilesModule.goal(model) == nil && FilesModule.people(model).isEmpty)
+    let many = (1...18).map { RecipientName(handle: "p\($0)@firm.example", kind: .to) }
     model.draft = FilesDraft(
       channel: "mail", subject: "The lease", accountName: "Home",
-      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")], more: 2)
+      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")] + many + [
+        RecipientName(handle: "kim@firm.example", kind: .cc),
+        RecipientName(handle: "lee@firm.example", kind: .bcc),
+      ], more: 0)
     #expect(FilesModule.title(model) == "Which file shall I attach?")
-    let goal = try #require(FilesModule.goal(model))
-    for words in ["“The lease”", "Dana Reed (dana@firm.example)", "2 others", "from Home"] {
-      #expect(goal.contains(words), "\(goal)")
-    }
+    #expect(FilesModule.goal(model) == "Your draft “The lease”, from Home")
+    let people = FilesModule.people(model)
+    #expect(people.count == 3, "\(people)")
+    #expect(people.first?.hasPrefix("To: Dana Reed (dana@firm.example)") == true)
+    for person in many { #expect(people.first?.contains(person.handle) == true) }
+    #expect(
+      people.dropFirst() == ["Copy to: kim@firm.example", "Hidden copy to: lee@firm.example"])
+    model.draft?.more = 2
+    #expect(FilesModule.people(model).last == "And 2 others")
+  }
+
+  @Test func aPlaceThatWasLookedThroughByNameSaysThatItWasCutToo() throws {
+    var model = try card(Samples.files())
+    model.looked = [
+      LookedPlace(
+        label: "Your folder Papers", state: .searched, found: 0, namesOnly: true, cut: true)
+    ]
+    #expect(
+      FilesModule.searched(model)
+        == "I looked in Your folder Papers (by name only, not all of it).")
   }
 
   @Test func whatCouldNotBeFoundByItsTextIsSaid() throws {

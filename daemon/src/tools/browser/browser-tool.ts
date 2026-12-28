@@ -11,6 +11,7 @@ import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
+import { nameOfFile } from '../../errands/files.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { Quoted, XinuError, withMore } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
@@ -18,6 +19,7 @@ import type { AddressRecord, Link, ReadStep } from '../../web/address-record.ts'
 import type { Citations } from '../../web/citations.ts';
 import { isGivenByOwner } from '../../web/address-record.ts';
 
+import { isOnlyChosen } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -110,16 +112,10 @@ export function browserTool(p: BrowserToolParts): Tool {
     p.store().readTx((r) => {
       const row = r.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([digest]);
       const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-      if (labels === null || labels.spaces.some((s) => s !== ctx.space))
+      const isNone = labels === null || labels.spaces.some((s) => s !== ctx.space);
+      if (isNone || isOnlyChosen(r, digest, ctx))
         throw new XinuError('not_found', 'there is no such file in this conversation');
-      const came = r
-        .prepare(
-          `SELECT json_extract(b.value, '$.name') AS name FROM messages m, json_each(m.blocks) b
-           WHERE m.thread_id = ? AND m.blocks LIKE '%"attachment"%' AND json_extract(b.value, '$.blob') = ?
-           ORDER BY m.n DESC LIMIT 1`,
-        )
-        .get([ctx.threadId, digest]);
-      return typeof came?.['name'] === 'string' ? came['name'] : digest.slice(0, 12);
+      return nameOfFile(r, ctx.threadId, digest);
     });
   /** The files of an upload as they are now. */
   const filesOf = async (

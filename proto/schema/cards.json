@@ -116,7 +116,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["handle"],
-      "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+      "properties": {
+        "handle": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": {
+          "description": "How this one gets a mail. Left out where it is told in another way, or where there is one kind alone.",
+          "type": "string",
+          "enum": ["to", "cc", "bcc"]
+        }
+      }
     },
     "EarlierCopy": {
       "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
@@ -1826,8 +1834,17 @@
           "type": "string",
           "maxLength": 300
         },
-        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
-        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
+        "recipients": {
+          "description": "Each with its kind: first those it goes to, then the copies, then the hidden ones.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecipientName" },
+          "maxItems": 100
+        },
+        "more": {
+          "description": "How many others it goes to. None of them is a hidden one while fewer than 100 are hidden.",
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "FilesCard": {
