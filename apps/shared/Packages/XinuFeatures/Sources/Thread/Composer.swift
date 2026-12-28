@@ -247,8 +247,9 @@ struct Composer: View {
         .keyboardShortcut(".", modifiers: .command).help(word)
       }
       if let voice,
-        isHearing || !composer.isLocked
-          && (!composer.holdsSend || composer.isSpoken && !isCrowded)
+        isHearing
+          || !composer.isLocked
+            && (!composer.holdsSend || composer.isSpoken && !isCrowded)
       {
         TalkButton(talk: voice.talk)
       }
