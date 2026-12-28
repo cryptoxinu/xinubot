@@ -37,20 +37,37 @@ struct KeptPlace {
     var atTop: Bool { y <= -topInset }
   }
 
-  /// Where the scroll should move to now, when it should. `isRunning`: a finger moves the talk, or it still coasts from
-  /// that. `inView` gives a row that was in view at the old look.
+  /// A finger holds the talk until it lifts. After that the talk may still be running.
+  /// `inView` gives a row that was in view at the old look.
   mutating func move(
     _ old: Look, _ new: Look, oldest first: MessageId?, isAtEnd: Bool, isRunning: Bool = false,
-    inView: () -> Row? = { nil }
+    isHeld: Bool = false, inView: () -> Row? = { nil }
   ) -> CGFloat? {
     let step = new.y - old.y
-    let waited = owed > 0
     let onMac = !Compat.isPhone && !isRunning
-    // Home wins even between asking for the page move and hearing that it landed.
-    if onMac, first == oldest, !old.atTop, new.atTop, step < 0 {
-      self = KeptPlace()
-      oldest = first
+    // Remember even a page that came in under a finger, so lifting it cannot replay that page.
+    if isHeld || (onMac && !old.atTop && new.atTop && step < 0) {
+      cancel(oldest: first)
       return nil
+    }
+    let inserted = oldest != nil && first != oldest && !isAtEnd
+    oldest = first
+    let waited = owed > 0
+    // The change in distance to the end already includes this frame's step. On the Mac
+    // apply it to both pages together, before taking any step off the outstanding move.
+    if onMac, inserted {
+      let correction = macCorrection ?? 0
+      if !waited, correction == 0 { (anchor, guess) = (inView(), 0) }
+      let target = old.y + owed + correction + (new.length - old.length)
+      let remaining = max(0, target - new.y)
+      // Scrolling up belongs to the reader unless we asked for an upward correction.
+      let taken = correction < 0 ? step : max(0, step)
+      guess += taken + remaining - owed
+      owed = remaining
+      macCorrection = 0
+      isRight = false
+      paid = 0
+      return owed > 0 ? new.y + owed : nil
     }
     // The talk takes it in a step of its own, or not at all and coasts on.
     if step != 0, abs(step - asked) < 1 { asked = 0 }
@@ -65,9 +82,16 @@ struct KeptPlace {
       // The scroll that was running put the old place back.
       (owed, paid) = (paid, 0)
       isRight = false
-    } else if onMac, let macCorrection, macCorrection != 0, abs(step - macCorrection) < 1 {
-      // This was our own move. Keep measuring from the same line.
+    } else if onMac, let macCorrection, step * macCorrection > 0,
+      abs(step) < abs(macCorrection) + 1
+    {
+      // Only the part already taken counts against the next measurement of the same row.
       guess += step
+      let remaining = macCorrection - step
+      if abs(remaining) >= 1 {
+        self.macCorrection = remaining
+        return new.y + remaining
+      }
       self.macCorrection = 0
     } else if !waited, abs(step) >= 1 {
       // The talk went on, and the row was not there to ask. A correction would only come as a jump now.
@@ -76,20 +100,16 @@ struct KeptPlace {
     }
     // Nothing runs that could put it back. Whoever goes far up from here means it.
     if !isRunning { paid = 0 }
-    if first != oldest {
-      if oldest != nil, !isAtEnd {
-        let more = max(0, (new.length - new.y) - (old.length - old.y))
-        // While the scroll still owes a move, the row that was read lies far below what is in view.
-        if !waited, owed == 0 {
-          (anchor, guess) = (inView(), 0)
-          macCorrection = onMac ? 0 : nil
-        }
-        owed += more
-        // A step down in the same layout already made up for part of the page.
-        guess += more + (onMac ? max(0, step) : 0)
-        isRight = false
+    if inserted {
+      let more = max(0, (new.length - new.y) - (old.length - old.y))
+      // While the scroll still owes a move, the row that was read lies far below what is in view.
+      if !waited, owed == 0 {
+        (anchor, guess) = (inView(), 0)
+        macCorrection = nil
       }
-      oldest = first
+      owed += more
+      guess += more
+      isRight = false
     }
     // A scroll that is running may swallow the move, so it is asked for until it is seen.
     if owed > 0 { return new.y + owed }
@@ -121,9 +141,18 @@ struct KeptPlace {
   /// Which row still has to report its position.
   var row: Row? { isRight ? nil : anchor }
 
+  private mutating func cancel(oldest first: MessageId?) {
+    self = KeptPlace()
+    oldest = first
+  }
+
   /// The talk coasts no longer. At rest it takes what it had not taken; a finger that caught it is left alone.
   mutating func endCoasting(atRest: Bool) -> CGFloat? {
+    guard atRest else {
+      cancel(oldest: oldest)
+      return nil
+    }
     defer { asked = 0 }
-    return atRest && asked != 0 ? asked : nil
+    return asked != 0 ? asked : nil
   }
 }

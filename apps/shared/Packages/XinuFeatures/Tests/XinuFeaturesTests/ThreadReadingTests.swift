@@ -144,6 +144,33 @@ import XinuCardsTesting
     #expect(rows.row(in: page, room: 700) == KeptPlace.Row(id: items[0].id, at: 700))
   }
 
+  @Test(arguments: [ScrollPhase.tracking, .interacting])
+  func aPageArrivingUnderAFingerCannotRestartTheMove(phase: ScrollPhase) {
+    let rows = RowsInView()
+    var place = KeptPlace()
+    let before = KeptPlace.Look(y: 700, length: 4000)
+    let grown = KeptPlace.Look(y: 700, length: 7900)
+    _ = place.move(before, before, oldest: "m3", isAtEnd: false)
+    _ = place.move(before, grown, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    rows.watch("read") { Issue.record("the old row was still watched") }
+    let off = rows.changed(to: phase, place: &place)
+    #expect(off == nil)
+    rows.moved("read", to: .init(top: 134, bottom: 234, at: 4734))
+    #expect(place.owed == 0)
+    #expect(place.row == nil)
+    let twice = KeptPlace.Look(y: 700, length: 10_900)
+    let next = place.move(
+      grown, twice, oldest: "m1", isAtEnd: false, isRunning: true, isHeld: phase.holdsRows
+    ) { KeptPlace.Row(id: "other", at: 740) }
+    #expect(next == nil)
+    #expect(place.row == nil)
+    let rest = rows.changed(to: .idle, place: &place)
+    #expect(rest == nil)
+    #expect(place.move(twice, twice, oldest: "m1", isAtEnd: false) == nil)
+  }
+
   /// The talk hears of a scroll before its rows do. Until then a row still says where it lay.
   @Test func aRowThatHasNotHeardOfTheScrollIsNotAsked() {
     let rows = RowsInView()

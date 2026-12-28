@@ -297,7 +297,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
-      if phase != .decelerating, let off = place.endCoasting(atRest: phase == .idle) {
+      if let off = inView.changed(to: phase, place: &place) {
         shift(to: context.geometry.contentOffset.y + context.geometry.contentInsets.top + off)
       }
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
@@ -365,7 +365,7 @@ public struct ThreadScreen: View {
     let next = place.move(
       KeptPlace.Look(y: old.y, length: old.length, topInset: old.top),
       KeptPlace.Look(y: edges.y, length: edges.length, topInset: edges.top),
-      oldest: oldest, isAtEnd: follows, isRunning: isMoved
+      oldest: oldest, isAtEnd: follows, isRunning: isMoved, isHeld: isHeld
     ) { inView.row(in: model.items, room: old.room) }
     if let row = place.row {
       inView.watch(row.id, correctPlace)
@@ -377,7 +377,9 @@ public struct ThreadScreen: View {
 
   /// The lengths have brought the talk close to where it was read, and the row that was read says how close.
   private func correctPlace() {
-    guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
+    guard !isHeld, place.owed == 0, let row = place.row, let now = inView.settled(row.id) else {
+      return
+    }
     if let off = place.correct(now, isCoasting: scroll == .decelerating) {
       shift(to: inView.offset + off)
     }
@@ -395,7 +397,7 @@ public struct ThreadScreen: View {
   /// The owner moves the talk, or it still runs on from that.
   private var isMoved: Bool { isHeld || scroll == .decelerating }
   /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
-  private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
+  private var isHeld: Bool { scroll.holdsRows }
 
   private func loadOlder(near y: CGFloat) {
     let nearTop = y < Size.column && wanted == nil && !follows && !isHeld && place.owed == 0

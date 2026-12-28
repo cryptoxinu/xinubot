@@ -1,6 +1,10 @@
 import SwiftUI
 import XinuProtocol
 
+extension ScrollPhase {
+  var holdsRows: Bool { self == .tracking || self == .interacting }
+}
+
 /// Where the owner was in a talk that they had scrolled up in. An id and two numbers, so that it may outlive the lock.
 struct ReadingPlace: Equatable, Sendable {
   /// The first row in view.
@@ -66,6 +70,13 @@ struct ReadingPlace: Equatable, Sendable {
   func watch(_ row: String, _ tell: @escaping @MainActor () -> Void) { watched = (row, tell) }
 
   func unwatch() { watched = nil }
+
+  /// A touch can catch a coasting talk before the scroll view reports any movement.
+  func changed(to phase: ScrollPhase, place: inout KeptPlace) -> CGFloat? {
+    guard phase.holdsRows || phase == .idle else { return nil }
+    if phase.holdsRows { unwatch() }
+    return place.endCoasting(atRest: phase == .idle)
+  }
 
   func moved(_ row: String, to span: Span) {
     spans[row] = span
