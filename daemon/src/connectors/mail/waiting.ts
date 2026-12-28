@@ -50,6 +50,8 @@ type State = {
   from: number;
   /** Mails that had waited for days when the owner was told of them. That is said once. */
   told: string[];
+  /** Older cursors stored provider ids alone. Only a listed mail identifies its account in those. */
+  scoped?: true;
   listed: Listed[];
   omitted: number;
   /** By account that could not be read: since when it is still to be looked at. A state from before this was kept has none. */
@@ -113,7 +115,13 @@ export class WaitingMail {
     const before = i.state as State | null;
     // What came while an account could not be read is new when it can be.
     const sinceOf = (a: Account): number => before?.unread?.[a.id] ?? before?.at ?? i.now - DAY;
-    const told = new Set(before?.told ?? []);
+    const told = new Set(
+      before?.scoped
+        ? before.told
+        : (before?.listed ?? []).flatMap(({ account, messageId }) =>
+            before?.told.includes(messageId) ? [sourceRef(account, messageId)] : [],
+          ),
+    );
     const found: Found[] = [];
     const unread: Account[] = [];
     let cut = 0;
@@ -139,9 +147,11 @@ export class WaitingMail {
       });
     found.sort((x, y) => y.h.date - x.h.date);
     const some = found.slice(0, MOST_THREADS);
+    for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
     const state: State = {
       ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
-      told: [...told, ...found.filter((x) => x.isOld).map((x) => x.h.id)].slice(-MOST_TOLD),
+      scoped: true,
+      told: [...told].slice(-MOST_TOLD),
       listed: some.map(({ a, h }, n) => ({
         ...{ no: `mail-${n + 1}`, account: a.id, threadId: h.threadId, messageId: h.id },
       })),
@@ -195,7 +205,7 @@ export class WaitingMail {
       const isTheirs = !h.sent && h.from !== null && !own.includes(h.from.handle.value);
       if (!isTheirs || h.automatic || !h.to.some((p) => own.includes(p.handle.value))) return [];
       const isOld = h.date <= o.now - o.days * DAY;
-      if (isOld ? o.told.has(h.id) : h.date <= o.since) return [];
+      if (isOld ? o.told.has(sourceRef(a.id, h.id)) : h.date <= o.since) return [];
       return [{ a, h, isOld }];
     });
   }
