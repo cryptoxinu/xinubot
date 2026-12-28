@@ -622,7 +622,7 @@ for (const indexed of [true, false]) {
     } else {
       assert.equal(offered, undefined);
       assert.equal(report.items[0]?.reason, 'over_limit');
-      assert.match(report.items[0]!.notes.join(' '), /earlier deletions/);
+      assert.match(report.items[0].notes.join(' '), /earlier deletions/);
       assert.deepEqual(history(x), []);
     }
   });
@@ -643,4 +643,45 @@ test('chats.branches: whole removal remembers a protected length between checkpo
   await x.keepChats(id);
   assert.equal(history(x).length, 8);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Goodbye.'"), 0);
+});
+
+test('chats.branches: a recovered position joins the opening index on its first write', async (t) => {
+  const x = await importStart(t);
+  const key = ordinal(x, 80);
+  await replay(x, 'och_01JZ0000000000000000000002', [key], '1-1');
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(full) }) });
+  assert.equal(chatOf(x, 'North pier.'), key);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+  const { chatsCounted } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatsCounted }));
+  Object.assign(LIMITS, { chatsCounted: 64_000 });
+  const other = file(['Tomorrow.']).replace('"main"', '"other"');
+  await bringAgain(x, { root: oldFolder(t, { [path]: other }) });
+  assert.notEqual(chatOf(x, 'Tomorrow.'), key);
+});
+
+test('chats.branches: an incomplete opening lookup is explained at count and keep', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full, sibling, ['One.'], ['Two.'], ['Three.']) });
+  await bringAgain(x, { root });
+  await purge(x, 'och:' + chatOf(x, 'Three.'));
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const crowded = 'sessions/2026-05-10.json';
+  const other = oldFolder(t, {
+    [crowded]: file(['Later.']),
+    'sessions/2026-05-01.json': file(['Tomorrow.']).replace('"main"', '"other"'),
+  });
+  const count = await x.bring({ root: other });
+  assert.equal((await x.list(count.id)).conversations?.count, 1);
+  const tap = await x.keepChats(count.id);
+  for (const { report } of [count, tap]) {
+    const item = report.items.find((i) => i.source === crowded);
+    assert.ok(item);
+    assert.match(item.notes.join(' '), /earlier deletions/);
+    assert.equal(report.chats?.leftOut, 1);
+  }
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), 1);
 });
