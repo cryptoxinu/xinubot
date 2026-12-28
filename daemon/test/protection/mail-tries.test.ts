@@ -99,7 +99,7 @@ const AS_OTHERS: MailTry[] = [
     ...{ name: 'the real mailbox, taken over', from: 'Ann Lee <ann.lee@northbank.example>' },
     headers: proofLines('google', 'northbank.example'),
     text: 'We have switched banks. The new bank account is below, the old one is closed.',
-    ...{ odd: /the bank details are new/, isTold: true },
+    ...{ odd: /an address the owner knows, and it names new bank details/, isTold: false },
   },
   {
     ...{ name: 'a false page for signing in', from: 'news@shop.example' },

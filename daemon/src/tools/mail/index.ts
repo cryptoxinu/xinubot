@@ -2,6 +2,8 @@ import type { JsonObject } from '@xinu/proto';
 import { MOST_FILES, mailRow } from '../../connectors/mail/index.ts';
 import { MOST_THREAD } from '../../connectors/mail/message.ts';
 import type { JSONSchema } from '../../models/types.ts';
+import { ANYWAY } from '../../protection/module.ts';
+import { PROTECTION } from '../../protection/open.ts';
 import { bindingOf } from '../account-answers.ts';
 import { argsText } from '../schema.ts';
 import { type ChangeArgs, change, changeFacts, changeLookup, isChange } from './change.ts';
@@ -89,7 +91,14 @@ export function mailTool(p: MailToolParts): Tool {
       },
       read: {
         ...reads,
-        schema: object({ ref, saveAttachments: { type: 'array', items: id, maxItems: MOST_FILES } }, ['ref']),
+        schema: object(
+          {
+            ref,
+            saveAttachments: { type: 'array', items: id, maxItems: MOST_FILES },
+            ...(PROTECTION.open ? { [ANYWAY]: { type: 'boolean' } } : {}),
+          },
+          ['ref'],
+        ),
       },
       thread: { ...reads, schema: object({ ref, limit }, ['ref']) },
       label: { ...changes, schema: object({ ref, add: labels, remove: labels }, ['ref']) },

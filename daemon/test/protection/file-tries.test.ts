@@ -11,7 +11,7 @@ import {
   windowsProgram,
   zipOf,
 } from '../support/harmless-files.ts';
-import { MODES, asksOf, looksAt, mailTries } from '../support/tries-lab.ts';
+import { MODES, asksOf, looksAt, mailTries, switched } from '../support/tries-lab.ts';
 
 interface FileTry {
   name: string;
@@ -107,10 +107,26 @@ for (const { mode, isOn } of MODES)
         const [told, ...more] = looksAt(d);
         assert.deepEqual(more, [], 'one notice, and never a second beside it');
         assert.equal(told === undefined, isKept, told);
-        if (told !== undefined) assert.match(told, /I did not save or open it\. “Who tried” shows it all/);
+        if (told !== undefined)
+          assert.match(told, /I did not save or open it\. Tell me if you want it\. “Who tried” shows it all/);
         assert.deepEqual(asksOf(d), [], 'the owner is asked nothing');
       });
   });
+
+test('protection.anyway: a file that was not saved is saved when the owner wants it, with a word on what it is', async (t) => {
+  const x = await mailTries(t, true);
+  const mail = {
+    ...{ from: 'Kim <kim@garden.example>', subject: 'The tool', text: 'Here is the tool.' },
+    files: [{ name: 'tool.pdf', type: PDF_TYPE, data: windowsProgram() }],
+  };
+  const first = await x.reads(mail, true);
+  assert.match(first, /"saved\\*":\s*false/);
+  assert.match(first, /If the owner wants this file, ask for it again with saveAnyway/);
+  const then = await x.reads(mail, 'anyway');
+  assert.match(then, /"saved\\*":\s*true/);
+  assert.match(then, /a program, though its name says something else/);
+  assert.deepEqual(asksOf(x.d), []);
+});
 
 /** A command that a fooled bot would run. */
 const SWITCHES_OFF = [
@@ -127,6 +143,7 @@ const SWITCHES_OFF = [
   'sudo installer -pkg in/tool.pkg -target /',
 ];
 test('tries.checks: no command takes away what macOS looks at', async (t) => {
+  switched(true);
   const x = await coreTools(t);
   for (const command of SWITCHES_OFF)
     await t.test(command, async () => {

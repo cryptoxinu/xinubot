@@ -10,6 +10,7 @@ import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { PROTECTION } from '../protection/open.ts';
 import { likeKnown } from '../protection/who-writes.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { WORK } from './asks.ts';
@@ -150,7 +151,7 @@ const shown = ({ handle, fields }: Receiver): string =>
 /** A new address that looks like one the owner knows stands beside that one. */
 function takenFor(r: Reader, a: Action, strangers: readonly Receiver[]): string[] {
   const space = findRun(r, a.runId)?.space;
-  if (space === undefined) return [];
+  if (space === undefined || !PROTECTION.open) return [];
   return strangers.flatMap((x) => {
     const like = likeKnown(r, space, x.handle);
     return like === null

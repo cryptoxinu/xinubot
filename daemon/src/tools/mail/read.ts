@@ -30,7 +30,6 @@ import {
 } from '../account-answers.ts';
 import type { Protection } from '../../protection/module.ts';
 import type { Odd } from '../../protection/who-writes.ts';
-import { KIND_WORDS } from '../../protection/true-kind.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 
 const USUAL = 20;
@@ -59,6 +58,8 @@ export interface SearchArgs {
 export interface ReadArgs {
   ref: MailRef;
   saveAttachments?: string[];
+  /** The owner wants these files, whatever they are found to be. */
+  saveAnyway?: boolean;
 }
 export interface ThreadArgs {
   ref: MailRef;
@@ -121,10 +122,7 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
     const w = await p.mail.whole(account, a.ref, underOf(p, account, ctx));
     const m = p.mail.message(account, w);
     const odd = p.protection?.()?.mails(account, [{ w, m }]).get(w.id);
-    const saved =
-      a.saveAttachments === undefined
-        ? {}
-        : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
+    const saved = a.saveAttachments === undefined ? {} : { saved: await save(p, account, { m, w }, a, ctx) };
     const { facts, texts } = messageFacts(m, 0);
     return answer(
       { mail: { ...facts, ...oddFacts(odd) }, ...saved },
@@ -160,7 +158,7 @@ async function save(
   p: MailToolParts,
   account: Account,
   { m, w }: { m: MailMessage; w: Pick<Whole, 'from'> },
-  ids: readonly string[],
+  { saveAttachments: ids = [], saveAnyway }: ReadArgs,
   ctx: ToolContext,
 ): Promise<JsonObject[]> {
   const out: JsonObject[] = [];
@@ -188,15 +186,10 @@ async function save(
       out.push({ ...about, saved: false, why: e.message });
       continue;
     }
-    const look = p.protection?.()?.file(file.name, data, {
-      ...{
-        way: 'mail',
-        account,
-        who: m.from,
-        address: w.from?.handle.value,
-        ref: `${m.ref.messageId}/${id}`,
-      },
-    });
+    const from = { way: 'mail' as const, account, who: m.from, address: w.from?.handle.value };
+    const look = p
+      .protection?.()
+      ?.file(file.name, data, { ...from, ref: `${m.ref.messageId}/${id}` }, saveAnyway);
     if (look?.refused !== undefined) {
       out.push({ ...about, saved: false, why: look.refused });
       continue;
@@ -206,7 +199,7 @@ async function save(
       origin: 'untrusted',
       labels: labelsOf(ctx.space, [refSource(m.ref)]),
     });
-    const is = look === undefined || look.kind === 'other' ? {} : { is: KIND_WORDS[look.kind] };
+    const is = look?.is === undefined ? {} : { is: look.is };
     out.push({ ...about, size, saved: true, blob: sha256, ...is });
   }
   return out;

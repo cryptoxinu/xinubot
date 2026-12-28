@@ -2,8 +2,8 @@ import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
-import type { Protection } from '../../protection/module.ts';
-import { KIND_WORDS } from '../../protection/true-kind.ts';
+import { ANYWAY, type Protection } from '../../protection/module.ts';
+import { PROTECTION } from '../../protection/open.ts';
 import type { Odd } from '../../protection/who-writes.ts';
 import type { Store } from '../../store/index.ts';
 import {
@@ -76,6 +76,7 @@ interface SaveArgs {
   account: string;
   chat: string;
   messageId: string;
+  saveAnyway?: boolean;
 }
 export interface TelegramToolParts {
   store: () => Store;
@@ -273,16 +274,17 @@ export function telegramTool(p: TelegramToolParts): Tool {
         .of(account)
         .file(account, a.chat, a.messageId, ctx.signal);
       const labels = readLabels(ctx.space, [sourceRef(account.id, a.chat)]);
-      const look = p.protection?.()?.file(name, data, {
-        ...{ way: 'telegram', account, who: a.chat, address: a.chat, ref: `${a.chat}/${a.messageId}` },
-      });
+      const from = { way: 'telegram' as const, account, who: a.chat, address: a.chat };
+      const look = p
+        .protection?.()
+        ?.file(name, data, { ...from, ref: `${a.chat}/${a.messageId}` }, a.saveAnyway);
       if (look?.refused !== undefined)
         return readAnswer({ saved: false, name: p.mask(name).text, why: look.refused }, [], labels);
       const { sha256, size } = await ctx.blobs.put(once(data), {
         ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(mediaType) },
         ...{ origin: 'untrusted', labels },
       });
-      const is = look === undefined || look.kind === 'other' ? {} : { is: KIND_WORDS[look.kind] };
+      const is = look?.is === undefined ? {} : { is: look.is };
       return readAnswer({ saved: { name: p.mask(name).text, size, blob: sha256, ...is } }, [], labels);
     } catch (error) {
       return ended(account, error, ctx);
@@ -305,6 +307,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
         return save(args as SaveArgs, ctx);
     }
   };
+  const anyway = PROTECTION.open ? { [ANYWAY]: { type: 'boolean' } } : {};
   return {
     name: TELEGRAM_TOOL,
     description:
@@ -328,7 +331,9 @@ export function telegramTool(p: TelegramToolParts): Tool {
         ...{ effect: 'internal_write', labels: { readsPrivate: true, returnsUntrusted: true } },
         ...{
           timeoutMs: TIMEOUT_MS,
-          schema: object({ account: id, chat: id, messageId: id }, ['account', 'chat', 'messageId']),
+          schema: object({ account: id, chat: id, messageId: id, ...anyway }, [
+            ...['account', 'chat', 'messageId'],
+          ]),
         },
       },
     },

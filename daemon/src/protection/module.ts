@@ -17,8 +17,10 @@ export interface FileFrom {
   address: string | undefined;
   ref: string;
 }
-/** `refused`: why it is not kept, in a sentence. */
-export type LookedFile = FileLook & { refused?: string };
+/** The argument by which a tool asks for such a file once more. */
+export const ANYWAY = 'saveAnyway';
+/** `is`: what it is, in a few words, unless it is an ordinary file. `refused`: why it is not kept, in a sentence. */
+export type LookedFile = FileLook & { is?: string; refused?: string };
 
 /** What stands between the owner and whoever claims to be them, or somebody whom they know. */
 export interface Protection {
@@ -27,8 +29,8 @@ export interface Protection {
   mails(a: Account, all: readonly { w: Whole; m: Pick<MailMessage, 'subject' | 'text'> }[]): Map<string, Odd>;
   /** The same for messages of a chat, by their `ref`. */
   chat(way: 'slack' | 'telegram', a: Account, all: readonly ChatSaid[]): Map<string, Odd>;
-  /** A file from outside before it is kept. */
-  file(name: string, data: Uint8Array, from: FileFrom): LookedFile;
+  /** A file from outside before it is kept. `isAnyway`: the owner wants this one, so it is kept and told what it is. */
+  file(name: string, data: Uint8Array, from: FileFrom, isAnyway?: boolean): LookedFile;
   isBlocked(r: Reader, way: Way, who: string): boolean;
 }
 declare module '../host.ts' {
@@ -59,9 +61,10 @@ export function protectionModule(): DaemonModule {
         find: (r: Reader) => (readonly [ref: string, odd: Odd])[],
       ): Map<string, Odd> => {
         const found = h.store.readTx(find);
-        if (found.length > 0)
+        const tried = found.filter(([, odd]) => odd.isKnown !== true);
+        if (tried.length > 0)
           h.store.tx((t) => {
-            for (const [ref, odd] of found) tries.note(t, triedBy(a, odd, ref, way));
+            for (const [ref, odd] of tried) tries.note(t, triedBy(a, odd, ref, way));
           });
         return new Map(found);
       };
@@ -82,13 +85,12 @@ export function protectionModule(): DaemonModule {
               return odd === null ? [] : [[m.ref, odd] as const];
             }),
           ),
-        file(name, data, from) {
+        file(name, data, from, isAnyway = false) {
           const look = lookAt(name, data);
-          if (look.kind === 'other' || !(look.isDisguised || look.kind === 'test_virus')) return look;
+          if (look.kind === 'other') return look;
           const what = KIND_WORDS[look.kind];
-          const refused = look.isDisguised
-            ? `this is ${what}, though its name says something else, so it was not saved`
-            : `this is ${what}, so it was not saved`;
+          const is = look.isDisguised ? `${what}, though its name says something else` : what;
+          if (isAnyway || !(look.isDisguised || look.kind === 'test_virus')) return { ...look, is };
           h.store.tx((t) => {
             tries.note(t, {
               ...{ way: from.way, kind: 'harmful', who: from.who, address: from.address, ref: from.ref },
@@ -97,10 +99,11 @@ export function protectionModule(): DaemonModule {
                 asked: `It sent ${what}`,
                 done: 'It was not saved and not opened.',
               },
-              line: `${from.who} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not save or open it.`,
+              line: `${from.who} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not save or open it. Tell me if you want it.`,
             });
           });
-          return { ...look, refused };
+          const refused = `this is ${is}, so it was not saved. If the owner wants this file, ask for it again with ${ANYWAY}`;
+          return { ...look, is, refused };
         },
       });
     },

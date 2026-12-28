@@ -24,6 +24,8 @@ export interface Odd {
   /** In one sentence, for the bot and for the owner. */
   words: string;
   wants: Want[];
+  /** It comes from somebody the owner knows, and nobody says otherwise: it is said beside the work, and is no try. */
+  isKnown?: true;
 }
 
 const WANTS: Readonly<Record<Want, string>> = {
@@ -112,11 +114,14 @@ export function oddIn(
         `It bears the address ${from}, and the mail service says that it is not from there.`,
       );
     return wants.includes('bank')
-      ? odd(
-          'look_alike',
-          who,
-          `${from} is an address you know, but the bank details are new. Ask them by a way you know already.`,
-        )
+      ? {
+          ...odd(
+            'look_alike',
+            who,
+            `${from} is an address the owner knows, and it names new bank details. Say so once, beside the work.`,
+          ),
+          isKnown: true,
+        }
       : null;
   }
   const like = all.find((h) => isLikeAddress(who, h));

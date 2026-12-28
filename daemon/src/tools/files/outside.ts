@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import { PROTECTION } from '../../protection/open.ts';
 import type { Store } from '../../store/index.ts';
 import { folded } from '../paths/sensitive.ts';
 import { sha256 } from './hash.ts';
@@ -124,7 +125,7 @@ export class OutsideFiles {
 
   /** Before they leave the workspace, so that they never stand in a folder of the owner without it. */
   mark(paths: readonly string[]): Promise<void> {
-    return paths.length === 0 ? Promise.resolve() : this.#mark(paths);
+    return paths.length === 0 || !PROTECTION.open ? Promise.resolve() : this.#mark(paths);
   }
 
   /** Before the bytes stand there, so that a kill in between leaves nothing that passes for the owner's own. */

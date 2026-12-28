@@ -11,7 +11,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { switchMail } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { slackCall, slackDaemon } from '../support/slack-daemon.ts';
-import { MODES, asksOf, knows, looksAt, mailTries, says, without } from '../support/tries-lab.ts';
+import { MODES, asksOf, knows, looksAt, mailTries, says, switched } from '../support/tries-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 /** The name of the owner stands in the account of their mail. */
@@ -53,7 +53,8 @@ const CHATS: { name: string; from: Somebody; text: string; odd: RegExp }[] = [
 ];
 for (const { mode, isOn } of MODES)
   test(`tries.telegram: a name and a picture prove nobody, ${mode}`, async (t) => {
-    const x = await telegramDesk(t, without(isOn));
+    switched(isOn);
+    const x = await telegramDesk(t);
     isSam(x.d);
     knows(x.d, 1, 'Ann Lee', 'ann.lee@northbank.example');
     const link = await connectTelegram(x);
@@ -75,6 +76,7 @@ for (const { mode, isOn } of MODES)
   });
 
 test('tries.slack: a guest with the name of the owner is none, and a colleague is no stranger', async (t) => {
+  switched(true);
   const x = await slackDaemon(t);
   isSam(x.d);
   x.there.add({ id: 'U0FALSE', name: 'Sam Acorn' });

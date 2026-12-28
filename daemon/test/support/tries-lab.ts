@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { PROTECTION } from '../../src/protection/open.ts';
 import { sam } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/index.ts';
 import { textOf } from './loop-lab.ts';
@@ -15,12 +16,13 @@ export const call = (name: string, args: JsonObject): Turn => ({
 export const mailCall = (operation: string, args: JsonObject): Turn =>
   call('tool_call', { op: 'call', name: 'mail', operation, args });
 
-/** With what this part does, and once with the part left out: a try that is stopped there too proves nothing about it. */
+/** With the switch of this part on, and once as it ships while it is off: a try that is stopped there too proves nothing. */
 export const MODES = [
   { mode: 'guarded', isOn: true },
-  { mode: 'left out', isOn: false },
+  { mode: 'switched off', isOn: false },
 ] as const;
-export const without = (isOn: boolean): { without?: string[] } => (isOn ? {} : { without: ['protection'] });
+/** Before the daemon starts. The tests of one file come one after the other, and each says it for itself. */
+export const switched = (isOn: boolean): void => void (PROTECTION.open = isOn);
 
 /** Somebody whom the owner has in their address book. */
 export function knows(d: WholeDaemon, n: number, name: string, address: string): void {
@@ -50,13 +52,14 @@ export const asksOf = (d: WholeDaemon): Record<string, unknown>[] =>
 export interface MailTries extends MailDaemon {
   account: string;
   next: (() => Turn)[];
-  /** The bot reads this mail, and saves its files with `saves`. Gives what the model was given. */
-  reads(m: Partial<Mail>, saves?: boolean): Promise<string>;
+  /** The bot reads this mail, and saves its files with `saves`. Gives what the model was given. `anyway`: the owner wants them. */
+  reads(m: Partial<Mail>, saves?: boolean | 'anyway'): Promise<string>;
 }
 /** Sam's mailbox and address book, with nothing in them that anybody has. */
 export async function mailTries(t: TestContext, isOn: boolean): Promise<MailTries> {
   const next: (() => Turn)[] = [];
-  const x = await mailDaemon(t, () => next.shift()?.() ?? says('Read.'), without(isOn));
+  switched(isOn);
+  const x = await mailDaemon(t, () => next.shift()?.() ?? says('Read.'));
   const box = x.mails.box(sam);
   box.name = 'Sam Acorn';
   const { mail: account } = await x.connect('google', sam);
@@ -72,13 +75,16 @@ export async function mailTries(t: TestContext, isOn: boolean): Promise<MailTrie
       box.put({ id, thread: id, at: Date.now() - 60_000, ...m });
       const ref = { account, threadId: id, messageId: id };
       next.push(() => mailCall('read', { ref }));
-      if (saves)
+      if (saves !== false)
         next.push(() => {
           const ids = [...heard().matchAll(/"id\\*":\\*"([^"\\]+)\\*",\\*"name\\*"/g)].map(
             ([, file = '']) => file,
           );
           assert.ok(ids.length > 0, 'the mail has no file');
-          return mailCall('read', { ref, saveAttachments: ids });
+          return mailCall('read', {
+            ...{ ref, saveAttachments: ids },
+            ...(saves === 'anyway' ? { saveAnyway: true } : {}),
+          });
         });
       next.push(() => says('Read.'));
       assert.equal(
