@@ -25,7 +25,8 @@ export const LIGHT: readonly Ability[] = ['power', 'level', 'colour', 'white'];
 /** What a thermostat may be put to without a signature, in tenths of a degree, until the owner says otherwise. */
 export const TARGET_LIMITS = { min: 160, max: 250 } as const;
 
-const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const whole = (v: unknown, min: number, max: number): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
 const oneOf =

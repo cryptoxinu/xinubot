@@ -66,10 +66,19 @@ test('house.rules.check: nobody waits for what a speaker never stands at, and it
   };
   const faultOf = (is: Json): string | undefined =>
     checkRule({ when: { state: ID.RADIO, ability: 'media', is }, do: [ON] }, house)[0]?.field;
-  for (const is of ['next', { step: 1 }]) {
-    assert.equal(faultOf(is), 'when.is', JSON.stringify(is));
-    const asks = { when: SET, do: [{ part: ID.RADIO, ability: 'media', value: is }] };
-    assert.deepEqual(checkRule(asks, house), [], JSON.stringify(is));
+  const asks = (value: Json, then?: object): unknown => {
+    const act = { part: ID.RADIO, ability: 'media', value };
+    return then === undefined
+      ? { when: SET, do: [act] }
+      : { when: SET, do: [ON], then: { ...then, do: [act] } };
+  };
+  for (const is of ['next', { step: 1 }]) assert.equal(faultOf(is), 'when.is', JSON.stringify(is));
+  assert.deepEqual(checkRule(asks('next'), house), []);
+  // It asks again when an answer got lost, and a step louder would then be two.
+  assert.deepEqual(checkRule(asks({ volume: 20 }), house), []);
+  for (const rule of [asks({ step: 1 }), asks({ step: -2 }), asks({ step: 1 }, { after: 60 })]) {
+    const [fault] = checkRule(rule, house);
+    assert.match(fault?.what ?? '', /\{volume: 0 to 100\}/, JSON.stringify(rule));
   }
   for (const is of ['playing', 'paused', 'radio', 'alone', { volume: 20 }])
     assert.equal(faultOf(is), undefined, JSON.stringify(is));

@@ -2,7 +2,7 @@ import type { HousePart, JsonObject } from '@xinu/proto';
 import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
 import { hasChoice } from '../classes.ts';
-import { isAct, isPassing, isTold } from '../model.ts';
+import { isAct, isObject, isPassing, isTold } from '../model.ts';
 import { isNeverOpened, notByProgram, refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
@@ -35,6 +35,8 @@ export interface Fault {
 
 export const NO_PLACE =
   'The sun needs a place. Ask the owner once in which town the house is, and keep it with op place.';
+export const NO_STEP =
+  'a rule sets a speaker to a volume, not a step louder or quieter: say {volume: 0 to 100}, and ask the owner which when nobody knows';
 /** R-478, point 4. */
 export const ONLY_ON_ARRIVAL = 'A routine can unlock only when you arrive.';
 export const OPENS_ON_ARRIVAL = 'A routine can do this only when you arrive.';
@@ -147,6 +149,9 @@ function actFaults(a: RuleAct, field: string, rule: HouseRule, h: RuleHouse): Fa
   }
   const { ability, value } = a;
   if (ability === undefined || value === undefined) return [fault(field, 'an act has ability and value')];
+  // A rule asks again when nobody answers. A step whose answer got lost would then be two, and louder each time.
+  if (ability === 'media' && isObject(value) && value['step'] !== undefined)
+    return [fault(`${field}.value`, NO_STEP)];
   if (a.part !== undefined) {
     const p = partIn(h, a.part);
     if (p === undefined) return [noPart(`${field}.part`)];
