@@ -46,8 +46,12 @@ function released(
 }
 const rules = (root: string): string[] => checkReleased(root).map((f) => f.rule);
 
-test('released.committed: this commit fits the releases before it', () => {
-  assert.deepEqual(checkReleased(ROOT), []);
+// CI and prove check the real tree with --published. Offline, only a fixture knows which releases it has.
+test('released.committed: the offline check accepts a release made from this commit', (t) => {
+  const { root } = released(t);
+  const offline = runTool('src/released/check.ts', [root], cleanEnv({ PATH: root }));
+  assert.equal(offline.status, 0, offline.output);
+  assert.match(offline.output, /offline/i);
 });
 
 test('released.draft_protocol: the next build can return to the protocol of the published app', (t) => {

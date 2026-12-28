@@ -114,15 +114,12 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
-/** The oldest and the two newest, and before the first release the one of today. */
-function installations(root: string, today: Buffer): { version: string; packed: Buffer }[] {
+/** Offline, any kept folder could be a published release. Open each in turn, including the drafts. */
+function* installations(root: string, today: Buffer): Generator<{ version: string; packed: Buffer }> {
   const all = releasesIn(root);
-  const some = all.filter((_, i) => i < 2 || i === all.length - 1);
-  if (some.length === 0) return [{ version: 'today', packed: today }];
-  return some.map((version) => ({
-    version,
-    packed: readFileSync(join(root, 'releases', version, INSTALLATION)),
-  }));
+  if (all.length === 0) yield { version: 'today', packed: today };
+  for (const version of all)
+    yield { version, packed: readFileSync(join(root, 'releases', version, INSTALLATION)) };
 }
 
 test('kept.predecessors: drafts cannot displace a published installation from the upgrade test', (t) => {
