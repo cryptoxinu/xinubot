@@ -372,13 +372,13 @@ enum VaultWords {
 
   /// A sum of a purchase in the one form that the Mac writes it too: "1,218.40 EUR".
   static func sum(_ payment: Payment) -> String {
-    let unit = unit(payment.currency)
-    let digits = String(unit).count - 1
-    let whole = String(payment.total / unit)
+    let one = unit(payment.currency)
+    let digits = String(one).count - 1
+    let whole = String(payment.total / one)
     let groups = whole.enumerated().map { at, digit in
       at > 0 && (whole.count - at).isMultiple(of: 3) ? ",\(digit)" : "\(digit)"
     }.joined()
-    let rest = String(payment.total % unit)
+    let rest = String(payment.total % one)
     let part =
       digits == 0 ? "" : "." + String(repeating: "0", count: digits - rest.count) + rest
     return "\(groups)\(part) \(payment.currency)"
