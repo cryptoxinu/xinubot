@@ -9,21 +9,32 @@ import XinuProtocol
   private struct NoWay: Error {}
   private typealias Live = FollowedAddresses.Live
 
+  private struct Pause {
+    let heard = AsyncStream<Void>.makeStream()
+    let answer = AsyncStream<Void>.makeStream()
+  }
+
   /// Notes what it is told. Without a way it keeps nothing, as when neither the Mac nor the outbox can be reached.
   @MainActor private final class Mac {
     var isThere = true
     var said: [String] = []
     /// It hears this and its answer gets lost.
     var losesAnswer = false
+    var pause: Pause?
 
     var way: FollowedAddresses.Mac {
       .init(
-        follow: { run, token in try self.hear("follow \(run) \(token)") },
-        unfollow: { token in try self.hear("unfollow \(token)") })
+        follow: { run, token in try await self.hear("follow \(run) \(token)") },
+        unfollow: { token in try await self.hear("unfollow \(token)") })
     }
-    private func hear(_ words: String) throws {
+    private func hear(_ words: String) async throws {
       guard isThere else { throw NoWay() }
       said.append(words)
+      if let pause {
+        self.pause = nil
+        pause.heard.continuation.finish()
+        for await _ in pause.answer.stream {}
+      }
       if losesAnswer { throw NoWay() }
     }
   }
@@ -101,5 +112,74 @@ import XinuProtocol
     #expect(!(kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
     FollowedAddresses.forget(kept)
     #expect((kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
+  }
+
+  @Test func forgettingStopsTheSecondAddressAndTheQueuedCall() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let addresses = FollowedAddresses(defaults: kept)
+    let (mac, pause) = (Mac(), Pause())
+    mac.pause = pause
+    let first = Task {
+      await addresses.settle(
+        { [Live(run: "run_1", token: "aa"), Live(run: "run_2", token: "bb")] }, with: mac.way)
+    }
+    for await _ in pause.heard.stream {}
+    // Reach the wait behind the first call before ending the pairing.
+    let queued = Task.immediate {
+      await addresses.settle({ [Live(run: "run_3", token: "cc")] }, with: mac.way)
+    }
+    FollowedAddresses.forget(kept)
+    pause.answer.continuation.finish()
+    await first.value
+    await queued.value
+    #expect(mac.said == ["follow run_1 aa"])
+    #expect((kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
+
+    let next = Mac()
+    await addresses.settle({ [Live(run: "run_4", token: "dd")] }, with: next.way)
+    await FollowedAddresses(defaults: kept).settle({ [] }, with: next.way)
+    #expect(next.said == ["follow run_4 dd", "unfollow dd"])
+  }
+
+  @Test func aLateAnswerCannotConfirmAnAddressForTheNextPairing() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let addresses = FollowedAddresses(defaults: kept)
+    let (mac, pause) = (Mac(), Pause())
+    mac.pause = pause
+    let old = Task {
+      await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+    }
+    for await _ in pause.heard.stream {}
+    FollowedAddresses.forget(kept)
+    let next = Mac()
+    next.losesAnswer = true
+    let current = FollowedAddresses(defaults: kept)
+    await current.settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+    pause.answer.continuation.finish()
+    await old.value
+    next.losesAnswer = false
+    await current.settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+    #expect(next.said == ["follow run_2 aa", "follow run_2 aa"])
+  }
+
+  @Test func aLateWithdrawalCannotEraseAnAddressForTheNextPairing() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let addresses = FollowedAddresses(defaults: kept)
+    let (mac, pause) = (Mac(), Pause())
+    await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+    mac.pause = pause
+    let old = Task { await addresses.settle({ [] }, with: mac.way) }
+    for await _ in pause.heard.stream {}
+    FollowedAddresses.forget(kept)
+    let next = Mac()
+    await FollowedAddresses(defaults: kept)
+      .settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+    pause.answer.continuation.finish()
+    await old.value
+    await FollowedAddresses(defaults: kept).settle({ [] }, with: next.way)
+    #expect(next.said == ["follow run_2 aa", "unfollow aa"])
   }
 }

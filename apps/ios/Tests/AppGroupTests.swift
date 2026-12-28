@@ -201,6 +201,18 @@ import XinuSecurity
     #expect(SurfaceDesk.needs(roster()) == NeedsYou(entries: []))
   }
 
+  @Test func aBotThatLostTheSpaceWaitsWithoutItsName() {
+    var current = roster()
+    current.waiting = [
+      CardRecord(
+        id: "crd_1", threadId: "thr_1", state: .open, createdBy: .engine,
+        body: .notice(NoticeCard(code: "sample", text: "Private words", actions: [.ack])))
+    ]
+    #expect(SurfaceDesk.needs(current).entries.map(\.bot.slug) == ["poppy"])
+    current.bots[0].spaces = ["work"]
+    #expect(SurfaceDesk.needs(current) == NeedsYou(entries: [], hasOthers: true))
+  }
+
   private static func names(_ value: JSONValue) -> Set<String> {
     switch value {
     case .object(let fields): fields.values.reduce(Set(fields.keys)) { $0.union(names($1)) }
