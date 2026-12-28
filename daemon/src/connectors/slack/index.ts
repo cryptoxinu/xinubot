@@ -349,14 +349,12 @@ export class SlackConnector {
     if (channel === undefined || textIn(channel, 'id') !== id) throw new MembershipUncertain();
     const of = conversationIn(channel, configOf(a).workspaceId ?? '', false);
     if (of === null) throw new MembershipUncertain();
-    if (!of.isMember || of.isArchived) {
-      left();
-      return of;
-    }
-    // A profile lookup can stall. Record membership now and check it again before returning.
-    if (!rooms.joined(id, request.order)) throw new MembershipUncertain();
+    // A profile lookup can stall. Record membership before naming and masking the conversation.
+    const present = of.isMember && !of.isArchived;
+    if (!present) left();
+    else if (!rooms.joined(id, request.order)) throw new MembershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
-    if (!rooms.isPresent(id)) throw new MembershipUncertain();
+    if (rooms.isPresent(id) !== present) throw new MembershipUncertain();
     return named;
   }
   /** The same, for whoever wants to read it. */

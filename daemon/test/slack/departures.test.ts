@@ -60,8 +60,9 @@ const rows = (d: WholeDaemon) =>
     "SELECT trigger_key, state, unknown_since, run_id FROM occurrences WHERE automation = 'watch' ORDER BY trigger_key",
   );
 
-async function queued({ d, there, sign }: SlackDaemon) {
-  await sign({ in: 'C0TEAM' }, 'write');
+async function queued(x: SlackDaemon) {
+  const { d, there } = x;
+  await x.sign({ in: 'C0TEAM' }, 'write');
   there.say('C0TEAM', DANA, '<@U0SAM> A question', { at: d.host.clock.now() + 5000 });
   there.refuse({ error: 'access_denied' }, { when: /conversations\.info/, times: 1 });
   await d.waited(LOOK);
@@ -142,13 +143,19 @@ for (const check of ['canSend', 'open']) {
         next.unshift(slackCall('history', { channelId: room.id }), says('I cannot read it.'));
         assert.equal(await d.ask(await d.thread(), 'Read the team channel.'), 'succeeded');
       }
-      assert.deepEqual(there.asked.slice(start).map((a) => a.method), ['conversations.info']);
+      assert.deepEqual(
+        there.asked.slice(start).map((a) => a.method),
+        ['conversations.info'],
+      );
       if (!room.members.includes(OWNER)) room.members.push(OWNER);
       const path = `/accounts?choices=${account}&conversation=C0TEAM`;
       const back = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
       assert.deepEqual([back.choices?.[0]?.access, rows(d)[0]?.['state']], ['read', 'gated_out']);
       await d.waited(3 * LOOK);
-      assert.deepEqual(rows(d).map((r) => r['run_id']), [null]);
+      assert.deepEqual(
+        rows(d).map((r) => r['run_id']),
+        [null],
+      );
     });
   }
 }
@@ -183,7 +190,10 @@ test('daemon.slack_answer: a DM is confirmed before its name arrives', async (t)
     await until('the name lookup', () => naming);
     answer.resolve();
     const result = (await old) as unknown as AccountsAnswer;
-    assert.equal(d.store.readTx((r) => accessOf(r, rowOf(r, account), 'D0DANA')), 'write');
+    assert.equal(
+      d.store.readTx((r) => accessOf(r, rowOf(r, account), 'D0DANA')),
+      'write',
+    );
     assert.equal(result.choicesIncomplete, true);
   } finally {
     answer.resolve();
