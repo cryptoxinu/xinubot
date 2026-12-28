@@ -386,3 +386,34 @@ test('chats.archives: assigned keys do not cover an omitted branch in the same f
   assert.deepEqual(hasArchive(x, archive), [0, false]);
   assert.equal((await x.list(id)).conversations?.pickAgain, true);
 });
+
+test('chats.archives: a settled mixed file still identifies its shared upload', async (t) => {
+  const x = await importStart(t);
+  const branches = Array.from({ length: 24 }, (_, i) =>
+    conversation('main', `Answer ${i}.`, Array<string>(24).fill('More.')),
+  );
+  const earlier = conversation('earlier', 'Answer 24.');
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(...branches, earlier) }) });
+  await purge(x, answer(x, 23));
+  const pending = conversation('main', 'Later.', Array<string>(22).fill('Still later.'));
+  const archive = await x.upload(oldZip({ [other]: file(earlier, safe, pending) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  assert.equal(work.report.chats?.leftOut, 1);
+  assert.match(work.report.items[0]!.notes.join(' '), /earlier deletions/);
+  const tap = await x.keepChats(work.id);
+  assert.equal(tap.report.chats?.kept, 1);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+
+  await purge(x, answer(x, 24));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+  const [row] = x.d.rows("SELECT chat FROM imported_chats WHERE text = 'Tomorrow.'");
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  for (const { id } of [work, tap]) {
+    const { report } = await ended(x.d, id);
+    assert.equal(report.items[0]?.source, other, 'the unresolved branch still needs its file name');
+  }
+});
