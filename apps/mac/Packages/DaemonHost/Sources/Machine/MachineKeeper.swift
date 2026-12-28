@@ -454,6 +454,8 @@ public actor MachineKeeper: NamespaceHandling {
     case .picture(attempt, let picture): return pass(picture, of: attempt)
     case .refused(attempt, let shares, let words):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
+      // This start is over, so no later report takes the reason away.
+      run?.hasFailed = true
       // Of what would be shared the checks speak.
       if shares.isEmpty { warning = words }
     case .stage(attempt, let stage, let os, let helper, let isResting, let inside):
