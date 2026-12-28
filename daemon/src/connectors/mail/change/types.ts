@@ -14,7 +14,7 @@ export interface Changer {
   label: ((c: Credentials, id: string, was: Standing, change: LabelChange) => Promise<boolean>) | null;
   /** Whether a name is one of the provider's own, which does something else than to label: `Trash` deletes. */
   isTaken(name: string): boolean;
-  move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved>;
+  move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved>;
 }
 export interface Moved {
   /** The id that it has there, or null when the provider does not say it. */

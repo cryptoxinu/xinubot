@@ -105,12 +105,12 @@ export class GraphChanger implements Changer {
     );
     return shows(namesIn(now, 'categories'), { add, remove });
   };
-  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
+  async move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved> {
     const at = await beforeIt(() => idIn(id));
     const q = { url: `${GRAPH_MAILS}/${at}/move`, type: JSON_TYPE, headers: GRAPH.headers };
     const moved = await askOnce(this.#http, c, { ...q, body: JSON.stringify({ destinationId: to }) }, NEVER);
-    // The answer is the mail in its new folder. With the ids that last it keeps the one that it had.
-    const there = textIn(moved, 'id');
-    return { id: there || id, isSeen: there !== '' };
+    // The id stays the same across folders. Check both the mail and the destination read before the move.
+    const isSeen = textIn(moved, 'id') === id && folder !== '' && textIn(moved, 'parentFolderId') === folder;
+    return { id, isSeen };
   }
 }

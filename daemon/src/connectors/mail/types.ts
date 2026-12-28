@@ -153,6 +153,8 @@ export interface Linked {
 export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | 'draft'> {
   /** `archive`: out of the inbox and kept. `elsewhere`: in another folder, in the bin or among spam. */
   place: 'inbox' | 'archive' | 'elsewhere';
+  /** When a move names its destination by the mailbox's own folder id. */
+  folders?: { inbox: string; archive: string };
   /** The owner's own, by their names. */
   labels: string[];
   /** Of the state that was read, for a provider that takes a change only while it still holds. */

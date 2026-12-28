@@ -149,9 +149,8 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
   const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
   const isSo =
     op === 'archive'
-      ? now.place !== 'inbox'
+      ? now.place === 'archive'
       : names(add).every((l) => holds(now.labels, l)) && !names(remove).some((l) => holds(now.labels, l));
-  if (isSo) return 'applied';
-  // An empty success left this action unseen. The old labels or folder can still be visible for a while.
-  return a.stateReason === 'unseen' ? 'unknown' : 'not_applied';
+  // A refusal is settled at dispatch. After an interrupted write the old state can still be visible.
+  return isSo ? 'applied' : 'unknown';
 }

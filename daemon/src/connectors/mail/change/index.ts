@@ -91,24 +91,25 @@ export class MailChanges {
   /** Only out of the inbox: what the owner has put into another folder, or thrown away, stays where it is. */
   async archive(a: Account, id: string, was: Standing, o?: Under): Promise<Archived> {
     if (was.place !== 'inbox') return null;
-    return this.#change(a, (c) => this.#changer(a).move(c, id, 'archive'), o);
+    return this.#change(a, (c) => this.#changer(a).move(c, id, 'archive', was.folders?.archive), o);
   }
   /** Back into the inbox, unless the owner has done something else with it since. */
   async putBack(a: Account, id: string, o?: Under): Promise<'back' | 'left'> {
-    const placeNow = async () => (await this.#p.mail.at(a, (b, c) => b.standing(c, id), o)).place;
-    let place: Standing['place'];
+    const read = () => this.#p.mail.at(a, (b, c) => b.standing(c, id), o);
+    let was: Standing;
     try {
-      place = await placeNow();
+      was = await read();
     } catch (e) {
       if (e instanceof XinuError && e.code === 'not_found') return 'left';
       throw e;
     }
-    if (place === 'archive') {
-      const { isSeen } = await this.#change(a, (c) => this.#changer(a).move(c, id, 'inbox'), o);
-      if (!isSeen && (await placeNow()) !== 'inbox')
+    if (was.place === 'archive') {
+      const move = (c: Credentials) => this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
+      const { isSeen } = await this.#change(a, move, o);
+      if (!isSeen && (await read()).place !== 'inbox')
         throw new XinuError('outcome_unknown', 'nobody knows whether this mail is in the inbox again');
     }
-    return place === 'elsewhere' ? 'left' : 'back';
+    return was.place === 'elsewhere' ? 'left' : 'back';
   }
 
   /** What was done is done, also when the account was paused with the last byte of the answer. */
