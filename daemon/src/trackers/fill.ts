@@ -1,6 +1,7 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { SEPARATORS, type Separator, shapeOf } from '../documents/csv/read.ts';
 import type { WholeCell, WholeTable } from '../documents/query/whole.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { keyFieldsOf } from './receipts.ts';
@@ -190,26 +191,30 @@ export function fillRows(
   return out;
 }
 
+// Use the same keys and the same exception for the owner's own rows before policy and in the write.
+export function rowsToDrop(r: Reader, c: Collection, gone: readonly Values[]): string[] {
+  if (gone.length === 0) return [];
+  const keys = new Keys(r, c);
+  return gone.flatMap((key) => {
+    const id = keys.find(key);
+    return id === null || findRow(r, id)?.data['source'] === 'owner' ? [] : [id];
+  });
+}
+
 /** Takes away the rows that a list does not have any more. One that the owner wrote in stays. Gives how many went. */
 export function dropRows(
   t: Tx,
   store: RecordStore,
   c: Collection,
-  w: { gone: readonly Values[]; tag: string; labels: Labels; runId: string; changeId: string; now: number },
+  w: { ids: readonly string[]; tag: string; labels: Labels; runId: string; changeId: string; now: number },
 ): number {
-  if (w.gone.length === 0) return 0;
-  const keys = new Keys(t, c);
-  let dropped = 0;
-  for (const key of w.gone) {
-    const recordId = keys.find(key);
-    if (recordId === null || findRow(t, recordId)?.data['source'] === 'owner') continue;
+  for (const recordId of w.ids) {
     store.remove(t, c, {
       ...{ recordId, origin: 'imported', labels: w.labels, runId: w.runId, changeId: w.changeId },
       evidence: [{ kind: 'file', ref: w.tag, digest: w.tag, observedAt: w.now }],
     });
-    dropped++;
   }
-  return dropped;
+  return w.ids.length;
 }
 
 /** The longest text that the owner pasted into one of these messages: the list that they mean. */

@@ -51,15 +51,20 @@ async function tidyDay(t: Parameters<typeof teachDay>[0], o: Parameters<typeof t
     assert.deepEqual(d.task('tidying')?.rules[0]?.check, { kind: 'never_act', act: ['delete'] });
   };
   /** One call in a new talk about the work, after what it has to look at first, and what the bot was answered. */
-  const tidies = async (turn: Turn, ...looks: Turn[]): Promise<{ state: string; answer: string }> => {
+  const askFor = async (
+    words: string,
+    turn: Turn,
+    ...looks: Turn[]
+  ): Promise<{ state: string; answer: string }> => {
     queue.push(...looks, turn, says('It is tidy.'));
     answers.length = 0;
-    const state = await d.ask(await d.thread(), 'Tidying, please.');
+    const state = await d.ask(await d.thread(), words);
     if (state === 'needs_owner') return { state, answer: '' };
     assert.equal(queue.length, 0, tail(d));
     return { state, answer: answers.at(-1) ?? '' };
   };
-  return { d, teach, tidies };
+  const tidies = (turn: Turn, ...looks: Turn[]) => askFor('Tidying, please.', turn, ...looks);
+  return { d, teach, tidies, askFor };
 }
 const tail = (d: TeachDay): string => d.lines.slice(-8).join('');
 
@@ -192,7 +197,7 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
   const two = 'Depot,Wren Foods,20,26.00,2024-05-06,EUR,2024-12-30';
   writeFileSync(first, [header, one, two].join('\n'));
   writeFileSync(next, [header, two.replace('2024-12-30', '2024-12-31')].join('\n'));
-  const { d, teach, tidies } = await tidyDay(t, {
+  const { d, teach, tidies, askFor } = await tidyDay(t, {
     swap: (m, root) =>
       m.name === 'documents'
         ? documentsModule({ folder: root, sandbox: new PlainRunner() })
@@ -201,20 +206,31 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
   await openFolder(d, folder);
   await turnOn(d);
   await teach();
-  const fill = (source: string) => tidies(calls('tracker', { op: 'fill', collection: 'holdings', source }));
+  const fill = (source: string) => calls('tracker', { op: 'fill', collection: 'holdings', source });
   const held = () =>
     d.rows(
       `SELECT collection, data ->> '$.quantity' AS quantity FROM records
        WHERE collection IN ('holdings', 'holding-lots') AND deleted_at IS NULL ORDER BY quantity`,
     ).map((r) => [r['collection'], r['quantity']]);
-  const added = await fill(first);
+  const added = await tidies(fill(first));
   const before = held();
   assert.deepEqual(before, [
     ['holding-lots', 10],
     ['holding-lots', 20],
     ['holdings', 30],
   ], added.answer + tail(d));
-  const changed = await fill(next);
+  const changed = await tidies(fill(next));
   assert.deepEqual(held(), before, changed.answer);
   assert.match(changed.answer, FORBIDDEN);
+
+  // The same file replaces nothing. Outside the task the newer file may take the sold lot away.
+  const same = await tidies(fill(first));
+  assert.match(same.answer, /unchanged/);
+  assert.deepEqual(held(), before);
+  const ordinary = await askFor('Import my latest statement.', fill(next));
+  assert.equal(ordinary.state, 'succeeded', ordinary.answer);
+  assert.deepEqual(held().sort(), [
+    ['holding-lots', 20],
+    ['holdings', 20],
+  ], ordinary.answer);
 });
