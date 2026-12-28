@@ -2,7 +2,7 @@ import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
 import { SMALL } from '../capture/tables.ts';
 import { Pieces } from '../reminders/pieces.ts';
-import { type Token, tokensOf } from '../reminders/words.ts';
+import { EN, type Token, tokensOf } from '../reminders/words.ts';
 import { type Language, isHow, words } from './ordered-lists.ts';
 
 // How far the thing itself reaches in an order (R-023). A model has quoted it, and whatever it takes in is no word for the
@@ -68,6 +68,7 @@ const AT_A_TIME = new RegExp(
   'iu',
 );
 const COUNT_UNIT = /^\s+(?:points?|percent|degrees?|metres?|meters?|feet|miles?)\b/iu;
+const NAMED_HOURS = new Set([...EN.clock.noon_word, ...EN.clock.midnight]);
 /** The reminder reader knows only some written counts. Give it the digits of the offset
  * without "at", so that "thirteen" alone cannot be read as a 24-hour clock. */
 function isOffset(all: readonly Token[], i: number): boolean {
@@ -86,7 +87,11 @@ function isOffset(all: readonly Token[], i: number): boolean {
 function hasTime(raw: string): boolean {
   if (AT_A_TIME.test(raw)) return true;
   if (!/(?<!\p{L})at\s/iu.test(raw)) return false;
-  const all = tokensOf(raw.replaceAll(/[-.:]/gu, ' '));
+  // The reminder grammar takes a numbered hour after "past" or "to". Here we only need
+  // to recognise a clock, so both noon and midnight can stand for twelve.
+  const all = tokensOf(raw.replaceAll(/[-.:]/gu, ' ')).map((token) =>
+    NAMED_HOURS.has(token.word) ? { ...token, word: '12' } : token,
+  );
   const pieces = new Pieces(all, all.length);
   return all.some(({ word }, i) => {
     if (word !== 'at') return false;
@@ -106,11 +111,14 @@ const CONDITIONS = words(`
 /** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
 const CONDITIONAL_PHRASE =
   /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
-/** "The moment Max agrees" starts a clause. "Enjoy the moment" does not. */
+/** A title can end in a period. "Second" can also number a part of a whole. */
 const ON_EVENT =
-  /(?<!\p{L})the\s+(?:very\s+)?(?:moment|instant|minute|second)\s+(?!of\s)\p{L}[\p{L}'-]*\s+\p{L}/iu;
+  /(?<!\p{L})the\s+(?:very\s+)?(?:moment|instant|minute|second(?!\s+(?:half|part|quarter|period|round|chapter|leg)\s+of\s))\s+(?!of\s)\p{L}[\p{L}'-]*\.?\s+\p{L}/iu;
+/** "From my email" can choose the sender even though "email" is a noun. */
+const SENDER =
+  /(?<!\p{L})(?:from|via|using|through|with)\s+(?:(?:my|our|the|an?)\s+)?(?:(?:work|personal|private|business|other|primary|secondary|shared)\s+)?(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})/iu;
 const qualifies = (raw: string): boolean =>
-  hasTime(raw) || CONDITIONAL_PHRASE.test(raw) || ON_EVENT.test(raw);
+  hasTime(raw) || CONDITIONAL_PHRASE.test(raw) || ON_EVENT.test(raw) || SENDER.test(raw);
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
