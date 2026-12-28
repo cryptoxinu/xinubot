@@ -309,6 +309,18 @@ test('tracker.when: a row that comes to match starts it once, and is handed over
   await lab.write('Birch', { size: null });
   assert.equal(lab.ends('sized').length, 2, 'a field that is empty now has changed, too');
 
+  // The owner types what stands there already. It is their word now, and nothing has changed for the work.
+  const { rev } = await lab.write('Birch', { notes: 'On Tuesday.' });
+  await lab.b.route('POST /trackers/{space}/{slug}/records', {
+    params: { space: 'personal', slug: 'deals' },
+    body: {
+      clientOpId: 'op',
+      op: { type: 'upsert', recordId: birch, rev, values: { stage: 'meeting' } },
+    },
+  });
+  await rest();
+  assert.deepEqual(lab.ends('meets'), [['nothing_to_do']]);
+
   // Another tracker, and one of the same name in another space.
   await lab.write('Elm', {}, { collection: 'others' });
   await lab.write('Fir', {}, { space: 'work' });

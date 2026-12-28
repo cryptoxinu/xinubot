@@ -4383,15 +4383,17 @@ public struct ProposalResolveRequest: Codable, Sendable, Equatable {
   public var scope: String?
   public var confirmReplace: Bool?
   public var drop: [String]?
+  public var records: [RecordId]?
   public var authority: OwnerSigned?
 
-  public init(clientOpId: ClientOpId, decision: Decision, editedText: String? = nil, scope: String? = nil, confirmReplace: Bool? = nil, drop: [String]? = nil, authority: OwnerSigned? = nil) {
+  public init(clientOpId: ClientOpId, decision: Decision, editedText: String? = nil, scope: String? = nil, confirmReplace: Bool? = nil, drop: [String]? = nil, records: [RecordId]? = nil, authority: OwnerSigned? = nil) {
     self.clientOpId = clientOpId
     self.decision = decision
     self.editedText = editedText
     self.scope = scope
     self.confirmReplace = confirmReplace
     self.drop = drop
+    self.records = records
     self.authority = authority
   }
 
@@ -5367,11 +5369,13 @@ public struct RecordWritten: Codable, Sendable, Equatable {
   public var id: RecordId
   public var rev: Int
   public var change: Change
+  public var left: Int?
 
-  public init(id: RecordId, rev: Int, change: Change) {
+  public init(id: RecordId, rev: Int, change: Change, left: Int? = nil) {
     self.id = id
     self.rev = rev
     self.change = change
+    self.left = left
   }
 
   public enum Change: OpenEnum {

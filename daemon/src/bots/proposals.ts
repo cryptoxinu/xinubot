@@ -4,6 +4,7 @@ import type {
   Labels,
   Origin,
   OwnerSigned,
+  ProposalCard,
   ProposalKind,
   ProposalRecord,
   ProposedRule,
@@ -17,7 +18,7 @@ import { requireTheirs } from '../gateway/held.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
-import { settleCards } from '../policy/proposal-cards.ts';
+import { openCardsOf, settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
 import type { CallContext, Clock, Redactor } from '../ports.ts';
 import { Registry } from '../registry.ts';
@@ -82,13 +83,23 @@ export interface ProposalApplier {
   refused?(t: Tx, p: Proposal): void;
   /** Whether full access takes the place of the signature that this one would need. */
   isCovered?(r: Reader, p: Proposal): boolean;
+  /** Parts one that is about several rows into what is about these and what is left. Null: it is about no others. */
+  part?(t: Tx, p: Proposal, records: readonly string[]): Parted | null;
+}
+export interface Parted {
+  answered: ProposalDraft;
+  rest: ProposalDraft;
 }
 /** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
 export interface Taken {
   commit?: string;
   pendingId?: string;
 }
-export type Resolve = Omit<Accepted, 'deviceId'> & { decision: 'accept' | 'reject' };
+export type Resolve = Omit<Accepted, 'deviceId'> & {
+  decision: 'accept' | 'reject';
+  /** The answer is for these rows alone, and the others go on waiting. */
+  records?: string[];
+};
 
 export interface Proposals {
   /** In `wire`, through `Host.extend`. */
@@ -146,7 +157,7 @@ export class ProposalQueue implements Proposals {
   }
 
   queue(t: Tx, d: ProposalDraft): string {
-    const { kind, target, source, change } = d;
+    const { target, source, change } = d;
     const thread = source.threadId ?? null;
     const holds = [target, JSON.stringify(source), JSON.stringify(change)].some(
       (x) => t.clean(x, null) !== x,
@@ -154,9 +165,8 @@ export class ProposalQueue implements Proposals {
     if (holds || t.clean(d.diff, thread) !== d.diff || saysWithheld(t, change, thread))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
     requireNoValueIn(this.#o.redactor(), change, target, (path) => this.#o.inForce(t, path));
-    const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
-    const same = sameBefore(t, digest, source.threadId);
+    const same = sameBefore(t, digestOf(d), source.threadId);
     if (same?.['state'] === 'rejected')
       throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
     if (same !== undefined) {
@@ -167,6 +177,10 @@ export class ProposalQueue implements Proposals {
       ]);
       return id;
     }
+    return this.#insert(t, d, now);
+  }
+  #insert(t: Tx, d: ProposalDraft, now: number): string {
+    const { kind, target, source, change } = d;
     const id = this.#o.newId('prp');
     const labels = labelsOf(d);
     const { diff, file } = shownDiff(d.diff, d.short ?? `A change of ${target}\n`);
@@ -178,7 +192,7 @@ export class ProposalQueue implements Proposals {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?)`,
     ).run([
       ...[id, kind, target, diff, diffBlob, d.origin, JSON.stringify(source), d.tainted ? 1 : 0],
-      ...[d.contradicts ?? null, JSON.stringify(change), digest, now],
+      ...[d.contradicts ?? null, JSON.stringify(change), digestOf(d), now],
     ]);
     tell(t, 'proposal.created', id);
     const threadId = threadFor(t, d);
@@ -186,19 +200,36 @@ export class ProposalQueue implements Proposals {
       t.putCard({
         ...{ kind: 'proposal', threadId, createdBy: 'engine', labels },
         ...(source.runId === undefined ? {} : { runId: source.runId }),
-        body: {
-          ...{ proposalId: id, diff },
-          ...(diffBlob === null ? {} : { diffBlob }),
-          ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
-          ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
-          ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
-          ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
-          ...(d.items === undefined ? {} : { items: d.items }),
-          ...(d.task === undefined ? {} : { task: d.task }),
-          ...(d.rule === undefined ? {} : { rule: d.rule }),
-        },
+        body: bodyOf(id, d, { diff, diffBlob }),
       });
     return id;
+  }
+
+  /**
+   * The owner answers some rows of it. It goes on as a proposal of these alone, on its cards too, and what is left waits
+   * under an id of its own from the same day: so no tap on the old card can mean rows that were not answered.
+   */
+  #part(t: Tx, p: Proposal, records: readonly string[]): { p: Proposal; rest: ProposalDraft | null } {
+    const applier = appliers.get(p.kind);
+    if (applier?.part === undefined)
+      throw new XinuError('invalid_argument', 'this proposal is answered as a whole', { field: 'records' });
+    const parted = applier.part(t, p, records);
+    if (parted === null) return { p, rest: null };
+    const { answered, rest } = parted;
+    t.prepare(
+      'UPDATE proposals SET diff = ?, source = ?, tainted = ?, change = ?, digest = ? WHERE id = ?',
+    ).run([
+      ...[answered.diff, JSON.stringify(answered.source), answered.tainted ? 1 : 0],
+      ...[JSON.stringify(answered.change), digestOf(answered), p.id],
+    ]);
+    const body = bodyOf(p.id, answered, { diff: answered.diff, diffBlob: null });
+    for (const card of openCardsOf(t, p.id)) t.updateCard(card, { body });
+    return { p: this.find(t, p.id) ?? p, rest };
+  }
+  /** What nobody has answered yet. It may wait already, when a bot has asked for just that since. */
+  #goOn(t: Tx, rest: ProposalDraft | null, was: Proposal): void {
+    if (rest === null || sameBefore(t, digestOf(rest), rest.source.threadId)?.['state'] === 'open') return;
+    this.#insert(t, rest, was.createdAt);
   }
 
   find(r: Reader, id: string): Proposal | null {
@@ -257,6 +288,14 @@ export class ProposalQueue implements Proposals {
 
   /** The answer of the owner, from the queue or from the card. */
   resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord } & Taken {
+    const whole = this.find(t, id);
+    if (q.records === undefined || whole?.state !== 'open') return this.#resolve(t, id, q, c);
+    const { p, rest } = this.#part(t, whole, q.records);
+    const done = this.#resolve(t, id, q, c);
+    this.#goOn(t, rest, p);
+    return done;
+  }
+  #resolve(t: Tx, id: string, q: Resolve, c: CallContext): { proposal: ProposalRecord } & Taken {
     const p = this.find(t, id);
     if (p === null) throw new XinuError('not_found', 'no such proposal');
     if (p.state !== 'open')
@@ -288,8 +327,9 @@ export class ProposalQueue implements Proposals {
     requireTheirs(t, { id: c.deviceId, kind: c.kind });
     const applier = appliers.get(p.kind);
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version takes this yet');
-    const { decision, authority, ...rest } = q;
+    const { decision, records, authority, ...rest } = q;
     void decision;
+    void records;
     const isCovered = authority === undefined && applier.isCovered?.(t, p) === true;
     if (needsKey(p.kind, p.change) && !isCovered) {
       const { automations = [] } = this.#o.authority().require(c, 'proposal', {
@@ -406,6 +446,26 @@ function forList(p: ProposalRecord, count: unknown): ProposalRecord {
 }
 
 const DIFF = { mediaType: 'text/plain', origin: 'system' } as const;
+
+const digestOf = ({ kind, target, same, change }: ProposalDraft): string =>
+  sha256Hex(canonicalJson({ kind, target, change: same ?? change }));
+
+/** What its card shows. */
+const bodyOf = (
+  id: string,
+  d: ProposalDraft,
+  { diff, diffBlob }: { diff: string; diffBlob: string | null },
+): ProposalCard => ({
+  ...{ proposalId: id, diff },
+  ...(diffBlob === null ? {} : { diffBlob }),
+  ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
+  ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
+  ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
+  ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
+  ...(d.items === undefined ? {} : { items: d.items }),
+  ...(d.task === undefined ? {} : { task: d.task }),
+  ...(d.rule === undefined ? {} : { rule: d.rule }),
+});
 
 /** Text of one space keeps that label wherever its card is read. */
 function labelsOf({ labels = NO_LABELS, spaces }: ProposalDraft): Labels {

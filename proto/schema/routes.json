@@ -2437,6 +2437,12 @@
         "scope": { "type": "string", "maxLength": 200 },
         "confirmReplace": { "type": "boolean" },
         "drop": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 100 },
+        "records": {
+          "description": "Of a proposal about several rows of a tracker: the answer is for these rows alone, and the others go on waiting as a proposal of their own. Only for one whose source has rows.",
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/RecordId" },
+          "maxItems": 100
+        },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
@@ -2995,7 +3001,12 @@
       "properties": {
         "id": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 },
-        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] }
+        "change": { "type": "string", "enum": ["added", "changed", "unchanged", "removed"] },
+        "left": {
+          "description": "Of an Undo of many rows: those that were changed since, so they stay as they are.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "RecordChange": {
