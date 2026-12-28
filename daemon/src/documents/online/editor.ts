@@ -233,7 +233,7 @@ export class OnlineEditor {
   }
   /**
    * The edits before it of which this one does the same once more. Nothing is done twice by accident: what nobody knows the
-   * end of stays the only one, and of what is there whoever asks has to name the last one.
+   * end of stays the only one, and one name can stand for only one earlier edit.
    */
   #onceMore(
     planned: OnlinePlanned,
@@ -252,13 +252,17 @@ export class OnlineEditor {
     const lost = countsEachTime(next)
       ? this.#p.journal.lostAt(place.fileId).filter((a) => this.#isAt(place, a))
       : [];
-    const all = [...lost, ...same].map((e) => e.id);
-    const last = all.at(-1);
-    if (last === named) return all;
-    if (last === undefined)
+    if (lost.length + same.length > 1)
+      throw new XinuError(
+        'conflict',
+        'this would repeat more than one earlier edit. Nothing was sent. Read the file and ask for each edit separately',
+      );
+    const found = same[0];
+    const id = found?.id ?? lost[0]?.id;
+    if (id === named) return id === undefined ? [] : [id];
+    if (id === undefined)
       throw new XinuError('conflict', 'there is nothing to repeat by that name. Nothing was sent');
-    const found = same.at(-1);
-    throw new XinuError('conflict', found === undefined ? whyNotBlindly(last) : whyNotAgain(found, true));
+    throw new XinuError('conflict', found === undefined ? whyNotBlindly(id) : whyNotAgain(found, true));
   }
 
   async #run(
@@ -357,7 +361,10 @@ export class OnlineEditor {
     if (row?.online == null) return null;
     const { online } = row;
     // One that nobody could read again is no more certain than one of which no answer came.
-    if (wasSeen(row)) return endOf(online);
+    if (wasSeen(row)) {
+      if (online.isFound !== true) journal.found(row.id);
+      return endOf(online);
+    }
     const { isOfNow, isOver } = journal.standing(actionId);
     // A backup has it as it was then. What went out after that, or never did, only the service can say.
     const sentAt = online.sentAt ?? (isOfNow ? null : row.createdAt);

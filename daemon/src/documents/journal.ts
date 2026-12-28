@@ -206,6 +206,10 @@ export class EditJournal {
       if (fileId !== undefined) this.#set(t, id, '$.made.fileId', fileId);
     });
   }
+  /** The read succeeded before a stop, but only recovery is giving the action its receipt. */
+  found(id: string): void {
+    this.#online(id, '$.isFound', true);
+  }
   /** The id that a new file has at the service. */
   madeAs(id: string, fileId: string): void {
     this.#online(id, '$.made.fileId', fileId);
@@ -352,7 +356,8 @@ export class EditJournal {
         if (online == null || actionId === null || of === undefined || known.has(row.id)) return [];
         const a = actionOf(of);
         const isSeen = wasSeen(row);
-        if (isSeen && online.isFound === true) {
+        // Even before recovery gets its turn, the missing receipt cannot allow a second send.
+        if (isSeen && (online.isFound === true || isOpen(a))) {
           const isLess = online.isPart === true || (online.notWritten ?? []).length > 0;
           return [{ ...row, online, actionId, found: isLess ? 'part' : 'whole', looksBy: null }];
         }
