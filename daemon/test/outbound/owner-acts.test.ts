@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { ProposedAction } from '../../src/policy/types.ts';
 import { type OrderAnswer, ownerOrder } from '../../src/voices/owner-acts.ts';
+import { soon } from '../support/engine-start.ts';
 import {
   IF_ALLOWED,
   actions,
@@ -149,7 +150,8 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   // In other words, as the same text is never sent twice without a question.
   await x.send(next, { text: 'The plan is ready, and I will bring it to you.' });
   assert.deepEqual([x.now(next).state, uses(x)], ['sent', 0]);
-  x.script.drop();
+  // Its run hears of that and ends, or it would take the turns of the next one.
+  await soon(x, 'the run of the mail is over', () => waiting(x, next)[0] === 'succeeded');
   // In a chat of its own, as a second mail for the same request is a copy of the first.
   const last = await x.mail(IF_ALLOWED, { said: LATER });
   const why = String(x.card(last).body.notSent);

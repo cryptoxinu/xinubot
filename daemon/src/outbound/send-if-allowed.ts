@@ -84,7 +84,16 @@ const ownPart = (d: Draft): unknown => ({
   ...d,
   context: without(
     d.context,
-    ...(['flags', 'notes', 'openFigures', 'replySource', 'afterOwn', 'canSend', 'notSent', 'copies'] as const),
+    ...([
+      'flags',
+      'notes',
+      'openFigures',
+      'replySource',
+      'afterOwn',
+      'canSend',
+      'notSent',
+      'copies',
+    ] as const),
   ),
 });
 /** By whom it goes, too: the same person who signs in again can have another right and another address. */
