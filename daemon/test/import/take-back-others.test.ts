@@ -155,7 +155,7 @@ test('take_back.said: a fact that an import had brought and the owner then says 
   const [said, ...more] = inForce();
   assert.deepEqual(more, []);
   assert.equal(said?.['origin'], 'owner', JSON.stringify(said));
-  assert.match(String(said['source']), /^msg_/);
+  assert.match(JSON.stringify(said['source']), /^"msg_/);
 
   await purge(x, id);
   assert.deepEqual(inForce(), [said]);
@@ -183,7 +183,12 @@ test('take_back.sheet: a routine of the owner in a bot that is put away is named
   await x.accept(routine?.proposalId ?? '', { signed: true });
   const [[path = '', text = ''] = []] = Object.entries(homeOf(x, /^bots\/harbour\/automations\//));
   const own = path.replace(/[^/]+\/automation\.json$/, 'mine/automation.json');
-  const mine = { ...(JSON.parse(text) as JsonObject), slug: 'mine', name: 'Mine', prompt: 'Say what I planned.' };
+  const mine = {
+    ...(JSON.parse(text) as JsonObject),
+    slug: 'mine',
+    name: 'Mine',
+    prompt: 'Say what I planned.',
+  };
   const written = `${JSON.stringify(mine, null, 2)}\n`;
   await byHand(x, { [own]: written });
   const sheet = await sheetOf(x, id);

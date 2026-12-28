@@ -88,7 +88,11 @@ test('facts.same: what came from elsewhere is the owner’s own as soon as they 
       open.map((f) => [f.id, f.origin, f.source]),
       [[said.id, 'owner', 'msg_2']],
     );
-    assert.equal(s.keep({ ...about, subject, source: 'msg_3' }).status, 'duplicate', 'their own word already');
+    assert.equal(
+      s.keep({ ...about, subject, source: 'msg_3' }).status,
+      'duplicate',
+      'their own word already',
+    );
   }
 });
 
@@ -167,7 +171,8 @@ test('audience.one_writer: no code but the ledger names the column', async () =>
   const { globSync, readFileSync } = await import('node:fs');
   const cwd = join(import.meta.dirname, '../../src');
   const writers = globSync('**/*.ts', { cwd }).filter((f) =>
-    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
+    // An import has a column of its own of that name.
+    /UPDATE (?!imports\b)[^;`'"]*SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
   );
   assert.deepEqual(writers, ['memory/ledger.ts']);
 });

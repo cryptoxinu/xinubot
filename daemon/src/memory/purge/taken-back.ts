@@ -109,38 +109,41 @@ function unitsOf(
 ): { units: Unit[]; unitOf: (path: string) => Unit | undefined } {
   const theirs = new Set(o.changes);
   const given = new Set(o.given);
-  const units = theirs.size === 0 ? [] : [...changesAt(r, theirs)].map(([at, all]): Unit => {
-    const unit = BOT.test(at)
-      ? new BotUnit(at, at.split('/')[1] ?? '')
-      : WHOLE.test(`${at}/x`)
-        ? new FolderUnit(at)
-        : new TextUnit(at);
-    for (const c of all) {
-      const { before, after } = home.sides(r, c.commit);
-      const stepOf = (path: string): Step => ({
-        ...{ was: before?.read(path) ?? null, is: after.read(path), theirs: theirs.has(c.id) },
-        ...{ signed: false, reverts: c.reverts },
-      });
-      // In a history that was written anew a change can be there that changes nothing any more.
-      const paths = c.paths.filter((path) => {
-        const { was, is } = stepOf(path);
-        return was !== is;
-      });
-      if (paths.length === 0) continue;
-      const ofImport = (text: string): string =>
-        c.isEdited
-          ? linesOf(text)
-              .filter((line) => given.has(digest(line)))
-              .join('')
-          : text;
-      if (unit instanceof BotUnit) unit.step(stepOf);
-      else if (unit instanceof FolderUnit) unit.step(paths, stepOf, ofImport);
-      else unit.step(stepOf(at), { isImport: c.isImport, ofImport });
-    }
-    if (!(unit instanceof BotUnit)) return unit;
-    unit.end();
-    return new MadeBot(unit);
-  });
+  const units =
+    theirs.size === 0
+      ? []
+      : [...changesAt(r, theirs)].map(([at, all]): Unit => {
+          const unit = BOT.test(at)
+            ? new BotUnit(at, at.split('/')[1] ?? '')
+            : WHOLE.test(`${at}/x`)
+              ? new FolderUnit(at)
+              : new TextUnit(at);
+          for (const c of all) {
+            const { before, after } = home.sides(r, c.commit);
+            const stepOf = (path: string): Step => ({
+              ...{ was: before?.read(path) ?? null, is: after.read(path), theirs: theirs.has(c.id) },
+              ...{ signed: false, reverts: c.reverts },
+            });
+            // In a history that was written anew a change can be there that changes nothing any more.
+            const paths = c.paths.filter((path) => {
+              const { was, is } = stepOf(path);
+              return was !== is;
+            });
+            if (paths.length === 0) continue;
+            const ofImport = (text: string): string =>
+              c.isEdited
+                ? linesOf(text)
+                    .filter((line) => given.has(digest(line)))
+                    .join('')
+                : text;
+            if (unit instanceof BotUnit) unit.step(stepOf);
+            else if (unit instanceof FolderUnit) unit.step(paths, stepOf, ofImport);
+            else unit.step(stepOf(at), { isImport: c.isImport, ofImport });
+          }
+          if (!(unit instanceof BotUnit)) return unit;
+          unit.end();
+          return new MadeBot(unit);
+        });
   const byPlace = new Map(units.map((u) => [u.at, u]));
   return { units, unitOf: (path) => byPlace.get(placeOf(path)) };
 }
@@ -244,11 +247,7 @@ class FolderUnit implements Unit {
   get isTheirs(): boolean {
     return this.#isTheirs;
   }
-  step(
-    paths: readonly string[],
-    stepOf: (path: string) => Step,
-    ofImport: (text: string) => string,
-  ): void {
+  step(paths: readonly string[], stepOf: (path: string) => Step, ofImport: (text: string) => string): void {
     const steps = paths.map((path) => ({ path, ...stepOf(path) }));
     const isNew = this.#there.size === 0 && steps.every((s) => s.was === null);
     if (isNew)

@@ -124,7 +124,9 @@ export function withoutKnown(t: Tx, facts: readonly string[]): string[] {
     .all([JSON.stringify(facts)]);
   return rows.flatMap((row) =>
     t
-      .prepare("SELECT id, body FROM cards WHERE kind = 'proposal' AND json_extract(body, '$.proposalId') = ?")
+      .prepare(
+        "SELECT id, body FROM cards WHERE kind = 'proposal' AND json_extract(body, '$.proposalId') = ?",
+      )
       .all([String(row['id'])])
       .map((c) => {
         const body = JSON.parse(String(c['body'])) as JsonObject;

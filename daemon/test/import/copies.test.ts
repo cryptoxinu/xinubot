@@ -27,7 +27,16 @@ import {
 } from '../support/import-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { PROFILE_KEY, oldFolder, oldZip } from '../support/old-assistant.ts';
-import { byHand, homeOf, ofReader, ownInstead, values, withWork } from '../support/take-back-lab.ts';
+import {
+  byHand,
+  everIn,
+  homeOf,
+  ofReader,
+  ownInstead,
+  rowsWith,
+  values,
+  withWork,
+} from '../support/take-back-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume, resumeUnread } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -387,6 +396,8 @@ test('copies.older_backup: what the owner made under the names of an import that
   const set = await firstSet(x, disk);
   await purge(x, id);
   assert.deepEqual([ofReader(x), jobs(x)], [own, 1]);
+  assert.deepEqual(rowsWith(x, 'Summarise the log.'), []);
+  assert.deepEqual(isKept(x, 'Summarise the log.'), []);
   await x.d.host.port('backupService').idle();
   const older = { ...disk, root: join(dirname(disk.root), 'older') };
   cpSync(disk.root, older.root, { recursive: true });
@@ -394,7 +405,8 @@ test('copies.older_backup: what the owner made under the names of an import that
 
   const y = await putBack(t, older, set, x.d);
   assert.deepEqual([ofReader(y), jobs(y)], [own, 1]);
-  assert.equal(isKept(y, 'Summarise the log.').length, 0);
+  assert.deepEqual(rowsWith(y, 'Summarise the log.'), []);
+  assert.deepEqual(isKept(y, 'Summarise the log.'), []);
 });
 
 test('copies.older_backup: an import can be taken back after an older set was put back', async (t) => {
@@ -421,7 +433,8 @@ test('copies.older_backup: an import can be taken back after an older set was pu
   assert.deepEqual([linesOf(y), values(y).length], [4, had.length + 1]);
   await purge(y, id);
   assert.deepEqual([linesOf(y), values(y), y.waiting()], [0, had, []]);
-  const left = homeOf(y, /\/notes\/|\/journal\/|\/automations\//);
+  assert.deepEqual(await everIn(y, 'List what is due today.'), []);
+  const left = homeOf(y, /\/notes\/|\/journal\//);
   assert.deepEqual(Object.keys(left), [note]);
   assert.match(left[note] ?? '', /I painted it myself/);
   assert.doesNotMatch(left[note] ?? '', /oak/);

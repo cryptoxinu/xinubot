@@ -199,13 +199,13 @@ const [MOST_DEPTH, MOST_SIGNS] = [200, 6_000_000];
 const MARK = /["[\]{},]/g;
 /** Time for the others. */
 const BREATH = Symbol('breath');
-/** The entries of a list, or of an object, each as its text. Null at the end: it is not whole, or nobody reads it. */
+/** The entries of a list, or of an object, each as its text. Null at the end: it is not whole. Throws for one that nobody reads. */
 function* entriesOf(text: string): Generator<string | null | typeof BREATH> {
   const mark = new RegExp(MARK);
   let [depth, from, signs, rested] = [0, 0, 0, 0];
   for (let found = mark.exec(text); found !== null; found = mark.exec(text)) {
     const [sign] = found;
-    if (++signs > MOST_SIGNS) break;
+    if (++signs > MOST_SIGNS) throw new RangeError('more signs in one piece than anybody reads');
     if (found.index - rested > PART) {
       rested = found.index;
       yield BREATH;
@@ -229,7 +229,7 @@ function* entriesOf(text: string): Generator<string | null | typeof BREATH> {
     }
     if (sign === '[' || sign === '{') {
       if (++depth === 1) from = found.index + 1;
-      if (depth > MOST_DEPTH) break;
+      if (depth > MOST_DEPTH) throw new RangeError('deeper than anybody reads');
       continue;
     }
     if (sign !== ',') depth--;
@@ -241,7 +241,7 @@ function* entriesOf(text: string): Generator<string | null | typeof BREATH> {
   }
   yield null;
 }
-/** Whether a long text can be read in one go. */
+/** Whether a long text is whole, and can be read in one go. */
 async function isReadable(text: string): Promise<boolean> {
   for (const entry of entriesOf(text)) {
     if (entry === null) return false;

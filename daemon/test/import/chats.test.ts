@@ -608,9 +608,9 @@ test('chats.hostile: a file of brackets alone holds nobody up, whatever it is ca
   };
   setImmediate(beat);
   for (const path of ['conversations.json', 'sessions/a.jsonl']) {
-    assert.equal(await chatsIn(path, text, new Set()), null, path);
-    // As the end of a list that is one, it is not read either.
-    assert.equal(await chatsIn(path, `{"messages":[${text.slice(20)}`, new Set()), null, path);
+    // Its line of the report says that it cannot be read, as of every file that breaks its reader.
+    await assert.rejects(chatsIn(path, text, new Set()), /deeper than/, path);
+    await assert.rejects(chatsIn(path, `{"messages":[${text.slice(20)}`, new Set()), /deeper than/, path);
   }
   isOver = true;
   assert.ok(longest < 2_000, `the others waited for ${Math.round(longest)} ms`);
@@ -629,7 +629,10 @@ test('chats.limit: a large file beyond the room for all of them is counted by it
   const files = { ...file(3, 1, 'New'), ...file(2, 3, 'Large '.repeat(40)), ...file(1, 2, 'Old') };
   const { chats, chatFileCounted } = LIMITS;
   t.after(() => void Object.assign(LIMITS, { chats, chatFileCounted }));
-  Object.assign(LIMITS, { chats: (files['sessions/2026-06-03.json'] ?? '').length + 1, chatFileCounted: 400 });
+  Object.assign(LIMITS, {
+    chats: (files['sessions/2026-06-03.json'] ?? '').length + 1,
+    chatFileCounted: 400,
+  });
   const { report } = await x.bring({ root: oldFolder(t, files) });
   // One for the large file, and the two of the small one.
   assert.equal(report.chats?.leftOut, 3, JSON.stringify(report.chats));

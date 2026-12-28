@@ -7,6 +7,7 @@ import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
 import { settleArchives, withPickAgain } from './archives.ts';
+import { sayAlso } from './brought.ts';
 import { namesOf } from './chats/begins.ts';
 import { type Counted, asCounted, chatsOf as chatsIn, countedIn } from './chats/counted.ts';
 import { wasRemovedSince } from './chats/gone.ts';
@@ -212,6 +213,14 @@ export const folderImporter = (o: FolderParts): Importer => ({
     if (!wasPurged && (!wasCutOff || hasAsked(items)))
       job.report(asJson(report), hasFailed === true ? 'failed' : 'ready', {
         also(t) {
+          // Taking back the import that asked for them first does not take away what this one says too.
+          if (!dryRun)
+            sayAlso(
+              t,
+              importId,
+              items.flatMap((i) => i.proposalId ?? []),
+              o.clock.now(),
+            );
           // Once the list asks for a fresh pick, no retry can use the uploaded archive.
           if (conversations && (!rest.partial || (archive !== undefined && rest.chats?.needsFolder)))
             forgetFolder(t, o.blobs(), importId);

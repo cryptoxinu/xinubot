@@ -16,7 +16,7 @@ export const BROUGHT_BY = "coalesce(p.source ->> '$.importId', p.source ->> '$.s
  * has said it: under this key, which no text has, with its id and that of the proposal.
  */
 const ALSO = 'also:';
-const IS_ALSO = `x.key >= '${ALSO}' AND x.key < 'also;'`;
+const IS_ALSO = `(x.key >= '${ALSO}' AND x.key < 'also;')`;
 /**
  * In SQL: the proposals of the imports that are given as `?1`, without those that an import which stays has said as well.
  */

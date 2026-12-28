@@ -440,7 +440,9 @@ export class DataPurger implements Purger {
         ...own.refs,
         ...sessions.flatMap((f) => (f.session ? [f.item.ref] : [])),
         ...inFiles,
-        ...[...written.map((h) => h.ref), ...taskRuns, ...back.taskRuns, ...copies].filter((ref) => !stay.has(ref)),
+        ...[...written.map((h) => h.ref), ...taskRuns, ...back.taskRuns, ...copies].filter(
+          (ref) => !stay.has(ref),
+        ),
       ]),
     ];
     const all = new Set(refs);

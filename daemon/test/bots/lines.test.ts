@@ -50,7 +50,11 @@ test('home.lines_merge: with all that either has put in, where one of them may h
   const base = 'a\nb\nc\n';
   assert.equal(mergedKeeping(base, 'a\nX\nc\n', 'a\nY\nc\n'), 'a\nX\nY\nc\n');
   assert.equal(mergedKeeping(base, 'a\nc\n', 'a\nb\nc\nd\n'), 'a\nc\nd\n');
-  assert.equal(mergedKeeping(base, `${base}d\n`, `${base}d\ne\n`), `${base}d\ne\n`, 'a line of both is there once');
+  assert.equal(
+    mergedKeeping(base, `${base}d\n`, `${base}d\ne\n`),
+    `${base}d\ne\n`,
+    'a line of both is there once',
+  );
   assert.equal(mergedKeeping('a\nb', 'a\nb', 'a\nb\nc'), 'a\nb\nc');
   assert.equal(mergedKeeping(base, '', `${base}d\n`), 'd\n');
 });
