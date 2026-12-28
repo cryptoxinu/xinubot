@@ -256,6 +256,108 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
 
   private func prompts(_ demo: Demo) -> [String] { demo.vault.state.withLock { $0.prompts } }
 
+  private func withRenewal() async throws -> (Demo, VaultDesk) {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    try await desk.save(
+      VaultGivenItem(
+        kind: .login, site: "https://market.example",
+        fields: [
+          VaultGivenField(name: "user", value: "sam@example.com"),
+          VaultGivenField(name: "password", value: "otter-cabin-79"),
+        ], space: "personal"))
+    try await eventually { desk.content.renewed == [DemoVault.id(1)] }
+    return (demo, desk)
+  }
+
+  private func reminder(_ desk: VaultDesk) -> VaultCall? {
+    VaultCall.all(desk.content, [], canApprove: true).first { $0.id == "turn_on" }
+  }
+
+  @Test func keepingAskMeSignsOnlyForTheItemThatWaits() async throws {
+    let (demo, desk) = try await withRenewal()
+    let (market, visa) = (DemoVault.id(1), DemoVault.id(3))
+    await demo.daemon.restoreVault()
+    desk.refresh()
+    try await eventually { reminder(desk) == .turnOn(2, .both) }
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    let other = try #require(desk.item(visa))
+    #expect(before.choice == .ask && before.version == 2)
+
+    let cinema = Chooser(DemoVault.id(2), desk: desk, name: name)
+    cinema.pick(.ask)
+    #expect(!cinema.isBusy)
+    chooser.pick(.always)
+    chooser.pick(.ask)
+    #expect(!chooser.asks && !chooser.isBusy && prompts(demo).isEmpty)
+    #expect(reminder(desk) == .turnOn(2, .both))
+
+    chooser.pick(.ask)
+    try #require(chooser.isBusy)
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == .turnOn(1, .restore) }
+    #expect(desk.content.wereAlways == [visa] && desk.content.renewed.isEmpty)
+    #expect(desk.item(visa) == other)
+    let after = try #require(chooser.item)
+    #expect(VaultWish(of: after) == VaultWish(of: before))
+    #expect(after.count == before.count + 1 && after.version == before.version)
+    #expect(await demo.daemon.openToTheMac.isEmpty)
+    let choices = await demo.daemon.seen.filter { $0.path.hasSuffix("/choice") }
+    #expect(choices.map(\.path) == ["/vault/items/\(market)/choice"])
+    let post = try #require(choices.first)
+    let request = try JSONDecoder().decode(VaultChoiceRequest.self, from: post.body)
+    #expect(request.authority != nil)
+    chooser.pick(.ask)
+    #expect(!chooser.isBusy && prompts(demo).count == 1)
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeCanBeCancelledAndTriedAgain() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    demo.vault.state.withLock { $0.nextPrompt = .cancel }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    #expect(prompts(demo).count == 1 && chooser.problem == nil)
+    #expect(chooser.item == before && reminder(desk) == .turnOn(1, .newValue))
+    #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
+
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == nil }
+    #expect(chooser.shown.choice == .ask && desk.content.renewed.isEmpty)
+    #expect(prompts(demo).count == 2)
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeNeedsASignatureEvenWhenTheOldOneIsMissing() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    await demo.daemon.turn { daemon in
+      for i in daemon.room.kept.indices where daemon.room.kept[i].item.id == market {
+        daemon.room.kept[i].item.lastSigned = nil
+      }
+    }
+    desk.refresh()
+    let chooser = Chooser(market, desk: desk, name: name)
+    try await eventually { chooser.item?.lastSigned == nil }
+    let before = try #require(chooser.item)
+    demo.vault.state.withLock { $0.isResting = true }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    #expect(chooser.problem != nil && chooser.item == before)
+    #expect(reminder(desk) == .turnOn(1, .newValue))
+    #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
+    demo.vault.state.withLock { $0.isResting = false }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == nil }
+    #expect(chooser.problem == nil && chooser.shown.choice == .ask)
+    #expect(await !demo.daemon.openToTheMac.contains(market))
+    await demo.client.wipe()
+  }
+
   @Test func moreForBotsWaitsForTheOwner() async throws {
     let (demo, workspace) = try await open()
     let desk = try #require(workspace.secrets)

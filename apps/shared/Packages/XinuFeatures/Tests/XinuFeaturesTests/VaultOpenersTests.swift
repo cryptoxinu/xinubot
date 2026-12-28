@@ -248,7 +248,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   }
 
   @Test(arguments: Self.sizes) func turnOn(size: DynamicTypeSize) {
-    let items = DemoVault.items(now: now).filter { $0.choice == .always || $0.kind == .wifi }
+    var items = DemoVault.items(now: now).filter { $0.choice == .always || $0.kind == .wifi }
+    for index in items.indices { items[index].choice = .ask }
     expectAlike(
       "turn-on", size,
       TurnOnView(items: items, left: [], unticked: [items[1].id], name: \.capitalized) { _ in })
