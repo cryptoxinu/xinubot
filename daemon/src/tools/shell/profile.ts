@@ -75,6 +75,14 @@ export const ONLY_OWN_PROCESSES = [
   '(allow process-info* (target same-sandbox))',
 ];
 
+const LIBRARIES = `(literal "/") ${[
+  ...['/usr/lib', '/System/Library', '/System/Volumes/Preboot/Cryptexes'],
+  ...['/private/var/db/dyld', '/private/var/db/timezone', '/private/etc/localtime'],
+]
+  .map((path) => `(subpath "${path}")`)
+  .join(' ')}`;
+const LINKS = '(literal "/etc") (literal "/tmp") (literal "/var")';
+const CHANCE = '(literal "/dev/random") (literal "/dev/urandom")';
 /**
  * What a program needs to start that reaches nobody: the libraries of the system, the time zone and an empty device. The
  * file `system.sb` of macOS is not taken in for that. It gives services and a socket by their names, a later rule without
@@ -86,16 +94,16 @@ export const STARTS_ALONE = [
   // The connections of all programs, and the number by which this Mac is known.
   '(deny sysctl-read (sysctl-name-prefix "net.") (sysctl-name "kern.uuid"))',
   '(deny iokit-get-properties)',
-  `(allow file-read* (literal "/") ${[
-    ...['/usr/lib', '/System/Library', '/System/Volumes/Preboot/Cryptexes'],
-    ...['/private/var/db/dyld', '/private/var/db/timezone', '/private/etc/localtime'],
-  ]
-    .map((path) => `(subpath "${path}")`)
-    .join(' ')})`,
-  '(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var"))',
+  `(allow file-read* ${LIBRARIES})`,
+  `(allow file-read-metadata ${LINKS})`,
   '(allow file-read* file-write-data (literal "/dev/null"))',
-  '(allow file-read* (literal "/dev/random") (literal "/dev/urandom"))',
+  `(allow file-read* ${CHANCE})`,
 ];
+/**
+ * What those rules open. Who refuses the question whether a file is there must still allow it of these: macOS 27.3 asks
+ * it before it opens one, and ends a program whose libraries are not there.
+ */
+export const STARTS_SEES = `${LIBRARIES} ${LINKS} (literal "/dev/null") ${CHANCE}`;
 
 const quoted = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly string[]): string =>

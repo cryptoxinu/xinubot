@@ -8,7 +8,8 @@ import { tempRoot } from './temp-store.ts';
 
 /** Whose packets are counted: a program, and a name that it alone asks for, whoever puts that question on the line for it. */
 export interface Suspect {
-  pid: number;
+  /** Null while it has not begun: 0 is that of the system itself, which sends all the time. */
+  pid: number | null;
   name: string;
 }
 export interface Listener {
@@ -49,15 +50,28 @@ const LATE_MS = 3_000;
  * macOS: `tcpdump` listens at every interface and says of each packet which process sent it. A question for a name is sent by
  * the service of the system for that, and is known by the name.
  */
-const wholeMac = (heard: string): Listener => ({
+export const wholeMac = (heard: string, lateMs = LATE_MS): Listener => ({
   async sent({ pid, name }) {
-    await setTimeout(LATE_MS);
-    const by = new RegExp(`proc [^()]*:${pid}\\b`);
+    await setTimeout(lateMs);
+    const by = pid === null ? null : new RegExp(`proc [^()]*:${pid}\\b`);
     return readFileSync(heard, 'utf8')
       .split('\n')
-      .filter((line) => by.test(line) || line.includes(name)).length;
+      .filter((line) => by?.test(line) === true || line.includes(name)).length;
   },
 });
+
+/** How many packets went out by this program. `runs`: from before it starts until it has ended, and gives its number. */
+export async function sentWhile(l: Listener, name: string, runs: () => Promise<number>): Promise<number> {
+  const before = await l.sent({ pid: null, name });
+  const pid = await runs();
+  assert.ok(pid > 0, 'nobody knows its number, so nobody can count it');
+  const after = await l.sent({ pid, name });
+  assert.ok(
+    after >= before,
+    `whoever counts is wrong: ${before} before, and ${after} with all that came later`,
+  );
+  return after - before;
+}
 
 /** Null: nobody listens, as only the two scripts beside `packets.test.ts` make somebody. */
 export function listener(t: TestContext): Listener | null {

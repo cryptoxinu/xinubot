@@ -92,6 +92,8 @@ const CLOSED: readonly string[] = [
     'POST /imports/{id}/keep',
     'POST /imports/{id}/stop',
     'DELETE /extensions/{id}',
+    // Its list says what was taken over from elsewhere, with the folders of the owner, and the copy holds none of it.
+    'GET /extensions',
     'POST /prices',
     'POST /models/everyone/preview',
     'POST /models/everyone/apply',
