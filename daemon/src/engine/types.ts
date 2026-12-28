@@ -341,6 +341,8 @@ export interface ActionStates {
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
   /** Of a confirmed action whose receipt is `awaited`: more of it has shown itself since. */
   correct(t: Tx, id: string, r: Receipt): void;
+  /** Of a mail that is being labelled: the ids of labels that had to be made for it, before the mail itself changes. */
+  keepLabelIds(t: Tx, id: string, ids: readonly (string | null)[]): void;
 }
 
 export interface ActionPurge {

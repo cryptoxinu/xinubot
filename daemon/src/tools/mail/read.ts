@@ -14,6 +14,7 @@ import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
+import type { ActionStates } from '../../engine/types.ts';
 import type { Store } from '../../store/index.ts';
 import {
   type Unread,
@@ -34,6 +35,8 @@ const MOST_NAMED = 40;
 
 export interface MailToolParts {
   store: () => Store;
+  /** Only the engine writes to an action. */
+  states: () => Pick<ActionStates, 'keepLabelIds'>;
   mail: MailConnector;
   changes: MailChanges;
   mask: MaskSecrets;

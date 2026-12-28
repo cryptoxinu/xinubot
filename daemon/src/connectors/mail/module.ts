@@ -88,7 +88,7 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas', 'actionStates'],
     wants: ['connections', 'guardedDialer', 'refusedSearches'],
     wire(h) {
       const { clock } = h;
@@ -137,6 +137,7 @@ export function mailModule(o: {
 
       const tool = mailTool({
         ...{ store, mail: connector, changes, mask, http },
+        states: () => h.port('actionStates'),
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
       });

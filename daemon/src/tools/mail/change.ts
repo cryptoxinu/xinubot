@@ -30,20 +30,6 @@ function sameIds(kept: unknown, wanted: LabelChange, now: Standing): boolean {
   return kept.length === ids.length && ids.every((id, i) => id === kept[i]);
 }
 
-/** The signed target cannot change. Save ids assigned after approval beside it before modifying the mail. */
-function rememberCreated(p: MailToolParts, key: string, ids: (string | null)[]): void {
-  p.store().tx((t) => {
-    const { changes } = t
-      .prepare(
-        `UPDATE actions SET facts = json_set(facts, '$.gmailLabelIds', json(?))
-         WHERE id = ? AND state = 'dispatched' AND tool = 'mail' AND operation = 'label'
-           AND facts -> '$.gmailLabelIds' IS NULL`,
-      )
-      .run([JSON.stringify(ids), key]);
-    if (changes !== 1) throw new EffectNotApplied('the new label ids could not be recorded');
-  });
-}
-
 /** Whatever stands in the way is found here, before the owner is asked anything. */
 export async function changeFacts(
   p: MailToolParts,
@@ -129,7 +115,10 @@ export async function change(
       throw new EffectNotApplied('the mail service did not confirm the requested label ids');
     const remember = (ids: ReadonlyMap<string, string>): void => {
       if (ctx.key === undefined) throw new EffectNotApplied('there is no action for the labels');
-      rememberCreated(p, ctx.key, requestedIds(wanted, ids));
+      const { key } = ctx;
+      p.store().tx((t) => {
+        p.states().keepLabelIds(t, key, requestedIds(wanted, ids));
+      });
     };
     const { add, remove, isSeen } = await p.changes.label(account, messageId, was, wanted, remember, under);
     const facts = { added: [...add], removed: [...remove] };
