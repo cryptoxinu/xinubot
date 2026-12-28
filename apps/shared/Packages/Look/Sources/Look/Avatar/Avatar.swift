@@ -23,7 +23,7 @@ public struct Avatar: View {
   /// The size below which a bot that only breathes holds still.
   private static let breathes: CGFloat = 72
   /// It grows with the text, and no further than this.
-  private static let mostGrowth: CGFloat = 1.5
+  public static let mostGrowth: CGFloat = 1.5
 
   /// `isHead` is for the header of a chat, where the one bot on the screen may breathe at any size.
   public init(

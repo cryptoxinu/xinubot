@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ClientEntry, MissedEntry, Proof } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { metaOf, putMeta } from '../backup/claim.ts';
@@ -173,6 +174,28 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     t: Tx,
     { id, account, digests }: Pick<ServiceDeleteEntry, 'id' | 'account' | 'digests'>,
   ): void {
+    // Before an upgrade the same delivery could name only the messages still on this Mac.
+    // Keep that line and append just what was missing, once even if the service changes the order.
+    const n = this.#file.numberOf('service_delete', id);
+    const old = n === null ? null : this.#file.line(n);
+    if (old?.kind === 'service_delete') {
+      const kept = new Set(old.account === account ? old.digests : []);
+      const more = [...new Set(digests)].filter((d) => !kept.has(d)).sort();
+      if (more.length > 0) {
+        const suffix = createHash('sha256')
+          .update(JSON.stringify([account, more]))
+          .digest('hex');
+        this.#inTx(t, {
+          v: 1,
+          kind: 'service_delete',
+          id: `${id}:${suffix}`,
+          at: this.#p.clock.now(),
+          account,
+          digests: more,
+        });
+        return;
+      }
+    }
     this.#inTx(t, { v: 1, kind: 'service_delete', id, at: this.#p.clock.now(), account, digests });
   }
   /** What the caller removes in this transaction. A run of the backup that has a plain copy of it ends. */

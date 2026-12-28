@@ -10,6 +10,7 @@ import { type Aim, APART_MS, LATE_MS } from './change.ts';
 import { hasGoneOut, isSpentBefore, numberNow, triesOf } from './number.ts';
 import { retireCreationUndo } from './undo.ts';
 import { nowText } from './words.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 /** What stands on the card while nobody knows it. The first half is the act, and the second what the owner can expect. */
 const STILL = {
@@ -18,7 +19,7 @@ const STILL = {
   delete: 'I still can’t confirm this deletion. The event may be gone already, or go later.',
   respond: 'I still can’t confirm this answer. It may already have gone out.',
 } as const;
-const named = (all: readonly string[]): string => all.map((x) => `“${x}”`).join(', ');
+const named = (all: readonly string[]): string => all.map((x) => `“${insideQuotes(x)}”`).join(', ');
 
 export interface OutcomeParts {
   calendar: CalendarConnector;

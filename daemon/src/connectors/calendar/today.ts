@@ -4,6 +4,7 @@ import type { Section } from '../../scheduler/brief.ts';
 import { whenText } from '../../tools/calendar/words.ts';
 import type { CalendarConnector, CalendarEvent } from './index.ts';
 import { dayAfter, dayIn, midnightOf } from './time.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 const MOST = 12;
 const MOST_NAMED = 4;
@@ -66,7 +67,7 @@ function itemOf(e: CalendarEvent, zone: string, clashes: readonly CalendarEvent[
       ? []
       : [`with ${others.slice(0, MOST_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`]),
     ...(e.myResponse === 'none' ? ['not answered yet'] : []),
-    ...clashes.map((x) => `at the same time as “${x.title}”`),
+    ...clashes.map((x) => `at the same time as “${insideQuotes(x.title)}”`),
   ];
   return {
     ...lineOf(e.id, e.title.trim() === '' ? 'No title' : e.title, parts.join(' · ')),

@@ -51,6 +51,7 @@ import {
   Unread,
   whyEnded,
 } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 export interface RunParts {
   store: () => Store;
@@ -416,7 +417,7 @@ export class Run {
       notes: [
         ...notes,
         ...left,
-        ...(name === profile.name ? [] : [`its name was taken: it is “${name}” here`]),
+        ...(name === profile.name ? [] : [`its name was taken: it is “${insideQuotes(name)}” here`]),
       ],
     };
   }
@@ -854,7 +855,7 @@ export class Run {
         const draft = { ...draftOfFiles(t, { home: home(), roster }, moved), kind: 'skill' as const };
         return {
           ...{ id: this.#ask.queue(t, main.f.entry.path, draft, { name }), target: `${root}/${name}` },
-          notes: name === made.name ? [] : [`its name was taken: it is “${name}” here`],
+          notes: name === made.name ? [] : [`its name was taken: it is “${insideQuotes(name)}” here`],
         };
       },
       whole,

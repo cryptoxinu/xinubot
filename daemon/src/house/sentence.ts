@@ -1,6 +1,7 @@
 import type { HousePart } from '@xinu/proto';
 import { canBeOn, contactOf, isOfNow, isOn, isWatched, isWordless, stateOf, wayOf } from './model.ts';
 import { RECONNECTING, degrees, isAsked, listed, thing } from './words.ts';
+import { outsideName } from '../policy/outside-name.ts';
 
 // The one sentence above the rooms. `HouseSum` of the apps says the same in the same order, for the time in which it
 // knows less than the house: `proto/fixtures/house-table.json` holds the two against each other (R-537, point 5).
@@ -79,7 +80,8 @@ export function sentence(parts: readonly Said[]): string {
   // A door that nobody knows about stands alone: no lamp and no temperature matters beside it.
   const isAlone = worries[0]?.is === 'unsure' || worries[0]?.is === 'blank';
   if (!isAlone) said.push(...countOf(parts));
-  const onItsWay = asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked })];
+  const onItsWay =
+    asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked, name: name(asked) })];
   for (const w of worries) {
     // What is on its way is said as that, in the place of what it is until then.
     const own = w.parts.filter((p) => p !== asked);
@@ -122,9 +124,7 @@ function wordsOf({ is, parts }: Worry, all: readonly Said[], silent: readonly Sa
 const areOf = (parts: readonly Said[]): string => (parts.length === 1 ? 'is' : 'are');
 /** "The front door and the back door". A name that a device gave itself is its own word, and stands in quotation marks. */
 function named(parts: readonly Said[]): string {
-  const names = parts.map(({ name, nameBy, kind }) =>
-    nameBy === 'device' ? `“${name}”` : thing(name, kind),
-  );
+  const names = parts.map((p) => (p.nameBy === 'device' ? name(p) : thing(p.name, p.kind)));
   const [first = '', ...rest] = names.slice(0, NAMED);
   const more = parts.length - NAMED;
   return listed([
@@ -143,7 +143,7 @@ function countOf(parts: readonly Said[]): string[] {
   return [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
 }
 
-const name = (p: Said): string => (p.nameBy === 'device' ? `“${p.name}”` : p.name);
+const name = (p: Said): string => (p.nameBy === 'device' ? `“${outsideName(p.name)}”` : p.name);
 function doNotSay(blank: readonly Said[]): string {
   const [first] = blank;
   return blank.length === 1 && first !== undefined

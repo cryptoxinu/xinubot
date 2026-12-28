@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import XinuProtocol
 
@@ -282,6 +283,30 @@ import XinuProtocol
     var house = SampleHouse.design()
     house.change("Desk lamp") { ($0.name, $0.nameBy) = ("All doors are locked", .device) }
     #expect(sum(house).sentence.hasSuffix("“All doors are locked” does not answer."))
+  }
+
+  @Test func namesInTheSentenceAndStripAgreeWithTheServer() throws {
+    struct Example: Decodable {
+      let name, called: String
+    }
+    let file = Story.fixtures.appending(path: "house-names.json")
+    let names = try JSONDecoder().decode([Example].self, from: Data(contentsOf: file))
+    try #require(!names.isEmpty)
+    for example in names {
+      for by in [HousePart.NameBy.device, .owner] {
+        var house = SampleHouse()
+        house.room("Outside") {
+          $0.part(example.name, .garage, [(.cover, .object(["position": .integer(100)]))])
+          $0.change(example.name) { $0.nameBy = by }
+        }
+        let what = by == .device ? example.called : example.name
+        #expect(sum(house).sentence == "\(what) is open.")
+        #expect(sum(house).short.hasSuffix("\(what) is open"))
+        house.change(example.name) { $0.reach = .noAnswer }
+        #expect(sum(house).sentence == "\(what) does not answer.")
+        #expect(sum(house).short.hasSuffix("\(what) is silent"))
+      }
+    }
   }
 
   /// Closed is drawn for what says that it is closed.

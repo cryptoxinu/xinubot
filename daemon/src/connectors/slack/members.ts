@@ -5,6 +5,7 @@ import { XinuError } from '../../errors.ts';
 import { objectIn } from '../shared/api-reader.ts';
 import { type SlackConnector, configOf, personIn } from './index.ts';
 import type { Audience, Conversation, Person } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // Who reads a conversation at this moment. A post is approved for exactly these people (rule 20).
 
@@ -121,7 +122,9 @@ export function changesIn(before: Audience, now: Audience, nameOf: (id: string) 
   return {
     ...{ joined, left, strangers },
     lines: [
-      ...(before.name === now.name ? [] : [`It is called “${now.name}” now, and was “${before.name}”.`]),
+      ...(before.name === now.name
+        ? []
+        : [`It is called “${insideQuotes(now.name)}” now, and was “${insideQuotes(before.name)}”.`]),
       ...(strangers.length === 0 ? [] : [`${names(strangers)} joined, as a guest or from another company.`]),
       ...(joined.length === strangers.length ? [] : [`${names(without(joined, strangers))} joined.`]),
       ...(left.length === 0 ? [] : [`${names(left)} left.`]),

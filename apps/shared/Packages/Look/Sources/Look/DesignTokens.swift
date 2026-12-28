@@ -68,6 +68,8 @@ public enum Size {
     public static var sentence: CGFloat { Compat.grown(24) }
     public static var header: CGFloat { Compat.grown(28) }
     public static var inbox: CGFloat { Compat.grown(32) }
+    /// In a notification. The system draws it, so it does not grow.
+    public static let notice: CGFloat = 38
     public static var headerLive: CGFloat { Compat.grown(36) }
     /// In a list that is not about bots.
     public static var list: CGFloat { Compat.grown(40) }

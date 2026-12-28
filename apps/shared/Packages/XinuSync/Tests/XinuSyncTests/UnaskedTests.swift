@@ -7,10 +7,9 @@ import XinuSigning
 @testable import XinuSync
 
 /// What a screen loads without a tap stays small, above all where each byte costs the owner something.
-@MainActor @Suite struct UnaskedTests {
+@MainActor @Suite(.closesFirst) struct UnaskedTests {
   @Test func aLargeFileWaitsForATap() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     let (small, middle) = (Data(count: 4_000_000), Data(count: 6_000_000))
     let large = Data(count: 26_000_000)
@@ -36,8 +35,7 @@ import XinuSigning
 
   /// A slow line is full of what the talk loads by itself, and a tap waits for none of it (FP-21).
   @Test func aTappedPictureDoesNotWaitBehindPreviews() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     let previews = (0..<10).map { Data("preview \($0)".utf8) }
     let tapped = Data("tapped".utf8)

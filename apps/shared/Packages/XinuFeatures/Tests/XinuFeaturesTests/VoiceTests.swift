@@ -82,7 +82,8 @@ private final class Booth {
     booth.model.text = "The boat at noon"
     await booth.model.send()
     try await eventually("typed") { await booth.said().count == before + 1 }
-    try await eventually("answered") { booth.model.content.run?.isActive != true }
+    // The talk has a card that waits for the owner, so one task of it is always open.
+    try await eventually("answered") { booth.reply("Noted: The boat at noon") }
 
     try await booth.say("The boat at noon")
     #expect(booth.model.text == "The boat at noon", "it waits in the field")

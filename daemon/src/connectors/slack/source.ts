@@ -34,6 +34,7 @@ import {
   oldestOf,
   tsAt,
 } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // A new Slack message as something that starts work (rules 5 to 8). Without a socket it is looked for once a minute, direct
 // messages first. The place of a conversation moves only when its messages and the replies in its threads were read.
@@ -351,7 +352,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
     const lines = missed.map(({ name, range }) => {
       const { from, to } = timesOf(range);
-      return `“${name}” from ${timeText(from)} to ${timeText(to)}`;
+      return `“${insideQuotes(name)}” from ${timeText(from)} to ${timeText(to)}`;
     });
     this.#p.store().tx((t) => {
       const threadId = noticeThread(t, [a.space]);

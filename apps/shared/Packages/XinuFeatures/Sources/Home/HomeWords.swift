@@ -25,6 +25,30 @@ enum HomeWords {
     }
   }
 
+  /// The same beside other files, so with whose it is. Nil for a file that has no such name: then its path says more.
+  static func title(_ path: String, _ name: (Slug) -> String) -> String? {
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    if path == HomePath.profile || path == HomePath.standing { return title(path) }
+    if path == HomePath.audiences { return "Who hears which voice" }
+    guard parts.count > 2 else { return nil }
+    if parts[0] == "bots" {
+      let bot = parts[1]
+      switch path {
+      case HomePath.soul(bot): return "How \(name(bot)) is"
+      case HomePath.settings(bot): return "How \(name(bot)) is set up"
+      case _ where parts.count == 5 && path == HomePath.memory(bot, parts[3]):
+        return "What \(name(bot)) keeps in mind in \(Words.space(parts[3]))"
+      default: return nil
+      }
+    }
+    let voice = parts[2]
+    switch path {
+    case HomePath.card(voice): return "The voice “\(Words.space(voice))”"
+    case HomePath.corrections(voice): return "Corrections of the voice “\(Words.space(voice))”"
+    default: return nil
+    }
+  }
+
   /// What the file is for, over the field.
   static func use(_ path: String) -> String? {
     switch path {

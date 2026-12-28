@@ -23,6 +23,8 @@ struct ReadingPlace: Equatable, Sendable {
   var spans: [String: Span] = [:]
   /// How far the talk is scrolled, as `ScrollPosition` counts it.
   var offset: CGFloat = 0
+  /// How far it is scrolled when its last row stands right above the field.
+  var endOffset: CGFloat = 0
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]

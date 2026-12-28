@@ -16,12 +16,13 @@ import { slugOf } from '../config.ts';
 import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
 import { type GitAt, type GitWish, requireNoKey } from './git/address.ts';
-import type { Fetched, GitFetcher } from './git/fetch.ts';
+import { DAMAGED, type Fetched, type GitFetcher } from './git/fetch.ts';
 import { Line } from './line.ts';
 import { layoutOf, readManifest } from './manifest.ts';
 import {
   type PlugIn,
   allPlugIns,
+  countFetch,
   currentOf,
   dropOffered,
   dropPlugIn,
@@ -50,6 +51,7 @@ import {
 import { type Version, changesOf, installText } from './text.ts';
 import { inspect, nameIn } from './trust.ts';
 import { type Clean, type ImportSource, type TrustReport, notNow } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 FAULT: defineFaultPoints('plug-ins', ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told']);
 
@@ -413,7 +415,7 @@ export class PlugIns {
       change: change as unknown as Json,
       // A new import of the same files is a new question.
       same: { id, digest, importId, why, again: o.again ?? 0 },
-      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${name}"? This turns nothing on.`,
+      oneLine: `${why === 'update' ? 'Update' : 'Install'} the plug-in "${outsideName(name)}"? This turns nothing on.`,
     });
   }
   #lapse(t: Tx, id: string): void {
@@ -462,7 +464,9 @@ export class PlugIns {
   async #offerAgain(p: PlugIn, got?: Fetched): Promise<void> {
     const { copies, store, log } = this.#p;
     const isAsked = this.#read((r) => this.#isAsked(r, p));
-    if (this.#isOver(p) || this.#read((r) => this.#isAskedOther(r, p))) return;
+    if (this.#isOver(p)) return;
+    // The older copy may just have failed its check. Keep only what the open question still needs.
+    if (this.#read((r) => this.#isAskedOther(r, p))) return this.#sweep(p.id);
     if (isAsked && (await copies.check(p.id, p.digest, null))) return this.#saw(p, 'same_files');
     const report = this.#read((r) => reportOf(r, p.importId));
     let isOffered = false;
@@ -566,18 +570,20 @@ export class PlugIns {
   #fetchAgain(p: PlugIn, at: GitAt): void {
     const key = keyOf(p);
     if (this.#fetching.has(key) || this.#isClosed) return;
-    const { git, log } = this.#p;
+    const { git, log, store } = this.#p;
     // Another question that is answered, or a start after the pause of a restore, looks at once. The timer does so for each.
     const isBusy = ['paused', 'timeout', 'tool_failed'];
-    const work = async (): Promise<void> => {
+    const fetchIt = async (): Promise<void> => {
       let got: Fetched;
       try {
         got = await git.fetch(at, this.#closing.signal);
       } catch (e) {
         if (this.#isClosed) return;
         const code = e instanceof XinuError ? e.code : 'internal';
+        const isDamaged = e instanceof XinuError && e.details?.['reason'] === DAMAGED;
         log().info('plug_ins.not_fetched', { id: p.id, code });
-        this.#saw(p, 'unreachable', !isBusy.includes(code));
+        // This commit is what it is: only the timer looks whether the server gives it out whole one day.
+        this.#saw(p, 'unreachable', isDamaged || !isBusy.includes(code));
         this.#lookLater(p);
         return;
       }
@@ -587,6 +593,21 @@ export class PlugIns {
         if (now === null || now.state !== 'files_changed' || nameOfTry(now) !== nameOfTry(p)) return;
         if (!this.#isClosed) await this.#offerAgain(now, got);
       });
+    };
+    const work = async (): Promise<void> => {
+      if (!store().tx((t) => countFetch(t, p, 1))) {
+        // Xinu Bot would never come up again. The owner can still import it anew.
+        log().info('plug_ins.not_fetched', { id: p.id, code: 'ended_twice' });
+        this.#notLater(p);
+        this.#saw(p, 'import_again');
+        return;
+      }
+      try {
+        await fetchIt();
+      } finally {
+        // It has ended, also by a stop in good order. A crash takes nothing back.
+        store().tx((t) => countFetch(t, p, -1));
+      }
     };
     const done = this.#line
       .run(work, { signal: this.#closing.signal, isQuiet: true, ended: stoppedImport })
@@ -713,8 +734,7 @@ export class PlugIns {
       if (!spoilPlugIn(t, p, this.#p.clock.now())) continue;
       isNews = true;
       dropSettings(t, skillKeys(t, p.id));
-      this.#lapse(t, p.id);
-      dropOffered(t, p.id);
+      // What the owner is asked about another version stands: they have imported it themselves, and its files are whole.
       this.#note(t, p.id, 'files_changed', { digest: p.digest });
     }
     if (isNews) this.#tell(t);
@@ -724,7 +744,7 @@ export class PlugIns {
     closeNotices(t);
     const names = allPlugIns(t)
       .filter((p) => p.state === 'files_changed')
-      .map((p) => `"${reportOf(t, p.importId)?.name ?? p.id}"`);
+      .map((p) => `"${outsideName(reportOf(t, p.importId)?.name ?? p.id)}"`);
     putNotice(t, { code: CHANGED, text: offText(names), labels: LABELS });
   }
   /** Once none is off any more, the notice has nothing to say. */

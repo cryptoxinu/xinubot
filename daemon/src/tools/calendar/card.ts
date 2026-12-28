@@ -2,6 +2,7 @@ import type { EventChanges } from '../../connectors/calendar/index.ts';
 import { shownHandle } from '../../connectors/shared/handles.ts';
 import type { Aim } from './change.ts';
 import { whenText } from './words.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 /** On its own line and further in, so that no text of an event can be taken for a line of ours. */
 const block = (text: string): string =>
@@ -11,7 +12,7 @@ const block = (text: string): string =>
         .split(/\r\n|[\n\r\u2028\u2029]/)
         .map((l) => `    ${l}`)
         .join('\n');
-const line = (text: string): string => text.replaceAll(/[\n\r\u2028\u2029]+/g, ' ');
+const line = (text: string): string => insideQuotes(text.replaceAll(/[\n\r\u2028\u2029]+/g, ' '));
 
 const WORDS = { title: 'Title', location: 'Place', notes: 'Notes', recurrence: 'Repeats' } as const;
 const time = (d: EventChanges, zone: string): string =>

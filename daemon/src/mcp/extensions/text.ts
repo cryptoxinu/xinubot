@@ -5,6 +5,7 @@ import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, plainText } from './files.ts';
 import type { GitAt } from './git/address.ts';
 import { type Clean, type ImportSource, type TrustReport, pathLine } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 const [MOST_OF_ONE, MOST_OF_ALL] = [100_000, 400_000];
 
@@ -85,11 +86,12 @@ export function installText(
   why: 'install' | 'update' | 'back' | 'again',
   whole: string,
 ): string {
+  const name = outsideName(r.name);
   const title = {
-    install: `Install the plug-in "${r.name}"`,
-    update: `Update the plug-in "${r.name}"`,
-    back: `Go back to the version before of the plug-in "${r.name}"`,
-    again: `Install the plug-in "${r.name}" again, whose files on this Mac had changed`,
+    install: `Install the plug-in "${name}"`,
+    update: `Update the plug-in "${name}"`,
+    back: `Go back to the version before of the plug-in "${name}"`,
+    again: `Install the plug-in "${name}" again, whose files on this Mac had changed`,
   }[why];
   const list = (head: string, all: readonly string[]): string[] =>
     all.length === 0 ? [] : ['', head, ...all.map((x) => `  - ${x}`)];

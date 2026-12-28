@@ -11,12 +11,10 @@ import XinuVerify
 @testable import XinuSync
 
 /// The daemon came back from a backup, on this Mac or on a new one, with a key of its own.
-@MainActor @Suite("successor") struct RestoredMacTests {
+@MainActor @Suite("successor", .closesFirst) struct RestoredMacTests {
   let mac = FakeDaemon(host: "a.example.net")
   let new = FakeDaemon(host: "b.example.net")
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
+  let folder = Opened.folder()
 
   /// Paired with the first Mac, which has the secret, and with things that it never took.
   private func pairedWithWork(_ folder: URL? = nil) async throws -> (Phone, Workspace) {
@@ -51,7 +49,6 @@ import XinuVerify
 
   @Test("the secret goes to the Mac once, and stays the same")
   func once() async throws {
-    defer { clean() }
     let phone = Phone([mac], folder: folder)
     await phone.client.start()
     let workspace = try await phone.pair(.first, mac)
@@ -76,7 +73,6 @@ import XinuVerify
 
   @Test("the restored Mac takes the phone back: same device key, new approval key, nothing lost")
   func back() async throws {
-    defer { clean() }
     let (phone, workspace) = try await pairedWithWork()
     let (before, old) = (try #require(phone.identity), workspace.deviceId)
     let signPub = try phone.vault.signers(before.keys).device.publicKey
@@ -134,7 +130,6 @@ import XinuVerify
 
   @Test("what came back is told right after pairing, before anything goes on")
   func readFirst() async throws {
-    defer { clean() }
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
     _ = try await phone.pair(.first, mac)
@@ -173,7 +168,6 @@ import XinuVerify
     "a first Mac that still answers is named, and is paused when the page says so",
     arguments: [false, true])
   func twoMacs(isResumed: Bool) async throws {
-    defer { clean() }
     await mac.add(thread: plainThread())
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
@@ -203,7 +197,6 @@ import XinuVerify
 
   @Test("only an earlier Mac that says no did not take the pause")
   func earlierSaysNo() async throws {
-    defer { clean() }
     await mac.add(thread: plainThread())
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
@@ -228,7 +221,6 @@ import XinuVerify
 
   @Test("an earlier Mac that did not come up says so, and is paused once it did")
   func earlierIsDown() async throws {
-    defer { clean() }
     await mac.add(thread: plainThread())
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
@@ -261,7 +253,6 @@ import XinuVerify
     "an earlier Mac that wakes up later is named and paused after the move",
     arguments: [true, false])
   func wakesLater(isPaused: Bool) async throws {
-    defer { clean() }
     let (phone, first) = try await pairedWithWork()
     let old = first.deviceId
     await new.restore(from: mac.backup)
@@ -320,7 +311,6 @@ import XinuVerify
   /// The earlier Mac knows this phone by a key that new ones would have ended.
   @Test("new keys for the restored Mac leave the question to the earlier one open")
   func newKeysMeanwhile() async throws {
-    defer { clean() }
     let (phone, first) = try await pairedWithWork()
     let old = first.deviceId
     await new.restore(from: mac.backup)
@@ -362,7 +352,6 @@ import XinuVerify
 
   @Test("after thirty days nobody asks the earlier Mac any more")
   func forgotten() async throws {
-    defer { clean() }
     let (phone, _) = try await pairedWithWork()
     await new.restore(from: mac.backup)
     _ = try await scan(new, phone)
@@ -384,7 +373,6 @@ import XinuVerify
   /// connection brings the new Mac its files.
   @Test("words of a talk that the backup lacks are kept and go into another talk")
   func youngTalk() async throws {
-    defer { clean() }
     let other = "thr_01JZ0000000000000000000077"
     await mac.add(thread: plainThread())
     await mac.add(thread: plainThread(other))
@@ -436,7 +424,6 @@ import XinuVerify
   /// LK-25: the Mac was given a new key, or somebody put one in its place. The owner is told either way.
   @Test("another signing key of the same Mac is said before the yes")
   func newSigningKey() async throws {
-    defer { clean() }
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
     func code(_ key: P256.Signing.PrivateKey, of mac: FakeDaemon) throws -> String {
@@ -473,7 +460,6 @@ import XinuVerify
 
   @Test("a Mac without the proof hears nothing of the phone", arguments: Stranger.allCases)
   func strangers(_ which: Stranger) async throws {
-    defer { clean() }
     let (phone, workspace) = try await pairedWithWork()
     let before = phone.identity
     if which != .noBackup { await new.restore(from: mac.backup) }
@@ -508,7 +494,6 @@ import XinuVerify
 
   @Test("words that were refused or came too late are named before the phone is unpaired")
   func staysBehind() async throws {
-    defer { clean() }
     let (phone, workspace) = try await pairedWithWork()
     await workspace.pauseSync()
     try await workspace.say("canary words, later")
@@ -525,7 +510,6 @@ import XinuVerify
 
   @Test("before a Mac has the secret, no other one hears even a greeting")
   func noSecretYet() async throws {
-    defer { clean() }
     let phone = Phone([mac, new], folder: folder)
     await mac.turn {
       $0.refusals["/devices/continuity"] = ErrorBody(
@@ -546,7 +530,6 @@ import XinuVerify
 
   @Test("a no after the proof changes nothing")
   func declined() async throws {
-    defer { clean() }
     let (phone, workspace) = try await pairedWithWork()
     let before = phone.identity
     await new.restore(from: mac.backup)
@@ -569,7 +552,6 @@ import XinuVerify
       steps += 1
       let (mac, new) = (FakeDaemon(host: "a.example.net"), FakeDaemon(host: "b.example.net"))
       let folder = folder.appending(path: "\(steps)")
-      defer { clean() }
       await mac.add(thread: plainThread())
       let phone = Phone([mac, new], folder: folder)
       await phone.client.start()
@@ -643,7 +625,6 @@ import XinuVerify
 
   @Test("a phone that sleeps through the last yes scans again in the same window")
   func slept() async throws {
-    defer { clean() }
     let (phone, first) = try await pairedWithWork()
     let before = phone.identity
     await new.restore(from: mac.backup)
@@ -669,7 +650,6 @@ import XinuVerify
   /// The Mac started again while it asked, so what it says of this key is of the first try.
   @Test("the answer to an earlier try is not taken for this one")
   func earlierTry() async throws {
-    defer { clean() }
     let (phone, workspace) = try await pairedWithWork()
     let before = phone.identity
     await new.restore(from: mac.backup)

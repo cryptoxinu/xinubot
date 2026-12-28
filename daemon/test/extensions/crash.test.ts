@@ -10,10 +10,11 @@ import { sameInternet } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { zipOf } from '../support/old-assistant.ts';
 import { onOneDisk } from '../support/open-folder.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { HELLO, answer, blob, commit, greeting, nameOf, packOf, packed, serveMade, tree } from './git-web.ts';
 import {
   TWO,
+  accept,
   copies,
   ended,
   lab,
@@ -23,6 +24,7 @@ import {
   said,
   shown,
   skill,
+  touch,
   upload,
   waiting,
 } from './support.ts';
@@ -93,15 +95,11 @@ test('git.crash: a kill during a fetch leaves no file, and the next start goes o
       const { d } = await lab(t, [], { web });
       const env = sameInternet(web, newFolder(t));
       const source = { kind: 'git', url: `https://${AT}`, commit: nameOf(top) };
-      const clientOpId = randomUUID();
-      const post = async (): Promise<string> =>
-        said(
-          await d.phone.call('POST', '/imports', { clientOpId, kind: 'extension', input: { source } }),
-          'importId',
-        );
       d.phone.drop();
       const first = await d.asProcess(asks === null ? { ...env, XINU_FAULT: 'plug_in_copied:1' } : env);
-      await post().catch(() => undefined);
+      await d.phone
+        .change('POST', '/imports', { kind: 'extension', input: { source } })
+        .catch(() => undefined);
       if (asks !== null) {
         await until('it is asked', () => web.hits(asks) > 0);
         first.child.kill('SIGKILL');
@@ -110,15 +108,19 @@ test('git.crash: a kill during a fetch leaves no file, and the next start goes o
       // Before the last byte has come and was judged, nothing of it is on the disk.
       const laidOut = asks === null ? 1 : 0;
       assert.deepEqual([scratchOf(d).length, copies(d).length], [laidOut, laidOut]);
+      const imports = d.rows("SELECT id FROM imports WHERE kind = 'extension'").map((r) => String(r['id']));
+      assert.equal(imports.length, 1);
 
       if (then === 'ready') serveMade(web, AT, { pack });
       else web.set(REFS, { status: 404 });
       web.asked.length = 0;
       d.phone.drop();
       const second = await d.asProcess(env);
-      const { state, report } = await ended(d, await post());
+      // Reading the list starts the module without posting the import again.
+      await shown(d);
+      await until('it was asked for once more', () => web.hits(REFS) > 0);
+      const { state, report } = await ended(d, imports[0] ?? '');
       assert.equal(state, then, JSON.stringify(report));
-      assert.ok(web.asked.length > 0, 'it was asked for once more');
       const isThere = then === 'ready';
       if (!isThere) assert.match(report.message ?? '', /everybody can read/);
       assert.deepEqual(
@@ -130,7 +132,8 @@ test('git.crash: a kill during a fetch leaves no file, and the next start goes o
         isThere ? [['small', 'offered', nameOf(top)]] : [],
       );
       assert.deepEqual(copies(d), isThere ? [`small/${report.digest}`] : []);
-      assert.deepEqual(scratchOf(d), []);
+      // One that is not there any more ends without waiting for the start to clean up.
+      await until('what was laid out is gone', () => scratchOf(d).length === 0);
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
       assert.equal(d.rows("SELECT id FROM imports WHERE kind = 'extension'").length, 1);
@@ -169,6 +172,77 @@ test('import.crash: what has ended Xinu Bot twice does not begin a third time by
   assert.equal(again.state, 'ready', JSON.stringify(again.report));
   await last.helper.call('daemon.shutdown', {});
   await last.ended;
+});
+
+test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin a third time', async (t) => {
+  const web = await startFixtureWeb(t);
+  const at = 'example.com/someone/garden';
+  const file = blob(skill('small'));
+  const root = tree(['100644', 'SKILL.md', nameOf(file)]);
+  const top = commit(root);
+  const pack = (): Buffer => packOf([top, root, file]);
+  serveMade(web, at, { pack });
+  const x = await lab(t, [], { web });
+  const source = { kind: 'git', url: `https://${at}`, commit: nameOf(top) };
+  const { id, report } = await readImport(x.d, source);
+  await accept(x.d, report.proposalId);
+  await x.d.stop();
+  touch(x.d, report, 'SKILL.md');
+  const again = async (): Promise<WholeDaemon> => {
+    const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk, web });
+    assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+    return d;
+  };
+  const [refs, files] = [`${at}/info/refs`, `${at}/git-upload-pack`];
+  const env = sameInternet(web, newFolder(t));
+  const counted = (d = x.d): unknown =>
+    d.rows("SELECT report ->> '$.fetches.begun' AS n FROM imports WHERE id = ?", id)[0]?.['n'];
+
+  // A stop in good order counts for nothing, however often.
+  web.set(refs, { stall: 'start' });
+  for (let n = 0; n < 3; n++) {
+    const hits = web.hits(refs);
+    const d = await again();
+    await until('it is asked', () => web.hits(refs) > hits);
+    await d.stop();
+    assert.equal(counted(), null);
+  }
+  serveMade(web, at, { pack });
+  web.set(files, { ...answer(packed(pack())), stall: 'middle' });
+  for (let n = 1; n <= 2; n++) {
+    const hits = web.hits(files);
+    x.d.phone.drop();
+    const one = await x.d.asProcess(env);
+    // The gateway is up before the plug-ins get their turn. Reading the list waits for that turn.
+    assert.equal((await shown(x.d))[0]?.state, 'files_changed');
+    await until('its files are on their way', () => web.hits(files) > hits);
+    one.child.kill('SIGKILL');
+    assert.deepEqual(await one.ended, { code: null, signal: 'SIGKILL' });
+    assert.equal(counted(), n);
+  }
+
+  serveMade(web, at, { pack });
+  web.asked.length = 0;
+  const d = await again();
+  await until(
+    'the fetch is decided',
+    () => web.asked.length > 0 || d.lines.some((l) => l.includes('ended_twice')),
+  );
+  assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
+  assert.equal(counted(d), 2, 'a fetch that never began is no third crash');
+  assert.ok(!('fetches' in (await ended(d, id)).report));
+  assert.deepEqual(
+    (await shown(d)).map((p) => [p.id, p.state, p.off?.found]),
+    [['small', 'files_changed', 'import_again']],
+  );
+  // The owner can still have it by asking for it.
+  const own = await readImport(d, source);
+  assert.equal(own.state, 'ready', JSON.stringify(own.report));
+  await accept(d, own.report.proposalId);
+  assert.deepEqual(
+    (await shown(d)).map((p) => [p.id, p.state]),
+    [['small', 'installed']],
+  );
 });
 
 test('import.crash: a stop in good order counts as no crash, however often', async (t) => {

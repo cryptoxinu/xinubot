@@ -14,6 +14,7 @@ import { kindOf } from './kinds.ts';
 import type { Store } from '../store/index.ts';
 import type { Asked, Asker, FileSource, SourceHit } from './types.ts';
 import { wordsIn } from './words.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Mails whose files are looked at. */
@@ -117,7 +118,7 @@ function hitOf(account: Account, f: FoundFile, one: Question, q: Asked): SourceH
   return {
     ...{ ref: refOf(f.ref, f.id), name: f.name, kind, size: f.size },
     dates: f.sent ? { sent: f.date } : { received: f.date },
-    folder: `${f.sent ? `sent to ${nameOf(to)}` : `from ${nameOf(f.from)}`}, “${f.subject}”`,
+    folder: `${f.sent ? `sent to ${nameOf(to)}` : `from ${nameOf(f.from)}`}, “${insideQuotes(f.subject)}”`,
     who: f.sent ? `you, to ${to}` : f.from,
     matched: [...(some ? (['name'] as const) : []), ...(holds ? (['content'] as const) : [])],
     // A picture that lies beside a letter is seldom what the letter is about.

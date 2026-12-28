@@ -10,6 +10,7 @@ import { refusedHost } from '../../web/egress/addresses.ts';
 import { shownText } from '../model.ts';
 import { type Description, type Doing, MOST_BODY, checkDescription, sizeOf } from './check.ts';
 import { faultsOfNear, nearOf } from './near.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 // Descriptions that a bot has written from the documents of a maker (R-468). The owner signs a text that is made here from
 // the file, and what is kept is what that text says: a file that is another now is another connector, and asks again.
@@ -110,10 +111,13 @@ const linesOfKind = ({ things: { kind } }: Description): string[] =>
       ];
 
 /** What the owner has to know of a thing at home: its requests cross his network as they are (R-631). */
-function linesOfNear(d: Description, key: string, said: string): string[] {
+function linesOfNear(d: Description, key: string, said: string, legacy: boolean): string[] {
   const open = 'over your home network unprotected, and another program there can pretend to be this thing';
+  // Only for matching a saved signature. The old sheet changed straight quotes and printed the identifier as is.
+  const quoted = legacy ? (s: string) => shownText(s).replaceAll('"', "'") : asSaid;
+  const id = key.slice(key.indexOf(':') + 1);
   return [
-    `${SAID}${quoted(said)}", of the type ${key.split(':')[0] ?? ''}, with the name or number "${key.slice(key.indexOf(':') + 1)}".\n`,
+    `${SAID}${quoted(said)}", of the type ${key.split(':')[0] ?? ''}, with the name or number "${legacy ? id : outsideName(id)}".\n`,
     `"${quoted(d.name)}" is what the bot calls it. Sign only when both are the same thing of yours.\n`,
     ...(d.key === undefined
       ? [`No key is asked for. All of this goes ${open}.\n`]
@@ -125,9 +129,8 @@ function linesOfNear(d: Description, key: string, said: string): string[] {
 }
 /** What a thing calls itself, as it stands between two quotes. */
 const SAID = 'In your home it announces itself as "';
-const quoted = (said: string): string => shownText(said).replaceAll('"', "'");
 /** As it stands in the text, so that two of them can be compared. */
-export const asSaid = quoted;
+export const asSaid = (said: string): string => outsideName(shownText(said));
 export const saidIn = (text: string): string => {
   const at = text.indexOf(`\n${SAID}`);
   const from = at + SAID.length + 1;
@@ -157,6 +160,10 @@ export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}
  * `isOlder`: as it was before the kind stood in it.
  */
 export function textOfOwn(d: Description, said = '', isOlder = false): string {
+  return render(d, said, isOlder, false);
+}
+
+function render(d: Description, said: string, isOlder: boolean, legacy: boolean): string {
   const sets = Object.entries(d.abilities).flatMap(([ability, a]) =>
     a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
   );
@@ -167,7 +174,7 @@ export function textOfOwn(d: Description, said = '', isOlder = false): string {
     requestLine('Reads your things and how they are', { set: d.things.request }),
     ...sets,
     ...(isOlder ? [] : linesOfKind(d)),
-    ...(near === null ? linesOfKey(d) : linesOfNear(d, near, said)),
+    ...(near === null ? linesOfKey(d) : linesOfNear(d, near, said, legacy)),
     FILE,
     fileOf(d),
   ].join('');
@@ -181,7 +188,11 @@ export function ownFrom(text: string): Description {
   if (at < 0) return mismatch();
   const d = ownDescription(JSON.parse(text.slice(at + FILE.length)));
   const said = saidIn(text);
-  return [textOfOwn(d, said), textOfOwn(d, said, true)].includes(text) ? d : mismatch();
+  for (const older of [false, true]) {
+    if (textOfOwn(d, said, older) === text) return d;
+    if (nearOf(d) !== null && render(d, said, older, true) === text) return d;
+  }
+  return mismatch();
 }
 export const removeByOf = (d: Description): string => d.key?.removeBy ?? NO_KEY;
 export const digestOf = (d: Description, said = ''): string => sha256Hex(textOfOwn(d, said));

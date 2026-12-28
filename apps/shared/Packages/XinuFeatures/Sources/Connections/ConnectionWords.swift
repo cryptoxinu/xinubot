@@ -32,8 +32,8 @@ enum ConnectionWords {
     guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
       return nil
     }
-    return
-      "\(service.name) needs about \(minutes) minutes of set-up once, in \(place). After that, connecting is one sign-in."
+    let first = "\(service.name) needs about \(minutes) minutes of set-up once, in \(place)."
+    return service.signIn == .key ? first : "\(first) After that, connecting is one sign-in."
   }
 
   static func lasts(_ service: ServiceView) -> String? {
@@ -128,8 +128,30 @@ enum ConnectionWords {
   static func ahead(_ s: String, _ day: String) -> String {
     "\(s) will ask you to sign in again on \(day). Do it now to avoid a gap."
   }
-  static func connected(_ a: String, _ item: String) -> String {
-    item.isEmpty ? "Connected. \(a)." : "Connected. \(a). Latest: \(item)."
+  /// Said before the first tap, whenever there is more to it than a sign-in. Where no sign-in follows the set-up, the
+  /// note says by itself how long it takes.
+  static func before(_ service: ServiceView) -> [String] {
+    let saysItself = service.signIn == .key && service.note != nil
+    return [saysItself ? nil : setup(service)].compactMap(\.self)
+      + (service.note.map(paragraphs) ?? []) + [lasts(service)].compactMap(\.self)
+  }
+  /// A long note is read two sentences at a time.
+  static func paragraphs(_ note: String) -> [String] {
+    let sentences = note.components(separatedBy: ". ")
+    guard sentences.count > 4 else { return [note] }
+    return stride(from: 0, to: sentences.count, by: 2).map {
+      let end = min($0 + 2, sentences.count)
+      return sentences[$0..<end].joined(separator: ". ") + (end < sentences.count ? "." : "")
+    }
+  }
+  static func connected(_ a: String, _ item: String, of service: ServiceView? = nil) -> String {
+    guard !item.isEmpty else { return "Connected. \(a)." }
+    let latest = latest(item, of: service)
+    return "Connected. \(a). \(latest)\(latest.hasSuffix(".") ? "" : ".")"
+  }
+  /// A bot at Telegram sees nothing that was there before it, so what it says instead stands alone.
+  static func latest(_ item: String, of service: ServiceView?) -> String {
+    service?.id == "telegram" ? item : "Latest: \(item)"
   }
 
   /// What the sentence of a reason is about.
