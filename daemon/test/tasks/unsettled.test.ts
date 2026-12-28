@@ -272,20 +272,22 @@ test('tasks.excluded: a parenthetical exclusion leaves the remembered budget in 
   assert.deepEqual(plan.missing, []);
 });
 
-test('tasks.excluded: an unlabelled amount cannot fill the excluded missing budget', async (t) => {
-  const plan = await answer(t, 'flight budget', 'money', '180 EUR, not flight budget');
-  assert.deepEqual(plan.inputs, [hotel]);
-  assert.deepEqual(plan.missing, ['flight budget']);
-  assert.deepEqual(plan.requests, []);
-});
+for (const except of ['not flight budget', 'not flight  budget', 'not “flight-budget”']) {
+  test(`tasks.excluded: an unlabelled amount cannot fill the missing budget with "${except}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', `180 EUR, ${except}`);
+    assert.deepEqual(plan.inputs, [hotel]);
+    assert.deepEqual(plan.missing, ['flight budget']);
+    assert.deepEqual(plan.requests, []);
+  });
 
-test('tasks.excluded: the writer cannot assign an amount to the excluded budget', async (t) => {
-  const words = '180 EUR instead of 220 EUR, not flight budget';
-  const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', false);
-  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
-  assert.deepEqual(plan.missing, ['flight budget']);
-  assert.doesNotMatch(plan.requests[0] ?? '', /flight budget/i);
-});
+  test(`tasks.excluded: the writer cannot assign an amount with "${except}"`, async (t) => {
+    const words = `180 EUR instead of 220 EUR, ${except}`;
+    const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', false);
+    assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+    assert.deepEqual(plan.missing, ['flight budget']);
+    assert.doesNotMatch(plan.requests[0] ?? '', /flight budget/i);
+  });
+}
 
 test('tasks.resumed: the result keeps the source, uncertainty and private labels of a memory', async (t) => {
   const plan = await answer(t, 'flight budget', 'money', '900 euros');
