@@ -75,9 +75,9 @@ export function orders(
   if (content.some(isAddress) || !fits(receivers, out.receivers, isSamePlace)) return null;
   if (!out.values.every((v) => content.some((x) => folded(x) === folded(v)))) return null;
   const word = plain(act).toLowerCase();
-  for (const l of LANGUAGES) {
-    const isKnown = l.adds.has(word) || l.sends.has(word) || l.infinitives.has(word);
-    const found = isKnown ? ordersIn(l, plain(message), read, out, bot) : null;
+  const possible = LANGUAGES.filter((l) => l.adds.has(word) || l.sends.has(word) || l.infinitives.has(word));
+  for (const l of possible) {
+    const found = ordersIn(l, possible, plain(message), read, out, bot);
     if (found !== null) return found;
   }
   return null;
@@ -86,6 +86,7 @@ export function orders(
 /** The same in one language. A message that mixes two is a question. */
 function ordersIn(
   l: Language,
+  possible: readonly Language[],
   text: string,
   { act, receivers, content }: OrderRead,
   out: Outgoing,
@@ -118,8 +119,10 @@ function ordersIn(
   const linked = linkedTo(text, places, verb, l);
   if (linked === null) return null;
 
-  const isRow = isList(text, things, out.receivers, l);
-  if (!isRow && !things.every((x) => isWholeThing(text, x, out.receivers, l))) return null;
+  // "Send" can be English or German. Neither reading may turn the other's "tomorrow" into content.
+  const isRow = isList(text, things, out.receivers, l, possible);
+  if (!isRow && !possible.every((language) => things.every((x) => isWholeThing(text, x, out.receivers, language))))
+    return null;
   const isPart = things.some((x) => !out.values.some((v) => folded(v) === x.value));
   if (isPart && !(isRow && out.values.length === 1 && out.fields.length === 1)) return null;
   const named = namesOf(text, things, out, isRow);
@@ -132,7 +135,12 @@ function ordersIn(
   });
   const all = [...things, ...linked, verb, ...details];
   if (!saysNoMore(text, all, l, { bot, isKnown: isKnownIn(text, things, out, l, isRow) })) return null;
-  if (!isAllowedBy(without(text, [...things, ...linked]), verb, out) || isKept(text, things, out.receivers)) return null;
+  if (!isAllowedBy(without(text, [...things, ...linked]), verb, out)) return null;
+  // Only the Portuguese preposition bound to a destination means "in the", not a refusal.
+  const checked = l.to.has('no')
+    ? linked.reduce((s, { from }) => s.slice(0, from) + s.slice(from).replace(/^no(?=\s)/iu, 'em'), text)
+    : text;
+  if (isKept(checked, things, out.receivers)) return null;
   return isPart ? { part: folded(out.values[0] ?? '') } : {};
 }
 const fits = <T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): boolean =>
@@ -378,11 +386,12 @@ function saysNoMore(
     );
   // Before the act: "Next, add …", "Oh and add …".
   let begins = shorter(first);
-  for (let next = begins; ; begins = next) {
-    next = begins.replace(/^[\s,.!–—-]*([\p{L}\p{M}]+)(?![\p{L}\p{M}'])/u, (all, w: string) =>
+  for (;;) {
+    const next = begins.replace(/^[\s,.!–—-]*([\p{L}\p{M}]+)(?![\p{L}\p{M}'])/u, (all, w: string) =>
       l.first.has(w) || l.empty.has(w) || EVERYWHERE.has(w) ? '' : all,
     );
     if (next === begins) break;
+    begins = next;
   }
   const left = [begins, ...gaps.slice(1, -1).map(shorter), ...(gaps.length > 1 ? [shorter(last)] : [])].join(
     '\n',
@@ -390,7 +399,8 @@ function saysNoMore(
   // A question that is no wish orders nothing.
   if (left.includes('?') && !isQuestion) return false;
   if (!HARMLESS.test(left)) return false;
-  return (left.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).every(
+  // The optional presentation mark of an emoji is not a word.
+  return (left.replaceAll(/\uFE0F/gu, '').match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).every(
     (w) => l.empty.has(w) || EVERYWHERE.has(w) || isKnown(w),
   );
 }

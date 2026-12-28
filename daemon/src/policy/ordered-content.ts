@@ -118,6 +118,7 @@ export function isList(
   things: readonly Quoted[],
   receivers: readonly string[],
   l: Language,
+  possible: readonly Language[],
 ): boolean {
   const [first, last] = [things[0], things.at(-1)];
   if (first === undefined || last === undefined || first === last) return false;
@@ -126,7 +127,7 @@ export function isList(
     return (
       /(?:^|[:\n])\s*$/u.test(text.slice(0, first.from)) &&
       ENDS.test(text.slice(last.to)) &&
-      things.every((x) => x.isMarked || isLine(x, x === first, receivers, l))
+      things.every((x) => x.isMarked || possible.every((lang) => isLine(x, x === first, receivers, lang)))
     );
   const and = `(?:${[...l.joins].join('|')})`;
   const isRow = between.every((g) => new RegExp(`^\\s*(?:,|,?\\s*${and})\\s*$`, 'iu').test(g));
@@ -136,16 +137,11 @@ export function isList(
   return (
     new RegExp(`${and}\\s*$`, 'iu').test(between.at(-1) ?? '') &&
     !/^\s*,/u.test(text.slice(last.to)) &&
-    things.every((x) => x.isMarked || isItem(x.raw, l))
+    things.every((x) => x.isMarked || possible.every((lang) => isItem(x.raw, lang)))
   );
 }
 /** Whether all of it is the thing itself, and nothing in it a word for the bot. */
-export function isWholeThing(
-  text: string,
-  x: Quoted,
-  receivers: readonly string[],
-  l: Language,
-): boolean {
+export function isWholeThing(text: string, x: Quoted, receivers: readonly string[], l: Language): boolean {
   if (x.isMarked) return true;
   if (x.raw.includes('\n') || goesOn(x.raw) || wordsIn(x.raw).length > MOST_WORDS) return false;
   const isEnd = (x.isLed || x.isPoint) && ENDS.test(text.slice(x.to));
