@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from '../git.ts';
@@ -19,6 +20,22 @@ export const releasesIn = (root: string): string[] =>
         .filter((name) => VERSION.test(name))
         .sort(byVersion)
     : [];
+
+/** Withdrawn versions still have installed apps. Drafts, including signed drafts, never did. */
+export function publishedTags(root: string): Set<string> {
+  const published = execFileSync(
+    'gh',
+    [
+      'api',
+      '--paginate',
+      'repos/{owner}/{repo}/releases?per_page=100',
+      '--jq',
+      '.[] | select(.draft == false) | .tag_name',
+    ],
+    { cwd: root, encoding: 'utf8' },
+  );
+  return new Set(published.split('\n'));
+}
 
 /** A signed draft already has a tag. Only a public release could be the build an owner is coming from. */
 export function buildable(root: string, published: ReadonlySet<string>): string[] {

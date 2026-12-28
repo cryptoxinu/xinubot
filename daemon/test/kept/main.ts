@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -8,7 +7,7 @@ import {
   filesOfRelease,
   releasesIn,
 } from '../../../tools/src/released/folder.ts';
-import { buildable } from '../../../tools/src/released/versions.ts';
+import { buildable, publishedTags } from '../../../tools/src/released/versions.ts';
 import { asTest } from './as-test.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
 import { openKilled, startsAsRelease } from './killed.ts';
@@ -122,18 +121,7 @@ async function speak(version: string, folder: string): Promise<void> {
 
 /** Ask only for the programs. The upgrade and restore trials above still use every kept installation. */
 function versions(): void {
-  const published = execFileSync(
-    'gh',
-    [
-      'api',
-      '--paginate',
-      'repos/{owner}/{repo}/releases?per_page=100',
-      '--jq',
-      '.[] | select(.draft == false) | .tag_name',
-    ],
-    { cwd: ROOT, encoding: 'utf8' },
-  );
-  const its = buildable(ROOT, new Set(published.split('\n')));
+  const its = buildable(ROOT, publishedTags(ROOT));
   const others = releasesIn(ROOT).filter((v) => !its.includes(v));
   for (const v of others)
     process.stderr.write(

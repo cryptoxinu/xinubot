@@ -32,7 +32,9 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:kept
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: pnpm check:released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm check:released --published
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
