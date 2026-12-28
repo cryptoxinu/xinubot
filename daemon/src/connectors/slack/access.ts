@@ -14,10 +14,8 @@ import {
   slackKey,
   slackStartsKey,
 } from '../../policy/slack-items.ts';
-import { watchedBy } from '../../scheduler/triggers/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Access, SlackConfig } from './types.ts';
-import { retireMentions } from './watch-state.ts';
 
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
@@ -45,14 +43,7 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
   changeRow(t, clock, account, { config: { conversations: [...others, ...mine], ...opened } });
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
-export function endLeft(
-  t: Tx,
-  clock: Clock,
-  started: Account,
-  isThere: (id: string) => boolean,
-  beforeEnd?: (r: Reader) => void,
-  departed: readonly string[] = [],
-): void {
+export function endLeft(t: Tx, clock: Clock, started: Account, isThere: (id: string) => boolean): void {
   // Signing a room while Slack answers changes the account revision but keeps this sign-in.
   const a = findRow(t, started.id);
   if (
@@ -68,10 +59,6 @@ export function endLeft(
   const opened = Object.entries(reopened);
   const kept = opened.filter(([id]) => isThere(id));
   const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
-  const watches = watchedBy(t, 'message:slack').filter((w) => w.accountId === a.id);
-  if (watches.length === 0 && writes.length === 0 && kept.length === opened.length) return;
-  beforeEnd?.(t);
-  if (watches.length > 0) retireMentions(t, a.id, watches, isThere, clock.now(), departed);
   if (kept.length !== opened.length)
     changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
   for (const { id } of writes) {

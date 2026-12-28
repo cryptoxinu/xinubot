@@ -477,13 +477,12 @@ function startGate(x: SlackTest, state: Json | undefined): GateInput {
 }
 
 for (const method of ['users.conversations', 'conversations.info']) {
-  test(`digest.cancel_gate: a late ${method} answer leaves access and the cursor unchanged`, async (t) => {
+  test(`digest.cancel_gate: a late ${method} answer leaves the cursor unchanged`, async (t) => {
     const { x, account } = await ready(t);
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
     x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
     const channels = ['C0TEAM'];
     const before = await unread(x, account, null, { channels });
-    const config = x.account(account).config;
     const input = startGate(x, before.state);
     const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
     room.members = [DANA];
@@ -499,8 +498,7 @@ for (const method of ['users.conversations', 'conversations.info']) {
         );
     };
     const check = x.slackPort.unread.gate(input, { account, channels });
-    await assert.rejects(x.soon(check), { code: 'superseded' });
-    assert.deepEqual(x.account(account).config, config);
+    await x.soon(check);
     assert.deepEqual(
       x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })),
       before.state,

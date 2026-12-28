@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { DigestCard, DigestItem, Json, JsonObject, Labels } from '@xinu/proto';
 import { signInOf } from '../../connections/rows.ts';
-import type { Account } from '../../connections/types.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
 import { cancelledBy } from '../../engine/fence.ts';
 import { type Reader, isActive, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -142,10 +142,6 @@ export class SlackUnread {
       for (const id of channels ?? []) kept[id] = first;
     }
     const departed = new Set<string>();
-    const beforeEnd = (r: Reader): void => {
-      if (!liveGate(r, i, membership))
-        throw new XinuError('superseded', 'The Slack check is no longer current');
-    };
     const onLeft = (left: readonly string[]): void => {
       for (const id of left) {
         departed.add(id);
@@ -165,7 +161,7 @@ export class SlackUnread {
       looked.length = 0;
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
-      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS, beforeEnd });
+      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
       const refused = new Set<string>();
       const joined = new Set(all.map((x) => x.id));
@@ -174,7 +170,11 @@ export class SlackUnread {
         if (left.length > 0) onLeft(left);
       } else if (channels !== null) {
         const missing = channels.filter((id) => !joined.has(id));
-        all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft, beforeEnd })));
+        for (const id of missing) {
+          const [found] = await this.#p.slack.byId(c, a, [id], refused);
+          if (found !== undefined) all.push(found);
+          else if (!refused.has(id)) onLeft([id]);
+        }
       }
       // A room can have a place in the rotation even without a recorded opening.
       const stays = ([id]: [string, unknown]): boolean => !departed.has(id) && (!isWhole || joined.has(id));
@@ -394,7 +394,6 @@ export class SlackUnread {
     const current = (recheck = false) => store().readTx((r) => check(r, recheck));
     const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
-    const beforeEnd = (r: Reader) => check(r, true);
     const retire = (left: readonly string[]): void => {
       current(true);
       for (const id of left) if (state.made[id] !== undefined) closed.add(id);
@@ -416,6 +415,14 @@ export class SlackUnread {
       late.add(id);
       return null;
     };
+    /** Null: the owner has left it, or Slack had no time for it. */
+    const roomOf = async (c: Credentials, id: string): Promise<Conversation | 'unsure' | null> => {
+      const refused = new Set<string>();
+      const found = await inTime(id, (mostWaitMs) => slack.byId(c, a, [id], refused, { mostWaitMs }));
+      if (refused.size > 0) return 'unsure';
+      if (found?.length === 0) retire([id]);
+      return found?.[0] ?? null;
+    };
     const postpone = (rooms: readonly string[]): void => {
       if (busy === null || late.size === 0) return;
       if (rooms.every((id) => late.has(id) || closed.has(id))) throw busy;
@@ -428,7 +435,7 @@ export class SlackUnread {
     // A local read setting can outlive membership. A partial list alone proves no departure.
     const uncertain = await slack.at(a, async (c) => {
       const { all, isWhole } = await slack
-        .joined(c, a, { mostWaitMs: MOST_CARD_MS / 2, beforeEnd })
+        .joined(c, a, { mostWaitMs: MOST_CARD_MS / 2 })
         .catch((e: unknown) => {
           // Those of this digest can still be asked for one by one.
           if (e instanceof SlackBusy) return { all: [], isWhole: false };
@@ -440,14 +447,11 @@ export class SlackUnread {
         if (left.length > 0) retire(left);
         return false;
       }
-      const refused = new Set<string>();
       // Those of a digest that has to be read again are asked for one by one below.
+      let isUnsure = false;
       for (const id of inDigest)
-        if (!closed.has(id) && !ids.has(id))
-          await inTime(id, (mostWaitMs) =>
-            slack.byId(c, a, [id], refused, { mostWaitMs, onLeft: retire, beforeEnd }),
-          );
-      return refused.size > 0;
+        if (!closed.has(id) && !ids.has(id) && (await roomOf(c, id)) === 'unsure') isUnsure = true;
+      return isUnsure;
     });
     for (const id of current(true).closed) closed.add(id);
     if (uncertain) throw new MembershipUncertain();
@@ -478,14 +482,9 @@ export class SlackUnread {
       for (const [id, ranges] of Object.entries(state.made)) {
         if (closed.has(id)) continue;
         slack.mustBeOn(a, id);
-        const found = await inTime(id, (mostWaitMs) =>
-          slack.byId(c, a, [id], undefined, { mostWaitMs, onLeft: retire, beforeEnd }),
-        );
-        const [of] = found ?? [];
-        if (of === undefined) {
-          if (found !== null && !closed.has(id)) throw new MembershipUncertain();
-          continue;
-        }
+        const of = await roomOf(c, id);
+        if (of === 'unsure') throw new MembershipUncertain();
+        if (of === null) continue;
         const news = await inTime(id, async (mostWaitMs) => {
           const read: News[] = [];
           for (const window of ranges)

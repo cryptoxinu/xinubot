@@ -41,14 +41,6 @@ export interface SlackParts extends WorkParts {
   mask: MaskSecrets;
 }
 
-interface MembershipOptions extends ReadOptions {
-  /** A check can stop while Slack answers. Check it before changing the account's permissions. */
-  beforeEnd?: (r: Reader) => void;
-  onLeft?: (left: readonly string[]) => void;
-}
-
-export type WatchRead = <T>(id: string, ask: (o: ReadOptions) => Promise<T>) => Promise<T>;
-
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
 export const LIST_LIMIT =
@@ -256,26 +248,11 @@ export class SlackConnector {
     return rooms;
   }
 
-  /** Order the attempt that reports a departure against the picker and other watches of this sign-in. */
-  watchRead(a: Account, check: MembershipOptions): WatchRead {
-    const rooms = this.#membership(a);
-    return async (id, ask) => {
-      const request = rooms.request();
-      try {
-        return await ask(request);
-      } catch (e) {
-        if (e instanceof SlackRoomGone && !this.#left(a, id, check, rooms, request.order))
-          throw new MembershipUncertain();
-        throw e;
-      }
-    };
-  }
-
   /** Every conversation that the owner is in, those that they have switched off among them. */
   async joined(
     c: Credentials,
     a: Account,
-    o: MembershipOptions = {},
+    o: ReadOptions = {},
   ): Promise<{ all: Conversation[]; isWhole: boolean }> {
     const rooms = this.#membership(a);
     const request = rooms.request();
@@ -302,9 +279,7 @@ export class SlackConnector {
     // An unidentified or contradictory row leaves omissions unresolved.
     if (!page.isWhole || listed.length !== page.items.length) return { all, isWhole: false };
     const there = new Set(listed.map((x) => x.id));
-    const current = rooms.inventory(there, first ?? request.order, (isThere, departed) =>
-      this.#endLeft(a, isThere, o, departed),
-    );
+    const current = rooms.inventory(there, first ?? request.order, (isThere) => this.#endLeft(a, isThere));
     return { all, isWhole: current && all.length === listed.length };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
@@ -313,7 +288,7 @@ export class SlackConnector {
     a: Account,
     ids: readonly string[],
     refused?: Set<string>,
-    o: MembershipOptions = {},
+    o: ReadOptions = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     for (const id of new Set(ids)) {
@@ -329,12 +304,7 @@ export class SlackConnector {
     return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
-  async conversation(
-    c: Credentials,
-    a: Account,
-    id: string,
-    o: MembershipOptions = {},
-  ): Promise<Conversation> {
+  async conversation(c: Credentials, a: Account, id: string, o: ReadOptions = {}): Promise<Conversation> {
     mustBeConversation(id);
     const rooms = this.#membership(a);
     const request = rooms.request();
@@ -342,7 +312,9 @@ export class SlackConnector {
     const options = { ...o, onLine: request.onLine };
     const left = (): void => {
       c.signal?.throwIfAborted();
-      if (!this.#left(a, id, o, rooms, request.order)) throw new MembershipUncertain();
+      // A newer answer says that the owner is in it.
+      if (!rooms.left(id, request.order, () => this.#endLeft(a, (other) => other !== id)))
+        throw new MembershipUncertain();
     };
     let said: JsonObject;
     try {
@@ -481,20 +453,12 @@ export class SlackConnector {
     );
   }
   /** One message, or null when it is not there. */
-  async message(
-    c: Credentials,
-    a: Account,
-    of: Conversation,
-    ts: string,
-    check?: MembershipOptions,
-  ): Promise<Read | null> {
+  async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
     mustBeTs(ts);
-    const rooms = this.#membership(a);
-    const request = rooms.request();
     try {
       // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
       const query = { channel: of.id, ts, oldest: ts, latest: ts, inclusive: 'true', limit: 5 };
-      const page = await this.#p.api.read(c, a.id, 'conversations.replies', query, request);
+      const page = await this.#p.api.read(c, a.id, 'conversations.replies', query);
       const { items, isWhole } = pageIn(page, 'messages');
       if (!isWhole || items.some((m) => !isTs(textIn(m, 'ts')))) throw new MessageUncertain();
       const raw = items.filter((m) => textIn(m, 'ts') === ts && isSaid(m));
@@ -504,9 +468,6 @@ export class SlackConnector {
         throw new MessageUncertain();
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
-      if (e instanceof SlackRoomGone && check !== undefined) {
-        if (!this.#left(a, of.id, check, rooms, request.order)) throw new MessageUncertain();
-      }
       if (e instanceof XinuError && e.code === 'not_found') return null;
       throw e;
     }
@@ -632,18 +593,9 @@ export class SlackConnector {
     // As the row is now, and not as it was when the work began.
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
   }
-  /** Check the caller is still live and record this answer before the next request can stall. */
-  #left(a: Account, id: string, o: MembershipOptions, rooms: Membership, order: number): boolean {
-    const current = rooms.left(id, order, (departed) =>
-      this.#endLeft(a, (other) => other !== id, o, departed),
-    );
-    if (!current) return false;
-    o.onLeft?.([id]);
-    return true;
-  }
-  #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions, departed: string[]): void {
+  #endLeft(a: Account, isThere: (id: string) => boolean): void {
     const { store, clock } = this.#p;
-    store().tx((t) => endLeft(t, clock, a, isThere, o.beforeEnd, departed));
+    store().tx((t) => endLeft(t, clock, a, isThere));
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {

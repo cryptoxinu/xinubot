@@ -87,7 +87,7 @@ const membership = (id: string, member: boolean) => ({
 });
 
 for (const pause of ['account', 'global']) {
-  test(`daemon.slack_queue: ${pause} pause keeps just the unresolved room`, async (t) => {
+  test(`daemon.slack_queue: after an ${pause} pause every room is asked for again`, async (t) => {
     const { account, d, there, web, rows, replies, ranOnce } = await mentions(t);
     const at = d.host.clock.now() + 5000;
     const left = there.say('C0PLAN', DANA, '<@U0SAM> Old request', { at });
@@ -98,7 +98,7 @@ for (const pause of ['account', 'global']) {
       const id = new URL(request.path, 'https://slack.com').searchParams.get('channel') ?? '';
       checked.push(id);
       if (!back && id === 'C0TEAM') return { stall: 'start' };
-      return membership(id, back);
+      return membership(id, id === 'C0TEAM');
     });
     await d.waited(LOOK);
     await until('the other room to stall', () => checked.length >= 2);
@@ -109,15 +109,23 @@ for (const pause of ['account', 'global']) {
       rows().every((r) => r['state'] !== 'due' || r['started_at'] === null),
     );
     const states = () => rows().map((r) => [r['trigger_key'], r['state'], r['run_id'] !== null]);
-    const old = [`slack:${account}:C0PLAN:${left.ts}`, 'gated_out', false];
+    const old = `slack:${account}:C0PLAN:${left.ts}`;
     const key = `slack:${account}:C0TEAM:${pending.ts}`;
-    assert.deepEqual(states(), [old, [key, 'due', false]]);
+    assert.deepEqual(states(), [
+      [old, 'due', false],
+      [key, 'due', false],
+    ]);
     back = true;
     if (pause === 'account') await setting(d, `connection.${account}.paused`, false);
     else await phone.change('POST', '/resume', { authority: { ...phone.own({ kind: 'resume' }) } });
+    if (pause === 'account') await d.waited(LOOK);
     await until('the pending question', () => rows().some((r) => r['state'] === 'done'));
-    assert.deepEqual(states(), [old, [key, 'done', true]]);
-    assert.deepEqual(checked, ['C0PLAN', 'C0TEAM', 'C0TEAM']);
+    // Both are settled by the one run, and that is given the question alone.
+    assert.deepEqual(
+      states().map(([, state]) => state),
+      ['done', 'done'],
+    );
+    assert.deepEqual(checked, ['C0PLAN', 'C0TEAM', 'C0PLAN', 'C0TEAM']);
     assert.deepEqual(replies(), [pending.ts]);
     ranOnce();
   });
@@ -213,33 +221,34 @@ for (const first of ['live', 'paused']) {
 
 for (const group of [false, true]) {
   const where = group ? 'overlapping watches' : 'more than twenty mentions';
-  test(`daemon.slack_queue: departure covers ${where} but allows new messages`, async (t) => {
+  test(`daemon.slack_queue: a room that the owner has left starts nothing of ${where}, and new messages once they are back`, async (t) => {
     const { d, there, web, rows, replies, ranOnce, account } = await mentions(t, group);
     const at = d.host.clock.now() + 5000;
     const old = Array.from({ length: group ? 1 : 21 }, (_, i) =>
       there.say('C0TEAM', DANA, '<@U0SAM> Old request', { at: at + i * 1000 }),
     );
     const count = group ? 2 : old.length;
-    let checks = 0;
+    let back = false;
     web.set('slack.com/api/conversations.info', async () => {
-      const back = ++checks > 1;
       // Both watches must have queued their events before the first answer comes back.
       if (!back) await until('all the old mentions', () => rows().length === count);
       return membership('C0TEAM', back);
     });
     await d.waited(LOOK);
-    await until('the departure', () => rows().some((r) => r['state'] === 'gated_out'));
-    assert.equal(rows().length, count);
+    await until('the old mentions', () => rows().length === count);
+    await until('the departure', () => {
+      const due = rows().filter((r) => r['state'] === 'due');
+      // What does not fit in one check gets its own, and waits a minute for that.
+      if (due.length > 0 && due.every((r) => r['started_at'] === null)) void d.waited(LOOK);
+      return due.length === 0;
+    });
+    assert.ok(rows().every((r) => r['state'] === 'gated_out'));
+    back = true;
     if (group)
       assert.deepEqual(
         rows().map((r) => r['trigger_key']),
         [0, 1].map((i) => `m${i}:slack:${account}:C0TEAM:${old[0]?.ts}`),
       );
-    assert.deepEqual(
-      rows().map((r) => r['state']),
-      Array<string>(count).fill('gated_out'),
-    );
-    assert.equal(checks, 1);
     const fresh = there.say('C0TEAM', DANA, group ? 'New question' : '<@U0SAM> New question', {
       at: d.host.clock.now() + 1000,
     });
