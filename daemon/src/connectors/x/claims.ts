@@ -133,6 +133,16 @@ export class Claims {
     return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
   }
 
+  /** A receipt names consecutive versions. Anything indexed before the correction must also
+   * precede the post it replaced, even if that post is missing from the index. */
+  #joinCorrection(r: Reader, before: string, after: string, recovering?: Map<string, string[]>): string[] {
+    const earlier = recovering?.get(before) ?? this.#stored(r, before);
+    if (earlier.includes(after)) return earlier;
+    const later = recovering?.get(after) ?? this.#stored(r, after);
+    const at = later.indexOf(after);
+    return [...later.slice(0, at), ...earlier, ...later.slice(at)];
+  }
+
   /** Moving one correction can separate it from an already indexed successor. Keep each chain
    * at its first post, in the order of the receipts, leaving unrelated edits in place. */
   #ordered(r: Reader, ids: string[], live?: { before: string; after: string }): string[] {
@@ -163,7 +173,7 @@ export class Claims {
     return remaining.size === 0 ? ordered : ids;
   }
   corrected(t: Tx, before: string, after: string): void {
-    const ids = this.#joined(t, [before, after]);
+    const ids = this.#joinCorrection(t, before, after);
     this.remember(t, [this.#ordered(t, ids, { before, after })]);
   }
 
@@ -203,7 +213,7 @@ export class Claims {
       )
       .all([]);
     for (const row of rows) {
-      const ids = this.#joined(r, [String(row['edits']), String(row['post_id'])], histories);
+      const ids = this.#joinCorrection(r, String(row['edits']), String(row['post_id']), histories);
       for (const id of ids) histories.set(id, ids);
     }
     // Only revisit receipts for the histories that changed, including pairs adjacent in the old index.
