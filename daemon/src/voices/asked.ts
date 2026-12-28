@@ -61,7 +61,7 @@ const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: 
 const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b`, 'u');
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 // “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
-const MINE = `(?:my ${QUALIFIED}|(?:the )?${QUALIFIED} (?:directly )?from me\\b)`;
+const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?from me\\b)`;
 // In a condition, the owner's decision can be the object of “you …” or “after …ing”.
 // Keep the verb next to its object so a nested “ask her to confirm she received” stays separate.
 const RECEIPT = "(?:you(?:'ve| have| are)? (?:(?:first|already|\\p{L}+ly) )*\\p{L}+|\\p{L}+ing|receipt of)";
@@ -71,6 +71,17 @@ const REQUIRED = new RegExp(
     `|\\b${MINE} (?:first|before|(?:is |will be )?(?:needed|required))\\b`,
   'iu',
 );
+// An embedded question has its own subject and past verb. Stop at its object so it
+// cannot absorb a separate instruction, even when there is no punctuation between them.
+const INQUIRY =
+  `(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
+  `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
+  `(?:received|got|gotten|obtained|had))`;
+// “Before” dates that receipt unless the next clause describes sending the message.
+const DISPATCH =
+  `(?:you|sending|replying|responding|e-?mailing|mailing|writing|texting|messaging` +
+  `|(?:${TEXT}|this|that|anything) (?:goes?|leaves?|is|gets?))\\b`;
+const EARLIER = new RegExp(`\\b(${INQUIRY}) (?i:${MINE}(?= before (?!${DISPATCH})))`, 'gu');
 
 // A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
 // second action, and a noun can be the next item in the list of things the owner is giving.
@@ -89,7 +100,7 @@ function ownerDecision(clause: string): boolean {
 }
 
 function givesApproval(sentence: string): boolean {
-  const words = sentence.replace(REFERENCE, ' ');
+  const words = sentence.replace(REFERENCE, ' ').replace(EARLIER, '$1');
   if (REQUIRED.test(words)) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
