@@ -9,7 +9,8 @@
  *
  * `before` can be missing, one text or a list, oldest first; a text is the owner's. With `"values": [...]`, the secret
  * parts of `text` word for word and `[]` for a clean one, missed and wrong are counted too. `set:<name>` in the place
- * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out. `--steps` prints in place of
+ * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out, with `--failing` it gives no
+ * answer, and with `--slow` none within the two seconds. `--steps` prints in place of
  * the lines what the model that answers would see of each message, for `evals/live/vault`. `XINU_READER_SAID=<file>`
  * writes down what the reader says; with `--again` that is read from there, and no model runs. `XINU_READER_KNOWN=<file>`
  * has answers of an earlier run of the same model, which is then asked the other questions alone.
@@ -32,12 +33,13 @@ import { openStore } from '../../daemon/src/store/index.ts';
 import { Intake, type Taken } from '../../daemon/src/vault/intake.ts';
 import { noteTakes, writeItems } from '../../daemon/src/vault/items.ts';
 import { tied } from '../../daemon/src/local-model/sandbox.ts';
-import { ReaderChild } from '../../daemon/src/vault/reader/child.ts';
+import { ReaderChild, type VaultReader } from '../../daemon/src/vault/reader/child.ts';
 import { WAIT_MS } from '../../daemon/src/vault/reader/look.ts';
 import { pinnedReader } from '../../daemon/src/vault/reader/pinned.ts';
 import { signInCodes } from '../../daemon/src/vault/recognise.ts';
 import { FakeVault } from '../../daemon/test/support/fake-vault.ts';
 import { CHECK_CASES } from './corpus-check.ts';
+import { DAILY } from './corpus-daily.ts';
 import { EVERYDAY_CASES } from './corpus-everyday.ts';
 import { FRESH_CASES } from './corpus-fresh.ts';
 import { type Step4, isGone, remains } from './gone.ts';
@@ -88,13 +90,17 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code] [--steps]\nSets: dev kept hard hard-kept last round round-kept fresh everyday orders old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code|--failing|--slow] [--steps]\nSets: daily dev kept hard hard-kept last round round-kept fresh everyday orders old-dev old-held check\n`,
   );
   process.exit(2);
 };
 
 const [given = usage('Which messages?'), ...flags] = process.argv.slice(2);
 const isCodeAlone = flags.includes('--code');
+const isFailing = flags.includes('--failing');
+const isSlow = flags.includes('--slow');
+/** No model runs. */
+const isPlayed = isCodeAlone || isFailing || isSlow;
 const isForStep5 = flags.includes('--steps');
 const saidIn = process.env['XINU_READER_SAID'];
 const isAgain = flags.includes('--again');
@@ -111,6 +117,7 @@ function messagesOf(name: string): Message[] {
       ...EVERYDAY_CASES,
       ...ORDER_CASES,
       ...CASES.map((c) => ({ ...c, before: [], set: `old-${c.set}` })),
+      ...DAILY.map((c, i) => ({ id: `d${i + 1}`, ...c, cut: c.values, before: [], set: 'daily' })),
       ...CHECK_CASES.map((c) => ({ ...c, before: [], set: 'check' })),
     ].filter((c) => name.slice(4).split(',').includes(c.set));
     if (cases.length === 0) usage(`There is no set ${name.slice(4)}.`);
@@ -138,8 +145,8 @@ function messagesOf(name: string): Message[] {
 }
 
 const messages = messagesOf(given);
-const pinned = isCodeAlone || isAgain ? null : pinnedReader();
-if (!isCodeAlone && !isAgain && pinned === null)
+const pinned = isPlayed || isAgain ? null : pinnedReader();
+if (!isPlayed && !isAgain && pinned === null)
   usage(
     'XINU_READER_DIR names no folder with llama-server and the model. With --code the reader is left out.',
   );
@@ -180,8 +187,14 @@ const knownIn = process.env['XINU_READER_KNOWN'];
 const asked = knownIn === undefined ? child : askedOnce(child, knownIn.split(','));
 /** Questions that nobody asked when the answers were written down. */
 let unknown = 0;
-const reader =
-  isAgain && saidIn !== undefined
+const played: VaultReader = {
+  why: null,
+  wake: () => undefined,
+  read: () => (isSlow ? new Promise(() => undefined) : Promise.reject(new Error('no answer'))),
+};
+const reader = isPlayed
+  ? played
+  : isAgain && saidIn !== undefined
     ? saidAgain(saidIn.split(','), () => void unknown++)
     : saidIn === undefined
       ? asked
@@ -204,7 +217,11 @@ const never = { cancel: () => undefined };
 const intake = new Intake({
   ...{ helper: () => helper, store: () => store, redactor: () => redactor, log: () => log },
   // The wait of two seconds never ends here, so a slow machine changes the times and not what is found.
-  clock: { ...systemClock, setTimer: (ms, fn) => (ms === WAIT_MS ? never : systemClock.setTimer(ms, fn)) },
+  clock: {
+    ...systemClock,
+    setTimer: (ms, fn) =>
+      ms === WAIT_MS ? (isSlow ? systemClock.setTimer(0, fn) : never) : systemClock.setTimer(ms, fn),
+  },
   ...(isCodeAlone ? {} : { reader: () => reader }),
 });
 
@@ -289,7 +306,7 @@ async function one(m: Message): Promise<Line> {
 
 const lines: Line[] = [];
 try {
-  if (!isCodeAlone && !isAgain) {
+  if (!isPlayed && !isAgain) {
     process.stderr.write('The reader starts...\n');
     await reader.read((q) => q.find({ text: 'hello' }));
   }
