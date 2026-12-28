@@ -7,15 +7,13 @@ import { checkHistory } from '../released/history.ts';
 import type { KeptProtocol } from '../released/proto-diff.ts';
 import { type Checks, type Facts, NEEDED, type Run, type UnderWay } from './facts.ts';
 import { checkNotes, waiting, wasTold } from './notes.ts';
-import { type Remote, type Seen, type Wanted, secretsNeeded, versionOf } from './remote.ts';
+import { OFFER, type Remote, type Seen, type Wanted, secretsNeeded, versionOf } from './remote.ts';
 import { branchOf, isStuck, repairs, tagOf } from './steps.ts';
 import { has, inTree, lines, silent } from './tree.ts';
 
 export const MAIN = 'refs/remotes/origin/main';
 const WORKFLOWS = { ci: 'ci.yml', mac: 'mac.yml', prove: 'prove.yml' } as const;
 export const BUILD = 'release-mac.yml';
-/** The owner starts it after the trials by hand. It makes the draft public. */
-export const OFFER = 'release-offer.yml';
 export const PHONE = 'testflight.yml';
 /** The runs that count, each by what starts it. */
 export const wanted = {
@@ -50,6 +48,20 @@ const tagged = (repo: string): Map<string, string> =>
       return version === undefined ? [] : [[version, commitOf(repo, `refs/tags/${tag}`)]];
     }),
   );
+
+/** After read has fetched the tags, only the offer of the very same commit counts. */
+export function previous(repo: string, remote: Remote, version: string): string | undefined {
+  const tags = tagged(repo);
+  return remote
+    .releases()
+    .filter((r) => !r.isDraft && !r.isWithdrawn && byVersion(r.version, version) > 0)
+    .map((r) => r.version)
+    .sort(byVersion)
+    .find((v) => {
+      const commit = tags.get(v);
+      return commit !== undefined && remote.run(OFFER, wanted.proven(v, commit))?.state === 'green';
+    });
+}
 
 /** Asks git and GitHub how far everything is. It changes nothing but what the clone knows of GitHub. */
 export function read(repo: string, remote: Remote): Facts {

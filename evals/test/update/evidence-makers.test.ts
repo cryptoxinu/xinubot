@@ -333,7 +333,13 @@ test('evidence_list: a Swift dependency needs a literal source even beside a loc
   const url = 'https://example.com/one.git';
   const pin = { identity: 'one', location: url, state: { version: '1.0.0', revision: 'c1' } };
   put(join(root, 'apps/a/Package.resolved'), JSON.stringify({ pins: [pin] }));
-  for (const source of ['url: dependencyURL', 'name: "two", url : makeURL()', 'id: packageID', `url: "${url}" + suffix`]) {
+  const sources = [
+    'url: dependencyURL',
+    'name: "two", url : makeURL()',
+    'id: packageID',
+    `url: "${url}" + suffix`,
+  ];
+  for (const source of sources) {
     put(
       join(root, 'apps/a/Package.swift'),
       `.package(url: "${url}", exact: "1.0.0"),\n.package(\n  ${source}, exact: "1.0.0"),`,

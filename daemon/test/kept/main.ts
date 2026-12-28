@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -23,7 +24,7 @@ import { leaves, returns, uses } from './way-back.ts';
  * `pnpm kept prove [<version>]`: the same after a restore of its backup and after kills in the middle, and a release starts on it.
  * `pnpm kept leave <version> <folder>`, `use <folder>`, `return <folder>`: the way back. The first and the last are run from
  * the tag of that release, so their names and what they take never change.
- * `pnpm kept versions`: every release that is kept and that can be built from its tag, the newest first.
+ * `pnpm kept versions`: every published release that is kept and can be built from its tag, the newest first.
  * `pnpm kept say <version> <folder>`: what the daemon of today says on it, for the reader of an app of another release.
  */
 const USAGE =
@@ -119,13 +120,24 @@ async function speak(version: string, folder: string): Promise<void> {
   });
 }
 
-/** One without a tag is named beside the list, so that nobody takes it for tried. */
+/** Ask only for the programs. The upgrade and restore trials above still use every kept installation. */
 function versions(): void {
-  const its = buildable(ROOT);
+  const published = execFileSync(
+    'gh',
+    [
+      'api',
+      '--paginate',
+      'repos/{owner}/{repo}/releases?per_page=100',
+      '--jq',
+      '.[] | select(.draft == false) | .tag_name',
+    ],
+    { cwd: ROOT, encoding: 'utf8' },
+  );
+  const its = buildable(ROOT, new Set(published.split('\n')));
   const others = releasesIn(ROOT).filter((v) => !its.includes(v));
   for (const v of others)
     process.stderr.write(
-      `::warning::${v} has no tag, as it was let go before it was built. Its program is not tried here\n`,
+      `::warning::${v} has no tag or was never published. Its program is not tried here\n`,
     );
   say(its.join('\n'));
 }

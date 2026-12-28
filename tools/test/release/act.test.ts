@@ -490,7 +490,7 @@ test('release.draft: going back offers the version before, and deletes nothing',
   await release(l, '0.1.0');
   const first = goBack(l.desk, '0.1.0');
   assert.equal(first.isRefused, true);
-  hears(first, /is the first one/);
+  hears(first, /No earlier proven version remains/);
   l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);

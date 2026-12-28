@@ -125,6 +125,34 @@ test('release.remote: a run that has passed is found behind a later one that has
   assert.equal(it.run('release-offer.yml', { ...PUSHED, hasPassed: true })?.id, 5);
 });
 
+test('release.remote: a withdrawal survives a fresh reader and a failed change of latest', () => {
+  const one = { id: 1, tag_name: 'mac-v0.1.0', name: 'Xinu Host 0.1.0', draft: false };
+  const two = { id: 2, tag_name: 'mac-v0.2.0', name: 'Xinu Host 0.2.0', draft: false };
+  const answers = {
+    'releases/latest': two,
+    'releases/tags/mac-v0.1.0': one,
+    'releases/tags/mac-v0.2.0': two,
+    'PATCH releases/2': {},
+    'PATCH releases/1': new Error('interrupted'),
+  };
+  const { it, sent } = remote(answers);
+  assert.throws(() => it.withdraw('0.2.0', '0.1.0'), /interrupted/);
+  assert.deepEqual(sent, [
+    'PATCH releases/2 {"name":"Xinu Host 0.2.0 (withdrawn)"}',
+    'PATCH releases/1 {"make_latest":"true"}',
+  ]);
+  const marked = { ...two, name: 'Xinu Host 0.2.0 (withdrawn)' };
+  const fresh = remote({
+    ...answers,
+    'releases?per_page=100': [marked, one],
+    'releases/tags/mac-v0.2.0': marked,
+    'PATCH releases/1': {},
+  });
+  assert.deepEqual(fresh.it.releases().map((r) => r.isWithdrawn), [true, undefined]);
+  fresh.it.withdraw('0.2.0', '0.1.0');
+  assert.deepEqual(fresh.sent, sent);
+});
+
 test('release.remote: every draft of a tag is marked as let go of, and what is public is left as it is', () => {
   const lies = (...drafts: boolean[]) => ({
     'releases?per_page=100': [

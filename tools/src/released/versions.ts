@@ -20,8 +20,8 @@ export const releasesIn = (root: string): string[] =>
         .sort(byVersion)
     : [];
 
-/** Those whose own program can be built again. One that was let go on its way (`pnpm release anew`) is kept without a tag. */
-export function buildable(root: string): string[] {
+/** A signed draft already has a tag. Only a public release could be the build an owner is coming from. */
+export function buildable(root: string, published: ReadonlySet<string>): string[] {
   const tags = new Set(git(root, ['tag', '--list', 'mac-v*']).split('\n'));
-  return releasesIn(root).filter((version) => tags.has(`mac-v${version}`));
+  return releasesIn(root).filter((v) => tags.has(`mac-v${v}`) && published.has(`mac-v${v}`));
 }

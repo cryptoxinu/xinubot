@@ -57,6 +57,8 @@ const git = (...args: string[]): string =>
   execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();
 
 const MANIFESTS = 'apps/**/Package.swift';
+// Accept only the source forms we can account for without executing the manifest.
+const SOURCE = /^\s*(?:name\s*:\s*"[^"\\]*"\s*,\s*)?(path|url|id)\s*:\s*"([^"\\]+)"\s*[,)]/;
 /**
  * The Swift packages of others that are locked below `root`. A manifest that names one which no lock file has, or an archive
  * by its address, would put something into an app that the list does not know, so it is an error.
@@ -80,10 +82,11 @@ export function swiftParts(root: string): Part[] {
     const text = read(file).replace(/^\s*\/\/.*$/gm, '');
     if (/\bbinaryTarget\b/.test(text))
       throw new Error('a Swift package brings an archive that no list names');
-    const named = [...text.matchAll(/\.package\([^)]*\b(?:url|id):\s*"([^"]+)"/g)].map(
-      ([, from]) => from ?? '',
-    );
-    if (!named.every((from) => sources.has(from))) throw new Error('a Swift package is named and not locked');
+    for (const call of text.matchAll(/\.\s*package\s*\(/g)) {
+      const [, kind, source] = SOURCE.exec(text.slice(call.index + call[0].length)) ?? [];
+      if (source === undefined) throw new Error('a Swift package must have a literal source');
+      if (kind !== 'path' && !sources.has(source)) throw new Error('a Swift package is named and not locked');
+    }
   }
   return parts;
 }

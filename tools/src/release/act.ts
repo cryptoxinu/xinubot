@@ -1,12 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { byVersion } from '../released/folder.ts';
 import type { Facts, UnderWay } from './facts.ts';
 import { keep } from './keep.ts';
 import type { Remote } from './remote.ts';
 import { refusals, repair } from './repair.ts';
-import { BUILD, PHONE, read, wanted } from './state.ts';
+import { BUILD, PHONE, previous, read, wanted } from './state.ts';
 import { type Step, branchOf, decide, draftLine, isStuck, tagOf } from './steps.ts';
 
 export interface Desk {
@@ -132,20 +131,17 @@ export function goBack({ repo, remote }: Desk, version: string): Said {
       says: [`${version} is not offered. ${offered === undefined ? 'Nothing is.' : `${offered} is.`}`],
       isRefused: true,
     };
-  const [before] = remote
-    .releases()
-    .filter((r) => !r.isDraft && byVersion(r.version, version) > 0)
-    .sort((a, b) => byVersion(a.version, b.version));
+  const before = previous(repo, remote, version);
   if (before === undefined)
     return {
-      says: [`${version} is the first one, so there is none to go back to. Repair it: pnpm release repair`],
+      says: [`No earlier proven version remains to offer. Repair ${version}: pnpm release repair`],
       isRefused: true,
     };
-  remote.offer(tagOf(before.version));
+  remote.withdraw(version, before);
   return {
     says: [
-      `No further Mac is offered ${version}. ${before.version} is offered again.`,
-      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before.version} has a lower number than ${version}, so it is never offered there.`,
+      `No further Mac is offered ${version}. ${before} is offered again.`,
+      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before} has a lower number than ${version}, so it is never offered there.`,
     ],
     isRefused: false,
   };
