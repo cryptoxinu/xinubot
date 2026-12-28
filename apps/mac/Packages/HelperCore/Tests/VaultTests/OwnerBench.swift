@@ -13,16 +13,19 @@ struct OwnerBench {
   let host = SoftwareHostKey()
   let signer = SoftwareHostSigner()
   let vault = MemoryVault()
-  let clock = TestClock()
+  let clock: TestClock
   let phone = TestDevice("A")
   let owner = OwnerKey()
   let state: StateBox
   let sealer: VaultSealer
   let item = "itm_" + String(repeating: "0", count: 26)
 
-  init() throws {
-    state = try StateBox(storage: MemoryStorage())
-    sealer = VaultSealer(host: host, vault: vault, state: state, clock: clock, signer: signer)
+  /// `in`: the state and the clock of a host that a test has already.
+  init(in host: (state: StateBox, clock: TestClock)? = nil) throws {
+    clock = host?.clock ?? TestClock()
+    state = try host?.state ?? StateBox(storage: MemoryStorage())
+    sealer = VaultSealer(
+      host: self.host, vault: vault, state: state, clock: clock, signer: signer)
     let phone = phone
     try state.change { state in
       state.epoch = 7

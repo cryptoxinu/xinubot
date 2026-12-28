@@ -1,4 +1,4 @@
-import type { SendTarget } from '@xinu/proto';
+import type { Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { findRow, rootOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
@@ -10,7 +10,7 @@ import type { AccountKind, Policy } from '../policy/types.ts';
 import type { Store } from '../store/index.ts';
 import { wholeText } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
-import { isAsStated } from '../voices/stated.ts';
+import { isAsStated, statedOf } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { SEND } from './facts.ts';
 import { holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
@@ -62,6 +62,73 @@ function whyNotReady(r: Reader, a: Account): XinuError | null {
     : new XinuError('needs_sign_in', 'this account needs you to sign in again');
 }
 
+function handOver(
+  kind: AccountKind,
+  a: Action,
+  o: { key: string; payload: Uint8Array; authority: SignedAuthority | null; signal: AbortSignal },
+): Promise<Receipt> {
+  const sender = senderOf(kind);
+  if (sender === null) throw new EffectNotApplied('nobody can send there');
+  holdBytes(a, o.payload);
+  return sender.send(a, o.key, o.authority, o.signal);
+}
+
+/** Throws when this cannot go there now, or when somebody else gets it by now. */
+async function mustReach(kind: AccountKind, target: SendTarget, text?: Uint8Array): Promise<void> {
+  const ways = waysOf(kind);
+  const refusal = refusalOf(ways === null ? 'unsupported' : ((await ways.canSend?.(target, text)) ?? 'ok'));
+  if (refusal !== null) throw refusal;
+  const live = (await ways?.liveTarget?.(target)) ?? target;
+  if (!sameJson(live, target))
+    throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
+}
+
+/** Whether a message of the tool of the vault can go there, asked before the owner is. */
+export async function mustBeAbleTo(
+  store: Store,
+  account: string,
+  target: SendTarget,
+  text: Uint8Array,
+): Promise<void> {
+  const { kind, why } = store.readTx((r) => accountRow(r, account));
+  if (why !== null) throw why;
+  await mustReach(kind, target, text);
+}
+
+/**
+ * One message in which a value of the vault stands (L82b). The act that the owner allowed is the one of the vault, whose
+ * card shows the same words with a stand-in, so there is no draft behind it. `sending` is called when nothing holds it up
+ * any more.
+ */
+export async function sendGiven(
+  store: Store,
+  act: Action,
+  o: {
+    account: string;
+    target: SendTarget;
+    payload: Uint8Array;
+    signal: AbortSignal;
+    sending: () => void;
+  },
+): Promise<Receipt> {
+  const { account, target, payload, signal, sending } = o;
+  await mustBeAbleTo(store, account, target, payload);
+  const { kind, a } = store.readTx((r) => {
+    const { kind, binding, why } = accountRow(r, account);
+    if (why !== null) throw why;
+    const text = new TextDecoder().decode(payload);
+    const shown = statedOf(r, { channel: target.channel, target }, text).facts;
+    const a: Action = {
+      ...{ ...act, account, binding, target: target as unknown as Action['target'] },
+      ...{ idempotencyKey: act.id, facts: { ...act.facts, shown } },
+    };
+    waysOf(kind)?.mayLeave?.(r, a);
+    return { kind, a };
+  });
+  sending();
+  return handOver(kind, a, { key: act.id, payload, authority: null, signal });
+}
+
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */
 export function sendEffect(o: {
   store: () => Store;
@@ -78,20 +145,11 @@ export function sendEffect(o: {
         return accountRow(r, a.account ?? '');
       });
       if (why !== null) throw why;
-      const ways = waysOf(kind);
-      const target = a.target as unknown as SendTarget;
-      const refusal = refusalOf(ways === null ? 'unsupported' : ((await ways.canSend?.(target)) ?? 'ok'));
-      if (refusal !== null) throw refusal;
-      const live = (await ways?.liveTarget?.(target)) ?? target;
-      if (!sameJson(live, a.target))
-        throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
+      await mustReach(kind, a.target as unknown as SendTarget);
     },
     still: (r, a) => senderOf(accountRow(r, a.account ?? '').kind)?.mayLeave?.(r, a),
     async run(a, key, signal, payload) {
-      const sender = senderOf(kindOf(a));
-      if (sender === null) throw new EffectNotApplied('nobody can send there');
-      holdBytes(a, payload);
-      return sender.send(a, key, o.policy().authority(a.id), signal);
+      return handOver(kindOf(a), a, { key, payload, authority: o.policy().authority(a.id), signal });
     },
     async lookup(a) {
       const found = await senderOf(kindOf(a))?.readBack?.(a);

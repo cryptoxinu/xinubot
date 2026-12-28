@@ -7375,6 +7375,14 @@ export interface TextSentParams {
   actionId: ActionId;
 }
 
+/** A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text. */
+export interface TextGiveParams {
+  use: VaultReleaseParams;
+  id: ActionId;
+  chat: string;
+  standIn: string;
+}
+
 /** Without a receipt: Xinu Host did not see that this text left. */
 export interface TextSent {
   receipt?: Receipt;
@@ -9539,6 +9547,7 @@ export interface ReceivedTypes {
   "TextChats": TextChats;
   "TextState": TextState;
   "TextSentParams": TextSentParams;
+  "TextGiveParams": TextGiveParams;
   "TextSent": TextSent;
   "TextNewResult": TextNewResult;
   "Place": Place;

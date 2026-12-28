@@ -1004,6 +1004,18 @@
       "required": ["actionId"],
       "properties": { "actionId": { "$ref": "common.json#/$defs/ActionId" } }
     },
+    "TextGiveParams": {
+      "description": "A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["use", "id", "chat", "standIn"],
+      "properties": {
+        "use": { "$ref": "#/$defs/VaultReleaseParams" },
+        "id": { "$ref": "common.json#/$defs/ActionId" },
+        "chat": { "type": "string", "maxLength": 512 },
+        "standIn": { "type": "string", "maxLength": 512 }
+      }
+    },
     "TextSent": {
       "description": "Without a receipt: Xinu Host did not see that this text left.",
       "type": "object",
@@ -2858,6 +2870,12 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/SignedParams" },
+      "result": { "$ref": "entities.json#/$defs/Receipt" }
+    },
+    "apple.messages.give": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/TextGiveParams" },
       "result": { "$ref": "entities.json#/$defs/Receipt" }
     },
     "files.stat": {

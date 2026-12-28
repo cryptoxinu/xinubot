@@ -1136,7 +1136,7 @@ const kept = (x: Bench): unknown[] =>
     )
     .map(({ title, version, choice, places, plain, state }) => [
       ...[title, version, choice, state],
-      ...[JSON.parse(String(places)), JSON.parse(String(plain))],
+      ...[JSON.parse(String(places)) as unknown, JSON.parse(String(plain)) as unknown],
     ]);
 const PLACES = [{ kind: 'site', origin: 'https://shop.example.org' }];
 /** The way in that the connection knows, which a later sign-in without the owner needs. */

@@ -19,9 +19,11 @@ private let payload = "Sign in"
 private struct Uses {
   let b: OwnerBench
   let envelope: VaultEnvelope
+  /// What the owner reads beside the button.
+  var words = payload
 
-  init() async throws {
-    b = try OwnerBench()
+  init(in host: (state: StateBox, clock: TestClock)? = nil) async throws {
+    b = try OwnerBench(in: host)
     try await b.setUp(b.sign(b.setupBody()))
     func field(_ name: String, _ secret: Bool, _ value: String) -> JSONValue {
       .object(["name": .string(name), "secret": .bool(secret), "value": .string(value)])
@@ -48,7 +50,7 @@ private struct Uses {
     let use = VaultUseTarget(item: b.item, version: 1, fields: fields, place: place)
     return ActionContent(
       tool: tool.0, operation: tool.1, bot: bot, space: "personal", machine: "host",
-      binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(payload))
+      binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(words))
   }
 
   func offer(_ content: ActionContent) async throws -> VaultOffer {
@@ -75,7 +77,7 @@ private struct Uses {
     hostWrap: VaultWrap? = nil, origin: VaultReleaseParams.Origin = .owner, root: String = "sage"
   ) -> VaultReleaseParams {
     .init(
-      content: content, payload: Data(payload.utf8).base64EncodedString(), envelope: envelope,
+      content: content, payload: Data(words.utf8).base64EncodedString(), envelope: envelope,
       run: "run_1", origin: origin, root: root, authority: authority, wrap: wrap, hostWrap: hostWrap
     )
   }
@@ -158,7 +160,8 @@ private struct Uses {
     let vault = ("vault", "use")
     let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
     let command = VaultPlace.command(.init(prefix: ["gpg", "--import"]))
-    for place in [service, command] {
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    for place in [service, command, person] {
       let uses = try await Uses()
       let good = try await uses.allowed(
         uses.content(place, fields: ["password"], tool: vault))
@@ -167,9 +170,9 @@ private struct Uses {
       #expect(await lateCode { try await uses.release(wrong) } == .policyBlocked)
     }
     let open = VaultPlace.service(.init(origin: "http://api.example", field: "x-key"))
-    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let nobody = VaultPlace.person(.init(account: "acc_1", handle: ""))
     let nothing = VaultPlace.command(.init(prefix: []))
-    for place in [open, person, nothing, shop] {
+    for place in [open, nobody, nothing, shop] {
       let uses = try await Uses()
       let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: vault))
       #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
@@ -315,5 +318,77 @@ private struct Uses {
     for text in ["", "short", "otpauth://hotp/Shop?secret=\(seed)", "not base 32!!"] {
       #expect(OneTimeCode(text) == nil)
     }
+  }
+}
+
+/// L82b: a text with a kept secret in it. The value goes from the vault into the text, and the answer holds nothing of it.
+@Suite("sink.text", .timeLimit(.minutes(1))) struct VaultTextTests {
+  private let w: TextWorld
+  private let desk: TextDesk
+  private var uses: Uses
+  private let standIn = "[vault: Shop, sam]"
+  private let toSam = VaultPlace.person(.init(account: "acc_1", handle: sam))
+
+  init() async throws {
+    w = try TextWorld()
+    w.texts.chat(samChat, [sam])
+    w.texts.chat("group-1", [sam, kim], group: true)
+    w.texts.chat("any;-;\(kim)", [kim])
+    uses = try await Uses(in: (w.host.state, w.host.clock))
+    uses.words = "To: Sam (\(sam))\nFrom: Messages\n\nIt is \(standIn), as you asked."
+    desk = TextDesk(
+      state: w.host.state, store: w.store, proof: w.proof, mac: w.host.mac, vault: uses.b.sealer)
+  }
+  private var sent: [String] { w.app.taken.withLock { $0.map(\.text) } }
+
+  private func give(
+    _ use: VaultReleaseParams, chat: String = samChat, id: String = "act_1", standIn: String? = nil
+  ) async throws -> Receipt {
+    let p = TextGiveParams(use: use, id: id, chat: chat, standIn: standIn ?? self.standIn)
+    return try fromJSON(Receipt.self, await desk.handle(.appleMessagesGive, jsonValue(p)))
+  }
+  private func content(_ place: VaultPlace? = nil) throws -> ActionContent {
+    try uses.content(place ?? toSam, fields: ["password"], tool: ("vault", "use"))
+  }
+
+  @Test func theValueStandsInTheOneTextThatWasAllowed() async throws {
+    let use = try await uses.allowed(content())
+    let receipt = try await give(use)
+    #expect(sent == ["It is \(password), as you asked."])
+    #expect(receipt.level == .readBack)
+    #expect(!String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self).contains(password))
+    // The same yes opens nothing a second time.
+    #expect(await lateCode { try await give(use) } == .conflict)
+    #expect(await lateCode { try await give(use, id: "act_2") } == .approvalMismatch)
+    #expect(sent.count == 1)
+    // It is looked for in what the run reads next.
+    #expect(try await uses.scrub(["he wrote \(password)"]).found == 1)
+  }
+
+  @Test func nobodyElseGetsItAndNoOtherWordsDo() async throws {
+    let use = try await uses.allowed(content())
+    #expect(await lateCode { try await give(use, chat: "any;-;\(kim)") } == .approvalMismatch)
+    #expect(await lateCode { try await give(use, chat: "group-1") } == .approvalMismatch)
+    #expect(await lateCode { try await give(use, chat: "nowhere") } == .notFound)
+    #expect(await lateCode { try await give(use, standIn: "It") } == .invalidArgument)
+    #expect(await lateCode { try await give(use, standIn: "[vault: Other]") } == .invalidArgument)
+    w.host.mac.lock()
+    #expect(await lateCode { try await give(use) } == .hostLocked)
+    w.host.mac.lock(false)
+    #expect(sent.isEmpty)
+    // None of these used the yes up.
+    _ = try await give(use)
+    #expect(sent.count == 1)
+  }
+
+  @Test func alwaysIsForThisPersonAlone() async throws {
+    let wrap = try await uses.always(.init(places: [toSam], everyBot: false, bots: ["sage"]))
+    _ = try await give(uses.params(content(), hostWrap: wrap))
+    #expect(sent.count == 1)
+    let toKim = VaultPlace.person(.init(account: "acc_1", handle: kim))
+    let other = uses.params(try content(toKim), hostWrap: wrap)
+    #expect(
+      await lateCode { try await give(other, chat: "any;-;\(kim)", id: "act_2") } == .needsApproval)
+    #expect(sent.count == 1)
   }
 }

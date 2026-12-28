@@ -12,15 +12,19 @@ import type { DaemonModule } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
+import { FixtureChannel } from '../fakes/fixture-channel.ts';
 import { openSites, testChrome } from './browser-lab.ts';
+import type { InventedTexts } from './fake-texts.ts';
 import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
+import { mayConnect } from './mail-daemon.ts';
 import { plainRunner } from './plain-runner.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
 import { type VaultOwner, vaultOwner } from './vault-owner.ts';
+import { mailModule, withChannels } from './voices-with-channels.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const SHOP = 'https://shop.example.com';
@@ -158,6 +162,10 @@ export async function useLab(
     internet?: FixtureWeb;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
+    /** Invented mail and Slack, connected in the space `personal`. */
+    channel?: FixtureChannel;
+    /** The Messages of the Mac, with invented texts. */
+    messages?: InventedTexts;
   } = {},
 ): Promise<UseLab> {
   openSites(t);
@@ -180,6 +188,9 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    ...(o.messages === undefined
+      ? {}
+      : { fixtures: o.messages.fixtures, switches: { 'apple.messages': true }, rules: mayConnect }),
     ...(o.web === undefined
       ? {
           ...(o.internet === undefined ? {} : { web: o.internet }),
@@ -193,7 +204,9 @@ export async function useLab(
                   })
                 : m.name === 'credentials_codes' && o.texts !== undefined
                   ? withTexts(m, o.texts)
-                  : m,
+                  : o.channel === undefined
+                    ? m
+                    : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
@@ -201,6 +214,11 @@ export async function useLab(
       : { again: { root: before.root, secrets: Object.fromEntries(before.mac.secrets), mac: before.mac } }),
   });
   const { phone, mac } = d;
+  if (o.messages !== undefined) {
+    o.messages.vault = mac.vault;
+    o.messages.now = () => d.host.clock.now();
+  }
+  if (o.channel !== undefined) d.store.tx((tx) => FixtureChannel.connect(tx, 'personal', 'Home'));
   if (o.web === undefined) await withoutChrome(d);
   const owner = o.again?.owner ?? vaultOwner(phone, mac.vault);
   if (o.again === undefined) {
@@ -260,6 +278,12 @@ export async function useLab(
     uses: () => d.rows('SELECT * FROM vault_uses ORDER BY rowid').map((r) => ({ ...r })),
   };
   return x;
+}
+
+/** The mail and the Slack that ship make room for the invented ones, which come with the voices. */
+function withInvented(m: DaemonModule, channel: FixtureChannel): DaemonModule {
+  if (m.name === 'voices') return withChannels(m, channel);
+  return ['mail', 'slack', 'apple-messages'].includes(m.name) ? { ...mailModule(), name: m.name } : m;
 }
 
 /** The seam at which a Mac with the owner's messages hangs (`textCodes`). */

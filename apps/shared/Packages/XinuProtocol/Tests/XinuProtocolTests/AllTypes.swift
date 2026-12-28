@@ -1128,6 +1128,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TextChats": TextChats.self,
   "TextState": TextState.self,
   "TextSentParams": TextSentParams.self,
+  "TextGiveParams": TextGiveParams.self,
   "TextSent": TextSent.self,
   "TextNewResult": TextNewResult.self,
   "Place": Place.self,

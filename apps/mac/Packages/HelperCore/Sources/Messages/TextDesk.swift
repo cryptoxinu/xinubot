@@ -10,6 +10,8 @@ public final class TextDesk: NamespaceHandling {
   private let proof: TextProof
   private let mac: any MacFacts
   private let verifier: AuthorityVerifier
+  /// The vault, for a text with a kept secret in it. Without it no such text goes.
+  private let vault: VaultSealer?
 
   /// So long it is kept what became of a text. Its words are not.
   static let kept = 24 * 60 * 60 * 1000
@@ -18,8 +20,11 @@ public final class TextDesk: NamespaceHandling {
   static let mostADay = 30
   private static let hour = 60 * 60 * 1000
 
-  public init(state: StateBox, store: TextStore, proof: TextProof, mac: any MacFacts) {
-    (self.state, self.store, self.proof, self.mac) = (state, store, proof, mac)
+  public init(
+    state: StateBox, store: TextStore, proof: TextProof, mac: any MacFacts,
+    vault: VaultSealer? = nil
+  ) {
+    (self.state, self.store, self.proof, self.mac, self.vault) = (state, store, proof, mac, vault)
     verifier = AuthorityVerifier(state: state)
   }
 
@@ -39,6 +44,7 @@ public final class TextDesk: NamespaceHandling {
       let id = try fromJSON(TextSentParams.self, params).actionId
       return try jsonValue(TextSent(receipt: state.now.textsSent?[id]?.receipt))
     case .appleMessagesSend: return try jsonValue(await send(fromJSON(SignedParams.self, params)))
+    case .appleMessagesGive: return try jsonValue(await give(fromJSON(TextGiveParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }
@@ -80,34 +86,80 @@ public final class TextDesk: NamespaceHandling {
       let row = try store.newestRow()
       _ = try noted(action, chat, state.now)
       try verifier.commitUse(verified)
-      // Written before the text leaves. One action is one text, whoever asks a second time and with what approval.
-      try state.change { $0.textsSent = try noted(action, chat, $0) }
-      let left: TextLeft
-      do { left = try await proof.sending.one(text, chat: chat, after: row) } catch {
-        // macOS lets Xinu Host tell Messages nothing any more, so the button to turn it on is there again.
-        if error as? HelperFailure == TextSending.notAllowed {
-          try? state.change { $0.textsProvenOn = nil }
-        }
-        throw error
-      }
-      let at = store.clock.millis()
-      var ref: JSONObject = ["chat": .string(chat)]
-      if let id = left.id { ref["messageId"] = .string(id) }
-      if let service = left.service { ref["service"] = .string(service) }
-      let receipt = Receipt(level: left.row == nil ? .submitted : .readBack, ref: ref, at: at)
-      // The text has left, whether or not this can be written down.
-      if left.row != nil { try? state.change { $0.textsSent?[action]?.receipt = receipt } }
-      return receipt
+      return try await handOver(text, action, chat, after: row)
     }
+  }
+  private func handOver(_ text: String, _ action: String, _ chat: String, after row: Int)
+    async throws -> Receipt
+  {
+    // Written before the text leaves. One action is one text, whoever asks a second time and with what approval.
+    try state.change { $0.textsSent = try noted(action, chat, $0) }
+    let left: TextLeft
+    do { left = try await proof.sending.one(text, chat: chat, after: row) } catch {
+      // macOS lets Xinu Host tell Messages nothing any more, so the button to turn it on is there again.
+      if error as? HelperFailure == TextSending.notAllowed {
+        try? state.change { $0.textsProvenOn = nil }
+      }
+      throw error
+    }
+    let at = store.clock.millis()
+    var ref: JSONObject = ["chat": .string(chat)]
+    if let id = left.id { ref["messageId"] = .string(id) }
+    if let service = left.service { ref["service"] = .string(service) }
+    let receipt = Receipt(level: left.row == nil ? .submitted : .readBack, ref: ref, at: at)
+    // The text has left, whether or not this can be written down.
+    if left.row != nil { try? state.change { $0.textsSent?[action]?.receipt = receipt } }
+    return receipt
+  }
+
+  /// A text with one value of the vault in it (L82b). The value goes from the vault into the text here, and to nobody
+  /// else. Whether it may leave is judged by the vault, as for every other place.
+  private func give(_ p: TextGiveParams) async throws -> Receipt {
+    let use = try fromJSON(VaultUseTarget.self, .object(p.use.content.target))
+    guard let vault, case .person(let person) = use.place, use.fields.count == 1 else {
+      throw HelperFailure(.unsupported, "this does not go into a text")
+    }
+    let (before, after) = try Self.words(p)
+    if let authority = p.use.authority {
+      guard try Self.action(authority) == p.id else {
+        throw HelperFailure(.approvalMismatch, "the approval is for another action")
+      }
+    }
+    let (proof, store) = (proof, store)
+    return try await proof.sending.inTurn { [self] in
+      try mayGo()
+      guard let chat = try store.chat(store.open(), id: p.chat) else { throw TextStore.noChat }
+      guard !chat.isGroup, chat.members == [normalHandle(person.handle)] else {
+        throw HelperFailure(.approvalMismatch, "this chat is not with the person who was approved")
+      }
+      let row = try store.newestRow()
+      _ = try noted(p.id, chat.id, state.now)
+      let value = try vault.release(p.use).fields.first?.value ?? ""
+      let text = before + value + after
+      guard !value.isEmpty, text.count <= TextStore.mostChars else {
+        throw HelperFailure(.invalidArgument, "this value does not fit into a text")
+      }
+      return try await handOver(text, p.id, chat.id, after: row)
+    }
+  }
+  /// The signed words on both sides of the place for the value. What stands above the first empty line is for the owner.
+  private static func words(_ p: TextGiveParams) throws -> (before: String, after: String) {
+    guard let payload = Data(base64Encoded: p.use.payload),
+      sha256Hex(payload) == p.use.content.payloadSha256,
+      let all = String(validating: payload, as: UTF8.self), let head = all.range(of: "\n\n"),
+      p.standIn.hasPrefix("[vault: "), p.standIn.hasSuffix("]"), !p.standIn.contains("\n")
+    else { throw HelperFailure(.invalidArgument, "this is no text with a place for a value") }
+    let parts = String(all[head.upperBound...]).components(separatedBy: p.standIn)
+    guard parts.count == 2 else {
+      throw HelperFailure(.invalidArgument, "the value has no one place in this text")
+    }
+    return (parts[0], parts[1])
   }
   private static let operation = ExpectedOperation(
     namespace: "apple.messages", tool: "draft_message", operation: "send", acceptsGrant: false,
     subject: { _, _ in nil })
 
-  /// The text and its chat, when this Mac can send now and the chat still has the people who were approved.
-  private func ready(_ content: ActionContent, _ payload: Data) throws -> (
-    text: String, chat: String
-  ) {
+  private func mayGo() throws {
     switch sending() {
     case .ok: break
     case .hostLocked: throw HelperFailure(.hostLocked, "the Mac is locked")
@@ -118,6 +170,12 @@ public final class TextDesk: NamespaceHandling {
         .unsupported, "no test text was seen to leave under this version of macOS",
         details: ["reason": .string("not_proven")])
     }
+  }
+  /// The text and its chat, when this Mac can send now and the chat still has the people who were approved.
+  private func ready(_ content: ActionContent, _ payload: Data) throws -> (
+    text: String, chat: String
+  ) {
+    try mayGo()
     guard case .text(let target) = try fromJSON(SendTarget.self, .object(content.target)),
       let text = String(validating: payload, as: UTF8.self),
       !TextStore.compared(text).isEmpty, text.count <= TextStore.mostChars

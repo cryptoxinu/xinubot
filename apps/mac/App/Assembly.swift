@@ -123,7 +123,8 @@ struct Assembly {
     let store = TextStore(clock: clock)
     let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
-      "apple.messages": TextDesk(state: state, store: store, proof: texts, mac: mac),
+      "apple.messages": TextDesk(
+        state: state, store: store, proof: texts, mac: mac, vault: vault),
       "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vm": machine,

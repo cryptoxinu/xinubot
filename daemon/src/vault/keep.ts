@@ -164,7 +164,7 @@ export interface KeepParts {
   clock: Clock;
   audit: AuditSink;
   /** Whether the owner is still asked if this device is theirs (R-541). */
-  isHeld(t: Tx, device: string): boolean;
+  isHeld: (t: Tx, device: string) => boolean;
 }
 export const sheetLogins = (o: () => KeepParts): SheetLogins => ({
   newItem: () => idMaker(o().clock)('itm'),

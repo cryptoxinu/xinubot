@@ -181,14 +181,13 @@ extension VaultSealer {
     return .init(fields: try given.map { .init(name: $0.name, value: try $0.value.text()) })
   }
 
-  /// A person and a file are no places here yet.
   private static func isWell(_ place: VaultPlace) -> Bool {
     switch place {
     case .site(let its): Origin.fault(its.origin) == nil
     case .service(let its):
       Origin.fault(its.origin) == nil && its.origin.hasPrefix("https://") && !its.field.isEmpty
     case .command(let its): !its.prefix.isEmpty
-    case .person: false
+    case .person(let its): !its.account.isEmpty && !its.handle.isEmpty
     }
   }
   private static func isSite(_ place: VaultPlace) -> Bool {

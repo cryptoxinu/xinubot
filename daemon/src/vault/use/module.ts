@@ -57,7 +57,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
   return {
     name: 'vault_use',
     core: false,
-    requires: ['audit', 'policy'],
+    requires: ['audit', 'policy', 'spaceContext'],
     wants: ['signInBrowser', 'toolRegistry', 'guardedDialer', 'commands', 'addressRecord'],
     wire(h) {
       begun = h.clock.now();
@@ -84,6 +84,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
             ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
             commandsReady: () => h.need('core-shell'),
             addresses: () => h.port('addressRecord'),
+            contextOf: (runId) => h.port('spaceContext').of(runId),
             // Without Xinu Host there is no vault.
             isOpen,
           }),

@@ -1,4 +1,4 @@
-import type { ActionContent, HelperParams, VaultEnvelope, VaultWrap } from '@xinu/proto';
+import type { ActionContent, HelperParams, Receipt, VaultEnvelope, VaultWrap } from '@xinu/proto';
 import type { RunOrigin } from '../../engine/origin.ts';
 import { XinuError } from '../../errors.ts';
 import type { Helper } from '../../helper/client.ts';
@@ -18,25 +18,47 @@ export interface Wish {
   root: string;
   origin: RunOrigin;
 }
-export type Given =
-  | { fields: { name: string; value: string }[] }
-  /** `isClear`: it said no, so it gave nothing. After any other end the answer may have been on its way. */
-  | { refused: string; isClear: boolean };
+/** `isClear`: it said no, so it gave nothing. After any other end the answer may have been on its way. */
+export interface Refused {
+  refused: string;
+  isClear: boolean;
+}
+export type Given = { fields: { name: string; value: string }[] } | Refused;
+
+const paramsOf = (w: Wish): HelperParams['vault.release'] => {
+  const { content, envelope, hostWrap, authority, wrap, run, root, origin } = w;
+  return {
+    ...{ content, payload: Buffer.from(w.payload).toString('base64'), envelope, run, origin, root },
+    ...(authority === undefined ? {} : { authority }),
+    ...(wrap === null ? {} : { wrap }),
+    ...(authority !== undefined || hostWrap === null ? {} : { hostWrap }),
+  };
+};
+const refusedBy = (e: unknown, clear: ReadonlySet<string>): Refused => {
+  const code = e instanceof XinuError ? e.code : '';
+  return { refused: code, isClear: clear.has(code) };
+};
 
 /** The one call of `vault.release` in the daemon. */
 export async function askHost(helper: Helper, w: Wish): Promise<Given> {
-  const { content, envelope, hostWrap, authority, wrap, run, root, origin } = w;
   try {
-    const { fields } = await helper.call('vault.release', {
-      ...{ content, payload: Buffer.from(w.payload).toString('base64'), envelope, run, origin, root },
-      ...(authority === undefined ? {} : { authority }),
-      ...(wrap === null ? {} : { wrap }),
-      ...(authority !== undefined || hostWrap === null ? {} : { hostWrap }),
-    });
+    const { fields } = await helper.call('vault.release', paramsOf(w));
     return { fields };
   } catch (e) {
-    const code = e instanceof XinuError ? e.code : '';
-    return { refused: code, isClear: CLEAR.has(code) };
+    return refusedBy(e, CLEAR);
+  }
+}
+
+/** Xinu Host puts the value into a text itself and hands it to Messages, so nothing of it comes here. */
+export async function askHostToText(
+  helper: Helper,
+  w: Wish,
+  text: { id: string; chat: string; standIn: string },
+): Promise<{ receipt: Receipt } | Refused> {
+  try {
+    return { receipt: await helper.call('apple.messages.give', { use: paramsOf(w), ...text }) };
+  } catch (e) {
+    return refusedBy(e, BEFORE_TEXT);
   }
 }
 
@@ -52,3 +74,7 @@ const CLEAR: ReadonlySet<string> = new Set([
   ...['device_revoked', 'stale_epoch', 'invalid_argument', 'not_found', 'unsupported', 'host_locked'],
   'vault_unavailable',
 ]);
+/** Of a text `conflict` can say that it was handed over before, so that is no proof. */
+const BEFORE_TEXT: ReadonlySet<string> = new Set(
+  [...CLEAR, 'permission_missing'].filter((code) => code !== 'conflict'),
+);

@@ -8255,6 +8255,14 @@ export interface TextSentParams {
   actionId: ActionId;
 }
 
+/** A text with one value of the vault in it. `use` is for a person; `chat` is the chat with that person alone, and `standIn` what the signed words have where the value goes. The words of the text begin behind the first empty line of the payload. `id` is that of the action, and one action is one text. */
+export interface TextGiveParams {
+  use: VaultReleaseParams;
+  id: ActionId;
+  chat: string;
+  standIn: string;
+}
+
 /** Without a receipt: Xinu Host did not see that this text left. */
 export interface TextSent {
   receipt?: Receipt;
@@ -9706,6 +9714,7 @@ export interface HelperParams {
   "apple.messages.state": Nothing;
   "apple.messages.sent": TextSentParams;
   "apple.messages.send": SignedParams;
+  "apple.messages.give": TextGiveParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
   "files.read": FileReadParams;
@@ -9862,6 +9871,7 @@ export interface HelperResults {
   "apple.messages.state": TextState;
   "apple.messages.sent": TextSent;
   "apple.messages.send": Receipt;
+  "apple.messages.give": Receipt;
   "files.stat": FileStat;
   "files.list": FileListResult;
   "files.read": FileReadResult;

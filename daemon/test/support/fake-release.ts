@@ -27,7 +27,13 @@ export interface Behind {
 
 /** Where it goes, in one word. Empty: Xinu Host gives nothing there. */
 const placeOf = (p: VaultPlace): string =>
-  p.kind === 'site' || p.kind === 'service' ? p.origin : p.kind === 'command' ? p.prefix.join(' ') : '';
+  p.kind === 'site' || p.kind === 'service'
+    ? p.origin
+    : p.kind === 'command'
+      ? p.prefix.join(' ')
+      : p.account === ''
+        ? ''
+        : p.handle;
 /** Where the sign-in of a site begins is no part of what is compared. */
 const bare = (p: VaultPlace) => (p.kind === 'site' ? { kind: p.kind, origin: p.origin } : { ...p });
 

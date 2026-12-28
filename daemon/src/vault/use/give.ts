@@ -1,4 +1,4 @@
-import type { ActionContent } from '@xinu/proto';
+import type { ActionContent, Receipt } from '@xinu/proto';
 import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import { actionContent } from '../../engine/freeze.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
@@ -11,7 +11,7 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
-import { type Wish, askHost } from './ask-host.ts';
+import { type Refused, type Wish, askHost, askHostToText } from './ask-host.ts';
 import { type ItemUse, useOf } from './items.ts';
 import type { Offers } from './offers.ts';
 import { stillMay } from './plan.ts';
@@ -21,6 +21,14 @@ FAULT: defineFaultPoints('vault_give', ['vault.given_released', 'vault.given_sen
 
 /** What takes a value to its place. It calls `sending` right before the value goes out, once, and keeps nothing of it. */
 export type Sink = (value: Uint8Array, sending: () => void) => Promise<ToolResult>;
+
+/** A place that Xinu Host itself takes the value to: a text of the owner's Messages. */
+export interface ByHost {
+  chat: string;
+  /** What stands in the words where the value goes. */
+  standIn: string;
+  went(receipt: Receipt): ToolResult;
+}
 
 export interface GiveParts {
   clock: Clock;
@@ -38,7 +46,7 @@ export interface Giving {
   use: ItemUse;
   /** What the owner reads beside the button, and a part of what they sign. */
   payload: Uint8Array;
-  sink: Sink;
+  sink: Sink | ByHost;
 }
 
 interface Known {
@@ -91,7 +99,26 @@ export class Giver {
     };
     let value: Uint8Array | null = null;
     try {
-      value = await this.#value({ use, id, payload, ...known }, ctx, end);
+      const { helper, wish } = this.#wish({ use, id, payload, ...known }, ctx);
+      if (typeof sink !== 'function') {
+        const { chat, standIn } = sink;
+        // It gives the value out and hands the text over in one, so from here on the text may be gone.
+        isSent = true;
+        store().tx((t) => {
+          moveUse(t, id, 'sent');
+        });
+        const given = await askHostToText(helper, wish, { id, chat, standIn });
+        if ('refused' in given) {
+          isSent = !given.isClear;
+          throw isSent ? new XinuError('outcome_unknown', SENT) : this.#refusal(given, end);
+        }
+        end('ok');
+        return sink.went(given.receipt);
+      }
+      const given = await askHost(helper, wish);
+      if ('refused' in given) throw this.#refusal(given, end);
+      value = new TextEncoder().encode(given.fields.find((f) => f.name === use.fields[0])?.value ?? '');
+      if (value.length === 0) throw new XinuError('not_found', 'this field of the item is empty');
       const result = await sink(value, () => {
         this.#mustGo(use, authority === undefined, ctx);
         store().tx((t) => {
@@ -128,11 +155,11 @@ export class Giver {
     return { run, root, authority, content };
   }
 
-  async #value(
+  /** All that Xinu Host judges it by, once nothing here stands in the way. */
+  #wish(
     o: Known & { use: ItemUse; id: string; payload: Uint8Array },
     ctx: ToolContext,
-    end: (outcome: string, why?: string) => void,
-  ): Promise<Uint8Array> {
+  ): { helper: Helper; wish: Wish } {
     const { use, id, payload, run, root, authority, content } = o;
     this.#mustGo(use, authority === undefined, ctx);
     const helper = this.#p.helper();
@@ -142,22 +169,20 @@ export class Giver {
       moveUse(t, id, 'released');
     });
     FAULT: fault('vault.given_released');
-    const given = await askHost(helper, {
+    const wish = {
       ...{ content, payload, envelope: use.envelope, hostWrap: use.hostWrap, authority, wrap },
       ...{ run: run.rootId, root, origin: run.origin },
-    });
-    if ('refused' in given) {
-      if (given.isClear) end(REFUSED, given.refused);
-      throw new XinuError(
-        given.refused === 'host_locked' ? 'host_locked' : 'needs_approval',
-        given.refused === 'host_locked'
-          ? 'the Mac is locked, so nothing was taken out of the vault'
-          : 'Xinu Host did not give this out of the vault. Nothing was sent; ask once more',
-      );
-    }
-    const value = new TextEncoder().encode(given.fields.find((f) => f.name === use.fields[0])?.value ?? '');
-    if (value.length === 0) throw new XinuError('not_found', 'this field of the item is empty');
-    return value;
+    };
+    return { helper, wish };
+  }
+  #refusal({ refused, isClear }: Refused, end: (outcome: string, why?: string) => void): XinuError {
+    if (isClear) end(REFUSED, refused);
+    return refused === 'host_locked'
+      ? new XinuError('host_locked', 'the Mac is locked, so nothing was taken out of the vault')
+      : new XinuError(
+          'needs_approval',
+          'Xinu Host did not give this out of the vault. Nothing was sent; ask once more',
+        );
   }
 
   /** Right before each step: a stop, a pause and a choice that was taken back all end it. */
