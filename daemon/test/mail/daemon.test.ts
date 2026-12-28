@@ -153,9 +153,10 @@ for (const p of ['google', 'microsoft'] as const)
         () => mail(op, op === 'label' ? { ref, add: ['Later'] } : { ref }),
         () => says('I cannot confirm the change.'),
       );
-      assert.equal(await d.ask(await d.thread(), 'Put the offer away for later.'), 'outcome_unknown');
+      const run = await d.ask(await d.thread(), 'Put the offer away for later.');
       const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
       assert.deepEqual(state(), [['unconfirmed', null]]);
+      assert.equal(run, 'outcome_unknown');
       assert.deepEqual([m.labels, m.folder], [[], 'inbox']);
       if (op === 'label') m.labels = ['Later'];
       else m.folder = 'archive';

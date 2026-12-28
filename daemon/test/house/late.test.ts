@@ -99,10 +99,12 @@ test('daemon.house_late: a lock that does not say that it is locked is told as s
 test('daemon.house_late: a jam followed by a locked bolt corrects the receipt', async (t) => {
   const { d, lock, door, locks, bolts } = await slowDoor(t);
   d.script.add(locks, says('The door is jammed.'));
-  const { runId } = await d.phone.send(await d.thread(), 'Lock the front door.');
+  const { runId } = await d.phone.send(await d.thread(), 'Going to bed, see to the front door please.');
+  const { acts } = d.host.port('house');
+  const part = door().id;
   await until(
-    'the order is out',
-    () => d.rows('SELECT 1 FROM house_log WHERE t_out IS NOT NULL').length === 1,
+    'the lock has taken the order',
+    () => acts.isAsked(part, 'lock') && !acts.isOvertaken(part, 'lock', Date.now()),
   );
   await lock.set('doorLock', { lockState: 0 });
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
