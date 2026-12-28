@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { proposal, says, teachDay } from '../support/teach-day.ts';
+import { decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
 import { putItem } from '../support/vault-row.ts';
 
 // What the owner says when they teach is in the task, and the receipt says no more than is so.
@@ -88,6 +88,7 @@ for (const [part, limit, last] of [
       part === 'steps' ? `read section ${i + 1}` : `always show figure ${i + 1}`,
     );
     const d = await teachDay(t, {
+      chat: decidesBy(() => ({ as: 'task' })),
       writes: () =>
         proposal({
           ...{ title: 'Survey', when },
@@ -97,7 +98,7 @@ for (const [part, limit, last] of [
     const thread = await d.thread();
     const words = [when, ...lines, last].join(', ') + '.';
     assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-6).join(''));
-    assert.equal(d.writers().length, 2);
+    assert.equal(d.writers().length, 2, d.said(thread).text);
     assert.match(JSON.stringify(d.writers()[1]), new RegExp(last));
     const answer = d.said(thread);
     assert.equal(d.task('survey')?.name, undefined, answer.text);
