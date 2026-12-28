@@ -61,8 +61,11 @@ export class NotesReader {
       throw new XinuError('not_found', 'there is no such connection to Notes');
     return a;
   }
-  scope(a: Account): NotesScope {
+  scope(a: Account, expected?: NotesScope): NotesScope {
     const scope = this.#p.store().readTx((r) => signedScope(r, a.id));
+    // Losing a signature during a read ends this question. There is no sign-in to wait for.
+    if (expected !== undefined && (scope === null || !sameJson(scopeValue(expected), scopeValue(scope))))
+      throw new XinuError('superseded', 'which notes may be read changed during this question');
     if (scope === null) throw new ConnectionError('setup_incomplete');
     return scope;
   }
@@ -121,7 +124,10 @@ export class NotesReader {
     { threadId, signal }: Pick<Asker, 'threadId' | 'signal'>,
   ): Promise<NotesAnswer> {
     const { mac } = scope;
-    const said = await this.#p.notes().ask({ mac: mac.id, threadId, signal, question });
+    const checkScope = (): void => {
+      this.scope(a, scope);
+    };
+    const said = await this.#p.notes().ask({ mac: mac.id, threadId, signal, question, checkScope });
     const { name } = mac;
     switch (said) {
       case 'stopped':
@@ -140,8 +146,7 @@ export class NotesReader {
     }
     const { reason } = said;
     if (reason === undefined) {
-      if (!sameJson(scopeValue(scope), scopeValue(this.scope(a))))
-        throw new XinuError('superseded', 'which notes may be read changed during this question');
+      checkScope();
       return said;
     }
     switch (reason) {

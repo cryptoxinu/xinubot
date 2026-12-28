@@ -31,6 +31,8 @@ export interface OwnerNotes {
     threadId?: string;
     question: NotesQuestion;
     signal: AbortSignal;
+    /** Checked at the front of the Mac queue and again as each socket takes the question. */
+    checkScope?: () => void;
   }): Promise<NotesSaid>;
 }
 
@@ -41,6 +43,8 @@ declare module '../host.ts' {
   }
 }
 
+type TellMac = (deviceId: string, asked: NotesAsked, canSend: () => boolean) => void | (() => void);
+
 /**
  * The way to Apple's Notes: a live question to the Mac app on one Mac, and its answer. No other device hears of either, and
  * nothing of them is kept here.
@@ -49,17 +53,12 @@ export class MacNotes implements OwnerNotes {
   readonly #h: () => Host;
   readonly #devices: () => Devices;
   readonly #presence: PresenceBook;
-  readonly #tell: (deviceId: string, asked: NotesAsked) => void;
+  readonly #tell: TellMac;
   readonly #asks: DeviceAsks<NotesAnswer>;
   /** Each Mac waits for completion alone. Only the caller gets the answer. */
   readonly #line = new Map<string, Promise<void>>();
 
-  constructor(o: {
-    host: () => Host;
-    devices: () => Devices;
-    presence: PresenceBook;
-    tell: (deviceId: string, asked: NotesAsked) => void;
-  }) {
+  constructor(o: { host: () => Host; devices: () => Devices; presence: PresenceBook; tell: TellMac }) {
     this.#h = o.host;
     this.#devices = o.devices;
     this.#presence = o.presence;
@@ -90,17 +89,23 @@ export class MacNotes implements OwnerNotes {
     this.#line.set(mac, tail);
     return mine;
   }
-  async #one({ mac, threadId, question, signal }: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {
+  async #one(o: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {
+    const { mac, threadId, question, signal } = o;
     // It is looked at now, and not when the question got in line.
     const why = this.#h().store.readTx((r) => {
       if (this.macs(r).find((m) => m.id === mac)?.isOpen !== true) return 'away';
       return threadId === undefined || new Visibility(r, mac).thread(threadId) ? null : 'private';
     });
     if (why !== null) return why;
-    const tell = (askId: string): void => {
-      this.#tell(mac, { askId, ...question });
-    };
-    return this.#asks.ask({ deviceId: mac, waitMs: NOTES_WAIT_MS, signal, tell });
+    if (signal.aborted) return 'stopped';
+    o.checkScope?.();
+    return this.#asks.ask({
+      deviceId: mac,
+      waitMs: NOTES_WAIT_MS,
+      signal,
+      check: o.checkScope,
+      tell: (askId, canSend) => this.#tell(mac, { askId, ...question }, canSend),
+    });
   }
 
   answer(deviceId: string, said: NotesAnswer): void {

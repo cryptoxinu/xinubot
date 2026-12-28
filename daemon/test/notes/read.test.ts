@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { Json, JsonObject, PolicyPendingAnswer, ThreadEventsPage } from '@xinu/proto';
+import type { WebSocket } from 'ws';
 import { NOTES_WAIT_MS } from '../../src/gateway/notes.ts';
+import { Streams } from '../../src/gateway/stream.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
   CLOUD,
@@ -21,7 +23,9 @@ import {
   works,
 } from '../support/fake-notes.ts';
 import { signs } from '../support/fake-telegram/desk.ts';
+import { HeldSocket } from '../support/held-socket.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { onEnd } from '../support/on-end.ts';
 import { until } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 
@@ -44,9 +48,10 @@ async function run(x: NotesDesk, turns: Turn[], thread?: string): Promise<string
   return x.d.script.seen.slice(from + 1).map(lastResult);
 }
 const stageOnly = async (x: NotesDesk, id: string, folder: typeof HOUSE): Promise<PolicyPendingAnswer> => {
-  const [row] = x.d.rows("SELECT value FROM policy_items WHERE key LIKE 'notes.%' AND state = 'in_force'");
   const value = {
-    ...(JSON.parse(String(row?.['value'])) as JsonObject),
+    v: 1,
+    mac: { id: x.mac.device.id, name: 'Desk' },
+    accounts: [{ ...CLOUD }],
     folders: [{ id: folder.id, name: folder.name }],
   };
   const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
@@ -154,6 +159,173 @@ test('notes.only_signed: what a Mac brings from another account or folder is not
   for (const said of heard) assert.doesNotMatch(said, /canary|Packing|A tent|"name":"(?:Work|Notes)"/);
   for (const q of x.mac.asked) assert.deepEqual([q.accounts, q.folders], [[CLOUD.id], [HOUSE.id]]);
 });
+
+for (const change of ['narrowed', 'revoked'] as const) {
+  test(`notes.queued_${change}: a waiting read never reaches the Mac under the old signature`, async (t) => {
+    const x = await notesDesk(t);
+    const account = await connectNotes(x);
+    // Staging a folder choice itself needs a look at the Mac. Only the signature comes later.
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    x.mac.asked.length = 0;
+    x.mac.says = 'silent';
+    const port = x.d.host.port('ownerNotes');
+    const listing = port.ask({
+      mac: x.mac.device.id,
+      question: { what: 'look' },
+      signal: new AbortController().signal,
+    });
+    await until(() => x.mac.asked.length === 1, 'the Mac is busy listing choices');
+    const first = x.mac.asked[0] ?? assert.fail();
+    assert.equal(first.what, 'look');
+
+    // Observe the real enqueue so the signature cannot change before the reader takes its scope.
+    const { mock } = t.mock.method(port, 'ask');
+    const { id } = x.mac.notes[0] ?? assert.fail();
+    const read = change === 'revoked' ? notes('get', { account, id }) : notes('find', { query: 'stove' });
+    x.next.push(read, says('Done.'));
+    const request = x.d.ask(await x.d.thread(), 'Look into my notes');
+    await until(() => mock.callCount() === 1, 'the read is queued');
+    assert.equal(mock.calls[0]?.arguments[0].question.what, change === 'revoked' ? 'get' : 'find');
+    mock.restore();
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    x.mac.says = undefined;
+    await x.mac.answer({ askId: first.askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+    await listing;
+    const state = await request;
+    const reads = x.mac.asked.filter((q) => q.what !== 'look');
+    assert.deepEqual(reads, [], 'no stale read on the Mac');
+    assert.equal(state, 'succeeded');
+    assert.doesNotMatch(lastResult(x.d.script.seen.at(-1) ?? assert.fail()), /Packing list|A tent/);
+
+    if (change === 'revoked') await allow(x, await stageOnly(x, account, HOUSE));
+    await until(() => x.mac.asked.some((q) => q.accounts !== undefined), 'the new signature is proved');
+    await works(x, account);
+    const [found = ''] = await run(x, [notes('find', { query: 'paint' })]);
+    assert.match(found, /Paint for the hall/);
+    const next = x.mac.asked.at(-1) ?? assert.fail();
+    assert.equal(next.what, 'find');
+    assert.deepEqual(next.accounts, [CLOUD.id]);
+    assert.deepEqual(next.folders, [HOUSE.id]);
+  });
+}
+
+/** Keep the paired Mac and the running gateway. Only its transport stops taking frames. */
+async function heldMac(t: TestContext) {
+  const { mock } = t.mock.method(Streams.prototype, 'open');
+  const x = await notesDesk(t);
+  const { device } = x.mac;
+  const call = mock.calls.find((c) => c.arguments[1].id === device.id);
+  mock.restore();
+  assert.ok(call?.this instanceof Streams);
+  const streams = call.this;
+  const hold = async () => {
+    device.drop();
+    await until(() => !x.d.host.port('presence').connected(device.id), 'the original socket closes');
+    const socket = new HeldSocket();
+    const { epoch, seq: after } = x.d.store.head();
+    streams.open(socket as unknown as WebSocket, call.arguments[1], { epoch, after });
+    onEnd(t, () => socket.emit('close'));
+    x.d.store.tx((tx) => tx.append({ type: 'system.resumed', payload: { by: 'x'.repeat(70_000) } }));
+    assert.ok(socket.bufferedAmount >= 64 * 1024);
+    const asked = t.mock.method(streams, 'ask').mock;
+    const sent = () =>
+      socket.sent.filter(({ text }) => (JSON.parse(text) as JsonObject)['type'] === 'notes.asked').length;
+    const waiting = async () => {
+      await until(() => asked.callCount() === 1, 'the question reaches the stream');
+      const q = asked.calls[0]?.arguments[1];
+      assert.ok(q?.type === 'notes.asked');
+      assert.equal(sent(), 0);
+      return q.payload.askId;
+    };
+    return { socket, waiting, sent };
+  };
+  return { x, hold };
+}
+
+for (const change of ['narrowed', 'revoked'] as const) {
+  test(`notes.socket_${change}: recheck the signed selection when the socket takes a read`, async (t) => {
+    const { x, hold } = await heldMac(t);
+    const account = await connectNotes(x);
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    const { socket, waiting, sent } = await hold();
+    const { id } = x.mac.notes[0] ?? assert.fail();
+    const read = pending === null ? notes('get', { account, id }) : notes('find', { query: 'stove' });
+    const { mock } = t.mock.method(x.d.host.port('ownerNotes'), 'ask');
+    const request = run(x, [read]);
+    const askId = await waiting();
+    const answer = mock.calls[0]?.result ?? assert.fail();
+    mock.restore();
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    // The working stream can take the next question. The old one still has this read in line.
+    await x.mac.device.resume();
+    socket.take();
+    const count = sent();
+    if (count > 0) await x.mac.answer({ askId, notes: [] });
+    await request;
+    assert.equal(count, 0, 'no stale read handed to the socket');
+    await assert.rejects(answer, { code: 'superseded' });
+    await assert.rejects(x.mac.answer({ askId }), { code: 'not_found' });
+    assert.ok(!x.d.lines.some((line) => line.includes(id) || line.includes('stove')));
+
+    if (pending === null) await allow(x, await stageOnly(x, account, HOUSE));
+    await works(x, account);
+    const [found = ''] = await run(x, [notes('find', { query: 'paint' })]);
+    assert.ok(found.includes('Paint for the hall'));
+    assert.deepEqual(x.mac.asked.at(-1)?.folders, [HOUSE.id]);
+  });
+}
+
+test('notes.socket_answered: the other socket takes only the next question', async (t) => {
+  const { x, hold } = await heldMac(t);
+  const { socket, waiting, sent } = await hold();
+  await x.mac.device.resume();
+  const ask = () =>
+    x.d.host.port('ownerNotes').ask({
+      mac: x.mac.device.id,
+      question: { what: 'look' },
+      signal: new AbortController().signal,
+    });
+
+  const first = ask();
+  const askId = await waiting();
+  const reply = await first;
+  assert.ok(typeof reply === 'object');
+  assert.equal(reply.askId, askId);
+  socket.take();
+  assert.equal(sent(), 0, 'the other socket must not repeat an answered question');
+
+  const next = await ask();
+  assert.ok(typeof next === 'object');
+  assert.notEqual(next.askId, askId);
+  assert.equal(sent(), 1);
+  assert.equal(socket.closed, null);
+  const ids = x.mac.asked.map((q) => q.askId);
+  assert.deepEqual(ids, [askId, next.askId]);
+});
+
+for (const end of ['stopped', 'late'] as const) {
+  test(`notes.socket_${end}: a finished question stays off the socket`, async (t) => {
+    const { x, hold } = await heldMac(t);
+    const { socket, waiting, sent } = await hold();
+    const stop = new AbortController();
+    const answer = x.d.host.port('ownerNotes').ask({
+      mac: x.mac.device.id,
+      question: { what: 'look' },
+      signal: stop.signal,
+    });
+    const askId = await waiting();
+    if (end === 'stopped') stop.abort();
+    else await x.d.waited(NOTES_WAIT_MS);
+    assert.equal(await answer, end);
+    socket.take();
+    assert.equal(sent(), 0, 'no finished question handed to the socket');
+    await assert.rejects(x.mac.answer({ askId }), { code: 'not_found' });
+  });
+}
 
 test('notes.changed_while_reading: a folder taken away while the Mac answers stays out', async (t) => {
   const x = await notesDesk(t);
