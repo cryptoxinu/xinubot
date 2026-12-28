@@ -2729,21 +2729,23 @@ public struct VaultUseTarget: Codable, Sendable, Equatable {
   public var fields: [String]
   public var place: VaultPlace
   public var account: String?
+  public var payment: Payment?
 
-  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil) {
+  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil, payment: Payment? = nil) {
     self.item = item
     self.version = version
     self.fields = fields
     self.place = place
     self.account = account
+    self.payment = payment
   }
 
   private enum CodingKeys: String, CodingKey {
-    case item, version, fields, place, account
+    case item, version, fields, place, account, payment
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["item", "version", "fields", "place", "account"])
+    try decoder.allowOnly(["item", "version", "fields", "place", "account", "payment"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.item = try values.decode(String.self, forKey: .item)
     try decoder.require(self.item.utf16.count <= 128, "item")
@@ -2754,6 +2756,38 @@ public struct VaultUseTarget: Codable, Sendable, Equatable {
     self.place = try values.decode(VaultPlace.self, forKey: .place)
     self.account = try values.decodeIfPresent(String.self, forKey: .account)
     try decoder.require(self.account == nil || (self.account!.utf16.count <= 128), "account")
+    self.payment = try values.decodeIfPresent(Payment.self, forKey: .payment)
+  }
+}
+
+/// What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under "Always", as something is charged again or later, or somebody else had a word in it.
+public struct Payment: Codable, Sendable, Equatable {
+  public var intent: String
+  public var total: Int
+  public var currency: String
+  public var once: Bool?
+
+  public init(intent: String, total: Int, currency: String, once: Bool? = nil) {
+    self.intent = intent
+    self.total = total
+    self.currency = currency
+    self.once = once
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case intent, total, currency, once
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["intent", "total", "currency", "once"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.intent = try values.decode(String.self, forKey: .intent)
+    try decoder.require(self.intent.utf16.count <= 64, "intent")
+    self.total = try values.decode(Int.self, forKey: .total)
+    try decoder.require((1...9007199254740991).contains(self.total), "total")
+    self.currency = try values.decode(String.self, forKey: .currency)
+    try decoder.require(self.currency.utf16.count <= 3, "currency")
+    self.once = try values.decodeIfPresent(Bool.self, forKey: .once)
   }
 }
 

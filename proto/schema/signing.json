@@ -1061,7 +1061,20 @@
         "version": { "type": "integer", "minimum": 1 },
         "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
         "place": { "$ref": "#/$defs/VaultPlace" },
-        "account": { "type": "string", "maxLength": 128 }
+        "account": { "type": "string", "maxLength": 128 },
+        "payment": { "$ref": "#/$defs/Payment" }
+      }
+    },
+    "Payment": {
+      "description": "What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under \"Always\", as something is charged again or later, or somebody else had a word in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intent", "total", "currency"],
+      "properties": {
+        "intent": { "type": "string", "maxLength": 64 },
+        "total": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "maxLength": 3 },
+        "once": { "type": "boolean" }
       }
     },
     "VaultWord": {

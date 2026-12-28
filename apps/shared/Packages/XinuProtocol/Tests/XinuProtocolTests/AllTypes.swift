@@ -143,6 +143,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "VaultAsker": VaultAsker.self,
   "VaultOffer": VaultOffer.self,
   "VaultUseTarget": VaultUseTarget.self,
+  "Payment": Payment.self,
   "VaultWord": VaultWord.self,
   "UseOperation": UseOperation.self,
   "UseCredential": UseCredential.self,

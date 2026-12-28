@@ -858,6 +858,15 @@ export interface VaultUseTarget {
   fields: string[];
   place: VaultPlace;
   account?: string;
+  payment?: Payment;
+}
+
+/** What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under "Always", as something is charged again or later, or somebody else had a word in it. */
+export interface Payment {
+  intent: string;
+  total: number;
+  currency: string;
+  once?: boolean;
 }
 
 /** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
