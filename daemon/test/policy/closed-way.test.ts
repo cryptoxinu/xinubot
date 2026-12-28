@@ -12,10 +12,10 @@ const blockedBy = (...ids: string[]): Pick<Decision, 'answer' | 'rules'> => ({
 
 test('closed_way.each: every rule that blocks says who opens it, or what is left, and no reason of its own', () => {
   const says: Record<string, RegExp> = {
-    'setting.local_only': /owner can change that in the app/,
-    'setting.block': /switch it on in the app/,
-    'mode.read_only': /owner can change that in the app/,
-    'account.paused': /under Connections/,
+    'setting.local_only': /no web search.* in the app under Rules/,
+    'setting.block': /"never happens".* in the app under Rules/,
+    'mode.read_only': /only look things up.* in the app under "What it may do"/,
+    'account.paused': /paused this account.* in the app under Connections/,
     bot_permission: /owner can give it to you/,
     automation_tools: /owner can add it there/,
     parent_tools: /Say so in the result/,
@@ -35,6 +35,14 @@ test('closed_way.each: every rule that blocks says who opens it, or what is left
     assert.ok(text.endsWith(`(${id})`), text);
     assert.doesNotMatch(text, /not allowed|unsafe|should not|danger/i);
   }
+});
+
+test('closed_way.final: what the owner has switched off, set to read only or paused is tried in no other way', () => {
+  for (const id of ['setting.local_only', 'setting.block', 'mode.read_only', 'account.paused'])
+    assert.match(closedWay(blockedBy(id)) ?? '', /That is final, so do not try it another way/, id);
+  // What another bot may do, or what only breaks off for now, is no last word of the owner.
+  for (const id of ['bot_permission', 'hard.error'])
+    assert.doesNotMatch(closedWay(blockedBy(id)) ?? '', /final/, id);
 });
 
 test('closed_way.last: the rule that decided speaks, and what asks has a card instead', () => {
