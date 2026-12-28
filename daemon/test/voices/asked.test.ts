@@ -84,6 +84,22 @@ test('owner.approval: a condition on completed review is still a condition', () 
   assert.ok(asks('Email Mira after lunch.'));
 });
 
+test('owner.permission: giving approval later is a condition, even before a handoff knows the reader', () => {
+  for (const text of [
+    'Email Mira only after I give my explicit approval.',
+    'Reply once I’ve granted approval.',
+    'Send it when I have given you my okay.',
+    'Email Mira only if I explicitly grant my approval.',
+    'Wait until I give the go-ahead.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+  assert.ok(asks('I grant my approval. Email Mira.'));
+  assert.ok(asks('Email Mira after I give the presentation.'));
+  assert.ok(asks('Email Mira about the grant approval.'));
+});
+
 test('owner.refusal: a named refusal holds before the reader is known', () => {
   for (const text of ['Do not email Mira.', 'Do not email mira@holt.example.'])
     assert.ok(wishOf(text, [], true).isHeld, text);
