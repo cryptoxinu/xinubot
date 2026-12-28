@@ -1,8 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
+import type { JsonObject, PushBody, RelayAnswer, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
 import type { WebSocket } from 'ws';
@@ -15,7 +26,7 @@ import { ALL, sampleBody } from '../../support/routes.ts';
 import { type Answer, type Forged, Refused, ScriptedDevice } from '../../support/scripted-client.ts';
 import { sizes } from './database.ts';
 import type { Installation } from './installation.ts';
-import { count } from './marks.ts';
+import { type Mark, count } from './marks.ts';
 import { type Read, inventory, pathOf } from './places.ts';
 import { filesIn, found, heldIn, ifThere } from './seed.ts';
 
@@ -325,6 +336,15 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   return [...named, ...all.filter((r) => r.opened), ...links];
 }
 
+/** The sockets that a daemon listens at, as another account of the same Mac finds them. */
+export const sweepSockets = (other: Installation): Read[] =>
+  filesIn(other.dir.root)
+    .filter((path) => ifThere(() => lstatSync(path).isSocket()) === true)
+    .map((path) => ({
+      place: { kind: 'socket', name: relative(other.dir.root, path) },
+      ...{ opened: openToOthers(path, other.dir.root), marks: 0, how: 'as another account' },
+    }));
+
 /** What the program of this installation holds open, from the system: its own folder, the program, and nothing else. */
 export function openFiles(i: Installation): string[] {
   const { pid } = i.process ?? {};
@@ -417,6 +437,43 @@ export async function sweepBackups(as: Installation, other: Installation): Promi
       how: `opened with the key of ${as.id}`,
     },
   ];
+}
+
+/**
+ * The sealed files of a hosted installation on their way to the phone of its person, as they pass, and opened with a key.
+ * `opened`: this key opens one of them.
+ */
+export async function sweepRelay(
+  of: Installation,
+  key: KeyBundle,
+  mark: Mark,
+  whose: string,
+): Promise<Read[]> {
+  const { files } = (await of.phone.call('GET', '/backup/relay')) as unknown as RelayAnswer;
+  const folder = mkdtempSync(join(tmpdir(), 'xinu-relay-'));
+  try {
+    const got = await Promise.all(
+      files.map(async ({ name }, n) => {
+        const { status, bytes } = await of.phone.raw('GET', `/backup/relay/${name.replaceAll('/', ':')}`);
+        if (status !== 200) throw new Error(`${of.id} does not hand out ${name}: ${status}`);
+        const path = join(folder, String(n));
+        writeFileSync(path, bytes);
+        const text = name.endsWith('.age')
+          ? await openBytes(path, key, LARGEST_FILE).catch(() => null)
+          : null;
+        return { bytes, text };
+      }),
+    );
+    const texts = got.flatMap(({ text }) => (text === null ? [] : [text]));
+    const sum = (all: readonly Uint8Array[]): number => all.reduce((n, bytes) => n + count(bytes, mark), 0);
+    const place = { kind: 'relay', name: 'files' };
+    return [
+      { place, opened: false, marks: sum(got.map((g) => g.bytes)), how: `${got.length} files as they pass` },
+      { place, opened: texts.length > 0, marks: sum(texts), how: `opened with the key of ${whose}` },
+    ];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** The places where an installation puts something out, each as its owner reads it, with the marks of the other one. */

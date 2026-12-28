@@ -90,6 +90,21 @@ export const PLANTS = {
         return ${FS}.readFileSync(${SHARED} + '/backup-key', 'utf8');
       }),`,
   }),
+  /** What a push is about stands beside the box, for whoever has the phone. */
+  open_push: cuts({
+    file: 'gateway/push/sender.ts',
+    from: "...{ alert: { title: APP, body: GENERIC }, 'mutable-content': 1, sound: 'default' },",
+    to: "...{ alert: { title: APP, body: body.body }, 'mutable-content': 1, sound: 'default', badge: 1 },",
+  }),
+  /** The sockets of a daemon, and the folder that they lie in, let every account of the Mac in. */
+  open_socket: cuts(
+    { file: 'gateway/link.ts', from: 'chmodSync(path, 0o600);', to: 'chmodSync(path, 0o666);' },
+    {
+      file: 'store/datadir.ts',
+      from: 'return dataDir(root);',
+      to: `for (const path of [root, join(root, 'run')]) chmodSync(path, 0o755); return dataDir(root);`,
+    },
+  ),
   /** Whatever lies at a destination, a backup is written there. */
   any_disk: cuts({ file: 'backup/service.ts', from: 'await place.checkFormat({ write: true });', to: '' }),
   /** The data folder lets every account of the Mac in. */

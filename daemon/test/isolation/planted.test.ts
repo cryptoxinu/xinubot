@@ -14,12 +14,15 @@ import {
   flood,
   keysApart,
   ledToDisk,
+  latePush,
   lifeOfOne,
   mailBoth,
   places,
+  relayed,
   talkBoth,
   untouched,
   updateOfOne,
+  wrongDaemon,
 } from './support/cases.ts';
 import { type Pair, begin, says, twoInstallations } from './support/installation.ts';
 import type { PlantName } from './support/plants.ts';
@@ -101,9 +104,31 @@ const FAULTS: readonly Fault[] = [
     what: 'one key for the backups of the whole Mac',
     run: async (_, pair) => {
       await fillBoth(pair);
-      return [...(await backUpBoth(pair)), ...(await places(pair)).findings];
+      const made = await backUpBoth(pair);
+      return [...made, ...(await places(pair)).findings, ...(await relayed(pair)).findings];
     },
-    finds: [/^backup sets: [1-9]\d* marks \(opened with the key of [AB]\)/],
+    finds: [
+      /^backup sets: [1-9]\d* marks \(opened with the key of [AB]\)/,
+      /^relay files: [1-9]\d* marks \(opened with the key of A\)/,
+    ],
+  },
+  {
+    plant: 'open_push',
+    what: 'a push that says to every holder of the phone what it is about',
+    run: (_, pair) => latePush(pair),
+    finds: [/^the push of A shows [1-9]\d* marks/, /^the push of A carries badge in the clear/],
+  },
+  {
+    plant: 'open_socket',
+    what: 'a socket that every account of the Mac can speak to',
+    run: async (_, pair) => (await places(pair)).findings,
+    finds: [/^socket run\/\w+\.sock: 0 marks \(as another account\)/],
+  },
+  {
+    plant: 'stranger_is_owner',
+    what: 'a daemon that takes what a phone of another one sends',
+    run: (_, pair, plant) => wrongDaemon(pair, { plant }),
+    finds: [/^B takes what is meant for A at the address of B/, /^B opens its stream to the phone of A/],
   },
   {
     plant: 'any_disk',
@@ -176,7 +201,7 @@ test('isolation.planted: each case finds the fault that it is there for', { conc
   await Promise.all([
     ...FAULTS.map(({ plant, what, run, finds }) =>
       t.test(what, async (t) => {
-        has(await run(t, await twoInstallations(t, { plant }), plant), finds);
+        has(await run(t, await twoInstallations(t, { plant, hosted: true }), plant), finds);
       }),
     ),
     t.test('one lock for the whole Mac', async (t) => {

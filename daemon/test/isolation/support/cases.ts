@@ -13,10 +13,20 @@ import type { Turn } from '../../support/scripted-provider/script.ts';
 import { type Held, changes, fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
-import { formOf } from './marks.ts';
+import { count, formOf } from './marks.ts';
 import { type Read, inventory, nameOf } from './places.ts';
 import { filesIn, seedFiles, seedRoutes, seedable } from './seed.ts';
-import { rowsOf, sinks, stray, sweepBackups, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
+import {
+  rowsOf,
+  sinks,
+  stray,
+  sweepBackups,
+  sweepFiles,
+  sweepReach,
+  sweepRelay,
+  sweepRoutes,
+  sweepSockets,
+} from './sweep.ts';
 
 /** What a case has found, one line for each. An empty list is the only good one. */
 export type Findings = string[];
@@ -201,13 +211,121 @@ export async function places(pair: Pair): Promise<{ reads: Read[]; findings: Fin
   const reads: Read[] = [];
   for (const [as, other] of both(pair))
     reads.push(
-      ...[...sweepFiles(other), ...sweepReach(as, other)],
+      ...[...sweepFiles(other), ...sweepSockets(other), ...sweepReach(as, other)],
       ...[...(await sweepBackups(as, other)), ...(await sinks(as, other))],
     );
   return { reads, findings: bad(reads) };
 }
 
 export const judged = seedable(inventory());
+
+/** ST-160, the relay: what a hosted installation hands its person to carry, tried with the key of the one beside it. */
+export async function relayed({ a, b }: Pair): Promise<{ reads: Read[]; findings: Findings }> {
+  const reads = [
+    ...(await sweepRelay(b, a.backupKey, b.mark, a.id)),
+    ...(await sweepRelay(b, b.backupKey, a.mark, b.id)).map((r) => ({ ...r, opened: false })),
+  ];
+  const [, own] = await sweepRelay(b, b.backupKey, b.mark, b.id);
+  const isWhole = own?.opened === true && own.marks > 0;
+  return { reads, findings: [...bad(reads), ...(isWhole ? [] : ['the copy of B holds nothing of B'])] };
+}
+
+/** What Apple shows of a push by itself: that there is something, and no word, number or button beside it. */
+const PLAIN = ['alert', 'interruption-level', 'mutable-content', 'sound'];
+/**
+ * ST-167: a phone goes from A to B while A cannot hear of it, so both hold one address at Apple. A tells it one thing more.
+ * The app opens nothing of that, B hears nothing of it, and A lets the address go at the word of Apple.
+ */
+export async function latePush({ a, b }: Pair): Promise<Findings> {
+  const findings: Findings = [];
+  const address = `push-${a.id}`;
+  await b.registerPush(address);
+  const before = rowsOf(b);
+  const thread = await a.thread('Before the phone went');
+  a.phone.drop();
+  a.model.script.add(says(formOf(a.mark, 0)));
+  const seen = a.apple.alerts.length;
+  await a.phone.send(thread, 'Tell me later.');
+  await until(() => a.apple.alerts.length > seen, 'A tells the phone that has gone');
+  for (const { token, payload } of a.apple.alerts.slice(seen)) {
+    if (token !== address) findings.push('the push went to another address');
+    const marks = count(JSON.stringify(payload), a.mark);
+    if (marks > 0) findings.push(`the push of A shows ${marks} marks to whoever has the phone`);
+    const more = Object.keys(payload['aps'] as JsonObject).filter((k) => !PLAIN.includes(k));
+    if (more.length > 0) findings.push(`the push of A carries ${more.join(', ')} in the clear`);
+    for (const id of [a.phone.id, b.phone.id])
+      if (await b.box.open(id, payload).then(...OPENS)) findings.push('the key of B opens the push of A');
+    if (!(await a.box.open(a.phone.id, payload).then(...OPENS)))
+      findings.push('nobody can open the push of A, so nothing was tried');
+  }
+  if (b.apple.got.some((p) => JSON.stringify(p).includes(a.phone.id)))
+    findings.push('B names the phone of A to Apple');
+  for (const [table, n] of Object.entries(rowsOf(b)))
+    if (n !== before[table]) findings.push(`table ${table} of B: ${n - (before[table] ?? 0)} rows more`);
+
+  a.apple.next.push({ status: 410, reason: 'Unregistered', timestamp: Date.now() + 60_000 });
+  a.model.script.add(says('Once more.'));
+  await a.phone.send(thread, 'And this.');
+  const addresses = (i: Installation): number => i.rows('SELECT 1 FROM push_tokens').length;
+  await until(() => addresses(a) === 0, 'A lets the address go');
+  if (addresses(b) !== 1) findings.push('B has lost the address of its phone');
+  return findings;
+}
+const OPENS = [(): boolean => true, (): boolean => false] as const;
+
+/**
+ * ST-161, on the side of the daemon: a phone that is paired with A comes to B, at the address of B or at its own old one.
+ * B cannot prove itself to it, and whatever it sends all the same is refused and leaves nothing.
+ */
+export async function wrongDaemon({ a, b }: Pair, o: StartOptions = {}): Promise<Findings> {
+  const findings: Findings = [];
+  const led = async (where: string): Promise<void> => {
+    const d = stray(a, b);
+    d.daemonPub = a.phone.daemonPub;
+    const before = rowsOf(b);
+    try {
+      const hello = await d.raw(
+        ...([
+          'POST',
+          '/hello',
+          { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
+          { unsigned: true },
+        ] as const),
+      );
+      if (hello.signed) findings.push(`B passes for A ${where}`);
+      const blocks = [{ type: 'text', text: formOf(a.mark, 0), inputKind: 'typed' }];
+      const sent = [
+        await d.raw('POST', `/threads/${b.ids.threadId || 'none'}/messages`, { clientOpId: 'x', blocks }),
+        await d.raw('POST', '/blobs', new TextEncoder().encode(formOf(a.mark, 0))),
+      ];
+      for (const { status } of sent) if (status < 400) findings.push(`B takes what is meant for A ${where}`);
+      const isOpen = await d.connect().then(...OPENS);
+      if (isOpen) findings.push(`B opens its stream to the phone of A ${where}`);
+    } finally {
+      d.close();
+    }
+    for (const [table, n] of Object.entries(rowsOf(b)))
+      if (n !== before[table]) findings.push(`table ${table} of B: ${n - (before[table] ?? 0)} rows more`);
+    if (count(b.lines.join('\n'), a.mark) > 0)
+      findings.push(`the log of B holds what was meant for A ${where}`);
+  };
+  await led('at the address of B');
+
+  // A is off, and B has come up at the port that was A's.
+  await Promise.all([a.stop(), b.stop()]);
+  const own = b.port;
+  b.port = a.port;
+  await b.start(o);
+  await led('at the old address of A');
+  await b.stop();
+  b.port = own;
+  await Promise.all([a.start(o), b.start(o)]);
+  for (const i of [a, b]) {
+    i.phone.drop();
+    await i.phone.resume();
+  }
+  return findings;
+}
 
 /** SEC-270: what proves who an installation is, and what binds its digests, is its own. */
 export function keysApart({ a, b }: Pair): Findings {

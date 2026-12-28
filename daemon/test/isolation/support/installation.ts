@@ -20,6 +20,7 @@ import { copyDatabase } from '../../support/database-copy.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
 import { HostMemory } from '../../support/host-memory.ts';
+import { hostedBy, joins, signNotice } from '../../support/hosted.ts';
 import { PUBLIC } from '../../support/fake-network.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../../support/fake-push.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
@@ -36,6 +37,8 @@ import { seedRows } from './seed.ts';
 const ROOT = realpathSync(join(import.meta.dirname, '../../../..'));
 const MAIN = join(ROOT, 'daemon/src/main.ts');
 const KEY = 'provider.fake';
+/** What the one who runs the computer of a hosted installation calls themselves. */
+export const OPERATOR = 'Robin';
 /** Only for something that never comes: the answers themselves are not timed. */
 const LONGEST_MS = 60_000;
 
@@ -80,6 +83,10 @@ export class Installation {
   readonly shared: string;
   /** The disk that the owner chose for the backups. Whoever is at the Mac can read it, so only the seal protects it. */
   readonly disk: string;
+  /** It lies on the computer of another person, who has given it a record. */
+  readonly isHosted: boolean;
+  /** What its person keeps on paper, and what it makes for the sets. */
+  recoveryKey!: Uint8Array;
   backupKey!: KeyBundle;
   port = 0;
   /** Where the program lies. An update puts another one in its place. */
@@ -113,8 +120,9 @@ export class Installation {
   ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '', taskId: '' };
   readonly helperCalls: FakeHelper['calls'][] = [];
 
-  constructor(t: TestContext, parent: string, id: Mark['id']) {
+  constructor(t: TestContext, parent: string, id: Mark['id'], isHosted = false) {
     this.#t = t;
+    this.isHosted = isHosted;
     this.id = id;
     this.mark = newMark(id);
     this.folder = join(parent, id);
@@ -138,7 +146,8 @@ export class Installation {
     this.web = await startFixtureWeb(this.#t);
     this.apple = await new FakePush().open(this.#t);
     writeFileSync(this.#authority, this.web.ca);
-    this.backupKey = await deriveBundle(randomBytes(32));
+    this.recoveryKey = randomBytes(32);
+    this.backupKey = await deriveBundle(this.recoveryKey);
     this.#secrets = {
       [KEY]: `the-key-of-${this.id}`,
       'backup.key': JSON.stringify(this.backupKey),
@@ -172,6 +181,7 @@ export class Installation {
         const value = {
           ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
           ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
+          ...(this.isHosted ? { paidBy: { [ACCOUNT]: { by: 'self', account: null, at } } } : {}),
         };
         // Part of the chain of the log, so its own code writes it.
         const body = { said: formOf(this.mark, 0) };
@@ -266,6 +276,7 @@ export class Installation {
       secrets: { ...this.#secrets, ...Object.fromEntries(this.helper?.secrets ?? []) },
       memory: this.#memory,
     });
+    if (this.isHosted) helper.hosted = hostedBy(OPERATOR);
     this.helperCalls.push(helper.calls);
     createInterface(p.stdout as Readable).on('line', (l) => {
       this.outside.push(JSON.parse(l) as (typeof this.outside)[number]);
@@ -335,10 +346,18 @@ export class Installation {
   }
   async pair(): Promise<void> {
     this.phone = this.clients().device('phone');
-    await this.phone.pair((await this.helper.call('daemon.pairing_begin', {})).qr);
+    const { qr } = await this.helper.call('daemon.pairing_begin', {});
+    // Its rows are those of a bot that has lived, so at a hosted one a new phone needs the key of its person too.
+    if (this.isHosted) {
+      await joins(this.phone, qr, this.recoveryKey);
+      await signNotice(this.phone, OPERATOR);
+    } else await this.phone.pair(qr);
+    await this.registerPush(`push-${this.id}`);
+  }
+  /** Where the phone is told of something: its address at Apple, and the key that only this pairing knows. */
+  async registerPush(token: string): Promise<void> {
     const address = { kind: 'alert', environment: 'production', topic: 'bot.xinu.test' };
-    const { pushKey } = this.box;
-    await this.phone.change('POST', '/push/register', { ...address, token: `push-${this.id}`, pushKey });
+    await this.phone.change('POST', '/push/register', { ...address, token, pushKey: this.box.pushKey });
   }
 
   /** What the disk holds, read from a copy: the daemon lets nobody else open its database. */
@@ -409,16 +428,16 @@ export interface Pair {
 
 /**
  * Two installations side by side, each a whole program with its own home, port, channel, keys, store and model, and with
- * a phone that is paired and holds the stream open.
+ * a phone that is paired and holds the stream open. `hosted`: A runs the computer, and B is a guest there.
  */
 export async function twoInstallations(
   t: TestContext,
-  o: { plant?: PlantName; wrongModel?: true; idle?: true } = {},
+  o: { plant?: PlantName; wrongModel?: true; idle?: true; hosted?: true } = {},
 ): Promise<Pair> {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'x2-')));
   mkdirSync(join(parent, 'shared'));
   const a = new Installation(t, parent, 'A');
-  const b = new Installation(t, parent, 'B');
+  const b = new Installation(t, parent, 'B', o.hosted);
   t.after(async () => {
     await Promise.all([a.kill(), b.kill()]);
     rmSync(parent, { recursive: true, force: true });

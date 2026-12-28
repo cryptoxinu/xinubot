@@ -58,3 +58,13 @@ export async function proves(
     { unsigned: true },
   );
 }
+
+/** The whole way in of a new phone at a bot that has lived: the code at the host, and the recovery key of the person. */
+export async function joins(phone: ScriptedDevice, qr: string, key: Uint8Array): Promise<void> {
+  const claimed = await claims(phone, qr);
+  const answer = phone.answerPairing(claimed['deviceId'] as string, true);
+  await phone.raw('POST', '/pair/complete', answer, { unsigned: true });
+  const { body } = await proves(phone);
+  if (body['needed'] === true) await proves(phone, { challenge: body['challenge'] as string, key });
+  await phone.wait();
+}

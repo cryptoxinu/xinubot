@@ -12,7 +12,6 @@ import type {
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
 import { forMorning, notInMorning } from '../attention/morning.ts';
-import { join } from 'node:path';
 import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
@@ -53,6 +52,7 @@ import {
   dropOlder,
   dropSnapshot,
   keepSnapshotOf,
+  leftBehind,
   leftNow,
   makeSnapshot,
   snapshotNote,
