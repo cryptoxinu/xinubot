@@ -206,7 +206,7 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      clock: clock,
+      notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     nearMe = NearMe(
@@ -1058,7 +1058,7 @@ public final class Workspace {
   private func rider(_ epoch: Int) async throws -> ApprovalGate.Rider? {
     guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
     else { return nil }
-    let body = try fill(await setUp(OwnerKey()), epoch: epoch)
+    let body = try fill(await setUp(beginKey()), epoch: epoch)
     return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
       [weak self] signed in
       Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
@@ -1096,6 +1096,14 @@ public final class Workspace {
 
   // MARK: The vault
 
+  /// The key of a vault that begins, for the first time or again. No other place makes a key of the owner that no former
+  /// one has opened, so `VaultSetUp` holds for every way there. "Change the vault's key" and a new Mac go on with a vault
+  /// that is there already.
+  func beginKey() throws -> OwnerKey {
+    guard setsUpVault else { throw VaultProblem.notYet }
+    return OwnerKey()
+  }
+
   /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
   /// memory for as long as the caller holds the key.
   private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
@@ -1129,9 +1137,8 @@ public final class Workspace {
 
   /// Makes the owner's key, signs its set-up and answers with both, for the item that is wanted at once.
   func setUpVault(reason: String) async throws -> (OwnerKey, any OwnerGesture) {
-    guard setsUpVault else { throw VaultProblem.notYet }
+    let owner = try beginKey()
     guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
-    let owner = OwnerKey()
     let body = try await setUp(owner)
     let gesture = try await gesture(.openAndSign, reason: reason)
     try await sendSetUp(sign(body, with: gesture))
@@ -1148,9 +1155,14 @@ public final class Workspace {
     }
   }
 
-  func sign(_ body: OwnerBody, with gesture: any OwnerGesture) async throws -> OwnerSigned {
+  func sign(
+    _ body: OwnerBody, with gesture: any OwnerGesture,
+    checking review: @MainActor () throws -> Void = {}
+  ) async throws -> OwnerSigned {
     let gate = try await gate()
-    return try gate.sign(try fill(body, epoch: await store.link().epoch), with: gesture)
+    let filled = try fill(body, epoch: await store.link().epoch)
+    try review()
+    return try gate.sign(filled, with: gesture)
   }
 
   func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {

@@ -207,7 +207,7 @@ export class LateWords {
       // Whose device it is can have been answered since the message came.
       const now = readSaid(t, source)?.stranger;
       const heldBy = now?.deviceId;
-      writeItems(t, { space, items: s.items, stamp: s.stamp, heldBy, clock, audit });
+      writeItems(t, { space, threadId, items: s.items, stamp: s.stamp, heldBy, clock, audit });
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
       writeSaid(t, source, s.blocks);
       this.#reworded(t, source);

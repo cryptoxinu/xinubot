@@ -88,6 +88,23 @@ extension Pill where Words == PillWords {
   }
 }
 
+/// A pill that opens the share sheet of the system with these words.
+public struct SharePill: View {
+  private let title: LocalizedStringKey
+  private let symbol: String
+  private let id: String
+  private let words: String
+
+  public init(_ title: LocalizedStringKey, symbol: String, id: String, words: String) {
+    (self.title, self.symbol, self.id, self.words) = (title, symbol, id, words)
+  }
+
+  public var body: some View {
+    ShareLink(item: words) { PillWords(title: Text(title), symbol: symbol) }
+      .buttonStyle(PillStyle(kind: .main, size: .regular)).accessibilityIdentifier(id).asDrawn()
+  }
+}
+
 public struct PillWords: View {
   private let title: Text
   private let symbol: String?

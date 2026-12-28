@@ -1479,16 +1479,18 @@ public struct StageValue: Codable, Sendable, Equatable {
   }
 }
 
-/// Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer.
+/// Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. `ownerPub`: as `vault.seal` takes it. The same `op` gets the same answer.
 public struct StageKeepParams: Codable, Sendable, Equatable {
   public var stageId: StageId
   public var op: String
+  public var ownerPub: String?
   public var item: ItemId
   public var known: VaultKnown?
 
-  public init(stageId: StageId, op: String, item: ItemId, known: VaultKnown? = nil) {
+  public init(stageId: StageId, op: String, ownerPub: String? = nil, item: ItemId, known: VaultKnown? = nil) {
     self.stageId = stageId
     self.op = op
+    self.ownerPub = ownerPub
     self.item = item
     self.known = known
   }

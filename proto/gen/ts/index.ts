@@ -2691,6 +2691,11 @@ export interface VaultChanged {
   version: number;
 }
 
+/** Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed. */
+export interface VaultOpeners {
+  change: "asked" | "let_in" | "left" | "new_key";
+}
+
 export interface VaultRemoved {
   item: ItemId;
   why: "put_back" | "forgotten";
@@ -2761,6 +2766,20 @@ export interface PlaceAsked {
   until: Millis;
 }
 
+/** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
+export interface NotesAsked {
+  askId: string;
+  what: "look" | "find" | "get";
+  accounts?: string[];
+  folders?: string[];
+  text?: string;
+  within?: string;
+  since?: Millis;
+  until?: Millis;
+  limit?: number;
+  id?: string;
+}
+
 export interface HousePartNow {
   id: PartId;
   reach: HouseReach;
@@ -2804,6 +2823,7 @@ export interface CardFields {
 
 export interface TextCard {
   markdown: string;
+  saveIn?: "notes";
 }
 
 export interface QuestionCard {
@@ -4018,6 +4038,44 @@ export interface PlaceAnswer {
   place?: PhonePoint;
 }
 
+export interface NotesAccount {
+  id: string;
+  name: string;
+}
+
+export interface NotesFolder {
+  id: string;
+  name: string;
+  account: string;
+  shared?: boolean;
+}
+
+/** excerpt: some words around what was looked for. A locked note has its title alone. */
+export interface FoundNote {
+  id: string;
+  title: string;
+  account: string;
+  folder: string;
+  folderName: string;
+  changed: Millis;
+  created?: Millis;
+  locked?: boolean;
+  shared?: boolean;
+  excerpt?: string;
+}
+
+/** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
+export interface NotesAnswer {
+  askId: string;
+  reason?: "waiting" | "refused" | "closed" | "gone" | "failed";
+  accounts?: NotesAccount[];
+  folders?: NotesFolder[];
+  notes?: FoundNote[];
+  text?: string;
+  cut?: boolean;
+  more?: boolean;
+}
+
 export interface LedgerRequest {
   entries: ClientEntry[];
 }
@@ -5001,10 +5059,10 @@ export interface ExtensionUpdate {
   moreDifferences?: number;
 }
 
-/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from. */
+/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `import_again`: automatic fetching stopped after two interruptions. The owner can import it again. `not_known`: nothing says any more where it came from. */
 export interface ExtensionOff {
   since: number;
-  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "not_known";
+  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "import_again" | "not_known";
 }
 
 /** Where it came from, in the words of the `source` of its import, so that an app can ask for the same once more. */
@@ -6283,6 +6341,7 @@ export type AttentionWord = "less" | "never" | "more";
 
 export interface AccountsQuery {
   choices?: AccountId;
+  conversation?: string;
 }
 
 export interface ConnectionStep {
@@ -6411,6 +6470,7 @@ export interface ConnectionChoice {
 export interface AccountsAnswer {
   accounts: ConnectionView[];
   services: ServiceView[];
+  choicesIncomplete?: boolean;
   choices?: ConnectionChoice[];
 }
 
@@ -6908,10 +6968,11 @@ export interface VaultForgetAnswer {
   backups?: VaultInBackups;
 }
 
-/** The backup sets that still hold an item that was removed, and when they go. Without it there are none. */
+/** The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now. */
 export interface VaultInBackups {
   sets: Millis[];
   goBy: Millis;
+  isAway?: boolean;
 }
 
 /** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
@@ -6969,10 +7030,11 @@ export interface FillAnswer {
   kept?: boolean;
 }
 
-/** `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always". */
+/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them. */
 export interface VaultItemsAnswer {
   items: VaultItem[];
   setUp: boolean;
+  closed?: boolean;
   opens: boolean;
   key?: string;
   ownerPub?: string;
@@ -6980,6 +7042,7 @@ export interface VaultItemsAnswer {
   host?: "same" | "none" | "other";
   asks?: DeviceId[];
   wereAlways?: ItemId[];
+  renewed?: ItemId[];
 }
 
 /** `log`: the newest uses first. */
@@ -7066,8 +7129,9 @@ export interface VaultWordsAnswer {
   said: string;
 }
 
-/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. */
+/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault. */
 export interface VaultEnvelopeAnswer {
+  at?: Millis;
   envelope: VaultEnvelope;
   ownerPub: string;
   ownerWrap: string;
@@ -7114,9 +7178,10 @@ export interface VaultAddRequest {
   words?: VaultGivenWords;
 }
 
-/** `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+/** `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
 export interface VaultAddAnswer {
   chip: VaultChip;
+  version?: number;
   messageId?: MessageId;
   runId?: RunId;
   leftOut?: string[];
@@ -7935,10 +8000,11 @@ export interface StageValue {
   value: string;
 }
 
-/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer. */
+/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. `ownerPub`: as `vault.seal` takes it. The same `op` gets the same answer. */
 export interface StageKeepParams {
   stageId: StageId;
   op: string;
+  ownerPub?: string;
   item: ItemId;
   known?: VaultKnown;
 }
@@ -8948,13 +9014,15 @@ export type EventFrame =
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
+  | (EventFields & { type: "vault.openers"; payload: VaultOpeners })
   | (EventFields & { type: "vault.removed"; payload: VaultRemoved });
 
 export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
-  | (LiveFields & { type: "place.asked"; payload: PlaceAsked });
+  | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -9038,6 +9106,7 @@ export interface EventPayloads {
   "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
   "vault.changed": VaultChanged;
+  "vault.openers": VaultOpeners;
   "vault.removed": VaultRemoved;
 }
 
@@ -9048,9 +9117,10 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
   "place.asked": PlaceAsked;
+  "notes.asked": NotesAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","numbers.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -9279,6 +9349,7 @@ export const ROUTES = {
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

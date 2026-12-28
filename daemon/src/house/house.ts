@@ -68,7 +68,7 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
-import { sentence } from './sentence.ts';
+import { called, sentence } from './sentence.ts';
 import { type Doing, KEYS, type Unfinished, begin, finish, readUnfinished } from './unfinished.ts';
 import { Use } from './use.ts';
 import { changed, isUsable } from './values.ts';
@@ -1046,7 +1046,7 @@ const isHome = (p: PartRow): boolean => p.via === undefined;
 /** The same, and what a connector of a bot speaks to there. */
 const isAtHome = (p: PartRow): boolean => isHome(p) || p.via?.isNear === true;
 const there = (parts: readonly HousePart[]): string[] => {
-  const names = parts.filter((p) => isOfNow(p.reach)).map((p) => p.name);
+  const names = parts.filter((p) => isOfNow(p.reach)).map(called);
   return names.length === 0 ? [] : [words.stillAnswer(names)];
 };
 const partsOf = (r: Reader, device: string): PartId[] =>

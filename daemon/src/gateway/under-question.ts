@@ -132,6 +132,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /push/register': 'own',
   // Such a phone is never asked where it is.
   'POST /place/answers': 'own',
+  // Nor is such a Mac asked for a note.
+  'POST /notes/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.

@@ -37,25 +37,38 @@ struct ConversationsPage: View {
   }
 
   @ViewBuilder private func list(_ choices: ConversationChoices) -> some View {
-    if choices.places.isEmpty {
+    if choices.incomplete {
+      Say(
+        "Slack shows up to 2,000 conversations here. "
+          + "Enter a conversation ID to find one outside the list.",
+        font: Letters.second, colour: Tint.text2)
+      if let missing = flow.missing { Say(missing, colour: Tint.ink) }
+    }
+    if choices.places.isEmpty && !choices.incomplete {
       Say(ConnectionWords.noConversations, colour: Tint.ink)
     } else {
       Say(
         choices.isTooMuch
           ? ConnectionWords.tooManyConversations : ConnectionWords.conversationsCount,
         font: Letters.second, colour: choices.isTooMuch ? Tint.danger : Tint.text2)
-      if choices.places.count > Self.fewEnough {
+      if choices.places.count > Self.fewEnough || choices.incomplete {
         SearchField(
           text: $words, isTyping: $isTyping, in: .page, id: "conversations.search",
           label: "Search conversations")
       }
+      if let id = choices.lookupID(for: words) {
+        WordButton("Look up this ID in Slack", id: "conversations.lookup") {
+          Task { await flow.findConversation(id) }
+        }
+      } else if !choices.incomplete,
+        Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty })
+      {
+        Say(ConnectionWords.noSuchConversation, font: Letters.second)
+          .accessibilityIdentifier("conversations.not_found")
+      }
       ForEach(Self.order, id: \.self) { access in
         let places = choices.places(now: access, named: words)
         if !places.isEmpty { group(access, places) }
-      }
-      if Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty }) {
-        Say(ConnectionWords.noSuchConversation, font: Letters.second)
-          .accessibilityIdentifier("conversations.not_found")
       }
     }
   }

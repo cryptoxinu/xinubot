@@ -18,6 +18,7 @@ import { type Reach, connectionReason } from './reach.ts';
 import { Challenge, Forgotten } from './remote.ts';
 import { contentOf, cutAtSpace, fitted, oneLine } from './results.ts';
 import {
+  called,
   type OpenTool,
   type Server,
   factsOf,
@@ -135,7 +136,7 @@ export class McpCalls {
           target: { ...targetOf(s, offered.name, offered.digest) },
           payload: Buffer.from(argsText(args as Json)),
         }),
-      summary: () => `Asking ${s.label}`,
+      summary: () => `Asking ${called(s)}`,
       resume: (_, args, ctx, end) =>
         // Nothing of an effect went out, and whether it still should is for the model to say.
         effect === 'read' && isSame(s, end) ? run(args, ctx) : Promise.resolve(this.#afterSignIn(s, end.by)),
@@ -144,8 +145,8 @@ export class McpCalls {
   #afterSignIn(s: Server, by: string): ToolResult {
     const text =
       by === 'answer'
-        ? `${s.label} is connected again. The call was not made; make it again if it is still wanted.`
-        : `Nobody has signed in to ${s.label}, so the call was not made.`;
+        ? `${called(s)} is connected again. The call was not made; make it again if it is still wanted.`
+        : `Nobody has signed in to ${called(s)}, so the call was not made.`;
     return { ...ours(text, s), isError: by !== 'answer' };
   }
 
@@ -236,7 +237,7 @@ export class McpCalls {
         );
       });
     return {
-      ...{ name: keyOf(s.server, RESOURCES), load: 'deferred', description: `What ${s.label} publishes` },
+      ...{ name: keyOf(s.server, RESOURCES), load: 'deferred', description: `What ${called(s)} publishes` },
       operations: {
         list: { ...operation, schema: { type: 'object', properties: {}, additionalProperties: false } },
         read: {
@@ -256,7 +257,7 @@ export class McpCalls {
           target: { ...targetOf(s, `${RESOURCES}.${op}`, s.digest) },
           payload: Buffer.from(argsText(args as Json)),
         }),
-      summary: () => `Reading from ${s.label}`,
+      summary: () => `Reading from ${called(s)}`,
       resume: (op, args, ctx, end) =>
         isSame(s, end) ? run(op, args, ctx) : Promise.resolve(this.#afterSignIn(s, end.by)),
     };
@@ -339,13 +340,17 @@ export class McpCalls {
     if (e instanceof RpcError) return new SaidNo(e.message);
     const isDown = connectionReason(e)?.reason === 'server_unreachable';
     if (isDown)
-      return new XinuError('tool_failed', `${s.label} does not answer. Go on without it, and say so`, {
+      return new XinuError('tool_failed', `${called(s)} does not answer. Go on without it, and say so`, {
         reason: 'server_unreachable',
       });
     if (isTurnedAway(e))
-      return new XinuError('tool_failed', `${s.label} lets nobody in for now. Go on without it, and say so`, {
-        reason: 'turned_away',
-      });
+      return new XinuError(
+        'tool_failed',
+        `${called(s)} lets nobody in for now. Go on without it, and say so`,
+        {
+          reason: 'turned_away',
+        },
+      );
     return e;
   }
   #report(s: Server, e: unknown): void {
@@ -357,7 +362,7 @@ export class McpCalls {
   }
   #waits(s: Server): ToolResult {
     return {
-      ...ours(waitsWith(s.label, stateOf(s.account).reason ?? null), s),
+      ...ours(waitsWith(called(s), stateOf(s.account).reason ?? null), s),
       isError: true,
       wait: {
         ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },
@@ -511,11 +516,11 @@ const isNothingDone = (e: unknown): boolean =>
   (e instanceof XinuError &&
     (e.code === 'paused' || e.code === 'not_found' || e.code === 'sandbox_unavailable'));
 function whyNot(e: unknown, s: Server): string {
-  if (e instanceof RpcError) return `${s.label} did not take these arguments. Nothing was done.`;
+  if (e instanceof RpcError) return `${called(s)} did not take these arguments. Nothing was done.`;
   if (connectionReason(e)?.reason === 'more_access_needed')
-    return `${s.label} wants more access than the owner gave. Nothing was done.`;
+    return `${called(s)} wants more access than the owner gave. Nothing was done.`;
   const why = e instanceof XinuError ? e.message : 'it could not be reached';
-  return `Nothing was done at ${s.label}: ${why}.`;
+  return `Nothing was done at ${called(s)}: ${why}.`;
 }
 /** Everything else may have been done, so only these two codes leave here. */
 function unknownEnd(e: unknown): XinuError {

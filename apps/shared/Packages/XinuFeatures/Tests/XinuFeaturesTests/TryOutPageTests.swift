@@ -251,14 +251,24 @@ import XinuVerify
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/decision") })
   }
 
+  /// A try-out has no vault, so its composer offers no lock.
+  @Test func nothingSecretIsTypedInATryOut() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.tries(on: FakeDaemon())
+    try await demo.client.openTryOut()
+    let tryOut = try #require(demo.client.tryOut)
+    #expect(!ComposerState.of("thr_1", in: tryOut).takesSecrets)
+    #expect(ComposerState.of("thr_1", in: workspace).takesSecrets)
+  }
+
   @Test func whatBelongsToTheRealBotsHasNoPageInATryOut() {
     let real: [XinuFeatures.Place] = [
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
-      .export, .fromPhone,
+      .export, .fromPhone, .vault, .vaultItem("itm_1"), .vaultAdd,
     ]
     #expect(real.allSatisfy { $0.isRealOnly })
     let there: [XinuFeatures.Place] = [
-      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits,
+      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits, .people("personal"),
     ]
     #expect(there.allSatisfy { !$0.isRealOnly })
     let surface = { (id: String) in XinuFeatures.Place.surface(SurfaceRoute(surface: id)).isRealOnly

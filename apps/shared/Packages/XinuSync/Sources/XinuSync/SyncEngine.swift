@@ -46,6 +46,7 @@ public actor SyncEngine {
   /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
   private var macBackAt: Millis?
   private let house: HouseFeed
+  private let notes: (any OwnerNotes)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -89,7 +90,8 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
+    house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
@@ -100,6 +102,7 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.notes = notes
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -632,7 +635,7 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked":
+    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -654,6 +657,8 @@ public actor SyncEngine {
     // The phone takes seconds to find out where it is, and the stream goes on meanwhile.
     case .placeAsked(let ask):
       if let at = frame.at { Task { [onPlace] in await onPlace(ask, at) } }
+    // The owner may have to allow it first, and the stream goes on meanwhile.
+    case .notesAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
   }
@@ -663,6 +668,13 @@ public actor SyncEngine {
   func answer(_ askId: String, place: PhonePoint?) async {
     let answer = PlaceAnswer(askId: askId, place: place)
     let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
+  }
+
+  /// Looks in Apple's Notes for this one question. Nothing of it is kept here, and an answer that gets lost is not sent
+  /// again: the Mac with Xinu Host stops waiting and says so.
+  private func answer(_ ask: NotesAsked) async {
+    let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
+    let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {

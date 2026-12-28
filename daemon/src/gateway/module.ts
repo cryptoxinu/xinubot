@@ -22,6 +22,7 @@ import { onNoticeAction } from './mount.ts';
 import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
+import { MacNotes } from './notes.ts';
 import { PlacePermission } from './place-permission.ts';
 import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
@@ -31,6 +32,7 @@ import { mountDevices } from './routes/devices.ts';
 import { mountLibrary } from './routes/library.ts';
 import { mountLink } from './routes/link.ts';
 import { mountLinks } from './routes/links.ts';
+import { mountNotes } from './routes/notes.ts';
 import { mountPlace } from './routes/place.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
@@ -66,6 +68,7 @@ export function gatewayModule(o: {
   let serving: Serving | null = null;
   let late: LateWords;
   let place: PhonePlace;
+  let notes: MacNotes;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -90,7 +93,12 @@ export function gatewayModule(o: {
     const closeNewcomers = newcomers.open();
     const closeOffered = offered.open();
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
-    const streams = new Streams({ host, devices, presence: parts.presence });
+    const streams = new Streams({
+      ...{ host, devices, presence: parts.presence },
+      left: (deviceId) => {
+        notes.left(deviceId);
+      },
+    });
     serving = { ...parts, mutations, streams };
     const made = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
     server = made;
@@ -104,6 +112,7 @@ export function gatewayModule(o: {
           unwatch();
           streams.close();
           place.close();
+          notes.close();
           closeSync();
           closeLate();
           parts.intake.holding.stop();
@@ -156,7 +165,12 @@ export function gatewayModule(o: {
       const placePermission = new PlacePermission({ clock: host.clock, audit: () => host.port('audit') });
       place = new PhonePlace({
         ...{ host: h, permission: placePermission, presence },
-        tell: (deviceId, asked) => serving?.streams.askPlace(deviceId, asked),
+        tell: (deviceId, asked) => serving?.streams.ask(deviceId, { type: 'place.asked', payload: asked }),
+      });
+      notes = new MacNotes({
+        ...{ host: h, devices: () => devices, presence },
+        tell: (deviceId, payload, canSend) =>
+          serving?.streams.ask(deviceId, { type: 'notes.asked', payload, canSend }),
       });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
@@ -229,6 +243,7 @@ export function gatewayModule(o: {
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
       host.provide('ownerPlace', place);
+      host.provide('ownerNotes', notes);
       host.provide('pairing', pairing);
       host.provide('linkAdmission', admission);
       host.provide('linkSwitch', {
@@ -277,6 +292,7 @@ export function gatewayModule(o: {
       mountSystem(parts);
       mountLink(parts);
       mountPlace(place, placePermission);
+      mountNotes(notes);
     },
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {

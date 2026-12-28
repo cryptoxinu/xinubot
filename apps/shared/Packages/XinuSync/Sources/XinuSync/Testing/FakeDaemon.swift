@@ -1381,19 +1381,25 @@
           throw refusal(.approvalMismatch)
         }
         try room.setUp(signed)
+        append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
       case ("vault", "ask"):
-        return try json(room.ask(read(VaultAskRequest.self, body).ask, device))
+        let before = room.asks
+        let answer = try room.ask(read(VaultAskRequest.self, body).ask, device)
+        if room.asks != before { append(.vaultOpeners(VaultOpeners(change: .asked)), in: nil) }
+        return try json(answer)
       case ("vault", "device"):
         guard case .vaultDevice(let signed) = try owner(fields, [.vaultDevice], device) else {
           throw refusal(.approvalMismatch)
         }
         try room.letIn(signed, by: device)
+        append(.vaultOpeners(VaultOpeners(change: .letIn)), in: nil)
       case ("vault", "locks"): try room.stage(read(VaultLocksRequest.self, body).locks)
       case ("vault", "rekey"):
         guard case .vaultRekey(let signed) = try owner(fields, [.vaultRekey], device) else {
           throw refusal(.approvalMismatch)
         }
         try room.rekey(signed)
+        append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
       case ("vault", "put-back") where chipped[words[2]] == nil:
         try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
@@ -1403,6 +1409,7 @@
         } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
           try room.choose(words[2], signed)
         }
+        append(.vaultChanged(try room.chosen(words[2])), in: nil)
         return try json(vault(["vault", "items", words[2]], { _ in nil }, device))
       case ("vault", "forget") where chipped[words[2]] == nil:
         room.kept.remove(at: try room.index(words[2]))
@@ -1702,7 +1709,10 @@
     /// Trust in a device ends: its keys, its streams, and a signed line of the ledger that every device keeps.
     public func drop(_ id: DeviceId) throws {
       guard devices.removeValue(forKey: id) != nil else { throw refusal(.notFound) }
-      if room.wraps.removeValue(forKey: id) != nil { room.gone[id] = room.ownerPub }
+      if room.wraps.removeValue(forKey: id) != nil {
+        room.gone[id] = room.ownerPub
+        append(.vaultOpeners(VaultOpeners(change: .left)), in: nil)
+      }
       room.asks[id] = nil
       let refs = policy.drop(id)
       var entry = ClientEntry(kind: .device, id: id, refs: refs, proof: Proof(keyId: "", sig: ""))

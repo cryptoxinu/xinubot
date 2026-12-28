@@ -18,6 +18,7 @@ import type { Clock } from '../../ports.ts';
 import { type Store, type Tx, openOf } from '../../store/index.ts';
 import type { Aim } from './change.ts';
 import { doneText } from './card.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 /** The notice of a change that was made, with Undo. */
 export const CALENDAR_CHANGED = 'calendar_changed';
@@ -266,7 +267,7 @@ export class CalendarUndo {
     const card = t.prepare('SELECT thread_id, run_id, labels FROM cards WHERE id = ?').get([cardId]);
     if (card === undefined) return;
     const threadId = String(card['thread_id']);
-    const name = k.title === '' ? 'The event' : `“${k.title}”`;
+    const name = k.title === '' ? 'The event' : `“${insideQuotes(k.title)}”`;
     const text = {
       back: `${name} is as it was before.`,
       changed: `${name} was changed since, so nothing was put back.`,

@@ -74,8 +74,9 @@ const CLOSED: readonly string[] = [
     'GET /vault/locks',
     'POST /vault/locks',
     'POST /secrets/vault',
-    // Where the phone is, and the cards of pages that the web tools have read.
+    // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
+    'POST /notes/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',
     'POST /accounts/{id}/stage',

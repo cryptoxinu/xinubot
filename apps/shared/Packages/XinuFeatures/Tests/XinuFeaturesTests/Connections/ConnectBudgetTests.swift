@@ -77,14 +77,18 @@ import XinuProtocol
     let scene = try await ConnectionsScene()
     scene.demo.connections.turn { $0.services[0] = DemoConnections.google(.once) }
     await scene.model.load()
-    var withSetup = 0
+    var withSetup: [String] = []
     for service in scene.model.services where service.setup == .once {
-      withSetup += 1
+      withSetup.append(service.id)
       let words = try #require(ConnectionWords.setup(service))
-      #expect(words.contains("\(service.minutes ?? 0) minutes"))
-      #expect(words.contains(service.place ?? "-"))
+      let minutes = try #require(service.minutes)
+      let place = try #require(service.place)
+      let duration = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+      #expect(words.contains(duration))
+      #expect(words.contains(place))
+      #expect(ConnectionWords.before(service).joined(separator: " ").contains(duration))
     }
-    #expect(withSetup == 3)
+    #expect(withSetup == ["google", "microsoft", "telegram", "apple_notes"])
   }
 
   /// From the card: one tap, and the page of the service.
