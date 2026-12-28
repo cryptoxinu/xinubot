@@ -178,10 +178,12 @@ export const phoneAt = (url: string): Phone => ({
   voice: {
     ready: () => ['gemini'],
     service: (signal) => ask(url, 'voice', null, signal),
-    most: (seconds) => ({
-      ...{ requestBytes: 0, ratio: null, maxOutputTokens: 0 },
-      units: { second: seconds },
-    }),
+    most: (seconds) => [
+      {
+        model: VOICE.model,
+        use: { requestBytes: 0, ratio: null, maxOutputTokens: 0, units: { second: seconds } },
+      },
+    ],
     used: (actionId) => ask(url, 'used', actionId),
     think: (t, signal) => ask(url, 'think', t, signal),
     note: (actionId) => ask(url, 'note', actionId),
@@ -212,7 +214,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
       waiters.add(go);
     });
   const tell = (c: Held, news: News): void => {
-    c.news.push({ n: c.news.length + 1, at: Date.now(), ...news } as LineNews);
+    c.news.push({ n: c.news.length + 1, at: Date.now(), ...news });
     wake();
   };
   const ringing: Ringing[] = [];
@@ -381,7 +383,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
         return ok();
       }
       case 'used':
-        return ok(used(byAction(a)));
+        return ok([{ model: line.voice.model, usage: used(byAction(a)) }]);
       case 'note':
         return ok(HEARD);
     }

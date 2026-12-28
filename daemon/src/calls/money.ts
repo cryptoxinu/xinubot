@@ -1,7 +1,7 @@
 import { type NewUsage, type Budget } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import type { Prices, TokenUsage, UnitName } from '../models/types.ts';
-import type { LineService, PhoneVoice } from './line.ts';
+import type { Prices, UnitName } from '../models/types.ts';
+import type { LineService, PhoneVoice, VoiceUsed } from './line.ts';
 
 /** What the parts of a call cost by the prices in force. Each of these throws `price_unknown` when one has none. */
 export interface Rates {
@@ -12,7 +12,7 @@ export interface Rates {
   /** The line for so long. A minute that has begun is a whole one. */
   line(seconds: number): number;
   voiceMost(seconds: number): number;
-  voiceUsed(used: TokenUsage): number;
+  voiceUsed(used: readonly VoiceUsed[]): number;
   /**
    * All that is paid from the signature on: the look-up right before dialling, the line and the voice at their dearest, and
    * the telephone of the owner as a second line, as they may take the call over at any moment.
@@ -25,26 +25,28 @@ const minutesOf = (seconds: number): number => Math.ceil(seconds / 60);
 export function ratesOf(
   prices: Prices,
   service: LineService,
-  voice: { provider: string; model: string },
+  voice: { provider: string },
   most: PhoneVoice['most'],
 ): Rates {
   const line = { provider: service.provider, model: service.model };
-  const talk = { provider: voice.provider, model: voice.model };
+  const talk = (model: string): { provider: string; model: string } => ({ provider: voice.provider, model });
   const unit = (name: UnitName) =>
     prices.worstCase(line, { requestBytes: 0, ratio: null, maxOutputTokens: 0, units: { [name]: 1 } });
   const [lookUp, minute] = [unit('number_lookup'), unit('call_minute')];
   const voiceMost = (seconds: number): number => {
-    const u = most(seconds);
-    const counts = [u.requestBytes, u.maxOutputTokens, u.images ?? 0, ...Object.values(u.units ?? {})];
+    const all = most(seconds);
+    const uses = ({ use: u }: (typeof all)[number]): boolean =>
+      [u.requestBytes, u.maxOutputTokens, u.images ?? 0, ...Object.values(u.units ?? {})].some((n) => n > 0);
     // A voice that names nothing that it uses would look free.
-    if (!counts.some((n) => n > 0))
+    if (all.length === 0 || !all.every(uses))
       throw new XinuError('price_unknown', 'the voice does not say what it uses at most');
-    return prices.worstCase(talk, u).micro;
+    return all.reduce((sum, { model, use }) => sum + prices.worstCase(talk(model), use).micro, 0);
   };
   const lineFor = (seconds: number): number => minute.micro * minutesOf(seconds);
   return {
     ...{ ...line, version: minute.priceVersion, lookUp: lookUp.micro, line: lineFor, voiceMost },
-    voiceUsed: (used) => prices.exact(talk, used).micro,
+    voiceUsed: (used) =>
+      used.reduce((sum, { model, usage }) => sum + prices.exact(talk(model), usage).micro, 0),
     most: (seconds) => lookUp.micro + 2 * lineFor(seconds) + voiceMost(seconds),
   };
 }

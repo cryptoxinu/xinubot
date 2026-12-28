@@ -242,7 +242,7 @@ export class Answers implements AnsweredCalls {
       const threadId = noticeThread(t);
       return threadId === null || isTaken(t, ring.id)
         ? null
-        : { threadId, runId: quietRun(t, { threadId, newId: p.newId, now }) };
+        : { threadId, runId: quietRun(t, { threadId, newId: p.newId, now, mostMicro: sheet.mostMicro }) };
     });
     if (begun === null) return null;
     const { threadId, runId } = begun;
@@ -489,7 +489,11 @@ export class Answers implements AnsweredCalls {
         if (!isOver) return late('it is under way: hang up instead');
         drawIn(p, t, c, { by: by.deviceId });
         return;
-      default:
+      case 'number':
+      case 'code':
+      case 'other_number':
+      case 'again':
+      case 'never':
         return late('this call was made to you, so that has no meaning here');
     }
   }

@@ -177,6 +177,16 @@ export interface Thought {
   isLate?: true;
 }
 
+/** Hearing, speaking and the words between them have prices of their own, each under a name of the voice's provider. */
+export interface VoiceUsed {
+  model: string;
+  usage: TokenUsage;
+}
+export interface VoiceMost {
+  model: string;
+  use: Parameters<Prices['worstCase']>[1];
+}
+
 /**
  * Who thinks and talks on the line (L26). Its cost and its recording are part of what the owner signs. Its voice is one of
  * the service or of the system, and never made after that of a person. It keeps no word of a call.
@@ -188,9 +198,9 @@ export interface PhoneVoice {
     signal: AbortSignal,
   ): Promise<{ provider: string; model: string; recording: 'off' | 'on' | 'unknown' }>;
   /** The most that it can use in so many seconds. */
-  most(seconds: number): Parameters<Prices['worstCase']>[1];
+  most(seconds: number): VoiceMost[];
   /** What it has used in this call up to now. Code asks while the call runs. */
-  used(actionId: string): Promise<TokenUsage>;
+  used(actionId: string): Promise<VoiceUsed[]>;
   /**
    * The next answer, in the form of `talk/reply.ts`. Code reads it before a word of it is spoken. A voice that makes sound
    * and words in one keeps the sound until `say` asks for these very words.

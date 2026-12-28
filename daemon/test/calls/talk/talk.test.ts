@@ -129,8 +129,8 @@ test('talk.take_app: in the middle of a sentence the owner takes over in the app
   x.line.thinks = () => ({ say: 'So the terrace, at seven.' });
   app.says({ kind: 'give' });
   await x.says(/the terrace, at seven/);
-  const thought = x.line.thoughts[0];
-  assert.ok(thought?.lines.some((l) => l.who === 'owner' && l.text === 'Yes, the terrace.'));
+  const thought = x.line.thoughts[0] ?? assert.fail();
+  assert.ok(thought.lines.some((l) => l.who === 'owner' && l.text === 'Yes, the terrace.'));
   assert.match(thought.whispers.at(-1) ?? '', /gives the call back/);
   assert.equal(x.line.now().said.length, said + 1);
   // The rest of the first sentences was cut, so the one on the notes is said once more.

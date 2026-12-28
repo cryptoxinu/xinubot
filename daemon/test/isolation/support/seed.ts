@@ -57,6 +57,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
     ended_at: 1,
     needs: null,
     owner: null,
+    waits: 0,
+    is_kept: 1,
   },
   call_lines: { call_id: 'act_00000000000000000000000CLL', who: 'them', state: 'said' },
   // Whatever stood there at the end of a process goes at the start.

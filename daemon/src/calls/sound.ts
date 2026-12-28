@@ -155,7 +155,7 @@ class Listening {
         if (!this.#speaks || sound === null || m.n <= this.#n) return;
         this.#n = m.n;
         return sound.said(Buffer.from(m.data, 'base64'));
-      default:
+      case 'beat':
         return;
     }
   }

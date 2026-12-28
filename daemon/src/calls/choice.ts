@@ -20,5 +20,5 @@ export const chosenOf = (r: Reader): CallsChosen => ({
   ...readMeta<JsonObject>(r, 'calls_choice', {}),
 });
 export function choose(t: Tx, change: Partial<CallsChosen>, now: number): void {
-  writeMeta(t, 'calls_choice', { ...chosenOf(t), ...change } as never, now);
+  writeMeta(t, 'calls_choice', { ...chosenOf(t), ...change }, now);
 }

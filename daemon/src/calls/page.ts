@@ -13,13 +13,13 @@ import { XinuError } from '../errors.ts';
 import type { CallContext } from '../ports.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { askedCallback, forgetAsked, provedCallback } from './callback.ts';
-import { type CallsChosen, choose, chosenOf } from './choice.ts';
+import { choose, chosenOf } from './choice.ts';
 import { connected, serviceOf } from './look.ts';
 import { goOn, whyOf } from './make.ts';
 import { spentInMonth } from './month.ts';
 import { forbidden, plainNumber } from './numbers.ts';
 import { type CallParts, NotCallable } from './parts.ts';
-import { beginReach, endReach, sendReach } from './reach.ts';
+import { beginReach, endReach, reachMicro, sendReach } from './reach.ts';
 import { answeringOn, endSheet, lastSheet, lineOn, offer, signSheet } from './sheets.ts';
 import { quietRun } from './talk/lines.ts';
 import { textOf } from './talk/live.ts';
@@ -77,13 +77,19 @@ export class CallsPage {
     };
   }
 
-  choose(t: Tx, { clientOpId: _, ...change }: CallsChoice): CallsView {
+  choose(t: Tx, { keepText, takes, opening, voice }: CallsChoice): CallsView {
+    const change = {
+      ...(keepText === undefined ? {} : { keepText }),
+      ...(takes === undefined ? {} : { takes }),
+      ...(opening === undefined ? {} : { opening }),
+      ...(voice === undefined ? {} : { voice }),
+    };
     const all: unknown[] = Object.values(change);
     if (all.includes('unknown')) return refuse('invalid_argument', 'there is no such choice');
     const { phone } = this.#p;
-    if (change.voice !== undefined && phone !== null && !phone.voice.ready(t).includes(change.voice))
+    if (voice !== undefined && phone !== null && !phone.voice.ready(t).includes(voice))
       return refuse('conflict', 'this voice has no key yet');
-    choose(t, change as Partial<CallsChosen>, this.#p.clock.now());
+    choose(t, change, this.#p.clock.now());
     return this.view(t);
   }
 
@@ -105,15 +111,19 @@ export class CallsPage {
     if ('why' in begun) return refuse(begun.isLate ? 'conflict' : 'invalid_argument', begun.why);
     const threadId = noticeThread(t);
     if (threadId === null) return refuse('conflict', 'there is no chat yet');
-    const runId = quietRun(t, { threadId, newId: this.#p.newId, now });
     const { callback, code } = begun;
-    this.#later(t, () => this.#send({ runId, number: callback.number, code }));
+    this.#later(t, () => this.#send({ threadId, number: callback.number, code }));
     return this.view(t);
   }
-  async #send(o: { runId: string; number: string; code: string }): Promise<void> {
+  async #send({ threadId, number, code }: { threadId: string; number: string; code: string }): Promise<void> {
+    const p = this.#p;
     try {
-      const { phone, rates } = await connected(this.#p);
-      await sendReach(this.#p, { ...o, phone, rates, of: 'page' });
+      const { phone, rates } = await connected(p);
+      const run = { threadId, newId: p.newId, now: p.clock.now() };
+      const runId = p
+        .store()
+        .tx((t) => quietRun(t, { ...run, mostMicro: reachMicro(rates), attended: true }));
+      await sendReach(p, { phone, rates, runId, of: 'page', number, code });
     } catch (e) {
       this.#problem = `The code could not be sent. ${whyOf(e)}`;
       this.#p.store().tx(forgetAsked);

@@ -22,7 +22,12 @@ const NAMED = '(?:noon|midday|midnight)';
 const ONE = `(?:(?:half past|quarter past|quarter to|a quarter past|a quarter to) ${HOUR}${HALF}?|${HOUR}${MINUTE}${HALF}?|${HOUR} o'?clock${HALF}?|${HOUR}${HALF}|${NAMED})`;
 /** A bare number is a time only where a word says so: "at seven", and not "for seven". */
 const AFTER_WORD = `(?<=\\b(?:at|by|around|about|until|till|from|between|before|after|say|to|and|or|would|make it) )${HOUR}(?! ?(?:people|persons?|guests?|of us|adults?|kids|children|minutes?|hours?|days?|weeks?|dollars?|percent|\\d|[-–]\\d|:\\d))`;
-const TIME = new RegExp(`(?<![\\d:$.,-])(?:${ONE}|${AFTER_WORD})(?![\\d:]|-\\d)`, 'giu');
+/**
+ * "We only have nine.", "Nine works.": an hour with no word that says so. Whoever hears one too many asks back, and whoever
+ * misses one agrees to it. "We have one" is a table.
+ */
+const LONE = `(?:(?<=\\b(?:have|got|only|just|do|offer|is|be|it's|have only|make|or) )|(?<=^|[.!?,;] ))(?!one\\b|1\\b)${HOUR}(?=\\s*(?:$|[.!?,;])| (?:works?|is|would|will|could|might|sounds?|only|open|free|available|instead|then|okay|ok|fine|good|perfect|great|tonight|today|tomorrow|for|or|it is)\\b)`;
+const TIME = new RegExp(`(?<![\\d:$.,-])(?:${ONE}|${AFTER_WORD}|${LONE})(?![\\d:]|-\\d)`, 'giu');
 
 export interface Clock12 {
   /** Minutes after midnight, or after noon: in twelve hours. */

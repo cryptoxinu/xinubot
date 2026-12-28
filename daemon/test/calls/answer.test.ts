@@ -52,7 +52,9 @@ async function desk(t: TestContext): Promise<Desk> {
   await x.prices();
   await signLine(d);
   await d.phone.change('POST', '/calls/number', { ...OWNER });
-  await until('the code', () => line.codes.length === 1);
+  await until('the code', () => line.codes.length === 1).catch(async (e: unknown) => {
+    assert.fail(`${String(e)}: ${String((await d.phone.call('GET', '/calls'))['problem'])}`);
+  });
   await d.phone.change('POST', '/calls/number', { code: line.codes[0]?.code ?? '' });
   const accountId = await connectCalendar(d, auth, 'google', sam);
   const book = await connectPart(d, auth.google, 'google_contacts', sam, 'personal');

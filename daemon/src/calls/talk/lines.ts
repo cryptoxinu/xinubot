@@ -66,18 +66,21 @@ export function beginTalk(
   return findTalk(t, o.callId) as TalkRow;
 }
 
-/** A run that no worker has. What is paid for stands under it, and a phone can follow it. */
+/**
+ * A run that no worker has. What is paid for stands under it, and a phone can follow it. `mostMicro`: what may be paid
+ * under it, as a run without a sum of its own is refused every request. `attended`: the owner is waiting for it.
+ */
 export function quietRun(
   t: Tx,
-  o: { threadId: string; newId: (kind: 'run') => string; now: number },
+  o: { threadId: string; newId: (kind: 'run') => string; now: number; mostMicro?: number; attended?: true },
 ): string {
   const runId = o.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
        spent_micro, generation, created_at, ended_at)
-     SELECT ?1, ?1, id, bot, space, 'automation', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?2, ?2
+     SELECT ?1, ?1, id, bot, space, 'automation', 'ask', ?4, 'succeeded', '', 'native', ?5, 0, 0, ?2, ?2
      FROM threads WHERE id = ?3`,
-  ).run([runId, o.now, o.threadId]);
+  ).run([runId, o.now, o.threadId, Number(o.attended === true), o.mostMicro ?? 0]);
   return runId;
 }
 

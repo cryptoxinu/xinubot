@@ -29,6 +29,9 @@ export function beginReach(
   return { callback, code: askCode(t, callback) };
 }
 
+/** What one code costs: it is read out in a call of a minute. */
+export const reachMicro = (rates: Rates): number => rates.line(60);
+
 /** Sends it, and counts the minute that it takes. */
 export async function sendReach(
   p: CallParts,
@@ -36,8 +39,10 @@ export async function sendReach(
 ): Promise<void> {
   const { phone, rates, number, code, runId } = o;
   const stepId = `call_code:${o.of}:${String(p.clock.now())}`;
-  await paid(p.budget().beside(), { runId, stepId, unit: 'call_minute', micro: rates.line(60), rates }, () =>
-    asked(p.clock, () => phone.line.sendCode({ number, code })),
+  await paid(
+    p.budget().beside(),
+    { runId, stepId, unit: 'call_minute', micro: reachMicro(rates), rates },
+    () => asked(p.clock, () => phone.line.sendCode({ number, code })),
   );
 }
 

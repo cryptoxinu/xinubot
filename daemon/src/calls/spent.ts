@@ -1,5 +1,5 @@
 import type { CallCosts } from '@xinu/proto';
-import type { Phone } from './line.ts';
+import type { Phone, VoiceUsed } from './line.ts';
 import { type Rates, minutesUsed } from './money.ts';
 import type { Spent } from './settle.ts';
 
@@ -15,6 +15,9 @@ export interface Took {
   /** So long the telephone of the owner was a second line. */
   ownerSeconds: number;
 }
+
+const unitsOf = (used: readonly VoiceUsed[]): VoiceUsed['usage']['units'] =>
+  Object.assign({}, ...used.map((u) => u.usage.units)) as VoiceUsed['usage']['units'];
 
 /** What a call has cost, once it is over, and in which parts. What nobody can count was as much as it could be. */
 export async function spentOn(
@@ -35,7 +38,7 @@ export async function spentOn(
     const used = await ask(() => phone.voice.used(o.callId));
     const voice = rates.voiceUsed(used);
     return {
-      ...{ micro: lookUpMicro + line + voice, units: { ...units, ...used.units } },
+      ...{ micro: lookUpMicro + line + voice, units: { ...units, ...unitsOf(used) } },
       costs: { lookUpMicro, lineMicro: line, voiceMicro: voice },
     };
   } catch {
