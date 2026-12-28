@@ -23,7 +23,7 @@ extension HouseDoor {
         await surfaces.write(answer.house, trouble: said.end == .done ? nil : said.words)
         return said
       },
-      open: { client.destination = .rooms })
+      open: { client.destination = $0.part.map(AppLink.part) ?? .rooms })
   }
 }
 

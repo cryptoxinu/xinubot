@@ -13,6 +13,13 @@ public protocol HouseHost: AnyObject, Sendable {
   func keptHouse() async -> HouseView?
   func keep(_ house: HouseView) async
   func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer
+  /// The owner can sign on this device now.
+  var canApprove: Bool { get }
+  /// Asks for the face and signs this one act. It throws `WorkspaceError` when nothing was signed.
+  func open(
+    _ part: PartId, named name: String, _ setting: HouseSetting, reason: String, card: CardId?,
+    onSigned: @MainActor () -> Void
+  ) async throws -> HouseActAnswer
   func check(_ part: PartId) async throws -> HouseReadAnswer
   func change(_ part: PartId, _ change: JSONObject) async throws -> String?
   func act(group: HouseGroupId, _ setting: HouseSetting) async throws -> HouseActAnswer

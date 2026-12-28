@@ -7,6 +7,14 @@ enum HouseAsk: Sendable, Equatable {
   case power(String, on: Bool)
   case lock(String)
   case scene(String)
+
+  /// The one thing that it is about.
+  var part: String? {
+    switch self {
+    case .power(let id, _), .lock(let id): id
+    case .scene: nil
+    }
+  }
 }
 
 /// What came of it, in a sentence that can be said aloud.
@@ -22,14 +30,14 @@ struct HouseSaid: Sendable, Equatable {
 final class HouseDoor {
   let read: @MainActor () async -> ShownHouse?
   let act: @MainActor (HouseAsk) async -> HouseSaid
-  /// Shows the rooms, once the app is in front.
-  let open: @MainActor () -> Void
+  /// Shows the page of what was asked for, once the app is in front.
+  let open: @MainActor (HouseAsk) -> Void
 
   init(
     read: @escaping @MainActor () async -> ShownHouse?,
     act: @escaping @MainActor (HouseAsk) async -> HouseSaid = { _ in
       HouseSaid(end: .failed, words: "Open Xinu Bot to do this.")
-    }, open: @escaping @MainActor () -> Void = {}
+    }, open: @escaping @MainActor (HouseAsk) -> Void = { _ in }
   ) {
     (self.read, self.act, self.open) = (read, act, open)
   }

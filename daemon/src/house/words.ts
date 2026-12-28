@@ -247,7 +247,7 @@ export interface Wish {
 }
 type Deed = Pick<Wish, 'kind' | 'ability' | 'value'>;
 const isArming = ({ kind, value }: Deed): boolean =>
-  kind === 'alarm' && (value === 'on' || String(value).startsWith('armed'));
+  kind === 'alarm' && typeof value === 'string' && (value === 'on' || value.startsWith('armed'));
 const isClosing = ({ kind, ability }: Deed): boolean => ability === 'cover' || kind === 'valve';
 const isOff = ({ value }: Deed): boolean => value === 0 || value === 'off';
 /** What opens a way or lets something heat, with the word for its end. */
@@ -266,7 +266,7 @@ export const areAsked = (of: readonly { name: string; kind: HouseKind }[], d: De
   return of.length === 1 && first !== undefined ? isAsked({ ...d, ...first }) : underWay(together(of), d);
 };
 function wouldBe(d: Deed): string {
-  if (d.ability === 'lock') return String(d.value);
+  if (d.ability === 'lock') return d.value === 'locked' ? 'locked' : 'unlocked';
   if (d.kind === 'alarm') return isArming(d) ? 'armed' : 'disarmed';
   if (isClosing(d)) return isOff(d) ? 'closed' : 'open';
   return saying(d.ability, d.value);

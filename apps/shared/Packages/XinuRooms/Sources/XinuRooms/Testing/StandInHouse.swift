@@ -98,6 +98,25 @@
       return HouseActAnswer(
         outcomes: [HouseActOutcome(part: part, result: result, at: SampleHouse.evening + 500)])
     }
+    /// What was signed, and whether the owner does it. While it is nil the face is not there yet.
+    @ObservationIgnored public private(set) var opened:
+      [(name: String, setting: HouseSetting, reason: String)] = []
+    @ObservationIgnored public var signs: Bool? = true
+    public var canApprove = true
+    public func open(
+      _ part: PartId, named name: String, _ setting: HouseSetting, reason: String, card: CardId?,
+      onSigned: @MainActor () -> Void
+    ) async throws -> HouseActAnswer {
+      while signs == nil { try await Task.sleep(for: .milliseconds(1)) }
+      guard signs == true else { throw WorkspaceError.notSigned }
+      onSigned()
+      opened.append((name, setting, reason))
+      while ending == nil { try await Task.sleep(for: .milliseconds(1)) }
+      return HouseActAnswer(
+        outcomes: [
+          HouseActOutcome(part: part, result: try ending!.get(), at: SampleHouse.evening + 500)
+        ])
+    }
     public func check(_ part: PartId) async throws -> HouseReadAnswer {
       HouseReadAnswer(part: try checked.get(), asOf: checkedAt)
     }

@@ -82,6 +82,7 @@ import XinuSync
     #expect(said(.noWord, .lock("b")).words == "Not known whether it was done.")
     #expect(said(.silent(["Big lamp"]), .scene("c")).words == "Big lamp did not answer.")
     #expect(said(.needsApp, .power("a", on: true)).end == .needsApp)
+    #expect(HouseAsk.lock("b").part == "b" && HouseAsk.scene("c").part == nil)
     let ends: [OutsideEnd] = [
       .silent(["Big lamp"]), .isGone, .noWay, .noWord, .refused(nil), .unpaired,
     ]

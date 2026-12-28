@@ -36,6 +36,29 @@ extension Workspace {
       ], times: TapTimes(tapped: tapped, fields: ["tTap": .zero, "until": Self.houseEnd]))
   }
 
+  /// The owner opens one thing, or lets it heat (R-477). The face is asked at the tap, with the words of the button, and what
+  /// is signed is good for this act alone and for half a minute. `card`: the one that asks for it, which then says what came of
+  /// it. `onSigned`: from now on it is on its way.
+  @discardableResult
+  public func open(
+    _ part: PartId, named name: String, _ setting: HouseSetting, reason: String,
+    card: CardId? = nil, onSigned: @MainActor () -> Void = {}
+  ) async throws -> HouseActAnswer {
+    let tapped = ContinuousClock.now
+    // The time of the server, for it counts the half minute.
+    guard link.isLive, let at = await engine.lookTime() else { throw HouseError.notSent }
+    let signed = try await sign(
+      .houseAct(
+        OwnerHouseAct(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: part, name: name,
+          ability: setting.ability.rawValue, value: setting.value, at: at)), reason: reason)
+    onSigned()
+    var body: JSONObject = ["authority": try json(signed)]
+    if let card { body["card"] = .string(card) }
+    return try await ask(
+      "POST /house/act/signed", body, times: TapTimes(tapped: tapped, fields: ["tTap": .zero]))
+  }
+
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
     _ = try await askData(

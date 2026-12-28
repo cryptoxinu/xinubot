@@ -274,6 +274,9 @@ struct WorkspaceView: View {
     case .device, .phone: jump = .device
     case .mac: jump = .mac
     case .rooms: jump = .rooms
+    case .part(let id):
+      jump = .rooms
+      rooms.open(id)
     case .computer(let id): jump = .surface(ComputerSurface.route(id))
     }
   }

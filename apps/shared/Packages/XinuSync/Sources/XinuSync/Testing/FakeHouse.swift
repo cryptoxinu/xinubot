@@ -27,6 +27,9 @@
     public fileprivate(set) var pairs: Set<String> = []
     /// What was asked of the devices, in order.
     public fileprivate(set) var acts: [HouseActRequest] = []
+    /// What was signed for one act, in order, and the cards that asked for it.
+    public fileprivate(set) var opened: [OwnerHouseAct] = []
+    public fileprivate(set) var openedOn: [CardId] = []
     public fileprivate(set) var changes: [(route: String, body: JSONObject)] = []
     public fileprivate(set) var reads = 0
     /// The looks at cameras that were asked for, and every other word on one, in order.
@@ -57,6 +60,7 @@
       case "act":
         answer = try encodedHouse(
           await act(JSONDecoder().decode(HouseActRequest.self, from: body)))
+      case "signed": answer = try encodedHouse(await open(fields, device))
       case "read":
         guard case .string(let id)? = fields["part"], let part = part(id) else {
           throw refusal(.notFound)
@@ -72,7 +76,8 @@
           return try encodedHouse(HousePairAnswer(state: .pairing, words: "Adding it."))
         }
         answer = try encodedHouse(add(JSONDecoder().decode(HousePairRequest.self, from: body)))
-      default: answer = try change("\(method) /\(words.joined(separator: "/"))", words, fields)
+      default:
+        answer = try change("\(method) /\(words.joined(separator: "/"))", words, fields, device)
       }
       house?.answers["\(device) \(op)"] = answer
       return answer
@@ -137,6 +142,31 @@
       }
       set(id, request, .set)
       return HouseActAnswer(outcomes: [HouseActOutcome(part: id, result: .confirmed, at: time)])
+    }
+
+    /// One signature is one act, and the server and the program of the house each count its half minute.
+    private func open(_ fields: JSONObject, _ device: DeviceId) async throws -> HouseActAnswer {
+      guard case .houseAct(let body) = try owner(fields, [.houseAct], device) else {
+        throw refusal(.approvalMismatch)
+      }
+      guard let part = part(body.part) else { throw refusal(.notFound) }
+      guard part.name == body.name else { throw refusal(.conflict) }
+      guard time < body.at + 30_000 else { throw refusal(.approvalExpired) }
+      house?.opened.append(body)
+      if case .string(let card)? = fields["card"] { house?.openedOn.append(card) }
+      if house?.holdsActs == true { house?.waiting += 1 }
+      while house?.holdsActs == true { try await Task.sleep(for: .milliseconds(5)) }
+      let ability = HouseAbility(rawValue: body.ability)
+      let setting = HouseSetting(ability: ability, value: body.value)
+      tell(part.id) { part, _ in part.asked = setting }
+      try? await Task.sleep(for: house?.delay ?? .zero)
+      tell(part.id) { part, at in
+        part.state.removeAll { $0.ability == ability }
+        part.state.append(HouseState(ability: ability, value: body.value, at: at, source: .told))
+        part.asked = nil
+      }
+      return HouseActAnswer(
+        outcomes: [HouseActOutcome(part: part.id, result: .confirmed, at: time)])
     }
 
     /// Each thing of a group takes the one value, and each of a scene its own.
@@ -255,8 +285,30 @@
       return HousePairAnswer(state: .added, words: "Added: \(part.name). No room yet.")
     }
 
-    private func change(_ route: String, _ words: [String], _ fields: JSONObject) throws -> Data {
+    /// What was signed for a thing until it is taken back.
+    private func choose(_ id: PartId, _ fields: JSONObject, _ device: DeviceId) throws {
+      guard case .houseChoice(let body) = try owner(fields, [.houseChoice], device),
+        body.part == id
+      else { throw refusal(.approvalMismatch) }
+      houseChanged { view in
+        guard let index = view.parts.firstIndex(where: { $0.id == id }) else { return }
+        switch body.choice {
+        case .always: view.parts[index].choice = .always
+        case .ask: view.parts[index].choice = .ask
+        case nil:
+          (view.parts[index].limits.min, view.parts[index].limits.max) = (body.min, body.max)
+        }
+      }
+    }
+
+    private func change(
+      _ route: String, _ words: [String], _ fields: JSONObject, _ device: DeviceId
+    ) throws -> Data {
       house?.changes.append((route, fields))
+      if words.last == "choice", words.count > 2 {
+        try choose(words[2], fields, device)
+        return Data("{}".utf8)
+      }
       let id = words.last?.removingPercentEncoding ?? ""
       if words.last == "scenes" { return try encodedHouse(saveScene(fields)) }
       if words.dropFirst().first == "groups" || words.dropFirst().first == "rooms" {
@@ -328,6 +380,13 @@
         guard let index = view.parts.firstIndex(where: { $0.id == id }) else { return }
         if case .string(let name)? = fields["name"] { view.parts[index].name = name }
         if case .bool(let alone)? = fields["leaveAlone"] { view.parts[index].leaveAlone = alone }
+        if case .string("never")? = fields["choice"] { view.parts[index].choice = .never }
+        if case .string("ask")? = fields["choice"] { view.parts[index].choice = .ask }
+        if case .object(let limits)? = fields["limits"], case .integer(let min)? = limits["min"],
+          case .integer(let max)? = limits["max"]
+        {
+          (view.parts[index].limits.min, view.parts[index].limits.max) = (Int(min), Int(max))
+        }
         if case .string(let room)? = fields["room"] { view.parts[index].room = room }
         if case .string(let name)? = fields["newRoom"] {
           let room = HouseRoom(id: "rm_\(view.rooms.count)", name: name, order: view.rooms.count)

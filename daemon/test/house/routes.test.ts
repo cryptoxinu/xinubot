@@ -36,6 +36,7 @@ test('house.routes: an app that gives a request 20 seconds hears in time that a 
     wire: (h) =>
       mountHouse({
         house: () => ({ pair: pairing }) as unknown as House,
+        talk: () => ({ signed: () => assert.fail('nothing is signed here') }),
         ...{ store: () => h.store, clock: h.clock, log: () => h.log },
       }),
   });
@@ -57,6 +58,7 @@ test('house.routes: whoever asks again why nothing was added reads the same reas
     wire: (h) =>
       mountHouse({
         house: () => ({ pair: () => Promise.resolve(end) }) as unknown as House,
+        talk: () => ({ signed: () => assert.fail('nothing is signed here') }),
         ...{ store: () => h.store, clock: h.clock, log: () => h.log },
       }),
   });

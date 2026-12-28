@@ -116,15 +116,8 @@ extension HousePart {
   /// The one act that only makes things safer: it needs no signature. It is offered where a tap does not switch, so no
   /// thing has two ways off. Nil when it is so already, and while nobody has said what the thing moves: "off" may be
   /// the button that opens a garage.
-  var safer: (words: String, setting: HouseSetting)? {
+  var safer: Act? {
     if limits.unsaid == true { return nil }
-    func act(_ words: String, _ ability: HouseAbility, _ value: JSONValue) -> (
-      String, HouseSetting
-    )? {
-      let setting = HouseSetting(ability: ability, value: value)
-      let isSo = told(ability).map(setting.isMet) ?? true
-      return moves(ability) && !isSo ? (words, setting) : nil
-    }
     let hasOff = limits.modes?.contains("off") == true
     let modeOff = hasOff ? act("Turn off", .mode, .string("off")) : nil
     if kind == .thermostat { return modeOff }
@@ -138,6 +131,45 @@ extension HousePart {
     case .cooker, .light, .plug, .switch, .fan, .blind, .speaker, .vacuum: off
     default: nil
     }
+  }
+
+  struct Act: Equatable {
+    let words: String
+    let setting: HouseSetting
+  }
+
+  /// Nil when it is so already, and while nobody knows how it is.
+  private func act(_ words: String, _ ability: HouseAbility, _ value: JSONValue) -> Act? {
+    let setting = HouseSetting(ability: ability, value: value)
+    let isSo = told(ability).map(setting.isMet) ?? true
+    return moves(ability) && !isSo ? Act(words: words, setting: setting) : nil
+  }
+
+  /// What opens a way into the house or lets something heat. The owner signs it each time (R-477).
+  var opener: Act? {
+    guard isGuarded, limits.unsaid != true else { return nil }
+    let on = act("Turn on", .power, .string("on"))
+    return switch kind {
+    case .lock: act("Unlock", .lock, .string("unlocked"))
+    case .garage, .gate: act("Open", .cover, .integer(100))
+    case .valve: act("Open", .cover, .integer(100)) ?? act("Open", .power, .string("on"))
+    case .alarm:
+      ["disarmed", "off"].first { limits.modes?.contains($0) == true }
+        .flatMap { act("Disarm", .mode, .string($0)) }
+    case .heater, .cooker, .light, .plug, .switch, .fan, .blind, .speaker, .vacuum: on
+    default: nil
+    }
+  }
+
+  /// The owner says of it what bots and routines may do.
+  var hasChoice: Bool {
+    isGuarded && limits.unsaid != true && ![.camera, .thermostat, .sensor].contains(kind)
+  }
+
+  /// Between which targets it is set without a signature, in tenths of a degree.
+  var targets: ClosedRange<Int> {
+    let least = limits.min ?? 160
+    return least...max(least, limits.max ?? 250)
   }
 }
 

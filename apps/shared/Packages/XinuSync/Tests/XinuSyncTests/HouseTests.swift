@@ -260,6 +260,49 @@ private struct Story: Decodable {
     #expect(await frames.next() == nil)
   }
 
+  /// "Unlock" asks for the face with its own words, and what is signed is this act, of this moment, for this door.
+  @Test func anUnlockIsSignedAndSentAtOnce() async throws {
+    let door = lamp
+    let locked = HouseState(ability: .lock, value: .string("locked"), at: 0, source: .told)
+    await daemon.turn {
+      $0.house = FakeHouse(home())
+      $0.houseChanged { view in
+        (view.parts[0].name, view.parts[0].kind, view.parts[0].class) = (
+          "Front door", .lock, .guarded
+        )
+        (view.parts[0].abilities, view.parts[0].state) = ([.lock], [locked])
+      }
+    }
+    let device = try await Device(daemon, id: "dev_01JZ0000000000000000000001")
+    let workspace = try await device.open()
+    let unlocked = HouseSetting(ability: .lock, value: .string("unlocked"))
+    var signed = 0
+    // Without a signature the server moves nothing.
+    #expect(try await workspace.act(door, unlocked).outcomes.map(\.result) == [.refused])
+    let answer = try await workspace.open(
+      door, named: "Front door", unlocked, reason: "Unlock Front door", card: "crd_1"
+    ) { signed += 1 }
+    #expect(answer.outcomes.map(\.result) == [.confirmed] && signed == 1)
+    #expect(device.vault.state.withLock { $0.prompts } == ["Unlock Front door"])
+    let body = try #require(await daemon.house?.opened.first)
+    #expect(body.part == door && body.name == "Front door" && body.ability == "lock")
+    #expect(body.value == .string("unlocked") && body.at > 0)
+    #expect(await daemon.house?.openedOn == ["crd_1"])
+    #expect(try await workspace.readHouse().parts[0].state[0].value == .string("unlocked"))
+
+    // With no way to the server nobody is asked for a face.
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    await #expect(throws: HouseError.notSent) {
+      try await workspace.open(door, named: "Front door", unlocked, reason: "Unlock Front door")
+    }
+    #expect(device.vault.state.withLock { $0.prompts.count } == 1)
+    #expect(await daemon.house?.opened.count == 1)
+  }
+
   @Test func aChangeAndANewLinkAreSaid() async throws {
     let workspace = try await open()
     var news = workspace.house.news.makeAsyncIterator()

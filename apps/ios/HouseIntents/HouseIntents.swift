@@ -15,7 +15,7 @@ extension AppIntent {
     case .failed: throw HouseTrouble(words: said.words)
     case .needsApp:
       try await continueInForeground("\(said.words)", alwaysConfirm: false)
-      door.open()
+      door.open(ask)
       return said.words
     }
   }

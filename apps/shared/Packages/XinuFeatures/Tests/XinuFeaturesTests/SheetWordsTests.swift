@@ -83,6 +83,27 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
   }
 
+  /// What the owner lets happen without a signature from now on. Each sheet says who may do it, and what stays closed.
+  @Test func thePillsOfWhatBotsMayOpen() {
+    func choice(
+      _ choice: OwnerHouseChoice.Choice?, _ min: Int? = nil, _ max: Int? = nil
+    ) -> OwnerBody {
+      .houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Front door",
+          choice: choice, min: min, max: max))
+    }
+    #expect(OwnerWords.title(choice(.always)) == "Let your bots work Front door")
+    #expect(OwnerWords.act(choice(.always)) == "Allow")
+    #expect(OwnerWords.fields(choice(.always)).contains { $0.name == "Never" })
+    #expect(OwnerWords.title(choice(.ask)) == "Let your bots ask to work Front door")
+    #expect(OwnerWords.act(choice(.ask)) == "Let them ask")
+    let wider = choice(nil, 160, 285)
+    #expect(OwnerWords.title(wider) == "Let Front door be set between 16° and 28.5°")
+    #expect(OwnerWords.act(wider) == "Allow")
+    #expect(OwnerWords.fields(wider).contains { $0.name == "Beyond that" })
+  }
+
   /// The sheet for the picture says that the sound stays off, and both name the other people.
   @Test func thePillsOfACamera() {
     let picture = { (on: Bool) in

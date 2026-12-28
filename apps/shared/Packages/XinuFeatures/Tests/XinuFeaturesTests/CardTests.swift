@@ -162,6 +162,36 @@ private let makers: [String: [String]] = {
     #expect(RuleText.change(rule, span, to: same) == nil, "what stands there already")
   }
 
+  /// The door stays shut with the main answer, and the quiet one asks for the face.
+  @Test func aDoorIsOpenedByASignatureOnItsCard() throws {
+    func actions(_ body: CardRecord.Body) -> [CardAction] {
+      catalog.actions(samples.card(body), CardStatus())
+    }
+    func titles(_ body: CardRecord.Body) -> [String] {
+      actions(body).map { String(localized: $0.title) }
+    }
+    let door = actions(Samples.opening())
+    #expect(door.map(\.id) == ["no", "open"] && door.map(\.style) == [.main, .plain])
+    guard case .atHome = door.first?.effect, case .openAtHome(let what)? = door.last?.effect else {
+      throw WrongBody()
+    }
+    #expect(what.name == "Front door" && what.reason == "Unlock Front door")
+    #expect(what.setting == HouseSetting(ability: .lock, value: .string("unlocked")))
+    #expect(titles(Samples.opening()) == ["Keep locked", "Unlock once"])
+    let shut = HouseSetting(ability: .cover, value: .integer(0))
+    let open = HouseSetting(ability: .cover, value: .integer(100))
+    #expect(
+      titles(Samples.opening("Garage door", .garage, now: shut, to: open))
+        == ["Keep closed", "Open once"])
+    let warm = HouseSetting(ability: .target, value: .integer(280))
+    #expect(
+      titles(Samples.opening("Heating", .thermostat, now: warm, to: warm))
+        == ["Leave it", "Set 28° once"])
+    let off = HouseSetting(ability: .mode, value: .string("disarmed"))
+    #expect(
+      titles(Samples.opening("Alarm", .alarm, now: off, to: off)) == ["Keep armed", "Disarm once"])
+  }
+
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
   @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
     let now = Date.now.millis

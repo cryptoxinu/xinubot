@@ -87,6 +87,21 @@
     public static let askDo = HouseAsk(
       kind: .do, parts: [housePart(3), housePart(4), housePart(7)],
       set: [HouseSetting(ability: .power, value: .string("off"))])
+    /// What a bot may not do by itself: the owner signs it on the card.
+    public static func opening(
+      _ name: String = "Front door", _ kind: HouseKind = .lock, icon: String = "lock",
+      now: HouseSetting = HouseSetting(ability: .lock, value: .string("locked")),
+      to setting: HouseSetting = HouseSetting(ability: .lock, value: .string("unlocked")),
+      line: String = "Unlock Front door?"
+    ) -> CardRecord.Body {
+      .house(
+        HouseCard(
+          line: line,
+          parts: [
+            HouseCardPart(
+              id: housePart(2), name: name, kind: kind, icon: icon, room: "Hall", state: now)
+          ], ask: HouseAsk(kind: .sign, parts: [housePart(2)], set: [setting])))
+    }
     /// The thing with this number in `SampleHouse.design`.
     public static func housePart(_ number: Int) -> PartId {
       "prt_01JZ000000000000000000000\(number)"

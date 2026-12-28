@@ -571,6 +571,24 @@ import XinuSync
     #expect(texts(page(text)) == texts(page(nil)) + own)
   }
 
+  @Test func theSheetOfADoorThatBotsMayOpen() {
+    let body = { (choice: OwnerHouseChoice.Choice?, min: Int?, max: Int?, name: String) in
+      OwnerBody.houseChoice(
+        OwnerHouseChoice(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", part: "", name: name, choice: choice,
+          min: min, max: max))
+    }
+    expectAlike(
+      "house-choice-sheet",
+      VStack(alignment: .leading, spacing: Space.xxl) {
+        OwnerPage(
+          request: body(.always, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(.ask, nil, nil, "Front door"), change: nil, warning: nil)
+        OwnerPage(request: body(nil, 160, 280, "Heating"), change: nil, warning: nil)
+      }
+      .padding(.horizontal, Space.page))
+  }
+
   @Test func theSheetOfFullAccess() {
     let body = OwnerBody.policy(
       OwnerPolicy(

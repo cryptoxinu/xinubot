@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuRooms
 import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
@@ -27,6 +28,20 @@ enum OwnerWords {
       resume.only == nil ? "Let Xinu Bot work again" : "Do not restart the Mac"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .houseAct(let act):
+      switch act.ability {
+      case "lock": "Unlock \(act.name)"
+      case "cover": "Open \(act.name)"
+      default: "Set \(act.name) once"
+      }
+    case .houseChoice(let thing):
+      if let (least, most) = limits(thing) {
+        "Let \(thing.name) be set between \(least) and \(most)"
+      } else if thing.choice == .always {
+        "Let your bots work \(thing.name)"
+      } else {
+        "Let your bots ask to work \(thing.name)"
+      }
     case .houseCamera(let camera):
       "Switch \(camera.on ? "on" : "off") the picture of \(camera.name)"
     case .houseCameraSound(let camera):
@@ -72,6 +87,8 @@ enum OwnerWords {
     case .resume(let resume): resume.only == nil ? "Let it work" : "Do not restart it"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
+    case .houseAct(let act): act.ability == "lock" ? "Unlock" : "Do this once"
+    case .houseChoice(let thing): thing.choice == .ask ? "Let them ask" : "Allow"
     case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"
     case .houseCameraSound(let camera): camera.on ? "Switch on" : "Switch off"
     case .siteFill: "Sign in"
@@ -103,6 +120,11 @@ enum OwnerWords {
   private static let others =
     "Other people may be seen and heard here. In many places they must know of it, above all where there is sound."
 
+  private static func limits(_ thing: OwnerHouseChoice) -> (String, String)? {
+    guard let min = thing.min, let max = thing.max else { return nil }
+    return (HouseSigned.degrees(min), HouseSigned.degrees(max))
+  }
+
   /// As the address itself has it: letters of another alphabet would pass for the site that they imitate.
   private static func site(_ fill: OwnerSiteFill) -> String {
     URLComponents(string: fill.address)?.encodedHost ?? fill.address
@@ -127,6 +149,28 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .houseAct(let act): [("Thing", act.name)]
+      case .houseChoice(let thing) where thing.choice == .always:
+        [
+          ("Thing", thing.name),
+          ("Your bots", "Open it or turn it on when you ask them to, without a signature"),
+          ("Your routines", "Do the same when you arrive, if you signed the routine"),
+          ("Never", "A bot that has read text from outside. It cannot even ask you"),
+        ]
+      case .houseChoice(let thing) where thing.choice == .ask:
+        [
+          ("Thing", thing.name),
+          (
+            "Your bots",
+            "Show you a card when you ask them to open it or turn it on, and you sign it each time"
+          ),
+        ]
+      case .houseChoice(let thing):
+        [
+          ("Thing", thing.name),
+          ("Who can set it", "You, your bots and your routines, without a signature"),
+          ("Beyond that", "You sign each time"),
+        ]
       case .houseCamera(let camera):
         camera.on
           ? [

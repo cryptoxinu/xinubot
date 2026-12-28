@@ -95,7 +95,7 @@ import XinuSync
   /// Under its tile, and inside the page also at its right edge and its foot.
   @Test(
     .enabled(if: Size.target != Size.touch, "a phone opens a sheet; runs on GitHub's Mac"),
-    arguments: ["Big lamp", "Shelf strip", "Heating"])
+    arguments: ["Big lamp", "Shelf strip", "Heating", "Front door"])
   func aThingUnderItsTile(name: String) {
     let model = model(.design()) { _, model in model.opened = SampleHouse.design().id(name) }
     check(
@@ -160,7 +160,7 @@ import XinuSync
         Hairline()
       }
     }
-    check(sheets.padding(Space.page), "held", size, width: 393)
+    check(sheets.padding(Space.page), "held", size, width: 393, hasMenu: true)
   }
 
   @Test func aLockThatCanBeLocked() {
@@ -170,6 +170,27 @@ import XinuSync
     check(
       PartView(model: model, part: model.part(house.id("Front door"))!).padding(Space.page),
       "held-unlocked", width: 393)
+  }
+
+  /// What the owner may open, with each of the three answers to what bots may do.
+  @Test(arguments: Self.sizes) func whatOnlyTheOwnerOpens(size: DynamicTypeSize) {
+    var house = SampleHouse.design()
+    house.change("Garage door") {
+      $0.limits.tellsOnly = nil
+      $0.choice = .always
+    }
+    house.change("Coffee machine") {
+      $0.class = .guarded
+      $0.choice = .never
+    }
+    let model = model(house)
+    let sheets = VStack(spacing: Space.xxl) {
+      ForEach(["Garage door", "Coffee machine"], id: \.self) { name in
+        PartView(model: model, part: model.part(house.id(name))!)
+        Hairline()
+      }
+    }
+    check(sheets.padding(Space.page), "held-guarded", size, width: 393, hasMenu: true)
   }
 
   @Test(arguments: Self.sizes) func speakers(size: DynamicTypeSize) {

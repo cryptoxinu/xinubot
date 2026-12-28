@@ -108,6 +108,7 @@ private let evening = "grp_01JZ0000000000000000000001"
   @Test func theAddressOfTheRoomsOpensThem() {
     #expect(AppLink(URL(string: "xinubot://rooms")!) == .rooms)
     #expect(AppLink(AppLink.rooms.url) == .rooms)
-    #expect(AppLink(URL(string: "xinubot://rooms/prt_1")!) == nil)
+    #expect(AppLink(AppLink.part("prt_1").url) == .part("prt_1"))
+    #expect(AppLink(URL(string: "xinubot://rooms/prt_1/open")!) == nil)
   }
 }

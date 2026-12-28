@@ -112,7 +112,11 @@ export async function rulesLab(
     /** The owner sets a thing to Always, or widens its limits, with their signature. */
     chooses(n: number, name: string, choice: Parameters<ReturnType<typeof ownerOf>['signsChoice']>[2]): void {
       owner ??= ownerOf({
-        ...{ store: { tx: b.tx, readTx: b.read }, clock: b.clock, authorities: the(authorities) },
+        ...{
+          store: { tx: (f) => b.tx(f), readTx: (f) => b.read(f) },
+          clock: b.clock,
+          authorities: the(authorities),
+        },
       });
       const by = owner.signsChoice(n, name, choice);
       b.tx((x) => b.port('house').edits.choose(x, parseSignedBody(by.body, ['house_choice']), by));
