@@ -341,6 +341,84 @@ import XinuVaultBox
     await one.close()
   }
 
+  private func restored(_ ids: [ItemId]) async throws -> (Device, Workspace) {
+    let items = ["itm_1", "itm_2", "itm_3"].map { id in
+      var item = login(id, ids.contains(id) ? .always : .ask)
+      item.lastSigned = VaultSignedScope(places: [shop], everyBot: true, bots: [])
+      return item
+    }
+    let (device, one) = try await first(items)
+    await daemon.restoreVault()
+    one.secrets.refresh()
+    try await eventually("the reminders") { one.secrets.content.wereAlways == ids }
+    return (device, one)
+  }
+
+  /// The same rows with a different scope, a replacement, or one more checked row.
+  @Test(arguments: [["itm_1", "itm_2"], ["itm_1", "itm_3"], ["itm_1", "itm_2", "itm_3"]])
+  func turnOnStopsWhenTheReviewChangesDuringApproval(_ refreshed: [ItemId]) async throws {
+    let original = ["itm_1", "itm_2"]
+    let (device, one) = try await restored(original)
+    let desk = try #require(one.secrets)
+    let reviewed = original.compactMap(desk.item)
+    let (pending, approve) = AsyncStream<Void>.makeStream()
+    defer { approve.finish() }
+    device.vault.state.withLock { $0.whileAsked = { for await _ in pending {} } }
+    let turning = Task { try await desk.turnOn(reviewed, reason: "Turn on again.") }
+    try await eventually("the prompt is up") { prompts(device).count == 1 }
+    await daemon.turn {
+      $0.room.wereAlways = refreshed
+      if refreshed == original {
+        $0.room.kept[1].item.lastSigned = VaultSignedScope(
+          places: [shop], everyBot: false, bots: ["mara"])
+      }
+    }
+    desk.refresh()
+    try await eventually("the selection changed under the prompt") {
+      desk.content.wereAlways.compactMap(desk.item) != reviewed
+    }
+    approve.finish()
+    await #expect(throws: VaultProblem.changed) { try await turning.value }
+    #expect(await daemon.seen.allSatisfy { !$0.path.hasSuffix("/choice") })
+    #expect(await daemon.openToTheMac.isEmpty)
+    #expect(await daemon.room.wereAlways == refreshed)
+    await one.close()
+  }
+
+  /// The first choice has taken effect before its answer arrives. The third row was unchecked.
+  @Test(arguments: [false, true])
+  func turnOnRechecksTheRemainingChoices(changeSecond: Bool) async throws {
+    let (device, one) = try await restored(["itm_1", "itm_2", "itm_3"])
+    let desk = try #require(one.secrets)
+    let reviewed = ["itm_1", "itm_2"].compactMap(desk.item)
+    await daemon.turn { $0.holdsAnswer = "/vault/items/itm_1/choice" }
+    let turning = Task { try await desk.turnOn(reviewed, reason: "Turn on again.") }
+    try await eventually("the first choice took effect") { await daemon.waiting == 1 }
+    if changeSecond {
+      await daemon.turn { $0.room.wereAlways = ["itm_3"] }
+    }
+    desk.refresh()
+    try await eventually("the first choice reached the list") {
+      desk.item("itm_1")?.choice == .always
+        && desk.content.wereAlways == (changeSecond ? ["itm_3"] : ["itm_2", "itm_3"])
+    }
+    await daemon.letGo()
+    if changeSecond {
+      await #expect(throws: VaultProblem.changed) { try await turning.value }
+      #expect(await posted("/vault/items/itm_2/choice") == 0)
+      #expect(await daemon.openToTheMac == ["itm_1"])
+    } else {
+      #expect(try await turning.value.isEmpty)
+      #expect(await posted("/vault/items/itm_2/choice") == 1)
+      #expect(await daemon.openToTheMac == ["itm_1", "itm_2"])
+    }
+    #expect(prompts(device).count == 1)
+    #expect(await posted("/vault/items/itm_1/choice") == 1)
+    #expect(await posted("/vault/items/itm_3/choice") == 0)
+    #expect(await daemon.room.wereAlways == ["itm_3"])
+    await one.close()
+  }
+
   // MARK: Put back
 
   /// "Put back" needs no face for ten minutes. After that the device opens the owner's own words.
