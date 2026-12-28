@@ -5,8 +5,11 @@ import { XinuError } from '../errors.ts';
 import { openThread } from '../gateway/open-thread.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Attempts, BY } from './attempts.ts';
+import { hasJob, putAside, stopsByWord } from './beside-job.ts';
 import { short, tell } from './notices.ts';
 import type { HeldRequests, OutsideRequest } from './ports.ts';
 import type { Sessions } from './sessions.ts';
@@ -35,8 +38,10 @@ export class Held implements HeldRequests {
   readonly #h: () => Host;
   readonly #sessions: Sessions;
   readonly #attempts: Attempts;
+  readonly #newId: ReturnType<typeof idMaker>;
 
-  constructor(o: { host: () => Host; sessions: Sessions; attempts: Attempts }) {
+  constructor(o: { host: () => Host; sessions: Sessions; attempts: Attempts; clock: Clock }) {
+    this.#newId = idMaker(o.clock);
     this.#h = o.host;
     this.#sessions = o.sessions;
     this.#attempts = o.attempts;
@@ -49,10 +54,20 @@ export class Held implements HeldRequests {
       this.#attempts.note(t, { ...from, kind: 'blocked', done: 'You blocked them, so it was thrown away.' });
       return null;
     }
+    if (stopsByWord(t, this.#h(), q)) return null;
     const blocks = q.blocks.map((b) =>
       b.type === 'text' ? { ...b, text: t.clean(b.text, null), inputKind: 'typed' as const } : b,
     );
     return this.#keep(t, { ...from, bot, space, blocks });
+  }
+
+  besideJob(r: Reader, threadId: string, proof: string | undefined): ReturnType<HeldRequests['besideJob']> {
+    if (proof?.startsWith('closed:') !== true || !hasJob(r, threadId)) return null;
+    return (t, messageId) => {
+      const runId = putAside(t, this.#h(), threadId, () => this.#newId('run'));
+      this.holdMessage(t, messageId);
+      return runId;
+    };
   }
 
   holdMessage(t: Tx, messageId: string): string | null {
@@ -127,11 +142,7 @@ export class Held implements HeldRequests {
   ): { threadId: string; messageId: string; runId: string } {
     const row = this.#waiting(t, id, deviceId);
     const blocks = JSON.parse(String(row['blocks'])) as MessageBlock[];
-    const proof = this.#sessions.proofOf(t, { deviceId, op, threadId: id, words: asksOf(blocks), session });
-    if (proof === null || !proof.startsWith('session:'))
-      throw new XinuError('policy_blocked', 'Open the app with your face or finger first', {
-        reason: 'app_closed',
-      });
+    this.#sessions.proofOf(t, { deviceId, op, threadId: id, words: asksOf(blocks), session });
     const [bot, space] = [String(row['bot']), String(row['space'])];
     const threadId = typeof row['thread_id'] === 'string' ? row['thread_id'] : this.#threadFor(t, bot, space);
     this.#h().optional('roster')?.require(t, bot, space);

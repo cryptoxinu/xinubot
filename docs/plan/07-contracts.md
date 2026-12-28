@@ -70,6 +70,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `owner_pin` | `id` (always 1), `salt`, `hash`. One row or none. The hash is made with a secret of the installation that no backup holds, so the PIN of a restored copy opens nothing |
 | `held_requests` | `id`, `way`, `who`, `address?`, `device_id?`, `bot`, `space`, `thread_id?`, `source_message?` (unique), `blocks` (json; empty once decided), `state` (waiting, carried, not_me, over), `until`, `decided_by?`, `decided_at?`. What was asked with the app closed (R-704) |
 | `owner_attempts` | `id`, `way`, `kind` (held, wrong_pin, face_failed, new_device, imitator, harmful, blocked), `who`, `address?`, `asked?`, `device_id?`, `held_id?`, `done`, `count`, `at`. The page "Who tried"; alike tries share a row |
+| `standing_orders` | `bot`, `automation`, `own_id`, `digest`, `tool`, `operation`, `account?`, `people`, `key_id`, `message_id`, `revoked_at?`. What a routine may do each time without a question, as the owner ordered it with the routine in their open app. It counts for that plan alone and goes with the routine and with the key |
 | `blocked_ways` | `way`, `address`. Nothing from there is held or told any more |
 | `push_tokens` | `device_id`, `kind` (alert, live_activity), `token` (unique), `environment`, `topic`, `push_key`, `run_id?` |
 | `threads` | `id`, `bot`, `space` (fixed for the life of the thread), `title`, `session_no`, `model_choice?` (`writing`: this thread talks with the stronger model), `labels` (json), `taint_sources` (json: the steps that set a label), `private_to?` (one device id: only that device is given the thread, R-127), `archived_at?` (it is put away), `pinned_at?` and `asleep_until?` (neither while it is put away), `forked_from?`, `forked_message?`, `forked_seq?` (the talk that this one goes on from, the last message of it that belongs here, and the event of that; fixed, and of the same bot, space and device) |
@@ -309,7 +310,7 @@ content stays until it has.
 | Errands | `errands.address`, `.purpose`, `.for_id`, `.origin`, `.proposed_by`, `.plan`, `.record`, `.outcome`, `.reference`, `.proof`, `errand_lines.label`, `.value`, `.source` |
 | Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description` |
 | The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
-| The lock | `owner_pin.salt`, `.hash`, `held_requests.who`, `.address`, `.blocks`, `owner_attempts.who`, `.address`, `.asked`, `blocked_ways.address` |
+| The lock | `owner_pin.salt`, `.hash`, `held_requests.who`, `.address`, `.blocks`, `owner_attempts.who`, `.address`, `.asked`, `blocked_ways.address`, `standing_orders.people` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state`, `view_examples.wish` |
 
 ## 3. Events

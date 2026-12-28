@@ -70,6 +70,25 @@ CREATE TABLE owner_attempts (
 ) STRICT;
 CREATE INDEX owner_attempts_at ON owner_attempts (at);
 
+-- "Every Friday mail Mira the report", ordered in the open app: what the routine may do each time without a question. It counts
+-- for the plan of `digest` alone and hangs on the key of the device in which it was ordered, as on a signature of it.
+CREATE TABLE standing_orders (
+  bot TEXT NOT NULL,
+  automation TEXT NOT NULL,
+  own_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  account TEXT,
+  people TEXT NOT NULL CHECK (json_valid(people)),
+  key_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (bot, automation) REFERENCES automations (bot, slug) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX standing_orders_routine ON standing_orders (bot, automation) WHERE revoked_at IS NULL;
+
 CREATE TABLE blocked_ways (
   way TEXT NOT NULL,
   address TEXT NOT NULL,

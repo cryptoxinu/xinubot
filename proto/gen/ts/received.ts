@@ -3627,6 +3627,7 @@ export interface LetBackRequest {
 
 /** `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  isOn: boolean;
   idleMinutes: number;
   alsoPin: boolean;
   passcode: boolean;

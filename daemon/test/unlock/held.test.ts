@@ -47,7 +47,7 @@ test('unlock.held: what comes with the app closed waits, with one notice that sa
   assert.equal(shown?.['asks'], 'pay the plumber');
   assert.equal(shown?.['who'], 'You, by text (+12125550101)');
   // The yes is a proof out of an open app, over the words that the owner read.
-  await assert.rejects(app.carry(id, 'pay the plumber'), { code: 'policy_blocked' });
+  await assert.rejects(app.carry(id, 'pay the plumber'), { code: 'needs_approval' });
   await app.open();
   await assert.rejects(app.carry(id, 'pay the painter'), { code: 'bad_signature' });
   const { threadId } = await app.carry(id, 'pay the plumber');

@@ -26,14 +26,16 @@ import { requireTheirs } from '../gateway/held.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
-import { type RouteInput, mount } from '../routes.ts';
+import type { RouteId } from '@xinu/proto';
+import { type RouteHandler, type RouteInput, mount as mountRoute } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import type { Attempts } from './attempts.ts';
 import type { Held } from './held.ts';
 import type { Hashed, Pin, Tried } from './pin.ts';
 import { endPaused } from './paused.ts';
 import { type OpenedBy, type Sessions, isPoint } from './sessions.ts';
-import { GOES_ON, HARMLESS, RINGS, lockSettings, setLock } from './settings.ts';
+import { LOCK } from './open.ts';
+import { GOES_ON, HARMLESS, RINGS, isLockOn, lockSettings, setLock } from './settings.ts';
 
 export interface LockParts {
   host: () => Host;
@@ -61,6 +63,25 @@ const need = <T>(v: T | null): T => {
   if (v === null) throw new XinuError('needs_approval', 'the owner signs this with their face or finger');
   return v;
 };
+
+/** In a build without the lock an app hears that there is none, as from an older Mac, and works as it did. */
+const requireLock = (): void => {
+  if (!LOCK.open) throw new XinuError('unsupported', 'This Xinu Bot has no lock for its apps yet');
+};
+function mount<Q extends RouteInput, R>(route: RouteId, r: RouteHandler<Q, R>): void {
+  const { prepare } = r;
+  mountRoute<Q, R>(route, {
+    ...r,
+    prepare(q, c) {
+      requireLock();
+      return prepare === undefined ? Promise.resolve(null) : prepare(q, c);
+    },
+    handle(t, q, c, prepared) {
+      requireLock();
+      return r.handle(t, q, c, prepared);
+    },
+  });
+}
 
 /** The lock of the owner's apps: sessions, the PIN, what waits, and who tried (R-703, R-704). */
 export function mountLock(p: LockParts): void {
@@ -134,6 +155,8 @@ export function mountLock(p: LockParts): void {
       if (kind !== 'phone' && kind !== 'mac')
         throw new XinuError('unsupported', 'only an app opens with a face, a finger or a PIN');
       const s = lockSettings(t);
+      if (!s.isOn)
+        throw new XinuError('unsupported', 'You have switched the lock off', { reason: 'lock_off' });
       const hasPin = pin.isSet(t);
       const wait = pin.held(t, deviceId);
       // Ten wrong PINs lock the device for the face too: whoever typed them may have both.
@@ -202,11 +225,12 @@ export function mountLock(p: LockParts): void {
 
   mount<RouteInput<SignedOperation>, JsonObject>('POST /lock/settings', {
     handle(t, _, c) {
-      const { idleMinutes, alsoPin, passcode, pausesStanding } = need(signedOf(c, 'lock'));
+      const { isOn, idleMinutes, alsoPin, passcode, pausesStanding } = need(signedOf(c, 'lock'));
       requireBoth(t, c.deviceId);
       if (alsoPin && !pin.isSet(t)) throw new XinuError('invalid_argument', 'set a PIN first');
-      const all = { idleMinutes, alsoPin, passcode, pausesStanding };
+      const all = { isOn, idleMinutes, alsoPin, passcode, pausesStanding };
       setLock(t, all, h().clock.now());
+      if (!isLockOn(t)) sessions.endEvery(t);
       noted(t, { lock: 'settings', deviceId: c.deviceId, ...all });
       return ok;
     },

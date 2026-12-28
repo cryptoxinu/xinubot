@@ -98,6 +98,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'find_picks',
   // Which device ten wrong PINs have locked, who tried, and whom the owner has blocked.
   ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
+  // What the owner ordered with a routine. It hangs on a key, which is judged each time.
+  'standing_orders',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
 ]);

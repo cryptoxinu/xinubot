@@ -901,7 +901,7 @@ export interface OwnerUnlock {
   sessionPub: string;
 }
 
-/** How the lock of the apps works. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open. */
+/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open. */
 export interface OwnerLock {
   v: 1;
   kind: "lock";
@@ -909,6 +909,7 @@ export interface OwnerLock {
   epoch: number;
   deviceId: string;
   nonce: string;
+  isOn: boolean;
   idleMinutes: number;
   alsoPin: boolean;
   passcode: boolean;
@@ -4466,6 +4467,7 @@ export interface LetBackRequest {
 
 /** `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
+  isOn: boolean;
   idleMinutes: number;
   alsoPin: boolean;
   passcode: boolean;

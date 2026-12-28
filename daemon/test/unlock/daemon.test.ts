@@ -41,7 +41,8 @@ async function lab(t: TestContext): Promise<{ d: WholeDaemon; app: OpenApp; rout
   return {
     d,
     app: new OpenApp(d.phone, () => d.host.clock.now()),
-    routines: () => d.rows('SELECT slug FROM automations').map((r) => r['slug']),
+    // A new installation has two of its own.
+    routines: () => d.rows("SELECT slug FROM automations WHERE slug = 'page'").map((r) => r['slug']),
   };
 }
 const asked = (d: WholeDaemon): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
@@ -89,7 +90,7 @@ test('unlock.daemon: with “Pause these too” nothing goes out alone while no 
   assert.equal(rests(), false, 'the owner has chosen nothing');
   await d.phone.change('POST', '/lock/settings', {
     authority: d.phone.own({
-      ...{ kind: 'lock', idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: true },
+      ...{ kind: 'lock', isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: true },
     }) as unknown as JsonObject,
   });
   assert.equal(rests(), true);

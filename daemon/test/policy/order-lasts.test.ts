@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { setClosedHold } from '../../src/policy/closed-app.ts';
+import type { SessionAsked } from '../../src/policy/session-reader.ts';
+import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
+import type { ProposedAction, SessionOrder, StandingAct } from '../../src/policy/types.ts';
+import { LOCK } from '../../src/unlock/open.ts';
+import { type Call, mail, mcp, send } from '../fakes/fixture-tools.ts';
+import { TAINTED, policyStart } from '../support/policy-start.ts';
+
+// R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
+// ordered with it. The model reads the words; here it says what a test gives it.
+
+LOCK.open = true;
+const HOUR = 60 * 60_000;
+const OPEN = 'session:ses_of_the_phone';
+const WORDS = 'Collect the offers, then send Mira the summary and make a ticket for it';
+
+async function lab(t: TestContext, keeper: () => void = () => undefined) {
+  const model = { asked: 0, isDown: false, act: '', receivers: ['Mira'] };
+  const p = await policyStart(t, {
+    readSession(q: SessionAsked): Promise<SessionOrder | null> {
+      model.asked += 1;
+      if (model.isDown) return Promise.reject(new Error('no model answers'));
+      const message = q.said.at(-1)?.id ?? '';
+      const act = model.act !== '' ? model.act : q.people.length > 0 ? 'send' : 'make';
+      return Promise.resolve({ message, act, receivers: model.receivers, time: 'now' });
+    },
+    wire() {
+      setClosedHold(keeper);
+    },
+  });
+  p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+         VALUES (?, 'work', 'person', 'Mira', '["mira@example.com"]', 0, 'owner', ?, 0)`,
+      )
+      .run([
+        p.newId('ent'),
+        JSON.stringify({ spaces: [], private: false, untrusted: false, privateSources: [] }),
+      ]),
+  );
+  const to = (who: string, text = 'The summary'): Call => send(mail(p.mail, { to: [who] }), text);
+  return { p, model, to, ticket: mcp(p.server, { do: 'create' }) };
+}
+const rule = (d: { answer: string; rules: { ruleId: string }[] }): string =>
+  `${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`;
+
+test('policy.lasts: an order has force long after the app was closed, over legs, helpers and a restart', async (t) => {
+  const { p, to, ticket } = await lab(t);
+  const w = await p.atWork({ words: WORDS, proof: OPEN, mode: 'ask' });
+  const { id } = w.run;
+  // The app was closed long ago: its session is not even a row any more.
+  assert.equal(p.read((r) => r.prepare('SELECT count(*) AS n FROM unlock_sessions').get())?.['n'], 0);
+  await p.clock.advance(20 * 60_000);
+  assert.equal(rule(await p.judge(w.ctx, to('mira@example.com'))), 'allow order.session');
+  const helper = p.child(id);
+  p.tx((x) => x.prepare('UPDATE runs SET leg = 7 WHERE id = ?').run([id]));
+  await p.crash();
+  await p.clock.advance(50 * HOUR);
+  for (const run of [p.run(id), p.run(helper)]) {
+    assert.equal(rule(await p.judge({ run }, to('mira@example.com'))), 'allow order.session', run.id);
+    assert.equal(rule(await p.judge({ run }, ticket)), 'allow order.session', run.id);
+    assert.equal((await p.judge({ run }, to('sam@known.example'))).answer, 'ask', 'and no more than that');
+  }
+});
+
+test('policy.lasts: an order is read once for each kind of act, however many follow', async (t) => {
+  const { p, model, to, ticket } = await lab(t);
+  const w = await p.atWork({ words: WORDS, proof: OPEN, mode: 'ask' });
+  for (let i = 0; i < 5; i++) await p.judge(w.ctx, ticket);
+  await p.judge(w.ctx, to('mira@example.com'));
+  await p.judge(w.ctx, to('sam@known.example'));
+  assert.equal(model.asked, 2);
+  await w.end();
+});
+
+test('policy.fault: a reader that is down leaves the question on a card', async (t) => {
+  const { p, model, to } = await lab(t);
+  model.isDown = true;
+  const w = await p.atWork({ words: WORDS, proof: OPEN, mode: 'ask' });
+  assert.equal((await p.judge(w.ctx, to('mira@example.com'))).answer, 'ask');
+  await w.end();
+});
+
+test('policy.fault: what cannot be kept for the owner is asked on a card, also where everything may run', async (t) => {
+  const { p, ticket } = await lab(t, () => {
+    throw new Error('the disk is full');
+  });
+  const w = await p.atWork({ words: WORDS, proof: 'closed:siri', mode: 'run_everything' });
+  assert.match(rule(await p.judge(w.ctx, ticket)), /^ask .*floor\.while_closed/);
+  await w.end();
+});
+
+test('policy.lasts: after a word from a closed app, what the owner orders is done and the rest asks', async (t) => {
+  const { p, to } = await lab(t);
+  const thread = p.thread();
+  const w = await p.atWork({ thread, words: 'What is new', proof: 'closed:siri', mode: 'run_everything' });
+  assert.equal(rule(await p.judge(w.ctx, to('mira@example.com'))), 'block hold.closed');
+  p.tx((x) => {
+    const said = x.acceptOwnerMessage({
+      ...{ deviceId: p.phone.deviceId, clientOpId: 'op-open', threadId: thread, proof: OPEN },
+      blocks: [{ type: 'text', text: 'Now send Mira the summary', inputKind: 'typed' }],
+    });
+    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, said.messageId]);
+  });
+  assert.equal(rule(await p.judge(w.ctx, to('mira@example.com'))), 'allow order.session');
+  assert.match(rule(await p.judge(w.ctx, to('sam@known.example'))), /^ask .*floor\.while_closed/);
+  await w.end();
+});
+
+test('policy.routine: a routine does each time what the owner ordered with it, and nothing else', async (t) => {
+  const { p, model, to } = await lab(t);
+  model.act = 'mail';
+  const acts: StandingAct[] = [
+    { tool: 'fixture_send', operation: 'send', account: p.mail, people: ['mira@example.com'] },
+  ];
+  const routine = { bot: 'primary', automation: 'friday' };
+  p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO automations (bot, slug, own_id, file_sha, version, approved_version, approved_digest, enabled,
+           priority, provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro,
+           created_at)
+         VALUES ('primary', 'friday', 'own-1', 'x', 1, 1, 'plan-1', 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 0, 0, 0)`,
+      )
+      .run(),
+  );
+  // What makes the routine names whom it writes to, so they have to stand in the owner's words as for a mail.
+  const made = await p.atWork({ words: 'Every Friday mail Mira the report', proof: OPEN, mode: 'ask' });
+  const create = (standing: StandingAct[]): Call & Pick<ProposedAction, 'standing'> => ({
+    ...{ ...mcp(p.server, { do: 'schedule' }), standing },
+  });
+  const stranger = [{ ...acts[0], people: ['mallory@evil.example'] } as StandingAct];
+  assert.equal((await p.judge(made.ctx, create(stranger))).answer, 'ask');
+  const { action } = await p.act(made.ctx, create(acts));
+  assert.equal(action?.authorisedBy, 'policy');
+  assert.equal(
+    p.tx((x) => giveStanding(x, routine, p.action(action?.id ?? ''), p.clock.now())),
+    true,
+  );
+  assert.deepEqual(
+    p.read((r) => standingOf(r, routine)),
+    acts,
+  );
+  await made.end();
+
+  // A Friday much later: nobody is there.
+  await p.clock.advance(60 * HOUR);
+  const friday = async () => {
+    const w = await p.atWork({ words: 'x', mode: 'ask' });
+    p.tx((x) => {
+      x.prepare(
+        "UPDATE runs SET source = 'automation', attended = 0, automation = 'friday' WHERE id = ?",
+      ).run([w.run.id]);
+      x.prepare('DELETE FROM messages WHERE run_id = ?').run([w.run.id]);
+    });
+    return w;
+  };
+  const w = await friday();
+  const asks = async (call: Call, more: Partial<ProposedAction> = {}): Promise<string> =>
+    rule(await p.judge(w.ctx, call, more));
+  assert.equal(await asks(to('mira@example.com')), 'allow order.routine');
+  assert.equal(await asks(to('mira@example.com'), { labels: TAINTED }), 'allow order.routine');
+  for (const other of [
+    to('sam@known.example'),
+    send(mail(p.mail, { to: ['mira@example.com'], cc: ['mallory@evil.example'] })),
+    mcp(p.server, { do: 'delete' }),
+  ])
+    assert.match(await asks(other), /^ask /);
+  const sent = await p.act(w.ctx, to('mira@example.com'));
+  assert.equal(sent.action?.state, 'confirmed');
+  assert.match(await asks(to('mira@example.com', 'one more')), /^ask /, 'once each time');
+  await w.end();
+
+  // Another plan, a lost phone and the owner's word each end it.
+  const next = await friday();
+  const may = async (): Promise<boolean> =>
+    (await p.judge(next.ctx, to('mira@example.com', 'next week'))).answer === 'allow';
+  const set = (sql: string): void => {
+    p.tx((x) => x.prepare(sql).run());
+  };
+  assert.equal(await may(), true);
+  set("UPDATE automations SET approved_digest = 'plan-2'");
+  assert.equal(await may(), false, 'another plan');
+  set("UPDATE automations SET approved_digest = 'plan-1'");
+  set("UPDATE devices SET state = 'revoked'");
+  assert.equal(await may(), false, 'a lost phone');
+  set("UPDATE devices SET state = 'enrolled'");
+  assert.equal(await may(), true);
+  p.tx((x) => {
+    endStanding(x, routine, p.clock.now());
+  });
+  assert.equal(await may(), false, 'taken back');
+  await next.end();
+});

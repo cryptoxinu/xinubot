@@ -5,6 +5,8 @@ import type { Tx } from '../store/index.ts';
 
 /** How the owner has set the lock of their apps. */
 export interface LockSettings {
+  /** Off: the apps open as before, no request is held, and each act asks for its own signature. */
+  isOn: boolean;
   /** So long without use, then the app closes. */
   idleMinutes: number;
   /** The PIN is asked beside the face or finger. */
@@ -43,7 +45,11 @@ export interface OwnerSessions {
    * that for the page "Who tried".
    */
   check(o: GivenOrder): void;
-  /** The same in the transaction that stores the order, which counts as use of the app. */
+  /**
+   * The same in the transaction that stores the order, which counts as use of the app. Where the session that it names is
+   * over it throws `needs_approval` with the reason `app_closed` and nothing is stored: the app has the owner in front of
+   * it, so it asks for their face there and sends the same order again.
+   */
   proofOf(t: Tx, o: GivenOrder): OrderProof;
 }
 
@@ -86,9 +92,19 @@ export interface OutsideRequest {
 export interface HeldRequests {
   /**
    * Keeps a request for the owner. The caller has made sure that it comes from the owner's own account or number, and does
-   * nothing else with it. Null: the owner has blocked that address, so nothing is kept.
+   * nothing else with it. Null: nothing is kept, as the owner has blocked that address, or it was a word that stops: that
+   * has stopped the bot at once.
    */
   hold(t: Tx, q: OutsideRequest): string | null;
+  /**
+   * What is done with a message that comes while the app is closed and an ordered job is at work in its talk (R-707): it
+   * waits by itself, in a run of its own that is over, and the job goes on. Null: there is no such job, or it is proved.
+   */
+  besideJob(
+    r: Reader,
+    threadId: string,
+    proof: string | undefined,
+  ): ((t: Tx, messageId: string) => string) | null;
   /** The same for a message that stands in a talk already. A second time it is still one. */
   holdMessage(t: Tx, messageId: string): string | null;
 }

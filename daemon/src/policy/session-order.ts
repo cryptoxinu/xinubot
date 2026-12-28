@@ -5,6 +5,7 @@ import { atReset } from '../engine/rows.ts';
 import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import { askOf } from './asks.ts';
+import { isLockOn } from '../unlock/settings.ts';
 import { type Case, handleOf } from './case.ts';
 import { isKnown } from './correspondents.ts';
 import { isOwn } from './kinds.ts';
@@ -41,10 +42,11 @@ const MOST = 10;
 /** The owner's proven words, oldest first. Null: some of this work are not proven, or are not theirs alone. */
 export function provenSaid(c: Case): Said[] | null {
   const { run, t } = c;
+  if (!isLockOn(t)) return null;
   if (!run.attended || c.isLeftBehind || run.mandate !== undefined || !isFromOwner(t, run)) return null;
   const rows = t
     .prepare(
-      `SELECT m.id, m.blocks, m.source, m.run_id IN (?1, ?2) AS here,
+      `SELECT m.id, m.blocks, m.source, m.proof, m.run_id IN (?1, ?2) AS here,
          (m.proof GLOB 'session:*' OR m.proof GLOB 'held:*') AS proven, d.state = 'enrolled' AND d.is_owners = 1 AS theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
@@ -53,7 +55,8 @@ export function provenSaid(c: Case): Said[] | null {
     )
     .all([run.id, run.rootId, run.threadId, c.now - BACK_MS])
     .reverse();
-  const here = rows.filter((m) => m['here'] === 1);
+  // What came while the app was closed is no order. Beside it each act with weight needs one of these (`while_closed`).
+  const here = rows.filter((m) => m['here'] === 1 && !String(m['proof']).startsWith('closed:'));
   const isProven = (m: (typeof rows)[number]): boolean =>
     m['proven'] === 1 && m['theirs'] === 1 && m['source'] === 'owner';
   if (here.length === 0 || !here.every(isProven)) return null;
@@ -73,6 +76,7 @@ const ANSWERS: ReadonlySet<string> = new Set([
   ...['automation', 'first_contact', 'several_people', 'group', 'invitation', 'text', 'same_text', 'new_bot'],
   ...['desktop_commit', 'bulk_trash', 'bulk_move', 'shared_calendar', 'permanent_delete'],
   ...['answers_invitation', 'whole_series', 'many_events', 'no_way_back', 'books_room', 'leaves_list'],
+  'while_closed',
 ]);
 const ANSWERS_START: ReadonlySet<string> = new Set([
   ...['mode.ask', 'mode.run_everything', 'ask_first', 'calendar.many'],
@@ -80,13 +84,26 @@ const ANSWERS_START: ReadonlySet<string> = new Set([
 ]);
 const ANSWERS_TIGHT: ReadonlySet<string> = new Set(['tight.untrusted', 'tight.disclosure', 'tight.typed']);
 
+const DELETING: ReadonlySet<string> = new Set([
+  ...['permanent_delete', 'bulk_trash', 'no_way_back', 'leaves_list'],
+]);
+/** A rule that has fired and asks. */
+export interface Asking {
+  step: number;
+  ruleId: string;
+}
+const reasonOf = ({ ruleId }: Asking): string => {
+  const ask = askOf(ruleId);
+  return ask.list === 'term' ? ask.condition : ask.reason;
+};
+/** Whether something goes away by it, as the tool and its rules say. */
+export const deletes = (asking: readonly Asking[]): boolean =>
+  asking.some((x) => x.step === 4 && DELETING.has(reasonOf(x)));
+
 /** Whether an order can answer this rule at all. */
-export function isAnswered({ step, ruleId }: { step: number; ruleId: string }): boolean {
-  if (step === 4) {
-    if (ruleId.startsWith('dup.')) return false;
-    const ask = askOf(ruleId);
-    return ANSWERS.has(ask.list === 'term' ? ask.condition : ask.reason);
-  }
+export function isAnswered(asking: Asking): boolean {
+  const { step, ruleId } = asking;
+  if (step === 4) return !ruleId.startsWith('dup.') && ANSWERS.has(reasonOf(asking));
   if (step === 5) return ANSWERS_START.has(ruleId) || /^full_access\.(?:asks|show)\./.test(ruleId);
   if (step === 6) return ruleId === 'grant.limit';
   return step === 7 && ANSWERS_TIGHT.has(ruleId);
@@ -106,9 +123,6 @@ const REPLIES = list('reply answer respond tell write say thank confirm accept d
 const DELETES = list(`
   delete deleting remove clear trash erase empty purge wipe throw bin discard drop cancel unsubscribe clean rid kill
 `);
-const DELETING: ReadonlySet<string> = new Set([
-  ...['permanent_delete', 'bulk_trash', 'no_way_back', 'leaves_list'],
-]);
 
 const NOT = /(?<!\p{L})(?:not|never|no longer|without|cannot|stop)(?!\p{L})|n['’]t(?!\p{L})/iu;
 const NO_REFUSAL =
@@ -133,7 +147,7 @@ function sentenceOf(text: string, quoted: string): string | null {
 }
 
 /** The order that a model has read, held against the words and the act of this moment. Null: it is none. */
-export function sessionOrderOf(c: Case): SessionOrder | null {
+export function sessionOrderOf(c: Case, asking: readonly Asking[]): SessionOrder | null {
   const { own } = c.a;
   if (own?.time !== 'now' || !mayBeSessionOrder(c)) return null;
   const said = provenSaid(c);
@@ -147,7 +161,7 @@ export function sessionOrderOf(c: Case): SessionOrder | null {
   const sentence = sentenceOf(message.text, own.act);
   if (sentence === null || own.act.trim() === '') return null;
   if (NOT.test(sentence.replace(NO_REFUSAL, '')) || ASKS.test(sentence) || isUnsaid(sentence)) return null;
-  if (!isRightWord(c, own.act)) return null;
+  if (!isRightWord(c, asking, own.act)) return null;
   const words = said.map((m) => m.text).join('\n');
   if (!people.every((who) => isNamed(c, who, own, words))) return null;
   if ((c.send?.attachments.length ?? 0) > 0 && !FILE_WORDS.test(words)) return null;
@@ -159,17 +173,19 @@ export function sessionOrderOf(c: Case): SessionOrder | null {
   return { message: own.message, act: own.act, receivers: own.receivers, time: 'now' };
 }
 
-const isRightWord = (c: Case, act: string): boolean => {
+const isRightWord = (c: Case, asking: readonly Asking[], act: string): boolean => {
   const words = act.toLowerCase().split(/\s+/);
   const has = (all: ReadonlySet<string>): boolean => words.some((w) => all.has(w));
   if (c.sends) return has(SENDS);
-  return c.a.risks.some((r) => DELETING.has(r)) ? has(DELETES) : true;
+  return deletes(asking) ? has(DELETES) : true;
 };
 
-/** Everybody who gets something by it, or hears of it. */
-export const peopleOf = (c: Case): string[] => [
-  ...new Set([...c.recipients, ...(c.a.audience?.recipients ?? [])].map(({ handle }) => handleOf(handle))),
-];
+/** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */
+export const peopleOf = (c: Case): string[] => {
+  const now = [...c.recipients, ...(c.a.audience?.recipients ?? [])].map(({ handle }) => handle);
+  const later = (c.a.standing ?? []).flatMap(({ people }) => people);
+  return [...new Set([...now, ...later].map(handleOf))];
+};
 
 function isNamed(c: Case, who: string, own: SessionOrder, words: string): boolean {
   // The whole address, not the end of a longer one.

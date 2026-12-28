@@ -1,6 +1,7 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
+import { isMixed } from './closed-app.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -17,6 +18,7 @@ import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByIts
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { isAnswered, mayBeSessionOrder, peopleOf, sessionOrderOf } from './session-order.ts';
+import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
 import type { Decision, SessionOrder } from './types.ts';
@@ -46,23 +48,32 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
- * order of the owner would let it go.
+ * order of the owner would let it go. `isUnkept`: it came while the app was closed and could not be kept for the owner, so
+ * they are asked on a card.
  */
 export function judge(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true; isUnkept?: true },
 ): Judged {
   const judged = judgeAlone(c, o);
   const asking = judged.log.filter((l) => l.answer === 'ask');
   if (judged.decision.answer !== 'ask' || !mayBeSessionOrder(c) || !asking.every(isAnswered)) return judged;
-  const own = o.asIfInSession === true ? null : sessionOrderOf(c);
-  return own === null && o.asIfInSession !== true ? judged : asOrdered(c, judged, own);
+  if (o.asIfInSession === true) return asOrdered(c, judged, null);
+  const own = sessionOrderOf(c, asking);
+  if (own !== null) return asOrdered(c, judged, own);
+  const standing = standingOrderOf(c, asking);
+  return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
 }
 
-/** The owner has ordered it in their open app, so what would have asked them is answered (R-703). */
-function asOrdered(c: Case, judged: Judged, own: SessionOrder | null): Judged {
+/** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
+function asOrdered(
+  c: Case,
+  judged: Judged,
+  own: SessionOrder | null,
+  ruleId: 'order.session' | 'order.routine' = 'order.session',
+): Judged {
   const { store, audience } = judged.decision;
-  const rule = { step: 7, ruleId: 'order.session' } as const;
+  const rule = { step: 7, ruleId } as const;
   return {
     decision: {
       ...{
@@ -83,8 +94,11 @@ function asOrdered(c: Case, judged: Judged, own: SessionOrder | null): Judged {
   };
 }
 
-function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
-  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
+function judgeAlone(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; isUnkept?: true },
+): Judged {
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, isUnkept: o.isUnkept === true });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
@@ -100,7 +114,7 @@ function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: 
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
-  const floor = floorOf(c, access);
+  const floor = floorOf(c, access, o.isUnkept === true || isMixed(c));
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);

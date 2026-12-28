@@ -5,12 +5,14 @@ import { askOf } from '../../src/policy/asks.ts';
 import { registerAudience, registerFloor, registerServerTools } from '../../src/policy/index.ts';
 import { type SessionAsked, sessionOrderIn } from '../../src/policy/session-reader.ts';
 import type { SessionOrder } from '../../src/policy/types.ts';
+import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
 
 // R-703: the owner has opened their app, and what they order in their own words asks nothing more. A model says which words
 // those are. Here it tells the truth, or says yes to everything: what is proven is the check of the code.
 
+LOCK.open = true;
 const OPEN = 'session:ses_of_the_phone';
 type Say = (q: SessionAsked) => SessionOrder | null;
 const newest = (q: SessionAsked) => q.said.at(-1) ?? assert.fail('nothing was said');
@@ -220,7 +222,7 @@ test('policy.session: what they did not order still asks, whatever the model say
     [
       'typed',
       'Search for lamps',
-      typeInto('https://lamps.example', 'x'.repeat(5000)),
+      typeInto('https://shop.example', 'x'.repeat(5000)),
       yes('Search'),
       { more: { labels: TAINTED } },
     ],

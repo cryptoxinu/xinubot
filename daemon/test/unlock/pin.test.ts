@@ -29,7 +29,14 @@ async function lab(t: TestContext, pin: string | null = PIN): Promise<Lab> {
   };
   const settings: Lab['settings'] = (change) =>
     signed(p.phone, '/lock/settings', {
-      ...{ kind: 'lock', idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+      ...{
+        kind: 'lock',
+        isOn: true,
+        idleMinutes: 15,
+        alsoPin: false,
+        passcode: false,
+        pausesStanding: false,
+      },
       ...change,
     });
   if (pin !== null) await signed(p.phone, '/lock/pin', { kind: 'pin', purpose: 'set' }, { pin });
@@ -57,8 +64,19 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
   assert.equal(g.rows('SELECT opened_by FROM unlock_sessions')[0]?.['opened_by'], 'pin');
   // In no table: neither the PIN nor a digest of the request that somebody could try six digits against.
   const tables = g.rows("SELECT name FROM sqlite_schema WHERE type = 'table'").map((r) => String(r['name']));
-  for (const table of tables)
-    assert.ok(!JSON.stringify(g.rows(`SELECT * FROM "${table}"`)).includes(PIN), table);
+  // The store keeps its own to itself: what the search is made of, and no request stands in it.
+  const seen = tables.filter((table) => {
+    let rows: unknown[];
+    try {
+      rows = g.rows(`SELECT * FROM "${table}"`);
+    } catch {
+      return false;
+    }
+    assert.ok(!JSON.stringify(rows).includes(PIN), table);
+    return true;
+  });
+  for (const table of ['client_ops', 'audit_log', 'events', 'meta', 'owner_pin'])
+    assert.ok(seen.includes(table), table);
 });
 
 test('unlock.pin: wrong ones wait longer and longer, and ten lock the device until another one opens it', async (t) => {

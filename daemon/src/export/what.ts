@@ -126,6 +126,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
   ...all(
     ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],
     out('permissions', 'how the owner opens their apps on the devices of this installation'),

@@ -67,6 +67,10 @@ export function mountTalk(p: Parts): void {
     return proof === null ? {} : { proof };
   };
 
+  /** What came while the app was closed does not join work that the owner has ordered: it waits by itself (R-707). */
+  const waits = (t: Tx, threadId: string, proof: string | undefined) =>
+    h().optional('heldRequests')?.besideJob(t, threadId, proof) ?? null;
+
   /** The thread of a run that this device sees and that still takes something in. */
   function steered(r: Pick<Tx, 'prepare'>, runId: string, deviceId: string): string {
     const { threadId, active } = visibleRun(r, runId, deviceId);
@@ -98,18 +102,21 @@ export function mountTalk(p: Parts): void {
       const threadId = params['id'] ?? '';
       const stops = h().port('engine').stopsRun(threadId, taken.blocks);
       const { blocks } = taken;
+      // A word that stops asks for nothing, so it needs no proof either.
+      const { proof } = stops === null ? proofOf(t, body, threadId, c) : {};
       const beside =
         stops === null
-          ? h()
+          ? (waits(t, threadId, proof) ??
+            h()
               .optional('delegation')
-              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside })
+              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside }))
           : null;
       const m = {
         ...{ clientOpId, threadId },
         ...(beside == null ? {} : { beside: (messageId: string) => beside(t, messageId) }),
         ...(composerRev === undefined ? {} : { composerRev }),
         ...(stops === null ? {} : { stops }),
-        ...proofOf(t, body, threadId, c),
+        ...(proof === undefined ? {} : { proof }),
       };
       const response = { ...words.accept(t, c, m, taken), threadId, stops: stops !== null };
       return { status: 202, response, blind: isBlind(taken) };
@@ -142,7 +149,14 @@ export function mountTalk(p: Parts): void {
       const runId = params['id'] ?? '';
       const threadId = steered(t, runId, c.deviceId);
       const proof = proofOf(t, body, threadId, c);
-      const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId, ...proof }, taken);
+      const beside = waits(t, threadId, proof.proof);
+      const m = { clientOpId: body.clientOpId, threadId, ...proof };
+      const accepted = words.accept(
+        t,
+        c,
+        { ...m, ...(beside === null ? {} : { beside: (id) => beside(t, id) }) },
+        taken,
+      );
       // One that another run began leaves it to the next run, which the client is then told of.
       const response = { ...accepted, threadId, stops: false };
       return { status: 202, response, blind: isBlind(taken) };

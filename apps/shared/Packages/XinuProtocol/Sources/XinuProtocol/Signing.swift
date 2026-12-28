@@ -2944,7 +2944,7 @@ public struct OwnerUnlock: Codable, Sendable, Equatable {
   }
 }
 
-/// How the lock of the apps works. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.
+/// How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.
 public struct OwnerLock: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -2952,18 +2952,20 @@ public struct OwnerLock: Codable, Sendable, Equatable {
   public var epoch: Int
   public var deviceId: String
   public var nonce: String
+  public var isOn: Bool
   public var idleMinutes: Int
   public var alsoPin: Bool
   public var passcode: Bool
   public var pausesStanding: Bool
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, isOn: Bool, idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool) {
     self.v = 1
     self.kind = "lock"
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
     self.nonce = nonce
+    self.isOn = isOn
     self.idleMinutes = idleMinutes
     self.alsoPin = alsoPin
     self.passcode = passcode
@@ -2971,11 +2973,11 @@ public struct OwnerLock: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, idleMinutes, alsoPin, passcode, pausesStanding
+    case v, kind, expiresAt, epoch, deviceId, nonce, isOn, idleMinutes, alsoPin, passcode, pausesStanding
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "idleMinutes", "alsoPin", "passcode", "pausesStanding"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "isOn", "idleMinutes", "alsoPin", "passcode", "pausesStanding"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -2989,6 +2991,7 @@ public struct OwnerLock: Codable, Sendable, Equatable {
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
     try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.isOn = try values.decode(Bool.self, forKey: .isOn)
     self.idleMinutes = try values.decode(Int.self, forKey: .idleMinutes)
     try decoder.require((1...240).contains(self.idleMinutes), "idleMinutes")
     self.alsoPin = try values.decode(Bool.self, forKey: .alsoPin)

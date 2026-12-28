@@ -2,8 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { type SigningKey, newKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { LOCK } from '../../src/unlock/open.ts';
 import type { Paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
+
+/** Each file of tests is a process of its own. Whatever takes an open app needs the lock, which ships switched off. */
+LOCK.open = true;
 
 export const typed = (text: string): MessageBlock[] => [{ type: 'text', text, inputKind: 'typed' }];
 

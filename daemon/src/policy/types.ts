@@ -122,6 +122,15 @@ export interface SessionOrder {
   sentTo?: string[];
 }
 
+/** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
+export interface StandingAct {
+  tool: string;
+  operation: string;
+  account: string | null;
+  /** Every address, name of a channel or number that gets something by it. Empty: nobody does. */
+  people: string[];
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -149,6 +158,8 @@ export interface StoredFacts extends EffectFacts {
   order?: OrderRead;
   /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
   own?: SessionOrder;
+  /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
+  standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /**
@@ -290,6 +301,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
+    ...(p.standing === undefined ? {} : { standing: p.standing }),
   };
 }
 

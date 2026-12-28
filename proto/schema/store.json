@@ -673,12 +673,21 @@
         "id": { "type": "text", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
         "pub": { "type": "text", "mark": "metadata" },
-        "opened_by": { "type": "text", "mark": "metadata" },
+        "opened_by": {
+          "type": "text",
+          "values": ["face", "code", "pin", "face_and_pin", "code_and_pin"],
+          "mark": "metadata"
+        },
         "epoch": { "type": "integer", "mark": "metadata" },
         "started_at": { "type": "integer", "mark": "metadata" },
         "used_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "why": { "type": "text", "optional": true, "mark": "metadata" },
+        "why": {
+          "type": "text",
+          "values": ["closed", "idle", "revoked", "newer", "locked"],
+          "optional": true,
+          "mark": "metadata"
+        },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -727,8 +736,12 @@
           "optional": true,
           "mark": "metadata"
         },
-        "blocks": { "type": "text", "mark": "content" },
-        "state": { "type": "text", "mark": "metadata" },
+        "blocks": { "type": "json", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["waiting", "carried", "not_me", "over"],
+          "mark": "metadata"
+        },
         "until": { "type": "integer", "mark": "metadata" },
         "decided_by": { "type": "text", "optional": true, "mark": "metadata" },
         "decided_at": {
@@ -756,6 +769,22 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "standing_orders": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "automation": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "tool": { "type": "text", "mark": "metadata" },
+        "operation": { "type": "text", "mark": "metadata" },
+        "account": { "type": "text", "optional": true, "mark": "metadata" },
+        "people": { "type": "json", "mark": "content" },
+        "key_id": { "type": "text", "mark": "metadata" },
+        "message_id": { "type": "text", "mark": "metadata" },
+        "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
     },
     "blocked_ways": {
       "columns": {

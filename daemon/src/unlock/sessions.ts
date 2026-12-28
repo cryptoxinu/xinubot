@@ -29,6 +29,10 @@ interface SessionRow {
   why: string | null;
 }
 
+/** The app has the owner in front of it and asks for their face, or keeps the order until they open it. */
+const appClosed = (): XinuError =>
+  new XinuError('needs_approval', 'Open the app with your face or finger first', { reason: 'app_closed' });
+
 const FORM = /^[A-Za-z0-9_-]{16,64}$/;
 /** The 65 bytes of a point on P-256. */
 export const isPoint = (pub: string): boolean => {
@@ -88,6 +92,13 @@ export class Sessions {
     ).run([this.#clock.now(), why, deviceId]);
   }
 
+  /** On every device: the owner has switched the lock off. */
+  endEvery(t: Tx): void {
+    t.prepare("UPDATE unlock_sessions SET ended_at = ?, why = 'closed' WHERE ended_at IS NULL").run([
+      this.#clock.now(),
+    ]);
+  }
+
   /** The app closed, or was locked. Only that of the device that asks. */
   end(t: Tx, deviceId: string, id: string): void {
     t.prepare(
@@ -135,15 +146,18 @@ export class Sessions {
     const closed: OrderProof = `closed:${o.way ?? 'app'}`;
     if (o.session === undefined) return this.#proves(t, o.deviceId) ? closed : null;
     const s = this.#find(t, o.deviceId, o.session.id);
-    if (s === null) return closed;
+    if (s === null) throw appClosed();
     if (!this.#holds(s, o, o.session))
       throw new XinuError('bad_signature', 'this order was not proved with the key of its session');
     if (s.endedAt === null && this.#isAlive(t, s)) {
       this.#touch(t, s.id);
       return `session:${s.id}`;
     }
-    if (s.endedAt === null) this.#idle(t, s);
-    return this.#isJustLate(t, s) ? `session:${s.id}` : closed;
+    if (this.#isJustLate(t, s)) {
+      if (s.endedAt === null) this.#idle(t, s);
+      return `session:${s.id}`;
+    }
+    throw appClosed();
   }
 
   /** Whether this device has opened a session before, so that it can prove an order. */

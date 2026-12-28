@@ -2335,6 +2335,7 @@ public struct LetBackRequest: Codable, Sendable, Equatable {
 
 /// `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed.
 public struct LockAnswer: Codable, Sendable, Equatable {
+  public var isOn: Bool
   public var idleMinutes: Int
   public var alsoPin: Bool
   public var passcode: Bool
@@ -2346,7 +2347,8 @@ public struct LockAnswer: Codable, Sendable, Equatable {
   public var harmless: [String]
   public var goesOn: [String]
 
-  public init(idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool, hasPin: Bool, isLocked: Bool, waitUntil: Millis? = nil, lockedDevices: [LockedDevice], harmless: [String], goesOn: [String]) {
+  public init(isOn: Bool, idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool, hasPin: Bool, isLocked: Bool, waitUntil: Millis? = nil, lockedDevices: [LockedDevice], harmless: [String], goesOn: [String]) {
+    self.isOn = isOn
     self.idleMinutes = idleMinutes
     self.alsoPin = alsoPin
     self.passcode = passcode

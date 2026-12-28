@@ -1209,6 +1209,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "isOn",
         "idleMinutes",
         "alsoPin",
         "passcode",
@@ -1220,6 +1221,7 @@
         "goesOn"
       ],
       "properties": {
+        "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 0 },
         "alsoPin": { "type": "boolean" },
         "passcode": { "type": "boolean" },

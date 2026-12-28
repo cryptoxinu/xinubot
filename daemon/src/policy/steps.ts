@@ -38,12 +38,17 @@ export const exactTarget = (target: JsonObject): JsonObject => ({
  * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
  * silence limit does not speak of it (rule 27).
  */
-export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
+export function blockOf(c: Case, o: { dataRoot: string; signed: boolean; isUnkept?: boolean }): Fired | null {
   const hard = hardBlock(c, o.dataRoot);
   if (hard !== null) return fired(1, `hard.${hard}`);
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
-  return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : (closed(c) ?? silence(c)));
+  return (
+    refusalOf(c) ??
+    workBlock(c) ??
+    settingBlock(c) ??
+    (o.signed ? null : ((o.isUnkept === true ? null : closed(c)) ?? silence(c)))
+  );
 }
 
 /** Step 2: an action that the owner refused for good. */
