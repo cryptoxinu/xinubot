@@ -41,7 +41,9 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       const end = match.index + match[0].length;
       const after = answer.slice(end);
       const colon = /^[ \t]*:[ \t]*\r?\n+/u.exec(after)?.[0];
-      if (colon && amountsIn(after.trimStart())[0]?.start === 0) wrapped.add(end + colon.indexOf('\n'));
+      if (colon && amountsIn(after.slice(colon.length).trimStart())[0]?.start === 0) {
+        wrapped.add(end + colon.indexOf('\n'));
+      }
     }
   }
   // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
