@@ -1418,7 +1418,7 @@
       }
     },
     "DecisionRequest": {
-      "description": "deny carries no signature; task carries its grant too, always the selection that adds a term.",
+      "description": "deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "decision"],
@@ -1427,7 +1427,8 @@
         "decision": { "$ref": "entities.json#/$defs/ApprovalDecision" },
         "authority": { "$ref": "signing.json#/$defs/SignedAuthority" },
         "grant": { "$ref": "signing.json#/$defs/SignedAuthority" },
-        "selection": { "$ref": "signing.json#/$defs/MandateSelection" }
+        "selection": { "$ref": "signing.json#/$defs/MandateSelection" },
+        "vaultWrap": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
     },
     "DecisionAnswer": {

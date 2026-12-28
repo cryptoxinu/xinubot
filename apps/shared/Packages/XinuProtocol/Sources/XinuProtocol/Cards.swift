@@ -598,6 +598,33 @@ public struct DraftCard: Codable, Sendable, Equatable {
   }
 }
 
+/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `isNewPlace`: the item has never been used there, and the owner has not named the place. `looksLike`: the place of the item that this one could be taken for.
+public struct VaultUseShown: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var kind: VaultKind
+  public var title: String
+  public var hint: VaultHint
+  public var fields: [String]
+  public var place: VaultPlace
+  public var isNewPlace: Bool?
+  public var looksLike: String?
+  public var offer: VaultWord?
+
+  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, isNewPlace: Bool? = nil, looksLike: String? = nil, offer: VaultWord? = nil) {
+    self.item = item
+    self.version = version
+    self.kind = kind
+    self.title = title
+    self.hint = hint
+    self.fields = fields
+    self.place = place
+    self.isNewPlace = isNewPlace
+    self.looksLike = looksLike
+    self.offer = offer
+  }
+}
+
 /// digestInput is the canonical ActionContent that is hashed.
 public struct ApprovalCard: Codable, Sendable, Equatable {
   public var actionId: ActionId
@@ -619,8 +646,9 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
   public var grant: GrantBody?
   public var covers: [GrantSwitch]
   public var selection: MandateOffer?
+  public var vault: VaultUseShown?
 
-  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil) {
+  public init(actionId: ActionId, summary: String, target: JSONObject, account: AccountId? = nil, machine: String, payload: String, digestInput: String, expiresAt: Millis, epoch: Int, policyVersion: Int, rule: String, floor: Bool, taintSource: String? = nil, disclosure: String? = nil, earlier: [EarlierCopy], choices: [ApprovalDecision], grant: GrantBody? = nil, covers: [GrantSwitch], selection: MandateOffer? = nil, vault: VaultUseShown? = nil) {
     self.actionId = actionId
     self.summary = summary
     self.target = target
@@ -640,6 +668,7 @@ public struct ApprovalCard: Codable, Sendable, Equatable {
     self.grant = grant
     self.covers = covers
     self.selection = selection
+    self.vault = vault
   }
 }
 

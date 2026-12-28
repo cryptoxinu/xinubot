@@ -2519,20 +2519,22 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// deny carries no signature; task carries its grant too, always the selection that adds a term.
+/// deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card.
 public struct DecisionRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var decision: ApprovalDecision
   public var authority: SignedAuthority?
   public var grant: SignedAuthority?
   public var selection: MandateSelection?
+  public var vaultWrap: VaultWrap?
 
-  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil, selection: MandateSelection? = nil) {
+  public init(clientOpId: ClientOpId, decision: ApprovalDecision, authority: SignedAuthority? = nil, grant: SignedAuthority? = nil, selection: MandateSelection? = nil, vaultWrap: VaultWrap? = nil) {
     self.clientOpId = clientOpId
     self.decision = decision
     self.authority = authority
     self.grant = grant
     self.selection = selection
+    self.vaultWrap = vaultWrap
   }
 }
 

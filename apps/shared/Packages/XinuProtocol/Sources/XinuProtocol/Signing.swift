@@ -2618,7 +2618,86 @@ public struct VaultAsker: Codable, Sendable, Equatable {
   }
 }
 
-/// A `VaultAsk` or a `VaultSaid` as it was signed.
+/// The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves.
+public struct VaultOffer: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var item: String
+  public var version: Int
+  public var digest: String
+  public var pub: String
+  public var until: Int
+
+  public init(item: String, version: Int, digest: String, pub: String, until: Int) {
+    self.v = 1
+    self.kind = "vault_offer"
+    self.item = item
+    self.version = version
+    self.digest = digest
+    self.pub = pub
+    self.until = until
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, item, version, digest, pub, until
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "item", "version", "digest", "pub", "until"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_offer", "kind")
+    self.item = try values.decode(String.self, forKey: .item)
+    try decoder.require(self.item.utf16.count <= 128, "item")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.pub = try values.decode(String.self, forKey: .pub)
+    try decoder.require(self.pub.utf16.count <= 128, "pub")
+    self.until = try values.decode(Int.self, forKey: .until)
+    try decoder.require((0...9007199254740991).contains(self.until), "until")
+  }
+}
+
+/// The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to.
+public struct VaultUseTarget: Codable, Sendable, Equatable {
+  public var item: String
+  public var version: Int
+  public var fields: [String]
+  public var place: VaultPlace
+  public var account: String?
+
+  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil) {
+    self.item = item
+    self.version = version
+    self.fields = fields
+    self.place = place
+    self.account = account
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case item, version, fields, place, account
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["item", "version", "fields", "place", "account"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.item = try values.decode(String.self, forKey: .item)
+    try decoder.require(self.item.utf16.count <= 128, "item")
+    self.version = try values.decode(Int.self, forKey: .version)
+    try decoder.require((1...9007199254740991).contains(self.version), "version")
+    self.fields = try values.decode([String].self, forKey: .fields)
+    try decoder.require(self.fields.count <= 20 && self.fields.allSatisfy { $0.utf16.count <= 64 }, "fields")
+    self.place = try values.decode(VaultPlace.self, forKey: .place)
+    self.account = try values.decodeIfPresent(String.self, forKey: .account)
+    try decoder.require(self.account == nil || (self.account!.utf16.count <= 128), "account")
+  }
+}
+
+/// A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed.
 public struct VaultWord: Codable, Sendable, Equatable {
   public var body: String
   public var signature: String

@@ -823,7 +823,27 @@ export interface VaultAsker {
   vaultPub: string;
 }
 
-/** A `VaultAsk` or a `VaultSaid` as it was signed. */
+/** The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves. */
+export interface VaultOffer {
+  v: 1;
+  kind: "vault_offer";
+  item: string;
+  version: number;
+  digest: string;
+  pub: string;
+  until: number;
+}
+
+/** The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to. */
+export interface VaultUseTarget {
+  item: string;
+  version: number;
+  fields: string[];
+  place: VaultPlace;
+  account?: string;
+}
+
+/** A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed. */
 export interface VaultWord {
   body: string;
   signature: string;
@@ -2887,6 +2907,20 @@ export interface DraftCard {
   earlier: EarlierCopy[];
 }
 
+/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `isNewPlace`: the item has never been used there, and the owner has not named the place. `looksLike`: the place of the item that this one could be taken for. */
+export interface VaultUseShown {
+  item: ItemId;
+  version: number;
+  kind: VaultKind;
+  title: string;
+  hint: VaultHint;
+  fields: string[];
+  place: VaultPlace;
+  isNewPlace?: boolean;
+  looksLike?: string;
+  offer?: VaultWord;
+}
+
 /** digestInput is the canonical ActionContent that is hashed. */
 export interface ApprovalCard {
   actionId: ActionId;
@@ -2908,6 +2942,7 @@ export interface ApprovalCard {
   grant?: GrantBody;
   covers: GrantSwitch[];
   selection?: MandateOffer;
+  vault?: VaultUseShown;
 }
 
 export type GrantSwitch = "tainted" | "disclosure";
@@ -4522,13 +4557,14 @@ export interface PrepareAnswer {
   grant?: GrantBody;
 }
 
-/** deny carries no signature; task carries its grant too, always the selection that adds a term. */
+/** deny carries no signature; task carries its grant too, always the selection that adds a term. `vaultWrap`: the key of the item that this action uses, for the key of the offer on its card. */
 export interface DecisionRequest {
   clientOpId: ClientOpId;
   decision: ApprovalDecision;
   authority?: SignedAuthority;
   grant?: SignedAuthority;
   selection?: MandateSelection;
+  vaultWrap?: VaultWrap;
 }
 
 export interface DecisionAnswer {
@@ -8452,6 +8488,64 @@ export interface VaultChooseResult {
   items: VaultSettled[];
 }
 
+export interface VaultOfferParams {
+  item: ItemId;
+  version: number;
+  digest: Sha256;
+}
+
+export interface VaultOfferResult {
+  offer: VaultWord;
+}
+
+/** One use of an item. `content` and `payload` (base64) are of the action, whose target is a `VaultUseTarget`. With "Ask me" `authority` is the owner's approval of it and `wrap` the item's key, wrapped by their device for the key of the offer; with "Always" `hostWrap` is the way in of this Mac. `origin` and `root` say where the run comes from and which bot began it. */
+export interface VaultReleaseParams {
+  content: ActionContent;
+  payload: string;
+  envelope: VaultEnvelope;
+  run: RunId;
+  origin: "owner" | "job_fired" | "other";
+  root: string;
+  authority?: SignedAuthority;
+  wrap?: VaultWrap;
+  hostWrap?: VaultWrap;
+}
+
+export interface VaultReleasedField {
+  name: string;
+  value: string;
+}
+
+/** The only answer that holds values of the vault for a bot. The daemon hands them to the one place and drops them. */
+export interface VaultReleaseResult {
+  fields: VaultReleasedField[];
+}
+
+/** The code of the sign-in whose password was released for this action in the last 5 minutes. */
+export interface VaultCodeParams {
+  digest: Sha256;
+  run: RunId;
+}
+
+export interface VaultCodeResult {
+  code: string;
+}
+
+/** Texts that a run is about to read. Each value that the run was given is taken out of them (R-319). */
+export interface VaultScrubParams {
+  run: RunId;
+  texts: string[];
+}
+
+export interface VaultScrubResult {
+  texts: string[];
+  found: number;
+}
+
+export interface VaultRunEndParams {
+  run: RunId;
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -9339,6 +9433,11 @@ export interface HelperParams {
   "vault.let_in": VaultLetInParams;
   "vault.setup": VaultSetupParams;
   "vault.choose": VaultChooseParams;
+  "vault.offer": VaultOfferParams;
+  "vault.release": VaultReleaseParams;
+  "vault.code": VaultCodeParams;
+  "vault.scrub": VaultScrubParams;
+  "vault.run_end": VaultRunEndParams;
   "vault.settle": VaultSettleParams;
   "cred.stage_begin": StageBeginParams;
   "cred.stage_put": StagePutParams;
@@ -9487,6 +9586,11 @@ export interface HelperResults {
   "vault.let_in": VaultLetInResult;
   "vault.setup": VaultKeysResult;
   "vault.choose": VaultChooseResult;
+  "vault.offer": VaultOfferResult;
+  "vault.release": VaultReleaseResult;
+  "vault.code": VaultCodeResult;
+  "vault.scrub": VaultScrubResult;
+  "vault.run_end": Done;
   "vault.settle": VaultSettleResult;
   "cred.stage_begin": StageBegun;
   "cred.stage_put": Done;

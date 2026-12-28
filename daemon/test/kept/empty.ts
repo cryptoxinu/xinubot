@@ -26,6 +26,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
   vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
+  vault_uses: 'only once a bot has used something of the vault, which is switched off',
   vault_asks: 'only until that device is let into the vault',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

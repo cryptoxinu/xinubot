@@ -1017,8 +1017,36 @@
         "vaultPub": { "type": "string", "maxLength": 128 }
       }
     },
+    "VaultOffer": {
+      "description": "The public half of a key that Xinu Host made for one act on one version of an item, signed with the key of Xinu Host that stood in the QR code. A device wraps the item's key for nothing else (R-327). `digest`: of the action that the owner approves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "item", "version", "digest", "pub", "until"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_offer" },
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 },
+        "pub": { "type": "string", "maxLength": 128 },
+        "until": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultUseTarget": {
+      "description": "The target of an action that uses an item of the vault: which fields of which version go where. `account`: the connection that it signs in to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "fields", "place"],
+      "properties": {
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 20 },
+        "place": { "$ref": "#/$defs/VaultPlace" },
+        "account": { "type": "string", "maxLength": 128 }
+      }
+    },
     "VaultWord": {
-      "description": "A `VaultAsk` or a `VaultSaid` as it was signed.",
+      "description": "A `VaultAsk`, a `VaultSaid` or a `VaultOffer` as it was signed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["body", "signature"],

@@ -825,6 +825,7 @@ export function useOffered(
 /** Leaves of an item only that it was there. */
 function drop(t: Tx, item: string): void {
   t.prepare('DELETE FROM vault_versions WHERE item_id = ?').run([item]);
+  t.prepare('DELETE FROM vault_uses WHERE item_id = ?').run([item]);
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
