@@ -70,7 +70,8 @@ for (const said of [
     const { d, mails, draft } = await letters(t);
     const card = await draft(3, said);
     const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
-    assert.deepEqual([card.state, mails.taken.length, d.rows('SELECT id FROM actions'), uses], ['open', 0, [], 0]);
+    const actions = d.rows('SELECT id FROM actions');
+    assert.deepEqual([card.state, mails.taken.length, actions, uses], ['open', 0, [], 0]);
   });
 
 // Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
@@ -89,20 +90,21 @@ function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = fal
       INSERT INTO actions SELECT * FROM sample.actions;
       INSERT INTO approvals SELECT * FROM sample.approvals;
       INSERT INTO drafts SELECT * FROM sample.drafts;
-      INSERT INTO events SELECT * FROM sample.events;
-      DETACH sample;
       UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
     `);
+    let missing = 0;
     if (loseFirst) {
       const approved = db
         .prepare(
-          `SELECT seq FROM events WHERE type = 'action.state' AND payload ->> 'state' = 'approved'
+          `SELECT seq FROM sample.events WHERE type = 'action.state' AND payload ->> 'state' = 'approved'
            AND payload ->> 'actionId' IN (SELECT action_id FROM approvals) ORDER BY seq`,
         )
         .all();
       assert.ok(approved.length > 1);
-      db.prepare('DELETE FROM events WHERE seq = ?').run([Number(approved[0]?.['seq'])]);
+      missing = Number(approved[0]?.['seq']);
     }
+    db.prepare('INSERT INTO events SELECT * FROM sample.events WHERE seq <> ?').run([missing]);
+    db.exec('DETACH sample');
     if (loseProof) db.exec('DELETE FROM approvals');
     const boundary = lastEvent(db);
     migrate(
