@@ -378,7 +378,8 @@ export function tasksModule(): DaemonModule {
         const found = new Map<string, string>();
         const missing = task.inputs.filter((i) => run.missing.includes(i.name));
         const openInputs = task.inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
-        const parts = answer.split(/[,;]\s+|\s+(?:and|und)\s+/iu);
+        // Split sentences as well as clauses, keeping the colon of a label and the punctuation inside amounts.
+        const parts = answer.split(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/iu);
         const remaining = parts.filter((part) => {
           const named = openInputs.filter((i) => holds(plain(part), plain(i.name)));
           if (named.length === 0) return true;
