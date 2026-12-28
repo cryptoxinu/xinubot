@@ -9,6 +9,7 @@ import {
   LeaseLost,
   type RunContext,
   setAutomationGate,
+  setLinkHooks,
 } from '../../src/engine/module.ts';
 import { storedInputs, writeInputs } from '../../src/engine/run-states.ts';
 import {
@@ -650,10 +651,17 @@ test('budget.report: an old shared run with unknown creation thread stays hidden
   );
 });
 
+/** A board that lets each task begin that is handed on. Without one it waits. */
+const lets = (): void => {
+  setAutomationGate(() => null);
+  setLinkHooks({
+    ...{ starts: () => null, works: () => true },
+    ...{ ended: () => undefined, wordWaits: () => undefined, stopped: () => undefined },
+  });
+};
+
 test('budget.handed_on: what an automation hands on counts under its day, through every step and once', async (t) => {
-  const x = await limited(t, { day: 100_000, month: 1_000_000, 'automation:primary/digest': 100 }, () =>
-    setAutomationGate(() => null),
-  );
+  const x = await limited(t, { day: 100_000, month: 1_000_000, 'automation:primary/digest': 100 }, lets);
   /** Another bot goes on with the work of this run, in a run that has a root of its own. */
   const handed = (from: AtWork): Promise<AtWork> => {
     const threadId = x.thread();
@@ -741,7 +749,7 @@ test('budget.handed_on: a question the owner asks beside the work has its own mo
 });
 
 test('budget.handed_on: it stops at the mark of the automation that began it', async (t) => {
-  const x = await limited(t, { day: 1000 }, () => setAutomationGate(() => null));
+  const x = await limited(t, { day: 1000 }, lets);
   automation(x, 'digest', 'low');
   const first = await automated(x, 'digest');
   const threadId = x.thread();

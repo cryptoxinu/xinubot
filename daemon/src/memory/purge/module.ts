@@ -57,6 +57,7 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
             }),
         },
         revocations: () => h.optional('revocationLedger'),
+        without: () => h.without(),
       });
       h.provide('purger', purger);
       mountPurge({ purger: () => purger, authority: () => h.port('ownerAuthority') });

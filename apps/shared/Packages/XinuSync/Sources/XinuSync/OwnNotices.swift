@@ -11,8 +11,8 @@ struct OwnNotices: Sendable {
   static let buildId = prefix + "build"
   /// So long after the last contact, when the Mac did not say when it will be back.
   static let longestQuiet: TimeInterval = 26 * 60 * 60
-  /// So long after the moment that it did name.
-  static let grace: TimeInterval = 30 * 60
+  /// So long after the moment that it did name (R-332).
+  static let grace: TimeInterval = 10 * 60
   static let buildLead: TimeInterval = 14 * 24 * 60 * 60
   /// A contact that moves the notice by less than this is not worth a word to the system.
   private static let step: TimeInterval = 60

@@ -332,6 +332,17 @@ thing only: whether the owner ordered exactly this.
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
   ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
   for another reason still asks.
+- **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
+  order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
+  else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
+  thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
+  what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
+  list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
+  gone out by a message, or an act of the same kind in its work, the next one asks. An order that names several things,
+  each one word or in quotation marks, covers each of them once. Any refusal on a card of this work ends the order, and so
+  does an answer to a question there. No clock says which came first, as it can be put back: what happened in the work
+  before a newer message counts too. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
 - **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
@@ -569,8 +580,8 @@ environment or in a shell the agent can see. Routes: `POST /accounts/{id}/oauth/
 **R-066. Apple data.** Spike E6 and lanes L21 and L23 fill a capability table: which operations work on a fresh and an
 upgraded signed install, with the grant given, refused and revoked, and with the host unlocked, locked and after a
 reboot before login. A tool answers `unsupported` or `host_locked` from that table. The Mac calendar store has no
-attendees and no invitation replies; provider calendars do those. No helper operation touches Notes: they are read,
-and a new one is made, through the owner's own Mac app, and an existing one is never changed (R-640). Helper `files`
+attendees and no invitation replies; provider calendars do those. The owner's Mac app reads Notes. Only the owner can
+save a new note, using the share sheet. Neither the bot nor the helper writes to Notes (R-640). Helper `files`
 operations take `{folderId, relPath}`; the helper resolves the path inside the folder the owner chose and the model
 never supplies an absolute path. Accounts of kind `apple_messages`, `apple_contacts`, `apple_calendar`,
 `apple_reminders` and `apple_notes` exist so actions, cursors and triggers have an account. The table is tested in
@@ -2960,25 +2971,38 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
    They are one item, so no order and no limit parts them. A talk
-   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
-   more.
+   that already holds one side is given both at its next turn. Of a side that the bot may not know it is told only that
+   there is a doubt. Where such an item has no room the block says that there is more. The row that a search found, and a
+   value that the question names, are always among the sides that are shown.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
-   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
-   only when those words stand in that very message of the owner and the row is still open; then the older one is told
-   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
-   answer and an error leave them rivals.
-4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
-   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes an
+   answer only when those words are at least a whole clause of three words or more in that very message of the owner, and
+   that clause is the one that was read or holds the new value; a word or two that stand there by chance never. Then
+   "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
+   which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
+   error leave them rivals.
+4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
+   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
+   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
+7. **Whoever reads a value outside recall asks one function** (`standingOf` in `memory/now.ts`), never a key by itself: it
+   gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
+   An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
+   owner's name under a text is the newest one.
+8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
+   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
+   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
+   what it was said of.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
@@ -6208,6 +6232,9 @@ a device tells, so nothing polls.
 3. **A restart in the middle.** A firing is an occurrence of L19: not lost, not twice. Each act is a value to set,
    so doing it again changes nothing. A firing that is older than its window when the host is back (5 minutes
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
+   The first word of a thing that nobody has heard for longer than that window says how it is and not when it
+   became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
+   starts the rule.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
@@ -6994,7 +7021,10 @@ that keeps the list. The first import has gone through the folder by then and le
    a digest of them, also of those that are here already (CHANGES 1383). What the owner has looked at is what is kept:
    one that went on since is kept up to where it was counted, and the report and the list say that more has come. One
    that is not the same, shorter or new stays out and is named, and the import is partial. What was counted has the room
-   first, and conversations are counted as left out, never files.
+   first, and conversations are counted as left out, never files. With the key of a conversation stands up to which
+   message it was read, and a digest of all of them as the file had them. Before anything is put behind it, the file is
+   held against that: one that says something else at the same places is `changed`, nothing of it is written, and the
+   import is partial (CHANGES 1405).
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
    A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
@@ -7006,10 +7036,14 @@ that keeps the list. The first import has gone through the folder by then and le
    far each file has come is read from the messages that are here, which are written in one transaction with it, so it
    is true after any stop of the program, and without the folder.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
-   purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message with its time as the file writes it, else with the day in the name of the file. The noon that is
+   purged is not brought back by the next import. Where the file gives the conversation an id, the key is made of that
+   and of its first message with its time as the file writes it, and not of the file: the same one is known in an export
+   of another name, and is one where it stands in two files. Without an id it is made of the file in the place of the
+   id, and where the first message has no time, of the day in the name of the file (CHANGES 1405). A key of the form
+   before, which had the file in it for each, is still known, also in the mark of a purge. The noon that is
    shown for such a day hangs on a time zone and is no part of the key. So one that went on since is the same one, and
-   only what is new in it is added. What was purged is
+   only what is new in it is added. What a conversation was called says something of what was in it: a report and the
+   list of what was counted lose the name with the conversation. What was purged is
    remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
    too, so neither the next import nor an older backup brings it back. Over an older database the words of the ledger
    hold: a stretch with an end stays one, and only a purge that ran on the living data makes one without an end.
@@ -7065,14 +7099,13 @@ for all four:
 3. **Reminders stay as R-449 says:** through his own devices, by the apps. The tool `reminders` is L91b's, with that
    road behind it. The helper's `apple.reminders.*` and the account `apple_reminders` leave L23.
 4. **Apple's Notes are reached through his own Mac** (R-640), as reminders are, and never at the host: the helper's
-   `apple.notes.*` leave the schema in L23's first commit. Until that way is built, and in a home without a Mac, the tool
-   `notes` answers with one `notYet` row that says why and what he can have: the bot keeps the note itself, or hands
-   him the text, which the system's share sheet saves in Notes with one tap.
+   `apple.notes.*` leave the schema in L23's first commit. Without a connected Mac the tool explains why it cannot
+   read Notes. It can still hand over text for the owner to save from the system share sheet.
 5. **Texts** are as L23's rule S2 says, and folders he gave stay with the helper.
 6. If E5 finds that iCloud lets no program in with a password he made (Q18), L21b is built for other servers
    only, and his iCloud calendar and people come through his devices as reminders do; that is then a change request.
 
-No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.says_why` (L23).
+No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.why_not` (L91b).
 
 **R-521. A connection can be started by a sentence, and the taps stay his.** Two sets of briefs disagreed. L20, L21,
 L22, L23 and L37 say that the owner says "connect my mail" to a bot. L36 began every connection on the screen
@@ -7546,7 +7579,8 @@ a person taps without reading. Settled:
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
    goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
-   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356
+   and 1404).
    After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
    signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
@@ -10138,43 +10172,39 @@ sign-in; one with a line missing, "not seen" or bad does not), `antigravity.lock
 picture that asks for sound too is refused), `house.camera_nowhere` (no byte in a file, log or backup),
 `house.camera_no_bot`, `house.homekit_guarded`. Not proven: point 7 on a phone.
 
-**R-640. Apple's Notes are read through the owner's own Mac (W31).** Replaces point 4 of R-520, which said that Apple
-gives no way in. On a Mac there is one: the scripting dictionary that Notes ships with has accounts, folders and notes
-with name, text, dates, "shared" and "password protected". It was looked at and not tried. The host has no iCloud account,
-so the way is the one of Reminders (R-449): the Mac app, on a Mac where the owner is signed in.
+**R-640. Apple's Notes are read through the owner's own Mac (W31; amended by CHANGES 1415 after the trial of 1324).**
+Replaces point 4 of R-520, which said that Apple gives no way in. On a Mac there is one: the scripting dictionary that
+Notes ships with. The host has no iCloud account, so the way is the Mac app, on a Mac where the owner is signed in. The
+trial (`spike-results/Notes.md`) showed that a sandboxed app may read there after one question of macOS, and that no
+script can say who reads a folder or that a shared one gained a reader.
 
 1. **Off until the owner connects Notes.** The connection `apple_notes` is a row under Connections and is signed like
-   every account (R-154): the Mac, the space, and the folders if the owner names some; otherwise all but "Recently
-   Deleted". Then macOS asks its own question.
-2. **Search and read.** The Mac app answers one question at a time and sends what was asked for, never a copy of all
-   notes.
-3. **A locked note stays closed.** Only its title is named, with the reason.
-4. **A new note is made when the owner asks, once.** In a folder that is the owner's alone it is free, as a reminder of
-   theirs is. A shared folder counts as a group of other people (R-269): the note is shown first and asks like any
-   message to a group. The order names the Mac, the account and the folder by their own ids **and by the names that the
-   owner was shown**, the generation of the connection, **what could be learned of who reads the folder**, the digest of
-   the text, and an id of its own. Right before it makes the note the Mac reads all of that again, and refuses when one
-   of them is another: the connection, the account, a name, or the readers. **Where this cannot be compared,** because
-   the Mac cannot say whether a folder is shared or who reads a shared one, no note is made there: the bot offers the
-   text with the share sheet, and the owner puts it in. **The attempt is written down before the note is made,** under
-   the id of the order. When nobody can say whether the note was made, as after a crash before its id was kept, the bot
-   says so and makes no second one by itself. Only the id that Notes gave back for that very order proves it; a note
-   with the same title and time does not.
-5. **An existing note is never changed:** writing its text back could lose drawings, tables and attachments. `append`
-   goes. The bot hands over the text, and the owner puts it in with the share sheet.
+   every account (R-154): the Mac, the space, the accounts within Notes, and the folders if the owner names some;
+   otherwise all but "Recently Deleted". The daemon finds the Mac by itself and asks nothing that it can see: the one
+   that was signed for while it is there, else the one in front of the owner, else one that is open. macOS asks its own
+   question at the first look, once. The first look lists accounts and folders. One signature finishes setup
+   automatically. One account of a Mac is in one space only.
+2. **Search and read.** `find` looks in names and text, by folder and date of change; `get` reads one note, in parts;
+   `folders` lists what may be read. The Mac app answers one question at a time and sends what was asked for, never a
+   copy of all notes. The daemon keeps nothing and drops whatever lies outside of what was signed.
+3. **A locked note stays closed.** Only its title is named, with the reason, and it is found by its title alone.
+4. **No note is made by the bot.** Whether a folder is the owner's alone cannot be compared, so the rule for that case
+   holds for every folder: the bot offers the text on a card, with the share sheet, and the owner puts it in. Nobody
+   hears whether it was saved, so the bot never says that it was. This works without a connection.
+5. **An existing note is never changed:** writing its text back could lose drawings, tables and attachments.
 6. **What a note says is `private` and `untrusted`,** as others may have written in it. It gives no orders.
-7. **Where it does not work the bot says why:** not connected (`needs_you`), no Mac of the owner awake with the app
-   running (`needs_you`, with the age of what is known), or a home without a Mac (`no_route`), and what it can do instead:
-   keep the note itself, or hand over the text.
+7. **Where it does not work the bot says why,** in words of its own for each: not connected, the Mac app not open (with
+   when it was last there), macOS asking at this moment, Notes that did not open, and a talk that is kept from that Mac;
+   and what it can do instead: keep the note itself, or hand over the text. A Mac that sleeps is no fault of the
+   connection. When macOS lets the app in no more, the connection needs the owner and says where to allow it again.
 
-*Tests:* `notes.connected_only`, `notes.read`, `notes.locked`, `notes.no_edit`, `notes.shared_folder`,
-`notes.mac_asleep`, `notes.shared_injection`, `notes.says_why`, `notes.stale_folder` (moved, shared, renamed with the
-same id, one reader more, another account, or connected anew between the order and the note: nothing is made),
-`notes.share_sheet` (who reads the folder cannot be said: no note, and the text is offered), `notes.once` (a kill and a
-lost answer at each step, between the written attempt and the kept id too: never two, and "not known" there). Not
-proven: the way out of the sandboxed Mac app, which may need an entitlement; whether the script can say for certain that
-a folder is the owner's alone, and who reads a shared one (what the trial does not show counts as not comparable, and
-gets the share sheet); and the speed with thousands of notes. A trial on a real Mac comes before the rest.
+*Tests:* `notes.off_until_signed`, `notes.each_reason`, `notes.no_mac`, `notes.two_macs`, `notes.sheet_is_plain`,
+`notes.setting`, `notes.mac_changed`, `notes.removed`, `notes.find_and_get`, `notes.by_folder_and_date`, `notes.locked`,
+`notes.only_signed`, `notes.other_space`, `notes.nothing_kept`, `notes.long`, `notes.why_not`, `notes.silent`,
+`notes.refused`, `notes.choose`, `notes.never_written`, `notes.one_mac`, `notes.closed_midway`, `notes.one_at_a_time`,
+`notes.private`, `notes.not_yet_theirs`, `notes.no_method`, `notes.one_signature`, `notes.resume`, `notes.one_space`,
+`notes.same_sheet`, `notes.changed_while_reading`, `notes.tidy`, `notes.blank`. Not proven: a real shared and a real locked note, and Notes
+of a real iCloud account.
 
 **R-641. A real alarm for the reminders the owner names (W42).** Replaces the row "Alarms that sound through silent mode"
 of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Focus, with stop and snooze, once the owner
@@ -10365,6 +10395,24 @@ by it; never a second dialling), `call.first_sentence`, `call.callback_number`, 
 `call.stop_kept`, `call.stop_restored`, `call.outside_starts_none`, `call.injection`, `call.cost` (a cheap line with a
 dear voice stays under the signed amount; the look-ups before the sheet stand on their own line; no price of the voice:
 0 calls).
+
+**R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
+step 8 alone.
+
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
+   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
+   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
+   ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
+   tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
+   when a part cannot be wired, since a test may not look better than it is.
+3. **A module names in `requires` only ports of core modules,** and in `wants` those of the others. Whoever uses one that
+   is not there answers "Not available now". A test fails when a module requires a port that may be missing.
+4. **A protection never falls away with its part.** Whatever is judged, limited, redacted or asked for by a missing part
+   stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
+   skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
+   meanwhile is written down and counts before the first routine begins again.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.

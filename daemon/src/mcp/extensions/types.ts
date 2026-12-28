@@ -1,4 +1,4 @@
-import type { JsonObject } from '@xinu/proto';
+import type { ExtensionDifference, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { Place } from '../config.ts';
@@ -95,8 +95,11 @@ export interface TrustReport {
   unsupported: Unsupported[];
   skipped: Skipped[];
   variables?: JsonObject;
-  /** Against the version that is installed: a line for each file. The whole change is what the owner signs. */
-  previous?: { digest: string; diff: string; git?: GitAt };
+  /**
+   * Against the version that is installed: each file that is another one, or no `changes` when its files are gone. The whole
+   * change is what the owner signs.
+   */
+  previous?: { digest: string; changes?: ExtensionDifference[]; git?: GitAt };
   proposalId?: string;
 }
 export interface CatalogueReport {

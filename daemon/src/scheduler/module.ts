@@ -13,6 +13,7 @@ import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/moun
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
+import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
@@ -36,6 +37,7 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
+import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
 import {
@@ -46,6 +48,7 @@ import {
   foldedIn,
   labelsOfAll,
   latestOccurrence,
+  staleIn,
   triggerKeys,
 } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
@@ -108,6 +111,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
   let follow = (): (() => void) => () => undefined;
+  let pay = (): void => undefined;
   let lookAtLeft = (): void => undefined;
   return {
     name: 'scheduler',
@@ -129,6 +133,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
+      pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
         ...{ proposals: () => h.port('proposals'), holds, tools },
@@ -328,7 +333,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           }
         });
       });
-      setAutomationGate((t, run) => whyNot(p, t, run), {
+      const gate = (t: Tx, run: Run): string | null => {
+        payHolds(t, holds);
+        return whyNot(p, t, run);
+      };
+      setAutomationGate(gate, {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
@@ -338,6 +347,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       // Before it the bots are not there, and their work would look as if it were nobody's.
       await bots();
       if (attempt.signal.aborted) return;
+      pay();
       lookAtLeft();
       scheduler?.begin();
       const unfollow = follow();
@@ -370,6 +380,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
       folder: join(o.dir.root, 'workspaces', '.automations'),
       developer: developerTools(),
     });
+  const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
   return {
     runLog: new RunLog({ store: () => h.store, clock: h.clock }, join(o.dir.root, 'logs', 'automations')),
     ...{ store: () => h.store, clock: h.clock, log: () => h.log, newId: idMaker(h.clock) },
@@ -377,6 +388,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
     modelControl: () => h.optional('modelControl'),
     modelChoice: () => h.optional('modelChoice'),
+    planLeaves: () => planLeaves,
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
@@ -390,6 +402,9 @@ function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   if (s === null || run.occurrenceId === undefined) return 'removed';
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
+  // It was started by hand and waits still. Its firing goes back, and is judged there against what is in force.
+  const isNew = run.state === 'queued' && run.generation === 0;
+  if (isNew && staleIn(foldedIn(t, o), s).length > 0) return 'changed_since';
   const j = judge(p, t, s);
   if (!j.ok) return j.why;
   // It waits as under a hold, and its firing begins again once its source is back.

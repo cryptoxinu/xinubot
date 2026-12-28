@@ -22,6 +22,53 @@ func eventually(
   Issue.record(what, sourceLocation: location)
 }
 
+/// What one test opened, and the folders in which it did. The apps end first, and then the folders go: the engine of an
+/// app that still runs asks a store without its folder again and again, beside every test that follows.
+final class Opened: Sendable {
+  @TaskLocal static var here: Opened?
+  private let state = Mutex<(clients: [Client], folders: [URL])>(([], []))
+
+  /// A folder for this test alone. Whoever opens something in it makes it.
+  static func folder(_ location: SourceLocation = #_sourceLocation) -> URL {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    if here == nil { Issue.record("its suite has no `.closesFirst`", sourceLocation: location) }
+    here?.state.withLock { $0.folders.append(folder) }
+    return folder
+  }
+
+  static func note(_ client: Client) -> Client {
+    here?.state.withLock { $0.clients.append(client) }
+    return client
+  }
+
+  fileprivate func end() async {
+    let (clients, folders) = state.withLock { $0 }
+    for client in clients { await client.quit() }
+    for folder in folders { try? FileManager.default.removeItem(at: folder) }
+  }
+}
+
+/// For a suite whose tests keep stores on the disk.
+struct ClosesFirst: SuiteTrait, TestTrait, TestScoping {
+  let isRecursive = true
+  func provideScope(
+    for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
+  ) async throws {
+    let opened = Opened()
+    let ended: Result<Void, any Error>
+    do {
+      try await Opened.$here.withValue(opened) { try await function() }
+      ended = .success(())
+    } catch { ended = .failure(error) }
+    await opened.end()
+    try ended.get()
+  }
+}
+
+extension Trait where Self == ClosesFirst {
+  static var closesFirst: Self { Self() }
+}
+
 /// Sleeps a thousandth of what is asked, so that waits of the engine take no time.
 struct QuickClock: Clock {
   private let base = ContinuousClock()
@@ -89,14 +136,28 @@ func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
 
-/// Every sleep lasts until it is cancelled, so the timers that are set can be counted.
+/// Every sleep lasts until it is cancelled, or until a test lets the time pass. So the timers that are set can be counted.
 final class StoppedClock: Clock {
-  private let sleeping = Mutex<[Duration]>([])
+  private struct Sleep {
+    let time: Duration
+    let end: Duration
+    let task: Task<Void, Never>
+  }
+  private let state = Mutex<(now: Duration, sleeping: [Sleep], ended: [Duration])>((.zero, [], []))
   private let looking = Mutex(0)
   /// Without the looks at a line that may have fallen silent, as with `NotingClock`.
-  var timers: [Duration] { sleeping.withLock { $0 } }
+  var timers: [Duration] { state.withLock { $0.sleeping.map(\.time) } }
+  /// The timers that nobody waits for any more.
+  var ended: [Duration] { state.withLock { $0.ended } }
   var looks: Int { looking.withLock { $0 } }
-  var now: NotingClock.Instant { .init(at: .zero) }
+  var now: NotingClock.Instant { .init(at: state.withLock { $0.now }) }
+  func passes(_ time: Duration) {
+    let over = state.withLock { state in
+      state.now += time
+      return state.sleeping.filter { $0.end <= state.now }
+    }
+    for sleep in over { sleep.task.cancel() }
+  }
   var minimumResolution: Duration { .zero }
   func sleep(until deadline: NotingClock.Instant, tolerance: Duration?) async throws {
     if tolerance != nil {
@@ -104,13 +165,24 @@ final class StoppedClock: Clock {
       defer { looking.withLock { $0 -= 1 } }
       return try await Task.sleep(for: .seconds(3600))
     }
-    sleeping.withLock { $0.append(deadline.at) }
+    let task = Task { _ = try? await Task.sleep(for: .seconds(3600)) }
+    let isOver = state.withLock { state in
+      state.sleeping.append(Sleep(time: deadline.at - state.now, end: deadline.at, task: task))
+      return deadline.at <= state.now
+    }
+    if isOver { task.cancel() }
     defer {
-      sleeping.withLock { all in
-        all.firstIndex(of: deadline.at).map { _ = all.remove(at: $0) }
+      state.withLock { state in
+        guard let at = state.sleeping.firstIndex(where: { $0.task == task }) else { return }
+        state.ended.append(state.sleeping.remove(at: at).time)
       }
     }
-    try await Task.sleep(for: .seconds(3600))
+    await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+    try Task.checkCancellation()
   }
 }
 
@@ -132,12 +204,14 @@ struct Device {
   private let locks: LockRules
   private let notices: NoticeWay
   private let whereabouts: (any Whereabouts)?
+  private let notes: (any OwnerNotes)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
     notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil,
+    notes: (any OwnerNotes)? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -159,9 +233,10 @@ struct Device {
     self.locks = locks
     self.notices = notices
     self.whereabouts = whereabouts
+    self.notes = notes
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock,
-      now, setsUpVault)
+      self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes,
+      clock, now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -170,9 +245,10 @@ struct Device {
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
     (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
+    notes = before.notes
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, clock, now,
-      setsUpVault)
+      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes, clock,
+      now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -185,15 +261,16 @@ struct Device {
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ locks: LockRules, _ notices: NoticeWay,
-    _ whereabouts: (any Whereabouts)?, _ clock: any Clock<Duration>,
+    _ whereabouts: (any Whereabouts)?, _ notes: (any OwnerNotes)?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
-    Client(
-      platform: Platform(
-        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-        whereabouts: whereabouts),
-      identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
-      now: now, setsUpVault: setsUpVault)
+    Opened.note(
+      Client(
+        platform: Platform(
+          keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
+          whereabouts: whereabouts, notes: notes),
+        identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
+        now: now, setsUpVault: setsUpVault))
   }
 
   /// Starts the app and waits until its link is live.

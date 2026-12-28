@@ -35,6 +35,11 @@ export interface Where {
   runId?: string;
   /** Only this message, in the place of those of a run. */
   messageId?: string;
+  /**
+   * Work that will begin by itself and has no run yet, for the sheet that names whom it will ask. `plans`: a signed leave
+   * covers it (R-637). `budgetMicro`: what each of its runs may take.
+   */
+  alone?: { plans: boolean; budgetMicro: number };
 }
 /** `set_up`: what the owner's set-up of the space names, when nobody chose anything. */
 export type From = Scope | 'set_up';

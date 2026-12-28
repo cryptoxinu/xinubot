@@ -1,10 +1,11 @@
+import { type Audience, audienceOfThreads } from '../../engine/automation-visibility.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { languageOf } from '../commands.ts';
 import { wordsOf } from '../grammar.ts';
 import type { House } from '../house.ts';
-import type { Ability, Value } from '../model.ts';
+import { type Ability, type Value, stateOf } from '../model.ts';
 import { Names } from '../names.ts';
 import { type PartRow, readPart } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
@@ -154,6 +155,9 @@ const WENT: Readonly<Record<State, string>> = {
   ...{ on: 'went on', off: 'went off', open: 'opened', closed: 'closed' },
   ...{ locked: 'was locked', unlocked: 'was unlocked' },
 };
+const ASKED: Readonly<Record<State, string>> = {
+  ...{ on: 'turn on', off: 'turn off', open: 'open', closed: 'close', locked: 'lock', unlocked: 'unlock' },
+};
 const parsed = (v: unknown): Value => (typeof v === 'string' ? (JSON.parse(v) as Value) : null);
 const MOST_ROWS = 500;
 
@@ -161,7 +165,7 @@ export interface WhyParts {
   house: House;
   talk: () => HouseTalk;
   now: () => number;
-  ranBy: (r: Reader, occurrence: string) => RanBy | null;
+  ranBy: (r: Reader, occurrence: string, there: Audience) => RanBy | null;
 }
 export function whyHandler(p: WhyParts) {
   return (m: FirstMessage, ctx: HandlerContext): HandlerAnswer => {
@@ -173,7 +177,8 @@ export function whyHandler(p: WhyParts) {
       const part = parts.length === 1 ? readPart(r, parts[0] ?? '') : null;
       const look = part === null ? null : lookFor(part, q.state);
       if (part === null || look === null) return null;
-      return { part: part.id, line: lineOf(r, p, { part, look, q }) };
+      const there = audienceOfThreads(r, [m.threadId]);
+      return { part: part.id, line: lineOf(r, p, { part, look, q, there }) };
     });
     if (found === null) return 'pass';
     const at = { threadId: m.threadId, runId: m.runId };
@@ -184,7 +189,17 @@ export function whyHandler(p: WhyParts) {
 function lineOf(
   r: Reader,
   p: WhyParts,
-  { part, look, q }: { part: PartRow; look: { ability: Ability; is: (v: Value) => boolean }; q: Question },
+  {
+    part,
+    look,
+    q,
+    there,
+  }: {
+    part: PartRow;
+    look: { ability: Ability; is: (v: Value) => boolean };
+    q: Question;
+    there: Audience;
+  },
 ): string {
   const zone = placeOf(r)?.tz ?? ownerZone(r);
   const now = p.now();
@@ -192,20 +207,25 @@ function lineOf(
   const rows = r
     .prepare(
       `SELECT at, value_from, value_to, cause, result FROM house_log
-       WHERE part_id = ? AND ability = ? AND at BETWEEN ? AND ? AND result IN ('told', 'confirmed')
+       WHERE part_id = ? AND ability = ? AND at BETWEEN ? AND ? AND result IN ('told', 'confirmed', 'sent')
        ORDER BY at DESC, id DESC LIMIT ?`,
     )
     .all([part.id, look.ability, from, to, MOST_ROWS]);
   // The row that made it so, and none that found it so already. The first word that a thing ever says is no change.
   const isFirst = (x: (typeof rows)[number]): boolean => x['value_from'] === null && x['result'] === 'told';
-  const row = rows.find(
-    (x) => !isFirst(x) && look.is(parsed(x['value_to'])) && !look.is(parsed(x['value_from'])),
-  );
+  const makesIt = rows.filter((x) => !isFirst(x) && look.is(parsed(x['value_to'])));
+  const turn = makesIt.find((x) => !look.is(parsed(x['value_from'])));
+  const row = turn ?? makesIt.find((x) => x['result'] === 'sent');
   const name = thing(part.name, part.kind);
   if (row === undefined)
     return `I have no record that ${name.replace(/^The /, 'the ')} ${WENT[q.state]}${q.when === null ? '. I keep one for 30 days' : ` ${q.when}`}.`;
   const at = Number(row['at']);
-  return `${name} ${WENT[q.state]} ${dayOf(at, now, zone)}at ${timeAt(at, zone)} ${causeOf(r, p, String(row['cause']))}.`;
+  const when = `${dayOf(at, now, zone)}at ${timeAt(at, zone)} ${causeOf(r, p, String(row['cause']), there)}`;
+  // Of an act that is under way the house shows already what it is about to be, but never of what makes a home safe.
+  const isSo = row['result'] !== 'sent' || look.is(stateOf(part.state, look.ability)?.value ?? null);
+  return row === turn && isSo
+    ? `${name} ${WENT[q.state]} ${when}.`
+    : `${name} was asked to ${ASKED[q.state]} ${when}, and has not said yet that it did.`;
 }
 function dayOf(at: number, now: number, zone: string): string {
   const [a, b] = [at, now].map((x) =>
@@ -216,7 +236,7 @@ function dayOf(at: number, now: number, zone: string): string {
   return `on ${a.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} `;
 }
 /** Who did it. A name in it is somebody's text: it stands in quotation marks and nothing reads it. */
-function causeOf(r: Reader, p: WhyParts, cause: string): string {
+function causeOf(r: Reader, p: WhyParts, cause: string, there: Audience): string {
   const at = cause.indexOf(':');
   const [who, id] = at < 0 ? [cause, ''] : [cause.slice(0, at), cause.slice(at + 1)];
   if (who === 'you') {
@@ -228,7 +248,8 @@ function causeOf(r: Reader, p: WhyParts, cause: string): string {
     return `because ${typeof bot === 'string' ? `the bot ${quoted(bot)}` : 'a bot'} did it`;
   }
   if (who === 'rule') {
-    const by = p.ranBy(r, id);
+    const by = p.ranBy(r, id, there);
+    if (by === 'hidden') return 'because another rule ran';
     return by === null
       ? 'because a rule ran that is not there any more'
       : `because ${quoted(by.name)} ran ${by.how}`;

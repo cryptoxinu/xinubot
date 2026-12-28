@@ -8,6 +8,7 @@ import { isEmptyValue } from './canonical.ts';
 import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_FIELDS } from './types.ts';
 import { isNoChoice, isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 const BY_TYPE: Readonly<Record<string, ErrandFieldKind>> = {
   ...{ email: 'email', tel: 'phone', url: 'url', number: 'number', range: 'number', date: 'date' },
@@ -243,9 +244,9 @@ export function untold(m: PageMap): string | null {
   if (m.unread > 0) return 'a part of this page cannot be read, so nobody can say what it sends';
   const [loose] = m.loose;
   if (loose !== undefined)
-    return `the page would send something that nobody can see on it: “${cut(loose, 100)}”`;
+    return `the page would send something that nobody can see on it: “${insideQuotes(cut(loose, 100))}”`;
   const f = m.fields.find((x) => x.refused !== undefined && (x.required || !isEmptyValue(x.kind, x.value)));
-  return f === undefined ? null : `“${cut(f.label, 100)}”: ${f.refused ?? ''}`;
+  return f === undefined ? null : `“${insideQuotes(cut(f.label, 100))}”: ${f.refused ?? ''}`;
 }
 
 /** The most that a file for a field may have, where the page does not say it: what the browser carries at once. */

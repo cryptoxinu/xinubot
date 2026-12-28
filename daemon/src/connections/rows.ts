@@ -3,6 +3,7 @@ import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { letGoOfReplies } from '../voices/reply-to.ts';
 import type { Account, ConnectionState } from './types.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -155,6 +156,7 @@ export function insertRow(
 export function deleteRow(t: Tx, a: Account): void {
   t.prepare('DELETE FROM cursors WHERE account_id = ?').run([a.id]);
   t.prepare('DELETE FROM accounts WHERE id = ?').run([a.id]);
+  letGoOfReplies(t, [a.id]);
   // An app that hears of a row which is not in the list any more takes it out of its own.
   t.append({ type: 'connection.changed', payload: { accountId: a.id, rev: a.rev + 1 } });
 }

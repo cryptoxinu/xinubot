@@ -159,6 +159,9 @@ export class Views {
       ...(words === 'removing' || stays === null
         ? {}
         : { stays: staysAtService(nameOf(a), stays, removeByOf(a)) }),
+      ...(d?.hasConversations === true && c.inForce > 0 && words !== 'removing'
+        ? { hasConversations: true }
+        : {}),
       ...(suite === undefined
         ? {}
         : {
@@ -239,7 +242,8 @@ export class Views {
     // The first sign-in of the owner is the one that tries it.
     const isUntried =
       d.isUntried === true && !rows.some((a) => isConnected(a) && stateOf(a).service === d.id);
-    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [UNTRIED] : [])];
+    const untried = d.signIn === 'mac_permission' ? 'Not tried by us yet.' : UNTRIED;
+    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [untried] : [])];
     return {
       ...{
         id: d.id,
@@ -331,11 +335,11 @@ const viewOfGuide = (g: SetupGuide): NonNullable<ServiceView['guide']> => ({
   ...{ id: g.id, name: g.name, ownedBy: g.ownedBy },
   steps: g.steps.map((s) => ({
     ...{ say: s.say, kind: s.kind },
-    ...(s.kind === 'open' && s.url !== undefined ? { url: s.url } : {}),
+    ...((s.kind === 'open' || s.kind === 'check') && s.url !== undefined ? { url: s.url } : {}),
     ...(s.kind === 'copy' ? { text: s.value } : {}),
     ...(s.kind === 'admin' ? { text: s.request } : {}),
     ...(s.kind === 'enter' ? { entry: s.entry, secret: s.secret } : {}),
     ...(s.kind === 'enter' && s.fromFile !== undefined ? { fromFile: s.fromFile } : {}),
-    ...(s.kind === 'sign' ? { key: s.key } : {}),
+    ...(s.kind === 'sign' && s.key !== undefined ? { key: s.key } : {}),
   })),
 });

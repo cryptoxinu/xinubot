@@ -35,6 +35,8 @@ final class ComposerState {
       if isBeside != oldValue, !isTakingOver, !typed.isEmpty { changed() }
     }
   }
+  /// Something secret is being typed for this message. Its words go with that or not at all, whatever asks to send them.
+  var isLocked = false
   /// Some of the words were spoken on this device. The bot takes them like typed ones, and its answer may be read aloud.
   private(set) var isSpoken = false
   /// The task that is being changed. Its name goes in front of what is sent.
@@ -272,7 +274,7 @@ final class ComposerState {
 
   /// What stands in the field now.
   var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
-  var canSend: Bool { attaching == 0 && typed.hasWords }
+  var canSend: Bool { !isLocked && attaching == 0 && typed.hasWords }
   /// There is something to send, or soon will be.
   var holdsSend: Bool { typed.hasWords || attaching > 0 }
 
@@ -291,6 +293,9 @@ final class ComposerState {
     }
     return blocks
   }
+
+  /// A try-out has no vault, so nothing secret can be typed there.
+  var takesSecrets: Bool { !workspace.isTryOut }
 
   /// What was typed under the lock, behind the words of the field. Neither the store nor the outbox ever has it.
   func say(secret: String) async throws {

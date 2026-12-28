@@ -268,7 +268,7 @@ test('import.ends: each write adds what is new alone, and its report takes the p
   const { id, report } = await x.bring({ root: oldFolder(t, { 'cron/jobs.json': jobs(301) }) });
   assert.equal(report.totals.proposed, 301);
   const [half] = seen;
-  assert.equal(half?.report, '{"items":[]}');
+  assert.equal(half?.report, '{"starts":1,"items":[]}', 'no line of the list stands in the row itself');
   assert.equal(half.parts, 300, 'one write for each job');
   const said = JSON.stringify(report.items).length;
   assert.ok(half.bytes < 2 * said, `${half.bytes} bytes were written for a list of ${said}`);

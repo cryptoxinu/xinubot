@@ -103,7 +103,8 @@
       ways: .ready)
     public var waitsForUpdate = false
     /// The bots of a try-out, on a daemon of their own that is reached through this one alone (R-569).
-    public private(set) var tryOut: FakeDaemon?
+    public var tryOut: FakeDaemon? { tryStatus.state == .on ? currentCopy : nil }
+    private var currentCopy: FakeDaemon?
     public var tryStatus = TryStatus(state: .none, limitMicro: 1_000_000)
     private var copies = 0
     /// The copy that the next one is made of. Without it one is never done.
@@ -154,6 +155,8 @@
     public var newBots = FakeBots()
     /// An earlier assistant that comes over.
     public var imports = FakeImports()
+    /// What others wrote and the owner has added.
+    public var plugIns = FakePlugIns()
     var chipped: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -297,13 +300,16 @@
     /// A try-out is on, of which each device knows that is paired now.
     public func tries(on other: FakeDaemon, model: Bool = false, version: String? = nil) async {
       await other.knows(devices)
-      tryOut = other
+      let ended = tryOut
+      currentCopy = other
       copies += 1
       tryStatus = TryStatus(
         state: .on, id: "copy\(copies)", limitMicro: 1_000_000, at: now().millis,
         endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis,
         version: version ?? update.current.version,
         model: model, spentMicro: 0)
+      // Replacing a copy closes its streams just as deleting it does.
+      await ended?.cut(TransportError.closed(1001))
     }
     private func knows(_ devices: [String: String]) { self.devices = devices }
     /// It was paired after the copy was made.
@@ -314,25 +320,39 @@
       async
     {
       let ended = tryOut
-      (tryOut, tryStatus) = (nil, status)
+      // A fixture can start with a stopped copy. Only then does it need its initial devices here.
+      let supplied = status.state == .stopped && status.id != tryStatus.id
+      if supplied { currentCopy = copyToTry }
+      if status.state != .stopped { currentCopy = nil }
+      tryStatus = status
+      if supplied { await currentCopy?.knows(devices) }
       await ended?.cut(TransportError.closed(1001))
     }
 
-    private static let inTry = "/try/on"
+    private static let inTry = "/try/on/"
+    /// Of a path below it: the copy that is meant, and the path there.
+    private static func named(_ path: String) -> (copy: String, path: String)? {
+      guard path.hasPrefix(inTry) else { return nil }
+      let rest = path.dropFirst(inTry.count)
+      guard let end = rest.firstIndex(of: "/") else { return nil }
+      return (String(rest[..<end]), String(rest[end...]))
+    }
     private static let notInTry: Set<String> = [
       "accounts", "backup", "computer", "devices", "folders", "hooks", "house", "link", "node",
       "notices", "pair", "push", "restore", "runtime", "secrets", "try", "update", "vault",
     ]
 
     /// As the gateway does it: this daemon has checked who asks, and signs the answer.
-    private func answerInTry(_ method: String, _ path: String, _ body: Data, _ device: String)
-      async throws -> Data
-    {
+    private func answerInTry(
+      _ method: String, _ copy: String, _ path: String, _ body: Data, _ device: String
+    ) async throws -> Data {
       let words = path.split(whereSeparator: { "/?".contains($0) }).map(String.init)
       guard !Self.notInTry.contains(words.first ?? ""), !path.hasPrefix("/sync/ledger") else {
         throw refusal(.notFound)
       }
-      guard let tryOut else { throw refusal(.notFound, ["reason": .string("no_try")]) }
+      guard let tryOut, tryStatus.id == copy else {
+        throw refusal(.notFound, ["reason": .string("no_try")])
+      }
       return try await tryOut.asked(method, path, body, device)
     }
 
@@ -890,9 +910,8 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
-      if path.hasPrefix(Self.inTry + "/") {
-        return try await answerInTry(
-          method, String(path.dropFirst(Self.inTry.count)), body, device)
+      if let named = Self.named(path) {
+        return try await answerInTry(method, named.copy, named.path, body, device)
       }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
       if let answer = try beside?(method, path, fields) { return answer }
@@ -901,6 +920,7 @@
       let asked = { (name: String) in query?.queryItems?.first { $0.name == name }?.value }
       let number = { (name: String) in asked(name).flatMap(Int.init) }
       let words = parts[0].split(separator: "/").map(String.init)
+      if !words.isEmpty, let answer = try answerPlugIns(method, words, fields) { return answer }
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
@@ -948,11 +968,22 @@
       case ("GET", "try", 1): return try json(tryStatus)
       case ("DELETE", "try", 1):
         // One that the page still shows and that is over takes no other with it.
-        let isIt = try read(TryEnd.self, body).id.map { $0 == tryStatus.id } ?? true
+        let id = try read(TryEnd.self, body).id
+        let isIt = id == nil || tryStatus.state == .none || id == tryStatus.id
         if isIt { await endTryOut() }
         return try json(["deleted": .bool(isIt)] as JSONObject)
       case ("POST", "try", 1):
         let asked = try read(TryStart.self, body)
+        if let id = asked.id, id != tryStatus.id {
+          throw refusal(.notFound, ["reason": .string("no_try")])
+        }
+        if tryStatus.id != nil {
+          // Starting it again keeps the same copy, including its deadline and what it has spent.
+          guard tryStatus.state == .stopped else { return try json(tryStatus) }
+          tryStatus.state = currentCopy == nil ? .making : .on
+          tryStatus.fault = nil
+          return try json(tryStatus)
+        }
         let (model, version) = (asked.model, asked.version)
         tryStatus = TryStatus(
           state: .making, limitMicro: 1_000_000, version: version, model: model)
@@ -1219,6 +1250,8 @@
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
         return try makeBot(fields, by: device)
+      case ("proposals", "resolve") where plugIns.all.contains { $0.proposalId == words[1] }:
+        return try answerPlugIn(words[1], fields, by: device)
       case ("proposals", "resolve") where imports.holds(words[1]):
         return try answerImported(words[1], fields, by: device)
       case ("proposals", "resolve") where shippedOffers.contains { $0.id == words[1] }:
@@ -1333,19 +1366,25 @@
           throw refusal(.approvalMismatch)
         }
         try room.setUp(signed)
+        append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
       case ("vault", "ask"):
-        return try json(room.ask(read(VaultAskRequest.self, body).ask, device))
+        let before = room.asks
+        let answer = try room.ask(read(VaultAskRequest.self, body).ask, device)
+        if room.asks != before { append(.vaultOpeners(VaultOpeners(change: .asked)), in: nil) }
+        return try json(answer)
       case ("vault", "device"):
         guard case .vaultDevice(let signed) = try owner(fields, [.vaultDevice], device) else {
           throw refusal(.approvalMismatch)
         }
         try room.letIn(signed, by: device)
+        append(.vaultOpeners(VaultOpeners(change: .letIn)), in: nil)
       case ("vault", "locks"): try room.stage(read(VaultLocksRequest.self, body).locks)
       case ("vault", "rekey"):
         guard case .vaultRekey(let signed) = try owner(fields, [.vaultRekey], device) else {
           throw refusal(.approvalMismatch)
         }
         try room.rekey(signed)
+        append(.vaultOpeners(VaultOpeners(change: .newKey)), in: nil)
       case ("vault", "put-back") where chipped[words[2]] == nil:
         try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
@@ -1355,6 +1394,7 @@
         } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
           try room.choose(words[2], signed)
         }
+        append(.vaultChanged(try room.chosen(words[2])), in: nil)
         return try json(vault(["vault", "items", words[2]], { _ in nil }, device))
       case ("vault", "forget") where chipped[words[2]] == nil:
         room.kept.remove(at: try room.index(words[2]))
@@ -1635,7 +1675,10 @@
     /// Trust in a device ends: its keys, its streams, and a signed line of the ledger that every device keeps.
     public func drop(_ id: DeviceId) throws {
       guard devices.removeValue(forKey: id) != nil else { throw refusal(.notFound) }
-      if room.wraps.removeValue(forKey: id) != nil { room.gone[id] = room.ownerPub }
+      if room.wraps.removeValue(forKey: id) != nil {
+        room.gone[id] = room.ownerPub
+        append(.vaultOpeners(VaultOpeners(change: .left)), in: nil)
+      }
       room.asks[id] = nil
       let refs = policy.drop(id)
       var entry = ClientEntry(kind: .device, id: id, refs: refs, proof: Proof(keyId: "", sig: ""))
@@ -1995,8 +2038,10 @@
     // MARK: The stream
 
     fileprivate func openAnywhere(_ request: WireRequest) async throws -> any Socket {
-      guard request.path.hasPrefix("/v1" + Self.inTry) else { return try open(request) }
-      guard let tryOut else { throw TransportError.closed(1001) }
+      guard let named = Self.named(String(request.path.dropFirst("/v1".count))) else {
+        return try open(request)
+      }
+      guard let tryOut, tryStatus.id == named.copy else { throw TransportError.closed(1001) }
       return try await tryOut.open(request, signedBy: pair.rawRepresentation)
     }
 

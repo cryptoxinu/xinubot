@@ -1,10 +1,11 @@
-import type { Json } from '@xinu/proto';
+import type { ExtensionDifference, Json } from '@xinu/proto';
 import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, plainText } from './files.ts';
 import type { GitAt } from './git/address.ts';
 import { type Clean, type ImportSource, type TrustReport, pathLine } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 const [MOST_OF_ONE, MOST_OF_ALL] = [100_000, 400_000];
 
@@ -16,25 +17,26 @@ export interface Version {
 }
 
 /**
- * What another version changes in the files. `short`: a line for each file. `whole`: the lines themselves, each set in, so
+ * What another version changes in the files. `changes`: each file. `whole`: the lines themselves, each set in, so
  * that none of them can pass for a line of ours, and with every character that nobody would see written out.
  */
 export async function changesOf(
   before: Version,
   after: Version,
   clean: Clean,
-): Promise<{ short: string; whole: string }> {
+): Promise<{ changes: ExtensionDifference[]; whole: string }> {
   const [was, is] = [before, after].map((v) => new Map(v.files.map((f) => [f.path, f])));
   const paths = [...new Set([...(was?.keys() ?? []), ...(is?.keys() ?? [])])].sort();
-  const short: string[] = [];
+  const changes: ExtensionDifference[] = [];
   const whole: string[] = [];
   let left = MOST_OF_ALL;
   for (const path of paths) {
     const [a, b] = [was?.get(path), is?.get(path)];
     if (a?.sha256 === b?.sha256) continue;
     const what = a === undefined ? 'new' : b === undefined ? 'gone' : 'changed';
-    const head = `${what}: ${pathLine(clean, path)}`;
-    short.push(head);
+    const named = { what, path: pathLine(clean, path) } as const;
+    changes.push(named);
+    const head = `${what}: ${named.path}`;
     const size = (a?.bytes ?? 0) + (b?.bytes ?? 0);
     const isRead = !before.hooks.has(path) && !after.hooks.has(path);
     const texts =
@@ -52,7 +54,7 @@ export async function changesOf(
     const lines = diffOf('file', old, now).trimEnd().split('\n').slice(2);
     whole.push(`  ${head}`, ...lines.map((l) => `    ${visible(l.replaceAll('\t', '    '))}`));
   }
-  return { short: short.join('\n'), whole: clean(whole.join('\n')) };
+  return { changes, whole: clean(whole.join('\n')) };
 }
 /** Undefined: it is no text. Null: it is not there. */
 async function textOf(root: string, f: PinnedFile | undefined): Promise<string | null | undefined> {
@@ -84,11 +86,12 @@ export function installText(
   why: 'install' | 'update' | 'back' | 'again',
   whole: string,
 ): string {
+  const name = outsideName(r.name);
   const title = {
-    install: `Install the plug-in "${r.name}"`,
-    update: `Update the plug-in "${r.name}"`,
-    back: `Go back to the version before of the plug-in "${r.name}"`,
-    again: `Install the plug-in "${r.name}" again, whose files on this Mac had changed`,
+    install: `Install the plug-in "${name}"`,
+    update: `Update the plug-in "${name}"`,
+    back: `Go back to the version before of the plug-in "${name}"`,
+    again: `Install the plug-in "${name}" again, whose files on this Mac had changed`,
   }[why];
   const list = (head: string, all: readonly string[]): string[] =>
     all.length === 0 ? [] : ['', head, ...all.map((x) => `  - ${x}`)];

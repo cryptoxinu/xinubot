@@ -73,9 +73,9 @@ export function mountHouse(o: {
   const pairing = new Set<string>();
 
   mount<RouteInput, HouseView>('GET /house', {
-    handle(t) {
+    handle(t, _, c) {
       house().refresh(t);
-      return ok(house().view(t));
+      return ok(house().view(t, c.deviceId));
     },
   });
 

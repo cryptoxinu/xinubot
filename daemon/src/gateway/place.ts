@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import type { PlaceAnswer } from '@xinu/proto';
-import { XinuError } from '../errors.ts';
 import type { Host, PortMap } from '../host.ts';
+import { DeviceAsks } from './device-asks.ts';
 import type { Devices } from './devices.ts';
 import { isHeld } from './held.ts';
 import type { PresenceBook } from './presence.ts';
@@ -13,11 +12,6 @@ export const WAIT_MS = 20_000;
 type OwnerPlace = PortMap['ownerPlace'];
 type Point = NonNullable<PlaceAnswer['place']>;
 
-interface Ask {
-  deviceId: string;
-  done: (place: Point | null) => void;
-}
-
 /**
  * Where the owner's phone is, for one question. Only the phone that is in front of the owner now is asked, over its open
  * stream, and what it says goes to that question alone: into no table, no event and no log.
@@ -27,7 +21,7 @@ export class PhonePlace implements OwnerPlace {
   readonly #devices: () => Devices;
   readonly #presence: PresenceBook;
   readonly #tell: (deviceId: string, askId: string) => void;
-  readonly #asks = new Map<string, Ask>();
+  readonly #asks: DeviceAsks<{ place: Point | null }>;
 
   constructor(o: {
     host: () => Host;
@@ -39,34 +33,22 @@ export class PhonePlace implements OwnerPlace {
     this.#devices = o.devices;
     this.#presence = o.presence;
     this.#tell = o.tell;
+    this.#asks = new DeviceAsks(() => o.host().clock);
   }
 
-  now({ threadId, signal }: Parameters<OwnerPlace['now']>[0]): Promise<Point | null> {
+  async now({ threadId, signal }: Parameters<OwnerPlace['now']>[0]): Promise<Point | null> {
     const deviceId = this.#inFront(threadId);
-    if (deviceId === null || signal.aborted) return Promise.resolve(null);
-    const askId = randomUUID();
-    return new Promise((resolve) => {
-      const done = (place: Point | null): void => {
-        if (!this.#asks.delete(askId)) return;
-        timer.cancel();
-        signal.removeEventListener('abort', stop);
-        resolve(place);
-      };
-      const stop = (): void => {
-        done(null);
-      };
-      const timer = this.#h().clock.setTimer(WAIT_MS, stop);
-      signal.addEventListener('abort', stop);
-      this.#asks.set(askId, { deviceId, done });
+    if (deviceId === null) return null;
+    const tell = (askId: string): void => {
       this.#tell(deviceId, askId);
-    });
+    };
+    const said = await this.#asks.ask({ deviceId, waitMs: WAIT_MS, signal, tell });
+    return typeof said === 'string' ? null : said.place;
   }
 
   /** The phone answers. Only the one that was asked can, once, and while somebody still waits for it. */
   answer(deviceId: string, { askId, place }: PlaceAnswer): void {
-    const ask = this.#asks.get(askId);
-    if (ask?.deviceId !== deviceId) throw new XinuError('not_found', 'nobody waits for this place');
-    ask.done(place ?? null);
+    this.#asks.answer(deviceId, askId, { place: place ?? null });
   }
 
   /** The phone that the owner took up last, when this talk is not private to another device. */
@@ -84,6 +66,6 @@ export class PhonePlace implements OwnerPlace {
   }
 
   close(): void {
-    for (const ask of [...this.#asks.values()]) ask.done(null);
+    this.#asks.close();
   }
 }

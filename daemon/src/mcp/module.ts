@@ -49,18 +49,16 @@ export function mcpModule(o: McpOptions): DaemonModule {
     name: 'mcp',
     core: false,
     requires: [
-      ...([
-        'connections',
-        'policy',
-        'policyChanges',
-        'toolRegistry',
-        'workspace',
-        'actionStates',
-        'audit',
-        'quotas',
-      ] as const),
-      ...(['guardedDialer', 'egressProxy', 'folders', 'botList', 'redactor'] as const),
+      'policy',
+      'policyChanges',
+      'toolRegistry',
+      'actionStates',
+      'audit',
+      'quotas',
+      'botList',
+      'redactor',
     ],
+    wants: ['connections', 'workspace', 'guardedDialer', 'egressProxy', 'folders'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

@@ -32,7 +32,8 @@ export interface ReadyParts {
   life: () => MacLife;
   /** What is signed for this space. Null: spare hours. */
   word(space: string): AlwaysReady | null;
-  isPaused(): boolean;
+  /** Whether what nobody waits for may begin now. */
+  mayBegin(): boolean;
   memory(): {
     level: 'calm' | 'tight' | 'short';
     quietMs: number;
@@ -217,7 +218,7 @@ export class MacReady implements MacKeeper {
     const space = this.#space;
     const isWaiting = this.#again !== null || this.#isAsking || this.#off !== null;
     if (this.#isClosed || space === null || this.#target === null || isWaiting) return;
-    if (life().attempt !== null || life().state === 'failed' || this.#p.isPaused()) return;
+    if (life().attempt !== null || life().state === 'failed' || !this.#p.mayBegin()) return;
     this.#isAsking = true;
     void life()
       .start(space)
@@ -264,7 +265,7 @@ export class MacReady implements MacKeeper {
       void this.#p.life().leave('the memory of this Mac has been very short for five minutes');
     }
     if (this.#off === 'short' && level === 'calm') this.#off = null;
-    if (this.#off === null && level === 'calm' && !this.#p.isPaused()) this.#quietHour();
+    if (this.#off === null && level === 'calm' && this.#p.mayBegin()) this.#quietHour();
   }
 
   /** Its place goes too. When there is room again it starts like the first time. */

@@ -24,12 +24,14 @@ export interface GateInput {
   recorded?: { url: string; blob: string }[];
 }
 export interface GateOutput {
+  /** A built-in check may have a result to deliver without a model run. */
+  card?: EngineContent;
   wake: boolean;
   /** At most 8,000 characters. */
   context?: string;
   /** Of a check of ours: the run is given `context` alone, and nothing of the events that fired it. */
   isAll?: true;
-  /** At most 64 KB. */
+  /** Of a script at most 64 KB, of a check of ours at most 1 MB. */
   state?: Json;
   /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
   labels?: Labels;
@@ -58,7 +60,9 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed';
+  over?: 'missed' | 'held' | 'disabled';
+  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
@@ -77,7 +81,7 @@ export interface JobParts {
   /** What it does, for the sheet that the owner signs. */
   describe?(params: JsonObject, r?: Reader): Span[];
   /** Of a rule: what the card of its proposal shows beside that. */
-  ruleOf?(r: Reader, a: Automation, bot: string): ProposedRule;
+  ruleOf?(r: Reader, a: Automation, at: { bot: string; version: number; threadId?: string }): ProposedRule;
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
@@ -103,7 +107,17 @@ export type JobRunner = (i: JobInput, params: JsonObject, signal: AbortSignal) =
 export interface Job extends JobParts {
   run: JobRunner;
 }
-type Gate = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
+type GateRunner = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
+export interface GateParts {
+  /**
+   * In the transaction that ends a run well: whether the owner has got what this state speaks of. Until they have, it is not
+   * saved, and the next check finds the same again. A check without it takes every run that ends well for that.
+   */
+  isTold?(r: Reader, runId: string, state: Json): boolean;
+}
+interface Gate extends GateParts {
+  look: GateRunner;
+}
 
 /** What still holds of what fired it. */
 export interface StillTrue {
@@ -111,6 +125,8 @@ export interface StillTrue {
   keys: readonly string[];
   /** What is handed over in the place of the others, as it is now. */
   events?: JsonObject[];
+  /** Keys represented by those events. By default they replace the member's other, non-deferred keys. */
+  eventKeys?: readonly string[];
   /** Of these events. */
   labels?: Labels;
   /** By its key: the event of one that goes on, where it is not as it was. */
@@ -146,7 +162,13 @@ export interface TriggerParts {
     when: 'start' | 'delivery',
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
-  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  confirm?(
+    id: AutomationId,
+    a: Automation,
+    keys: readonly string[],
+    signal: AbortSignal,
+    onGone?: (key: string) => void,
+  ): Promise<StillTrue>;
   /** Whether whoever watches for these firings is here at all. Without it they are. */
   away?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away;
   /** What these firings are of, for the owner: a line each, made of what they have signed. */
@@ -172,15 +194,21 @@ const notBuilt = (what: string, field: string, lane?: string): never => {
 };
 
 /** In `wire`. Code of ours that says whether a prompt is needed. */
-export const registerGate = (name: string, fn: Gate): void => gates.add(name, fn);
+export const registerGate = (name: string, look: GateRunner, parts: GateParts = {}): void =>
+  gates.add(name, { ...parts, look });
 /** In `wire`. Code of ours that an automation runs. It makes no model call. */
 export const registerJob = (name: string, run: JobRunner, parts: JobParts = {}): void =>
   jobs.add(name, { ...parts, run });
 /** In `wire`. */
 export const registerTrigger = (kind: TriggerKind, parts: TriggerParts): void => triggers.add(kind, parts);
 
-export const gateOf = (name: string): Gate =>
-  gates.get(name) ?? notBuilt(`there is no check "${name}"`, 'gate');
+export const gateOf = (name: string): GateRunner =>
+  gates.get(name)?.look ?? notBuilt(`there is no check "${name}"`, 'gate');
+/** Whether what the check before this run has found has reached the owner. */
+export function isTold(r: Reader, { gate }: Pick<Automation, 'gate'>, runId: string, state: Json): boolean {
+  const parts = gate !== undefined && 'builtin' in gate ? gates.get(gate.builtin) : undefined;
+  return parts?.isTold?.(r, runId, state) ?? true;
+}
 export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
 export const jobNames = (): string[] => jobs.keys();
 export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
@@ -220,6 +248,8 @@ export const namesOf = (r: Reader, id: AutomationId, a: Automation, keys: readon
     a,
     keys.filter((k) => !isByHand(k)),
   ) ?? [];
+/** By the step of a run that asked for it. An owner's names their device's operation, or a card. */
+export const isOfBot = (key: string): boolean => key.startsWith('n:stp_');
 /** What nobody can say is not gone. */
 const isNothing = (s: StillTrue): boolean =>
   s.unknown !== true && s.keys.length + (s.events?.length ?? 0) === 0;
@@ -229,11 +259,12 @@ export async function confirm(
   a: Automation,
   keys: readonly string[],
   signal: AbortSignal,
+  onGone?: (key: string) => void,
 ): Promise<StillTrue & { isGone: boolean }> {
   const parts = triggers.get(a.trigger.kind);
   const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
   if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
-  const now = await parts.confirm(id, a, fired, signal);
+  const now = await parts.confirm(id, a, fired, signal, onGone);
   const still = { ...now, keys: [...own, ...now.keys] };
   return { ...still, isGone: isNothing(still) };
 }

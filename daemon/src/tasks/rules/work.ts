@@ -6,6 +6,7 @@ import { type Action, type Run, endedUnseen } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
+import { type InputValue, doubtOf } from '../inputs/resolve.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
 import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
@@ -70,6 +71,12 @@ const SAYS: Readonly<Record<typeof FIRST | typeof AGAIN, (n: string, text: strin
     `the owner wants the steps in their order, and step ${n} ("${text}") is not over yet. Do that one first. When it cannot be done, try it once, so that it is known why`,
   again: (n, text) => `step ${n} ("${text}") may be done already, and nobody knows whether it is`,
 };
+/** In the place of a rule: a value that the run works with, of which the owner has said two things (R-644). */
+const DOUBT = 'doubt';
+const ofDoubt = (row: TaskRun, i: InputValue): string => idOf(row, DOUBT, i.name);
+/** What only looks or stays in here goes by the newest value, and its result says so. */
+const STAYS_HERE: ReadonlySet<Proposed['effect']> = new Set(['read', 'internal_write']);
+const openOf = (row: TaskRun): InputValue[] => row.inputs.filter((i) => i.isOpen === true);
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** Writes down how far the tasks at work are after a call. What only follows a task is no step of it. */
@@ -220,12 +227,20 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         if (row === undefined) throw new XinuError('not_found', 'no such task in this run');
         return row;
       };
+      // Whatever else asks, its card names the doubt too, and one yes is enough for the run.
+      const doubts = STAYS_HERE.has(a.effect)
+        ? []
+        : tasks
+            .filter((x) => x.isLater !== true)
+            .flatMap(({ row }) => openOf(row).map((i) => ofDoubt(row, i)))
+            .filter((id) => !saidYes(r, rootId, id));
+      const asks = (ruleIds: string[]): WorkSays => ({ answer: 'ask', ruleIds: [...ruleIds, ...doubts] });
       const v = verdictOf(tasks, a, ({ task, rule }, origin) =>
         saidYes(r, rootId, idOf(rowOf(task), rule.id, origin)),
       );
       switch (v.is) {
         case 'ok':
-          return null;
+          return doubts.length === 0 ? null : asks([]);
         case 'refused':
           // Its card is the owner's own hand: a rule for the bot does not keep the owner from pressing it.
           return { answer: sentByEngine(a) ? 'ask' : 'block', ruleIds: [idOf(rowOf(v.task), v.rule.id)] };
@@ -235,15 +250,14 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
             ruleIds: [ofStep(rowOf(v.task), FIRST, v.step.n)],
           };
         case 'maybe_done':
-          return { answer: 'ask', ruleIds: [ofStep(rowOf(v.task), AGAIN, v.step.n)] };
+          return asks([ofStep(rowOf(v.task), AGAIN, v.step.n)]);
         case 'asks':
-          return {
-            answer: 'ask',
-            ruleIds: v.rules.flatMap(({ task, rule, origins, each }) => [
+          return asks(
+            v.rules.flatMap(({ task, rule, origins, each }) => [
               ...(each ? [idOf(rowOf(task), rule.id)] : []),
               ...origins.map((origin) => idOf(rowOf(task), rule.id, origin)),
             ]),
-          };
+          );
       }
     },
     wordsOf(r, id) {
@@ -252,6 +266,10 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       const task = at === null ? null : taskOf(view(r), at.bot, at.task);
       if (task === null) return null;
       const work = task.title;
+      if (rule === DOUBT && at !== null) {
+        const i = openOf(at).find((x) => ofDoubt(at, x) === id);
+        return i === undefined ? null : { work, sentence: doubtOf(i) };
+      }
       if (rule === FIRST || rule === AGAIN) {
         const step = task.steps.find((s) => String(s.n) === n);
         return step === undefined ? null : { work, sentence: SAYS[rule](n ?? '', flat(step.text)) };

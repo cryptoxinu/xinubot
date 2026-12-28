@@ -51,6 +51,8 @@ const whenOf = (t: Trigger): HouseWhen | null =>
 export const ruleIn = (a: Pick<Automation, 'job'> | null): HouseRule | null =>
   a?.job?.runner === 'house' ? (a.job.params as unknown as HouseRule) : null;
 
+const windowOf = (a: Automation): number => (ruleIn(a)?.window ?? WINDOW) * 1000;
+
 function heardBy(when: HouseWhen): string | null {
   if ('presence' in when) return PRESENCE;
   if ('scene' in when) return `scene|${when.scene}`;
@@ -74,7 +76,8 @@ interface Event {
   cause: Cause | null;
   /** So long after it the rule starts. */
   after?: number;
-  isOld?: boolean;
+  /** It is over before it began: nobody was there in time, or nobody can say when it was. */
+  over?: 'missed' | 'unseen';
 }
 
 export interface StartParts {
@@ -178,10 +181,12 @@ export class Starts {
     });
   }
   #heardOne(t: Tx, w: Waiting, n: News): void {
-    const { when, state, row, s } = w;
+    const { when, state, row, s, a } = w;
     const word = typeof n.value === 'object' ? (n.press ?? '') : String(n.value);
-    const event = {
-      ...{ at: n.at, cause: n.cause },
+    // It may have turned as long ago as nobody had heard of it, and what is older than its window starts nothing.
+    const isOld = n.since !== undefined && this.#p.clock.now() - n.since > windowOf(a);
+    const event: Event = {
+      ...{ at: n.at, cause: n.cause, ...(isOld ? { over: 'unseen' as const } : {}) },
       key: `t${n.at}:${n.row === null ? word : String(n.row)}`,
     };
     if ('sensor' in when && !isYes(when.what)) {
@@ -219,10 +224,10 @@ export class Starts {
       for (const w of this.#waiting(t, PRESENCE)) {
         const { when } = w;
         if (!('presence' in when) || !means.includes(when.presence)) continue;
-        const window = (ruleIn(w.a)?.window ?? WINDOW) * 1000;
         // A phone that was without a network says it when it is over. Nobody comes home by that.
-        const isOld = this.#p.clock.now() - row.at > window;
-        this.#fire(t, w, { key: `${when.presence}:${row.id}`, at: row.at, cause: null, isOld });
+        const isOld = this.#p.clock.now() - row.at > windowOf(w.a);
+        const over = isOld ? { over: 'missed' as const } : {};
+        this.#fire(t, w, { key: `${when.presence}:${row.id}`, at: row.at, cause: null, ...over });
       }
     });
   }
@@ -248,19 +253,21 @@ export class Starts {
     });
   }
 
-  #fire(t: Tx, { s, state }: Waiting, { key, at, cause, after = 0, isOld = false }: Event): void {
+  #fire(t: Tx, { s, state }: Waiting, { key, at, cause, after = 0, over }: Event): void {
     if (isPaused(t) || s.holds.length > 0) return;
     const now = this.#p.clock.now();
     const by = cause?.startsWith('rule:') === true ? cause.slice('rule:'.length) : null;
     const chain = by === null ? [] : chainOf(t, by);
     // What a rule does never starts itself.
     if (chain[0] === nameOf(s)) return;
-    if (chain.length > DEEPEST || firedSince(t, s, now - MINUTE) >= MOST) return this.#stop(t, s);
+    // It stands in the log of the rule as left out, with this reason, and counts as no start.
+    if (over === 'unseen') this.#p.log().info('house.rules.unseen', { rule: nameOf(s) });
+    else if (chain.length > DEEPEST || firedSince(t, s, now - MINUTE) >= MOST) return this.#stop(t, s);
     this.#p.fire()(t, s, {
       ...{ key: `h:${state.on ?? ''}:${key}${by === null ? '' : `:by:${by}`}`, labels: NONE },
       // The clock of a device may be a little ahead, and nothing waits for that.
       dueAt: Math.min(at, now) + after * 1000,
-      ...(isOld ? { over: 'missed' } : {}),
+      ...(over === undefined ? {} : { over }),
     });
   }
   /** One card says it, and only the owner starts it again. */

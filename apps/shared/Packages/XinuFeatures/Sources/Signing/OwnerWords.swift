@@ -14,6 +14,8 @@ enum OwnerWords {
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal) where proposal.confirmReplace: "Replace what is believed now"
+    case .proposal where change.flatMap(PlugInQuestion.init) != nil:
+      change.flatMap(PlugInQuestion.init)?.title ?? "Install a plug-in"
     case .proposal where change.map(ChangeWords.isDiff) == true: "Accept these changes"
     case .proposal: "Keep this suggestion"
     case .automation(let automation):
@@ -21,7 +23,8 @@ enum OwnerWords {
     case .purge(let purge):
       isAllOfAccounts(purge)
         ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
-    case .resume: "Let Xinu Bot work again"
+    case .resume(let resume):
+      resume.only == nil ? "Let Xinu Bot work again" : "Do not restart the Mac"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
     case .siteFill(let fill): "Sign in to \(site(fill))"
@@ -56,12 +59,14 @@ enum OwnerWords {
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal) where proposal.confirmReplace: "Replace"
+    case .proposal where change.flatMap(PlugInQuestion.init) != nil:
+      change.flatMap(PlugInQuestion.init)?.act ?? "Install"
     case .proposal where change.map(ChangeWords.isDiff) == true: "Accept changes"
     case .proposal: "Keep"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
     case .purge: "Delete for good"
-    case .resume: "Let it work"
+    case .resume(let resume): resume.only == nil ? "Let it work" : "Do not restart it"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
     case .siteFill: "Sign in"

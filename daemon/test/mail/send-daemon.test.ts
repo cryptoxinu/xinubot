@@ -88,6 +88,12 @@ for (const p of ['google', 'microsoft'] as const)
     await until('it was found', () => x.now(second).state === 'sent');
     assert.deepEqual([x.action(lost.actionId)['state_reason'], mails.taken.length], ['lookup', 2]);
     assert.equal(mails.asked.filter((a) => a.path === '/send').length, 2);
+    // The receipt of one that was found names it as the service does.
+    const { ref } = JSON.parse(String(x.action(lost.actionId)['receipt'])) as { ref: JsonObject };
+    assert.deepEqual(
+      [ref['providerMessageId'], ref['providerThreadId'], ref['by']],
+      ['sent-2', 't-1', 'lookup'],
+    );
   });
 
 test('mail.address_form: an address with capitals and other letters goes at the first tap, and is read in both of its forms', async (t) => {

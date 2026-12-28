@@ -43,8 +43,11 @@ public actor SyncEngine {
   private var broughtAgain: Set<String> = []
   private let live: LiveTexts
   private let news: News
+  /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
+  private var macBackAt: Millis?
   private let house: HouseFeed
   private let whereabouts: (any Whereabouts)?
+  private let notes: (any OwnerNotes)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -87,6 +90,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
+    notes: (any OwnerNotes)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -99,6 +103,7 @@ public actor SyncEngine {
     self.news = news
     self.house = house
     self.whereabouts = whereabouts
+    self.notes = notes
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -303,6 +308,16 @@ public actor SyncEngine {
       case .rest: Set(Mutation.Kind.allCases).subtracting(Mutation.Kind.urgent)
       }
     }
+  }
+
+  /// While the Mac is made ready for a restart it begins nothing. So what the owner writes stays here, where they see that
+  /// it waits and can take it back, and it goes out afterwards. Everything else goes as always.
+  private var holdsMessages: Bool {
+    guard let macBackAt else { return false }
+    return daemon.now().millis < macBackAt + News.givesUp
+  }
+  private func kinds(of lane: Lane) -> Set<Mutation.Kind> {
+    holdsMessages ? lane.kinds.subtracting([.message]) : lane.kinds
   }
 
   private func isOpen(_ lane: Lane) -> Bool { isLive || (isProven && lane == .urgent) }
@@ -545,6 +560,7 @@ public actor SyncEngine {
     await withdraw(snapshot.missed.flatMap { $0.reworded ?? [] })
     try await store.replace(with: snapshot)
     // The number before the first answer of a Mac is 0, and then nothing was read of it yet.
+    macBackAt = nil
     await news.caughtUp(
       snapshot.missed, isReplaced: link.epoch != 0 && link.epoch != snapshot.epoch)
     numbered = []
@@ -613,7 +629,7 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked":
+    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -634,6 +650,7 @@ public actor SyncEngine {
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
+    case .notesAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
   }
@@ -647,6 +664,13 @@ public actor SyncEngine {
     let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
   }
 
+  /// Looks in Apple's Notes for this one question. Nothing of it is kept here, and an answer that gets lost is not sent
+  /// again: the Mac with Xinu Host stops waiting and says so.
+  private func answer(_ ask: NotesAsked) async {
+    let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
+    let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
+  }
+
   private func take(_ events: [EventFrame]) async throws {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     try await forget(events.flatMap(Self.forgotten))
@@ -654,6 +678,9 @@ public actor SyncEngine {
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
     await news.take(events)
+    let held = holdsMessages
+    for event in events { macBackAt = News.backAt(macBackAt, after: event.payload) }
+    if held, !holdsMessages { Task { await flush() } }
     // One word for all of them: the house is read whole.
     if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
       await house.say(.changed)
@@ -808,7 +835,7 @@ public actor SyncEngine {
     defer { flushing.remove(lane) }
     while flushAgain.remove(lane) != nil {
       while isOpen(lane),
-        let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
+        let item = try? await store.nextToSend(at: daemon.now().millis, only: kinds(of: lane))
       {
         do {
           let (method, path) = Self.split(item.mutation.route)
@@ -858,6 +885,12 @@ public actor SyncEngine {
 
   /// Returns true when this lane stops for now.
   private func refused(_ item: OutboxItem, _ body: ErrorBody, _ lane: Lane) async -> Bool {
+    if daemon.isTryOut, body.tryOutEnd != nil {
+      // The stream may not have heard of the end. Let the connection loop see it on
+      // this copy's own sync route, even if another copy has taken its place.
+      reconnect()
+      return true
+    }
     if let side = body.tooOld {
       // Nothing is wrong with the item. It waits until the two understand each other again.
       try? await store.settle(item.id, .queued)

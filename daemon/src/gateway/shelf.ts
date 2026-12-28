@@ -7,6 +7,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import { wallAt } from '../scheduler/cron.ts';
 import { type Row, type Tx, cardRecord, cardWaits } from '../store/index.ts';
 import { threadRecord } from '../store/thread-record.ts';
+import { endReplies } from '../voices/reply-to.ts';
 import { openFirst } from './open-thread.ts';
 import type { Parts } from './parts.ts';
 import { Visibility, hidden } from './private.ts';
@@ -133,7 +134,10 @@ export function mountShelf({ host: h }: Parts): void {
         for (const card of told)
           t.updateCard(String(card['id']), { state: 'resolved', resolvedBy: c.deviceId });
       }
-      if (next.archived !== null && was.archived === null) assertIsDone(t, id);
+      if (next.archived !== null && was.archived === null) {
+        assertIsDone(t, id);
+        endReplies(t, [id]);
+      }
       const isOther = (Object.keys(next) as (keyof Stands)[]).some((k) => next[k] !== was[k]);
       if (isOther) write(t, id, next);
       // What a part of the host has to say needs a talk that every device sees.

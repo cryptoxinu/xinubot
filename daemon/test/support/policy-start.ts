@@ -227,6 +227,16 @@ export async function policyStart(
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
+  let hasAccounts = o.dir !== undefined;
+  const putAccounts = (t: Tx): void => {
+    if (hasAccounts) return;
+    hasAccounts = true;
+    for (const [name, kind] of ACCOUNTS)
+      t.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
+      ).run([accountId(name), kind, name, clock.now()]);
+  };
   /** Of the core tools the real bots want no more than this, where the real ones are not there. */
   const workspaces = fakeModule('workspaces', {
     wire: (h) => {
@@ -253,6 +263,8 @@ export async function policyStart(
     reconcile(h) {
       // The stores of the tests begin as if there were none.
       if (h.optional('policyHost') !== null) h.store.tx((t) => t.prepare('DELETE FROM host_heard').run());
+      // The real bots write them into their first commit, and are a core module: they do so as soon as they work.
+      if (o.bots === 'real') h.store.tx(putAccounts);
       return Promise.resolve();
     },
   });
@@ -607,11 +619,7 @@ export async function policyStart(
   await start();
   if (o.dir !== undefined) return p;
   tx((t) => {
-    for (const [name, kind] of ACCOUNTS)
-      t.prepare(
-        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
-      ).run([accountId(name), kind, name, clock.now()]);
+    putAccounts(t);
     enrol(t, p.phone, { at: clock.now() });
   });
   return p;

@@ -1,7 +1,7 @@
 import CoreGraphics
 import Darwin
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// The guest's screen, or one that a test plays.

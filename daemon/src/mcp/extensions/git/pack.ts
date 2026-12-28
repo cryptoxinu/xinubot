@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type GitObject, oidOf } from '../../../bots/git/objects.ts';
-import { inflated } from '../../../bots/git/pack-file.ts';
+import { givesWay, inflated } from '../../../bots/git/pack-file.ts';
 import { PACK_TYPES, entryHead, patched } from '../../../bots/git/packs.ts';
-import { othersFirst } from '../../../clock.ts';
 import { XinuError } from '../../../errors.ts';
 
 export const PACK_LIMITS = {
@@ -18,9 +17,9 @@ const [HEAD, SUM] = [12, 20];
 const ENTRY_HEAD = 16;
 /** The entry holds the difference to an object that it names. */
 const REF_DELTA = 7;
-const TURN = 100;
 
 const broken = (): XinuError => new XinuError('tool_failed', 'what the repository has sent is damaged');
+export const stopped = (): XinuError => new XinuError('tool_failed', 'it was stopped');
 const tooMuch = (what: string): XinuError =>
   new XinuError('invalid_argument', `the repository ${what}`, { field: 'url' });
 
@@ -40,6 +39,7 @@ export async function objectsIn(
   limits: Limits = PACK_LIMITS,
 ): Promise<ReadonlyMap<string, GitObject>> {
   const end = pack.length - SUM;
+  if (signal.aborted) throw stopped();
   const isPack =
     end >= HEAD &&
     pack.toString('latin1', 0, 4) === 'PACK' &&
@@ -49,11 +49,14 @@ export async function objectsIn(
   const count = pack.readUInt32BE(8);
   if (count > limits.objects) throw tooMuch(`holds more than ${limits.objects} files and folders`);
   let sum = 0;
-  let n = 0;
-  const taken = async (bytes: number): Promise<void> => {
+  const turn = givesWay();
+  const take = (bytes: number): void => {
     if ((sum += bytes) > limits.allBytes) throw tooMuch('is too large once it is unpacked');
-    if (signal.aborted) throw new XinuError('tool_failed', 'it was stopped');
-    if (++n % TURN === 0) await othersFirst();
+  };
+  /** Behind each object: only while others have their turn can the owner stop it, or its time run out. */
+  const worked = async (bytes: number): Promise<void> => {
+    await turn(bytes);
+    if (signal.aborted) throw stopped();
   };
 
   const objects = new Map<string, GitObject>();
@@ -72,15 +75,20 @@ export async function objectsIn(
     if (!Number.isSafeInteger(head.size) || (type === undefined && head.type !== REF_DELTA)) throw broken();
     if (head.size > limits.objectBytes) throw tooMuch('holds a file that is larger than 10 MB');
     // Before it is unpacked: the size is what comes out at most.
-    await taken(head.size);
+    take(head.size);
     at += head.end;
     const base = pack.toString('hex', at, at + SUM);
     if (type === undefined) at += SUM;
     if (at >= end) throw broken();
-    const { body, used } = await inflated(pack.subarray(at, end), head.size);
+    const { body, used } = inflated(pack.subarray(at, end), head.size);
     at += used;
     if (type !== undefined) add({ type, body });
-    else waiting.set(base, [...(waiting.get(base) ?? []), body]);
+    else {
+      const same = waiting.get(base);
+      if (same === undefined) waiting.set(base, [body]);
+      else same.push(body);
+    }
+    await worked(used + body.length);
   }
   if (at !== end) throw broken();
 
@@ -92,8 +100,9 @@ export async function objectsIn(
     waiting.delete(oid);
     for (const delta of deltas) {
       const body = patched(base.body, delta, limits.objectBytes);
-      await taken(body.length);
+      take(body.length);
       add({ type: base.type, body });
+      await worked(delta.length + body.length);
     }
   }
   if (waiting.size > 0) throw broken();

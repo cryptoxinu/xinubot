@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { SENDS_A_DAY } from '../../src/connectors/telegram/send.ts';
 import { refuses } from '../support/fake-telegram/bot-api.ts';
 import {
+  HOUR,
   KIM,
   LEE,
   type Shown,
@@ -23,6 +24,8 @@ import { textOf } from '../support/loop-lab.ts';
 import { tapSend } from '../support/mail-daemon.ts';
 import { UNDO_MS } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
+
+const SECOND = 1000;
 
 const now = (x: TelegramDesk, s: Shown): Shown => cardOf(x.d, 'id = ?', s.cardId);
 /** One tap on "Send", and the time in which it can be undone. */
@@ -50,6 +53,11 @@ test('tg.send_rules: in the freest mode and with a known person each message wai
   // The service can read the chat, so a code stays here.
   await assert.rejects(tapSend(d, now(x, second), 'Your verification code is 482913.'));
   assert.equal(now(x, second).canSend, 'copy_only');
+  // Neither do health and money leave, whatever the owner has signed before.
+  for (const text of ['I was diagnosed with asthma last week.', 'My salary is going up to 82,000.']) {
+    await assert.rejects(tapSend(d, now(x, second), text));
+    assert.equal(now(x, second).canSend, 'copy_only');
+  }
   // Nobody that has not written can be written to.
   x.next.push(
     call('draft_message', {
@@ -86,6 +94,56 @@ test('tg.send_result: a no of the service is a no and is not tried again; a lost
   await until('nobody knows', () => state(lost) === 'unconfirmed');
   await d.waited(10 * 60_000);
   assert.deepEqual([state(lost), api.taken.length, api.count('sendMessage')], ['unconfirmed', 1, 2]);
+});
+
+test('tg.send_asks_each: whatever was allowed before, the phone is told that this one asks and offers no yes for more', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Six or seven?');
+  await signs(x, { kind: 'thing_setting', key: '*/*/draft_message.send', value: 'allow' });
+  await signs(x, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' });
+  const card = await drafts(x, link.id, LEE, 'Six.', { intent: 'send_if_allowed' });
+  await d.waited(60 * SECOND);
+  assert.deepEqual([now(x, card).state, api.taken], ['open', []]);
+  const { floor, choices, rules } = await tapSend(d, card);
+  assert.ok(floor && choices.every((c) => c === 'once' || c === 'deny'), choices.join());
+  assert.match(JSON.stringify(rules), /always_ask/);
+});
+
+test('tg.reply_window_service: the clock of the service decides whether a day is over, and not the one of the Mac', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  api.ahead = 25 * HOUR;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Six or seven?');
+  const card = await drafts(x, link.id, LEE, 'Six.');
+  await tapSend(d, card).then(
+    () => d.waited(UNDO_MS + 500),
+    () => undefined,
+  );
+  assert.equal(now(x, card).canSend, 'reply_window');
+  assert.deepEqual([api.taken, api.count('sendMessage')], [[], 0]);
+});
+
+test('tg.send_spaced: three seconds lie between two messages of one account, also when the first one is held up', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Six or seven?');
+  await hears(x, link, KIM, 'Red or blue?');
+  const cards = [await drafts(x, link.id, LEE, 'Six.'), await drafts(x, link.id, KIM, 'Blue.')];
+  for (const card of cards) await tapSend(d, now(x, card));
+  // The service takes the first one, and is slow to say so.
+  api.holds('sendMessage');
+  await d.waited(UNDO_MS + 500);
+  await until('the first one is there', () => api.count('sendMessage') === 1);
+  await d.waited(10 * SECOND);
+  assert.equal(api.count('sendMessage'), 1, 'the second went beside it');
+  api.letGo();
+  await until('the first has gone', () => cards.some((c) => now(x, c).state === 'sent'));
+  await until('and the second', () => api.taken.length === 2);
+  assert.deepEqual(new Set(api.taken.map((m) => m['chat_id'])), new Set([LEE.id, KIM.id]));
 });
 
 test('tg.sends_a_day: after so many of a day no more leaves', async (t) => {

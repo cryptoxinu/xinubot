@@ -142,7 +142,8 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
   return {
     name: 'documents',
     core: false,
-    requires: ['toolRegistry', 'fileParts', 'sandbox'],
+    requires: ['toolRegistry'],
+    wants: ['fileParts', 'sandbox'],
     wire(h) {
       let files: FileParts | null = null;
       h.extend('fileParts', (p) => (files = p));

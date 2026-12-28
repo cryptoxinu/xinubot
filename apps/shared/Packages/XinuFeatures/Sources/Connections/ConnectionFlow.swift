@@ -23,6 +23,9 @@ final class ConnectionFlow {
     case tools
     /// Which bots may use the account of a site.
     case bots
+    /// The conversations of an account, and what bots may do in each.
+    case conversations
+    case notes
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     /// The page on which the owner would sign in has letters in its name that can pass for others.
@@ -92,12 +95,21 @@ final class ConnectionFlow {
   private(set) var isBusy = false
   /// What the last check of a guide missed, in the words of the daemon.
   private(set) var missing: String?
+  /// What it found so far, while nothing is wrong and something is still to come.
+  private(set) var found: String?
+  /// Of which something is kept, the newest first.
+  private(set) var chats: [ConnectionChoice] = []
   /// A page that the service made for this one set-up.
   private(set) var ownPage: URL?
   /// The parts of a suite that the owner took out of the sentence.
   var leftOut: Set<String> = []
   /// What the page `tools` shows and the owner sets.
   var tools: ToolChoices?
+  /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
+  var conversations: ConversationChoices?
+  /// Back and a second tap can open the same account before the first answer arrives.
+  @ObservationIgnored private var conversationVisit = 0
+  var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
   private(set) var isDone = false
@@ -105,6 +117,8 @@ final class ConnectionFlow {
   @ObservationIgnored private var hasBegun = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
+  /// The guide goes on where it was once the signature is given or put away.
+  @ObservationIgnored private var comesBack = false
   /// The last sign-in that began, for whoever wants it once more.
   @ObservationIgnored private var last: (id: AccountId, use: OAuthStartRequest.Use?)?
   /// Sites that the owner looked at and called right, for this sheet.
@@ -130,6 +144,12 @@ final class ConnectionFlow {
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
+  var waitingWords: String {
+    if service?.signIn == .macPermission {
+      return "Looking for Notes on your Mac. If macOS asks, choose Allow there."
+    }
+    return "Sign in at \(name). Xinu Bot looks whether it works as soon as you are back."
+  }
   /// Where a new connection can go, the one that was asked for first.
   var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
@@ -189,6 +209,7 @@ final class ConnectionFlow {
         await signIn()
       }
     // Without a page to sign in at, all that is left is to look once more.
+    case _ where row.next == nil && service?.signIn == .macPermission: await check()
     case _ where row.next == nil && service?.signIn != ServiceView.SignIn.none: await signIn()
     default: await run { try await self.go(on: row) }
     }
@@ -321,6 +342,70 @@ final class ConnectionFlow {
     }
   }
 
+  /// The conversations as the service has them now. That can take a moment, and the owner may leave meanwhile.
+  func lookAtConversations() async {
+    guard let id else { return }
+    conversations = nil
+    show(.conversations)
+    let visit = conversationVisit
+    do {
+      let found = try await host.connections(choicesOf: id, conversation: nil)
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      conversations = ConversationChoices(
+        found.choices ?? [], incomplete: found.choicesIncomplete == true)
+    } catch is CancellationError {} catch {
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      await model.load()
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
+    }
+  }
+
+  func findConversation(_ words: String) async {
+    guard let id, page == .conversations, conversations != nil else { return }
+    let visit = conversationVisit
+    do {
+      let found = try await host.connections(choicesOf: id, conversation: words)
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      let places = ConversationChoices(found.choices ?? []).places
+      for place in places {
+        if conversations?.places.contains(where: { $0.id == place.id }) == true { continue }
+        conversations?.places.append(place)
+      }
+      missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
+    } catch is CancellationError {} catch {
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
+    }
+  }
+
+  private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {
+    page == .conversations && id == account && conversationVisit == visit && !isDone
+  }
+
+  func signConversations() async {
+    guard let choices = conversations, choices.canGoOn else { return }
+    await run { try await self.sign(choices.items) }
+  }
+
+  func signNotes() async {
+    guard page == .notes, let id, let item = notes?.item(for: id) else { return }
+    await run { try await self.sign([item]) }
+  }
+
+  private func chooseNotes(_ id: AccountId) async throws {
+    notes = nil
+    show(.waiting)
+    let found = try await host.connections(choicesOf: id, conversation: nil)
+    guard let choices = NotesChoices(found.choices ?? []) else {
+      show(.guide)
+      missing = "The list of notes is no longer available. Check again."
+      return
+    }
+    notes = choices
+    show(.notes)
+  }
+
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
 
   /// A server that no list has. What the Mac refuses of it is said on the same page, so that nothing is typed twice.
@@ -371,8 +456,26 @@ final class ConnectionFlow {
     }
   }
 
-  func signStep(_ key: String) async {
-    await run { try await self.sign(key, value: true) }
+  /// Without a key it is what waits for a signature of this connection.
+  func signStep(_ key: String?) async {
+    comesBack = true
+    await run {
+      if let key { return try await self.sign(key, value: true) }
+      let waiting = try await self.host.policy()
+      guard self.host.canApprove else { throw WorkspaceError.cannotApprove }
+      guard let change = waiting.pending.first(where: { $0.pendingId == self.row?.pendingId })
+      else { return try await self.look() }
+      self.signNext(
+        PolicyPendingAnswer(
+          pendingId: change.pendingId, diff: change.diff, diffDigest: change.diffDigest,
+          policyVersion: change.policyVersion ?? waiting.policyVersion,
+          automations: change.automations))
+    }
+  }
+
+  /// Something happened at the service, or the owner is back: the guide looks how far it is.
+  func lookAgain() async {
+    if page == .guide, !isBusy, !isDone { await check() }
   }
 
   func remove(_ part: AccountId?) async {
@@ -427,6 +530,22 @@ final class ConnectionFlow {
     close()
   }
 
+  /// The sheet that shows what goes, and is signed, comes when this one is gone.
+  func forget(_ chat: ConnectionChoice) {
+    after = MessageAct.purge(chat.id)
+    close()
+  }
+
+  /// Telegram offers chats to forget. Slack loads its choices only from the Conversations button.
+  var showsChats: Bool { row?.service == "telegram" && row?.words == .working }
+
+  /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
+  func readChats() async {
+    guard showsChats, let id else { return }
+    guard let answer = try? await host.connections(choicesOf: id, conversation: nil) else { return }
+    chats = (answer.choices ?? []).filter { $0.kind == "chat" }
+  }
+
   func browse(_ url: URL?) async {
     if let url { _ = await host.browse(url) }
   }
@@ -437,7 +556,8 @@ final class ConnectionFlow {
   }
 
   func show(_ page: Page) {
-    missing = nil
+    if page == .conversations { conversationVisit += 1 }
+    (missing, found) = (nil, nil)
     self.page = page
   }
   /// What the app itself found missing, as in a file that is another one.
@@ -460,8 +580,14 @@ final class ConnectionFlow {
     }
     guard let after else { return }
     self.after = nil
-    let stage = stage
-    Task { await stage.perform(after, card: nil) }
+    let (stage, id) = (stage, comesBack ? id : nil)
+    Task {
+      await stage.perform(after, card: nil)
+      guard let id else { return }
+      await stage.signingEnds()
+      await stage.perform(
+        .open(surface: ConnectionsSurface.id, ConnectionsSurface.repairing(id)), card: nil)
+    }
   }
 
   // MARK: The way
@@ -473,12 +599,18 @@ final class ConnectionFlow {
     if row.isSite { return try await openSite() }
     let service = model.service(of: row)
     switch row.next {
-    case .guide: show(.guide)
+    // What macOS allows on the owner's own Mac is found out there, so nobody has to press "Check" first.
+    case .guide where service?.signIn == .macPermission, .mac: try await look()
+    case .guide, .signature:
+      // The daemon still names the signing step until we check it after the signature.
+      let isSigned = row.step.flatMap { service?.guide?.kind(at: $0) } == .sign
+      if isSigned || (row.next == .signature && row.step == nil) {
+        try await look()
+      } else {
+        show(.guide)
+      }
     case .key: show(.key)
-    // With nothing to sign, only the daemon knows what is wrong.
-    case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
-    case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     // A page of a site is opened above. Nothing else is signed in there.
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
     // A choice of an earlier sheet is gone with it, so the owner signs in again.
@@ -595,6 +727,7 @@ final class ConnectionFlow {
   private struct Looked: Decodable {
     let status: String
     let missing: String?
+    let found: String?
     let url: String?
   }
 
@@ -608,11 +741,19 @@ final class ConnectionFlow {
     switch looked.status {
     case "step":
       page = .guide
-      missing = looked.missing
-      ownPage = looked.url.flatMap { URL(string: $0) }
-    // The set-up is done, and the sign-in follows by itself.
+      (missing, found) = (looked.missing, looked.found)
+      // It stays for the steps after it, which lead to the same place.
+      if let page = looked.url.flatMap({ URL(string: $0) }) { ownPage = page }
+      if service?.id == "apple_notes", let step = row?.step, step.n == step.of {
+        try await chooseNotes(id)
+      }
+    // The set-up is done, and the sign-in follows by itself. Where the guide has asked for the key, that is tried.
     case "ready":
-      if let row { try await go(on: row) }
+      if isGuide, service?.signIn == .key {
+        try await look()
+      } else if let row {
+        try await go(on: row)
+      }
     default: settle(try answer.read(SignInAnswer.self))
     }
   }
@@ -643,12 +784,16 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, let thing = row.settings else {
+    // Even a pending sheet left by an earlier version must go through the owner's choices.
+    if service?.id == "apple_notes", let id { return try await chooseNotes(id) }
+    guard let row, let settings = row.settings else {
       return show(row?.step == nil ? .detail : .guide)
     }
     let choices: ToolChoices
     do {
-      choices = try ToolChoices(try await host.policy(), of: thing, waiting: row.pendingId)
+      // One without tools has only the change that waits.
+      choices = try ToolChoices(
+        try await host.policy(), of: settings, waiting: row.pendingId)
     } catch is ToolChoices.Unreadable {
       return show(.trouble(Trouble(sentence: ConnectionWords.unreadable)))
     }
@@ -758,6 +903,7 @@ final class ConnectionFlow {
     if row?.isSite == true, let own = SiteWords.connection(reason, name) { return own }
     let known = details["accountId"]?.text.flatMap { model.row($0) }
     var about = ConnectionWords.About(service: name)
+    about.isOnMac = service?.signIn == .macPermission
     // The account whose set-up was tried for this one.
     let first = model.connected.first { $0.service == row?.service && $0.id != id }
     about.account = (reason == "setup_incomplete" ? first : known)?.label ?? ""
@@ -793,6 +939,7 @@ final class ConnectionFlow {
     case "files_changed": .remove
     case "key_missing", "key_rejected": row?.isSite == true ? .signIn : .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
+    case "host_permission" where service?.signIn == .macPermission: .checkAgain
     case "not_supported", "not_available", "host_permission", "issuer_changed": nil
     default: .signIn
     }

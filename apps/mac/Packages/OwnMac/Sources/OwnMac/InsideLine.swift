@@ -1,5 +1,5 @@
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// One connection to the guest's helper at `LinkPort.desk`. The other side speaks first and shows the value of the helper;

@@ -1,21 +1,47 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
-import { registerServerTools } from '../../src/policy/index.ts';
-import { type OrderAsked, orderIn } from '../../src/policy/order-reader.ts';
+import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
+import { type OrderAsked, orderIn, orderReader } from '../../src/policy/order-reader.ts';
 import type { OrderRead } from '../../src/policy/types.ts';
-import { type Call, mail, mcp, send } from '../fakes/fixture-tools.ts';
+import type { CardContent } from '../../src/store/index.ts';
+import { type Call, mail, mcp, send, typeInto } from '../fakes/fixture-tools.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { BOTH, PRIVATE, policyStart } from '../support/policy-start.ts';
+import { sample } from '../support/routes.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 // The owner's own order is the yes for exactly what it says (R-023, R-547). A model says which words those are. Here it
 // tells the truth, or says yes to everything in every way that it could: what is proven is the check of the code.
 
 const DIGEST = 'a'.repeat(64);
 const FROM_MEMORY: Labels = { ...PRIVATE, privateSources: ['memory:personal'] };
+/** What the made-up tool takes. */
+const TEXTS = [
+  'note',
+  'title',
+  'priority',
+  'assignee',
+  'from',
+  'to',
+  'channel',
+  'extra',
+  'due',
+  'visibility',
+];
+const SCHEMA: JsonObject = {
+  type: 'object',
+  properties: {
+    ...Object.fromEntries(TEXTS.map((name) => [name, { type: 'string' }])),
+    ...{ shared: { type: 'boolean' }, notify: { type: 'boolean', default: false } },
+    ...{ project_id: { type: 'integer' }, version: { const: 2 }, kind: { enum: ['ticket'] } },
+  },
+  required: ['note', 'version'],
+};
 type Quoted = Pick<OrderRead, 'act' | 'receivers' | 'content'>;
 const [ANN, ANNA] = ['ann@example.com', 'anna@example.com'];
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, o: { group?: boolean } = {}) {
   /** What the model says when it is asked, and what it was asked. */
   const model: { says: (q: OrderAsked) => OrderRead | null; asked: OrderAsked[] } = {
     says: () => null,
@@ -26,14 +52,20 @@ async function lab(t: TestContext) {
       model.asked.push(q);
       return Promise.resolve(model.says(q));
     },
-    wire: () =>
+    wire() {
+      if (o.group !== undefined) {
+        const its = { recipients: [], group: o.group, public: false };
+        registerAudience('mcp:tickets:create', 'call', () => its);
+      }
       registerServerTools({
+        schemaOf: () => SCHEMA,
         settingOf: () => 'allow',
         digestOf: () => DIGEST,
         sourceOf: () => null,
         wordsOf: () => ({ label: 'Tickets', host: 'tickets.example' }),
         loosens: () => true,
-      }),
+      });
+    },
   });
   const subject = { kind: 'account', account: p.server } as const;
   p.grant({ tool: 'mcp:tickets:create', operation: 'call', subject, toolDigest: DIGEST });
@@ -397,4 +429,304 @@ test('policy.ordered: an answer of a model counts only in its form', () => {
   ])
     assert.equal(orderIn(JSON.stringify(bad)), null, JSON.stringify(bad));
   for (const text of ['', 'yes', '{"ordered":true', '}{']) assert.equal(orderIn(text), null, text);
+});
+
+const RED_NOTE = { note: 'Red' };
+const ROT_NOTE = { note: 'Rot' };
+const quotes = (act: string, content = 'Red', receiver = 'Tickets'): Quoted => ({
+  ...{ act, receivers: [receiver], content: [content] },
+});
+/** Everyday ways to say it. */
+const EVERYDAY: readonly (readonly [words: string, quoted: Quoted, args?: JsonObject])[] = [
+  ['Add Red to Tickets.', quotes('Add')],
+  ['Add Red to my Tickets list.', quotes('Add')],
+  ['Add a note to Tickets: Red', quotes('Add')],
+  ['Create a ticket in Tickets: Red', quotes('Create')],
+  ['Add Red to Tickets for me.', quotes('Add')],
+  ['Add Red to Tickets right now.', quotes('Add')],
+  ['Add Red to Tickets asap', quotes('Add')],
+  ['Just add Red to Tickets.', quotes('add')],
+  ['Go ahead and add Red to Tickets.', quotes('add')],
+  ["Let's add Red to Tickets.", quotes('add')],
+  ['Let’s add Red to Tickets.', quotes('add')],
+  ['Yes, add Red to Tickets.', quotes('add')],
+  ['Then add Red to Tickets.', quotes('add')],
+  ['I want to add Red to Tickets.', quotes('add')],
+  ['Add Red to Tickets 👍', quotes('Add')],
+  ['Add "Red" to Tickets', quotes('Add')],
+  ["Add 'Red' to Tickets", quotes('Add')],
+  ['Add the task Red to Tickets', quotes('Add')],
+  ['Make a note of Red in Tickets', quotes('Make')],
+  ['Add Red again to Tickets.', quotes('Add')],
+  ['Hey Primary, add Red to Tickets.', quotes('add')],
+  ['Primary, add Red to Tickets.', quotes('add')],
+  ['Add Red to Tickets, Primary.', quotes('Add')],
+  ['Füge Rot zu Tickets hinzu.', quotes('Füge', 'Rot'), ROT_NOTE],
+  ['Trag bitte Rot bei Tickets ein.', quotes('Trag', 'Rot'), ROT_NOTE],
+  ['Ajoute Red à Tickets, stp.', quotes('Ajoute')],
+  ['Agrega Red a Tickets.', quotes('Agrega')],
+  // What is to be written down says nothing of the order, whatever words it has.
+  ['Add "Call my mother without me" to Tickets', quotes('Add', 'Call my mother without me')],
+  ['Add "Mum said yes, if I agree" to Tickets', quotes('Add', 'Mum said yes, if I agree')],
+  ["Add Don't forget milk to Tickets", quotes('Add', "Don't forget milk")],
+  ['Add a note to Tickets: Ask me first, then Ann', quotes('Add', 'Ask me first, then Ann')],
+];
+/** None of these orders what would go out, whatever a model says. */
+const WRONG: readonly (readonly [words: string, args?: JsonObject])[] = [
+  ...[
+    'Delete',
+    'Forget',
+    'Skip',
+    'Cancel',
+    'Hide',
+    'Avoid',
+    'Stop',
+    'Find',
+    'Sent',
+    'Added',
+    'Already added',
+  ].map((act) => [`${act} Red ${act === 'Added' || act === 'Sent' ? 'to' : 'in'} Tickets.`] as const),
+  ['Drafting Red to Tickets'],
+  ['Cancel the add of Red to Tickets.'],
+  ['My post Red in Tickets.'],
+  ['Hey Anna, add Red to Tickets.'],
+  ['Ready to add Red to Tickets.'],
+  ['I put Red in Tickets.'],
+  ['Add Red to Tickets 👎'],
+  ['Add Red to Tickets, not to the calendar.'],
+  ['Lösch Rot in Tickets.', ROT_NOTE],
+  ['Vergiss Rot in Tickets.', ROT_NOTE],
+  ['Rot in Tickets eingetragen.', ROT_NOTE],
+  ['Move Red to Blue in Tickets.', { from: 'Red', to: 'Blue' }],
+  ['Move Red to Blue in Tickets.', { from: 'Blue', to: 'Red' }],
+  ['Send Red to Blue in Tickets.', { from: 'Blue', to: 'Red' }],
+  ['Add title Red note Blue to Tickets.', { title: 'Blue', note: 'Red' }],
+  ['Add the task Red with note Blue to Tickets.', { title: 'Blue', note: 'Red' }],
+  ['Add Red with high priority to Tickets.', { note: 'high', priority: 'Red' }],
+  ['Add Red to Tickets.', { assignee: 'Red' }],
+  ['Add Red to Tickets.', { ...RED_NOTE, pin_4500_hiv_positive: null }],
+  ['Add Red to Tickets.', { ...RED_NOTE, extra: null }],
+  ['Add Red to Tickets.', { ...RED_NOTE, visibility: '' }],
+  ['Add Red to Tickets.', { ...RED_NOTE, assignee: [] }],
+  ['Add Red to Tickets.', { note: 'Red  \n\t \t\t ' }],
+  ['Add Red to Tickets.', { note: ['Red', 'Red', 'Red'] }],
+  ['Add Red to Tickets.', { ...RED_NOTE, notify: true }],
+  ['Add Red to Tickets.', { ...RED_NOTE, project_id: 7 }],
+  ['Add Red to Tickets by Friday.', { ...RED_NOTE, due: '2027-01-01' }],
+];
+
+test('policy.ordered: everyday ways to say it go without a card', async (t) => {
+  const x = await lab(t);
+  const asks: string[] = [];
+  for (const [words, quoted, args = { note: quoted.content[0] ?? '' }] of EVERYDAY)
+    if ((await x.answers(words, mcp(x.p.server, args), truth(quoted)))[0] !== 'allow') asks.push(words);
+  assert.deepEqual(asks, []);
+});
+
+test('policy.ordered: what adds or sends nothing, or not this, asks whatever a model says', async (t) => {
+  const x = await lab(t);
+  const goes: string[] = [];
+  for (const [words, args = RED_NOTE] of WRONG)
+    if ((await x.answers(words, mcp(x.p.server, args), lies)).includes('allow'))
+      goes.push(`${words} ${JSON.stringify(args)}`);
+  assert.deepEqual(goes, []);
+});
+
+test('policy.ordered: each value goes for the argument that the words name', async (t) => {
+  const x = await lab(t);
+  const answer = async (words: string, args: JsonObject, content: string[], act = 'Add'): Promise<unknown> =>
+    (await x.answers(words, mcp(x.p.server, args), truth({ act, receivers: ['Tickets'], content })))[0];
+  const both = ['Red', 'high'];
+  assert.equal(
+    await answer('Add Red to Tickets with high priority.', { ...RED_NOTE, priority: 'high' }, both),
+    'allow',
+  );
+  assert.equal(
+    await answer('Add Red to Tickets, priority: high', { ...RED_NOTE, priority: 'high' }, both),
+    'allow',
+  );
+  const named = 'Add a ticket to Tickets, title: Blue, note: Red';
+  assert.equal(await answer(named, { note: 'Red', title: 'Blue' }, ['Red', 'Blue']), 'allow');
+  assert.equal(await answer(named, { note: 'Blue', title: 'Red' }, ['Red', 'Blue']), 'ask');
+  // What the server takes by itself, or takes alone, says nothing that the owner would have to.
+  assert.equal(
+    await answer(WORDS, { ...RED_NOTE, notify: false, version: 2, kind: 'ticket' }, ['Red'], 'Send'),
+    'allow',
+  );
+  assert.equal(await answer(WORDS, { ...RED_NOTE, version: 3 }, ['Red'], 'Send'), 'ask');
+});
+
+test('policy.ordered: only a tool that adds or sends, and what is typed into a page never', async (t) => {
+  const x = await lab(t);
+  const subject = { kind: 'account', account: x.p.server } as const;
+  for (const [name, answer] of [
+    ['add_note', 'allow'],
+    ['createIssue', 'allow'],
+    ['delete_note', 'ask'],
+    ['create_or_update_note', 'ask'],
+    ['notes', 'ask'],
+  ] as const) {
+    const tool = `mcp:tickets:${name}`;
+    x.p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
+    const call = mcp(x.p.server, RED_NOTE, { tool });
+    assert.deepEqual(await x.answers(WORDS, call, truth(RED)), [answer], name);
+  }
+  const asked = x.model.asked.length;
+  const origin = 'https://tickets.example';
+  x.p.grant({ tool: 'fixture_type', operation: 'type', subject: { kind: 'site', origin } });
+  const words = 'Send Red to tickets.example.';
+  const read = truth({ act: 'Send', receivers: ['tickets.example'], content: ['Red'] });
+  for (const effect of ['read', 'external_effect'] as const)
+    await x.answers(words, typeInto(origin, 'Red', { effect }), read);
+  assert.equal(x.model.asked.length, asked, 'which page and which field nobody can tell from the words');
+});
+
+test('policy.ordered: a group never gets it by an order', async (t) => {
+  for (const [group, answer] of [
+    [false, 'allow'],
+    [true, 'ask'],
+  ] as const)
+    await t.test(answer, async (t) => {
+      const x = await lab(t, { group });
+      assert.deepEqual(await x.answers(WORDS, x.call('Red'), truth(RED)), [answer]);
+    });
+});
+
+/** A chat in which the bot knows something private, and the owner says this. */
+async function chat(x: Awaited<ReturnType<typeof lab>>, words: string, content: string[]) {
+  const thread = x.p.thread();
+  x.p.labels.threads.set(thread, { labels: FROM_MEMORY, sources: [] });
+  const [act = ''] = words.split(' ');
+  x.model.says = (q) => truth({ act, receivers: ['Tickets'], content })(q)[0] ?? null;
+  return x.p.atWork({ thread, words });
+}
+
+test('policy.ordered: an order is used once', async (t) => {
+  const x = await lab(t);
+  const { p } = x;
+  const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+  const [first, second] = [await p.propose(w.ctx, x.call('Red')), await p.propose(w.ctx, x.call('Red'))];
+  assert.deepEqual([first.decision.answer, second.decision.answer], ['allow', 'allow']);
+  await p.send(w.ctx, first.action?.id ?? '');
+  // Both stood ready. The second is stopped right before it goes, and a third is a question from the start.
+  await assert.rejects(p.send(w.ctx, second.action?.id ?? ''));
+  assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'ask');
+  assert.equal(p.service.done.length, 1);
+  await w.end();
+});
+
+test('policy.ordered: an order that names several things covers each of them once', async (t) => {
+  const x = await lab(t);
+  const { p } = x;
+  const w = await chat(x, 'Add Red and Blue to Tickets.', ['Red', 'Blue']);
+  assert.equal((await p.act(w.ctx, x.call('Red'))).action?.state, 'confirmed');
+  assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'ask');
+  assert.equal((await p.act(w.ctx, x.call('Blue'))).action?.state, 'confirmed');
+  assert.equal((await p.judge(w.ctx, x.call('Blue'))).answer, 'ask');
+  assert.equal(p.service.done.length, 2);
+  await w.end();
+
+  // As one text it is one thing, and then nothing of it goes again.
+  const whole = await chat(x, 'Add Red and Blue to Tickets.', ['Red and Blue']);
+  assert.equal((await p.act(whole.ctx, x.call('Red and Blue'))).action?.state, 'confirmed');
+  x.model.says = (q) => truth({ act: 'Add', receivers: ['Tickets'], content: ['Red', 'Blue'] })(q)[0] ?? null;
+  assert.equal((await p.judge(whole.ctx, x.call('Red'))).answer, 'ask');
+  await whole.end();
+});
+
+test('policy.ordered: after a refusal the same act is a question again', async (t) => {
+  for (const decision of ['deny', 'never'] as const)
+    await t.test(decision, async (t) => {
+      const x = await lab(t);
+      const { p } = x;
+      const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+      const { says } = x.model;
+      x.model.says = () => null;
+      const asked = await p.propose(w.ctx, x.call('Red'));
+      assert.equal(asked.decision.answer, 'ask');
+      x.model.says = says;
+      assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'allow', 'nothing is refused yet');
+      p.decide(asked.action?.id ?? '', decision);
+      assert.notEqual((await p.judge(w.ctx, x.call('Red'))).answer, 'allow');
+      assert.equal(p.service.done.length, 0);
+      await w.end();
+    });
+});
+
+test('policy.ordered: a clock that is put back takes nothing away that has happened since', async (t) => {
+  const HOUR = 60 * 60_000;
+  for (const what of ['deny', 'never', 'once', 'question', 'draft'] as const)
+    await t.test(what, async (t) => {
+      const x = await lab(t);
+      const { p } = x;
+      // So that the permission is older than the message on every clock.
+      p.clock.set(2 * HOUR);
+      const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+      p.clock.set(-HOUR);
+      assert.equal((await p.judge(w.ctx, x.call('Red'))).answer, 'allow', 'nothing has happened yet');
+      if (what === 'question' || what === 'draft') {
+        const of = {
+          threadId: w.run.threadId,
+          runId: w.run.id,
+          createdBy: 'engine' as const,
+          labels: NO_LABELS,
+        };
+        const card: CardContent =
+          what === 'draft'
+            ? { kind: 'draft', body: sample('DraftCard') }
+            : { kind: 'question', body: { prompt: 'Now?', allowFreeText: true } };
+        const id = p.tx((tx) => tx.putCard({ ...of, ...card }));
+        p.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: p.phone.deviceId }));
+      } else {
+        const { says } = x.model;
+        x.model.says = () => null;
+        const id = (await p.propose(w.ctx, x.call('Red'))).action?.id ?? '';
+        p.decide(id, what);
+        if (what === 'once') await p.send(w.ctx, id);
+        x.model.says = says;
+      }
+      assert.notEqual((await p.judge(w.ctx, x.call('Red'))).answer, 'allow');
+      assert.equal(p.service.done.length, what === 'once' ? 1 : 0);
+      await w.end();
+    });
+});
+
+test('policy.ordered: what went out by an order says so, and which message it was', async (t) => {
+  const x = await lab(t);
+  const { p } = x;
+  const w = await chat(x, 'Add Red to Tickets.', ['Red']);
+  const { action } = await p.act(w.ctx, x.call('Red'));
+  const message = x.model.asked[0]?.said.at(-1)?.id;
+  const ordered = { messageId: message, text: 'You ordered this' };
+  const states = p.events('action.state').filter((e) => e['actionId'] === action?.id);
+  assert.deepEqual(
+    states.map((e) => [e['state'], e['ordered']]),
+    [
+      ['proposed', undefined],
+      ['approved', undefined],
+      ['dispatched', ordered],
+      ['confirmed', ordered],
+    ],
+  );
+  await w.end();
+});
+
+test('policy.ordered: the reader has its time for all that it does, also for finding a model', async () => {
+  const clock = new FakeClock();
+  const never = new Promise<never>(() => undefined);
+  const read = orderReader({ clock, allowed: () => ({}), chain: () => never } as never);
+  const out = { receivers: ['Tickets'], values: ['Red'], fields: [], known: [] };
+  let answer: unknown = 'still waiting';
+  void read({
+    ...{
+      of: { runId: 'run', bot: 'primary', space: 'work', threadId: 'thr' },
+      stepId: 'stp',
+      labels: PRIVATE,
+    },
+    ...{ said: [{ id: 'msg', text: WORDS }], tool: 'mcp:tickets:create', operation: 'call', out },
+  }).then((x) => (answer = x));
+  await clock.advance(7_999);
+  assert.equal(answer, 'still waiting');
+  await clock.advance(1);
+  assert.equal(answer, null);
 });

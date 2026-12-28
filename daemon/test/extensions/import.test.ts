@@ -102,7 +102,7 @@ test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, 
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'proposal' AND state = 'open'").length, 1);
   assert.deepEqual([copies(d), await skillsOn(d)], [[`garden-helper/${report.digest}`], []]);
   assert.deepEqual(
-    (await shown(d)).map((p) => [p.id, p.state, p['proposalId']]),
+    (await shown(d)).map((p) => [p.id, p.state, p.proposalId]),
     [['garden-helper', 'offered', report.proposalId]],
   );
 

@@ -31,7 +31,7 @@ import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
 import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { registerFacts } from './registries.ts';
+import { registerFacts, setBotNames } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
 import { ownerOutcome } from './owner-outcome.ts';
@@ -127,6 +127,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
   const bots = new Bots(() => h.optional('botList'));
+  setBotNames((t, bot) => bots.nameOf(t, bot));
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
@@ -162,7 +163,12 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
     ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
     ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
     foldersChanged: () => h.optional('folders')?.changed(),
-    answered: () => h.port('signals').limitChanged(),
+    answered() {
+      // A restart without Host left the wording of pending Notes removals to check.
+      store().tx((t) => changes.dropOlder(t));
+      files.sync();
+      h.port('signals').limitChanged();
+    },
   });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
   const files = new RulesFiles({

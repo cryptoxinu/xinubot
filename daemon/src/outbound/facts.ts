@@ -7,10 +7,10 @@ import type { Draft } from '../voices/types.ts';
 
 export const SEND = { tool: 'draft_message', operation: 'send' } as const;
 
-/** What a connector knows of a send beside its target: who wrote in the thread, and who is in it. */
+/** What a connector knows of a send beside its target: who wrote in the thread, who is in it, and what the owner is shown. */
 export type SendFacts = Pick<
   Partial<StoredFacts>,
-  'recipients' | 'repliedTo' | 'threadPeople' | 'destination' | 'ownRecords'
+  'recipients' | 'repliedTo' | 'threadPeople' | 'destination' | 'ownRecords' | 'shown'
 >;
 type FactsOf = (target: SendTarget, text: string) => Promise<SendFacts>;
 const known = new Registry<AccountKind, FactsOf>('facts of a send');
@@ -42,5 +42,7 @@ export async function factsOf(
     repliedTo,
     destination: given?.destination ?? null,
     draftHolds: untouched && grantMaySend(d) === null,
+    // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.
+    ...(untouched && d.context.freeOf === d.voice ? { ownVoice: d.voice } : {}),
   };
 }

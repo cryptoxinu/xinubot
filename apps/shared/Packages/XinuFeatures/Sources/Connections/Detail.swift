@@ -21,6 +21,7 @@ struct DetailPage: View {
         }
         if let note = row.note { NoteLines(note: note, place: row.noteWhere) }
         if row.words != .removing { facts(row) }
+        if flow.showsChats { ChatRows(flow: flow) }
       } else {
         ComingRows("Loading this connection")
       }
@@ -187,6 +188,11 @@ private struct DetailActs: View {
           BigPill("Look at its tools", id: "connection.tools") { await flow.lookAtTools() }
         } else {
           BigPill("Tools", .pale, id: "connection.tools") { await flow.lookAtTools() }
+        }
+      }
+      if row.hasConversations == true, !row.paused, row.words == .working {
+        BigPill("Conversations", .pale, id: "connection.conversations") {
+          await flow.lookAtConversations()
         }
       }
       ButtonRow {

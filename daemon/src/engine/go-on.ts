@@ -79,7 +79,11 @@ export function limitReason(e: Engine, r: Reader, run: Run): string {
 /** What has become of the mandate and of the automation that a run began under. */
 function orderStands(t: Tx, run: Run, now: number): HoldReason | null {
   if (run.mandate !== undefined && !inForce(t, run.mandate, attendedTime(t, now))) return 'mandate';
-  const no = run.automation === undefined ? null : (automationGate()?.(t, run) ?? null);
+  if (run.automation === undefined) return null;
+  const gate = automationGate();
+  // Nobody can say whether its order still stands, so it waits.
+  if (gate === undefined) return 'paused';
+  const no = gate(t, run);
   return no === null ? null : no === 'removed' || no === 'over' ? 'mandate' : 'paused';
 }
 /**

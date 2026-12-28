@@ -20,6 +20,8 @@ import XinuSync
     booth.model.text = "The boat at noon"
     await booth.model.send()
     try await eventually("typed") { await booth.said().count == before + 1 }
+    // The talk has a card that waits for the owner, so one task of it is always open.
+    try await eventually("answered") { booth.reply("Noted: The boat at noon") }
 
     try await booth.say("The boat at noon")
     #expect(booth.model.text == "The boat at noon", "it waits in the field")
@@ -59,6 +61,34 @@ import XinuSync
     booth.voice.talk.cancel()
     try await eventually("it is gone") { try await booth.aside().isEmpty }
     #expect(booth.model.text == "For Friday by train: two tickets")
+    #expect(await booth.said().count == before)
+  }
+
+  /// The words of a turn that ends under the lock belong to what is secret, so they wait in the field for it.
+  @Test func aTurnDoesNotGoByItselfUnderTheLock() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.said().count
+    booth.model.composer.isLocked = true
+    booth.voice.settings.values.sendOnRelease = true
+    try await booth.say("The Wi-Fi is")
+    #expect(!booth.voice.talk.isLeaving)
+    #expect(booth.model.text == "The Wi-Fi is" && booth.voice.sends == 0)
+    #expect(await booth.voice.field?.send("The Wi-Fi is") == false)
+    #expect(await booth.said().count == before)
+  }
+
+  /// The owner opens the lock while a turn is about to go by itself.
+  @Test func theLockHoldsATurnThatWasAboutToGo() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    booth.voice.settings.values.sendOnRelease = true
+    let before = await booth.said().count
+    try await booth.say("The Wi-Fi is")
+    #expect(booth.voice.talk.isLeaving)
+    booth.model.composer.isLocked = true
+    try await eventually("it waits in the field") { booth.model.text == "The Wi-Fi is" }
+    #expect(!booth.voice.talk.isLeaving && booth.voice.sends == 0)
     #expect(await booth.said().count == before)
   }
 

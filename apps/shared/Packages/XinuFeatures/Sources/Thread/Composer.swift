@@ -23,7 +23,7 @@ struct Composer: View {
   @State private var sent = 0
   @State private var isUnderDrop = false
   @State private var isLongRun = false
-  @State private var isLocked = false
+  @State private var returns = 0
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
   @Environment(\.saidHere) private var saidHere
@@ -32,7 +32,7 @@ struct Composer: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
       if let other = composer.other { offer(other) }
-      if isLongRun, model.offersNewThreadFrom != nil {
+      if isLongRun, !composer.isLocked, model.offersNewThreadFrom != nil {
         newThread.fixedSize(horizontal: false, vertical: true)
       }
       let help = mentions
@@ -63,15 +63,15 @@ struct Composer: View {
       if let voice { TalkLine(voice: voice) }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          AddMenu(composer: composer) { isLocked = true }
+          AddMenu(composer: composer, lock: lock)
           VStack(alignment: .leading, spacing: Space.s) {
-            if isLocked {
-              LockedEntry { secret in
+            if composer.isLocked {
+              LockedEntry(returns: returns) { secret in
                 try await composer.say(secret: secret)
                 sent += 1
                 didSend()
               } close: {
-                isLocked = false
+                composer.isLocked = false
               }
             }
             field
@@ -162,7 +162,7 @@ struct Composer: View {
         }
       }
     }
-    .scrollIndicators(.hidden).scrollClipDisabled()
+    .scrollIndicators(.hidden).scrollClipDisabled().overWords()
   }
 
   /// A message during a job changes the job, unless the owner says that it is a question beside it.
@@ -171,6 +171,7 @@ struct Composer: View {
       "Ask beside the work", symbol: composer.isBeside ? "checkmark" : "arrow.triangle.branch",
       .pale, size: .small, id: "composer.beside"
     ) { composer.isBeside.toggle() }
+    .overWords()
     .accessibilityAddTraits(composer.isBeside ? .isSelected : [])
     .accessibilityHint(Text("The work goes on and does not read your question"))
   }
@@ -245,11 +246,14 @@ struct Composer: View {
         }
         .keyboardShortcut(".", modifiers: .command).help(word)
       }
-      if let voice, !isLocked, isHearing || !composer.holdsSend || composer.isSpoken && !isCrowded {
+      if let voice,
+        isHearing || !composer.isLocked
+          && (!composer.holdsSend || composer.isSpoken && !isCrowded)
+      {
         TalkButton(talk: voice.talk)
       }
       // Under the lock the words go together with what is secret, by the button up there.
-      if !isLocked, voice == nil ? model.offersSend : composer.holdsSend && !isHearing {
+      if !composer.isLocked, voice == nil ? model.offersSend : composer.holdsSend && !isHearing {
         button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
       }
     }
@@ -322,10 +326,20 @@ struct Composer: View {
     voice?.talk.reviewed()
   }
 
+  private func lock() {
+    composer.isLocked = true
+    // A turn by voice that was about to go by itself waits for the owner. One that goes on puts its words into the field.
+    if voice?.talk.isLeaving == true { voice?.talk.keepHere() }
+  }
+
   private func send() {
     // Whoever is still speaking ends that first, and sees the words before they go.
     if isHearing {
       voice?.talk.finish()
+      return
+    }
+    guard !composer.isLocked else {
+      returns += 1
       return
     }
     guard composer.canSend, voice?.take(typed: composer) != true else { return }

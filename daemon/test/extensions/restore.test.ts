@@ -3,18 +3,22 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { countFetch, currentOf } from '../../src/mcp/extensions/rows.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
+import { zipOf } from '../support/old-assistant.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-import { serveGit } from './git-web.ts';
+import { HELLO, answer, behindEmptyBlocks, greeting, packOf, packed, serveGit } from './git-web.ts';
 import {
   type Lab,
+  TWO,
   type Tree,
   accept,
   copies,
@@ -23,6 +27,7 @@ import {
   installed,
   lab,
   newFolder,
+  notices,
   openNotices,
   purge,
   put,
@@ -33,6 +38,7 @@ import {
   skillsOn,
   touch,
   turnOn,
+  upload,
   waiting,
 } from './support.ts';
 
@@ -66,7 +72,7 @@ async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>, web?: F
   return { ...old, d: { ...next, phone } };
 }
 const states = async (d: WholeDaemon): Promise<string[]> =>
-  (await shown(d)).map((p) => `${p.id} ${p.state}${p['proposalId'] === undefined ? '' : ' asked'}`);
+  (await shown(d)).map((p) => `${p.id} ${p.state}${p.proposalId === undefined ? '' : ' asked'}`);
 const targets = (d: WholeDaemon): string[] =>
   d
     .rows("SELECT target FROM proposals WHERE kind = 'extension' AND state = 'open' ORDER BY target")
@@ -162,6 +168,26 @@ test('restore.offered_again: a purge after a restore finds the copy that was bro
   assert.deepEqual([await shown(d), targets(d)], [[], []]);
 });
 
+test('restore.offered_again: no set holds an archive that was handed over, so its plug-in waits until the owner chooses it again', async (t) => {
+  const archive = zipOf(Object.entries(TWO).map(([name, data]) => ({ name, data })));
+  const read = async (d: WholeDaemon) =>
+    await readImport(d, { kind: 'archive', blob: await upload(d, archive) });
+  const { d } = await onNewMac(t, async (x) => {
+    await accept(x.d, (await read(x.d)).report.proposalId);
+  });
+  await resume(d.phone);
+  // Behind the look that follows a resume, as both write files.
+  const { state, report } = await read(d);
+  assert.equal(state, 'ready', JSON.stringify(report));
+  assert.deepEqual(targets(d), ['extensions/garden-helper']);
+  assert.ok(
+    !d.lines.some((l) => l.includes('plug_ins.not_offered') && l.includes('"error"')),
+    'it is no fault',
+  );
+  await accept(d, report.proposalId);
+  assert.deepEqual([await states(d), openNotices(d)], [['garden-helper installed'], []]);
+});
+
 test('restore.offered_again: a no is the last word, and leaves no copy', async (t) => {
   const x = await lab(t);
   const report = await installed(x, 'one', named('one'));
@@ -225,3 +251,197 @@ test('restore.offered_again: one from a repository is fetched at the commit that
   for (const p of await waiting(d)) if (p.kind === 'extension') await accept(d, p.id);
   assert.deepEqual([await states(d), openNotices(d)], [['beds installed'], []]);
 });
+
+/** A plug-in from a repository is installed, and somebody changes its files on this Mac while Xinu Bot does not run. */
+async function spoiled(
+  t: TestContext,
+  versions: readonly Tree[],
+): Promise<{ x: Lab; web: FixtureWeb; dir: string; commit: string }> {
+  const web = await startFixtureWeb(t);
+  const dir = newFolder(t);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  serveGit(web, GARDEN, dir);
+  const x = await lab(t, [], { web });
+  let commit = '';
+  for (const [n, files] of versions.entries()) {
+    put(dir, files);
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-qm', 'change');
+    commit = gitIn(dir, 'rev-parse', 'HEAD');
+    const { report } = await readImport(x.d, { kind: 'git', url: `https://${GARDEN}`, version: 'main' });
+    await accept(x.d, report.proposalId);
+    assert.equal(report.previous !== undefined, n > 0);
+    if (n < versions.length - 1) continue;
+    await x.d.stop();
+    touch(x.d, report, 'plugin.json');
+  }
+  return { x, web, dir, commit };
+}
+const GARDEN = 'github.com/someone/garden';
+async function startAgain(t: TestContext, x: Lab, web: FixtureWeb): Promise<Lab> {
+  const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk, web });
+  assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+  return { ...x, d };
+}
+
+test('restore.import_again: a catalogue archive is gone but the owner can review its saved commit', async (t) => {
+  const web = await startFixtureWeb(t);
+  const dir = newFolder(t);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  serveGit(web, GARDEN, dir);
+  const url = `https://${GARDEN}`;
+  const subdir = 'more/beds';
+  put(dir, { [`${subdir}/SKILL.md`]: skill('beds') });
+  gitIn(dir, 'add', subdir);
+  gitIn(dir, 'commit', '-qm', 'beds');
+  const commit = gitIn(dir, 'rev-parse', 'HEAD');
+  const plugins = [{ name: 'beds', source: { source: 'git-subdir', url, path: subdir, sha: commit } }];
+  const archive = zipOf([{ name: 'marketplace.json', data: JSON.stringify({ name: 'List', plugins }) }]);
+  const { d } = await onNewMac(
+    t,
+    async ({ d }) => {
+      const file = { kind: 'archive', blob: await upload(d, archive) };
+      const { report } = await readImport(d, { kind: 'catalogue', in: file, entry: 'beds' });
+      await accept(d, report.proposalId);
+      web.asked.length = 0;
+    },
+    web,
+  );
+  // Leave the same two unfinished fetches as git.crash, before the restored daemon resumes.
+  d.store.tx((x) => {
+    const part = currentOf(x, 'beds') ?? assert.fail('no restored plug-in');
+    assert.equal(part.state, 'files_changed');
+    assert.ok(countFetch(x, part, 1));
+    assert.ok(countFetch(x, part, 1));
+  });
+  await resume(d.phone);
+  await until('automatic recovery stopped', () => d.lines.some((l) => l.includes('ended_twice')));
+  const [one] = await shown(d);
+  assert.ok(one);
+  assert.equal(one.off?.found, 'import_again');
+  assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
+  assert.deepEqual(one.source, { kind: 'git', url, commit, subdir });
+  const { state, report } = await readImport(d, one.source as unknown as JsonObject);
+  assert.equal(state, 'ready', JSON.stringify(report));
+  assert.equal(report.digest, one.digest);
+  assert.deepEqual(await states(d), ['beds files_changed asked']);
+  const review = await accept(d, report.proposalId);
+  assert.ok(review.includes(`${url}, commit ${commit}, the folder ${subdir}`));
+  assert.deepEqual(await states(d), ['beds installed']);
+});
+
+test('restore.tried_later: a source that was away is looked at again after an hour, after six and then daily, without a word', async (t) => {
+  const HOUR = 60 * 60_000;
+  const MINUTE = 60_000;
+  const { x, web, dir, commit } = await spoiled(t, [named('beds'), named('beds', { 'more.md': 'More.' })]);
+  const refs = `${GARDEN}/info/refs`;
+  web.set(refs, { status: 503 });
+  const { d } = await startAgain(t, x, web);
+  const looked = (): number => d.lines.filter((l) => l.includes('plug_ins.not_fetched')).length;
+  await until('it was asked for', () => looked() === 1);
+  for (const [n, hours] of [1, 6, 24, 24].entries()) {
+    const hits = web.hits(refs);
+    await d.waited(hours * HOUR - MINUTE);
+    assert.equal(web.hits(refs), hits, `before ${hours} hours`);
+    await d.waited(2 * MINUTE);
+    await until(`it is asked for again after ${hours} hours`, () => looked() === n + 2);
+  }
+  assert.deepEqual([targets(d), openNotices(d).length, notices(d).length], [[], 1, 1]);
+  serveGit(web, GARDEN, dir);
+  await d.waited(24 * HOUR);
+  await until('it is offered', () => targets(d).length === 1);
+  const [asked] = await waiting(d);
+  const text = await accept(d, asked?.id);
+  // The sheet names the version that was signed, and not the one that it had once replaced.
+  assert.ok(text.includes(`commit ${commit}`), text);
+  assert.ok(!text.includes('came from'), text);
+  assert.deepEqual([await states(d), openNotices(d)], [['beds installed'], []]);
+});
+
+test('restore.owners_question: what is offered by itself never takes away a question that the owner has asked for', async (t) => {
+  const { x, web, dir } = await spoiled(t, [named('beds')]);
+  const gate = Promise.withResolvers<void>();
+  serveGit(web, GARDEN, dir, () => gate.promise);
+  const y = await startAgain(t, x, web);
+  const { d } = y;
+  const files = `${GARDEN}/git-upload-pack`;
+  await until('its files are asked for', () => web.hits(files) > 0);
+  // The owner brings a newer version themselves while the old one is on its way.
+  const own = await importFolder(y, 'beds', named('beds', { 'new.md': 'New.' }));
+  assert.equal(own.state, 'ready', JSON.stringify(own.report));
+  gate.resolve();
+  const refuse = async (id: string | undefined): Promise<void> =>
+    void (await d.phone.change('POST', `/proposals/${id ?? ''}/resolve`, { decision: 'reject' }));
+  // Each answer to another question has Xinu Bot look again, and each import comes behind that look.
+  for (const name of ['one', 'two'])
+    await refuse((await importFolder(y, name, named(name))).report.proposalId);
+  await importFolder(y, 'three', named('three'));
+  assert.ok(
+    (await waiting(d)).some((p) => p.id === own.report.proposalId),
+    'the question of the owner stands',
+  );
+  await refuse(own.report.proposalId);
+  await until('the signed one is offered', () => targets(d).includes('extensions/beds'));
+  const again = (await waiting(d)).find((p) => p.diff.includes('Its name here: beds'));
+  assert.match(again?.diff ?? '', /^Install the plug-in "beds" again/);
+});
+
+test('restore.owners_question: a question of the owner outlives a start at which the version before is found changed', async (t) => {
+  const x = await lab(t);
+  const first = await installed(x, 'one', named('one'));
+  const newer = await importFolder(x, 'one', named('one', { 'new.md': 'New.' }));
+  assert.equal(newer.state, 'ready', JSON.stringify(newer.report));
+  const asked = (await waiting(x.d)).map((p) => p.id);
+  assert.deepEqual(asked, [newer.report.proposalId]);
+  await x.d.stop();
+  touch(x.d, first, 'plugin.json');
+
+  const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk });
+  assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+  // What has changed is told beside it, and the copy that it is about is whole.
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    asked,
+  );
+  assert.deepEqual(copies(d), [`one/${newer.report.digest}`]);
+  const [told = '', ...more] = openNotices(d);
+  assert.ok(told.includes('The plug-in "one" is off') && more.length === 0, told);
+  const [page] = await shown(d);
+  assert.deepEqual(
+    [page?.state, page?.digest, page?.update?.digest],
+    [...['files_changed', first.digest, newer.report.digest]],
+  );
+  await accept(d, newer.report.proposalId);
+  assert.deepEqual([await states(d), openNotices(d)], [['one installed'], []]);
+  assert.equal((await shown(d))[0]?.digest, newer.report.digest);
+});
+
+test('restore.damaged: what a repository gives out damaged is fetched once, and not with every answer of the owner', async (t) => {
+  await damaged(t, packed(packOf([behindEmptyBlocks(5_000)])));
+});
+
+test('restore.damaged: a complete answer with broken packet framing waits for the timer too', async (t) => {
+  await damaged(t, Buffer.from('000dpackfile\n0006\x01x0003'));
+});
+
+async function damaged(t: TestContext, body: Buffer): Promise<void> {
+  const { x, web } = await spoiled(t, [named('beds')]);
+  web.set(`${GARDEN}/info/refs`, greeting(HELLO));
+  web.set(`${GARDEN}/git-upload-pack`, answer(body));
+  const files = `${GARDEN}/git-upload-pack`;
+  const before = web.hits(files);
+  const y = await startAgain(t, x, web);
+  const { d } = y;
+  const looked = (): number => d.lines.filter((l) => l.includes('plug_ins.not_fetched')).length;
+  await until('it was judged', () => looked() === 1);
+  for (const name of ['one', 'two']) {
+    const { report } = await importFolder(y, name, named(name));
+    await d.phone.change('POST', `/proposals/${report.proposalId ?? ''}/resolve`, { decision: 'reject' });
+  }
+  // Each import comes behind the look that the answer before it has asked for.
+  await importFolder(y, 'three', named('three'));
+  assert.deepEqual([web.hits(files) - before, looked()], [1, 1]);
+  // One day the server may give it out whole.
+  await d.waited(61 * 60_000);
+  await until('the timer looks', () => looked() === 2);
+}

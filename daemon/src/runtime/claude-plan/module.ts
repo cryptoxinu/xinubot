@@ -116,7 +116,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   return {
     name: 'claude-plan',
     core: false,
-    requires: ['blobs', 'redactor', 'labels', 'allowedChain', 'judging'],
+    requires: ['blobs', 'redactor', 'labels', 'judging'],
+    wants: ['allowedChain'],
     wire(h: Host) {
       const contexts = new Contexts(
         h.clock,

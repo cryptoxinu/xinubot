@@ -65,17 +65,10 @@ export function delegationModule(o: { dir: DataDir }): DaemonModule {
     name: NAME,
     core: false,
     requires: [
-      ...([
-        'linkedRuns',
-        'engine',
-        'labels',
-        'policy',
-        'allowedChain',
-        'pickModels',
-        'toolRegistry',
-      ] as const),
-      ...(['roster', 'spaceContext', 'memoryService', 'retriever'] as const),
+      ...(['linkedRuns', 'engine', 'labels', 'policy', 'pickModels', 'toolRegistry'] as const),
+      ...(['roster', 'spaceContext'] as const),
     ],
+    wants: ['allowedChain', 'memoryService', 'retriever'],
     wire(h) {
       parts = build(h, o.dir);
     },

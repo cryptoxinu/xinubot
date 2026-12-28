@@ -32,6 +32,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
 import { lookupsModule } from './lookups/module.ts';
@@ -67,11 +68,13 @@ import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { tasksModule } from './tasks/module.ts';
+import { taskRulesModule } from './tasks/rules/module.ts';
 import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
 import { tryModule } from './try/module.ts';
+import { noTryModule } from './try/none.ts';
 import type { TryOutParts } from './try/out.ts';
 import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
@@ -138,7 +141,7 @@ export const modules = (o: {
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
   /** Only a test gives it: the program of a try-out, and what is free for one. */
-  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
+  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   /** Only a test gives it: where other programs of this Mac call. */
   hookPort?: number;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
@@ -165,6 +168,8 @@ export const modules = (o: {
     // OpenAI's models on the owner's ChatGPT plan (L32), in the same lane.
     ...(o.waits === undefined ? [{ module: codexPlanModule({ folder: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
+    // What the owner has said of how a work is done, which holds without the part that learns it.
+    { module: taskRulesModule() },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.
@@ -254,6 +259,8 @@ export const modules = (o: {
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
+          { module: notesModule() },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // Failed checks and requested reviews at GitHub, which start work of the owner's. Its switch is off.
@@ -352,7 +359,7 @@ export const modules = (o: {
             whenPaused: true as const,
           },
         ]
-      : []),
+      : [{ module: noTryModule({ root: o.waits.root }), whenPaused: true as const }]),
     // The switches of the parts that are on trial (L95b).
     ...(o.waits === undefined
       ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
@@ -396,6 +403,7 @@ export const rescueModules = (o: {
   { module: storeModule(o), whenPaused: true },
   { module: helperModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
+  { module: noTryModule({ root: o.root }), whenPaused: true },
   {
     module: gatewayModule({
       ...{

@@ -35,7 +35,10 @@ final class VoiceField: TurnSink {
     return run.state == .needsOwner && run.needs == .question ? .asking : .atWork
   }
 
-  var isUntouched: Bool { wasEmpty && composer.edits == editsBefore && composer.other == nil }
+  /// Under the lock the words go together with what is secret, and never by themselves.
+  var isUntouched: Bool {
+    wasEmpty && !composer.isLocked && composer.edits == editsBefore && composer.other == nil
+  }
 
   func begin() {
     didBegin()
@@ -59,6 +62,7 @@ final class VoiceField: TurnSink {
 
   /// In one step with emptying the place, and with nothing of what is in the field.
   func send(_ words: String) async -> Bool {
+    guard !composer.isLocked else { return false }
     let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken))]
     let (id, place, isBeside) = (model.id, place, composer.isBeside)
     let isKept = await withCheckedContinuation { answer in

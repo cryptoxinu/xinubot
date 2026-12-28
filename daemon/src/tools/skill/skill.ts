@@ -22,6 +22,8 @@ export interface SkillToolParts {
   lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
   /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
   tasks: () => TaskPort | null;
+  /** Whether this skill of a bot is a task, so that the owner's rules for it have to be bound to the run. */
+  isTask: (bot: string, name: string) => boolean;
 }
 /** What `tasks` does for this tool. */
 export interface TaskPort {
@@ -51,6 +53,9 @@ export function skillTool(o: SkillToolParts): Tool {
     try {
       const ref = await o.library.resolve(ctx.bot, ctx.space, name);
       requireCalled(ref, ctx);
+      // Without the part that binds them the work would go on without the rules, so the task is not begun.
+      if (ref.origin === 'bot' && o.tasks() === null && o.isTask(ctx.bot, ref.name))
+        throw new XinuError('unsupported', 'Not available now: this skill is a task, and tasks are off');
       const { body, root, files, blockedScripts, truncated, hidden } = await o.library.materialise(
         ref,
         ctx.runId,

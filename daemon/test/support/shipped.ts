@@ -26,7 +26,7 @@ interface Options {
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
-  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
+  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   hookPort?: number;
   importer?: boolean;
   /** A phone line that is not real. */

@@ -16,6 +16,8 @@ const SMALL: Readonly<Record<string, string>> = {
   tr: 've bir bu da de için ile ben sen biz ne var yok çok ama daha gibi yarın teşekkürler mi değil olarak kadar',
 };
 const WORDS = new Map(Object.entries(SMALL).map(([lang, s]) => [lang, new Set(s.split(' '))]));
+/** Null for a language of which nobody has written them down. */
+export const smallWordsOf = (language: string): ReadonlySet<string> | null => WORDS.get(language) ?? null;
 /** Signs that only one of these languages writes. */
 const OWN_SIGNS: readonly [string, RegExp][] = [
   ['es', /[ñ¿¡]/u],
