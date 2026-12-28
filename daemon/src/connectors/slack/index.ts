@@ -139,8 +139,9 @@ export class SlackConnector {
       a,
       async (c) => {
         const id = text.trim();
+        const refused = new Set<string>();
         const { all, isWhole } = isConversation(id)
-          ? { all: await this.byId(c, a, [id]), isWhole: true }
+          ? { all: await this.byId(c, a, [id], refused), isWhole: refused.size === 0 }
           : await this.joined(c, a);
         const wanted = id.toLowerCase();
         const named = await this.named(c, a, all);
