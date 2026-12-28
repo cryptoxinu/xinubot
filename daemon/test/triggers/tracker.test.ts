@@ -142,6 +142,41 @@ function sourceIn(lab: DealsLab, trigger: OfTracker, bot = 'primary') {
   };
 }
 
+for (const kind of ['alone', 'group']) {
+  test(`tracker.survivors: only the second creation still holds at start (${kind})`, async (t) => {
+    const slack = new Feed();
+    const lab = await dealsLab(t, slack);
+    const { b } = lab;
+    const grouped = kind === 'group';
+    const created = on('created');
+    await lab.make(watches('new', grouped ? { kind: 'group', any: [bySlack, created] } : created));
+    if (grouped) {
+      slack.add('opens');
+      await lab.tell('message:slack');
+    }
+
+    // One look sees both creations. The first row is gone before the script can start.
+    const changeId = b.port('trackers').newChange();
+    const [ash, birch] = b.tx((x) => [lab.put(x, 'Ash'), lab.put(x, 'Birch', {}, { changeId })] as const);
+    lab.remove(ash.id);
+    await rest();
+    if (grouped) await lab.pass(MINUTE);
+
+    const key = `${grouped ? 'm1:' : ''}r:personal/deals/${changeId}/`;
+    const batch = lab.groups('new').at(-1);
+    assert.equal(batch?.length, 2);
+    assert.equal(batch?.[1]?.key, key);
+    const input = lab.scripts.seen.at(-1)?.input;
+    const rows = [{ id: birch.id, rev: birch.rev, data: { name: 'Birch' }, changed: true }];
+    assert.deepEqual(input?.events, [{ tracker: 'deals', op: 'created', count: 1, rows }]);
+    assert.partialDeepStrictEqual(input, { key, missed: 0 });
+
+    await b.crash();
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.equal(lab.scripts.seen.length, grouped ? 2 : 1, 'the folded creations never run again');
+  });
+}
+
 for (const end of ['returns', 'throws']) {
   test(`tracker.fold: the script ${end} after a room excluded at start retires`, async (t) => {
     const slack = new Feed();
@@ -276,7 +311,9 @@ test('tracker.current_rows: at most 200 rows and their count, and the one that f
   const source = sourceIn(lab, on('created'));
   const { firings } = await source.look();
   assert.equal(firings.length, 2, 'the rows of one change are one firing');
-  const [handed] = source.now(firings.slice(0, 1).map((f) => f.key)).events as unknown as Handed[];
+  const keys = firings.map((f) => f.key);
+  assert.deepEqual(source.now(keys).eventKeys, keys, 'both changes count even when the rows are capped');
+  const [handed] = source.now(keys.slice(0, 1)).events as unknown as Handed[];
   assert.deepEqual([handed?.count, handed?.rows.length], [231, 200]);
   assert.deepEqual([namesIn(handed)[0], namesIn(handed, true)], ['Oldest', ['Oldest']]);
 });
