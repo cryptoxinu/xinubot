@@ -2106,7 +2106,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L11 | `ProposalDraft` | `spaces?`, `short?` | The spaces whose chats may show it, worked out from its files: null is any, an empty list none, and then it waits in the list alone and the badge counts it. `short` is shown in the place of a long diff |
 | L11 | `ProposalRecord`, `ProposalCard` | `diffBlob?` | The digest of the stored file with the whole text, read through `GET /blobs/{sha}` |
 | L11 | `POST /proposals/{id}/resolve` | `pendingId?` in the answer | What of it gives a bot more waits for a signature as a change of its own |
-| L11 | tool `bot_admin` | `read { bot?, path? }`; `propose_edit` answers `{ status: 'pending', pendingId }` for another mode | CHANGES 388 |
+| L11 | tool `bot_admin` | `read { bot?, path? }`; `propose_edit` answers `{ status: 'pending', pendingId, left? }` for a right of a bot | CHANGES 388, 1790 |
 | L27b | tool `bot_admin` | `design { interview?, wish?, fields?, ask?, drop? }`, internal_write, waits for the answer to `ask`; `create { interview? }` | CHANGES 1351 |
 | L11 | end of a run | `state_reason`: `left_space`, `archived`, `bot_removed`, `bot_invalid` | The bot has left the space of the run, was put away or removed, or the key that signed its rights has ended. It is written in the transaction of the change |
 | L11 | `POST /imports`, kind `recipe` | `name?` beside `slug` | In the place of the recipe's name. A name that is that of another bot, or looks like it, fails with `conflict` and `details { reason: 'name_in_use', field, bot, proposed }` |

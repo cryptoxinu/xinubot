@@ -29,6 +29,7 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
+import { ownersRun } from '../../policy/owners-run.ts';
 import { masked, requireNoValue, unmasked } from '../../vault/file-text.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
@@ -369,8 +370,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       const target = botHere(t, args.bot, ctx);
       const kind = requirePath(path);
       const { labels, sources } = o.labels().read(ctx.threadId);
+      // What was read before does not make their own wish anybody else's. The owner sees on the card that it was read.
+      const isOwners = ownersRun(t, ctx.runId) !== null;
       const way = wayOf({
-        ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted },
+        ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted && !isOwners },
         ...{ own: args.bot === ctx.bot, forOthers: forOthers(t, ctx.bot, 'propose_edit') },
       });
       if (way !== 'proposal') blocked('a bot does not change this file');
@@ -383,12 +386,22 @@ export function botAdmin(o: BotAdminParts): Tool {
       const reason = args.reason.replaceAll(/\s+/g, ' ').trim();
       if (items.length > 0) {
         const isMode = items.every((i) => rightAt(i.key)?.right === 'mode') && files.length === 0;
-        if (!isMode || !ctx.attended)
-          blocked(
-            'only the owner changes what a bot may do; in a talk you may ask for another mode, by itself',
-          );
-        const asked = { threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot, reason };
-        return { status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) };
+        if (!isOwners && !(isMode && ctx.attended))
+          blocked('what a bot may do is changed when the owner says so, and nobody has said it in this work');
+        const from = labels.untrusted ? 'A text from outside was read before this. ' : '';
+        const asked = {
+          ...{ threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot },
+          reason: `${from}${reason}`,
+        };
+        return {
+          ...{ status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) },
+          // One sheet has the rights alone. The rest is a text, and waits as one.
+          ...(files.length === 0
+            ? {}
+            : {
+                left: 'Only what the bot may do was put before the owner. Propose the other lines again, alone',
+              }),
+        };
       }
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
@@ -477,7 +490,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again.',
     localSummary:
       'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {

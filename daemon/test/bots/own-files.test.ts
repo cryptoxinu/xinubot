@@ -6,6 +6,7 @@ import type { BotRecipe, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { readRecipe } from '../../src/bots/recipe.ts';
 import { RECIPE, botsStart } from '../support/bots-start.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
@@ -63,11 +64,11 @@ test('bot.read: its own texts with the commit of each, and nothing of the other 
 test('bot.ask_mode: another mode waits in the talk for the signature, once', async (t) => {
   const b = await botsStart(t);
   await b.made('ada');
-  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const thread = b.thread('work', 'ada');
   const yaml = b.text('bots/ada/BOT.yaml') ?? '';
-  const ask = (mode: string, more = {}) =>
+  const asks = (at: AtWork, mode: string, more = {}) =>
     b.result(
-      w,
+      at,
       'propose_edit',
       {
         ...{ bot: 'ada', path: 'BOT.yaml', newText: `${yaml}mode: ${mode}\n`, reason: 'You asked for it' },
@@ -75,7 +76,11 @@ test('bot.ask_mode: another mode waits in the talk for the signature, once', asy
       },
       more,
     );
-  await assert.rejects(ask('read_only', { attended: false }), codeIs('policy_blocked'));
+  const timed = await b.atWork({ thread, source: 'automation' });
+  await assert.rejects(asks(timed, 'read_only', { attended: false }), codeIs('policy_blocked'));
+  await timed.end();
+  const w = await b.atWork({ thread });
+  const ask = (mode: string) => asks(w, mode);
   const { said } = await ask('read_only');
   const { status, pendingId } = said as { status: string; pendingId: string };
   assert.equal(status, 'pending');

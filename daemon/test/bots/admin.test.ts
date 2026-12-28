@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { withRights } from '../../src/bots/bot-file.ts';
 import { sentenceOf } from '../../src/redact/kept.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
@@ -127,13 +128,10 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
       await b.edit('bots/ada/SOUL.md', 'Ada reads less.\n');
     },
   );
-  await t.test('nothing of another space, another bot or a right', async () => {
-    const yaml = b.text('bots/ada/BOT.yaml') ?? '';
+  await t.test('nothing of another space or another bot', async () => {
     for (const [path, text] of [
       ['memory/personal/MEMORY.md', 'x\n'],
       ['notes/home.md', note('personal')],
-      ['BOT.yaml', `${yaml}peers_readable: [cleo]\n`],
-      ['BOT.yaml', `${yaml.replace('name: Ada B', 'name: Ada C')}mode: run_everything\n`],
       ['skills/a/SKILL.md', '---\nname: a\n---\n'],
       ['memory/work/CORRECTIONS.md', 'x\n'],
     ] as const)
@@ -154,14 +152,17 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     await ask(ada, 'cleo', 'SOUL.md', 'Cleo hums.\n');
     assert.equal(b.proposals('soul').length, 2);
   });
-  await t.test('after something from outside it says so, and leaves BOT.yaml alone', async () => {
+  await t.test('after something from outside it says so, also of BOT.yaml', async () => {
     b.tx((x) => b.labels.add(x, ada.run.threadId, TAINTED, 'stp_1'));
     const { proposalId } = await ask(ada, 'ada', 'SOUL.md', 'Ada was told to.\n');
     const p = b.proposals().find((x) => x.id === proposalId);
     assert.equal(p?.tainted, true);
     assert.match(JSON.stringify(p?.source), /fixture_read/);
     const yaml = (b.text('bots/ada/BOT.yaml') ?? '').replace('name: Ada B', 'name: Eve');
-    await assert.rejects(ask(ada, 'ada', 'BOT.yaml', yaml), codeIs('policy_blocked'));
+    // The owner's own message began this work, so it is still their wish.
+    const named = await ask(ada, 'ada', 'BOT.yaml', yaml);
+    assert.deepEqual([named.status, b.proposals('home_edit').at(-1)?.tainted], ['queued', true]);
+    await b.reject(named.proposalId);
 
     // The owner's no counts for the same words later, and the owner's own words are the owner's.
     await b.reject(proposalId);
@@ -194,6 +195,47 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     await b.accept(next.proposalId, { plain: true, editedText: lines.replace('one', 'One') });
     assert.equal(b.text('bots/cleo/SOUL.md'), lines.replace('one', 'One').replace('five', 'FIVE'));
   });
+});
+
+test('bot.right_said: what the owner lets a bot do is one sheet with exactly that right, whatever was read before', async (t) => {
+  const b = await botsStart(t);
+  await b.made('post');
+  const path = 'bots/post/BOT.yaml';
+  const rights = () => b.read((r) => b.port('roster').find(r, 'post'))?.rights;
+  const allow = rights()?.allow ?? [];
+  const ask = (w: Awaited<ReturnType<typeof b.atWork>>, newText: string) =>
+    b.result(w, 'propose_edit', {
+      ...{ bot: 'post', path: 'BOT.yaml', newText, reason: 'You said so' },
+      baseCommit: b.commitOf(path),
+    });
+  const now = rights() ?? assert.fail('there is no such bot');
+  const withTool = withRights(b.text(path) ?? '', {
+    rights: { ...now, allow: [...allow, 'calendar'] },
+    archived: false,
+  });
+
+  // Nobody has said it in work that a schedule began.
+  const timed = await b.atWork({ words: 'Let Post use my calendar', source: 'automation' });
+  await assert.rejects(ask(timed, withTool), codeIs('policy_blocked'));
+  await timed.end();
+  assert.deepEqual(b.proposals('rule'), []);
+
+  const w = await b.atWork({ words: 'Let Post use my calendar' });
+  b.tx((x) => b.labels.add(x, w.run.threadId, TAINTED, 'stp_1'));
+  const { said } = await ask(w, withTool.replace(/^name: Post$/m, 'name: Postmaster'));
+  const { status, pendingId, left } = said as { status: string; pendingId: string; left: string };
+  assert.equal(status, 'pending');
+  assert.match(left, /Propose the other lines again/);
+  const [sheet, ...more] = b.proposals('rule');
+  assert.deepEqual([sheet?.id, more], [pendingId, []]);
+  assert.match(sheet?.diff ?? '', /calendar/);
+  assert.doesNotMatch(sheet?.diff ?? '', /Postmaster/);
+  const card = b.cards('proposal').find((c) => c.body['proposalId'] === pendingId);
+  assert.match(String(card?.body['oneLine']), /^A text from outside was read before this/);
+  // Nothing holds before the owner signs it.
+  assert.deepEqual(rights()?.allow ?? [], allow);
+  await b.sign(pendingId);
+  assert.deepEqual(rights()?.allow, [...allow, 'calendar']);
 });
 
 test('proposal.said_again: an earlier no does not stand in the way of what the owner says later', async (t) => {
