@@ -117,10 +117,10 @@ function matchKept(
     }
   }
 
-  type Choice = { slot: Slot; key: string };
+  type Choice = { slot: Slot; key: string; count: number };
   const byDigest = new Map<string, Choice[]>();
   const protectedBy = new Map<string, Choice>();
-  const verified = new Map<string, number>();
+  const verified = new Map<string, Choice[]>();
   const earlier = new Set<string>();
   const lengths = new Set<number>();
   for (const slot of saved) {
@@ -130,10 +130,14 @@ function matchKept(
       if (counted && (barred || unknown.size)) continue;
       lengths.add(count);
       const choices = byDigest.get(digest) ?? [];
-      const choice = { slot, key };
+      const choice = { slot, key, count };
       choices.push(choice);
       byDigest.set(digest, choices);
-      if (!counted) verified.set(digest, count);
+      if (!counted) {
+        const kept = verified.get(digest) ?? [];
+        kept.push(choice);
+        verified.set(digest, kept);
+      }
       if (!counted && slot.positions.has(key)) {
         protectedBy.set(digest, choice);
         if (mark.earlier) {
@@ -146,13 +150,15 @@ function matchKept(
 
   const originals = new Map<string, readonly OldMessage[]>();
   const extensions = new Map<Branch, string[]>();
-  const overlaps = new Set<Branch>();
+  const overlaps = new Map<Branch, number>();
   const counts = [...lengths].sort((a, b) => a - b);
-  const claim = (branch: Branch, digest: string): boolean => {
+  const claim = (branch: Branch, digest: string, minimum = 0): boolean => {
     const protectedChoice = protectedBy.get(digest);
-    const choices = byDigest.get(digest);
+    const required = Math.max(minimum, overlaps.get(branch) ?? 0);
+    const choices = (required ? verified : byDigest).get(digest);
     if (!choices) return false;
     while (choices.length && !free.has(choices.at(-1)!.slot)) choices.pop();
+    if ((protectedChoice?.count ?? choices.at(-1)?.count ?? 0) < required) return false;
     const match = protectedChoice ?? choices.pop();
     if (!match) return false;
     assigned.set(branch, protectedChoice ? only(match.key) : match.slot);
@@ -167,7 +173,7 @@ function matchKept(
     for (const count of counts) {
       if (count > said.length) break;
       const digest = read.to(count).digest(r);
-      if (earlier.has(digest)) overlaps.add(branch);
+      if (earlier.has(digest)) overlaps.set(branch, count);
       if (!byDigest.has(digest)) continue;
       originals.set(digest, said);
       if (count === said.length) claim(branch, digest);
@@ -178,7 +184,7 @@ function matchKept(
 
   // A verified continuation that covers the erased position is better evidence
   // than a wildcard there. A match ending before the blank proves nothing about it.
-  const wildcard = new Map<Branch, Choice & { from: number }>();
+  const wildcard = new Map<Branch, Choice>();
   const pending = group.filter((b) => !assigned.has(b));
   if (!pending.length) return;
   const prefixes = new Prefixes(pending, saved.length);
@@ -188,10 +194,12 @@ function matchKept(
       const gone = slot.positions.get(key) ?? [];
       if (!free.has(slot) && !gone.length) continue;
       const original = originals.get(digest);
-      const complete = prefixes.match(r, key, count, gone, original, (b, crosses) => {
+      const complete = prefixes.match(r, key, count, gone, original, (b, lastBlank) => {
+        const crosses = lastBlank !== undefined;
         if (assigned.has(b) || (!crosses && !free.has(slot))) return;
-        if (crosses && !original && extensions.has(b) && gone[0]) {
-          wildcard.set(b, { slot, key, from: gone[0].from });
+        if (crosses && !original && extensions.has(b)) {
+          if ((wildcard.get(b)?.count ?? 0) <= lastBlank)
+            wildcard.set(b, { slot, key, count: lastBlank + 1 });
           return;
         }
         assigned.set(b, crosses ? only(key) : slot);
@@ -207,10 +215,8 @@ function matchKept(
   const pinned = new Map<string, Branch[]>();
   for (const [branch, choices] of extensions) {
     if (assigned.has(branch)) continue;
-    const blank = wildcard.get(branch);
     for (const digest of choices.reverse()) {
-      if (blank && (verified.get(digest) ?? 0) <= blank.from) continue;
-      if (!claim(branch, digest)) continue;
+      if (!claim(branch, digest, wildcard.get(branch)?.count)) continue;
       const match = protectedBy.get(digest);
       if (match) {
         const copies = pinned.get(match.key) ?? [];
@@ -229,7 +235,7 @@ function matchKept(
     free.delete(slot);
   }
   // A different ending after a protected prefix cannot start a new ordinal.
-  for (const b of overlaps) if (!assigned.has(b)) b.omit = true;
+  for (const b of overlaps.keys()) if (!assigned.has(b)) b.omit = true;
 
   // A restore may leave only a position, without even one surviving message.
   // One chain of overlapping copies can share that key. Divergent chains or

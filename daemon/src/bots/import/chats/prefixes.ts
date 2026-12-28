@@ -41,7 +41,7 @@ export class Prefixes<B extends { said: readonly OldMessage[] }> {
     count: number,
     gone: readonly Span[],
     original: readonly OldMessage[] | undefined,
-    take: (b: B, crosses: boolean) => void,
+    take: (b: B, lastBlank: number | undefined) => void,
   ): boolean {
     const end = Math.min(this.#longest, count - 1);
     if (end <= 0) return true;
@@ -56,13 +56,14 @@ export class Prefixes<B extends { said: readonly OldMessage[] }> {
     let active = [this.#root];
     let row = 0;
     let span = 0;
+    let lastBlank: number | undefined;
     for (let n = 0; n < end && active.length > 0; n++) {
       const next: Node<B>[] = [];
       const known = original?.[n];
       const kept = rows[row]?.['position'] === n ? rows[row++] : undefined;
       while ((gone[span]?.to ?? Infinity) < n) span++;
       const blank = (gone[span]?.from ?? Infinity) <= n;
-      const crosses = (gone[0]?.from ?? Infinity) <= n;
+      if (blank) lastBlank = n;
       const ids: string[] = [];
       if (known) ids.push(step(known.who, known.text, known.at));
       else if (!blank) {
@@ -75,7 +76,7 @@ export class Prefixes<B extends { said: readonly OldMessage[] }> {
         for (const child of children) {
           if (!child) continue;
           if ((this.#room -= 1 + child.ends.length) < 0) return false;
-          for (const b of child.ends) take(b, crosses);
+          for (const b of child.ends) take(b, lastBlank);
           if (child.next.size > 0) next.push(child);
         }
       }
