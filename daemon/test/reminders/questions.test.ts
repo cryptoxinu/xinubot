@@ -248,7 +248,10 @@ test('questions.form: moving an older reminder to the time on the card leaves ju
   const x = await moved(t, '09');
   await x.d.phone.answer(x.q.id, { option: 'Yes' });
   const after = await x.app.upcoming();
-  assert.deepEqual(after.map((f) => f.slug), [x.made.slug]);
+  assert.deepEqual(
+    after.map((f) => f.slug),
+    [x.made.slug],
+  );
   assert.equal(x.said(), ANEW);
 });
 
