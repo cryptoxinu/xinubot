@@ -4,6 +4,8 @@ import type { ProposedRule } from '@xinu/proto';
 import type { Ability, Value } from '../../../src/house/model.ts';
 import { wishIn } from '../../../src/house/rules/habits.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
+import { Registry } from '../../../src/registry.ts';
+import { findJob } from '../../../src/scheduler/registries.ts';
 import { rest } from '../../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, NINE } from '../../support/scheduler-lab.ts';
 import { type FakeDriver, prt } from '../support/fake-house.ts';
@@ -254,4 +256,49 @@ test('house.habit: only what a rule could ask for again is an act', () => {
   ];
   for (const [ability, told, wish] of cases)
     assert.equal(wishIn(ability, told), wish, `${ability} ${JSON.stringify(told)}`);
+});
+
+test('house.habit: two reconnections in the log and one manual change are not three acts by hand', async (t) => {
+  const { l, comes, turns, offers } = await habitsLab(t);
+  for (const day of [MON, TUE]) {
+    await comes(day, '18:40');
+    l.b.port('house').acts.fallSilent([prt(HALL)], l.b.clock.now() - HOUR);
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await turns(HALL, day, `${21 + day}:00`, 'off');
+  }
+  await turns(HALL, WED, '18:40', 'on');
+  assert.deepEqual(offers(), []);
+});
+
+test('house.habit: a Wednesday card counts only the scheduled dates since the log began', async (t) => {
+  const { turns, evening, offers } = await habitsLab(t);
+  await evening(HALL, MON, '18:38');
+  await evening(HALL, TUE, '18:46');
+  await turns(HALL, WED, '18:41', 'on');
+  assert.equal(
+    offers()[0]?.tested,
+    'This would have run 3 times in the last 3 days: Monday 18:40, Tuesday 18:40, Wednesday 18:40.',
+  );
+});
+
+test('house.habit: rejection while the house job is missing still ends that subject for good', async (t) => {
+  const { l, evening, offers, habits } = await habitsLab(t);
+  for (const day of [MON, TUE, WED]) await evening(HALL, day, '18:40');
+  const [offer] = offers();
+  assert.ok(offer);
+  const get = Registry.prototype.get;
+  const missing = t.mock.method(
+    Registry.prototype,
+    'get',
+    function (this: Registry<string, unknown>, key: string) {
+      return this.what === 'job of an automation' && key === 'house' ? undefined : get.call(this, key);
+    },
+  );
+  assert.equal(findJob('house'), null);
+  await l.b.reject(offer.id);
+  missing.mock.restore();
+  assert.equal(typeof habits()[0]?.['refused_at'], 'number');
+  await l.dies();
+  for (const day of [MON, TUE, WED]) await evening(HALL, day + 35, '19:30');
+  assert.deepEqual(offers(), []);
 });

@@ -499,3 +499,27 @@ test('house.rules: full access writes a rule for the home and turns none on, for
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });
+
+test('house.presence: an old away report expires before cleanup when another phone leaves', async (t) => {
+  const l = await lab(t);
+  const mine = l.enrolled('Mine');
+  const other = l.enrolled('Other');
+  const says = (device: string, state: 'home' | 'away') =>
+    l.b.route(
+      'POST /house/presence',
+      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+    );
+  await says(mine, 'away');
+  l.b.clock.set(30 * DAY);
+  await says(other, 'home');
+  const slug = await l.on('Leaving', { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] });
+  l.b.clock.set(MINUTE);
+  await says(other, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual(l.acts(), []);
+  assert.deepEqual(
+    l.lab.all(slug).map((o) => [o.state, o.reason]),
+    [['skipped', 'unseen']],
+  );
+});

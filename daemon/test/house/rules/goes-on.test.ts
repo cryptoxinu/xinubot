@@ -172,3 +172,48 @@ test('house.rules.goes_on: a danger that is found while its rules are held start
   assert.deepEqual([l.holds(slug), l.acts()], [[], ['act power "on"']]);
   assert.equal(dangers(l).length, 1);
 });
+
+for (const minutes of [2, 5])
+  test(`house.rules.goes_on: warn after exactly ${minutes} minutes of silence even without a rule`, async (t) => {
+    const { l } = await lab(t, 'leak');
+    const at = l.b.clock.now();
+    const part = prt(SENSOR);
+    const { acts } = l.b.port('house');
+    acts.fallSilent([part], at - minutes * MINUTE);
+    l.b.tx((x) => acts.told(x, { part, ability: 'sensor', value: { leak: true }, at, source: 'told' }));
+    assert.deepEqual(dangers(l), [
+      `Cellar sensor finds water now. I could not hear it for ${minutes} minutes, so it may have begun in that time.`,
+    ]);
+  });
+
+test('house.rules.goes_on: rearming after a long hold remembers a completed start until the leak ends', async (t) => {
+  const { l } = await lab(t, 'leak');
+  const slug = await l.on('Danger', warns('leak'));
+  await l.tells(SENSOR, 'sensor', { leak: true });
+  assert.deepEqual(l.acts(), ['act power "on"']);
+  await l.moves('elsewhere');
+  await l.passes(HOUR, 10 * MINUTE);
+  assert.deepEqual(l.holds(slug), ['house_away']);
+  await l.moves('home');
+  await l.passes(MINUTE, 10_000);
+  assert.deepEqual(l.holds(slug), []);
+  assert.equal(l.lab.all(slug).length, 1, 'it is the same leak');
+  await l.tells(SENSOR, 'sensor', { leak: false });
+  await l.tells(SENSOR, 'sensor', { leak: true });
+  assert.equal(l.acts().length, 2, 'a new leak gets a new start');
+});
+
+test('house.rules.goes_on: an unfinished wait starts over at renewed observation after a short silence', async (t) => {
+  const { l } = await lab(t);
+  await l.on('Forgotten', FORGOTTEN);
+  await l.tells(HEATER, 'power', 'on', 'switch');
+  await l.passes(4 * MINUTE, MINUTE);
+  l.driver.isNow(HEATER, 'no_answer');
+  await l.passes(4 * MINUTE, MINUTE);
+  l.driver.isNow(HEATER, 'ok');
+  await l.tells(HEATER, 'power', 'on');
+  await l.passes(9 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), [], 'the time before the silence does not count');
+  await l.passes(2 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "on"']);
+});

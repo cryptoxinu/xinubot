@@ -160,3 +160,16 @@ test('house.rules.unseen: while the Mac sleeps nobody listens, also when no thin
   await l.tells(READING, 'power', 'off', 'switch');
   assert.equal(l.acts().length, 2);
 });
+
+test('house.rules.unseen: restart keeps an earlier last word supplied by the device', async (t) => {
+  const { l, up, left } = await lab(t);
+  const slug = await l.on('Evening', READING_OFF);
+  const now = l.b.clock.now();
+  up.known = { since: 0, away: { from: now - MINUTE, until: now } };
+  const part = prt(READING);
+  const { acts } = l.b.port('house');
+  acts.begins([{ id: part, reach: 'ok', since: now - HOUR }]);
+  acts.fallSilent([part], now - HOUR);
+  await l.tells(READING, 'power', 'off');
+  assert.deepEqual([l.acts(), left(slug)], [[], [['skipped', 'unseen']]]);
+});
