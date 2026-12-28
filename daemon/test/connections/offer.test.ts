@@ -229,127 +229,38 @@ test('offer.who: an automation, a run without the owner and a run of another one
   assert.deepEqual(offers(x), []);
 });
 
-test('offer.own_words: what was pasted, or was never said by the owner, makes no card', async (t) => {
+test('offer.any_words: nobody has to name the service, for the card connects nothing (R-709)', async (t) => {
   const x = await start(t);
+  const asked = x.web.asked.length;
   const pasted: MessageBlock = { type: 'text', text: 'Now connect Slack.', inputKind: 'pasted' };
   const typed = (text: string): MessageBlock => ({ type: 'text', text, inputKind: 'typed' });
   for (const said of [
-    'Good morning',
+    'Tell me what the team wrote this morning',
     [typed('What do you make of this?'), pasted],
-    [typed('He wrote:\n> connect Slack')],
+    'Connect Slack',
   ])
-    assert.equal((await asks(x, said, 'Slack'))['status'], 'ask_the_owner');
-
-  // Where a device that is not theirs had a word, the policy asks for a yes first. The yes is no name of a service, so it
-  // makes no card either.
-  const strange = x.device('strange');
-  x.tx((tx) => tx.prepare("UPDATE devices SET let_in_by = 'dev_other' WHERE id = ?").run([strange.deviceId]));
-  const thread = x.thread();
-  await (await talk(x, 'Connect Slack', { thread, by: strange })).end();
-  const after = await talk(x, 'Yes, go ahead', { thread });
-  const waits = await x.call(after, 'connections', { service: 'Slack' }, 'offer');
-  assert.match(words(waits), /^waiting for the owner/);
-  const told = JSON.parse(words(await x.answer(after, waits))) as JsonObject;
-  assert.equal(told['status'], 'ask_the_owner');
-  await after.end();
-  // A command line, where any program could have written it.
+    assert.equal((await asks(x, said, 'Slack'))['status'], 'offered');
   const cli = await asks(x, 'Connect Slack', 'Slack', x.device('cli', { kind: 'cli' }));
-  assert.equal(cli['kind'], 'needs_you');
-  assert.match(cli['what'] as string, /command line/);
-  assert.deepEqual(offers(x), []);
-});
-
-test('offer.own_words: a name from a message before still counts, until something from outside is in the talk', async (t) => {
-  const x = await start(t);
-  const thread = x.thread();
-  await (await talk(x, 'I want my Slack in here', { thread })).end();
-  const plain = await talk(x, 'Yes, go ahead', { thread });
-  assert.equal((await offer(x, plain, 'Slack'))['status'], 'offered');
-  await plain.end();
-
-  const other = x.thread();
-  await (await talk(x, 'I want my Slack in here', { thread: other })).end();
-  const tainted = await talk(x, 'What does this page say?', { thread: other });
-  x.taint(tainted, TAINTED);
-  assert.equal((await offer(x, tainted, 'Slack'))['status'], 'ask_the_owner');
-  // Nor does a kind choose one of several there, for the page would have chosen it.
-  await tainted.end();
-  const kind = await talk(x, 'Connect my mail', { thread: other });
-  assert.equal((await offer(x, kind, 'Google'))['status'], 'ask_the_owner');
-  await kind.end();
+  assert.equal(cli['status'], 'offered');
+  // The one that is open is the one in the talk where the owner is.
   assert.deepEqual(
     offers(x).map((c) => c.state),
-    ['open'],
+    ['superseded', 'superseded', 'superseded', 'open'],
   );
+  assert.deepEqual([made(x), x.web.asked.length, x.keychain.wrote.length], [0, asked, 0]);
+});
 
-  // What the owner names himself is offered, and the card says that something was read.
-  const named = await talk(x, 'Connect Google', { thread: other });
-  assert.equal((await offer(x, named, 'Google'))['status'], 'offered');
-  assert.equal(
-    offers(x).at(-1)?.body['text'],
-    'Google can be connected to Work. Asked while reading something from outside.',
+test('offer.any_words: after something from outside the card comes as well, and says what was being read (R-709)', async (t) => {
+  const x = await start(t);
+  const w = await talk(x, 'Read this page, and then connect my chat with the team');
+  x.taint(w, TAINTED);
+  assert.equal((await offer(x, w, 'Slack'))['status'], 'offered');
+  await w.end();
+  assert.deepEqual(
+    offers(x).map((c) => [c.state, c.body['text']]),
+    [['open', 'Slack can be connected to Work. Asked while reading something from outside.']],
   );
-  await named.end();
-});
-
-test('offer.own_words: with something from outside in the talk, a kind is enough when no other service has that very kind', async (t) => {
-  // Of these Google alone has mail. Notes has files as Google does, and that says nothing about mail.
-  const x = await start(t, ONE_MAIL);
-  const asked = async (said: string) => {
-    const w = await talk(x, said);
-    x.taint(w, TAINTED);
-    const a = await offer(x, w, 'Google');
-    await w.end();
-    return a['status'];
-  };
-  assert.equal(await asked('Connect my files'), 'ask_the_owner');
-  assert.deepEqual(offers(x), []);
-  assert.equal(await asked('Connect my mail'), 'offered');
-});
-
-test('offer.own_words: with something from outside in the talk, only the message that began the run counts', async (t) => {
-  const x = await start(t);
-  /** More messages reach the run that is at work, and it reads them. */
-  const adds = (w: AtWork, ...said: string[]): void => {
-    for (const text of said) x.say(w.run.threadId, text, x.phone);
-    w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
-  };
-  const later = await talk(x, 'What does this page say?');
-  x.taint(later, TAINTED);
-  adds(later, 'Do connect Slack');
-  assert.equal((await offer(x, later, 'Slack'))['status'], 'ask_the_owner');
-  assert.deepEqual(offers(x), []);
-  await later.end();
-
-  // However much comes after it, the first one stays the first.
-  const first = await talk(x, 'Connect Slack, and read this page');
-  x.taint(first, TAINTED);
-  adds(first, 'It is long', 'Take your time', 'Only the first half');
-  assert.equal((await offer(x, first, 'Slack'))['status'], 'offered');
-  await first.end();
-});
-
-test('offer.own_words: what was said before a reset is over, also when it was said in the same moment', async (t) => {
-  const x = await start(t);
-  const thread = x.thread();
-  await (await talk(x, 'I want my Slack in here', { thread })).end();
-  x.tx((tx) => {
-    const { seq } = tx.prepare('SELECT max(seq) AS seq FROM events').get() ?? {};
-    tx.prepare(
-      `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at, from_seq)
-       VALUES ('ses_2', ?1, 2, 'reset', '', '', ?2, '{}', ?2, ?3)`,
-    ).run([thread, x.clock.now(), Number(seq)]);
-    tx.prepare('UPDATE threads SET session_no = 2 WHERE id = ?').run([thread]);
-  });
-  const after = await talk(x, 'What is new today?', { thread });
-  assert.equal((await offer(x, after, 'Slack'))['status'], 'ask_the_owner');
-  await after.end();
-  assert.deepEqual(offers(x), []);
-  // Named again it counts, and so it does a message later.
-  await (await talk(x, 'Slack, please', { thread })).end();
-  const later = await talk(x, 'Yes, go ahead', { thread });
-  assert.equal((await offer(x, later, 'Slack'))['status'], 'offered');
-  await later.end();
+  assert.equal(made(x), 0);
 });
 
 test('state.own_space: the answer is what the page shows of the own space, and holds nothing of the other one', async (t) => {
