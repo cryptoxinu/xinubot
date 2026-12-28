@@ -1,11 +1,12 @@
 import type { JsonObject, Labels } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Account } from '../../connections/types.ts';
 import { type CalendarEvent, eventId } from '../../connectors/calendar/index.ts';
 import { isLike } from '../../connectors/calendar/like.ts';
+import { isSameClock, utcOf } from '../../connectors/calendar/time.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import type { Aim } from './change.ts';
-import { kindOf } from './number.ts';
 import { wholeOf } from './outcome.ts';
 import { eventFacts } from './words.ts';
 
@@ -22,8 +23,21 @@ export const chatLabels = (a: Account): Labels => ({
 // A service can change fields that the call left alone. Undo just the requested changes in the answer and compare
 // the result with the last version this chat wrote. The receipt needs no copy of the notes or guest addresses.
 function contentsOf(e: CalendarEvent, zone: string, before: Aim['before'] = null): string {
-  const attendees = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
-  return kindOf(e.accountId, e.calendarId, { ...e, attendees, ...before }, zone);
+  // Compare the fields the chat actually sees. The number for duplicate detection leaves out, among other
+  // things, the clock of a single event, whether it blocks time and whether it is an online meeting.
+  const guests = before?.attendees ?? e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
+  const prior = { ...e, ...before, version: '', attendees: [] };
+  const facts = eventFacts(
+    {
+      ...prior,
+      location: prior.location ?? '',
+      startUtc: before?.start === undefined ? e.startUtc : utcOf(before.start, zone),
+      endUtc: before?.end === undefined ? e.endUtc : utcOf(before.end, zone),
+    },
+    zone,
+    e.calendarId,
+  );
+  return sha256Hex(canonicalJson({ facts, notes: prior.notes ?? '', guests: guests.map(handleOf).sort() }));
 }
 
 /** What the receipt keeps of such an event: this very version of it holds nothing but what the chat has written. */
@@ -65,6 +79,12 @@ export function holdsOnlyAsked(aim: Aim, made: CalendarEvent, isBefore: boolean)
     act === 'create' ? { location: '', notes: '', recurrence: '', ...wholeOf(aim) } : { ...(after ?? {}) };
   return (
     isLike(made, asked) &&
+    made.accountId === aim.account &&
+    made.calendarId === aim.calendarId &&
+    (asked.start === undefined || isSameClock(made.start, asked.start)) &&
+    (asked.end === undefined || isSameClock(made.end, asked.end)) &&
+    (act !== 'create' || (!made.isFree && !made.isOnline && made.myResponse === undefined)) &&
+    (made.seriesId === null) === !made.recurrence &&
     made.isMine &&
     made.status === 'confirmed' &&
     made.attendeesKnown &&
