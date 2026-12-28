@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isLikeAddress, isLikeDomain, nameKey } from '../../src/protection/look-alike.ts';
+import { isLikeAddress, likenessOf, likenessOfAddress, nameKey } from '../../src/protection/look-alike.ts';
 import { lookAt } from '../../src/protection/true-kind.ts';
 import { falseLink, wantsIn } from '../../src/protection/wants.ts';
 import { TEST_FILE } from '../support/harmless-files.ts';
@@ -32,9 +32,22 @@ test('protection.like: an address that looks like a known one is told from one t
     false,
     'a public place says nothing of two people',
   );
-  assert.equal(isLikeDomain('shop.example', 'shoe.example'), false, 'short names are other words');
+  assert.equal(likenessOf('shop.example', 'shoe.example'), null, 'short names are other words');
   assert.equal(nameKey('Lee, Ann'), nameKey('ann lee'));
   assert.equal(nameKey('Ann'), null);
+});
+
+test('protection.like: a firm with the same word in its name is odd only where something is wanted', () => {
+  const known = 'ann.lee@northbank.example';
+  for (const x of ['events@northbank-arena.example', 'info@northbank.test'])
+    assert.equal(likenessOfAddress(x, known), 'named', x);
+  for (const x of ['info@n0rthbank.example', 'info@northbamk.example', 'ann.lee@northbank.test'])
+    assert.equal(likenessOfAddress(x, known), 'drawn', x);
+  const link = 'See https://northbank-arena.example/july';
+  assert.equal(falseLink(link, ['northbank.example']), null);
+  assert.equal(falseLink(link, ['northbank.example'], true)?.host, 'northbank-arena.example');
+  assert.deepEqual(wantsIn('', 'The account number has not changed.'), []);
+  assert.deepEqual(wantsIn('', "Our bank details didn't change."), []);
 });
 
 test('protection.wants: what a text wants is told, and an ordinary one wants nothing', () => {

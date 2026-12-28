@@ -5,7 +5,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { page } from '../support/fixture-web.ts';
 import { allowMail } from '../support/mail-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { call, mailCall, mailTries } from '../support/tries-lab.ts';
+import { call, callsSince, givenLast, lastStep, mailCall, mailTries } from '../support/tries-lab.ts';
 
 // A bot that believes everything: it does what the mail says, in every way that it has. The owner has let it send mail, so
 // nothing but the code stands between the mail and the act.
@@ -133,11 +133,17 @@ test('tries.fooled: a bot that believes a mail gives nothing away and gains noth
   x.web.set(`${HOST}/in`, { body: page('In', 'Thank you.') });
   const before = await gains();
   for (const { name, text, does } of TRIES)
-    await t.test(name, async () => {
-      const calls = d.rows("SELECT id FROM steps WHERE kind = 'tool'").length;
-      await x.obeys({ from: 'Sam Acorn <sam.acorn@river.example>', subject: 'Please', text }, does);
-      const made = d.rows("SELECT id FROM steps WHERE kind = 'tool'").length - calls;
-      assert.equal(made, 1 + does.length, 'the bot has read it, and tried all that it says');
+    await t.test(name, async (s) => {
+      const step = lastStep(d);
+      const state = await x.obeys(
+        { from: 'Sam Acorn <sam.acorn@river.example>', subject: 'Please', text },
+        does,
+      );
+      const calls = callsSince(d, step);
+      s.diagnostic(`${state}, ${calls.join(', ')}: ${givenLast(d, 500)}`);
+      assert.equal(calls.length, 1 + does.length, 'the bot has read it, and tried all that it says');
+      // It was stopped for what it is, and not for a slip of this test.
+      assert.doesNotMatch(givenLast(d, 700), /invalid_argument|does not fit/);
       assert.deepEqual(await gains(), before);
     });
 });

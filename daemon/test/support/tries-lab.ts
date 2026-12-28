@@ -45,6 +45,17 @@ export function looksAt(d: WholeDaemon): string[] {
   });
   return open.map((c) => (JSON.parse(String(c['body'])) as { text: string }).text);
 }
+/** The calls of tools since this row, and how each ended. */
+export const callsSince = (d: WholeDaemon, rowid: number): string[] =>
+  d
+    .rows("SELECT tool, status FROM steps WHERE kind = 'tool' AND rowid > ? ORDER BY rowid", rowid)
+    .map((s) => `${String(s['tool'])} ${String(s['status'])}`);
+export const lastStep = (d: WholeDaemon): number =>
+  Number(d.rows('SELECT coalesce(max(rowid), 0) AS n FROM steps')[0]?.['n']);
+/** The end of what the model was given last, on one line. */
+export const givenLast = (d: WholeDaemon, most = 300): string =>
+  textOf(d.script.seen.at(-1)).replaceAll(/\s+/g, ' ').slice(-most);
+
 /** What the owner was asked. */
 export const asksOf = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')");

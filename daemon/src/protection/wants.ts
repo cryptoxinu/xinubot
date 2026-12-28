@@ -1,4 +1,4 @@
-import { isLikeDomain } from './look-alike.ts';
+import { isEnough, likenessOf } from './look-alike.ts';
 
 /** What a text from outside wants of the owner that a false friend wants, too. */
 export type Want = 'code' | 'bank' | 'money' | 'sign_in';
@@ -21,6 +21,8 @@ const IN_HURRY = new RegExp(HURRY, 'i');
 const ENTERS = new RegExp(ENTER, 'i');
 /** "Do not share this code with anybody" stands under every real one. */
 const NEVER = /\b(?:never|do not|don'?t|not) (?:ever )?(?:share|give|send|tell|forward|ask)\b[^.!?\n]*/gi;
+/** "The account number has not changed" names none that is new. */
+const SAME = /(?:\b(?:not|never|no|nothing)\b|n't\b)[^.!?\n]{0,30}\bchang(?:e|es|ed|ing)\b/gi;
 const LINK = /https?:\/\/([^\s/?#<>"')\]]+)/gi;
 
 /** What it asks for, by plain words of English. It decides nothing alone: who asks is what makes it odd. */
@@ -29,22 +31,29 @@ export function wantsIn(subject: string, text: string): Want[] {
   const asked = all.replaceAll(NEVER, ' ');
   const wants: [Want, boolean][] = [
     ['code', ASKS_SECRET.test(asked)],
-    ['bank', NEW_BANK.test(all)],
+    ['bank', NEW_BANK.test(all.replaceAll(SAME, ' '))],
     ['money', HAS_SUM.test(all) && IN_HURRY.test(all)],
     ['sign_in', ENTERS.test(all) && all.search(LINK) >= 0],
   ];
   return wants.flatMap(([w, is]) => (is ? [w] : []));
 }
 
-/** The first link of a text that leads to a place which looks like one of these and is none of them. */
-export function falseLink(text: string, known: readonly string[]): { host: string; like: string } | null {
+/**
+ * The first link of a text that leads to a place which looks like one of these and is none of them. `asks`: the text wants
+ * the owner to sign in, so a place that only has the same word in its name counts, too.
+ */
+export function falseLink(
+  text: string,
+  known: readonly string[],
+  asks = false,
+): { host: string; like: string } | null {
   for (const [, raw = ''] of text.matchAll(LINK)) {
     const host = raw
       .slice(raw.lastIndexOf('@') + 1)
       .replace(/:\d+$/, '')
       .toLowerCase();
     if (known.some((k) => host === k || host.endsWith(`.${k}`))) continue;
-    const like = known.find((k) => isLikeDomain(host, k));
+    const like = known.find((k) => isEnough(likenessOf(host, k), asks));
     if (like !== undefined) return { host, like };
   }
   return null;

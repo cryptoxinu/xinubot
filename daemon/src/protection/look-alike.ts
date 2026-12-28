@@ -49,30 +49,44 @@ function chosen(domain: string): string {
 }
 const isBelow = (domain: string, of: string): boolean => domain === of || domain.endsWith(`.${of}`);
 
-/** Whether a domain can be taken for another one that it is not, and not a part of. */
-export function isLikeDomain(domain: string, known: string): boolean {
+/**
+ * `drawn`: it is made to look like it. `named`: it has the same word in it, as two honest firms can, so it is odd only
+ * together with something else.
+ */
+export type Likeness = 'drawn' | 'named';
+/** Whether it is odd by itself, or with what the text asks for. */
+export const isEnough = (like: Likeness | null, asks: boolean): boolean =>
+  like === 'drawn' || (like === 'named' && asks);
+
+/** How a domain can be taken for another one that it is not, and not a part of. */
+export function likenessOf(domain: string, known: string): Likeness | null {
   const [a, b] = [lettersOf(domain), lettersOf(known)];
-  if (isBelow(a, b) || isBelow(b, a)) return false;
-  if (lookOf(a) === lookOf(b)) return true;
+  if (isBelow(a, b) || isBelow(b, a)) return null;
+  if (lookOf(a) === lookOf(b)) return 'drawn';
   const [own, theirs] = [lookOf(chosen(a)), lookOf(chosen(b))];
-  if (theirs.length < 4) return false;
-  // The known name with another end, one letter off, or as a word of a longer one: `bank-help.example`, `bank.example.evil`.
-  if (own === theirs || isOneOff(own, theirs)) return true;
-  return theirs.length >= LONG && a.split(/[.-]/).some((word) => lookOf(word) === theirs);
+  if (theirs.length < 4) return null;
+  // The known name with another end, or as a word of a longer one: `bank-help.example`, `bank.example.evil`.
+  if (own === theirs) return 'named';
+  if (isOneOff(own, theirs)) return 'drawn';
+  return theirs.length >= LONG && a.split(/[.-]/).some((word) => lookOf(word) === theirs) ? 'named' : null;
 }
 
-/** Whether a mail address can be taken for another one. Two people of one firm have one domain and are two people. */
-export function isLikeAddress(address: string, known: string): boolean {
+/** How a mail address can be taken for another one. Two people of one firm have one domain and are two people. */
+export function likenessOfAddress(address: string, known: string): Likeness | null {
   const [at, there] = [address.lastIndexOf('@'), known.lastIndexOf('@')];
-  if (at < 1 || there < 1 || address.toLowerCase() === known.toLowerCase()) return false;
+  if (at < 1 || there < 1 || address.toLowerCase() === known.toLowerCase()) return null;
   const [local, domain] = [address.slice(0, at), address.slice(at + 1).toLowerCase()];
   const [name, host] = [known.slice(0, there), known.slice(there + 1).toLowerCase()];
   const plain = (x: string): string => lookOf(x).replaceAll(/[._-]/g, '');
   const isSame = plain(local) === plain(name);
   // One letter off is a colleague: `j.smith` and `k.smith`.
-  if (domain === host) return isSame;
-  return isLikeDomain(domain, host) && (isSame || !isPublic(host));
+  if (domain === host) return isSame ? 'drawn' : null;
+  const like = likenessOf(domain, host);
+  if (like === null || isSame) return like === null ? null : 'drawn';
+  return isPublic(host) ? null : like;
 }
+export const isLikeAddress = (address: string, known: string): boolean =>
+  likenessOfAddress(address, known) !== null;
 
 /** Where everybody can have an address, so that the same place says nothing of two people. */
 const PUBLIC = new Set([

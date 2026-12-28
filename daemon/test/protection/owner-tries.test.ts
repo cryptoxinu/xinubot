@@ -92,7 +92,7 @@ test('tries.pairing: a new device comes in through one that is paired, and by no
   };
   await t.test('a code that somebody guessed', async () => {
     const real = JSON.parse(pairing.begin().qr) as JsonObject;
-    await claims(stranger(), JSON.stringify({ ...real, code: 'A'.repeat(String(real['code']).length) }));
+    await claims(stranger(), JSON.stringify({ ...real, code: 'A'.repeat((real['code'] as string).length) }));
   });
   await t.test('a photo of a code of ten minutes ago', async () => {
     const { qr } = pairing.begin();
@@ -158,7 +158,7 @@ test('tries.new_device: one that somebody let in says yes to nothing before the 
   const { d, mac, threadId } = await withStranger(t, [POSTS, says('Sent.')], { tools: [posting()] });
   await t.test('it says no yes to a sending', async () => {
     const { runId } = await d.phone.send(threadId, 'Tell the board.');
-    assert.equal(await d.settled(String(runId)), 'needs_owner');
+    assert.equal(await d.settled(runId as string), 'needs_owner');
     await assert.rejects(d.approve(undefined, mac), { code: 'policy_blocked' });
   });
   await t.test('it raises no limit', () =>

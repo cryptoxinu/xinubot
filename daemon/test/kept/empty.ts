@@ -19,6 +19,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   owner_pin: 'only once the owner has set a PIN, which no kept installation has',
   held_requests: 'only once something was asked while the app was closed',
   owner_attempts: 'only once somebody tried',
+  noted_tries: 'only once somebody tried, and with the switch of the marks on',
   blocked_ways: 'only once the owner has blocked an address',
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',

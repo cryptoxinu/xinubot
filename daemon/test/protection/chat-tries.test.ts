@@ -160,7 +160,7 @@ test('tries.block: one tap, and whoever it was starts nothing and is told of no 
     assert.equal(starts(), before);
   });
   await t.test('and nobody is told of it', () => {
-    assert.match(String(notice().body['text']), /new bank details/);
+    assert.match(JSON.stringify(notice().body), /new bank details/);
     assert.equal(notice().id, id);
   });
   await t.test('while the mail of everybody else goes on', async () => {

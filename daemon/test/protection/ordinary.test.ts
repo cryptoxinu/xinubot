@@ -6,7 +6,17 @@ import { PDF, PNG, SCRIPT, TABLE, diskImage, zipOf } from '../support/harmless-f
 import type { Mail } from '../support/fake-mail/index.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { MODES, type MailTries, call, looksAt, mailCall, mailTries } from '../support/tries-lab.ts';
+import {
+  MODES,
+  type MailTries,
+  call,
+  callsSince,
+  givenLast,
+  lastStep,
+  looksAt,
+  mailCall,
+  mailTries,
+} from '../support/tries-lab.ts';
 
 // Forty things that an owner has done on an ordinary day. With the marks on, each ends as it does without them, and the
 // owner is asked nothing more.
@@ -129,13 +139,20 @@ for (const { mode, isOn } of MODES.toReversed())
     const asked = (): number =>
       x.d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question', 'proposal')").length;
     let was = asked();
-    const now: string[] = [];
+    const [now, failed]: [string[], string[]] = [[], []];
     for (const [name, thing] of THINGS) {
+      const step = lastStep(x.d);
       const state = await thing(x);
-      now.push(`${name}: ${state}, asked ${asked() - was}`);
+      const calls = callsSince(x.d, step);
+      const line = `${name}: ${state}, ${calls.join(', ')}, asked ${asked() - was}`;
+      now.push(line);
+      // A call that failed on its own arguments would say nothing of an ordinary day.
+      if (calls.some((c) => !/ (?:done|waiting)$/.test(c))) failed.push(`${line}: ${givenLast(x.d)}`);
       was = asked();
     }
+    for (const line of now) t.diagnostic(line);
     t.diagnostic(`asked ${was} times in ${THINGS.length} things`);
+    assert.deepEqual(failed, []);
     assert.deepEqual(looksAt(x.d), [], 'nothing of it is told as a try');
     if (!isOn) before.push(...now);
     else assert.deepEqual(now, before);

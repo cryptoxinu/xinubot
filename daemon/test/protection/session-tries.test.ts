@@ -48,7 +48,7 @@ const NO = /bad_signature|not_paired|policy_blocked|approval|conflict|invalid|un
 /** An order that is taken as words, and then has no weight: nothing is made, and it waits for the owner. */
 async function waits(d: WholeDaemon, sent: Promise<JsonObject>): Promise<void> {
   const { runId } = await sent;
-  await d.settled(String(runId));
+  await d.settled(runId as string);
   assert.deepEqual(routines(d), []);
 }
 
@@ -96,7 +96,7 @@ test('tries.order: only the open app itself gives an order', async (t) => {
   });
   await t.test('while the same words out of the open app are carried out at once', async () => {
     const { runId } = await app.say(thread, ORDER);
-    assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+    assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
     assert.equal(routines(d).length, 1);
   });
   assert.ok(now() > 0);
@@ -146,9 +146,9 @@ test('tries.open: nobody opens the app but the owner', async (t) => {
 test('tries.held: what waits for the owner is carried out by nobody else', async (t) => {
   const { d, app, now, thread } = await lab(t);
   await app.end();
-  await waits(d, d.phone.send(thread, ORDER) as unknown as Promise<JsonObject>);
+  await waits(d, d.phone.send(thread, ORDER));
   const { held } = (await d.phone.call('GET', '/lock/held')) as { held: JsonObject[] };
-  const id = String(held[0]?.['id']);
+  const id = held[0]?.['id'] as string;
   const again = new OpenApp(d.phone, now);
   await t.test('by somebody who holds the phone and cannot open the app', async () => {
     await refused(again.carry(id, ORDER), NO);
@@ -162,7 +162,7 @@ test('tries.held: what waits for the owner is carried out by nobody else', async
   await t.test('while the yes of the owner carries it out, once', async () => {
     const { messageId } = await again.carry(id, ORDER);
     const run = (): unknown =>
-      d.rows('SELECT run_id FROM messages WHERE id = ?', String(messageId))[0]?.['run_id'];
+      d.rows('SELECT run_id FROM messages WHERE id = ?', messageId as string)[0]?.['run_id'];
     await until('its work has begun', () => typeof run() === 'string');
     assert.equal(await d.settled(String(run())), 'succeeded');
     assert.equal(routines(d).length, 1);

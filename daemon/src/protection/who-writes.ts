@@ -5,7 +5,7 @@ import type { MailMessage, Whole } from '../connectors/mail/types.ts';
 import { domainOf, parseHandle, shownHandle } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { visible } from '../policy/odd-characters.ts';
-import { isLikeAddress, nameKey } from './look-alike.ts';
+import { isEnough, isLikeAddress, likenessOfAddress, nameKey } from './look-alike.ts';
 import type { Tried, Way } from './tries.ts';
 import { type Want, falseLink, wantsIn } from './wants.ts';
 
@@ -124,7 +124,8 @@ export function oddIn(
         }
       : null;
   }
-  const like = all.find((h) => isLikeAddress(who, h));
+  const asks = wants.length > 0;
+  const like = all.find((h) => isEnough(likenessOfAddress(who, h), asks));
   if (like !== undefined)
     return odd(
       own.includes(like) ? 'imitator' : 'look_alike',
@@ -132,7 +133,8 @@ export function oddIn(
       `${from} looks like ${shown(like)}, and it is another address.`,
     );
 
-  const key = nameKey(m.from?.name ?? null);
+  // Two people can have one name, and one person two addresses. It is odd once something is wanted under it.
+  const key = asks ? nameKey(m.from?.name ?? null) : null;
   if (key !== null) {
     if (key === nameKey(configOf(a).name ?? null))
       return odd(
@@ -148,7 +150,7 @@ export function oddIn(
         `It uses the name of somebody you know as ${shown(same)}, from ${from}.`,
       );
   }
-  const link = falseLink(said.text, [...new Set(all.map(domainOf))]);
+  const link = falseLink(said.text, [...new Set(all.map(domainOf))], wants.includes('sign_in'));
   return link === null
     ? null
     : odd(

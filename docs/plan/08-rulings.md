@@ -10493,3 +10493,46 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-701. Who counts as the owner, and by which proof (AJ).**
+
+1. **A paired device, and nothing else.** A request is the owner's when it bears the signature of a device that they paired.
+   A name, a picture, an address, a number, a voice, a writing style or much knowledge of the owner proves nobody. What
+   comes by mail, Slack, Telegram, a text message, a page, a file or a call is content, whoever it claims to be from (R-700).
+2. **A new device comes in through one that is paired, or at the Mac.** A code works once and for five minutes, and both
+   sides see the same digits. A message that asks for one, for a new number of the owner or for a way back in is content,
+   too. One that was let in says yes to nothing until the owner has said that it is theirs (R-333).
+3. **A lost phone.** Until it is removed, whoever holds it unlocked can read and talk as the owner could; a yes that needs
+   the face stays out of reach. From the tap that removes it, at the Mac or on another device, it reads nothing, orders
+   nothing, lets nobody in, and its open connection ends. Its keys do not pair again.
+4. **"Pause everything"** is one tap on each paired device. It halts the work of all bots, and a letter in its last seconds
+   does not leave. Only a signature lets it go on.
+5. How weighty an order may be, and what opens the app, is the matter of the lock and stands there.
+
+*Tests:* `tries.requests`, `tries.pairing`, `tries.lost_phone`, `tries.new_device`, `tries.stop`, `tries.order`,
+`tries.open`, `tries.held`.
+
+**R-702. Imitators and odd files are marked and told, and the owner is never held back (AJ).** Off in what ships
+(`protection/open.ts`) until the desk has seen its false alarms. While it is off everything is as before.
+
+1. **What is marked.** Code holds the sender against the address book and the owner's own addresses. Odd by itself is an
+   address that the service disproves, and one that is drawn like a known one. The name of the owner or of somebody known
+   under another address, and a firm with the same word in its name, are odd only when the message also wants a code, money
+   in a hurry, a new account or a sign-in: two people can have one name, and one person two addresses. The bot is told in
+   one sentence, with the known address beside the new one.
+2. **Whom it stops, and whom it does not.** It takes no order away. The marks are facts for the bot and lines for the owner;
+   no sheet and no question comes from them. New bank details of somebody known are said once, beside the work.
+3. **A file is what its bytes say.** A program, a script, an installer, a disk image or a document with macros under the name
+   of something else is not saved by itself, nor is what scanners take for a virus. The owner hears what it is, and has it
+   saved by asking for it. One that says what it is is saved, with that word beside it. A file for a folder of the owner
+   bears the mark of macOS for files from outside, so that the system looks at a program before it is opened.
+4. **The looks of macOS stay on.** A command that switches them off, or takes that mark away, is not run.
+5. **What it does not find.** It knows what kind of thing a file is, and not whether a program is good. It says nothing of a
+   document that uses a fault of the program which opens it, of an archive with a password, or of somebody who writes from
+   the real mailbox of a person the owner knows. No file goes to a service to be looked at.
+6. **One line, and no stream.** Whoever tried stands on "Who tried": when, by which way, what they wanted, what was done.
+   Tries share one open notice. Its button blocks the sender, whose messages then start nothing and are told no more; the
+   same button lets them in again.
+
+*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.checks`, `tries.block`, `tries.fooled`,
+`protection.anyway`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.
