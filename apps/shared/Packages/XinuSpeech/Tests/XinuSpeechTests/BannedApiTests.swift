@@ -77,11 +77,17 @@ import Testing
     #expect(seen > 0)
   }
 
+  /// But for the iPhone, where a call that the owner has taken over goes on in their pocket. A talk with a bot ends with
+  /// the app in front, as `Talk` hears of `away`.
   @Test func noAppGoesOnWithSoundInTheBackground() throws {
     for file in try Self.files(["yml", "plist", "entitlements", "xcconfig"]) {
       let modes = file.text.split(separator: "\n").filter { $0.contains("UIBackgroundModes") }
-      for line in modes { #expect(!line.contains("audio"), "\(file.path): \(line)") }
-      #expect(!file.text.contains("<string>audio</string>"), "\(file.path)")
+      for line in modes where file.path != "ios/project.yml" {
+        #expect(!line.contains("audio"), "\(file.path): \(line)")
+      }
+      if !file.path.hasPrefix("ios/Config/XinuPhone-") {
+        #expect(!file.text.contains("<string>audio</string>"), "\(file.path)")
+      }
       #expect(!file.text.contains("NSSpeechRecognitionUsageDescription"), "\(file.path)")
     }
   }

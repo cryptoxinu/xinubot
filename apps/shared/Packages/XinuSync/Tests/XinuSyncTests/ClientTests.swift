@@ -163,6 +163,27 @@ private func newClient(
     try await eventually("nobody waits any more") { waiting() == 0 }
   }
 
+  /// Whoever puts the phone away while they speak in a call does not hang up. The app closes right after it.
+  @Test(arguments: [true, false]) func aLockedPhoneStaysOnTheLine(comesBack: Bool) async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    let workspace = try await device.open()
+    workspace.line(isOn: true)
+    await device.client.take(.sleep)
+    await device.client.take(.locked)
+    #expect(!device.client.isLocked && device.client.isCovered)
+    if comesBack {
+      await device.client.take(.active)
+      #expect(!device.client.isLocked && !device.client.isCovered)
+    }
+    workspace.line(isOn: false)
+    try await eventually("it closes now") { device.client.isLocked }
+    // Nobody speaks any more, so the next lock closes at once.
+    await device.client.unlock()
+    try await eventually("open") { !device.client.isLocked }
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+  }
+
   /// The way to the Mac comes back just as the app is locked, and the closed one hears of it.
   @Test func aClosedOneAsksForNoPush() async throws {
     let device = try await Device(FakeDaemon(), id: "dev_1")

@@ -174,6 +174,7 @@
       var isInCall = false
       var isListening = false
       var isSpeaking = false
+      var call: Bool?
       var permission = MicrophonePermission.granted
       var allows = true
       var socket = 0
@@ -194,6 +195,8 @@
 
     public var isListening: Bool { state.withLock { $0.isListening } }
     public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
+    /// Whether the owner speaks in the call that this device has the sound of. Nil: it has none.
+    public var speaksInCall: Bool? { state.withLock { $0.call } }
     public var hasListener: Bool { listeners.hasListener }
     public var way: SoundWay { state.withLock { $0.way } }
     public var route: String { state.withLock { "\($0.way) \($0.socket)" } }
@@ -223,6 +226,8 @@
     public func endListening() async { state.withLock { $0.isListening = false } }
     public func beginSpeaking() async { state.withLock { $0.isSpeaking = true } }
     public func endSpeaking() async { state.withLock { $0.isSpeaking = false } }
+    public func beginCall(speaks: Bool) async throws { state.withLock { $0.call = speaks } }
+    public func endCall() async { state.withLock { $0.call = nil } }
 
     public var permission: MicrophonePermission { state.withLock { $0.permission } }
     public func permits(_ permission: MicrophonePermission) {

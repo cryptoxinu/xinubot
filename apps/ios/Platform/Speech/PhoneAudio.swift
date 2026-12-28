@@ -103,6 +103,20 @@ final class PhoneAudio: AudioSessionController {
     try? Self.session.setActive(false, options: .notifyOthersOnDeactivation)
   }
 
+  /// A call in which the owner speaks is loud unless they wear something, as they look at the page while they talk.
+  func beginCall(speaks: Bool) async throws {
+    let session = Self.session
+    if speaks {
+      try session.setCategory(
+        .playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    } else {
+      try session.setCategory(.playback, mode: .spokenAudio)
+    }
+    try session.setActive(true)
+  }
+
+  func endCall() async { await endListening() }
+
   /// Whether a call goes on, in the phone or in another app.
   private final class Calls: NSObject, CXCallObserverDelegate, Sendable {
     /// Set once. The system calls back on the main queue.

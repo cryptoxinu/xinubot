@@ -79,6 +79,8 @@ public final class Client {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
+  /// The device was locked while the owner spoke in a call through it. The app closes once they are off the line.
+  @ObservationIgnored private var closesAfterCall = false
   /// Ends when nobody touched the app for the time in `locks`.
   @ObservationIgnored private var idling: Task<Void, Never>?
   /// Something of the windows can be seen.
@@ -214,6 +216,7 @@ public final class Client {
     wasOpen = true
     phase = .open(workspace)
     workspace.onWatched = { [weak self] in self?.waitForTouch() }
+    workspace.onLine = { [weak self] in await self?.leftTheLine() }
     workspace.isInSight = isSeen
     waitForTouch()
   }
@@ -584,6 +587,7 @@ public final class Client {
   private func waitForTouch(isLast: Bool = false) {
     idling?.cancel()
     guard let limit = locks.idle, case .open(let workspace) = phase,
+      !workspace.isOnTheLine,
       !(isSeen && (workspace.isWatched || tryOut?.isWatched == true))
     else { return }
     idling = Task { [weak self, weak workspace, clock] in
@@ -627,6 +631,7 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       mayListen = false
+      if await staysOnTheLine(thenCloses: locks.onSleep) { return stopListening() }
       if locks.onSleep { await closeWorkspace() } else { sendLastWords() }
       stopListening()
     case .behind: await inFront?.left()
@@ -639,7 +644,8 @@ public final class Client {
       isAway = false
       await comeBack(asks: false)
       isCovered = false
-    case .locked: await closeWorkspace()
+    case .locked:
+      if await !staysOnTheLine(thenCloses: true) { await closeWorkspace() }
     case .hidden:
       windows(areSeen: false)
       if case .open(let workspace) = phase { await workspace.left() }
@@ -648,6 +654,23 @@ public final class Client {
       if isInFront, case .open(let workspace) = phase { await workspace.touched() }
     case .unlocked: break
     }
+  }
+
+  /// Whoever puts the phone to their ear, or into a pocket, does not hang up. The sound goes on; the rest stands still, as
+  /// what is kept here cannot be read on a locked phone. False: nobody speaks in a call.
+  private func staysOnTheLine(thenCloses: Bool) async -> Bool {
+    guard case .open(let workspace) = phase, workspace.isOnTheLine else { return false }
+    closesAfterCall = closesAfterCall || thenCloses
+    await workspace.pauseSync()
+    // They may have come back, or hung up, while it was closing.
+    if !workspace.isOnTheLine { await leftTheLine() }
+    return true
+  }
+
+  private func leftTheLine() async {
+    guard closesAfterCall else { return waitForTouch() }
+    closesAfterCall = false
+    await closeWorkspace()
   }
 
   /// What the owner looks at: the bots, or the try-out over them.
@@ -691,7 +714,11 @@ public final class Client {
   private func comeBack(asks: Bool) async {
     leaving?.cancel()
     await leaving?.value
-    if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
+    if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit,
+      await !staysOnTheLine(thenCloses: true)
+    {
+      await closeWorkspace()
+    }
     leftAt = nil
     if !mayListen {
       mayListen = true

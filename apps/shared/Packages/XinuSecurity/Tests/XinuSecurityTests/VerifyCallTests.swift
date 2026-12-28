@@ -10,7 +10,7 @@ private func sheet(_ change: (inout CallSheet) -> Void = { _ in }) -> CallSheet 
     facts: CallFacts(page: "https://harbour.example/contact", calledSidePays: false),
     callback: CallBack(number: "+13125550199", provedAt: 1),
     opening:
-      "Hello, I am an automated assistant calling for Mara Quill. This call is not recorded. You can call back at (312) 555-0199.",
+      "Hi, I'd like a table for four. The name is Mara Quill, my number is (312) 555-0199. I'm taking notes while we talk.",
     asks: "A table for four", tells: [], mayAgree: [],
     hours: CallHours(zone: "America/Chicago", open: [], said: "Open every day"),
     mostSeconds: 300, mostMicro: 1_234_000, until: 1_800_000_000_000)
@@ -51,11 +51,12 @@ private func card(
     }
   }
 
-  /// Whoever is called hears that a machine speaks, that nothing is recorded, and the number that was proved.
+  /// Whoever is called hears for whom it is, the number that was proved, and that notes are taken.
   @Test func refusesOtherFirstSentences() {
     let changes: [(inout CallSheet) -> Void] = [
       { $0.opening = "Hello, this is Mara Quill." }, { $0.opening = "" },
-      { $0.opening = $0.opening.replacing("This call is not recorded. ", with: "") },
+      { $0.opening = $0.opening.replacing(" I'm taking notes while we talk.", with: "") },
+      { $0.opening = $0.opening.replacing(" The name is Mara Quill", with: "") },
       { $0.opening += " Please stay on the line." }, { $0.callback.number = "+13125550198" },
     ]
     for (index, change) in changes.enumerated() {
@@ -63,6 +64,14 @@ private func card(
         try verify(call: card(sheet(change)))
       }
     }
+  }
+
+  /// The owner can have the first words say that the call is automated.
+  @Test func acceptsBothWordings() throws {
+    let sheet = sheet {
+      $0.opening = $0.opening.replacing("Hi, ", with: "Hi, automated call for Mara Quill. ")
+    }
+    #expect(try verify(call: card(sheet)).sheet == sheet)
   }
 
   @Test func refusesWhatIsNoSheetOfTheEngine() {

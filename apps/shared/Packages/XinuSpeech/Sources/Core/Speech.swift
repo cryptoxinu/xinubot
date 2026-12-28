@@ -80,6 +80,9 @@ public protocol AudioSessionController: Sendable {
   /// Other sound becomes quieter for as long as a reply is read.
   func beginSpeaking() async
   func endSpeaking() async
+  /// The sound of a call that a bot is in: the owner hears it, and `speaks` with whoever is there too.
+  func beginCall(speaks: Bool) async throws
+  func endCall() async
   /// Where sound comes out now.
   var way: SoundWay { get }
   /// The device and its socket, by a name that is another one after each change.
@@ -90,6 +93,11 @@ public protocol AudioSessionController: Sendable {
   var isInCall: Bool { get }
   /// Another stream for each that asks.
   var events: AsyncStream<AudioEvent> { get }
+}
+
+extension AudioSessionController {
+  public func beginCall(speaks: Bool) async throws {}
+  public func endCall() async {}
 }
 
 /// Where sound comes out, as far as the system can say.

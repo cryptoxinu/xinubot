@@ -46,6 +46,7 @@ public actor SyncEngine {
   /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
   private var macBackAt: Millis?
   private let house: HouseFeed
+  private let calls: CallFeed
   private let whereabouts: (any Whereabouts)?
   private let notes: (any OwnerNotes)?
   /// Called when the daemon's own signature says that this device was revoked.
@@ -89,7 +90,7 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
+    house: HouseFeed, calls: CallFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
     notes: (any OwnerNotes)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
@@ -102,6 +103,7 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.calls = calls
     self.whereabouts = whereabouts
     self.notes = notes
     self.uploads = uploads
@@ -407,6 +409,7 @@ public actor SyncEngine {
     paused = link.paused
     set(paused ? .paused : .live)
     await house.say(.linked)
+    await calls.say(.linked)
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task {
@@ -629,7 +632,8 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked":
+    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked",
+      "call.now":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -648,6 +652,8 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // What is said on the telephone is read along and kept nowhere here.
+    case .callNow(let now): await calls.say(.now(now))
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
     case .notesAsked(let ask): Task { await answer(ask) }

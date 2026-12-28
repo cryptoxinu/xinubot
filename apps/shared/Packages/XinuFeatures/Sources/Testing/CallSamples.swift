@@ -13,7 +13,7 @@
         facts: CallFacts(page: "https://harbour.example/contact", calledSidePays: false),
         callback: CallBack(number: "+13125550199", provedAt: at(minutes: -30)),
         opening:
-          "Hello, I am an automated assistant calling for Mara Quill. This call is not recorded. You can call back at (312) 555-0199.",
+          "Hi, I'd like a table for four on Friday at 19:00. The name is Mara Quill, my number is (312) 555-0199. I'm taking notes while we talk.",
         asks: "A table for four on Friday at 19:00",
         tells: ["The name for the table is Quill"], mayAgree: ["Any time from 18:30 to 20:00"],
         hours: CallHours(

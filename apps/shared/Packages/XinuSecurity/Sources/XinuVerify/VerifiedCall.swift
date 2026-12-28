@@ -34,9 +34,11 @@ public func verify(call card: CardRecord) throws(VerifyError) -> VerifiedCall {
   return VerifiedCall(sheet, changes: body.changes ?? [], lookUps: body.lookUps)
 }
 
-/// Whoever is called hears first that a machine speaks, that nothing is recorded, and the number that was proved.
+/// Whoever is called hears early for whom it is, the number that was proved, and that notes are taken (R-697).
 private func opens(_ sheet: CallSheet) -> Bool {
   let number = VerifiedCall.inWriting(sheet.callback.number)
-  return sheet.opening.hasPrefix("Hello, I am an automated assistant calling for ")
-    && sheet.opening.hasSuffix(". This call is not recorded. You can call back at \(number).")
+  let end = ", my number is \(number). I'm taking notes while we talk."
+  guard sheet.opening.hasPrefix("Hi, "), sheet.opening.hasSuffix(end) else { return false }
+  let parts = sheet.opening.dropLast(end.count).split(separator: " The name is ")
+  return parts.count > 1 && parts[0].last.map { ".?!".contains($0) } == true
 }

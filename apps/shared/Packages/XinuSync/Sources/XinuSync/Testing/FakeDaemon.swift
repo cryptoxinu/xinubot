@@ -121,6 +121,8 @@
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
+    /// The phone service, and what is said in the calls that run.
+    public var phone = FakePhone()
     /// The pages of sites at which the owner signs a bot in.
     public var sites = FakeSites()
     /// It came back from a backup. While nobody has read this, no resume is taken.
@@ -923,6 +925,8 @@
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
+      case _ where Self.isOfPhone(method, words):
+        return try answerPhone(method, words, body, device, after: number("after") ?? 0)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
       case (_, "imports", _):
@@ -2065,6 +2069,15 @@
         }
         let socket = FakeSocket(device, headers) { [weak self] socket, text in
           await self?.heard(socket, text, at: computer, challenge, pub)
+        }
+        socket.push(first)
+        return socket
+      }
+      let toCalls = Daemon.prefix + "/calls/"
+      if request.path.hasPrefix(toCalls), request.path.hasSuffix("/sound") {
+        let call = String(request.path.dropFirst(toCalls.count).dropLast("/sound".count))
+        let socket = FakeSocket(device, headers) { [weak self] socket, text in
+          await self?.hears(socket, text, in: call, challenge, pub)
         }
         socket.push(first)
         return socket
