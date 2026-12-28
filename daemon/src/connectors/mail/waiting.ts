@@ -149,7 +149,23 @@ export class WaitingMail {
       ...(unread.length === 0 ? {} : { unread: Object.fromEntries(unread.map((a) => [a.id, sinceOf(a)])) }),
       ...(cut === 0 ? {} : { cut }),
     };
-    if (some.length === 0) return { wake: false, state: { ...state, listed: [] } };
+    if (some.length === 0) {
+      const quiet = { wake: false, state: { ...state, listed: [] } };
+      const limits = limitsOf(state);
+      if (limits.length === 0) return quiet;
+      const gaps = unread.map((a) => ({ from: sinceOf(a), to: i.now }));
+      const body = {
+        title: 'Mail could only be checked in part',
+        range: { from: state.from, to: state.at, gaps },
+        leftOut: 0,
+        items: restOf(i.occurrenceId, limits),
+      };
+      return {
+        ...quiet,
+        card: { kind: 'digest', body },
+        labels: { spaces: [space], private: true, untrusted: true, privateSources: accounts.map((a) => a.id) },
+      };
+    }
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: some.map(({ a, h }) => sourceRef(a.id, h.threadId)),
