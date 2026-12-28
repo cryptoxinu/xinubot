@@ -8,9 +8,9 @@ import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, continuesRefusal, joinedBreaks, readForReply, valueIn } from './values.ts';
 
-/** Budget names are matched word by word. Keep the original text for amounts and for the writer. */
+/** Match numeric input names word by word. Keep the original text for amounts and for the writer. */
 function labelOf(input: TaskInput): RegExp {
-  if (input.type !== 'money') return new RegExp(RegExp.escape(input.name), 'iu');
+  if (input.type !== 'money' && input.type !== 'number') return new RegExp(RegExp.escape(input.name), 'iu');
   const words = wordsOnly(input.name).split(' ');
   const form = words.map((word) => RegExp.escape(word)).join(String.raw`[^\p{L}\p{N}\p{M}]+`);
   return new RegExp(form, 'giu');
@@ -31,11 +31,11 @@ function besideBudget(part: string, named: { input: TaskInput }[]): string {
   return words;
 }
 
-/** Keep a wrap inside a budget name or between "Hotel budget:" and its amount. */
+/** Keep a wrap inside a label or between "Hotel budget:" and its amount. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
   const wrapped = joinedBreaks(answer);
   for (const input of inputs) {
-    if (input.type !== 'money') continue;
+    if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
       for (const line of match[0].matchAll(/\n/gu)) wrapped.add(match.index + line.index);
       const end = match.index + match[0].length;
@@ -58,7 +58,7 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
 }
 
 /** A named amount belongs to that input alone. "Not hotel budget" is not a label for the preceding amount. */
-function clauses(answer: string, inputs: TaskInput[]) {
+function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   const labelled = new Map<string, string>();
   const excluded = new Set<string>();
   const parts = partsOf(answer, inputs);
@@ -75,6 +75,11 @@ function clauses(answer: string, inputs: TaskInput[]) {
     const lead = unfinished;
     unfinished = parts[n + 1]?.startsWith('\n') ? (NOT_THIS.exec(lead + words)?.[0] ?? '') : '';
     const named = inputs.flatMap((input) => {
+      // "Passengers: 2" owns the clause. In "2 passengers with Hertz" the noun only qualifies 2.
+      if (input.type === 'number' && !open.includes(input)) {
+        const prefix = new RegExp(`${labelOf(input).source}\\s*:`, 'iu');
+        if (!prefix.test(part)) return [];
+      }
       const label = wordsOnly(plain(input.name));
       const [at] = placesOf(words, label);
       return at === undefined ? [] : [{ input, at, end: at + label.length }];
@@ -125,8 +130,8 @@ export async function replyInputs(
   const inDoubt = missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
-  const labels = inputs.filter((i) => i.type === 'money' || open.includes(i));
-  const { labelled, excluded, remaining, rest, choices } = clauses(answer, labels);
+  const labels = inputs.filter((i) => i.type === 'money' || i.type === 'number' || open.includes(i));
+  const { labelled, excluded, remaining, rest, choices } = clauses(answer, labels, open);
   // Neither code nor the writer may use unlabelled words for an explicitly excluded input.
   const eligible = missing.filter((i) => labelled.has(i.name) || !excluded.has(i.name));
   const found = new Map<string, string>();
@@ -140,8 +145,19 @@ export async function replyInputs(
   };
   const left: TaskInput[] = [];
   const replacements = new Map<string, string>();
-  for (const i of eligible) {
-    const words = labelled.get(i.name) ?? (i.type === 'choice' ? choices : rest);
+  for (const i of [...eligible, ...open]) {
+    const part = labelled.get(i.name);
+    let words = part ?? (i.type === 'choice' ? choices : rest);
+    if (open.includes(i)) {
+      // Only an explicit label can correct a disputed value. Check replacements in the same call.
+      if (part === undefined) continue;
+      words = part.replace(labelOf(i), '').replace(/^[:\s-]+/u, '');
+      if (i.type !== 'money' && i.type !== 'number') {
+        const value = valueIn(i, words, today) ?? (i.type === 'text' ? words.trim() : null);
+        if (value !== null && value !== '') take(i.name, value.slice(0, 200));
+        continue;
+      }
+    }
     const { value, replacement } = readForReply(i, words, today);
     if (value !== null) take(i.name, value);
     // The writer cannot pick between alternatives, reuse a count or settle a fixed choice.
@@ -167,13 +183,6 @@ export async function replyInputs(
     const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
     const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
     for (const [name, value] of read) take(name, value);
-  }
-  for (const i of open) {
-    const part = labelled.get(i.name);
-    if (part === undefined) continue;
-    const words = part.replace(labelOf(i), '').replace(/^[:\s-]+/u, '');
-    const value = valueIn(i, words, today) ?? (i.type === 'text' ? words.trim() : null);
-    if (value !== null && value !== '') found.set(i.name, value.slice(0, 200));
   }
   // A separate clause may also confirm the value the question showed.
   for (const i of inDoubt)
