@@ -114,9 +114,64 @@ async function unseen(t: TestContext): Promise<Unseen> {
 const stateOf = (d: WholeDaemon, id: string): unknown =>
   d.rows('SELECT state FROM actions WHERE id = ?', id)[0]?.['state'];
 
+async function restored(t: TestContext, x: Unseen, set: string, isOld = false): Promise<WholeDaemon> {
+  const { d, web, world, account, key, disk, opens } = x;
+  await d.stop();
+  opens();
+
+  const mac = newMac(t, { disk, key, set });
+  if (isOld) {
+    // As a set of an earlier version has it.
+    await step3(mac);
+    const db = new DatabaseSync(dataDir(mac.root).database);
+    db.exec('DELETE FROM doc_edits');
+    db.close();
+  }
+  const n = await wholeDaemon(t, turns, {
+    ...withSheets(web),
+    backup: { root: disk, key: mac.secrets['backup.key'] ?? '' },
+    again: { root: mac.root, secrets: mac.secrets },
+  });
+  n.phone.sign = d.phone.sign;
+  await n.phone.pair(n.host.port('pairing').begin().qr, {
+    rePair: { deviceId: d.phone.id, epoch: d.phone.epoch },
+  });
+  await n.phone.call('POST', '/sync/ledger', { entries: [] });
+  await n.phone.snapshot();
+  await resume(n.phone);
+  n.signIn();
+  for (const name of ['connections', 'cloud-files', 'documents'])
+    assert.equal(await n.host.need(name), 'ready', n.lines.slice(-8).join(''));
+  await connectSheetsAgain(n, world, account);
+  return n;
+}
+
+for (const used of [false, true])
+  test(`restore.online_edits: a backup after a successful look keeps the repeat ${used ? 'used' : 'open'}`, async (t) => {
+    const x = await unseen(t);
+    const { d, sheet, key, disk, id } = x;
+    x.opens();
+    assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+    if (used) {
+      assert.equal(await d.ask(await d.thread(), TWICE), 'succeeded');
+      assert.equal(milk(sheet), 2, toldBy(d));
+    }
+    await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+    await rested(d);
+    await d.host.port('backupService').idle();
+    const [set = ''] = setsIn(disk);
+    const n = await restored(t, x, set);
+    assert.equal(stateOf(n, id), 'confirmed');
+    assert.equal(await n.ask(await n.thread(), MILK), 'succeeded');
+    const expected = used ? 3 : 1;
+    assert.deepEqual([sheet.batches.length, milk(sheet)], [expected, expected], toldBy(n));
+    if (!used) assert.match(toldBy(n), /again: "dce_\w{26}"/);
+  });
+
 for (const isOld of [false, true])
   test(`restore.online_edits: after a restore ${isOld ? 'from a set without its row ' : ''}an edit that nobody has seen is not told as not done, and its rows do not go in twice`, async (t) => {
-    const { d, web, world, sheet, account, key, disk, id, opens } = await unseen(t);
+    const x = await unseen(t);
+    const { d, sheet, key, disk, id } = x;
     const [row] = d.rows('SELECT earlier FROM doc_edits');
     const bytes = String(row?.['earlier']);
     await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
@@ -132,33 +187,7 @@ for (const isOld of [false, true])
       db.prepare('SELECT count(*) AS n FROM blobs WHERE sha256 = ?').get(bytes)?.['n'],
     ]);
     assert.deepEqual(kept, [[{ action_id: id, earlier: null }], 0], 'its lines, and not the file as it was');
-    await d.stop();
-    opens();
-
-    const mac = newMac(t, { disk, key, set });
-    if (isOld) {
-      // As a set of an earlier version has it.
-      await step3(mac);
-      const db = new DatabaseSync(dataDir(mac.root).database);
-      db.exec('DELETE FROM doc_edits');
-      db.close();
-    }
-    const n = await wholeDaemon(t, turns, {
-      ...withSheets(web),
-      backup: { root: disk, key: mac.secrets['backup.key'] ?? '' },
-      again: { root: mac.root, secrets: mac.secrets },
-    });
-    n.phone.sign = d.phone.sign;
-    await n.phone.pair(n.host.port('pairing').begin().qr, {
-      rePair: { deviceId: d.phone.id, epoch: d.phone.epoch },
-    });
-    await n.phone.call('POST', '/sync/ledger', { entries: [] });
-    await n.phone.snapshot();
-    await resume(n.phone);
-    n.signIn();
-    for (const name of ['connections', 'cloud-files', 'documents'])
-      assert.equal(await n.host.need(name), 'ready', n.lines.slice(-8).join(''));
-    await connectSheetsAgain(n, world, account);
+    const n = await restored(t, x, set, isOld);
     assert.equal(stateOf(n, id), 'unconfirmed');
     // "Check again" on the card: nothing here knows of the edit any more, which is no proof that it was not done.
     if (isOld) assert.equal((await n.host.port('effects').reconcile(id)).state, 'unconfirmed');

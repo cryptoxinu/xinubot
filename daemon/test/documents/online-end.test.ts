@@ -400,7 +400,10 @@ test('online.end: rows that a look has found go out once more only for a call th
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
   // The account has asked its service 60 things in this minute, and who can open the sheet is one more.
   await x.p.clock.advance(60_000);
-  assert.equal(done(await again(x, append, idOf(x)))['state'], 'done', 'the owner is not asked for it');
+  const named = idOf(x);
+  assert.equal(done(await again(x, append, named))['state'], 'done', 'the owner is not asked for it');
+  await x.p.clock.advance(60_000);
+  refusedWith(await again(x, append, named), 'conflict', /nothing to repeat/);
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-1'], 2]);
   // Whoever wanted them twice has not to name that one any more.
   await x.p.clock.advance(60_000);
