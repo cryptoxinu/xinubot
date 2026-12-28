@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import type { HousePart } from '@xinu/proto';
+import type { HouseActAnswer, HousePart } from '@xinu/proto';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import { Sonos } from '../../src/house/makers/sonos/index.ts';
+import type { AskPlayer } from '../../src/house/makers/sonos/player.ts';
 import { volumeIn } from '../../src/house/volume.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { call, says, signs } from './support/own.ts';
-import { now, withHouse } from './support/with-daemon.ts';
+import { act, now, withHouse } from './support/with-daemon.ts';
 
 test('daemon.house_speakers: an approved start that only turned down another room has a receipt and refreshes it', async (t) => {
   const { d, home } = await withHouse(t, [], nearHere());
@@ -36,6 +39,10 @@ test('daemon.house_speakers: an approved start that only turned down another roo
     now(d).parts.find((p) => p.name === `${s.name} speaker`) ?? assert.fail(s.name);
   const shown = () => volumeIn(part(study).state.find((s) => s.ability === 'media')?.value);
   assert.equal(shown(), 85);
+  // A bot may use this connection only once the owner has tried it.
+  const tap = (value: string) =>
+    act<HouseActAnswer>(d, { part: part(kitchen).id, ability: 'media', value, tTap: Date.now() });
+  assert.equal((await tap('paused')).outcomes[0]?.result, 'confirmed');
   const args = { parts: [part(kitchen).id], ability: 'media', value: 'playing' };
   const start = async () => {
     d.script.add(call('tool_call', { op: 'call', name: 'house', operation: 'act', args }), says('Checked.'));
@@ -59,4 +66,60 @@ test('daemon.house_speakers: an approved start that only turned down another roo
   const refused = await start();
   assert.deepEqual([refused?.['state'], refused?.['receipt_level']], ['failed', null]);
   assert.equal(study.asked.filter((a) => a.startsWith('SetVolume')).length, 1);
+
+  // When the room that was tapped refuses, wait for the other room's answer too.
+  study.volume = 81;
+  bath.volume = 20;
+  kitchen.volume = 90;
+  kitchen.lies = true;
+  const response = await tap('radio');
+  assert.equal(response.code, 'house_refused');
+  assert.equal(response.outcomes[0]?.result, 'failed');
+  assert.equal(response.words, response.outcomes[0]?.words);
+  assert.match(response.words ?? '', /Study speaker/);
+  assert.match(response.words ?? '', /Kitchen speaker/);
+  assert.equal(kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')), false);
+  assert.equal(study.volume, 50);
+});
+
+test('house.sonos.group: a refusal of the first room waits for the other volumes, even with a long list', async () => {
+  const home = new FakeHousehold();
+  const lead = home.speaker('Kitchen', { volume: 80 });
+  for (let i = 0; i < 12; i++) home.joins(home.speaker(`Room ${i} with a long name`, { volume: 85 }), lead);
+  const ask: AskPlayer = (ref, { soap }) => {
+    const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
+    const refuses = ref === lead.ref && action === 'SetVolume';
+    return Promise.resolve(home.answer(ref, refuses ? 'Unsupported' : action, soap?.body ?? ''));
+  };
+  const end = await new Sonos(new FakeClock()).act(ask, {
+    ref: lead.ref,
+    value: 'next',
+    allowed: (ref) => ({ name: home.of(ref).name, most: 40 }),
+  });
+  assert.deepEqual([end.result, end.others, lead.asked.includes('Next')], ['failed', true, false]);
+  assert.ok(home.speakers.slice(1).every((s) => s.volume === 40));
+  assert.match(end.words ?? '', /Kitchen/);
+  assert.match(end.words ?? '', /12/);
+  assert.ok((end.words ?? '').length <= 300);
+});
+
+test('house.sonos.group: a missing volume readback after a write is no proof that nothing changed', async () => {
+  const home = new FakeHousehold();
+  const lead = home.speaker('Kitchen');
+  const room = home.speaker('Study', { volume: 75 });
+  home.joins(room, lead);
+  const ask: AskPlayer = (ref, { soap }) => {
+    const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
+    if (ref === room.ref && action === 'GetVolume' && room.volume === 40)
+      return Promise.resolve({ status: 403, body: '' });
+    return Promise.resolve(home.answer(ref, action, soap?.body ?? ''));
+  };
+  const end = await new Sonos(new FakeClock()).act(ask, {
+    ref: lead.ref,
+    value: 'playing',
+    allowed: (ref) => ({ name: home.of(ref).name, most: 40 }),
+  });
+  assert.deepEqual([end.result, end.others, room.volume, lead.play], ['failed', true, 40, 'STOPPED']);
+  assert.match(end.words ?? '', /Study/);
+  assert.match(end.words ?? '', /may have/);
 });
