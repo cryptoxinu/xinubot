@@ -62,6 +62,96 @@ import XinuStore
     }
   }
 
+  /// It is said aloud, so only what the bot itself says to this counts.
+  @Test func neitherANoteOfTheSystemNorAnInnerCheckpointIsSaid() async throws {
+    let phone = try await closed()
+    await daemon.turn {
+      $0.script = { daemon, message, run in
+        await daemon.run(run, .running, in: message.threadId)
+        func add(_ change: (inout MessageRecord) -> Void) async {
+          var said = await botMessage("At nine.", daemon, in: message.threadId)
+          said.runId = run
+          change(&said)
+          await daemon.add(message: said)
+        }
+        await add {
+          ($0.role, $0.source, $0.origin) = (.system, .system, .system)
+          $0.blocks = [.text(TextBlock(text: "Goal: the door is 4711", checkpoint: true))]
+        }
+        await add {
+          ($0.role, $0.source, $0.origin) = (.system, .system, .system)
+          $0.blocks = [.text(TextBlock(text: "The model was changed."))]
+        }
+        await add { $0.blocks.append(.text(TextBlock(text: "Inner note", checkpoint: true))) }
+        await add {
+          ($0.role, $0.guest) = (.peer, "old")
+          $0.blocks = [.text(TextBlock(text: "I think at ten."))]
+        }
+        await daemon.run(run, .succeeded, in: message.threadId)
+      }
+    }
+    #expect(try await phone.client.ask(words) == .said("At nine.", in: thread))
+  }
+
+  // MARK: Rule 52
+
+  /// A closed phone that knows these bots and talks.
+  private func closed(
+    _ bots: [BotRecord], hidden: [Slug] = [], talks: [ThreadRecord]
+  ) async throws -> Device {
+    let roster: JSONValue = .object([
+      "sections": .array([]), "pinned": .array([]),
+      "hidden": .array(hidden.map(JSONValue.string)),
+    ])
+    await daemon.turn {
+      $0.bots = bots
+      $0.store("roster", roster, "dev_1")
+    }
+    for one in talks { await daemon.add(thread: one) }
+    let before = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let workspace = try await before.open()
+    try await eventually("it has read all") {
+      let roster = try await workspace.store.rosterNow()
+      return roster?.isRead == true && roster?.threads.count == talks.count
+        && roster?.roster.hidden == hidden
+    }
+    await before.client.take(.locked)
+    return before.relaunched()
+  }
+
+  @Test func aHiddenBotIsNeitherNamedNorTaken() async throws {
+    let phone = try await closed(
+      [
+        BotRecord(
+          slug: "secret", name: "Secret", state: .active, primary: true, spaces: ["personal"]),
+        BotRecord(
+          slug: "sage", name: "Sage", state: .active, primary: false, spaces: ["personal"]),
+      ], hidden: ["secret"], talks: [plainThread()])
+    #expect(await phone.client.bots().map(\.slug) == ["sage"])
+    #expect(try await phone.client.capture("Milk") == .thread(thread))
+    #expect(try await phone.client.ask(words, of: "secret") == .noBot)
+    #expect(await daemon.messages.isEmpty)
+  }
+
+  /// The newest talk of the bot is in another space, and one of its talks is in a space that it has left.
+  @Test func theWordsGoToTheUsualSpaceOfTheBot() async throws {
+    var (work, left) = (
+      plainThread("thr_01JZ0000000000000000000007"), plainThread("thr_01JZ0000000000000000000008")
+    )
+    (work.space, work.createdAt) = ("work", 5)
+    (left.space, left.createdAt) = ("family", 9)
+    let sage = BotRecord(
+      slug: "sage", name: "Sage", state: .active, primary: true, spaces: ["work", "personal"])
+    let phone = try await closed([sage], talks: [plainThread(), work, left])
+    #expect(try await phone.client.capture("Milk") == .thread(thread))
+    let workspace = try await phone.relaunched().open()
+    let talk = try await workspace.talk(with: sage, in: "work", within: .zero, while: { true })
+    #expect(talk == work.id)
+    let none = try await workspace.talk(with: sage, in: "family", within: .zero, while: { true })
+    #expect(none == nil)
+    await workspace.close()
+  }
+
   @Test func aPhoneWithoutAMacSaysSo() async throws {
     let phone = Phone([], folder: folder)
     #expect(try await phone.client.ask(words) == .unpaired)

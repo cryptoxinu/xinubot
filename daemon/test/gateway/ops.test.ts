@@ -119,6 +119,7 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
           pushKey: new PhoneBox().pushKey,
         },
       ]),
+    'POST /push/unfollow': () => Promise.resolve(['/push/unfollow', { token: 'def' }]),
     'POST /secrets/{name}': () => Promise.resolve(['/secrets/a-key', { value: 'a value' }]),
     'POST /devices/enrol': () => {
       const next = mac.offer({ approve: true });

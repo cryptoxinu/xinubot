@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   cpSync,
@@ -403,41 +404,107 @@ test('it signs with the names of the ignored file, and says which one is missing
   assert.match(options, /<key>org\.owner\.bot\.phone\.notices<\/key><string>Notices paper<\/string>/);
 });
 
+/**
+ * Puts the real generator there, which runs only a program whose archive has the pinned digest. In the place of XcodeGen
+ * stands one that says what it was told and makes a project after it, as `include` in `project.yml` does.
+ */
+function withGenerator(there: ReturnType<typeof place>) {
+  const { dir } = there;
+  for (const file of ['xcode-generate.ts', 'fetch-tools.ts', 'lib.ts'])
+    cpSync(join(ROOT, 'tools/src', file), join(dir, 'tools/src', file));
+  writeFileSync(join(dir, 'apps/ios/project.yml'), '');
+  const program = join(dir, 'made/xcodegen/bin/xcodegen');
+  mkdirSync(join(program, '..'), { recursive: true });
+  writeFileSync(
+    program,
+    `#!/bin/bash
+[ "$1 $3 $4 $5" = "generate --spec apps/ios/project.yml --project" ] || exit 3
+case "$XINU_SURFACES" in YES) part=XinuShare;; NO) part=XinuNotices;; *) exit 4;; esac
+mkdir -p "$6/XinuPhone.xcodeproj"
+echo "path = $part.appex;" > "$6/XinuPhone.xcodeproj/project.pbxproj"
+`,
+  );
+  chmodSync(program, 0o755);
+  const platform = `${process.platform}-${process.arch}`;
+  const archive = join(dir, `tools/.cache/xcodegen-1-${platform}.archive`);
+  mkdirSync(join(archive, '..'), { recursive: true });
+  const packed = spawnSync('tar', ['-czf', archive, '-C', join(dir, 'made'), 'xcodegen'], {
+    encoding: 'utf8',
+  });
+  assert.equal(packed.status, 0, packed.stderr);
+  const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
+  writeFileSync(
+    join(dir, 'tools/pinned-tools.json'),
+    JSON.stringify([
+      { name: 'xcodegen', version: '1', platform, url: 'https://tools.example/x.tar.gz', sha256 },
+    ]),
+  );
+  const generate = (env: Record<string, string> = {}) => {
+    const clean = cleanEnv(env);
+    if (!('XINU_SURFACES' in env)) delete clean['XINU_SURFACES'];
+    const done = spawnSync(process.execPath, ['tools/src/xcode-generate.ts'], {
+      ...{ cwd: dir, encoding: 'utf8', env: clean },
+    });
+    assert.equal(done.status, 0, done.stderr);
+    return there.read('apps/ios/XinuPhone.xcodeproj/project.pbxproj').includes('XinuShare');
+  };
+  return { ...there, generate };
+}
+
+test('only the word YES takes the parts outside the app in, and nothing else does', (t) => {
+  const { generate } = withGenerator(place(t));
+  assert.equal(generate({ XINU_SURFACES: 'YES' }), true);
+  assert.equal(generate(), false, 'without a word');
+  for (const word of ['NO', '', 'yes', 'true', '1', 'YES ', 'YESS'])
+    assert.equal(generate({ XINU_SURFACES: word }), false, `“${word}”`);
+});
+
 test('the parts outside the app are built only where their profile is, and then it has to be named', (t) => {
-  const generated = `process.stdout.write('surfaces ' + process.env.XINU_SURFACES + '\\n');`;
-  const build = (names: string, has: boolean) => {
-    const there = place(t, { names });
-    writeFileSync(join(there.dir, 'tools/src/xcode-generate.ts'), generated);
-    mkdirSync(join(there.dir, 'apps/ios/XinuPhone.xcodeproj'));
-    writeFileSync(
-      join(there.dir, 'apps/ios/XinuPhone.xcodeproj/project.pbxproj'),
-      has ? 'path = XinuShare.appex;' : 'path = XinuNotices.appex;',
-    );
+  const build = (names: string) => {
+    const there = withGenerator(place(t, { names }));
     return { ...there, done: there.run([]) };
   };
-  const without = build(LOCAL, false);
+  const without = build(LOCAL);
   assert.equal(without.done.status, 0, without.done.stderr);
-  assert.match(without.done.stdout, /^surfaces NO$/m);
+  assert.match(without.done.stdout, /outside itself: NO$/m);
   assert.doesNotMatch(without.read('export.plist'), /phone\.share/);
 
-  const withIt = build(
-    `${LOCAL}XINU_SHARE_PROFILE = Share paper\nXINU_WIDGETS_PROFILE = Widgets paper\n`,
-    true,
-  );
+  const withIt = build(`${LOCAL}XINU_SHARE_PROFILE = Share paper\nXINU_WIDGETS_PROFILE = Widgets paper\n`);
   assert.equal(withIt.done.status, 0, withIt.done.stderr);
-  assert.match(withIt.done.stdout, /^surfaces YES$/m);
+  assert.match(withIt.done.stdout, /outside itself: YES$/m);
   assert.match(
     withIt.read('export.plist'),
     /phone\.share<\/key><string>Share paper<\/string><key>org\.owner\.bot\.phone\.widgets<\/key><string>Widgets paper</,
   );
 
-  const missing = build(LOCAL, true);
-  assert.equal(missing.done.status, 1);
-  assert.match(missing.done.stderr, /XINU_SHARE_PROFILE is missing/);
+  // A project that has them, on a Mac that names no profile for them.
+  const missing = withGenerator(place(t, { names: LOCAL }));
+  assert.equal(missing.generate({ XINU_SURFACES: 'YES' }), true);
+  const done = missing.run(['release-testing', 'dist/phone'], {}, 'archive.sh');
+  assert.equal(done.status, 1);
+  assert.match(done.stderr, /XINU_SHARE_PROFILE is missing/);
 
   // The workflow for TestFlight leaves them out until the owner says so.
   const step = flow.jobs['project']?.steps.find((s) => /xcode-generate/.test(s.run ?? ''));
   assert.equal(step?.env?.['XINU_SURFACES'], "${{ vars.XINU_SURFACES || 'NO' }}");
+});
+
+test('the page in the share menu may use the app group and no Keychain of the app', () => {
+  const surfaces = parse(readFileSync(join(ROOT, 'apps/ios/surfaces.yml'), 'utf8')) as {
+    targets: Record<
+      string,
+      { sources?: string[]; dependencies?: unknown[]; entitlements?: { properties: Record<string, unknown> } }
+    >;
+  };
+  for (const name of ['XinuShare', 'XinuWidgets'])
+    assert.deepEqual(
+      surfaces.targets[name]?.entitlements?.properties,
+      { 'com.apple.security.application-groups': ['$(XINU_APP_GROUP)'] },
+      name,
+    );
+  // Nothing that could open the store, sign or reach the Mac is built into it.
+  assert.deepEqual(surfaces.targets['XinuShare']?.sources, ['ShareExtension']);
+  assert.deepEqual(surfaces.targets['XinuShare']?.dependencies, [{ package: 'XinuShared' }]);
 });
 
 test('what it prints holds no team, no prefix and no phone, also when Xcode fails', (t) => {

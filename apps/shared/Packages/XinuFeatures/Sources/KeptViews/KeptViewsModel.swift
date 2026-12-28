@@ -59,7 +59,7 @@ final class KeptViewsModel {
       undo: Self.mutation(view.id, "keep", ["name": .string(view.name)]))
   }
 
-  enum Spot: String { case pin, home }
+  enum Spot: String { case pin, home, widget }
 
   func place(_ view: KeptView, _ spot: Spot, _ on: Bool, bot: String) async {
     await step(

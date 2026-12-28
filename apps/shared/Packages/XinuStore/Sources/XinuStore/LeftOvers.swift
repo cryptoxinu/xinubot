@@ -39,18 +39,33 @@ extension UnsentText {
       attachments: attachments + later.attachments)
   }
 
-  /// What the owner wrote, out of the blocks that were sent.
+  /// What the owner wrote, out of the blocks that were sent. What came from elsewhere keeps its mark: a block of its own
+  /// becomes a span of the one text that the composer has.
   init(_ blocks: [MessageBlock]) {
     self = blocks.reduce(UnsentText.empty) { whole, block in
       switch block {
       case .text(let words):
-        whole.followed(
-          by: UnsentText(text: words.text, ranges: words.ranges ?? [], attachments: []))
+        whole.followed(by: UnsentText(text: words.text, ranges: words.marked, attachments: []))
       case .attachment(let file):
         whole.followed(by: UnsentText(text: "", ranges: [], attachments: [file]))
       default: whole
       }
     }
+  }
+}
+
+extension TextBlock {
+  /// The spans of its text, and one over all of it when none of it is the owner's own. A kind that this version does not
+  /// know is not taken for theirs.
+  fileprivate var marked: [XinuProtocol.TextRange] {
+    let all: XinuProtocol.TextRange.Kind? =
+      switch inputKind {
+      case nil, .typed, .spoken: nil
+      case .pasted: .pasted
+      case .quoted, .unknown: .quoted
+      }
+    guard let all, !text.isEmpty else { return ranges ?? [] }
+    return [XinuProtocol.TextRange(start: 0, end: text.utf16.count, kind: all)]
   }
 }
 

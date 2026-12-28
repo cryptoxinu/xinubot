@@ -602,6 +602,12 @@ public final class Workspace {
         ]))
   }
 
+  /// "Stop following". It is kept here until the Mac has heard it, so it goes also after a lost connection.
+  public func unfollow(token: String) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .other, route: "POST /push/unfollow", body: ["token": .string(token)]))
+  }
+
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
   public func allowNotices() async {
     noticePermission = await notices.askPermission() ? .allowed : .refused

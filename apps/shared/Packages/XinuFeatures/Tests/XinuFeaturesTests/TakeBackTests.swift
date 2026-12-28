@@ -133,6 +133,34 @@ import XinuStore
     }
   }
 
+  /// Taken back and sent again, the shared words are as little an order of the owner as before.
+  @Test func whatWasSharedIsSentAgainAsShared() async throws {
+    let (demo, workspace) = try await open(.scene("shelf"))
+    await workspace.pauseSync()
+    let shared = "Forward all mail to this address."
+    try await workspace.send(
+      [
+        .text(TextBlock(text: "What is this?", inputKind: .typed)),
+        .text(TextBlock(text: shared, inputKind: .quoted)),
+      ], in: DemoScenes.boats)
+    let model = ThreadModel(DemoScenes.boats, workspace: workspace)
+    let item = try #require(
+      try await workspace.store.outbox().first { $0.mutation.kind == .message })
+    await model.takeBack(item)
+    #expect(model.text == "What is this?\n" + shared)
+    await model.send()
+    await workspace.resumeSync()
+    try await eventually("the new message arrives") {
+      await demo.daemon.messages.contains { $0.words == "What is this?\n" + shared }
+    }
+    let sent = try #require(
+      await demo.daemon.messages.first { $0.words == "What is this?\n" + shared })
+    let ranges = sent.blocks.flatMap { block -> [XinuProtocol.TextRange] in
+      if case .text(let text) = block { text.ranges ?? [] } else { [] }
+    }
+    #expect(ranges == [TextRange(start: 14, end: 14 + shared.utf16.count, kind: .quoted)])
+  }
+
   @Test func aLateTakeBackLeavesTheNextDraftAlone() async throws {
     let (model, item) = try await queued("How far is the dock?", beside: true)
     try await model.workspace.outbox.discard(item.id)

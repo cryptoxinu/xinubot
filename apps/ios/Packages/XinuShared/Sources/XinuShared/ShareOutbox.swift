@@ -112,16 +112,32 @@ public struct ShareOutbox: Sendable {
 
 /// Seals the things of one envelope as they come. The system lends a file only for a moment and on a thread of its own,
 /// so its bytes are sealed there and then, and no copy of them is ever on the disk.
+///
+/// It takes nothing that the Mac would refuse for its size later on (`MessageRequest` in the protocol), for the owner
+/// would then have an envelope that can never be sent.
 public final class ShareWriter: Sendable {
+  /// As many things as the field of a talk takes files.
+  public static let mostItems = 30
   /// Longer than this, a text goes along as a file.
   public static let longestText = 20_000
+  /// All shared texts and addresses together. What is over it goes along as a file too.
+  static let mostWords = 500_000
+  /// Of the owner's own words. With `mostWords` and the names it stays below the size of one message.
+  static let longestComment = 50_000
+  /// The protocol has 255 for each. The app may give a picture another ending, which needs room.
+  static let longestName = 240
 
   public let id: UUID
   private let box: ShareBox
   private let making: URL
   private let place: URL
   private let step: @Sendable () throws -> Void
-  private let state = Mutex<(items: [SharedItem], parts: Int)>(([], 0))
+  private struct State {
+    var items: [SharedItem] = []
+    var parts = 0
+    var words = 0
+  }
+  private let state = Mutex(State())
 
   init(box: ShareBox, making: URL, place: URL, step: @escaping @Sendable () throws -> Void) {
     id = box.id
@@ -130,44 +146,88 @@ public final class ShareWriter: Sendable {
 
   public var items: [SharedItem] { state.withLock { $0.items } }
 
-  public func add(_ link: URL) { state.withLock { $0.items.append(.link(link)) } }
+  public func add(_ link: URL) throws {
+    // One with a whole picture in it is no address that a message could name.
+    guard try keep(link.absoluteString, as: .link(link)) else { throw ShareError.tooLong }
+  }
 
   public func add(_ text: String) throws {
-    guard text.count > Self.longestText else {
-      if !text.isEmpty { state.withLock { $0.items.append(.text(text)) } }
-      return
-    }
-    let bytes = Data(text.utf8)
-    guard bytes.count <= ShareOutbox.largestFile else { throw ShareError.tooLarge }
-    try add(name: "Shared text.txt", type: "text/plain", from: Pieces(bytes).next)
+    guard !text.isEmpty else { return }
+    if try keep(text, as: .text(text)) { return }
+    try add(name: "Shared text.txt", type: "text/plain", from: Pieces(Data(text.utf8)).next)
   }
+
+  /// False when it is too long to stand in the message.
+  private func keep(_ words: String, as item: SharedItem) throws -> Bool {
+    let size = try Self.size(words)
+    return try state.withLock {
+      guard $0.items.count < Self.mostItems else { throw ShareError.tooMany }
+      guard words.utf16.count <= Self.longestText, $0.words + size <= Self.mostWords else {
+        return false
+      }
+      $0.words += size
+      $0.items.append(item)
+      return true
+    }
+  }
+
+  /// In a message, where some letters take more room than in the text.
+  private static func size(_ words: String) throws -> Int { try JSONEncoder().encode(words).count }
 
   /// `file` can be gone as soon as this returns.
   public func add(file: URL, name: String, type: String) throws {
     let about = try file.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
     guard about.isDirectory != true else { throw ShareError.nothing }
+    // Before anything is written. What the bytes come to is counted again while they are read.
     guard about.fileSize ?? 0 <= ShareOutbox.largestFile else { throw ShareError.tooLarge }
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
-    try add(name: name, type: type) {
-      // A piece that is not full counts as the last one, and a single read may give less than there is.
-      var piece = Data()
-      while piece.count < ShareBox.piece,
-        let more = try handle.read(upToCount: ShareBox.piece - piece.count), !more.isEmpty
-      { piece += more }
-      return piece
-    }
+    try add(name: name, type: type) { try handle.read(upToCount: $0) }
   }
 
-  private func add(name: String, type: String, from next: () throws -> Data) throws {
-    let part = state.withLock {
+  /// `read` gives so many bytes at most, and fewer or none at the end. A single read may give less than there is.
+  func add(name: String, type: String, from read: (Int) throws -> Data?) throws {
+    let part = try state.withLock {
+      guard $0.items.count < Self.mostItems else { throw ShareError.tooMany }
       $0.parts += 1
       return $0.parts
     }
-    try write("\(part)") { handle in
-      try box.seal(part: part, from: next) { try handle.write(contentsOf: $0) }
+    var size = 0
+    do {
+      try write("\(part)") { handle in
+        try box.seal(
+          part: part,
+          from: {
+            // A piece that is not full counts as the last one.
+            var piece = Data()
+            while piece.count < ShareBox.piece,
+              let more = try read(ShareBox.piece - piece.count), !more.isEmpty
+            { piece += more }
+            size += piece.count
+            guard size <= ShareOutbox.largestFile else { throw ShareError.tooLarge }
+            return piece
+          }, to: { try handle.write(contentsOf: $0) })
+      }
+      let item = SharedItem.file(name: Self.short(name), type: Self.short(type), path: "\(part)")
+      try state.withLock {
+        guard $0.items.count < Self.mostItems else { throw ShareError.tooMany }
+        $0.items.append(item)
+      }
+    } catch {
+      // No half of it stays, and the other things go on.
+      try? FileManager.default.removeItem(at: making.appending(path: "\(part)"))
+      throw error
     }
-    state.withLock { $0.items.append(.file(name: name, type: type, path: "\(part)")) }
+  }
+
+  /// The ending stays, as it says what the file is.
+  static func short(_ name: String) -> String {
+    guard name.unicodeScalars.count > longestName else { return name }
+    let ending = "." + (name as NSString).pathExtension
+    let isEnding = ending.count > 1 && ending.unicodeScalars.count <= 20
+    let room = longestName - (isEnding ? ending.unicodeScalars.count : 0)
+    return String(String.UnicodeScalarView(name.unicodeScalars.prefix(room)))
+      + (isEnding ? ending : "")
   }
 
   private func write(_ name: String, _ work: (FileHandle) throws -> Void) throws {
@@ -185,18 +245,28 @@ public final class ShareWriter: Sendable {
   }
 
   /// The letter comes last and the name of the folder after it, in one step. Whenever the extension is ended, there is a
-  /// whole envelope or none.
+  /// whole envelope or none. After `tooLong` it can be called again with fewer words.
   public func finish(comment: String, bot: Slug? = nil, at now: Date = Date()) throws {
     let envelope = ShareEnvelope(
       id: id, comment: comment, items: items, bot: bot, createdAt: now)
     guard !envelope.items.isEmpty || !comment.isEmpty else { throw ShareError.nothing }
+    guard comment.utf16.count <= Self.longestComment else { throw ShareError.tooLong }
     let words = Pieces(try JSONEncoder().encode(envelope))
     try write(ShareOutbox.letter) { handle in
       try handle.write(contentsOf: box.point)
-      try box.seal(part: 0, from: words.next) { try handle.write(contentsOf: $0) }
+      try box.seal(part: 0, from: { words.next(ShareBox.piece) ?? Data() }) {
+        try handle.write(contentsOf: $0)
+      }
     }
     try step()
     try FileManager.default.moveItem(at: making, to: place)
+    // Another page may have been open beside this one, and both saw a free place at the start. Each looks after its own
+    // step, so whichever came last sees them all.
+    let outbox = ShareOutbox(folder: making.deletingLastPathComponent())
+    guard outbox.waiting.count <= ShareOutbox.most else {
+      try outbox.remove(id)
+      throw ShareError.full
+    }
   }
 
   /// The owner closed the sheet.
@@ -208,8 +278,8 @@ private final class Pieces {
   private var rest: Data
   init(_ bytes: Data) { rest = bytes }
 
-  func next() -> Data {
-    defer { rest = rest.dropFirst(ShareBox.piece) }
-    return Data(rest.prefix(ShareBox.piece))
+  func next(_ count: Int) -> Data? {
+    defer { rest = rest.dropFirst(count) }
+    return Data(rest.prefix(count))
   }
 }

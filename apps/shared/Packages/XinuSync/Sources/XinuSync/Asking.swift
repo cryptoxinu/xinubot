@@ -37,9 +37,16 @@ extension Asked {
       return
     }
     guard !run.isActive else { return nil }
-    let words = content.messages[at...].filter { $0.role != .owner && $0.runId == run.id }
-      .flatMap(\.blocks)
-      .compactMap { if case .text(let block) = $0, !block.text.isEmpty { block.text } else { nil } }
+    // This is said aloud. What code notes in the talk, what a guest says there and what the bot wrote down for itself are
+    // no answer of the bot.
+    let words = content.messages[at...]
+      .filter { $0.role == .bot && $0.guest == nil && $0.runId == run.id }.flatMap(\.blocks)
+      .compactMap { block -> String? in
+        guard case .text(let said) = block, said.checkpoint != true, !said.text.isEmpty else {
+          return nil
+        }
+        return said.text
+      }
     self = words.isEmpty ? .ended(thread) : .said(words.joined(separator: "\n\n"), in: thread)
   }
 }
@@ -93,8 +100,12 @@ extension Workspace {
   /// So long a Mac that does not answer is waited for.
   public static let askReach: Duration = .seconds(8)
 
+  /// Without those that the owner has hidden: nothing outside the app names one or writes to it.
   func activeBots() async throws -> [BotRecord] {
-    try await roster().bots.filter { $0.state == .active }
+    let content = try await roster()
+    return content.bots.filter {
+      $0.state == .active && !content.roster.hidden.contains($0.slug)
+    }
   }
 
   private func roster() async throws -> RosterContent {
@@ -109,20 +120,27 @@ extension Workspace {
     return bots.first { $0.slug == bot }
   }
 
-  /// The newest talk with a bot, as a tap on it opens. Without one a new talk is begun, which only the Mac can do.
+  /// The newest talk with a bot in one space, which is the bot's usual one unless the owner has picked another (rule 52).
+  /// Without one a new talk is begun, which only the Mac can do.
   func talk(
-    with bot: BotRecord, in space: Slug? = nil, within limit: Duration,
+    with bot: BotRecord, in picked: Slug? = nil, within limit: Duration,
     while isWanted: @MainActor () -> Bool
   ) async throws -> ThreadId? {
+    guard let space = picked ?? bot.usualSpace, bot.spaces.contains(space) else { return nil }
     let newest = try await roster().threads.first {
-      $0.thread.bot == bot.slug && (space == nil || $0.thread.space == space) && !$0.isAside
+      $0.thread.bot == bot.slug && $0.thread.space == space && !$0.isAside
         && $0.thread.asleepUntil == nil
     }
     if let newest { return newest.id }
-    guard let space = space ?? bot.usualSpace,
-      await isLive(within: limit, while: { isWanted() })
+    guard await isLive(within: limit, while: { isWanted() }),
+      let made = try? await newThread(bot: bot.slug, space: space)
     else { return nil }
-    return try? await newThread(bot: bot.slug, space: space).id
+    // That took a while. The owner may have hidden the bot meanwhile or taken it out of this space.
+    let still = try await activeBots().first { $0.slug == bot.slug }
+    guard made.bot == bot.slug, made.space == space, still?.spaces.contains(space) == true else {
+      return nil
+    }
+    return made.id
   }
 
   func ask(

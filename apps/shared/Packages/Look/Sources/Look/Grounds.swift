@@ -16,6 +16,8 @@ public enum Ground: Sendable {
   case warning
   /// Beside the chat of the Mac.
   case panel
+  /// Behind the one that is picked of a few that stand side by side.
+  case picked
 
   public var corner: CGFloat {
     switch self {
@@ -27,6 +29,7 @@ public enum Ground: Sendable {
     case .field, .marked: Corner.screen
     case .warning: Corner.warning
     case .panel: Corner.panel
+    case .picked: Corner.shapeCell
     }
   }
 
@@ -38,6 +41,7 @@ public enum Ground: Sendable {
     case .tile, .tileSmall, .attached, .field: Tint.fillSoft
     case .warning: Tint.dangerSoft
     case .panel: Tint.side
+    case .picked: Tint.fill
     }
   }
 }

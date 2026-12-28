@@ -139,7 +139,7 @@
     public let otherMac = FakeDaemon(host: "other.example.net")
     public let client: Client
     public let vault: SoftwareVault
-    let identities = MemoryIdentityStore()
+    public let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
     public let desk: NoticeDesk

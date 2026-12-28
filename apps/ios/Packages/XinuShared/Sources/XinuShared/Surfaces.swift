@@ -4,7 +4,7 @@ import XinuProtocol
 
 /// A file in the app group for one kind of widget. It is there only while the owner has such a widget, and nobody can
 /// read it while the phone is locked.
-public enum Surface: String, CaseIterable, Sendable {
+public enum WidgetSurface: String, CaseIterable, Sendable {
   case needsYou = "needs-you"
   case nextTrip = "next-trip"
   case keptViews = "kept-views"
@@ -45,7 +45,11 @@ public struct NeedsYou: Codable, Sendable, Equatable {
     public init(bot: ShownBot, kind: Kind) { (self.bot, self.kind) = (bot, kind) }
   }
   public let entries: [Entry]
-  public init(entries: [Entry]) { self.entries = entries }
+  /// Somebody else waits too, who is not named outside the app.
+  public let hasOthers: Bool
+  public init(entries: [Entry], hasOthers: Bool = false) {
+    (self.entries, self.hasOthers) = (entries, hasOthers)
+  }
 }
 
 public struct NextTrip: Codable, Sendable, Equatable {
@@ -70,7 +74,8 @@ public struct TripAhead: Codable, Sendable, Equatable {
   public init(next: NextTrip?) { self.next = next }
 }
 
-/// The views that the owner kept, each by its title and its bot alone (CHANGES 297).
+/// The views that the owner gave to the widgets, each by its name and its bot alone (CHANGES 297). One widget shows one of
+/// them, and all are here so that the owner can choose which.
 public struct ShownViews: Codable, Sendable, Equatable {
   public struct Entry: Codable, Sendable, Equatable, Identifiable {
     public let id: ViewId
@@ -99,29 +104,29 @@ public struct Dated<Content: Codable & Sendable & Equatable>: Codable, Sendable,
 }
 
 extension SharedFolder {
-  func file(_ surface: Surface) -> URL { root.appending(path: "\(surface.rawValue).json") }
+  func file(_ surface: WidgetSurface) -> URL { root.appending(path: "\(surface.rawValue).json") }
 
   /// Which of them have something here.
-  public var written: Set<Surface> {
+  public var written: Set<WidgetSurface> {
     Set(
-      Surface.allCases.filter {
+      WidgetSurface.allCases.filter {
         FileManager.default.fileExists(atPath: file($0).path(percentEncoded: false))
       })
   }
 
-  public func write<Content>(_ content: Dated<Content>, for surface: Surface) throws {
+  public func write<Content>(_ content: Dated<Content>, for surface: WidgetSurface) throws {
     let file = file(surface)
     try JSONEncoder().encode(content).write(to: file, options: [.atomic, .completeFileProtection])
     try file.keptFromBackup()
   }
 
   /// Nil when the app wrote nothing yet, and while the phone is locked.
-  public func read<Content>(_ kind: Content.Type, of surface: Surface) -> Dated<Content>? {
+  public func read<Content>(_ kind: Content.Type, of surface: WidgetSurface) -> Dated<Content>? {
     guard let bytes = try? Data(contentsOf: file(surface)) else { return nil }
     return try? JSONDecoder().decode(Dated<Content>.self, from: bytes)
   }
 
-  public func remove(_ surface: Surface) throws {
+  public func remove(_ surface: WidgetSurface) throws {
     guard written.contains(surface) else { return }
     try FileManager.default.removeItem(at: file(surface))
   }

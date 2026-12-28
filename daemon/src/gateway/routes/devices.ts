@@ -9,6 +9,7 @@ import type {
   PushRequest,
   RevokeRequest,
   SecretRequest,
+  UnfollowRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -159,6 +160,9 @@ export function mountDevices(p: Parts): void {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
       if (!isPushKey(pushKey))
         throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
+      // One without a run would never end.
+      if (kind === 'live_activity' && runId === null)
+        throw new XinuError('invalid_argument', 'an activity follows one run');
       // Behind another address the app may be a new one, which holds nothing of what the old one had set by itself.
       const isSame =
         t
@@ -181,6 +185,17 @@ export function mountDevices(p: Parts): void {
       return { status: 200, response: {} };
     },
     after: () => h().optional('pushStatus')?.look(),
+  });
+
+  // "Stop following". Nothing of it stays here, whether or not Apple can be reached.
+  mount<RouteInput<UnfollowRequest>, object>('POST /push/unfollow', {
+    handle(t, { body }, c) {
+      t.prepare("DELETE FROM push_tokens WHERE device_id = ? AND kind = 'live_activity' AND token = ?").run([
+        c.deviceId,
+        body.token,
+      ]);
+      return { status: 200, response: {} };
+    },
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {

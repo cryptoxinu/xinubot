@@ -278,6 +278,8 @@ jobs:
         part: ['1/3', '2/3', '3/3']
     env:
       PART: ${{ matrix.part }}
+      # With Siri, the share menu and the widgets, which a release has only when the owner says so.
+      XINU_SURFACES: 'YES'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

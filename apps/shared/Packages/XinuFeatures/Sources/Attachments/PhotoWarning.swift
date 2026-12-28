@@ -5,12 +5,20 @@ import XinuProtocol
 
 /// Until L84a, the host can miss a secret and the picture stays in the talk. Ask before the outbox
 /// can start an upload, including when the owner asks in another thread.
-struct PhotoWarning: Identifiable {
-  let id = UUID()
+public struct PhotoWarning: Identifiable {
+  public let id = UUID()
   let draft: UnsentText
   let about: String?
   let beside: Bool
   let newThread: Bool
+}
+
+extension PhotoWarning {
+  /// Set for good once the owner has sent a photo after reading it.
+  public static let confirmed = "confirmedPhotoWarning"
+  public static var words: LocalizedStringKey {
+    "Don’t share photos of cards or passwords. Photos stay in the conversation and an AI model may see them."
+  }
 }
 
 extension ThreadModel {
@@ -20,7 +28,7 @@ extension ThreadModel {
   }
 
   func maySendPhotos(newThread: Bool, confirming warning: PhotoWarning?) -> Bool {
-    let key = "confirmedPhotoWarning"
+    let key = PhotoWarning.confirmed
     if let warning {
       guard photoWarning?.id == warning.id, warning.newThread == newThread else { return false }
       photoWarning = nil
@@ -54,10 +62,7 @@ struct PhotoWarningSheet: View {
   var body: some View {
     AskSheet(alignment: .leading) {
       Text("Check before sending").titleLetters().accessibilityAddTraits(.isHeader)
-      Text(
-        "Don’t share photos of cards or passwords. Photos stay in the conversation and an AI model may see them."
-      )
-      .font(Letters.message).fixedSize(horizontal: false, vertical: true)
+      Text(PhotoWarning.words).font(Letters.message).fixedSize(horizontal: false, vertical: true)
     } buttons: {
       Pill(
         newThread ? "Send in a new thread" : "Send message", size: .large,
