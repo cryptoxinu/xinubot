@@ -15,6 +15,7 @@ import { browser, cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { sign } from '../support/choice.ts';
 import { app } from '../support/connections-journey.ts';
+import { PUBLIC } from '../support/fake-network.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -432,6 +433,8 @@ test(
   async (t) => {
     openSites(t);
     const web = await startFixtureWeb(t);
+    // The second address of the same site.
+    web.net.names.set('www.shop.example.com', [PUBLIC.a]);
     // Who signs in next. The site shows no name, and gives whoever is let in a cookie.
     let next: string | null = null;
     web.set('/', (_n, q) => {
@@ -464,14 +467,17 @@ test(
     const seen = await phone.view(first);
     assert.deepEqual([seen?.words, seen?.next, seen?.bots], ['not_finished', 'live_view', []]);
 
-    /** The owner says which bots may use it, by the key that the page names. */
-    const allow = async (account: string, bots: string[]): Promise<void> => {
-      const key = (await phone.view(account))?.botsKey ?? assert.fail('no key for its bots');
+    /** The owner signs a setting of one thing. */
+    const sets = async (key: string, value: string[] | boolean): Promise<void> => {
       const shown = await d.phone.change('POST', '/policy/pending', {
-        items: [{ kind: 'thing_setting', key, value: bots }],
+        items: [{ kind: 'thing_setting', key, value }],
       });
       const { pendingId, diffDigest, policyVersion } = shown as Record<string, string | number>;
       await sign(d, { kind: 'policy', pendingId, diffDigest, policyVersion } as JsonObject);
+    };
+    /** The owner says which bots may use it, by the key that the page names. */
+    const allow = async (account: string, bots: string[]): Promise<void> => {
+      await sets((await phone.view(account))?.botsKey ?? assert.fail('no key for its bots'), bots);
       assert.deepEqual((await phone.view(account))?.bots, bots);
     };
     const openCard = () => cards(d, 'sign_in').find((c) => c['state'] === 'open');
@@ -588,7 +594,8 @@ test(
     assert.equal(openCard(), undefined);
     await assert.rejects(done(paused.card ?? ''), 'the card is over');
     await assert.rejects(door(second), { code: 'paused' });
-    await d.phone.change('POST', `/accounts/${second}/resume`);
+    // To pause is free, and to go on is signed.
+    await sets(`connection.${second}.paused`, false);
     assert.equal((await phone.view(second))?.words, 'needs_you');
 
     // It goes while its page is open, and takes its page, its card and its folder with it, and nothing of the first one.
