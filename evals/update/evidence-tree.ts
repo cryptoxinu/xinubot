@@ -57,8 +57,56 @@ const git = (...args: string[]): string =>
   execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();
 
 const MANIFESTS = 'apps/**/Package.swift';
-// Accept only the source forms we can account for without executing the manifest.
-const SOURCE = /^\s*(?:name\s*:\s*"[^"\\]*"\s*,\s*)?(path|url|id)\s*:\s*"([^"\\]+)"\s*[,)]/;
+
+/** Treat comments as whitespace, including nested block comments. A quoted URL is a single token. */
+function swiftTokens(manifest: string): string[] {
+  const tokens: string[] = [];
+  const token = /\/\/[^\r\n]*|\/\*|"(?:[^"\\\r\n]|\\.)*"|`\w+`|\w+|\S/g;
+  const boundary = /\/\*|\*\//g;
+  for (let match = token.exec(manifest); match !== null; match = token.exec(manifest)) {
+    const word = match[0];
+    if (word.startsWith('//')) continue;
+    if (word === '/*') {
+      boundary.lastIndex = token.lastIndex;
+      let depth = 1;
+      while (depth > 0) {
+        const next = boundary.exec(manifest);
+        if (next === null) throw new Error('a Swift package has an unfinished comment');
+        depth += next[0] === '/*' ? 1 : -1;
+      }
+      token.lastIndex = boundary.lastIndex;
+    } else {
+      if (word === '"') throw new Error('a Swift package must have a literal source');
+      tokens.push(word.startsWith('`') ? word.slice(1, -1) : word);
+    }
+  }
+  return tokens;
+}
+
+/** Accept only the source forms we can account for without executing the manifest. */
+function checkSwiftSources(manifest: string, sources: ReadonlySet<string>): void {
+  const tokens = swiftTokens(manifest);
+  if (tokens.includes('binaryTarget'))
+    throw new Error('a Swift package brings an archive that no list names');
+  for (const [i, word] of tokens.entries()) {
+    if (word !== 'package' || tokens[i - 1] !== '.') continue;
+    const error = 'a Swift package must have a literal source';
+    if (tokens[i + 1] !== '(') throw new Error(error);
+    let at = i + 2;
+    if (tokens[at] === 'name') {
+      const [, colon, name = '', comma] = tokens.slice(at, at + 4);
+      if (colon !== ':' || !/^"[^"\\]*"$/.test(name) || comma !== ',') throw new Error(error);
+      at += 4;
+    }
+    const [kind = '', colon, literal = '', end] = tokens.slice(at, at + 4);
+    if (!['path', 'url', 'id'].includes(kind) || colon !== ':' || (end !== ',' && end !== ')'))
+      throw new Error(error);
+    const source = /^"([^"\\]+)"$/.exec(literal)?.[1];
+    if (source === undefined) throw new Error(error);
+    if (kind !== 'path' && !sources.has(source)) throw new Error('a Swift package is named and not locked');
+  }
+}
+
 /**
  * The Swift packages of others that are locked below `root`. A manifest that names one which no lock file has, or an archive
  * by its address, would put something into an app that the list does not know, so it is an error.
@@ -78,16 +126,7 @@ export function swiftParts(root: string): Part[] {
     }),
   );
   const sources = new Set(parts.map((p) => p.source));
-  for (const file of globSync(MANIFESTS, { cwd: root })) {
-    const text = read(file).replace(/^\s*\/\/.*$/gm, '');
-    if (/\bbinaryTarget\b/.test(text))
-      throw new Error('a Swift package brings an archive that no list names');
-    for (const call of text.matchAll(/\.\s*package\s*\(/g)) {
-      const [, kind, source] = SOURCE.exec(text.slice(call.index + call[0].length)) ?? [];
-      if (source === undefined) throw new Error('a Swift package must have a literal source');
-      if (kind !== 'path' && !sources.has(source)) throw new Error('a Swift package is named and not locked');
-    }
-  }
+  for (const file of globSync(MANIFESTS, { cwd: root })) checkSwiftSources(read(file), sources);
   return parts;
 }
 
