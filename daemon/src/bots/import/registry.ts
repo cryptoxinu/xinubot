@@ -275,8 +275,7 @@ export class Imports implements Importers {
     store().tx((t) => {
       const ids = old.map(({ id }) => String(id));
       for (const id of ids) forgetInput(t, blobs(), id);
-      // The blob sweep uses the time of the most recent upload.
-      if (ids.length > 0) clearArchives(t, ids, sweepBefore);
+      if (ids.length > 0) clearArchives(t, ids, 'sweep');
       settleArchives(t, blobs());
     });
   }

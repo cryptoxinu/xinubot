@@ -25,13 +25,9 @@ function dropArchive(t: Tx, blobs: Blobs, sha256: string): void {
   blobs.dropNow(t, sha256);
 }
 
-/** Close the whole batch before checking which uploads survive. At expiry the
- * sweep ages the bytes from their latest upload, even before another import. */
-export function clearArchives(
-  t: Tx,
-  imports: readonly string[],
-  sweepBefore: number | null = null,
-): Set<string> {
+/** Close the whole batch before checking which uploads survive. Tidy leaves the
+ * bytes for the daily sweep, even when the latest upload has already expired. */
+export function clearArchives(t: Tx, imports: readonly string[], drop: 'now' | 'sweep'): Set<string> {
   const ids = JSON.stringify(imports);
   const rows = t
     .prepare(
@@ -47,14 +43,13 @@ export function clearArchives(
     t.prepare(
       `UPDATE imports SET known_by = json_object('root', ?1) WHERE id = ?2 AND known_by IS NULL
          AND (EXISTS (SELECT 1 FROM imports WHERE archive = ?3)
-           OR EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?3
-             AND (refs > 0 OR max(created_at, ifnull(let_go_at, 0)) >= ?4)))`,
-    ).run([digests(t)(sha256Hex(archive)), String(id), archive, sweepBefore]);
+           OR EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?3 AND (refs > 0 OR ?4 = 'sweep')))`,
+    ).run([digests(t)(sha256Hex(archive)), String(id), archive, drop]);
   }
   return new Set(rows.map(({ archive }) => String(archive)));
 }
 function letGo(t: Tx, blobs: Blobs, imports: readonly string[], matched: readonly string[] = []): void {
-  const archives = clearArchives(t, imports);
+  const archives = clearArchives(t, imports, 'now');
   for (const archive of matched) archives.add(archive);
   for (const archive of archives) dropArchive(t, blobs, archive);
 }
