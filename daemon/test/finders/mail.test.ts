@@ -79,20 +79,20 @@ test('finders.bill: one day, one amount, from a proven sender who has written be
     assert.deepEqual(kinds({ ...base, before: true, text }), [], text);
 });
 
-test('finders.bill_facts: what a sender says for programs counts before their words, in every language', () => {
+test('finders.bill_facts: what a sender says for programs counts before their words', () => {
   const facts = {
     ...{ '@type': 'Invoice', confirmationNumber: 'R-77', paymentDueDate: '2027-02-10' },
     totalPaymentDue: { price: '120.50', priceCurrency: 'EUR' },
   };
   const html = (o: object): string =>
-    `<p>Ihre Rechnung</p><script type="application/ld+json">${JSON.stringify(o)}</script>`;
-  const c = one({ from, before: true, automatic: true, text: 'Ihre Rechnung', html: html(facts) });
+    `<p>Your bill</p><script type="application/ld+json">${JSON.stringify(o)}</script>`;
+  const c = one({ from, before: true, automatic: true, text: 'Your bill', html: html(facts) });
   assert.deepEqual(
     [c.kind, c.fields.day, c.fields.amount?.minor, c.fields.reference],
     ['bill', '2027-02-10', 12050, 'R-77'],
   );
   const paid = html({ ...facts, paymentStatus: 'https://schema.org/PaymentComplete' });
-  assert.deepEqual(kinds({ from, before: true, automatic: true, text: 'Ihre Rechnung', html: paid }), []);
+  assert.deepEqual(kinds({ from, before: true, automatic: true, text: 'Your bill', html: paid }), []);
 });
 
 test('finders.close: a receipt closes the bill that it names, and no other one of the same price', () => {
@@ -105,13 +105,29 @@ test('finders.close: a receipt closes the bill that it names, and no other one o
   assert.ok(!receipt('Thank you for your payment of €19.00.'));
   assert.ok(!receipt('Thank you for your payment of €49.00.', { from: 'Else <a@else.example>' }));
   assert.ok(!receipt('Thank you for your payment of €49.00.', { proof: 'fail' }));
-  // In another language only the number tells, and only when no day is still to come.
-  const german =
-    'Vielen Dank, wir haben Ihre Zahlung zur Rechnung INV-20931 gestern erhalten und verbucht, damit ist alles erledigt.';
-  assert.ok(receipt(german, { subject: 'Zahlung' }));
-  const late =
-    'Leider haben wir die Zahlung zur Rechnung INV-20931 noch nicht erhalten, bitte zahlen Sie bis 5.2.2027.';
-  assert.ok(!receipt(late, { subject: 'Zahlung' }));
+});
+
+test('finders.not_english: a text in another language or script gives nothing, ends nothing and breaks nothing', () => {
+  const bill = one({ from, subject: 'Your bill', text: BILL, before: true });
+  for (const text of [
+    'Kannst du mir bitte den Plan für das neue Haus schicken, wenn du morgen Zeit hast? INV-20931, 49,00 EUR bis 5.2.2027.',
+    'Por favor envíame los planos de la casa nueva cuando tengas tiempo, ¿puedes hacerlo antes del 05.02.2027?',
+    '请在2027年2月5日之前支付 €49.00。INV-20931 你能来吗？',
+    'Можешь прислать план до 05.02.2027? INV-20931 €49.00',
+    'هل يمكنك إرسال الخطة قبل 05.02.2027؟ INV-20931',
+    '来てくれますか? 1Z999AA10123456784',
+    '👩‍👩‍👧 ✅ \u202e?\u0000 \ud83d',
+    '',
+  ])
+    for (const more of [
+      { sent: true },
+      { known: true, before: true },
+      { from, before: true, automatic: true },
+    ]) {
+      const said = { ...more, subject: '', text };
+      assert.deepEqual(kinds(said), [], text);
+      assert.ok(!isReceiptOf(readOf(said), bill) && !hasArrived(readOf(said), bill), text);
+    }
 });
 
 test('finders.renewal_expiry_parcel: each by its own words, and what is an offer is none of them', () => {

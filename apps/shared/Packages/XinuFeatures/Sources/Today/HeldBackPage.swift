@@ -12,7 +12,6 @@ struct HeldBackPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var rows: [HeldBackRow]?
-  @State private var notes: [String] = []
   @State private var titles: [String: String] = [:]
   @State private var problem: String?
   static let days = 7
@@ -38,10 +37,6 @@ struct HeldBackPage: View {
             .padding(.horizontal, Space.page).padding(.top, Space.l)
         } else {
           ComingRows("The list is on its way")
-        }
-        ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-          NoteLine(symbol: "envelope", text: Text(verbatim: note))
-            .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
         }
       }
     } buttons: {
@@ -79,7 +74,6 @@ struct HeldBackPage: View {
       var found: [String: String] = [:]
       for row in answer.rows { found[row.itemId] = await title(row) }
       (rows, titles, problem) = (answer.rows, found, nil)
-      notes = answer.notes ?? []
     } catch is CancellationError {} catch { problem = Words.problem(error) }
   }
 

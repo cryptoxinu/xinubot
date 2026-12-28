@@ -1016,7 +1016,7 @@
         FindCard(
           findId: "fnd_01JZ0000000000000000000001", kind: kind, title: title, why: why,
           quote: quote, lines: lines, clock: 1_800_000_000_000,
-          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")], namedBy: .code,
+          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")],
           prepared: prepared, choices: choices, extra: extra, more: more))
     }
 

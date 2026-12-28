@@ -53,23 +53,21 @@ const firstName = (name: string): string => name.split(',')[0]?.trim() ?? name;
 const cut = (s: string, most: number): string =>
   s.length <= most ? s : `${s.slice(0, most - 1).trimEnd()}…`;
 /** What was written in it, sentence by sentence, or nothing for a language that the lists do not know. */
-export const sentencesFor = (r: Read): string[] => {
+const sentencesFor = (r: Read): string[] => {
   const own = ownPart(r.m.text);
   return isEnglish(own) ? linesOf(own).filter((s) => s.length <= 2 * MOST_QUOTE) : [];
 };
-export const isPast = (r: Read, day: string): boolean => clockAt(plusDays(day, 1), 0, r.zone) <= r.now;
+const isPast = (r: Read, day: string): boolean => clockAt(plusDays(day, 1), 0, r.zone) <= r.now;
 
 function made(
   r: Read,
   c: Pick<Candidate, 'kind' | 'key' | 'alike' | 'title' | 'why' | 'fields' | 'endsAt'> &
-    Partial<Pick<Candidate, 'quote' | 'clock' | 'showsAt' | 'readBy'>>,
+    Partial<Pick<Candidate, 'quote' | 'clock' | 'showsAt'>>,
 ): Candidate {
   const { threadId, id: messageId } = r.w;
   return {
     ...c,
     title: cut(c.title, 200),
-    // The owner sees whose reading it is: a list of words does not take one kind for another, and a model can.
-    ...(c.readBy === undefined ? {} : { why: `${c.why} Read by the model.` }),
     ...(c.quote === undefined ? {} : { quote: cut(c.quote, MOST_QUOTE) }),
     ...{ space: r.space, showsAt: c.showsAt ?? r.now, accountId: r.accountId, labels: r.labels },
     fields: { threadId, messageId, askedAt: r.w.date, ...c.fields },
@@ -85,7 +83,7 @@ function made(
 const FEW = 3;
 const FEW_READERS = 5;
 /** Whom an own mail went to, when these are so few that each of them is meant. */
-export function meant(r: Read): { handle: string; name: string }[] {
+function meant(r: Read): { handle: string; name: string }[] {
   const all = peopleOf(r.w, r.own);
   return all.length === 0 || all.length > FEW
     ? []
@@ -108,20 +106,18 @@ export function promisesIn(r: Read): Candidate[] {
     return promised(r, { quote: s, day, isSaid: said !== null, to });
   });
 }
-export function promised(
+function promised(
   r: Read,
   {
     quote,
     day,
     isSaid,
     to,
-    readBy,
   }: {
     quote: string;
     day: string;
     isSaid: boolean;
     to: { handle: string; name: string }[];
-    readBy?: 'model';
   },
 ): Candidate {
   const clock = clockAt(day, MORNING, r.zone);
@@ -144,7 +140,6 @@ export function promised(
       endsAt: clock + 14 * DAY,
       fields: { who: namesOf(to), handle: to[0]?.handle ?? '', day },
     },
-    ...(readBy === undefined ? {} : { readBy }),
   });
 }
 
@@ -152,12 +147,10 @@ export function promised(
 export function questionsOut(r: Read): Candidate[] {
   if (!r.w.sent || r.w.automatic) return [];
   const to = meant(r);
-  const asked =
-    sentencesFor(r).find(isQuestion) ?? (isEnglish(ownPart(r.m.text)) ? undefined : questionIn(r));
+  const asked = sentencesFor(r).find(isQuestion);
   return to.length === 0 || asked === undefined ? [] : [unanswered(r, asked, to)];
 }
-const questionIn = (r: Read): string | undefined => linesOf(ownPart(r.m.text)).find(isQuestion);
-export const unanswered = (r: Read, quote: string, to: { handle: string; name: string }[]): Candidate => {
+const unanswered = (r: Read, quote: string, to: { handle: string; name: string }[]): Candidate => {
   const showsAt = clockAt(plusWorkingDays(r.day, 3), MORNING, r.zone);
   return made(r, {
     ...{
@@ -186,13 +179,12 @@ export function waitsForYou(r: Read): Candidate[] {
   if (w.sent || w.automatic || w.away || from === undefined || r.own.includes(from) || !r.isKnown(from))
     return [];
   if (w.to.length + w.cc.length > FEW_READERS || !w.to.some((p) => r.own.includes(p.handle.value))) return [];
-  const own = ownPart(r.m.text);
-  const all = isEnglish(own) ? sentencesFor(r) : linesOf(own);
+  const all = sentencesFor(r);
   if (all.some((s) => says('request_none', s))) return [];
-  const asked = all.find((s) => isQuestion(s) || (isEnglish(own) && says('request', s)));
+  const asked = all.find((s) => isQuestion(s) || says('request', s));
   return asked === undefined ? [] : [waiting(r, asked)];
 }
-export function waiting(r: Read, quote: string, readBy?: 'model'): Candidate {
+function waiting(r: Read, quote: string): Candidate {
   const who = firstName(nameOf(r));
   const showsAt =
     r.takes === undefined
@@ -206,7 +198,6 @@ export function waiting(r: Read, quote: string, readBy?: 'model'): Candidate {
     why: `${who} asked on ${dayWords(r.day, r.today)}, and you have not written back.${usual}`,
     ...{ quote, showsAt, endsAt: showsAt + 21 * DAY },
     fields: { who, handle: r.w.from?.handle.value ?? '' },
-    ...(readBy === undefined ? {} : { readBy }),
   });
 }
 
@@ -216,14 +207,14 @@ export function ownDomain(host: string): string | null {
   return own === null || isShared(own) ? null : own;
 }
 /** The domain of a sender who is proven to be who they say, and who has a name of their own. */
-export const provenDomain = ({ w }: Read): string | null =>
+const provenDomain = ({ w }: Read): string | null =>
   w.from === null || w.authenticated !== 'pass'
     ? null
     : ownDomain(w.from.handle.value.split('@').at(-1) ?? '');
 const isStranger = (r: Read): { isStranger?: true } =>
   r.isKnown(r.w.from?.handle.value ?? '') || r.wasBefore ? {} : { isStranger: true };
 
-export interface Due {
+interface Due {
   day: string;
   amount: Amount;
   reference: string | null;
@@ -236,7 +227,7 @@ export function billIn(r: Read): Candidate[] {
   const due = dueOf(r);
   return due === null || isPast(r, due.day) ? [] : [billed(r, domain, due)];
 }
-export function billed(r: Read, domain: string, d: Due, readBy?: 'model'): Candidate {
+function billed(r: Read, domain: string, d: Due): Candidate {
   const who = firstName(nameOf(r));
   const clock = clockAt(d.day, MORNING, r.zone);
   const reference = d.reference === null ? {} : { reference: d.reference };
@@ -251,7 +242,6 @@ export function billed(r: Read, domain: string, d: Due, readBy?: 'model'): Candi
     ...(d.quote === undefined ? {} : { quote: d.quote }),
     ...{ clock, endsAt: clock + 14 * DAY },
     fields: { who, domain, day: d.day, amount: d.amount, ...reference },
-    ...(readBy === undefined ? {} : { readBy }),
   });
 }
 function dueOf(r: Read): Due | null {
@@ -280,8 +270,8 @@ export function isReceiptOf(r: Read, f: { fields: Fields }): boolean {
   if (domain === undefined || provenDomain(r) !== domain) return false;
   const text = `${r.m.subject}\n${ownPart(r.m.text)}`;
   const names = reference !== undefined && holdsReference(text, reference);
-  if (!isEnglish(text)) return names && !daysIn(text, r.day).some((x) => x.day > r.day);
-  if (!says('paid', text) || (says('due', text) && !says('paid', r.m.subject))) return false;
+  if (!isEnglish(text) || !says('paid', text) || (says('due', text) && !says('paid', r.m.subject)))
+    return false;
   // Another number is another bill, though it costs the same.
   const other = referenceIn(text, r.day);
   if (reference !== undefined && other !== null) return names;
@@ -303,9 +293,9 @@ export function renewalIn(r: Read): Candidate[] {
     renewed(r, { domain, quote, day, amount, yearly: /\b(?:annual|annually|yearly|year)\b/i.test(r.m.text) }),
   ];
 }
-export function renewed(
+function renewed(
   r: Read,
-  o: { domain: string; quote: string; day: string; amount: Amount | null; yearly: boolean; readBy?: 'model' },
+  o: { domain: string; quote: string; day: string; amount: Amount | null; yearly: boolean },
 ): Candidate {
   const who = firstName(nameOf(r));
   const clock = clockAt(o.day, MORNING, r.zone);
@@ -322,7 +312,6 @@ export function renewed(
       ...(o.amount === null ? {} : { amount: o.amount }),
       ...(o.yearly ? { yearly: true } : {}),
     },
-    ...(o.readBy === undefined ? {} : { readBy: o.readBy }),
   });
 }
 export const isCancelled = (r: Read, f: { fields: Fields }): boolean =>
@@ -338,13 +327,12 @@ export function parcelsOf(r: Read): Candidate[] {
   if (domain === null || isDelivered(r)) return [];
   const text = `${r.m.subject}\n${ownPart(r.m.text)}`;
   const said = factsOf(r.w.body.html).find((f) => f.type === 'ParcelDelivery');
+  if (said === undefined && !isEnglish(text)) return [];
   const [number, ...more] = said?.number === undefined ? parcelsIn(text) : [said.number];
   if (number === undefined || more.length > 0) return [];
-  const arrives = isEnglish(text)
-    ? linesOf(text)
-        .filter((s) => says('arrives', s))
-        .join('\n')
-    : '';
+  const arrives = linesOf(text)
+    .filter((s) => says('arrives', s))
+    .join('\n');
   const day = said?.day ?? (arrives === '' ? null : oneDay(arrives, r.day));
   const who = firstName(nameOf(r));
   const clock = day === null ? undefined : clockAt(day, MORNING, r.zone);
@@ -391,10 +379,7 @@ export function expiryIn(r: Read): Candidate[] {
   if (quote === undefined || day === null || isPast(r, day) || says('expires_none', r.m.subject)) return [];
   return [expiring(r, { domain, quote, day })];
 }
-export function expiring(
-  r: Read,
-  o: { domain: string; quote: string; day: string; readBy?: 'model' },
-): Candidate {
+function expiring(r: Read, o: { domain: string; quote: string; day: string }): Candidate {
   const who = firstName(nameOf(r));
   const paper = says('identity', o.quote) ? 'identity' : says('card', o.quote) ? 'card' : undefined;
   const clock = clockAt(o.day, MORNING, r.zone);
@@ -414,7 +399,6 @@ export function expiring(
       ...(paper === undefined ? {} : { paper }),
       ...isStranger(r),
     },
-    ...(o.readBy === undefined ? {} : { readBy: o.readBy }),
   });
 }
 
@@ -435,5 +419,8 @@ export const foundIn = (r: Read): Candidate[] => {
 /** Whether what somebody sent counts only when they have sent something before. */
 export const asksForBefore = (w: Whole, m: MailMessage): boolean => {
   const text = `${m.subject}\n${m.text}`;
-  return !w.sent && (!isEnglish(text) || ['due', 'renews', 'expires'].some((x) => says(x as 'due', text)));
+  return (
+    !w.sent &&
+    (factsOf(w.body.html).length > 0 || ['due', 'renews', 'expires'].some((x) => says(x as 'due', text)))
+  );
 };

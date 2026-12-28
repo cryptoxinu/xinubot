@@ -10507,8 +10507,11 @@ until the desk has seen it work with a real account.
 5. **"Not right" takes back** the reminder, the hold and the draft, as long as the owner has not gone on with them, and the
    same thing does not come again. It can be undone for seven days.
 6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
+7. **English is what is read.** The finders have English lists only, and no model reads a mail for them, so R-516 is not
+   built. A text in another language or script gives no find and closes none. What is no language counts as before: the data
+   that a sender adds for programs, calendars, and who wrote to whom and when.
 
-*Tests:* `finds.*`, `finders.*`, `lang.*`.
+*Tests:* `finds.*`, `finders.*`.
 
 **R-667. The wait before a bot's own message (L42d).** Amends R-107 and R-164.
 

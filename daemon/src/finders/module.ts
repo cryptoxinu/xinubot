@@ -1,16 +1,12 @@
-import { registerHeldNote } from '../attention/held.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
-import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { callParts } from '../tasks/teach/call-parts.ts';
 import { Finds } from './book.ts';
 import { asSection, morningLines, putEveningCard, putWeekCard, weekLines } from './look-back.ts';
 import { CalendarLook } from './look-calendar.ts';
 import { MailLook } from './look-mail.ts';
-import { Readings, notRead } from './readings.ts';
 import { mountFinds } from './routes.ts';
 import { registerFindParts } from './today-rows.ts';
 import { findsTool } from './tool.ts';
@@ -20,7 +16,6 @@ import { findsTool } from './tool.ts';
  * Whether any of it makes a sound is decided in `attention/`. Nothing here sends, pays or deletes.
  */
 export function findersModule(): DaemonModule {
-  const stopped = new AbortController();
   return {
     name: 'finders',
     core: false,
@@ -32,12 +27,7 @@ export function findersModule(): DaemonModule {
         ...{ clock: h.clock, store: () => h.store, log: () => h.log, finds },
         mail: () => h.optional('mail')?.connector ?? null,
       };
-      const readings = new Readings({
-        ...{ clock: h.clock, store: () => h.store, log: () => h.log, newId: idMaker(h.clock) },
-        ...{ call: callParts(h, 'background'), signal: stopped.signal },
-      });
-      registerHeldNote('finders.read', notRead);
-      const mail = new MailLook({ ...parts, read: readings.read });
+      const mail = new MailLook(parts);
       const calendar = new CalendarLook({
         ...parts,
         calendar: () => h.optional('calendar')?.connector ?? null,
@@ -73,6 +63,5 @@ export function findersModule(): DaemonModule {
       h.extend('toolRegistry', (r) => r.register(findsTool({ store: () => h.store, finds, settle })));
       registerFacts('finds', '*', []);
     },
-    stop: () => Promise.try(() => stopped.abort()),
   };
 }

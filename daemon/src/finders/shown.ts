@@ -32,7 +32,7 @@ export function choicesOf(f: Find, able: Able): { choices: NoticedChoice[]; extr
 const common = (f: Find, able: Able): Omit<FindCard, 'findId'> => {
   const { choices, extra } = choicesOf(f, able);
   return {
-    ...{ kind: f.kind, title: f.title, why: f.why, namedBy: f.namedBy, choices, extra },
+    ...{ kind: f.kind, title: f.title, why: f.why, choices, extra },
     ...(f.quote === null ? {} : { quote: f.quote }),
     ...(f.fields.lines === undefined ? {} : { lines: f.fields.lines }),
     ...(f.clock === null ? {} : { clock: f.clock }),

@@ -2006,13 +2006,12 @@ public struct FindCard: Codable, Sendable, Equatable {
   public var lines: [String]?
   public var clock: Millis?
   public var from: [NoticedSource]
-  public var namedBy: NamedBy
   public var prepared: [NoticedPrepared]
   public var choices: [NoticedChoice]
   public var extra: [NoticedChoice]?
   public var more: [More]
 
-  public init(findId: NoticedId, kind: NoticedKind, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], namedBy: NamedBy, prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More]) {
+  public init(findId: NoticedId, kind: NoticedKind, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More]) {
     self.findId = findId
     self.kind = kind
     self.title = title
@@ -2021,35 +2020,10 @@ public struct FindCard: Codable, Sendable, Equatable {
     self.lines = lines
     self.clock = clock
     self.from = from
-    self.namedBy = namedBy
     self.prepared = prepared
     self.choices = choices
     self.extra = extra
     self.more = more
-  }
-
-  public enum NamedBy: OpenEnum {
-    case code
-    case model
-    case unknown(String)
-
-    public static let known: [Self] = [.code, .model]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "code": self = .code
-      case "model": self = .model
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .code: "code"
-      case .model: "model"
-      case .unknown(let value): value
-      }
-    }
   }
 
   public enum More: OpenEnum {

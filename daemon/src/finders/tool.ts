@@ -76,7 +76,7 @@ export const findsTool = (o: { store: () => Store; finds: Finds; settle: (t: Tx)
       op === 'why' && found[0] !== undefined
         ? {
             ...lineOf(found[0]),
-            ...{ why: found[0].why, quote: found[0].quote, namedBy: found[0].namedBy, from: found[0].from },
+            ...{ why: found[0].why, quote: found[0].quote, from: found[0].from },
             choices: choicesOf(found[0], o.finds.able(ctx.space)),
           }
         : { finds: found.map(lineOf) };

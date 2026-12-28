@@ -17,7 +17,6 @@ CREATE TABLE finds (
   title TEXT NOT NULL,
   why TEXT NOT NULL,
   quote TEXT,
-  named_by TEXT NOT NULL CHECK (named_by IN ('code', 'model')),
   fields TEXT NOT NULL CHECK (json_valid(fields)),
   evidence TEXT NOT NULL CHECK (json_valid(evidence)),
   labels TEXT NOT NULL CHECK (json_valid(labels)),

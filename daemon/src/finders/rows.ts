@@ -31,7 +31,6 @@ export const findOf = (r: Row): Find => ({
   ...{ id: String(r['id']), space: String(r['space']), kind: r['kind'] as NoticedKind },
   ...{ class: String(r['class']), state: r['state'] as NoticedState, stage: r['stage'] as Stage },
   ...{ worth: Number(r['worth']), title: String(r['title']), why: String(r['why']), quote: text(r, 'quote') },
-  namedBy: r['named_by'] === 'model' ? 'model' : 'code',
   ...{ fields: of<Fields>(r, 'fields'), from: of<NoticedSource[]>(r, 'evidence') },
   ...{ labels: of<Find['labels']>(r, 'labels'), prepared: of<Prepared[]>(r, 'prepared') },
   ...{ accountId: text(r, 'account_id'), clock: num(r, 'clock'), showsAt: Number(r['shows_at']) },
@@ -60,12 +59,12 @@ export function insertFind(t: Tx, c: Candidate, o: { id: string; now: number }):
     from: c.from,
   });
   t.prepare(
-    `INSERT INTO finds (id, space, kind, subject, class, state, stage, worth, title, why, quote, named_by, fields,
+    `INSERT INTO finds (id, space, kind, subject, class, state, stage, worth, title, why, quote, fields,
        evidence, labels, prepared, account_id, clock, shows_at, ends_at, created_at)
-     VALUES (?, ?, ?, ?, ?, 'found', 'found', 0, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, 'found', 'found', 0, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)`,
   ).run([
     ...[o.id, c.space, c.kind, subjectOf(c), classIdOf(c), said.title, said.why, said.quote],
-    ...[c.readBy === 'model' ? 'model' : 'code', JSON.stringify(said.fields), JSON.stringify(said.from)],
+    ...[JSON.stringify(said.fields), JSON.stringify(said.from)],
     ...[JSON.stringify(c.labels), c.accountId ?? null, c.clock ?? null, c.showsAt, c.endsAt, o.now],
   ]);
   return readFind(t, o.id) as Find;

@@ -1934,7 +1934,6 @@
         "title": { "type": "text", "mark": "content" },
         "why": { "type": "text", "mark": "content" },
         "quote": { "type": "text", "optional": true, "mark": "content" },
-        "named_by": { "type": "text", "values": ["code", "model"], "mark": "metadata" },
         "fields": { "type": "json", "mark": "content" },
         "evidence": { "type": "json", "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },

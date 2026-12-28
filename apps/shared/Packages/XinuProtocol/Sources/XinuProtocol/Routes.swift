@@ -7847,11 +7847,9 @@ public struct HeldBackRow: Codable, Sendable, Equatable {
 
 public struct HeldBackAnswer: Codable, Sendable, Equatable {
   public var rows: [HeldBackRow]
-  public var notes: [String]?
 
-  public init(rows: [HeldBackRow], notes: [String]? = nil) {
+  public init(rows: [HeldBackRow]) {
     self.rows = rows
-    self.notes = notes
   }
 }
 
@@ -8236,14 +8234,13 @@ public struct Noticed: Codable, Sendable, Equatable {
   public var lines: [String]?
   public var clock: Millis?
   public var from: [NoticedSource]
-  public var namedBy: NamedBy
   public var prepared: [NoticedPrepared]
   public var choices: [NoticedChoice]
   public var extra: [NoticedChoice]?
   public var more: [More]
   public var at: Millis
 
-  public init(id: NoticedId, kind: NoticedKind, space: Slug, state: State, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], namedBy: NamedBy, prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More], at: Millis) {
+  public init(id: NoticedId, kind: NoticedKind, space: Slug, state: State, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More], at: Millis) {
     self.id = id
     self.kind = kind
     self.space = space
@@ -8254,7 +8251,6 @@ public struct Noticed: Codable, Sendable, Equatable {
     self.lines = lines
     self.clock = clock
     self.from = from
-    self.namedBy = namedBy
     self.prepared = prepared
     self.choices = choices
     self.extra = extra
@@ -8296,30 +8292,6 @@ public struct Noticed: Codable, Sendable, Equatable {
       case .ended: "ended"
       case .notRight: "not_right"
       case .dismissed: "dismissed"
-      case .unknown(let value): value
-      }
-    }
-  }
-
-  public enum NamedBy: OpenEnum {
-    case code
-    case model
-    case unknown(String)
-
-    public static let known: [Self] = [.code, .model]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "code": self = .code
-      case "model": self = .model
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .code: "code"
-      case .model: "model"
       case .unknown(let value): value
       }
     }

@@ -283,6 +283,9 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 ### L91d: a message that is not in English (R-516)
 
+**Dropped on 2026-12-28 (R-666, point 7).** English is all that is needed. Rules 71 to 78 are not built: a text in another
+language or script gives no find and closes none.
+
 | Rule | |
 |---|---|
 | 71 | **No second grammar and no second set of word lists.** A message counts as not English when it has at least 8 words outside names, numbers, addresses and quoted parts, and fewer than a fifth of them are in the list of common English words that ships with the grammar. Such a message is never given to the word lists of rule 26. A shorter one is treated as English. The test is code, the same in the daemon and in both apps. |

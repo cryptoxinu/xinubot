@@ -34,7 +34,6 @@ const FIRST_SENT_DAYS = 30;
 const MOST_FIRST = 400;
 const MOST_FIRST_SENT = 100;
 const MOST_SENT = 200;
-const MOST_SEEN = 500;
 /** Whoever waits is looked for outside of that conversation too, and again after so long. */
 const CHECK_MS = 6 * HOUR;
 const MOST_CHECKS = 20;
@@ -47,8 +46,6 @@ export interface MailLookParts {
   log: () => Logger;
   finds: Finds;
   mail: () => MailConnector | null;
-  /** Reads what the word lists do not know (L91d). */
-  read?: (r: Read) => Promise<Candidate[]>;
 }
 
 /** Goes through what is new in the mail of the owner, by code and with no change to any of it. */
@@ -87,10 +84,9 @@ export class MailLook {
       if (w !== null && !w.draft && !w.spam) all.push(w);
     }
     all.sort((x, y) => x.date - y.date);
-    for (const w of all) await this.#one(mail, a, w, looked.first !== undefined);
+    for (const w of all) await this.#one(mail, a, w);
     const pending = looked.pending.slice(some.length);
-    const seen = [...(looked.seen ?? []), ...some].slice(-MOST_SEEN);
-    const { first, ...rest } = { ...looked, pending, seen };
+    const { first, ...rest } = { ...looked, pending };
     const isFirstOver = first !== undefined && pending.length === 0;
     if (first === undefined || isFirstOver) await this.#check(mail, a);
     this.#p.store().tx((t) => {
@@ -122,9 +118,7 @@ export class MailLook {
       const sent: Head[] = [];
       // A little is seen twice: a service gives what was just sent a moment late, and one subject is one find.
       for await (const h of b.sentHeads(c, before.sentTo - HOUR, MOST_SENT)) sent.push(h);
-      const seen = new Set(before.seen);
-      const all = [...before.pending, ...came.ids, ...sent.toReversed().map((h) => h.id)];
-      const pending = [...new Set(all)].filter((id) => !seen.has(id));
+      const pending = [...new Set([...before.pending, ...came.ids, ...sent.toReversed().map((h) => h.id)])];
       const sentTo = Math.max(before.sentTo, ...sent.map((h) => h.date));
       return { ...before, position: came.position, sentTo, at: now, pending };
     });
@@ -139,7 +133,7 @@ export class MailLook {
     }
   }
 
-  async #one(mail: MailConnector, a: Account, w: Whole, isFirst: boolean): Promise<void> {
+  async #one(mail: MailConnector, a: Account, w: Whole): Promise<void> {
     const m = mail.message(a, w);
     const { store, clock } = this.#p;
     const own = ownOf(a);
@@ -163,10 +157,7 @@ export class MailLook {
       };
     });
     try {
-      const found = [
-        ...foundIn(read),
-        ...(isFirst || this.#p.read === undefined ? [] : await this.#p.read(read)),
-      ];
+      const found = foundIn(read);
       store().tx((t) => {
         this.#closes(t, read);
         for (const c of found) this.#offer(t, c);

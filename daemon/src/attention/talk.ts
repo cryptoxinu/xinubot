@@ -10,7 +10,7 @@ import { EN, tokensOf } from '../reminders/words.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { type ItemClass, classOf } from './classes.ts';
-import { heldBack, heldNotes, heldWords } from './held.ts';
+import { heldBack, heldWords } from './held.ts';
 import { type Word, setWord, wordOf } from './less.ts';
 
 export const LESS = 'attention_less';
@@ -44,8 +44,7 @@ export class AttentionTalk {
       const { threadId, runId } = m;
       if (word === undefined) {
         const rows = this.held(r, deviceId, { space: m.space });
-        const words = heldWords(rows, heldNotes(r, this.#clock.now()));
-        return done((t) => putNotice(t, { code: HELD, text: words, threadId, runId }));
+        return done((t) => putNotice(t, { code: HELD, text: heldWords(rows), threadId, runId }));
       }
       const item = resultAbove(r, threadId);
       const c = item === null ? null : classOf(r, item);

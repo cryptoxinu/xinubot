@@ -1,7 +1,7 @@
 import names from '../../../shared/grammar/names.json' with { type: 'json' };
 
-// Days that stand in a text, in digits or by the names of weekdays and months in the languages of the reviewed list. A day
-// that can be read in two ways is none: nobody is told of a bill for the wrong month.
+// Days that stand in a text, in digits or by the names of weekdays and months. A day that
+// can be read in two ways is none: nobody is told of a bill for the wrong month.
 
 export interface DayAt {
   day: string;
@@ -9,37 +9,35 @@ export interface DayAt {
   from: number;
   to: number;
 }
-const { en, de, es } = names;
-const MONTHS: Readonly<Record<string, number>> = { ...es.months, ...de.months, ...en.months };
-const WEEKDAYS: Readonly<Record<string, number>> = { ...es.weekdays, ...de.weekdays, ...en.weekdays };
+const MONTHS: Readonly<Record<string, number>> = names.en.months;
+const WEEKDAYS: Readonly<Record<string, number>> = names.en.weekdays;
 const oneOf = (all: Readonly<Record<string, number>>, more: (name: string) => boolean = () => true): string =>
   Object.keys(all)
     .filter(more)
     .sort((a, b) => b.length - a.length)
     .join('|');
 const MONTH = `(?:${oneOf(MONTHS)})`;
-/** The short forms of the weekdays are words of other languages too, and "sun" is one of ours. */
+/** Of the short forms of the weekdays "sun" and "sat" are words of their own. */
 const WEEKDAY = `(?:${oneOf(WEEKDAYS, (n) => n.length > 4)})`;
 const NEAR: Readonly<Record<string, number>> = {
   ...{ today: 0, tonight: 0, tomorrow: 1, 'day after tomorrow': 2 },
-  ...{ heute: 0, morgen: 1, übermorgen: 2, hoy: 0, 'pasado mañana': 2 },
 };
-const YEAR = '(?:,? ?(?:de |del )?(?<y>\\d{4})(?!\\d))?';
+const YEAR = '(?:,? ?(?<y>\\d{4})(?!\\d))?';
 const FORMS: readonly RegExp[] = [
   /(?<![\d-])(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})(?![\d-])/gu,
   /(?<![\d.])(?<d>\d{1,2})\.\s?(?<m>\d{1,2})\.(?:\s?(?<y>\d{4}|\d{2}))?(?![\d.]?\d)/gu,
   /(?<![\d/-])(?<a>\d{1,2})\/(?<b>\d{1,2})\/(?<y>\d{4}|\d{2})(?![\d/-])/gu,
   new RegExp(
-    `(?<!\\d)(?<d>\\d{1,2})(?:st|nd|rd|th|\\.|º)? ?(?:of |de )?(?<name>${MONTH})(?!\\p{L})\\.?${YEAR}`,
+    `(?<!\\d)(?<d>\\d{1,2})(?:st|nd|rd|th|\\.)? ?(?:of )?(?<name>${MONTH})(?!\\p{L})\\.?${YEAR}`,
     'giu',
   ),
   new RegExp(`(?<!\\p{L})(?<name>${MONTH})\\.? (?<d>\\d{1,2})(?:st|nd|rd|th)?(?![\\d.:])${YEAR}`, 'giu'),
 ];
 const WORDS = new RegExp(
-  `(?<!\\p{L})(?:(?<near>${oneOf(NEAR)})|(?<next>next |nächsten? |próximo )?(?<week>${WEEKDAY}))(?!\\p{L})`,
+  `(?<!\\p{L})(?:(?<near>${oneOf(NEAR)})|(?<next>next )?(?<week>${WEEKDAY}))(?!\\p{L})`,
   'giu',
 );
-const IN = /(?<!\p{L})in (?<n>\d{1,3}) (?<unit>days?|weeks?|tagen?|wochen?)(?!\p{L})/giu;
+const IN = /(?<!\p{L})in (?<n>\d{1,3}) (?<unit>days?|weeks?)(?!\p{L})/giu;
 
 const FURTHEST_DAYS = 2 * 365;
 const made = (year: number, month: number, day: number): Temporal.PlainDate | null => {

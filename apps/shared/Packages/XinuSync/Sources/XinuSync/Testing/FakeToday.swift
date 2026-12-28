@@ -77,7 +77,7 @@
       return FindStateAnswer(
         find: Noticed(
           id: id, kind: NoticedKind(rawValue: row.kind), space: "personal", state: state,
-          title: row.title, why: row.why ?? "", from: [], namedBy: .code, prepared: [],
+          title: row.title, why: row.why ?? "", from: [], prepared: [],
           choices: [], more: [], at: 0))
     }
 

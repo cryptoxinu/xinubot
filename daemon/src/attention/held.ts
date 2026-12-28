@@ -1,7 +1,6 @@
 import type { HeldBackRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Visibility } from '../gateway/private.ts';
-import { Registry } from '../registry.ts';
 
 export const HELD_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
@@ -38,17 +37,6 @@ export function heldBack(
     }));
 }
 
-/** What another part of the daemon did not even look at, in one sentence of its own. */
-export type HeldNote = (r: Reader, now: number) => string | null;
-const notes = new Registry<string, HeldNote>('note on what was held back');
-/** In `wire`. */
-export const registerHeldNote = (name: string, note: HeldNote): void => notes.add(name, note);
-export const heldNotes = (r: Reader, now: number): string[] =>
-  notes
-    .keys()
-    .toSorted()
-    .flatMap((name) => notes.get(name)?.(r, now) ?? []);
-
 const WORDS: Readonly<Record<HeldBackRow['reason'], string>> = {
   quiet_hours: 'came while it was quiet',
   budget: 'came after the last notification of a day',
@@ -58,16 +46,13 @@ const WORDS: Readonly<Record<HeldBackRow['reason'], string>> = {
   first_days: 'came in the first days, when I tell you little',
 };
 /** The answer to "What did you hold back?", in one line of ours. */
-export function heldWords(rows: readonly HeldBackRow[], more: readonly string[] = []): string {
-  if (rows.length === 0) return [`I held nothing back in the last ${HELD_DAYS} days.`, ...more].join(' ');
+export function heldWords(rows: readonly HeldBackRow[]): string {
+  if (rows.length === 0) return `I held nothing back in the last ${HELD_DAYS} days.`;
   const counts = (Object.keys(WORDS) as HeldBackRow['reason'][]).flatMap((reason) => {
     const n = rows.filter((x) => x.reason === reason).length;
     return n === 0 ? [] : [`${n} ${WORDS[reason]}`];
   });
   const what = rows.length === 1 ? 'one thing' : `${rows.length} things`;
   const all = counts.length < 2 ? counts.join('') : `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}`;
-  return [
-    `I held back ${what} in the last ${HELD_DAYS} days: ${all}. Everything is in the inbox and in its talk.`,
-    ...more,
-  ].join(' ');
+  return `I held back ${what} in the last ${HELD_DAYS} days: ${all}. Everything is in the inbox and in its talk.`;
 }

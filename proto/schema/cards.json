@@ -1008,7 +1008,7 @@
       "description": "Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["findId", "kind", "title", "why", "from", "namedBy", "prepared", "choices", "more"],
+      "required": ["findId", "kind", "title", "why", "from", "prepared", "choices", "more"],
       "properties": {
         "findId": { "$ref": "common.json#/$defs/NoticedId" },
         "kind": { "$ref": "common.json#/$defs/NoticedKind" },
@@ -1031,11 +1031,6 @@
         },
         "clock": { "$ref": "common.json#/$defs/Millis" },
         "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
-        "namedBy": {
-          "description": "model: a model read the sentence, as it is in a language that code does not read.",
-          "type": "string",
-          "enum": ["code", "model"]
-        },
         "prepared": {
           "type": "array",
           "items": { "$ref": "common.json#/$defs/NoticedPrepared" },

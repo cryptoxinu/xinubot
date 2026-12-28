@@ -4253,13 +4253,7 @@
       "additionalProperties": false,
       "required": ["rows"],
       "properties": {
-        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 },
-        "notes": {
-          "description": "What was not even looked at, in sentences of the daemon's own.",
-          "type": "array",
-          "items": { "type": "string", "maxLength": 300 },
-          "maxItems": 5
-        }
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
       }
     },
     "DayPartRequest": {
@@ -4406,7 +4400,6 @@
         "title",
         "why",
         "from",
-        "namedBy",
         "prepared",
         "choices",
         "more",
@@ -4426,7 +4419,6 @@
         "lines": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 12 },
         "clock": { "$ref": "common.json#/$defs/Millis" },
         "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
-        "namedBy": { "type": "string", "enum": ["code", "model"] },
         "prepared": {
           "type": "array",
           "items": { "$ref": "common.json#/$defs/NoticedPrepared" },

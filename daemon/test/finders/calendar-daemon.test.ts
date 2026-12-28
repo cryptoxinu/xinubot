@@ -82,10 +82,10 @@ test('finders.hold: two free hours are kept at the tap, and go when the owner ta
   d.store.tx((tx) =>
     tx
       .prepare(
-        `INSERT INTO finds (id, space, kind, subject, class, state, stage, worth, title, why, named_by, fields, evidence,
+        `INSERT INTO finds (id, space, kind, subject, class, state, stage, worth, title, why, fields, evidence,
            labels, prepared, clock, shows_at, ends_at, created_at)
          VALUES ('fnd_01JZ0000000000000000000000', 'personal', 'promise', 's', 'c', 'found', 'found', 0,
-           'You told Dana: I will send the plan', 'You wrote this.', 'code', '{}', '[]',
+           'You told Dana: I will send the plan', 'You wrote this.', '{}', '[]',
            '{"spaces":["personal"],"private":true,"untrusted":true,"privateSources":["acc_1/t"]}', '[]', ?, ?, ?, ?)`,
       )
       .run([now + 10 * 24 * HOUR, now, now + 20 * 24 * HOUR, now]),

@@ -30,6 +30,9 @@ test('finders.daemon: a bill that lay in the mailbox and one that comes are foun
   box.put({ ...power, subject: 'Welcome', text: 'Welcome to your new contract.', at: now() - 60 * DAY });
   box.put({ ...bill(410, now() + 10 * DAY), at: now() - 2 * DAY });
   box.put({ subject: 'Lunch', text: 'It was nice. See you.', at: now() - 3 * DAY });
+  // Nothing here reads these, and what comes after them is found all the same.
+  box.put({ ...power, subject: '账单', text: '请支付 €70.00。INV-70 你能来吗？', at: now() - 3 * DAY });
+  box.put({ ...power, subject: 'فاتورة', text: 'هل يمكنك الدفع؟ ✅ \u202e INV-71', at: now() - 3 * DAY });
 
   await x.connect('google', sam);
   const looked = (): { first?: unknown; at: number } | null => {

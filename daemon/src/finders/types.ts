@@ -73,8 +73,6 @@ export interface Candidate {
   from: NoticedSource[];
   accountId?: string;
   labels: Labels;
-  /** A model has read the sentence (L91d). */
-  readBy?: 'model';
 }
 
 export interface Prepared extends NoticedPrepared {
@@ -103,7 +101,6 @@ export interface Find {
   title: string;
   why: string;
   quote: string | null;
-  namedBy: 'code' | 'model';
   fields: Fields;
   from: NoticedSource[];
   labels: Labels;

@@ -31,12 +31,14 @@ const COMMON: ReadonlySet<string> = new Set(EN.common);
 const LEAST_WORDS = 8;
 /**
  * Whether the word lists may be asked about a text (rule 71): with eight words or more, a fifth of them have to be among
- * the most common of English. Names, numbers and addresses do not count.
+ * the most common of English. Names, numbers and addresses do not count. Of fewer words nobody can tell, except where most
+ * of their letters are of another script.
  */
 export function isEnglish(text: string): boolean {
-  const words = (text.replace(/\S*[@/]\S*/g, ' ').match(/[\p{L}'’]+/gu) ?? []).filter(
-    (w) => !/^\p{Lu}/u.test(w),
-  );
+  const bare = text.replace(/\S*[@/]\S*/g, ' ');
+  const letters = bare.match(/\p{L}/gu)?.length ?? 0;
+  if ((bare.match(/\p{Script=Latin}/gu)?.length ?? 0) * 2 < letters) return false;
+  const words = (bare.match(/[\p{L}'’]+/gu) ?? []).filter((w) => !/^\p{Lu}/u.test(w));
   if (words.length < LEAST_WORDS) return true;
   const known = words.filter((w) => COMMON.has(w.toLowerCase().replaceAll('’', "'"))).length;
   return known * 5 >= words.length;
@@ -89,7 +91,7 @@ export function oneAmount(text: string): Amount | null {
 }
 
 const REFERENCE = new RegExp(
-  `(?<!\\p{L})(?:invoice|bill|reference|ref|account|customer|order|rechnung(?:snummer)?|kundennummer|factura|referencia)(?:\\s?(?:no|nr|number|num|id|n[º°]))?[.:#\\s]{1,4}(?<ref>(?=[A-Z0-9/-]*\\d)[A-Z0-9][A-Z0-9/-]{3,29})(?![\\p{L}\\d])`,
+  `(?<!\\p{L})(?:invoice|bill|reference|ref|account|customer|order)(?:\\s?(?:no|nr|number|num|id|n[º°]))?[.:#\\s]{1,4}(?<ref>(?=[A-Z0-9/-]*\\d)[A-Z0-9][A-Z0-9/-]{3,29})(?![\\p{L}\\d])`,
   'iu',
 );
 /** The number by which a sender names this very thing: with a digit in it, and no day. */
@@ -120,7 +122,9 @@ function isPost(n: string): boolean {
   return String(rest === 10 ? 0 : rest === 11 ? 5 : rest) === n[10];
 }
 
-/** A sentence that asks: by its sign in any script, or by a phrase of the list. An address with a question mark in it is none. */
-export const isQuestion = (sentence: string): boolean =>
-  /[?？؟;]\s*["”')\]]*$/u.test(sentence.replace(/https?:\S+/g, '')) && !sentence.trimEnd().endsWith(';');
+/** A sentence that asks, by its sign and with a word in it. An address with a question mark in it is none. */
+export const isQuestion = (sentence: string): boolean => {
+  const bare = sentence.replace(/https?:\S+/g, '');
+  return /\p{L}/u.test(bare) && /\?\s*["”')\]]*$/u.test(bare);
+};
 export const LINK = /https?:\/\/\S+/i;

@@ -2567,7 +2567,6 @@ export interface FindCard {
   lines?: string[];
   clock?: Millis;
   from: NoticedSource[];
-  namedBy: "code" | "model" | "unknown";
   prepared: NoticedPrepared[];
   choices: NoticedChoice[];
   extra?: NoticedChoice[];
@@ -5504,7 +5503,6 @@ export interface HeldBackRow {
 
 export interface HeldBackAnswer {
   rows: HeldBackRow[];
-  notes?: string[];
 }
 
 /** Without time the part has the one of the table again. */
@@ -5594,7 +5592,6 @@ export interface Noticed {
   lines?: string[];
   clock?: Millis;
   from: NoticedSource[];
-  namedBy: "code" | "model" | "unknown";
   prepared: NoticedPrepared[];
   choices: NoticedChoice[];
   extra?: NoticedChoice[];
