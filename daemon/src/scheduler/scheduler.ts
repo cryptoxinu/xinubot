@@ -630,7 +630,7 @@ export class Scheduler {
       const now = { ...f, s };
       const runId =
         found.is === 'failed'
-          ? this.#outcomes.failed(t, now, reasonOf(found.error), found.later)
+          ? this.#outcomes.failed(t, now, reasonOf(found.error), found)
           : this.#outcomes.found(t, now, found);
       return runId === null ? null : (findAutomation(t, s)?.threadId ?? null);
     });

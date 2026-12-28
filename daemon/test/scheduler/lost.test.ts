@@ -139,8 +139,16 @@ test('lost.effects: a job that failed is not begun again because one of its mess
   assert.deepEqual([seen.length, state('one')[0]], [1, 'failed']);
 });
 
-/** Reads what has come, does `calls`, and shows a card of what it was given, while "one" goes. */
-async function prompted(t: TestContext, calls: { tool: string; operation: string }[], words: string | null) {
+const without =
+  (...gone: string[]): Feed['holds'] =>
+  (keys) => ({ keys: keys.filter((k) => !gone.includes(k)) });
+/** Reads what has come, does `calls`, and shows a card of what it was given. `before` go before it, `during` meanwhile. */
+async function prompted(
+  t: TestContext,
+  calls: { tool: string; operation: string }[],
+  words: string | null,
+  { before = [], during = ['one'] }: { before?: string[]; during?: string[] } = {},
+) {
   const x = await waiting(t);
   const { lab, feed } = x;
   const given: string[] = [];
@@ -148,7 +156,7 @@ async function prompted(t: TestContext, calls: { tool: string; operation: string
     const [o] = lab.all('asks').filter((y) => y.runId === ctx.run.id);
     given.push(KEYS.filter((k) => (o === undefined ? '' : lab.givenTo(o)).includes(`"${k}"`)).join(' and '));
     for (const c of calls) ctx.endStep(ctx.beginStep({ kind: 'tool', ...c }).id, { status: 'done' });
-    feed.holds = (keys) => ({ keys: keys.filter((k) => k !== 'one') });
+    feed.holds = without(...before, ...during);
     ctx.commit((y) => {
       ctx.takeInputs(y);
       if (words !== null)
@@ -161,6 +169,7 @@ async function prompted(t: TestContext, calls: { tool: string; operation: string
   };
   lab.b.worker.usual = run;
   await lab.make(watches('asks', bySlack, { prompt: 'Say what is new.', tools: ['slack'] }));
+  feed.holds = without(...before);
   for (const key of KEYS) feed.add(key);
   await lab.tell('message:slack');
   await lab.pass(5 * MINUTE, MINUTE);
@@ -199,6 +208,47 @@ test('lost.run: a run that may have done something is not done again, and the ow
 test('lost.run: a run that had nothing to say stays the only one', async (t) => {
   const { lab, given, open } = await prompted(t, [], null);
   assert.deepEqual([given.length, open, lab.notices('automation_failed')], [1, [], []]);
+});
+
+test('lost.before: a run loses nothing by a message that had gone before it began', async (t) => {
+  const looks = [{ tool: 'slack', operation: 'history' }];
+  const { lab, given, open, ends } = await prompted(t, looks, 'New:', { before: ['one'], during: [] });
+  assert.deepEqual([given, open], [['two and three'], ['New: two and three']]);
+  // It stays one with those that came with it.
+  assert.deepEqual(ends[0], ['done', undefined]);
+  assert.deepEqual(lab.notices('automation_failed'), []);
+});
+
+test('lost.before: a run that loses another one is done again with the last', async (t) => {
+  const looks = [{ tool: 'slack', operation: 'history' }];
+  const { given, open, ends } = await prompted(t, looks, 'New:', { before: ['one'], during: ['two'] });
+  assert.deepEqual([given, open], [['two and three', 'three'], ['New: three']]);
+  assert.deepEqual([ends[0]?.[0], ends[2]], ['gated_out', ['done', undefined]]);
+});
+
+test('lost.before: a model that takes over a failed script loses nothing by it either', async (t) => {
+  const { lab, feed } = await waiting(t);
+  await lab.make(watches('paid', bySlack, { budget: { perRunMicro: 100, perDayMicro: 1000 } }));
+  lab.scripts.answer = ({ input }) => {
+    if (input.automation === 'paid') throw new Error('it broke');
+    return { result: 'nothing' };
+  };
+  lab.b.worker.usual = (ctx) => {
+    ctx.commit((y) => {
+      ctx.takeInputs(y);
+      y.putCard({
+        ...{ kind: 'text', threadId: ctx.run.threadId, runId: ctx.run.id, createdBy: 'bot' },
+        ...{ labels: NO_LABELS, body: { markdown: 'The script broke.' } },
+      });
+    });
+    return { state: 'succeeded' };
+  };
+  feed.holds = without('one');
+  for (const key of KEYS) feed.add(key);
+  await lab.tell('message:slack');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.equal(lab.scripts.seen.filter((j) => j.input.automation === 'paid').length, 1);
+  assert.deepEqual([lab.runs().length, lab.told('text')], [1, ['The script broke.']]);
 });
 
 const byGithub: Trigger = {

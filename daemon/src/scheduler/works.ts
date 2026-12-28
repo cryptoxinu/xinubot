@@ -57,7 +57,7 @@ declare module '../host.ts' {
   }
 }
 
-interface WorkKeys {
+export interface WorkKeys {
   /** These wait for confirmation. A key already known to be gone belongs to neither list. */
   later?: readonly string[];
   /** The keys the work depended on, once it began. */

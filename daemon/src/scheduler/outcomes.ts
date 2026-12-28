@@ -52,11 +52,19 @@ import {
   patchStored,
   readOccurrence,
 } from './rows.ts';
-import { type Ended, type Wanted, hasOnlyLooked, isWithoutTools, queueRun, takePending } from './runs.ts';
+import {
+  type Ended,
+  type Wanted,
+  hasOnlyLooked,
+  isWithoutTools,
+  queueRun,
+  takeBefore,
+  takePending,
+} from './runs.ts';
 import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
-import type { Found } from './works.ts';
+import type { Found, WorkKeys } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
@@ -116,15 +124,8 @@ export class Outcomes {
 
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const given = { ...this.#split(t, asked, found.later) };
-    // The work was done without those that had gone before it began, so they are no part of what comes of it.
-    const { worked } = found;
-    if (worked !== undefined)
-      given.all = this.#without(
-        t,
-        given.all,
-        given.all.map((x) => x.key).filter((k) => !worked.includes(k)),
-      );
+    const given = this.#split(t, asked, found.later);
+    const before = goneBefore(given.all, found.worked);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
@@ -137,7 +138,7 @@ export class Outcomes {
     t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(labels), first.id]);
     const o = { ...first, labels };
     const f = { ...given, all: [o, ...others] };
-    const state = found.state === undefined ? {} : { state: found.state };
+    const kept = { ...(found.state === undefined ? {} : { state: found.state }), before };
     if (found.is === 'gate') {
       if (f.a.brief === true && (!found.wake || !this.#mayAskNow(t, f))) {
         this.#morning(t, f, [], found.sections ?? NO_SECTIONS);
@@ -149,10 +150,10 @@ export class Outcomes {
         return null;
       }
       const context = found.context === undefined ? {} : { context: found.context };
-      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...state });
+      return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...kept });
     }
     if (found.wake !== undefined)
-      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...state });
+      return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...kept });
     const job = findJob(f.a.job?.runner ?? '');
     const may = job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire';
     if (may !== 'fire') {
@@ -162,13 +163,15 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      const still = atDelivery(t, f);
+      // What the work was not given cannot stand in its words. A rebuilt card is asked for with all of them.
+      const notGiven = cards.length > 0 ? before : [];
+      const still = atDelivery(t, f, notGiven);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
       // A static report cannot drop just the part about a lost input. A rebuilt card can.
-      const lost = cards.length > 0 ? lostIn(still, f.all) : [];
+      const lost = cards.length > 0 ? lostIn(still, f.all, notGiven) : [];
       if (lost.length > 0) {
         // The others are told of all the same, by a new look that knows nothing of the one that has gone.
         f.all = this.#without(t, f.all, lost);
@@ -291,7 +294,7 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
+  failed(t: Tx, asked: Fired, reason: string, { later, worked }: WorkKeys = {}): string | null {
     const f = this.#split(t, asked, later);
     const [o] = f.all;
     if (o === undefined) return null;
@@ -332,6 +335,7 @@ export class Outcomes {
       a.script === undefined ? `The task “${a.task?.name ?? ''}”` : `This script:\n${a.script.source}\n\n`;
     return queueRun(this.#p, t, f, {
       task: `${code} failed (${reason}). Do its work this once, with the tools you have. Then say on the card what failed.`,
+      before: goneBefore(f.all, worked),
     });
   }
 
@@ -440,6 +444,7 @@ export class Outcomes {
     // Without its source nobody can say whether it still holds, so what came of it waits for that.
     if (isOver && s !== null && a !== null && isAwayNow(t, { s, a, all: foldedIn(t, o) })) return;
     const pending = takePending(t, o, o.id);
+    const before = takeBefore(t, o, o.id);
     if (e.state === null || s === null || a === null) {
       if (e.state !== null) deliveredBy(this.#p, t, o, e.runId);
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
@@ -447,7 +452,7 @@ export class Outcomes {
     const f = { s, a, all: foldedIn(t, o) };
     const isPlain = isOver && a.brief !== true && isWithoutTools(t, e.runId);
     const isAnswered = e.state === 'succeeded' || (e.state === 'nothing_to_do' && said !== '');
-    const still = isAnswered || isPlain ? atDelivery(t, f) : null;
+    const still = isAnswered || isPlain ? atDelivery(t, f, before) : null;
     if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
@@ -456,7 +461,7 @@ export class Outcomes {
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
     }
-    const lost = still === null ? [] : lostIn(still, f.all);
+    const lost = still === null ? [] : lostIn(still, f.all, before);
     if (lost.length > 0) {
       f.all = this.#without(t, f.all, lost);
       const shown = openResults(t, e.runId);
@@ -586,12 +591,26 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
-/** Those that have gone while others hold. A retry of a booking has its own key, apart from the firings that are checked. */
-const lostIn = (still: StillTrue & { isGone: boolean }, all: readonly Occurrence[]): string[] =>
-  still.isGone || still.unknown === true || retryOf(all[0]) !== undefined
-    ? []
-    : all.map((x) => x.key).filter((k) => !still.keys.includes(k) && !still.eventKeys?.includes(k));
+/** Those that had gone before the work began, so that it knows nothing of them. */
+const goneBefore = (all: readonly Occurrence[], worked: readonly string[] | undefined): string[] =>
+  worked === undefined ? [] : all.map((x) => x.key).filter((k) => !worked.includes(k));
+const atDelivery = (t: Tx, { s, a, all }: Fired, before: readonly string[]) => {
+  const keys = triggerKeys(t, a, all).filter((k) => !before.includes(k));
+  return recheck(t, s, a, keys, 'delivery');
+};
+/**
+ * All that have gone, once one of those that the work was given has, and others hold. A retry of a booking has its own key,
+ * apart from the firings that are checked.
+ */
+function lostIn(
+  still: StillTrue & { isGone: boolean },
+  all: readonly Occurrence[],
+  before: readonly string[],
+): string[] {
+  if (still.isGone || still.unknown === true || retryOf(all[0]) !== undefined) return [];
+  const gone = all.map((x) => x.key).filter((k) => !still.keys.includes(k) && !still.eventKeys?.includes(k));
+  return gone.every((k) => before.includes(k)) ? [] : gone;
+}
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

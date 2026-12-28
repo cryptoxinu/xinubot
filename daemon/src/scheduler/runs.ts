@@ -26,6 +26,8 @@ export interface Wanted {
   context?: string;
   /** Saved once the run ends well. */
   state?: Json;
+  /** The keys of what had gone before it, of which it is told nothing. */
+  before?: readonly string[];
 }
 
 /** One run of a model for this firing, in a session of its own (rules 16 and 19). The engine takes it after the commit. */
@@ -63,7 +65,8 @@ export function queueRun(
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
-  if (w.state !== undefined) keepPending(p, t, s, o.id, w.state);
+  if (w.state !== undefined) keep(p, t, s, pendingKey(o.id), t.clean(JSON.stringify(w.state), null));
+  if (w.before?.length) keep(p, t, s, beforeKey(o.id), JSON.stringify(w.before));
   return id;
 }
 
@@ -109,12 +112,11 @@ export function hasOnlyLooked(r: Reader, tools: readonly Tool[], runId: string):
 }
 
 const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
-function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, state: Json): void {
+const beforeKey = (occurrenceId: string): string => `before:${occurrenceId}`;
+function keep(p: Parts, t: Tx, id: AutomationId, stream: string, position: string): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([
-    ...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state), null), p.clock.now()],
-  ]);
+  ).run([stateAccount(id), stream, position, p.clock.now()]);
 }
 /** What the check before this run has found, for whoever reads what the run makes of it. Null for any other run. */
 export function pendingOf(r: Reader, run: { id: string }): Json | null {
@@ -131,8 +133,13 @@ export function pendingOf(r: Reader, run: { id: string }): Json | null {
   return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
 }
 /** What was to be saved when that run ended well, and takes it away. */
-export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
-  const at = [stateAccount(id), pendingKey(occurrenceId)];
+export const takePending = (t: Tx, id: AutomationId, occurrenceId: string): Json | undefined =>
+  take(t, id, pendingKey(occurrenceId));
+/** The keys of what had gone before that run began, and takes them away. */
+export const takeBefore = (t: Tx, id: AutomationId, occurrenceId: string): string[] =>
+  (take(t, id, beforeKey(occurrenceId)) ?? []) as string[];
+function take(t: Tx, id: AutomationId, stream: string): Json | undefined {
+  const at = [stateAccount(id), stream];
   const row = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at);
   if (row === undefined) return undefined;
   t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run(at);
