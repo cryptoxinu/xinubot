@@ -67,6 +67,25 @@ export function forgetFiles(t: Tx, ids: readonly string[]): void {
   for (const id of ids) for (const s of [entries, file]) s.run([id]);
 }
 
+/** An old backup may have only the action of the original edit. Its id alone lasts as long as the repeat. */
+export const REPEATED_ACTION = 'doc_repeated:';
+
+/** Before deleting the later conversation, keep the fact of a repeat with the original. No words or ids of the later one. */
+export function keepRepeats(t: Tx, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const used = `SELECT j.value FROM doc_edits e, json_each(e.online, '$.again') j
+                WHERE e.id IN ${REFS} AND e.online ->> '$.sentAt' IS NOT NULL`;
+  const refs = JSON.stringify(ids);
+  t.prepare(
+    `UPDATE doc_edits SET online = json_set(online, '$.isRepeated', json('true'))
+     WHERE online IS NOT NULL AND id IN (${used})`,
+  ).run([refs]);
+  t.prepare(
+    `INSERT OR IGNORE INTO meta (key, value, created_at)
+     SELECT '${REPEATED_ACTION}' || id, '1', created_at FROM actions WHERE id IN (${used})`,
+  ).run([refs]);
+}
+
 /**
  * What a purge takes out of the documents, also while this module is off (L45, rule 14). While it is on, its own place for
  * `doc_files` takes the turn of this one, as it also stops a file that is being read just then.
@@ -86,6 +105,9 @@ export const documentRows: RowPlace[] = [
     },
     ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'] },
     goes: `${ofRunsThatGo('doc_edits')} UNION ${OPEN_OF_EDITS}`,
-    remove: 'DELETE FROM doc_edits WHERE id = :key',
+    remove(t, ids) {
+      keepRepeats(t, ids);
+      t.prepare(`DELETE FROM doc_edits WHERE id IN ${REFS}`).run([JSON.stringify(ids)]);
+    },
   },
 ];
