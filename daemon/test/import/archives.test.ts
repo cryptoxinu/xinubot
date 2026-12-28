@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { namesByKey } from '../../src/bots/import/chats/begins.ts';
 import { countedIn } from '../../src/bots/import/chats/counted.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
@@ -233,26 +233,49 @@ for (const { scenario, limited, dryRun, expires } of [
   });
 }
 
+async function refreshedUpload(t: TestContext) {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const zip = oldZip({ [path]: originalFile, [other]: file(safe) });
+  const archive = await x.upload(zip);
+  const preview = await x.bring({ archive, dryRun: true });
+  assert.equal(preview.state, 'ready');
+  x.d.later(SWEEP_AGE_MS / 2);
+  assert.equal(await x.upload(zip), archive);
+  x.d.later(SWEEP_AGE_MS / 2 + 1_000);
+  x.d.host.port('importers').tidy('folder');
+  await x.d.host.port('blobs').sweep(SWEEP_AGE_MS);
+
+  const closed = 'SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL AND source_blob IS NULL';
+  assert.equal(x.count(closed, preview.id), 1);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
+  assert.equal((await x.d.phone.raw('GET', `/blobs/${archive}`)).status, 200);
+  await assert.rejects(x.keepChats(preview.id), conflict('folder_gone'));
+  return { x, archive, preview, closed };
+}
+
+test('chats.archives: an expired preview identifies a refreshed upload after receipt expiry', async (t) => {
+  const { x, archive, preview } = await refreshedUpload(t);
+  const receipt = "SELECT count(*) FROM meta WHERE key GLOB 'blob_upload:*:' || ?";
+  assert.equal(x.count(receipt, archive), 1);
+  x.d.later(SWEEP_AGE_MS / 2);
+  // Another upload forgets old receipts before the next sweep of the files.
+  const separate = await x.upload(oldZip({ [other]: file(safe) }));
+  assert.equal(x.count(receipt, archive), 0);
+  const marked = "SELECT count(*) FROM imports WHERE id = ? AND known_by ->> '$.root' IS NOT NULL";
+  assert.equal(x.count(marked, preview.id), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false], 'purge after receipt expiry');
+  assert.deepEqual(hasArchive(x, separate), [1, true]);
+  const control = await x.bring({ archive: separate, space: 'personal' });
+  assert.equal((await x.keepChats(control.id)).report.chats?.kept, 1);
+});
+
 for (const personal of [true, false]) {
   const when = personal ? 'after a later personal count' : 'before another count';
   test(`chats.archives: an expired preview identifies a refreshed upload ${when}`, async (t) => {
-    const x = await importStart(t);
-    await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
-    const zip = oldZip({ [path]: originalFile, [other]: file(safe) });
-    const archive = await x.upload(zip);
-    const preview = await x.bring({ archive, dryRun: true });
-    assert.equal(preview.state, 'ready');
-    x.d.later(SWEEP_AGE_MS / 2);
-    assert.equal(await x.upload(zip), archive);
-    x.d.later(SWEEP_AGE_MS / 2 + 1_000);
-    x.d.host.port('importers').tidy('folder');
-    await x.d.host.port('blobs').sweep(SWEEP_AGE_MS);
-
-    const closed = 'SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL AND source_blob IS NULL';
-    assert.equal(x.count(closed, preview.id), 1);
-    assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
-    assert.equal((await x.d.phone.raw('GET', `/blobs/${archive}`)).status, 200);
-    await assert.rejects(x.keepChats(preview.id), conflict('folder_gone'));
+    const { x, archive, preview, closed } = await refreshedUpload(t);
     const later = personal ? await x.bring({ archive, space: 'personal' }) : undefined;
     const separate = await x.upload(oldZip({ [other]: file(safe) }));
     const control = await x.bring({ archive: separate, space: 'personal' });
