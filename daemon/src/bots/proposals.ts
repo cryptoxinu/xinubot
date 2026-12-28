@@ -18,6 +18,7 @@ import { requireTheirs } from '../gateway/held.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import type { idMaker } from '../ids.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { hasSpokenSince } from '../policy/owners-run.ts';
 import { openCardsOf, settleCards } from '../policy/proposal-cards.ts';
 import type { OwnerAuthority } from '../policy/types.ts';
 import type { CallContext, Clock, Redactor } from '../ports.ts';
@@ -104,7 +105,10 @@ export type Resolve = Omit<Accepted, 'deviceId'> & {
 export interface Proposals {
   /** In `wire`, through `Host.extend`. */
   addApplier(a: ProposalApplier): void;
-  /** The same open proposal is there once. `conflict` for one that the owner has rejected before. */
+  /**
+   * The same open proposal is there once. `conflict` for one that the owner has rejected before, unless they have said
+   * something since in the work that asks now: an earlier no never stands in the way of a later order.
+   */
   queue(t: Tx, d: ProposalDraft): string;
   find(r: Reader, id: string): Proposal | null;
   /** Those that wait, of one kind. */
@@ -167,9 +171,11 @@ export class ProposalQueue implements Proposals {
     requireNoValueIn(this.#o.redactor(), change, target, (path) => this.#o.inForce(t, path));
     const now = this.#o.clock.now();
     const same = sameBefore(t, digestOf(d), source.threadId);
-    if (same?.['state'] === 'rejected')
-      throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
-    if (same !== undefined) {
+    if (same?.['state'] === 'rejected') {
+      // A value that was read somewhere is no order, and reading it again does not bring it back.
+      if (d.kind === 'tracker_field' || !hasSpokenSince(t, source.runId, String(same['id'])))
+        throw new XinuError('conflict', 'the owner did not want this before', { reason: 'rejected_before' });
+    } else if (same !== undefined) {
       const id = String(same['id']);
       t.prepare('UPDATE proposals SET wanted_count = wanted_count + 1, last_wanted_at = ? WHERE id = ?').run([
         now,
@@ -415,7 +421,7 @@ export class ProposalQueue implements Proposals {
 
 /**
  * The same wish, open or rejected, as far as the chat that asks now may know of it: what was asked in the other space, or
- * in a chat that is private to a device, is news to every other one.
+ * in a chat that is private to a device, is news to every other one. Of several that were rejected the last one counts.
  */
 function sameBefore(t: Tx, digest: string, threadId: string | undefined): Row | undefined {
   const chat = t.prepare('SELECT space, private_to FROM threads WHERE id = ?');
@@ -423,7 +429,7 @@ function sameBefore(t: Tx, digest: string, threadId: string | undefined): Row | 
   return t
     .prepare(
       `SELECT id, state, json_extract(source, '$.threadId') AS chat FROM proposals
-       WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state, id`,
+       WHERE digest = ? AND state IN ('open', 'rejected') ORDER BY state, CASE state WHEN 'open' THEN id END, id DESC`,
     )
     .all([digest])
     .find(({ chat: id }) => {

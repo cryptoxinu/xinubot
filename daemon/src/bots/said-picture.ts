@@ -1,11 +1,9 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
-import { type Reader, findRun, meta } from '../engine/rows.ts';
+import { type Reader, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { IN_HAND } from '../gateway/owner-act.ts';
-import { HIDDEN } from '../memory/tombstones.ts';
 import type { DrawnPhoto } from '../pictures/desk.ts';
-import { isBegunByOwner } from '../policy/steps.ts';
+import { type OwnersRun, ownersRun } from '../policy/owners-run.ts';
 import type { Clock } from '../ports.ts';
 import { SWEEP_AGE_MS } from '../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -41,34 +39,6 @@ export interface SaidPictureParts {
   edits: Edits;
   draw: (blob: string) => Promise<DrawnPhoto>;
 }
-
-/** The message with which the owner began something, and the device in their hand that it came from. */
-interface OwnersRun {
-  threadId: string;
-  deviceId: string;
-}
-/**
- * Whether a message of the owner began this work, by itself or through the bot that passed it on. What they said is not
- * read: a picture harms nobody and has "Undo". Null for a mail, a page or a schedule that began it. Nothing else here asks
- * whose run it is.
- */
-export function ownersRun(r: Reader, runId: string): OwnersRun | null {
-  let run = findRun(r, runId);
-  for (let n = 0; n < MOST_ABOVE && run?.parentId !== undefined; n += 1) run = findRun(r, run.parentId);
-  // One that was taken up again has the message at the run before it.
-  const first = run === null || !run.attended ? null : findRun(r, run.rootId);
-  if (run === null || first === null || !isBegunByOwner(r, first)) return null;
-  const row = r
-    .prepare(
-      `SELECT m.device_id FROM messages m WHERE m.run_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner'
-         AND m.id NOT IN (${HIDDEN})
-         AND m.device_id IN (SELECT id FROM devices WHERE ${IN_HAND} AND disowned_at IS NULL) ORDER BY m.n DESC LIMIT 1`,
-    )
-    .get([run.id, first.id]);
-  return row === undefined ? null : { threadId: run.threadId, deviceId: String(row['device_id']) };
-}
-/** Work is passed on a few times at most. */
-const MOST_ABOVE = 20;
 
 /** The pictures of the newest message of the owner in this talk that has any, from the last day. */
 function sentPictures(r: Reader, threadId: string, now: number): string[] {

@@ -196,6 +196,44 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
   });
 });
 
+test('proposal.said_again: an earlier no does not stand in the way of what the owner says later', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada');
+  const thread = b.thread('work', 'ada');
+  const ask = async (w: Awaited<ReturnType<typeof b.atWork>>, path: string, newText: string) => {
+    const baseCommit = b.commitOf(`bots/ada/${path}`);
+    const args = { bot: 'ada', path, newText, baseCommit, reason: 'You said so' };
+    const { said } = await b.result(w, 'propose_edit', args);
+    const { proposalId, pendingId } = said as { proposalId?: string; pendingId?: string };
+    return proposalId ?? pendingId ?? assert.fail(JSON.stringify(said));
+  };
+  const soul = (w: Awaited<ReturnType<typeof b.atWork>>) => ask(w, 'SOUL.md', 'Ada is brief.\n');
+  const first = await b.atWork({ thread });
+  const no = await soul(first);
+  await b.clock.advance(1000);
+  await b.reject(no);
+  // The bot by itself does not ask twice, and neither does a schedule.
+  await assert.rejects(soul(first), codeIs('conflict'));
+  await first.end();
+  await b.clock.advance(1000);
+  const timed = await b.atWork({ thread, source: 'automation' });
+  await assert.rejects(soul(timed), codeIs('conflict'));
+  await timed.end();
+
+  const second = await b.atWork({ thread, words: 'All right, make that change after all' });
+  const again = await soul(second);
+  assert.notEqual(again, no);
+  // The last no counts, and not the first one.
+  await b.clock.advance(1000);
+  await b.reject(again);
+  await assert.rejects(soul(second), codeIs('conflict'));
+  await second.end();
+  await b.clock.advance(1000);
+  const third = await b.atWork({ thread, words: 'I do want it' });
+  await b.accept(await soul(third), { plain: true });
+  assert.equal(b.text('bots/ada/SOUL.md'), 'Ada is brief.\n');
+});
+
 test('recipe.export_filter', async (t) => {
   const b = await botsStart(t);
   await b.made('ada', { spaces: ['work', 'personal'] });
