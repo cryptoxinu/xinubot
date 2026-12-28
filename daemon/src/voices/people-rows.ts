@@ -33,13 +33,15 @@ export function confirm(
 function personAt(t: Tx, o: PeopleParts, p: { space: string; handle: string; name?: string }): string {
   const there = peopleOf(t, p.space).find((x) => x.handles.some((h) => sameHandle(h, p.handle)));
   if (there !== undefined) return there.id;
-  const made = o.people()?.ensure(t, { space: p.space }, handleFrom(p.handle), p.name ?? null, 'owner');
-  if (made != null) return made.entityId;
+  // The name stands in the message or in what a bot made of it. The owner says who this address is, and has typed no name.
+  const handle = handleFrom(p.handle);
+  const made = o.people()?.ensure(t, { space: p.space }, handle, p.name ?? null, 'agent');
+  if (made != null) return o.people()?.give(t, made.entityId, handle).entityId ?? made.entityId;
   const id = o.newId('ent');
   const labels = { spaces: [p.space], private: false, untrusted: false, privateSources: [] };
   t.prepare(
     `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
-     VALUES (?, ?, 'person', ?, ?, 0, 'owner', ?, ?)`,
+     VALUES (?, ?, 'person', ?, ?, 0, 'agent', ?, ?)`,
   ).run([id, p.space, p.name ?? p.handle, JSON.stringify([p.handle]), JSON.stringify(labels), o.clock.now()]);
   return id;
 }

@@ -722,12 +722,15 @@ function leftOf(x: Original, accounts: readonly string[]): Original | null {
   const privateSources = x.labels.privateSources.filter((s) => !isGone(s));
   // Whoever told of them besides is still there, or there is nobody who did.
   const isTold = privateSources.length > 0;
-  const entries = all.filter((h) => isKnown || isTold || (!isAgain && isOfCard(h)));
+  // What the owner said of an address holds without any book.
+  const entries = all.filter((h) => isKnown || isTold || h.given === true || (!isAgain && isOfCard(h)));
   const left = {
     ...{ ...x, entries, cardNames, origin, beforeCard: isAgain ? null : x.beforeCard },
     labels: { ...x.labels, untrusted: x.labels.untrusted || origin === 'untrusted', privateSources },
   };
-  if (isOwners || (entries.length > 0 && others.includes(x.name))) return left;
+  // No card has ever named them, and the owner has said who they are.
+  const isConfirmed = origin === 'agent' && !isAgain && entries.some((h) => h.given === true);
+  if (isOwners || isConfirmed || (entries.length > 0 && others.includes(x.name))) return left;
   const [first] = entries;
   return first === undefined ? null : { ...left, name: others[0] ?? first.value };
 }
