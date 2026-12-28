@@ -155,11 +155,12 @@ export class WaitingMail {
     const some = found.slice(0, MOST_THREADS);
     for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
     const remembered = [...told];
-    const { limits, isNew } = limitsNow(
-      before,
-      [...unread.map((a) => `unread:${a.id}`), ...cut.map((a) => `cut:${a.id}`)],
-      i.now,
-    );
+    // The owner can sign in again to one that cannot be read, so that is not said just once.
+    const weekly = unread.map((a) => `unread:${a.id}`);
+    const { limits, isNew } = limitsNow(before, [...weekly, ...cut.map((a) => `cut:${a.id}`)], i.now, {
+      weekly,
+      isTold: some.length > 0,
+    });
     const state: State = {
       ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
       scoped: true,
