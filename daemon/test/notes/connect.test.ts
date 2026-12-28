@@ -179,6 +179,13 @@ test('notes.mac_changed: a Mac or an account that is gone brings the guide back,
   assert.equal((await look(x, id)).status, 'connected');
 });
 
+test('notes.one_signature: the connection describes the single signature it needs', async (t) => {
+  const x = await notesDesk(t);
+  const service = (await x.phone.list()).services.find((s) => s.id === 'apple_notes');
+  assert.match(service?.note ?? '', /Not tried by us yet/);
+  assert.doesNotMatch(service?.note ?? '', /sign twice/);
+});
+
 test('notes.resume: a signature in another space leaves a fresh choice on the waiting Mac', async (t) => {
   const x = await notesDesk(t);
   const { id } = await x.phone.add('apple_notes', 'work');
@@ -205,6 +212,14 @@ test('notes.one_space: a setting cannot put a Mac account in two spaces', async 
   await assert.rejects(x.d.phone.change('POST', '/policy/pending', { items: [item] }), {
     code: 'invalid_argument',
   });
+});
+
+test('notes.same_sheet: two connections cannot claim the same Mac account together', async (t) => {
+  const x = await notesDesk(t);
+  const rows = [await x.phone.add('apple_notes', 'personal'), await x.phone.add('apple_notes', 'work')];
+  const value = { v: 1, mac: { id: x.mac.device.id, name: 'Desk' }, accounts: [{ ...CLOUD }] };
+  const items = rows.map(({ id }) => ({ kind: 'thing_setting', key: notesKey(id), value }));
+  await assert.rejects(x.d.phone.change('POST', '/policy/pending', { items }), { code: 'invalid_argument' });
 });
 
 test('notes.tidy: only the signature of a connection that disappeared is cleared', async (t) => {
