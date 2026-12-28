@@ -126,13 +126,19 @@ private struct DraftView: View {
         }
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
         if !target.to.allSatisfy(\.isEmpty) {
-          AddressRow("To", MarkedText.attributed(names(target.to)))
+          people("To", target.to, id: "to")
         }
         if !target.copies.isEmpty {
-          AddressRow("Copy", MarkedText.attributed(names(target.copies)))
+          people("Copy", target.copies, id: "copy")
         }
         if !target.hidden.isEmpty {
-          AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
+          people("Hidden copy", target.hidden, id: "hidden")
+        }
+        let count = target.to.count + target.copies.count + target.hidden.count
+        if count > 1, !target.to.contains(where: \.isEmpty) {
+          Text(verbatim: ActionWords.oneYes(count)).font(Letters.second)
+            .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.s)
         }
       }
       Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
@@ -157,13 +163,23 @@ private struct DraftView: View {
     }
   }
 
+  @ViewBuilder
+  private func people(_ label: LocalizedStringKey, _ handles: [String], id: String) -> some View {
+    let people = names(handles)
+    if FirstOfMany.isLong(people) {
+      FactRow(Text(label)) { FirstOfMany(people, id: "draft.people.\(id)") }
+        .accessibilityElement(children: .contain)
+    } else {
+      AddressRow(label, MarkedText.attributed(people.joined(separator: "\n")))
+    }
+  }
+
   /// The whole address, always, with the name beside it.
-  private func names(_ handles: [String]) -> String {
+  private func names(_ handles: [String]) -> [String] {
     handles.map { handle in
       let name = model.draft.recipients.first { $0.handle == handle }?.name
       return name.map { "\($0)\n\(handle)" } ?? handle
     }
-    .joined(separator: "\n")
   }
 }
 
