@@ -986,7 +986,7 @@ test('policy.ordered: the reader has its time for all that it does, also for fin
       stepId: 'stp',
       labels: PRIVATE,
     },
-    ...{ said: [{ id: 'msg', text: WORDS }], tool: 'mcp:tickets:create', operation: 'call', out },
+    ...{ said: [{ id: 'msg', text: WORDS, at: 0 }], tool: 'mcp:tickets:create', operation: 'call', out },
   }).then((x) => (answer = x));
   await clock.advance(7_999);
   assert.equal(answer, 'still waiting');

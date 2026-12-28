@@ -208,14 +208,9 @@ both(
       book.calendar({ name, seenBy: [{ address: KIM, role: 'reader' }] }),
     );
     if (a === undefined || b === undefined) return assert.fail();
-    let w = await x.atWork();
+    const w = await x.atWork();
     let n = 0;
-    // Each in a chat of its own: what was read from a calendar in one is private there, and that is another question.
-    const into = async (calendarId: string): Promise<Said> => {
-      await w.end();
-      w = await x.atWork();
-      return make(x, w, `Event ${(n += 1)}`, { calendarId });
-    };
+    const into = (calendarId: string): Promise<Said> => make(x, w, `Event ${(n += 1)}`, { calendarId });
     const first = await into('Team');
     assert.deepEqual(floorsOf(x, first), ['floor.shared_calendar']);
     assert.deepEqual(x.actionOf(first).decision.choices, ['once', 'always', 'deny']);
@@ -761,10 +756,8 @@ both(
     const signs = await x.atWork();
     const first = await make(x, signs, 'Plan', shares);
     assert.ok(isDone(await x.answer(signs, first, 'always')));
-    // The answer of the calendar is private too, so the next one in this chat is a question about that alone.
-    const next = await make(x, signs, 'Next', shares);
-    assert.ok(asks(next) && rulesOf(x, next).includes('tight.disclosure'), textOf(next));
-    await deny(x, signs, next);
+    // The answer of the calendar held nothing but what this chat had written, so the yes covers the next one here too.
+    assert.ok(isDone(await make(x, signs, 'Next', shares)));
     await signs.end();
     const go = async (w: AtWork, title: string, more: JsonObject = {}): Promise<Said> =>
       make(x, w, title, { ...more, notes: 'The results of the blood test were fine' });

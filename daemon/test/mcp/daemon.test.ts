@@ -114,7 +114,8 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
       questions.push(asked);
       const message = [...asked.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
       const quoted = { act: 'Add', receivers: ['Tickets'], content: ['Red'] };
-      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now' }));
+      const noEvent = { begins: [], invites: '' };
+      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now', ...noEvent }));
     },
     { web },
   );

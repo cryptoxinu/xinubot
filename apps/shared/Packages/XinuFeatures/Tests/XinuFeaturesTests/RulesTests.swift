@@ -256,6 +256,7 @@ import XinuVerify
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
+    #expect(said("floor.invitation", reaches: true).contains("your own message told the bot"))
     #expect(said("full_access.asks.new", isFull: true).contains("more than you signed for"))
     for id in ["ask_first", "unattended_cap"] {
       #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
