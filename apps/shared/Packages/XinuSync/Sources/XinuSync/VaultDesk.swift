@@ -489,9 +489,13 @@ public final class VaultDesk {
   /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
   @discardableResult
   public func save(_ given: VaultGivenItem) async throws -> VaultChip {
+    try await saveForm(given).chip
+  }
+
+  private func saveForm(_ given: VaultGivenItem) async throws -> VaultAddAnswer {
     let answer = try await add(["item": try json(given)])
     leftOut[answer.chip.item] = answer.leftOut
-    return answer.chip
+    return answer
   }
 
   /// What was typed into "Add to the vault". Where it is the new value of an item that was on "Always", the owner signs that
@@ -502,16 +506,21 @@ public final class VaultDesk {
     _ given: VaultGivenItem, reason: (VaultItem) -> String
   ) async throws -> VaultChip {
     let before = content.opens ? content.items.filter { $0.choice == .always } : []
-    let chip = try await save(given)
-    if let old = before.first(where: { $0.id == chip.item }) {
-      try? await chooseAgain(old, reason: reason(old))
+    let saved = try await saveForm(given)
+    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip.item }),
+      version > old.version
+    {
+      // Saving already succeeded. Without a fresh signature the item stays on “Ask me”.
+      try? await chooseAgain(old, version: version, reason: reason(old))
     }
-    return chip
+    return saved.chip
   }
-  private func chooseAgain(_ old: VaultItem, reason: String) async throws {
+  private func chooseAgain(_ old: VaultItem, version: Int, reason: String) async throws {
     let new = (try await get("/vault/items/\(old.id)") as VaultItemAnswer).item
-    guard new.version != old.version, new.choice == .ask, new.kind == old.kind,
-      new.space == old.space, new.places == old.places
+    var expected = VaultWish(of: old)
+    expected.choice = .ask
+    guard new.id == old.id, new.version == version, new.count == old.count + 1,
+      new.kind == old.kind, new.space == old.space, VaultWish(of: new) == expected
     else { return }
     try await choose(VaultWish(of: old), for: new, reason: reason)
   }

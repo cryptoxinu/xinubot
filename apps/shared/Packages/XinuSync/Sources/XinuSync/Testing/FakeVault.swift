@@ -202,8 +202,9 @@
 
     /// The same set on another Mac: nothing is on "Always", and Xinu Host has other keys and no key of the owner.
     mutating func restore() {
-      wereAlways = kept.map(\.item).filter { $0.choice == .always }.map(\.id)
+      // A restore leaves earlier open notices in place, including those for a new value.
       for index in kept.indices where kept[index].item.choice == .always {
+        wereAlways.append(kept[index].item.id)
         kept[index].item.choice = .ask
       }
       (ways, hostOwner, asks) = ([:], nil, [:])
@@ -506,14 +507,19 @@
       let user = values.first { $0.name == "user" }?.value
       if let user, let site,
         let index = room.kept.firstIndex(where: {
-          $0.item.kind == kind && $0.item.places == site
+          $0.item.kind == kind && $0.item.space == (request.item?.space ?? "personal")
+            && $0.item.places == site
             && $0.values.contains { $0.name == "user" && $0.value == user }
         })
       {
-        try room.renew(index, values, at: time)
+        let previous = room.kept[index].values
+        let same = values.allSatisfy { field in
+          previous.contains { $0.name == field.name && $0.value.utf8.elementsEqual(field.value.utf8) }
+        }
+        if !same { try room.renew(index, values, at: time) }
         let (chip, version) = (Self.chip(room.kept[index].item), room.kept[index].item.version)
         append(.vaultChanged(VaultChanged(chip: chip, version: version)), in: nil)
-        return VaultAddAnswer(chip: chip)
+        return VaultAddAnswer(chip: chip, version: room.omitsSavedVersion ? nil : version)
       }
       let item = VaultItem(
         id: id("itm"), space: request.item?.space ?? "personal", kind: kind,
@@ -524,7 +530,9 @@
         places: site ?? [], everyBot: true, bots: [], version: 1, choice: .ask, count: 0,
         isProvisional: room.ownerPub == nil, uses: 0, createdAt: time, updatedAt: time)
       try keep(item, values)
-      return VaultAddAnswer(chip: Self.chip(item), leftOut: title == typed ? nil : ["title"])
+      return VaultAddAnswer(
+        chip: Self.chip(item), version: room.omitsSavedVersion ? nil : item.version,
+        leftOut: title == typed ? nil : ["title"])
     }
   }
 #endif
