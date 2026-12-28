@@ -579,11 +579,12 @@ export class Pipeline {
             threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
           ).catch(failed('thread'));
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
-    const target = whole || replyOnX
-      ? await Promise.resolve(
-          targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
-        ).catch(failed('target'))
-      : null;
+    const target =
+      whole || replyOnX
+        ? await Promise.resolve(
+            targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
+          ).catch(failed('target'))
+        : null;
     store().tx((t) => {
       let there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;

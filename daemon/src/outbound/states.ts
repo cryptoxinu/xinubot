@@ -127,12 +127,17 @@ export class DraftStates {
     };
     const changed = said?.changed;
     const reopened = { ...d, context, state: 'open' as const, actionId: null };
-    this.#o.drafts().save(t, changed === undefined ? reopened : {
-      ...reopened,
-      target: changed.target as unknown as Json,
-      context: { ...context, shown: changed.shown },
-      rev: d.rev + 1,
-    });
+    this.#o.drafts().save(
+      t,
+      changed === undefined
+        ? reopened
+        : {
+            ...reopened,
+            target: changed.target as unknown as Json,
+            context: { ...context, shown: changed.shown },
+            rev: d.rev + 1,
+          },
+    );
   }
 
   sent(t: Tx, d: Draft, a: Action): void {

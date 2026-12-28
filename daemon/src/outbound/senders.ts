@@ -44,7 +44,10 @@ export interface Sender {
   /** Proof by our own record that nothing of this very action has left. */
   leftNothing?(a: Action): Promise<boolean>;
   /** Why the service did not take it, for the card of the draft that is open again. */
-  whyNot?(r: Reader, a: Action): {
+  whyNot?(
+    r: Reader,
+    a: Action,
+  ): {
     words: string;
     canSend?: CanSend;
     /** A new version of the post that this answers needs a new review. */
