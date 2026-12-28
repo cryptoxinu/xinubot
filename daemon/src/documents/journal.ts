@@ -472,9 +472,10 @@ export class EditJournal {
         )
         .all() as { id: string }[];
       for (const { id } of over) this.#letGoOfBase(t, id);
+      const before = sureTime(t, clock.now());
       const old = t
         .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
-        .all([sureTime(t, clock.now())]);
+        .all([before]);
       for (const { id } of old as { id: string }[]) {
         this.#letGo(t, id);
         t.prepare(
@@ -495,7 +496,7 @@ export class EditJournal {
       this.#remove(t, ids);
       t.prepare('DELETE FROM meta WHERE key GLOB ? AND created_at <= ?').run([
         `${REPEATED_ACTION}*`,
-        clock.now() - KEPT_DAYS * DAY_MS,
+        before - KEPT_DAYS * DAY_MS,
       ]);
     });
   }
