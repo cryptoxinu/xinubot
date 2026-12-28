@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The plug-ins of the owner as the daemon has them now. The app keeps none of it, and every change is one of the daemon:

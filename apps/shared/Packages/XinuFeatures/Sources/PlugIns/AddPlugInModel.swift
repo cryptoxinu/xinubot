@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// From a folder, an archive or a link to a plug-in that waits for the signature. Nothing is installed here.

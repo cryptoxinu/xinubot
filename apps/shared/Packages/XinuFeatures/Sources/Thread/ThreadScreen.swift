@@ -284,7 +284,7 @@ public struct ThreadScreen: View {
       for _ in 0..<5 {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, follows, isCovered, scroll == .idle, wanted == nil else { return }
-        shift(to: inView.end)
+        shift(to: inView.endOffset)
       }
     }
     .onChange(of: Compat.growth) { macEnd.grows() }
@@ -310,7 +310,7 @@ public struct ThreadScreen: View {
       isAtEnd = edges.isAtEnd
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
-      inView.end = edges.end + edges.top
+      inView.endOffset = edges.end + edges.top
       correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {

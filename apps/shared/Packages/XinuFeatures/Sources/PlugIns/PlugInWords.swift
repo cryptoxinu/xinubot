@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What the app says about plug-ins. Every word of their authors stands apart from these.
 enum PlugInWords {
