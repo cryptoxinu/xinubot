@@ -539,6 +539,7 @@ public final class Client {
         // A wipe may have begun meanwhile.
         if case .locked = self.phase {
           self.resting = workspace
+          if let stage = workspace.openSignIn { await workspace.dropSignIn(stage) }
           return await workspace.left()
         }
       }
@@ -950,6 +951,15 @@ public final class Client {
   }
 
   // MARK: Wipe
+
+  /// How many things in the vault can be seen on this device alone, so that the owner knows it before it goes. Without the
+  /// Mac it is not known, which is nil.
+  public func seenOnlyHere() async -> Int? {
+    guard case .open(let workspace) = phase, workspace.link.isLive, let desk = workspace.secrets,
+      let own = desk.ownDevice
+    else { return nil }
+    return await desk.seenOnly(on: own)
+  }
 
   /// "Unpair". The Mac hears it first, so that it forgets this device and where its notices went. Where it cannot be
   /// reached, or does not take it, this device goes all the same: the owner may be about to give it away.

@@ -1,3 +1,4 @@
+import type { SignInNext } from '@xinu/proto';
 import type { SignInFailure } from '../browser/types.ts';
 
 /** What the owner reads of a sign-in. One sentence for each end, and never a word of the page. */
@@ -24,6 +25,17 @@ const WHY: Readonly<Record<SignInFailure, string>> = {
   not_kept_yet: 'There is no login for this site in your vault.',
 };
 export const wordsOf = (why: SignInFailure): string => WHY[why];
+
+/** What the sheet offers after each of them. The card stays open for all but `anew` and `leave`. */
+const NEXT: Readonly<Record<SignInFailure, SignInNext>> = {
+  ...{ needs_code: 'code', to_confirm: 'done' },
+  ...{ denied: 'again', expired: 'again', rejected: 'again', host_locked: 'again', cancelled: 'again' },
+  ...{ page_changed: 'again', not_kept_yet: 'again' },
+  ...{ needs_owner: 'page', wrong_page: 'page', unsafe_page: 'page', no_form: 'page', new_account: 'page' },
+  ...{ unconfirmed: 'page', flow_changed: 'page' },
+  ...{ challenge_lost: 'anew', account_changed: 'anew', replaced: 'leave' },
+};
+export const nextOf = (why: SignInFailure): SignInNext => NEXT[why];
 /** For `unconfirmed` at the limit of code attempts. */
 export const CODES_SPENT =
   'You reached the code attempt limit. Check the page to see if you’re signed in, or sign in again.';

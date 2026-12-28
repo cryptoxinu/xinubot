@@ -10538,6 +10538,38 @@ twice the tokens, so a bot that had been given nothing wrong could not begin a c
 
 *Tests:* `prefix.long`, `limits`, `rules.room`, `rules.whole`, `rules.every_way`, `daemon.long_texts`.
 
+**R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
+thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
+is removed opens nothing to another. But nobody loses sight of such a thing without being told.
+
+1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
+   that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known. The
+   audit log keeps its rows about such a thing from the others too, also once it is removed.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it. It says
+   the same before a device unpairs itself. When the number does not come it says that it is not known, and the device can
+   go all the same: a lost one does not wait. A command line and a device in question are not told it.
+3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
+   when there is another one. The list of the vault says it for as long as it is so.
+4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
+   the same ones any more nothing is shown, and the owner looks again. While its device is there nothing of it can be shown
+   this way. The talk stays closed, and so does every stand-in in it.
+5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
+   saved, without its chip. The answer tells a thing that another device shows from one that none does (`unseen`), so that
+   nobody is sent to a device that is gone.
+6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
+   again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
+   them as what they chose before. Xinu Host can still open such a thing, so when no device opens the vault and a new key
+   begins it again, that key opens it.
+8. **What a device left that was never the owner's is counted apart** (`notYours`), and the notice says where it came from.
+   Throwing it away comes first, unseen and without a signature. Showing it stays possible, by signature. What the owner
+   gave as well, on any device of theirs, is theirs and never among these.
+9. **All of this holds before the vault is set up,** as the vault keeps things from the first start.
+
+*Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
+(three), `migration.vault_device_gone`.
+
 **R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
 record of the sweep is in `does-as-told.md`.
 

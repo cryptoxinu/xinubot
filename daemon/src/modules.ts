@@ -21,6 +21,8 @@ import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import type { Phone } from './calls/line.ts';
+import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
@@ -120,6 +122,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
+  phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
   github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -204,6 +208,12 @@ export const modules = (o: {
     ...(o.waits === undefined
       ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
+    // Calls to businesses, each by a signed sheet of its own (L97). While paused it dials nothing, and it still ends a call
+    // and closes what the last process had under way.
+    ...(o.waits === undefined
+      ? [{ module: callsModule(o.phone === undefined ? {} : { phone: o.phone }), whenPaused: true as const }]
+      : []),
+    { module: callStopsModule(), whenPaused: true },
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.

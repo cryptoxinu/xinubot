@@ -51,6 +51,8 @@ public enum SignInModule: CardModule {
   /// A connection is signed in from here (`SignInPart`). One without a name is the plan of a company of models, whose
   /// sheet does all of it.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
+    // Its buttons need the id of the card (`SignInPart`).
+    if model.of == .site { return [] }
     let sheet = SignInsSurface.route(to: model.accountId)
     let again = CardAction(
       id: "sign_in", title: "Sign in again", style: .main,
@@ -61,7 +63,9 @@ public enum SignInModule: CardModule {
   }
 
   @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
-    if let name = model.name {
+    if let site = model.site, model.of == .site {
+      SiteRow(site: site, reason: model.reason)
+    } else if let name = model.name {
       HStack(alignment: .top, spacing: Space.m) {
         VaultFace(service: name)
         VStack(alignment: .leading, spacing: Space.hair) {
@@ -464,6 +468,7 @@ public enum NoticeModule: CardModule {
     // The notice stays open until that page has done its work.
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .unknown: return nil
     }
   }

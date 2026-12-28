@@ -6,25 +6,29 @@ import XinuProtocol
 
 @Suite struct ReplyReaderTests {
   private static func message(
-    _ id: String, _ role: MessageRecord.Role, _ text: String, _ kind: TextBlock.InputKind? = nil,
-    device: String? = nil, source: MessageRecord.Source = .owner, beside: Bool? = nil, at: Millis
+    _ id: String, _ role: MessageRecord.Role, _ blocks: [String],
+    _ kind: TextBlock.InputKind? = nil,
+    device: String? = nil, source: MessageRecord.Source = .owner, beside: Bool? = nil,
+    run: RunId? = nil, op: ClientOpId? = nil, at: Millis
   ) -> MessageRecord {
     MessageRecord(
       id: id, threadId: "thr_a", role: role, source: source,
-      blocks: [.text(TextBlock(text: text, inputKind: kind))], deviceId: device,
-      origin: role == .owner ? .owner : .agent, beside: beside, createdAt: at)
+      blocks: blocks.map { .text(TextBlock(text: $0, inputKind: kind)) }, deviceId: device,
+      clientOpId: op, runId: run, origin: role == .owner ? .owner : .agent, beside: beside,
+      createdAt: at)
   }
-  private static let before = message("m1", .bot, "Said before.", at: 1)
-  private static let spoken = message("m2", .owner, "And now?", .spoken, device: "dev_a", at: 2)
-  private static let reply = message("m3", .bot, "It rains.", at: 3)
+  private static let before = message("m1", .bot, ["Said before."], run: "run_0", at: 1)
+  private static let spoken = message(
+    "m2", .owner, ["And now?"], .spoken, device: "dev_a", op: "op_a", at: 2)
+  private static let reply = message("m3", .bot, ["It rains."], run: "run_a", at: 3)
 
   private static func now(
     _ messages: [MessageRecord], cards: [CardRecord] = [],
-    live: (id: MessageId, text: String)? = nil,
-    isLive: Bool = true, at: TimeInterval = 0
+    runs: [ClientOpId: RunId] = ["op_a": "run_a"],
+    waiting: [ClientOpId: Date] = [:], isLive: Bool = true, at: TimeInterval = 0
   ) -> ReplyReader.Now {
     ReplyReader.Now(
-      messages: messages, cards: cards, live: live, isLive: isLive,
+      messages: messages, cards: cards, runs: runs, waiting: waiting, isLive: isLive,
       at: Date(timeIntervalSince1970: at))
   }
 
@@ -37,14 +41,14 @@ import XinuProtocol
       let said = reader.take(Self.now([Self.before, Self.spoken, Self.reply])).map(\.text)
       #expect(said == says)
       #expect(reader.take(Self.now([Self.before, Self.spoken, Self.reply])).isEmpty)
-      #expect(reader.hasSpoken == (device == "dev_a"))
     }
   }
 
   @Test func whatIsTypedIsAnsweredInSilence() {
     var reader = ReplyReader(device: "dev_a")
     _ = reader.take(Self.now([Self.before]))
-    let typed = Self.message("m2", .owner, "And now?", .typed, device: "dev_a", at: 2)
+    let typed = Self.message(
+      "m2", .owner, ["And now?"], .typed, device: "dev_a", op: "op_a", at: 2)
     #expect(reader.take(Self.now([Self.before, typed, Self.reply])).isEmpty)
   }
 
@@ -52,28 +56,51 @@ import XinuProtocol
     var reader = ReplyReader(device: "dev_a")
     #expect(reader.take(Self.now([Self.before, Self.spoken, Self.reply])).isEmpty)
     // An older page comes in above.
-    let old = Self.message("m0", .owner, "Long ago", .spoken, device: "dev_a", at: 0)
+    let old = Self.message("m0", .owner, ["Long ago"], .spoken, device: "dev_a", at: 0)
     #expect(reader.take(Self.now([old, Self.before, Self.spoken, Self.reply])).isEmpty)
   }
 
-  @Test func theWordsAndTheirMessageAreOneReply() {
+  @Test func eachBlockIsReadOnceWhenItIsStored() {
     var reader = ReplyReader(device: "dev_a")
     _ = reader.take(Self.now([]))
-    let asked = [Self.spoken]
-    #expect(
-      reader.take(Self.now(asked, live: ("m3", "It rains. Take an"))).map(\.text) == ["It rains."])
-    let whole = Self.message("m3", .bot, "It rains. Take an umbrella.", at: 3)
-    #expect(
-      reader.take(Self.now(asked + [whole], live: ("m3", "It rains. Take an umb"))).map(\.text)
-        == ["Take an umbrella."])
+    func grown(_ blocks: [String]) -> [String] {
+      let whole = Self.message("m3", .bot, blocks, run: "run_a", at: 3)
+      return reader.take(Self.now([Self.spoken, whole])).map(\.text)
+    }
+    #expect(grown(["It rains. It rains."]) == ["It rains.", "It rains."])
+    #expect(grown(["It rains. It rains."]).isEmpty)
+    #expect(grown(["It rains. It rains.", "Take an umbrella."]) == ["Take an umbrella."])
+    // A block that was put right later is not read again.
+    #expect(grown(["It pours.", "Take an umbrella."]).isEmpty)
   }
 
   @Test func workThatBeganByItselfIsNotRead() {
     var reader = ReplyReader(device: "dev_a")
     _ = reader.take(Self.now([]))
-    let own = Self.message("m4", .bot, "The nightly report.", source: .automation, at: 4)
-    let aside = Self.message("m5", .bot, "Beside the work.", beside: true, at: 5)
+    let own = Self.message(
+      "m4", .bot, ["The nightly report."], source: .automation, run: "run_a", at: 4)
+    let aside = Self.message("m5", .bot, ["Beside the work."], beside: true, run: "run_a", at: 5)
     #expect(reader.take(Self.now([Self.spoken, own, aside])).isEmpty)
+  }
+
+  /// Somebody else's run in the same talk says something first, with a message and with a card.
+  @Test func onlyTheRunOfTheSpokenMessageIsFollowed() {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([]))
+    let other = Self.message("m4", .bot, ["For somebody else."], run: "run_b", at: 3)
+    let unnamed = Self.message("m5", .bot, ["Nobody knows of what."], at: 3)
+    func card(_ id: String, _ run: RunId) -> CardRecord {
+      CardRecord(
+        id: id, threadId: "thr_a", runId: run, state: .open, createdBy: .engine,
+        body: .question(QuestionCard(prompt: "Which day?", allowFreeText: true)))
+    }
+    #expect(
+      reader.take(Self.now([Self.spoken, other, unnamed], cards: [card("crd_b", "run_b")])).isEmpty)
+    // Which run it is comes only with the answer of the daemon, and nothing is lost until then.
+    #expect(reader.take(Self.now([Self.spoken, other, Self.reply], runs: [:])).isEmpty)
+    #expect(
+      reader.take(Self.now([Self.spoken, other, Self.reply], cards: [card("crd_a", "run_a")]))
+        .map(\.text) == ["It rains.", "There is a question.", "Which day?"])
   }
 
   @Test(arguments: [(59.0, ["It rains."]), (61.0, [])])
@@ -82,6 +109,29 @@ import XinuProtocol
     _ = reader.take(Self.now([]))
     _ = reader.take(Self.now([Self.spoken], isLive: false, at: 100))
     #expect(reader.take(Self.now([Self.spoken, Self.reply], at: 100 + gap)).map(\.text) == says)
+  }
+
+  /// Nothing changes in the talk while the line is gone, and the clock runs all the same.
+  @Test func theClockRunsAlsoWhenNothingChanges() {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([]))
+    _ = reader.take(Self.now([Self.spoken], at: 0))
+    for second in [100.0, 130, 159] {
+      #expect(reader.take(Self.now([Self.spoken], isLive: false, at: second)).isEmpty)
+    }
+    #expect(reader.take(Self.now([Self.spoken], at: 161)).isEmpty)
+    #expect(reader.take(Self.now([Self.spoken, Self.reply], at: 162)).isEmpty)
+  }
+
+  @Test(arguments: [(59.0, ["It rains."]), (61.0, [])])
+  func aMessageThatWaitedLongIsAnsweredInSilence(wait: TimeInterval, says: [String]) {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([]))
+    let written = ["op_a": Date(timeIntervalSince1970: 100)]
+    #expect(reader.take(Self.now([], waiting: written, isLive: false, at: 100)).isEmpty)
+    #expect(reader.take(Self.now([Self.spoken], at: 100 + wait)).isEmpty)
+    #expect(
+      reader.take(Self.now([Self.spoken, Self.reply], at: 101 + wait)).map(\.text) == says)
   }
 
   @Test func aCardIsNamedOnce() {
@@ -94,6 +144,16 @@ import XinuProtocol
       reader.take(Self.now([Self.spoken], cards: [card])).map(\.text)
         == ["There is a question.", "Which day?"])
     #expect(reader.take(Self.now([Self.spoken], cards: [card])).isEmpty)
+  }
+
+  @Test func whatIsNotReadIsNamedOnceInAReply() {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([]))
+    let text = "Use 482913. Or 551177.\n\n| A | B |\n|---|---|\n| 1 | 2 |"
+    let long = Self.message("m3", .bot, [text, "Then 990011. Done."], run: "run_a", at: 3)
+    #expect(
+      reader.take(Self.now([Self.spoken, long])).map(\.text)
+        == [PlainSpeech.code, PlainSpeech.table, "Done."])
   }
 }
 
