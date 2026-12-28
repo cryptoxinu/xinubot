@@ -64,7 +64,7 @@ test('confirmation.hold: a pause during confirmation keeps the whole batch ahead
   feed.add('deferred');
   feed.add('live');
   await lab.tell('message:slack');
-  assert.deepEqual(lab.scripts.seen, []);
+  assert.equal(lab.scripts.seen.length, 0);
   assert.deepEqual(lab.states('waiting'), ['due', 'coalesced']);
   feed.confirm = (_, keys) => Promise.resolve({ keys });
   b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
