@@ -169,7 +169,7 @@ const SEVERAL = words('them both');
 /** Between two of the guests. */
 const BETWEEN = /^\s*(?:,|,?\s*(?:and|&))\s*$/i;
 /** Right before the first of them, so that they are those with whom it is. */
-const WITH = /(?<!\p{L})(?:with|to|for)\s+$/iu;
+const WITH = /(?<!\p{L})(?:with|to|for)\s+/iu;
 /** What an event is put into, and what it is. "Today" is none of these: it is the time, and has to be quoted as that. */
 const EMPTY = words('to in into on onto at with for it calendar diary event entry');
 
@@ -235,7 +235,7 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
   );
   if (!isAtEvent) return false;
 
-  const names = guestsIn(text, order, { invite, who, texts, spans });
+  const names = guestsIn(text, order, { invite, who, title, spans });
   return names !== null && saysNoMore(text, [...spans, ...names], EN, { bot, isKnown: (w) => EMPTY.has(w) });
 }
 
@@ -246,7 +246,7 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
 function guestsIn(
   text: string,
   order: OrderRead,
-  o: { invite: Span; who: string; texts: readonly Span[]; spans: readonly Span[] },
+  o: { invite: Span; who: string; title: Span; spans: readonly Span[] },
 ): Span[] | null {
   const isPronoun = (order.receivers.length === 1 ? ONE : SEVERAL).has(o.who.toLowerCase());
   const [from, to] = isPronoun ? [0, o.invite.from] : [o.invite.from, o.invite.to];
@@ -264,14 +264,14 @@ function guestsIn(
   // Named with the wish itself, they are all that stands behind "invite".
   if (!isPronoun) return within.slice(first.from, last.to) === o.who ? [] : null;
 
-  const placed = names.map((n) => ({ from: n.from + from, to: n.to + from }));
-  const home = o.texts.find((s) => s.from <= first.from && s.to >= last.to);
-  // "Dinner with Sam and Anna's dog": the names end what they stand in, or it is about somebody else too.
-  if (home !== undefined && /[\p{L}\p{N}]/u.test(text.slice(last.to, home.to))) return null;
-  if (!WITH.test(text.slice(0, first.from))) return null;
-  // A place or a note between them and "him" can have somebody in it, too.
-  if (o.texts.some((s) => s !== home && s.from > last.to)) return null;
-  if (home !== undefined) return [];
-  // They stand in no quotation, and then they are in none by half.
-  return placed.some((n) => o.spans.some((s) => n.from < s.to && n.to > s.from)) ? null : placed;
+  // Only the guest phrase in or immediately after the title can supply a pronoun. A later note or place
+  // can name somebody else, and two such phrases leave it unclear which one the owner meant.
+  if (order.content.length !== 1) return null;
+  const { title } = o;
+  const before = text.slice(title.from, first.from);
+  const lead = WITH.exec(before);
+  if (lead === null || lead.index + lead[0].length !== before.length) return null;
+  if (last.to === title.to) return [];
+  if (title.to > first.from || text.slice(title.to, title.from + lead.index).trim() !== '') return null;
+  return names.some((n) => o.spans.some((s) => n.from < s.to && n.to > s.from)) ? null : names;
 }

@@ -1,12 +1,12 @@
 import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
-import { type Language, isHow } from './ordered-lists.ts';
+import { type Language, isHow, words } from './ordered-lists.ts';
 
 // How far the thing itself reaches in an order (R-023). A model has quoted it, and whatever it takes in is no word for the
 // bot any more: "Add Red, tomorrow, to Tickets" would go now if "tomorrow" were a second thing. So code sets the bounds.
 // What stands in quotation marks is the owner's beyond doubt. Without them it is one line and one sentence, and nothing in
-// it may say when, how or whether. Behind a colon that holds only for what comes after a comma, as a text plainly begins
-// there. A list has its "and", or a line for each thing.
+// it may say when, how or whether. Behind a colon a text plainly begins, but a clock time or a condition may still be
+// for the bot, even without a comma. A list has its "and", or a line for each thing.
 
 export interface Span {
   from: number;
@@ -41,12 +41,25 @@ const goesOn = (raw: string): boolean =>
   /[.!?…]["'”»)]*\s+\S/u.test(
     raw.replaceAll(/(?<!\p{L})(?:dr|mr|mrs|ms|prof|st|e\.g|i\.e|z\.b|p\.m|a\.m|approx|vs|sra?)\.\s/giu, 'x '),
   );
-/** "at 7", "um 7": that could be when the bot is to do it. */
-const AT_A_TIME = /(?<!\p{L})(?:at|um|à|às|alle|om|las)\s+\d/iu;
+/** "at 7" and "um sieben Uhr" can both say when the bot is to do it. */
+const HOUR = [
+  'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter',
+  'eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|viertel',
+  'dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|einundzwanzig|zweiundzwanzig|dreiundzwanzig',
+].join('|');
+const AT_A_TIME = new RegExp(
+  String.raw`(?<!\p{L})(?:at|um|à|às|alle|om|las)\s+(?:\d|(?:${HOUR})(?!\p{L}))`,
+  'iu',
+);
+/** Stronger than "as" or "or": these can put a condition on the act even within the first clause. */
+const CONDITIONS = words(`
+  if when once unless until till provided assuming wenn falls sobald bis sofern
+  si quand cuando se quando als zodra tenzij
+`);
 
-/** A condition can follow any number of words of courtesy, and a clock time needs no other signal. */
+/** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
-  return isReserved(clause) || AT_A_TIME.test(clause) || wordsIn(clause).some((w) => isTurn(w, l));
+  return isReserved(clause) || wordsIn(clause).some((w) => isTurn(w, l));
 }
 const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
@@ -54,11 +67,14 @@ const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
 /** Behind a colon: the first line and sentence, without what could be an aside. */
 function isText(raw: string, receivers: readonly string[], l: Language): boolean {
   const tail = withoutFirst(raw);
+  const all = wordsIn(raw);
   return (
     !isReserved(tail) &&
     !holdsBack(tail, receivers) &&
+    !AT_A_TIME.test(raw) &&
+    !all.some((w) => l.depends.has(w) && CONDITIONS.has(w)) &&
     // "Reply to Ann: tomorrow" could be either.
-    !wordsIn(raw).every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&
+    !all.every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&
     !clausesOf(raw)
       .slice(1)
       .some((c) => isAside(c, l))

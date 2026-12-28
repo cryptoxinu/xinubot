@@ -248,20 +248,18 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
     const its = Object.hasOwn(properties, name) ? properties[name] : undefined;
     // One that the server does not name, or that is empty, says something that nobody can quote.
     if (its === undefined || !/^[A-Za-z_][\w.-]{0,63}$/.test(name)) return null;
-    if (saysNothing(its, v)) continue;
+    const called = wordsOf(name);
+    const receives = RECEIVES.has(called.at(-1) ?? '');
     const values = textsOf(v);
+    // An explicit destination still gets the message even when the schema allows no other value.
+    if (!receives && !values?.some(isAddress) && saysNothing(its, v)) continue;
     if (values === null || values.length === 0 || values.some((x) => x.trim() === '')) return null;
     if (new Set(values.map(folded)).size < values.length) return null;
-    const called = wordsOf(name);
     if (!values.some(isAddress)) {
       const isOnlyOne = Array.isArray(required) && required.length === 1 && required[0] === name;
       const isMain = isOnlyOne || MAIN.has((called.at(-1) ?? '').replace(/(?<=..)s$/, ''));
       fields.push({ names: [called.join(' ')], values, isMain });
-    } else if (
-      receivers.length > 1 + people.length ||
-      !values.every(isAddress) ||
-      !RECEIVES.has(called.at(-1) ?? '')
-    )
+    } else if (receivers.length > 1 + people.length || !values.every(isAddress) || !receives)
       // Who is written to and who is written about stand in two fields, and code cannot tell one from the other.
       return null;
     else {

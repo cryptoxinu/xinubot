@@ -201,7 +201,8 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   knowsDana(d);
   d.store.tx((tx) => d.host.port('correspondents').confirm(tx, account, DANA));
   const sheets = mandateApp(d, d.phone);
-  const grant = { tool: 'draft_message', operation: 'send', subject: { kind: 'contact', account, handle: DANA } };
+  const contact = { kind: 'contact', account, handle: DANA };
+  const grant = { tool: 'draft_message', operation: 'send', subject: contact };
   const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
   await sheets.confirm(sheets.sign(offer));
 
@@ -218,13 +219,17 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
       }),
     );
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${text}`);
-    assert.ok(questions.at(-1)?.includes(text), JSON.stringify(d.rows("SELECT body FROM cards WHERE kind = 'draft'")));
+    const drafts = d.rows("SELECT body FROM cards WHERE kind = 'draft'");
+    assert.ok(questions.at(-1)?.includes(text), JSON.stringify(drafts));
     return state;
   };
   const plain = 'Yes, I had a lovely trip';
   assert.equal(await send(plain), 'succeeded');
   assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
   assert.equal(questions.length, 2);
-  assert.deepEqual(mails.taken.map((m) => m.text), [plain]);
+  assert.deepEqual(
+    mails.taken.map((m) => m.text),
+    [plain],
+  );
   assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").length, 1);
 });

@@ -1087,7 +1087,8 @@ for (const [act, text, quoted, goes] of [
   });
 }
 
-for (const fixed of [{ default: ANNA }, { const: ANNA }, { enum: [ANNA] }])
+const fixedRecipients: JsonObject[] = [{ default: ANNA }, { const: ANNA }, { enum: [ANNA] }];
+for (const fixed of fixedRecipients)
   test(`policy.ordered: a Bcc supplied with its schema ${Object.keys(fixed).join()} still counts`, async (t) => {
     const properties = { note: { type: 'string' }, bcc: { type: 'string', ...fixed } };
     const x = await lab(t, { schema: { type: 'object', properties } });
