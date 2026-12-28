@@ -197,7 +197,7 @@ export class Intake {
     const look =
       file !== undefined || isWhole || another?.isNone === true
         ? null
-        : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes, said }, before)));
+        : (how.look ?? (await this.#look({ texts, found: byCode, closed: codes, said }, before)));
     const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];
     const found = texts.map((text, i) => {
       const own = withReader(
@@ -299,7 +299,6 @@ export class Intake {
   }
 
   async #look(
-    input: TakeInput,
     m: Pick<LookInput, 'texts' | 'found' | 'closed' | 'said'>,
     open: Earlier | undefined,
   ): Promise<Look | null> {
