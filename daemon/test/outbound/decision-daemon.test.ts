@@ -85,7 +85,11 @@ for (const said of [
     assert.deepEqual(outcome, ['sent', 1, 1, 1], card.notSent ?? said);
   });
 
-for (const said of [...someOf([...waitForApproval, ...unsure]), 'Email Dana only with my approval.'])
+for (const said of [
+  ...someOf([...waitForApproval, ...unsure]),
+  'Email Dana only with my approval.',
+  'Email Dana the plan. Hang on.',
+])
   test(`daemon.conditional: ${said}`, async (t) => {
     const { d, mails, draft } = await letters(t);
     const card = await draft(3, said);

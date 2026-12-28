@@ -38,6 +38,7 @@ for (const [kind, request, expected = 'open'] of [
   ['handoff', null],
   ['handoff', 'Show me the draft first.'],
   ['handoff', 'Do not email Dana.'],
+  ['handoff', 'Email Dana the plan. Hang on.'],
 ] as const)
   test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';

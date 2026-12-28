@@ -317,11 +317,20 @@ for (const text of [
   'Email Dana tomorrow’s plan.',
   'Email Dana. Do not email Ben.',
   'Find flights before Friday. Email Dana the dates.',
-  'Write to Dana about the plan. It is on Monday.',
   'Email Dana about dinner tomorrow.',
   'Tell Dana we meet on Friday.',
   'Tell Dana I will be there at 5.',
   'Email Dana. Make it friendly.',
+  'Can you email Dana about the trip to Rome?',
+  'Reply to Dana that Friday works.',
+  'Hi Xinu, email Dana the plan please.',
+  'Email Dana the plan. Thanks!',
+  'Email Dana the plan and mention the budget.',
+  'Email Dana the plan and keep it friendly.',
+  'Remind Dana about the invoice.',
+  'Answer Dana: Friday works, see you there.',
+  'Write to Nora, Ben and Dana.',
+  'I want you to email Dana the plan.',
 ])
   test(`owner.plain: ${text}`, () => {
     assert.ok(!wishOf(text, [dana], false).isHeld);
@@ -433,4 +442,69 @@ test('owner.resume: only "send it" ends a hold of the same request', () => {
   assert.ok(asks('Show me first. Now send it.'));
   assert.ok(asks('Show me first. Now send it to Mira.', false));
   assert.ok(!asks('Show me first. Send it after lunch.'));
+});
+
+// None of these words stands in a list. They are held because no form of a plain request has room for them.
+const notUnderstood = [
+  'I want the last word.',
+  'My eyes on it.',
+  'Pls dont fire it off.',
+  "Don't fire it off.",
+  'Hang on.',
+  'Hang On.',
+  'Hmm.',
+  'Undo.',
+  'Not so fast.',
+  'Hold fire.',
+  'Drop it.',
+  'Park it.',
+  'Sit on it.',
+  'I get a veto.',
+  'Check w/ me.',
+  'Give me a shout.',
+  'Ben has to agree.',
+  'Ask Ben.',
+  'Is that wise?',
+  'Keep it here.',
+  'Make it wait.',
+  'Send me a copy.',
+  'Reply to me.',
+  'It is on Monday.',
+  'Espera mi permiso.',
+  'Ich will noch drüberschauen.',
+];
+for (const more of notUnderstood)
+  test(`owner.unknown: ${more}`, () => {
+    for (const text of [
+      `Email Dana the plan. ${more}`,
+      `Email Dana the plan, ${more}`,
+      `Email Dana the plan - ${more}`,
+      `Email Dana: “The dates work.” ${more}`,
+    ]) {
+      assert.ok(wishOf(text, [], true).isHeld, text);
+      assert.ok(wishOf(text, [dana], true).isHeld, text);
+    }
+  });
+
+test('owner.unknown: a phrase inside the request is held as well', () => {
+  for (const text of [
+    'Email Dana hang on.',
+    'Email Dana the plan assuming Max agrees.',
+    'Email Dana the plan at my signal.',
+    'Email Dana the plan on my word.',
+    'Email Dana the plan: hang on.',
+    'Email Dana the plan (I decide).',
+  ])
+    assert.ok(wishOf(text, [dana], true).isHeld, text);
+});
+
+test('owner.unknown: words that ask for nothing understood hold a message to somebody they name', () => {
+  for (const text of ['Envoie le plan à Dana, mais attends mon accord.', 'What did Dana write?']) {
+    assert.ok(wishOf(text, [dana], true).isHeld, text);
+    assert.ok(!wishOf(text, [mira], true).isHeld, text);
+  }
+  // Before a handoff nobody is named yet. A run that the owner has said nothing to is not held by this.
+  assert.ok(wishOf('Have Ada look after this.', [], true).isHeld);
+  assert.ok(!wishOf('', [], true).isHeld);
+  assert.ok(!wishOf('', [dana], true).isHeld);
 });

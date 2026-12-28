@@ -1,5 +1,6 @@
 import { namesHandle } from './addresses.ts';
 import { plain, wordsOf } from './normalise.ts';
+import { ASKING, CHANGE, FIELD, FILLER, NOT, REQUEST, VERB, isPlain } from './plain-send.ts';
 import { TITLE } from './prompt.ts';
 import { aboutStyle } from './remarks.ts';
 
@@ -24,18 +25,6 @@ export interface Wish {
   who: ReadonlySet<string>;
 }
 
-const VERB = `(?:text|message|e-?mail|mail|answer|reply|write|tell|ask|ping|remind|thank|respond|send)`;
-const CHANGE =
-  '(?:draft|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|add|remove|drop|cut|include|mention|say|try)';
-const FILLER =
-  '(?:please|and|then|now|ok|okay|yes|yeah|sure|also|so|just|well|hey|hi|do|still|again|but|first|go ahead)';
-/** How somebody asks for something: the verb comes first, or right after "can you" or "I want you to". */
-const ASKING =
-  `^(?:${FILLER}[\\s,]+)*(?:(?:can|could|would|will) you\\s+|you (?:can|may|should|must)\\s+` +
-  `|i(?: would|'d)? (?:want|need|like) you to\\s+|let's\\s+)?(?:${FILLER}\\s+)*`;
-const REQUEST = new RegExp(`${ASKING}${VERB}\\b`, 'iu');
-
-const NOT = "(?:don't|do not|never|not|won't|no need to|stop|without)";
 const REFUSAL = new RegExp(`\\b${NOT}\\s+(?:[\\p{L}']+\\s+){0,2}?${VERB}(?:ing|ting)?\\b`, 'iu');
 /** "Don't bother Ben": they are left alone, whatever the verb. */
 const TOLD_NOT = new RegExp(`^(?:${FILLER}[\\s,]+)*${NOT}\\b`, 'iu');
@@ -47,12 +36,12 @@ const NO_MORE = new RegExp(
 );
 
 /*
- * One rule keeps a permission from sending against the owner: a request has to be surely understood as a plain one. A word
- * that can put a condition, a delay or a decision of theirs on the send holds it, whatever the sentence turns out to mean.
- * Do not teach this file one more sentence. A hold costs a tap, and a wrong send cannot be taken back.
+ * One rule keeps a permission from sending against the owner: a request has to be surely understood as a plain one. What a
+ * plain one is stands in plain-send.ts, and whatever is not found there is held. The words below hold it even inside what
+ * is understood. Do not teach this file one more sentence. A hold costs a tap, and a wrong send cannot be taken back.
  */
 const CONDITION =
-  /\b(?:if|unless|until|till|before|beforehand|after|afterwards|once|when|whenever|while|only|solely|strictly|without|except|pending|provided|depending|upon|first|later|not yet|(?:as|so) (?:soon|long) as|in case|subject to|on condition|wait(?:s|ing)?|hold (?:off|on|it|this|that|back))\b/iu;
+  /\b(?:if|unless|until|till|before|beforehand|after|afterwards|once|when|whenever|while|only|solely|strictly|without|except|pending|provided|depending|upon|first|later|eventually|maybe|perhaps|possibly|probably|might|assuming|supposing|not yet|(?:as|so) (?:soon|long) as|in case|subject to|on condition|wait(?:s|ing)?|hold (?:off|on|it|this|that|back))\b/iu;
 const DECISION =
   /\b(?:approv\p{L}*|consent\p{L}*|permission|permit\p{L}*|authori[sz]\p{L}*|confirm\p{L}*|review\p{L}*|clearance|blessing|green light|go[- ]?ahead|sign(?:ed|s|ing)?[- ]?off|(?:my|your|an?|the|final|explicit|written|verbal) ok(?:ay)?)\b/iu;
 /** They take it back, or do it themselves. */
@@ -89,7 +78,6 @@ const DELAYED = new RegExp(
 );
 /** A word about the message itself, which is no request for it. */
 const OF_MAIL = new RegExp(`\\b(?:${VERB}(?:ing|ting|s)?|drafts?|sent|go(?:es)? out|leaves?)\\b`, 'iu');
-const OWN_VIEW = /\b(?:i|me|my)\b.*\b(?:it|this|that|them)\b|\b(?:it|this|that|they)\b.*\b(?:me|my)\b/iu;
 const LEAD = new RegExp(`^(?:${FILLER}[\\s,]+)+`, 'iu');
 
 /** Only these words are about what is held already. "Email Mira" after "only with my approval" is what the condition is for. */
@@ -105,7 +93,8 @@ function isDoubtful(sentence: string, asked: boolean, isRequest: boolean): boole
   if (isRequest && DELAYED.test(words)) return true;
   if (CONDITION.test(words) && (asked || OF_MAIL.test(words))) return true;
   if (DECISION.test(words.replace(HER_PART, ''))) return true;
-  return asked && !isRequest && !REFUSAL.test(words) && (OF_MAIL.test(words) || OWN_VIEW.test(words));
+  const isOfOthers = REFUSAL.test(words) && namesSomebody(words);
+  return asked && !isOfOthers && !isPlain(words, clausesOf(words));
 }
 
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -130,7 +119,6 @@ const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) =
  */
 const QUOTED =
   /: *(?:“[^"“”«»\n]*”|«[^"“”«»\n]*»|"[^"“”«»\n]*(?<!\s)"(?![\p{L}\p{N}])|[‘'](?:[^'‘’\n]|(?<=\p{L})['’](?=\p{L}))*(?<!\s)['’](?![\p{L}\p{N}]))/gu;
-const FIELD = '(?:subject|body|text|message)';
 const DICTATES = new RegExp(
   `${ASKING}${VERB}(?: to)?(?: (?:[^\\s,:]+@[^\\s,:]+|(?!(?:with|and|the|${FIELD}|saying)\\b)[\\p{L}'-]+(?: (?-i:\\p{Lu})[\\p{L}'-]*)?))?` +
     `(?:,?(?: and)?(?: with)?(?: the)? (?:${FIELD}|saying)(?:: (?:""|[\\p{L}\\p{N}'-]+))?|: "")*$`,
@@ -208,7 +196,9 @@ export function wishOf(said: string, readers: readonly Called[], isHere: boolean
         wish = held;
     }
   }
-  return wish;
+  // Words that name a reader and ask for nothing that is understood, as in another language.
+  const isUnread = readers.length === 0 ? /\p{L}/u.test(said) : readers.some((p) => isTold(said, p));
+  return !asked && isUnread ? held : wish;
 }
 /** "Don't answer Ben" says nothing of a message to Nora. */
 const namesSomebody = (clause: string): boolean =>
