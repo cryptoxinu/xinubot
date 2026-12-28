@@ -98,6 +98,7 @@ function matchKept(
   group: Branch[],
   free: Set<Slot>,
   assigned: Map<Branch, Keys>,
+  protectedPrefixes: Map<string, Prefix>,
   barred: boolean,
 ): void {
   const saved = [...free];
@@ -131,14 +132,14 @@ function matchKept(
         const kept = verified.get(digest) ?? [];
         kept.push(choice);
         verified.set(digest, kept);
-        // A retained sibling covering every orphaned blank keeps its own continuations.
-        // Pin all copies so a second copy cannot consume the orphan by file order.
-        if (unknown.size && count >= unknownThrough && !protectedBy.has(digest))
-          protectedBy.set(digest, choice);
-      }
-      if (!counted && slot.positions.has(key)) {
-        protectedBy.set(digest, choice);
-        if (mark.earlier) {
+        // Pin every copy of a sibling covering the orphaned blanks. Keep the prefix
+        // that proved the match even after an append replaces the current digest.
+        if (unknown.size && count >= unknownThrough) {
+          if (!protectedBy.has(digest)) protectedBy.set(digest, choice);
+          protectedPrefixes.set(key, mark.earlier ?? mark);
+        }
+        if (slot.positions.has(key)) protectedBy.set(digest, choice);
+        if (mark.earlier && (unknown.size || slot.positions.has(key))) {
           lengths.add(mark.earlier.count);
           earlier.add(mark.earlier.digest);
         }
@@ -374,7 +375,7 @@ export function matchBranches(
     // With no opening evidence an unmatched answer could be the removed one at any position.
     // Route it through the actual barred key, never a fresh ordinal or the alternative path key.
     const barred = assigned.size < group.length ? keyOnly(r, slots, first) : undefined;
-    matchKept(r, group, free, assigned, barred !== undefined);
+    matchKept(r, group, free, assigned, protectedPrefixes, barred !== undefined);
     for (const slot of free) if (!vacant(slot)) free.delete(slot);
     for (const [index, branch] of group.entries()) {
       if (barred !== undefined) break;
