@@ -220,7 +220,10 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     let flow = scene.flow(.service("apple_notes"))
     let service = try #require(flow.service)
-    #expect(Words.setup(service) == "Keep Xinu Bot open on the Mac where you use Notes.")
+    #expect(
+      Words.setup(service)
+        == "Your Mac needs about 1 minute for setup. Keep Xinu Bot open on the Mac where you use Notes."
+    )
     #expect(
       flow.waitingWords == "Looking for Notes on your Mac. If macOS asks, choose Allow there.")
     await flow.connect(to: "personal")
@@ -1011,7 +1014,9 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     #expect(
       scene.model.services.map(\.id)
-        == ["google", "microsoft", "imap", "telegram", "apple_notes", "notes", "lists", "mcp.address"])
+        == [
+          "google", "microsoft", "imap", "telegram", "apple_notes", "notes", "lists", "mcp.address",
+        ])
   }
 
   // MARK: Search
