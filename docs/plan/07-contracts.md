@@ -742,7 +742,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal`, `same_person` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
-| `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
+| `messages` | deferred | read: `search`, `history`, `chats` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
 | `notes` | deferred | read: `find`, `get`, `folders`. internal_write: `choose` (asks the owner to sign which folders), `hand_over` (a `text` card with `saveIn: 'notes'`). Read by the Mac app of the owner's own Mac; no operation makes or changes a note (R-640) | per_result; private, untrusted | L91b |
@@ -768,7 +768,7 @@ transaction. In a chat that a tap on "Draft a reply" opened, `send_if_allowed` b
 
 | Lane | Tool and operation | Floor |
 |---|---|---|
-| L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
+| L23 | `draft_message.send` from `apple_messages` | every text, always (R-668) |
 | L37a | `draft_message.send` from `telegram` | every send, always |
 | L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
 | L21 | `calendar` | `respond`, always. `create`, `update` and `delete` with attendees or in a calendar that others see, until a standing permission names them. A whole series, also a new one and an event that becomes one, more than 20 events at once, what cannot be brought back, a booked room and a hidden text for somebody new, always (R-608) |
@@ -1337,7 +1337,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `docs` | `start(jobId, step, op, files, …)`, `status(jobId)`, `cancel(jobId)`: one step of a file job at a time, in a worker without a network that has the folder of the job and nothing else. `op`: `render`, `read`, `ocr` (the words of a picture and where they stand), `print`; `rebuild` comes with L50b. It needs no right of macOS and has no switch (L50a) |
 | `cred` | `stage_begin`, `stage_put`, `stage_seal`, `release_for_fill(stageId, authority)`, `stage_keep`, `stage_drop` (section 13.12); `otp_latest(match, content, payload, authority)`, which refuses until L18b. It has no store and, like `vault`, no switch (R-493) |
 | `vault` | `seal`, `seal_more`, `put_back`, `forget`, `settle`, `keys`, `setup`, `choose`, `rekey`, `let_in`. No switch: it is on from the first start. Section 13.16 |
-| `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
+| `apple.messages` | `search` (`lookedBackTo`: it stopped there for the time that it took), `history`, `chats(handles?, chat?, limit)` (the newest first; with `handles` those with exactly these people), `new_since(cursor)`, `state` (whether the list can be read, and whether a text may go out from here now), `send(content, payload, authority)`, `sent(actionId)` (the receipt that the helper kept of this very action for 24 hours, or none). It takes no grant (R-668) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |

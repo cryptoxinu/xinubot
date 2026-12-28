@@ -10493,3 +10493,36 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
+7, 13, 17 and 21 of L23.
+
+1. **Every text asks.** No grant, no mode and no automation sends one. The daemon states it as a floor, and Xinu Host
+   refuses a grant for a text by itself, so either of them alone is enough.
+2. **Whom it goes to.** A draft names one chat and everybody in it. One person with several chats has the newest of them.
+   Several groups with exactly the same people, several people of one name, or several numbers of one person are a question
+   to the owner, never a choice. Who is in the chat is compared at the draft, at the signature and by Xinu Host right
+   before the text leaves; a difference ends it.
+3. **Sent once.** Xinu Host uses up the signature and writes the action down before it speaks to Messages, and never takes
+   the same action again. A refusal before that means that nothing left. Anything after it is a receipt or "nobody knows",
+   and then the owner says what became of it. That the same words stand in the chat proves nothing.
+4. **One Apple event.** The text and the id of the chat go along as data. There is no script.
+5. **Turned on by a text to oneself.** It holds for the macOS build on which it worked. Without a right, with a locked
+   screen where Messages takes nothing, after a new macOS, or for somebody without a chat here the card offers "Open in
+   Messages", says why, and everything else runs on.
+6. **What came is untrusted.** Every text that is read is private and untrusted, also from people the owner knows. Codes
+   and links that let somebody in are masked. Photos, voice notes and files are named and never opened.
+
+*Tests:* `texts.send_once`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`, `texts.handoff`,
+`daemon.text`, and in Swift `TextStore`, `TextDesk`, `TextProof`.
+
+**R-669. A sign-in code in a text is read like one in a mail (L23, L18b).** Goes before rule 23 of L23.
+
+1. The daemon finds it, with the patterns that mask codes everywhere. Xinu Host has no method that gives a code.
+2. It is read only while a sign-in runs that the owner has signed, by the signature for that very sign-in, and only when
+   the rule of the credential broker allows this sender. Without the broker (L18b) nothing is ever read.
+3. It is given once, when exactly one text of that sender since the sign-in began brings one, at most five minutes old. Of
+   two texts, or a text with two codes, the owner types it.
+4. The port `textCodes` has it. No tool does, and no code is stored, logged or put into an error.
+
+*Tests:* `texts.codes`.

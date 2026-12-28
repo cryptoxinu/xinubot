@@ -89,6 +89,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
       sees: true,
       forms: true,
       importer: true,
+      without: ['apple-messages'],
       ...o,
       web,
     },

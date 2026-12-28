@@ -30,6 +30,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { appleMessagesModule } from './connectors/apple-messages/module.ts';
 import { notesModule } from './connectors/notes/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
 import { slackModule } from './connectors/slack/module.ts';
@@ -249,6 +250,8 @@ export const modules = (o: {
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's texts in Messages on this Mac (L23). Xinu Host reads and sends them, each after a signature.
+          { module: appleMessagesModule() },
           // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
           { module: notesModule() },
           // The owner's calendars at the same services (L21).
