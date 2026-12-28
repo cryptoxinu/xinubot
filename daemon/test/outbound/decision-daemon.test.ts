@@ -24,7 +24,9 @@ async function letters(t: TestContext) {
     (seen) => {
       if (/^BRIEF /m.test(textOf(seen))) {
         const text =
-          number === 3 ? 'The plan comes tomorrow, and I will send it to you then.' : 'The plan comes tomorrow.';
+          number === 3
+            ? 'The plan comes tomorrow, and I will send it to you then.'
+            : 'The plan comes tomorrow.';
         return says(JSON.stringify({ text, missing: [] }));
       }
       if (seen.tools.length === 0 || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');

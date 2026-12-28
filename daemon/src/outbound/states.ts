@@ -61,10 +61,10 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
-        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'sending' });
       case 'unconfirmed':
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'confirmed':
@@ -160,9 +160,26 @@ export class DraftStates {
   }
 }
 
+/** One signature, even when pausing and releasing Undo announce the approved state again. */
+function approvalOf(r: Reader, a: Action) {
+  if (a.authorisedBy?.startsWith('approval:') !== true) return undefined;
+  return r
+    .prepare(
+      `SELECT device_id, seq FROM approvals WHERE id = ? AND action_id = ?
+       AND decision IN ('once', 'task', 'always')`,
+    )
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+}
+
+/** Dispatch also covers a draft signed before the upgrade or one whose approval hook failed. */
+function atSignature(r: Reader, d: Draft, a: Action): Draft {
+  const row = approvalOf(r, a);
+  if (row === undefined) return d;
+  return { ...d, context: { ...d.context, acted: Number(row['seq']) } };
+}
+
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
-  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  const row = approvalOf(r, a);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }
