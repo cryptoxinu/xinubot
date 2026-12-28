@@ -60,6 +60,10 @@ public final class HealthDays {
 
   /// The daemon's present word, and then the days: never before it, for the switch may have been turned meanwhile.
   public func read() async {
+    await read(checkDays: true)
+  }
+
+  private func read(checkDays: Bool) async {
     for _ in 0..<2 {
       let before = events
       let isLeaving = await isOffLeaving()
@@ -69,7 +73,7 @@ public final class HealthDays {
       }
       guard before == events else { continue }
       isStopped = isLeaving
-      take(answer.state)
+      take(answer.state, checkDays: checkDays)
       shown = pages > 0 && isOn ? answer : nil
       return
     }
@@ -80,20 +84,22 @@ public final class HealthDays {
     // An old event that is read late. The next answer to `read` puts it right in any case.
     guard new.revision >= state?.revision ?? 0 else { return }
     if new.kinds.isEmpty { isStopped = false }
-    take(new)
+    // An upload echoes on the stream, sometimes before the host answers it. Refresh the
+    // page, but only a new revision of the switch calls for another send here.
+    take(new, checkDays: false)
     shown = nil
     // The stream goes on meanwhile.
-    if pages > 0 { Task { await read() } }
+    if pages > 0 { Task { await read(checkDays: false) } }
   }
 
-  private func take(_ new: HealthState) {
-    if new.revision != state?.revision { sending?.cancel() }
+  private func take(_ new: HealthState, checkDays: Bool) {
+    let changed = new.revision != state?.revision
     state = new
     guard isOn else {
       sending?.cancel()
       return
     }
-    send()
+    if changed || checkDays { send() }
   }
 
   /// The word "off" is still in the outbox, also after the app was ended.
@@ -162,8 +168,11 @@ public final class HealthDays {
   /// For a moment in which the system woke the app: returns when the host has them, or cannot have them now.
   public func sendNow() async {
     await read()
-    await sending?.value
+    await waitForSending()
   }
+
+  /// Wait for the current send without starting another read of the switch or of Health.
+  func waitForSending() async { await sending?.value }
 
   private func send() {
     guard let reader, let state else { return }

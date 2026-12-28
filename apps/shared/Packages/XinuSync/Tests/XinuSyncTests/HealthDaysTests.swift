@@ -8,7 +8,7 @@ import XinuStore
 @testable import XinuSync
 
 /// The numbers of Apple Health on the phone. All days here are made up.
-@MainActor @Suite("health.phone") struct HealthDaysTests {
+@MainActor @Suite("health.phone", .closesFirst) struct HealthDaysTests {
   let daemon = FakeDaemon()
   private static let made = 48_213
   private let days = CalendarDay.last(HealthDays.sentDays, until: Date(), in: .current).map(\.name)
@@ -154,9 +154,39 @@ import XinuStore
     await on()
     let health = health()
     health.now.withLock { $0.opensFrom = today }
-    _ = try await device(health).open()
+    // The first answer can arrive after open returns. Keep the app open for its automatic send.
+    await daemon.turn { $0.holdsAnswer = "/health-days" }
+    let workspace = try await device(health).open()
+    try await eventually("asked for the switch") { await daemon.waiting == 1 }
+    await daemon.letGo()
     try await eventually("sent") { await reports.count == 1 }
+    try await eventually("the host has them") { workspace.healthDays.state?.holds == true }
     #expect(await reports.first?.days.map(\.day) == [today])
+  }
+
+  /// The stream can tell of an upload before the answer to that very request arrives.
+  @Test(arguments: [false, true])
+  func hearingOfASendingDoesNotStartAnother(pageOpen: Bool) async throws {
+    await on()
+    let health = health(asked: [])
+    let workspace = try await device(health).open()
+    let days = workspace.healthDays
+    try await eventually("switched on") { days.isOn }
+    if pageOpen { await days.show() }
+    await days.waitForSending()
+    await daemon.turn { $0.holdsAnswer = "/health-days" }
+    try await days.askSystem()
+    try await eventually("heard before the answer") {
+      let waiting = await daemon.waiting
+      return waiting > 0 && days.state?.holds == true
+    }
+    await daemon.letGo()
+    if pageOpen {
+      try await eventually("the page read the days again") { days.shown?.state.holds == true }
+    }
+    await days.waitForSending()
+    #expect(health.now.withLock { $0.reads } == 1)
+    #expect(await reports.count == 1)
   }
 
   @Test("the sheet of the system comes once, and nothing is read before it")
@@ -211,6 +241,8 @@ import XinuStore
     let health = health()
     let workspace = try await device(health).open()
     try await eventually("sent") { await reports.count == 1 }
+    try await eventually("heard of the first sending") { workspace.healthDays.state?.holds == true }
+    await workspace.healthDays.waitForSending()
     // The host has deleted all of it, and the word of that has not come here.
     await daemon.turn { [today] in
       var health = $0.health
@@ -224,8 +256,11 @@ import XinuStore
     try await eventually("refused, then asked how it stands") {
       workspace.healthDays.state?.revision == 2
     }
-    #expect(await daemon.health?.late == 1)
+    let late = await daemon.health?.late
+    #expect(late == 1)
     try await eventually("today alone") { await reports.count == 2 }
+    #expect(await reports.last?.revision == 2)
+    #expect(await reports.last?.days.map(\.day) == [today])
     #expect(await daemon.health?.values[.steps]?[yesterday] == nil)
   }
 
@@ -233,8 +268,7 @@ import XinuStore
 
   @Test("health.phone_backup: the days are in no file, and the mirror of the talks is in no backup")
   func leavesNothingOnTheDisk() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     await on()
     let device = try await device(health(), mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
