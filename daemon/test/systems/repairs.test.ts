@@ -174,7 +174,7 @@ test('book.closed: another start begins a new book, the old one stays as it was,
   const [told] = y.notices('system_made');
   assert.match(
     told?.text ?? '',
-    /begins a new book on paper, from 2000 USD\. The one from 1000 USD is closed/,
+    /begins a new book of play money, from 2000 USD\. The one from 1000 USD is closed/,
   );
   assert.match(told?.text ?? '', /the most for one order is 700, and was 500/);
   assert.match(told?.text ?? '', /count sends you its result, where it put its result into your inbox/);

@@ -68,7 +68,7 @@ export const systemRows: RowPlace[] = [
   {
     name: 'system_orders.book system_orders.intent system_orders.instrument system_orders.quantity system_orders.limit_micro system_orders.fill_micro system_orders.cost_micro',
     ...{ table: 'system_orders', kind: 'record', ids: 'sor:', at: 'x.created_at' },
-    ...{ key: 'x.rowid', title: "'An order on paper'" },
+    ...{ key: 'x.rowid', title: "'An order with play money'" },
     goes: wholeBook('system_orders', "'sor:' || x.rowid"),
     remove: 'DELETE FROM system_orders WHERE rowid = :key',
   },

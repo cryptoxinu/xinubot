@@ -179,7 +179,6 @@ struct SystemStates: View {
     switch system.state {
     case .on:
       act(SystemWords.pause, "pause", .pause)
-      act(SystemWords.stop, "stop", .stop)
     case .paused, .held, .stopped: act(SystemWords.goOn, "play", .resume)
     case .removed: act(SystemWords.bringBack, "arrow.uturn.backward", .restore)
     case .unknown: EmptyView()

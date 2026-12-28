@@ -6151,25 +6151,6 @@ public struct SystemPage: Codable, Sendable, Equatable {
   }
 }
 
-/// A form or a button of a page. An older digest is refused, and the page is read again.
-public struct SystemPageRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public var form: ViewActionId
-  public var step: String?
-  public var digest: Sha256
-  public var values: JSONValue?
-  public var row: RowId?
-
-  public init(clientOpId: ClientOpId, form: ViewActionId, step: String? = nil, digest: Sha256, values: JSONValue? = nil, row: RowId? = nil) {
-    self.clientOpId = clientOpId
-    self.form = form
-    self.step = step
-    self.digest = digest
-    self.values = values
-    self.row = row
-  }
-}
-
 /// A system that a bot has built (L41).
 public struct SystemView: Codable, Sendable, Equatable {
   public var bot: Slug
@@ -12003,7 +11984,6 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/systems/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/steps/{step}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/systems/{bot}/{slug}/pages/{page}", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/systems/{bot}/{slug}/pages/{page}/submit", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -3350,24 +3350,6 @@
         "view": { "$ref": "views.json#/$defs/View" }
       }
     },
-    "SystemPageRequest": {
-      "description": "A form or a button of a page. An older digest is refused, and the page is read again.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clientOpId", "form", "digest"],
-      "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "form": { "$ref": "views.json#/$defs/ViewActionId" },
-        "step": { "description": "The step that the app expects.", "type": "string", "maxLength": 20 },
-        "digest": { "$ref": "common.json#/$defs/Sha256" },
-        "values": {
-          "description": "The controls of the page by their ids, each with what stands in it.",
-          "x-json": true,
-          "x-maxSize": 65536
-        },
-        "row": { "$ref": "views.json#/$defs/RowId" }
-      }
-    },
     "SystemView": {
       "description": "A system that a bot has built (L41).",
       "type": "object",
@@ -6930,12 +6912,6 @@
       "auth": "device",
       "mutation": false,
       "response": { "$ref": "#/$defs/SystemPage" }
-    },
-    "POST /systems/{bot}/{slug}/pages/{page}/submit": {
-      "auth": "device",
-      "mutation": true,
-      "request": { "$ref": "#/$defs/SystemPageRequest" },
-      "response": { "$ref": "#/$defs/SystemStepAnswer" }
     },
     "GET /automations": {
       "auth": "device",

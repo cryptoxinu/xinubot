@@ -2,7 +2,6 @@ import type {
   Operation,
   SystemAnswer,
   SystemPage,
-  SystemPageRequest,
   SystemStateAnswer,
   SystemStateRequest,
   SystemStepAnswer,
@@ -17,11 +16,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { isHeard } from './audience.ts';
-import { isObject } from '../views/form.ts';
-import { rowOf } from '../views/routes.ts';
-import { cleanState, controlsOf, stateFrom } from '../views/state.ts';
 import { runView, viewOf } from './health.ts';
-import { findPage } from './page-rows.ts';
 import type { PageViews } from './page-views.ts';
 import { type Stored, type SystemId, findSystem, runsWhere, systemsWhere } from './rows.ts';
 import type { ShownPages } from './shown.ts';
@@ -105,29 +100,5 @@ export function mountSystems({ systems, start, shown: pages, views }: RouteParts
   });
   mount<RouteInput, SystemPage>('GET /systems/{bot}/{slug}/pages/{page}', {
     handle: (t, { params }, c) => ok(pages.answer(t, named(t, params, c), params['page'] ?? '')),
-  });
-  mount<RouteInput<SystemPageRequest>, SystemStepAnswer>('POST /systems/{bot}/{slug}/pages/{page}/submit', {
-    handle(t, { params, body }, c) {
-      const s = named(t, params, c);
-      const { form, digest, clientOpId, values = {} } = body;
-      const page = params['page'] ?? '';
-      if (!isObject(values))
-        throw new XinuError('invalid_argument', '`values` names each control with its value');
-      const view = findPage(t, s, digest, page)?.view;
-      // Without the page of that version nobody can say what was typed. The answer says which one stands.
-      const typed =
-        view === undefined ? {} : controlsOf(view, cleanState(systems.p.redactor(), stateFrom(view, values)));
-      const does = view?.actions?.find((a) => a.id === form)?.does.step;
-      if (does !== undefined && body.step !== undefined && body.step !== does)
-        throw new XinuError('invalid_argument', 'this form starts another step', { field: 'step' });
-      const row = view === undefined ? undefined : rowOf(view, { action: form, row: body.row });
-      const { bot, slug } = s;
-      const fired = pages.submit(t, {
-        ...{ bot, slug, page, form, digest, clientOpId, values: typed },
-        ...(row === undefined ? {} : { row: row.row }),
-      });
-      ownerActed(t, c.deviceId, systems.p.clock.now());
-      return { status: 202, response: { fired } };
-    },
   });
 }

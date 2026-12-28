@@ -94,6 +94,7 @@
           try replace(before, in: message, with: item.standIn, as: .vault, still: item.chip)
         }
         chipped[words[2]] = item
+        append(.vaultChanged(VaultChanged(chip: item.chip, version: 1)), in: nil)
         return try json(VaultPutBackAnswer())
       case ("vault", "items", "forget"):
         guard let item = chipped[words[2]] else { throw refusal(.notFound) }

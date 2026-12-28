@@ -291,7 +291,7 @@ export function post(
     // What was bought or sold later already counts too.
     if (!was.isOver && standing(plan, now).isOver) return wrong('the book has not so much');
     lines.push(
-      `On paper: ${o.side === 'buy' ? 'bought' : 'sold'} ${exact(o.quantity)} ${o.instrument} at ${exact(price)}.`,
+      `With play money: ${o.side === 'buy' ? 'bought' : 'sold'} ${exact(o.quantity)} ${o.instrument} at ${exact(price)}.`,
     );
   }
   for (const x of r.orders ?? []) {
@@ -344,7 +344,9 @@ export function post(
       ...(refusal === null ? {} : { refusal }),
     });
     if (refusal !== null)
-      lines.push(`An order on paper for ${x.instrument} was not taken: ${REFUSAL[refusal] ?? refusal}.`);
+      lines.push(
+        `An order with play money for ${x.instrument} was not taken: ${REFUSAL[refusal] ?? refusal}.`,
+      );
   }
   const { jumped, isOver } = standing(plan, now);
   if (isOver && !was.isOver) throw new StepFailed('the book would hold less than nothing', 'bad_fill');

@@ -4946,16 +4946,6 @@ export interface SystemPage {
   view?: View;
 }
 
-/** A form or a button of a page. An older digest is refused, and the page is read again. */
-export interface SystemPageRequest {
-  clientOpId: ClientOpId;
-  form: ViewActionId;
-  step?: string;
-  digest: Sha256;
-  values?: Json;
-  row?: RowId;
-}
-
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -8996,7 +8986,6 @@ export interface ReceivedTypes {
   "SystemBook": SystemBook;
   "SystemPagePlace": SystemPagePlace;
   "SystemPage": SystemPage;
-  "SystemPageRequest": SystemPageRequest;
   "SystemView": SystemView;
   "SystemsAnswer": SystemsAnswer;
   "SystemRun": SystemRun;

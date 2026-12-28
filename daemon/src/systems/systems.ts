@@ -307,7 +307,7 @@ export class Systems {
     this.#tell(
       t,
       s,
-      'stands still: its files were changed and are not the ones that were checked. Say first whether that change stays, then let it go on: it runs as it was checked.',
+      'waits for you: its files were changed after they were checked. Say first whether that change stays, then let it go on: it runs as it was checked.',
     );
   }
   /** Of a page that is somewhere else now, once for each place that it is sent on to. */
@@ -546,7 +546,7 @@ export class Systems {
       if (s.state === 'removed' || v === null || (v.disowned !== true && !isSigned)) return [];
       this.halt(t, s, 'held', 'device');
       if (isShared(t, s)) return [`“${v.draft.system.name}” of ${s.bot}`];
-      this.#tell(t, s, 'stands still: a device that was never yours had a part in it.');
+      this.#tell(t, s, 'waits for you: a device that was never yours had a part in it.');
       return [];
     });
   }

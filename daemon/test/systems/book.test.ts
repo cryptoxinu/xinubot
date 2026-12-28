@@ -105,7 +105,7 @@ test('book.orders: each limit refuses by its name, the same id counts once, and 
     { marks: [mark('AAA', 99, b.at(32))], fills: [{ order: 'a', price: 99, at: b.at(32) }] },
     { hours: 33 },
   );
-  assert.deepEqual(done.lines, ['On paper: bought 10 AAA at 99.']);
+  assert.deepEqual(done.lines, ['With play money: bought 10 AAA at 99.']);
   const s = standing(PLAN, b.ledger);
   // 990 and 10 basis points of it.
   assert.equal(s.cash, 10_000_000_000n - 990_000_000n - 990_000n);

@@ -25,13 +25,13 @@
         held: [
           SystemHolding(instrument: "AAA", quantity: "6", price: "105.10", value: "630.60"),
           SystemHolding(instrument: "BBB", quantity: "2", price: "99.60", value: "199.20"),
-        ], note: "On paper. No order was placed, and nothing of it says what comes.")
+        ], note: "Past and paper results. Not a forecast.")
     }
 
     static func systems(now: Date = .now) -> SystemsAnswer {
       var picker = system(
         "stock-picker", "Stock picker",
-        "Buys the cheaper of two shares on paper and says when a stop is crossed.", now: now)
+        "Buys the cheaper of two shares with play money and says when a stop is crossed.", now: now)
       picker.book = book("1042.20")
       picker.closedBooks = [book("512.80", start: "500.00", days: 61)]
       picker.steps[0].tells = "a stop is crossed"
@@ -64,6 +64,7 @@
 
       var paused = system("garden", "Frost watch", "Says when a night goes under zero.", now: now)
       (paused.state, paused.health) = (.paused, .paused)
+      paused.healthWords = "It is paused: nothing of it runs until you let it go on."
       paused.steps[0].next = nil
 
       var gone = system("old-rates", "Exchange rates", "Kept the rates of a trip.", now: now)

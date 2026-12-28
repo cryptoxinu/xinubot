@@ -32,7 +32,6 @@ const CLOSED: readonly string[] = [
     'POST /systems/{bot}/{slug}/state',
     'POST /systems/{bot}/{slug}/steps/{step}/run',
     'GET /systems/{bot}/{slug}/pages/{page}',
-    'POST /systems/{bot}/{slug}/pages/{page}/submit',
     // A copy sets no alarm on a real phone.
     'GET /alarms',
     'POST /alarms',

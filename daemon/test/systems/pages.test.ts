@@ -126,12 +126,8 @@ test('journey.OJ24: a running log with its form and its chart, a new field, thro
   assert.deepEqual(kmOf(three), [6, 4, 7], 'in the order of the taps, the newest first');
   const { value } = blockOf(three, 'total', 'stat');
   assert.equal(typeof value === 'object' ? value.result : value, 17, 'code adds up what the rows hold');
-  // The route of the contract is the same tap.
   const { digest } = await app.page('log');
-  const sent = await d.phone.change('POST', '/systems/primary/running-log/pages/log/submit', {
-    ...{ form: 'add', step: 'log', digest, values: { km: 3 } },
-  });
-  assert.equal(sent['fired'], 'created');
+  assert.equal((await app.tap('log', { km: 3 }))['fired'], 'created');
   await y.kept(4);
 
   const requests = d.script.seen.length;
@@ -153,14 +149,6 @@ test('journey.OJ24: a running log with its form and its chart, a new field, thro
   assert.equal(runsOf(later).length, 4, 'each entry is still there');
   const old = await refused(app.tap('log', { km: 9 }, { digest, rev: three.rev }));
   assert.match(old, /changed_since/);
-  assert.match(
-    await refused(
-      d.phone.change('POST', '/systems/primary/running-log/pages/log/submit', {
-        ...{ form: 'add', digest, values: { km: 9 } },
-      }),
-    ),
-    /changed_since/,
-  );
   await app.tap('log', { km: 9, note: 'https://example.net is <b>good</b>' });
   await y.kept(6);
   const [newest] = blockOf(await app.view('log'), 'runs', 'list').rows;
@@ -188,25 +176,16 @@ test('page.health: a page says above its first block what is wrong, and offers n
   await y.state('running-log', 'pause');
   const paused = await app.view('log');
   assert.equal(paused.blocks[0]?.id, 'sys_top');
-  assert.equal(textOf(paused, 'sys_top'), 'It is paused.');
+  assert.equal(textOf(paused, 'sys_top'), 'It is paused: nothing of it runs until you let it go on.');
   assert.deepEqual(
     [hasBlock(paused, 'send'), hasBlock(paused, 'km'), paused.actions ?? []],
     [false, false, []],
   );
   assert.equal(runsOf(paused).length, 1);
-  const { digest } = await app.page('log');
-  const submit = '/systems/primary/running-log/pages/log/submit';
-  assert.match(
-    await refused(d.phone.change('POST', submit, { form: 'add', digest, values: { km: 5 } })),
-    /it is paused|not_now/,
-  );
+  assert.match(await refused(app.tap('log', { km: 5 })), /not_found|not_now/);
   await y.state('running-log', 'resume');
   assert.ok(hasBlock(await app.view('log'), 'send'));
-  assert.match(await refused(d.phone.change('POST', submit, { form: 'none', digest })), /not_found/);
-  assert.match(
-    await refused(d.phone.change('POST', submit, { form: 'add', step: 'week', digest })),
-    /another step/,
-  );
+  assert.match(await refused(app.tap('log', {}, { action: 'none' })), /not_found/);
   assert.match(await refused(d.phone.call('GET', '/systems/primary/running-log/pages/none')), /not_found/);
   assert.equal(y.runs().length, 1, 'none of these has started anything');
 });
@@ -390,7 +369,7 @@ test('page.paper: the page of a book has the two lines and the note of code, and
   );
   assert.match(
     textOf(view, 'sys_foot'),
-    /^On paper: .* The same money in SPY: .*\nDrawn .*, from example\.com\.$/s,
+    /^Play money: .* The same money in SPY: .*\nDrawn .*, from example\.com\.$/s,
   );
   assert.equal(blockOf(view, 'pick', 'stat').value, 'AAA');
   assert.equal(y.asked(), 0);
@@ -452,15 +431,13 @@ test('page.form: killed before or after its end is written, an entry stands once
     await t.test(point, async (t) => {
       const y = await keptDay(t, runLog());
       const { d, app } = y;
-      const { digest } = await app.page('log');
       d.phone.drop();
       const child = join(import.meta.dirname, 'child.ts');
       const first = await d.asProcess({ XINU_FAULT: `${point}:1` }, child);
       let end: unknown = null;
       void first.ended.then((e) => (end = e));
       await beginNow(d.phone);
-      const sent = { form: 'add', digest, values: { km: 8 } };
-      await refused(d.phone.change('POST', '/systems/primary/running-log/pages/log/submit', sent));
+      await refused(app.tap('log', { km: 8 }));
       await until('the first one is killed', () => end !== null, 90_000).catch((e: unknown) => {
         throw new Error(first.lines().slice(-20).join('\n'), { cause: e });
       });

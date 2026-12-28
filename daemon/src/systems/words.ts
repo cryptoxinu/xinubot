@@ -13,7 +13,7 @@ export const plain = (s: string): string =>
 const cell = (v: string | number): string => plain(String(v)).replace(/\s+/g, ' ');
 
 export function bookLine(b: SystemBook): string {
-  const own = `On paper: ${b.value} ${b.currency}, from ${b.start}.`;
+  const own = `Play money: ${b.value} ${b.currency}, from ${b.start}.`;
   const { against } = b;
   return against === undefined
     ? own
@@ -129,16 +129,16 @@ const LIMITS = [
   ['loss', 'the loss at which it buys no more'],
 ] as const;
 function bookChanges(was: BookPlan | undefined, now: BookPlan | undefined): string[] {
-  if (now === undefined) return was === undefined ? [] : ['it keeps no book on paper any more'];
+  if (now === undefined) return was === undefined ? [] : ['it keeps no book of play money any more'];
   const money = (b: BookPlan): string => `${b.startCash} ${b.currency}`;
-  if (was === undefined) return [`it keeps a book on paper, from ${money(now)}`];
+  if (was === undefined) return [`it keeps a book of play money, from ${money(now)}`];
   const added = now.instruments.filter((x) => !was.instruments.includes(x));
   const gone = was.instruments.filter((x) => !now.instruments.includes(x));
   return [
     ...(money(was) === money(now)
       ? []
       : [
-          `it begins a new book on paper, from ${money(now)}. The one from ${money(was)} is closed and stays`,
+          `it begins a new book of play money, from ${money(now)}. The one from ${money(was)} is closed and stays`,
         ]),
     ...LIMITS.flatMap(([k, what]) => (was[k] === now[k] ? [] : [`${what} is ${now[k]}, and was ${was[k]}`])),
     ...(was.costBps === now.costBps
@@ -164,7 +164,9 @@ export const sheetWords = (r: Reader, s: System): string =>
     ...s.inputs.map((x) => `- ${x}`),
     ...(s.book === undefined
       ? []
-      : [`It keeps a book on paper, from ${s.book.startCash} ${s.book.currency}. No real order is made.`]),
+      : [
+          `It keeps a book of play money, from ${s.book.startCash} ${s.book.currency}. No real order is made.`,
+        ]),
   ].join('\n');
 
 const REASONS: Readonly<Record<string, string>> = {

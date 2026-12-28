@@ -258,7 +258,7 @@ test('system.start_checks: files that were changed on the disk do not run, and t
   const { system: view } = await y.one('counter');
   assert.deepEqual(
     [view.health, view.healthWords],
-    ['held', 'Its files are not the ones that were checked.'],
+    ['held', 'Its files were changed after they were checked. Let it go on, or ask your bot to look at it.'],
   );
   writeFileSync(file, was);
   await y.state('counter', 'resume');

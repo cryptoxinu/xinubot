@@ -5726,16 +5726,6 @@ export interface SystemPage {
   view?: View;
 }
 
-/** A form or a button of a page. An older digest is refused, and the page is read again. */
-export interface SystemPageRequest {
-  clientOpId: ClientOpId;
-  form: ViewActionId;
-  step?: string;
-  digest: Sha256;
-  values?: Json;
-  row?: RowId;
-}
-
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -9201,7 +9191,6 @@ export const ROUTES = {
   "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /systems/{bot}/{slug}/pages/{page}": {"method":"GET","path":"/systems/{bot}/{slug}/pages/{page}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /systems/{bot}/{slug}/pages/{page}/submit": {"method":"POST","path":"/systems/{bot}/{slug}/pages/{page}/submit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

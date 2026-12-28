@@ -12,7 +12,6 @@ enum SystemWords {
 
   static let pause = "Pause it"
   static let goOn = "Let it go on"
-  static let stop = "Stop it"
   static let rollBack = "Back to the version before"
   static let remove = "Remove it"
   static let bringBack = "Bring it back"
@@ -22,18 +21,21 @@ enum SystemWords {
   static let evenSo = "I know it, use it"
   static let earlierBooks = "Earlier books"
 
+  /// What the Mac holds until the owner has looked. One that is paused was meant to be, and asks for nothing.
+  private static let waits = "Needs you"
+
   static func state(_ system: SystemView) -> String {
     switch system.state {
     case .on:
       switch system.health {
       case .failing: "Failing"
       case .late: "Late"
-      case .held: "Held"
+      case .held: waits
       case .ok, .paused, .stopped, .unknown: "On"
       }
     case .paused: "Paused"
-    case .held: "Held"
-    case .stopped: "Stopped"
+    case .held: waits
+    case .stopped: "Off"
     case .removed: "Removed"
     case .unknown: "Unknown"
     }
@@ -81,7 +83,7 @@ enum SystemWords {
   }
 
   static func days(_ book: SystemBook) -> String {
-    book.days == 1 ? "1 day on paper" : "\(book.days) days on paper"
+    "\(book.days == 1 ? "1 day" : "\(book.days) days") with play money"
   }
 
   /// A book that ended when another start or currency began a new one.
@@ -104,7 +106,7 @@ enum SystemWords {
     return switch state {
     case .pause: "\(name) is paused."
     case .resume: "\(name) goes on."
-    case .stop: "\(name) is stopped."
+    case .stop: "\(name) is off."
     case .rollback: "\(name) is the version before again."
     case .remove: "\(name) is removed. You can bring it back for 30 days."
     case .restore: "\(name) is back, with all that you entered."

@@ -115,7 +115,7 @@ test('journey.OJ74: "be my stock picker" shows its first pick at once, and one t
   const [first, ...others] = y.cards();
   assert.deepEqual(others, [], 'the stop has nothing to say');
   assert.match(first ?? '', /\*\*Stock picker\*\*\nThe cheaper share today is AAA at 100/, y.back());
-  assert.match(first ?? '', /On paper: 10000\.00 USD, from 10000\.00\. The same money in SPY: /);
+  assert.match(first ?? '', /Play money: 10000\.00 USD, from 10000\.00\. The same money in SPY: /);
   assert.match(first ?? '', /Past and paper results\. Not a forecast\.$/);
   assert.equal(y.stored('stock-picker'), undefined, 'nothing runs before they keep it');
   const [keep] = y.notices('system_keep');

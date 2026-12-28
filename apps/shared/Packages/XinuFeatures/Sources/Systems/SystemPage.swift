@@ -245,7 +245,7 @@ struct SystemPageView: View {
   }
 }
 
-/// What the book on paper is worth, beside the same money in one thing.
+/// What the play money is worth, beside the same money in one thing.
 private struct SystemBookCard: View {
   let book: SystemBook
 

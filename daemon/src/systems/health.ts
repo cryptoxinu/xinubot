@@ -68,7 +68,7 @@ function stepOf(p: HealthParts, r: Reader, s: Stored, step: Step): StepHealth {
   };
 }
 const HELD: Readonly<Record<string, string>> = {
-  changed: 'Its files are not the ones that were checked.',
+  changed: 'Its files were changed after they were checked. Let it go on, or ask your bot to look at it.',
   secret:
     'Something in its code is in your vault now and was taken out. Let it go on without that, or ask your bot to look at it.',
   device: 'A device that was never yours had a part in it. Let it go on only if you want it.',
@@ -87,9 +87,16 @@ export function healthOf(
       .map((x) => x.view.name)
       .join(', ');
   if (s.state === 'removed') return { health: 'stopped', words: 'You can bring it back for 30 days.', steps };
-  if (s.state === 'stopped') return { health: 'stopped', words: 'It was stopped.', steps };
-  if (s.state === 'paused') return { health: 'paused', words: 'It is paused.', steps };
-  if (s.state === 'held') return { health: 'held', words: HELD[s.reason ?? ''] ?? 'It stands still.', steps };
+  if (s.state === 'stopped')
+    return { health: 'stopped', words: 'It is off: nothing of it runs until you let it go on.', steps };
+  if (s.state === 'paused')
+    return { health: 'paused', words: 'It is paused: nothing of it runs until you let it go on.', steps };
+  if (s.state === 'held')
+    return {
+      health: 'held',
+      words: HELD[s.reason ?? ''] ?? 'It waits for you: look at it, then let it go on.',
+      steps,
+    };
   const failing = names((x) => x.isFailing);
   if (failing !== '')
     return { health: 'failing', words: `Failed ${FAILING} times or more in a row: ${failing}.`, steps };

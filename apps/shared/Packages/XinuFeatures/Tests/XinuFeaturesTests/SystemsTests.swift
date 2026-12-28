@@ -53,6 +53,23 @@ import XinuSync
     #expect(SystemWords.line(failing, now: .now).hasPrefix("The last 3 runs failed"))
   }
 
+  /// Three words for three things: one waits for the owner, one was paused, and one is off.
+  @Test func howOneStandsIsSaidInWordsThatDiffer() async throws {
+    var system = try #require(await loaded().system("poppy", "stock-picker"))
+    #expect(SystemWords.state(system) == "On")
+    system.health = .held
+    #expect(SystemWords.state(system) == "Needs you", "one of its steps waits")
+    let words: [(SystemView.State, String)] = [
+      (.held, "Needs you"), (.paused, "Paused"), (.stopped, "Off"), (.removed, "Removed"),
+    ]
+    for (state, word) in words {
+      system.state = state
+      #expect(SystemWords.state(system) == word)
+    }
+    #expect(SystemWords.days(Samples.book("1", days: 1)) == "1 day with play money")
+    #expect(SystemWords.days(Samples.book("1", days: 61)) == "61 days with play money")
+  }
+
   @Test func theSearchFindsThemByName() async {
     #expect(SystemsModel.found("picker", on: stage).isEmpty, "nothing was read yet")
     _ = await loaded()
