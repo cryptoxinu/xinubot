@@ -448,4 +448,77 @@ private func size(of jpeg: Data) -> CGSize? {
     #expect(await lab.ask(.file(number: 1, ask: .next)) == .refused(.conflict))
     #expect(await lab.ask(.again(look: 1)) == .refused(.notFound))
   }
+
+  // MARK: The hands of a bot
+
+  private func button(_ label: String, _ states: [InsideElement.State] = []) -> InsideElement {
+    InsideElement(
+      ref: 3, role: "button", label: label, states: states, x: 100, y: 40, width: 60, height: 20)
+  }
+  private func press(_ label: String) -> BotAct {
+    BotAct(
+      target: .element(.init(sight: 1, ref: 3, role: "button", label: label)),
+      doing: .click(.left, count: 1))
+  }
+
+  @Test func aStepOfTheBotGoesWhereTheThingIsNow() async {
+    let now = button("Save")
+    lab.machine.inside = {
+      $0 == .aim(sight: 1, ref: 3)
+        ? .aimed(InsideAim(element: now, app: "Notes", window: "Letter")) : nil
+    }
+    let done = await lab.ask(.bot(gen: 0, ask: .act(press("Save"))))
+    #expect(done == .says(.aimed(InsideAim(element: now, app: "Notes", window: "Letter"))))
+    let at = ScreenPoint(x: 130, y: 50)
+    #expect(
+      lab.screen?.steps == [
+        .move(at, holding: nil), .button(.left, isDown: true, at),
+        .button(.left, isDown: false, at),
+      ])
+  }
+
+  @Test func anotherThingInItsPlaceIsNotPressed() async {
+    let now = button("Delete")
+    lab.machine.inside = { _ in .aimed(InsideAim(element: now, app: "Notes", window: "Letter")) }
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(press("Save")))) == .refused(.conflict))
+    lab.machine.inside = { _ in .aimed(InsideAim(element: nil, app: "Notes", window: "Letter")) }
+    #expect(await lab.ask(.bot(gen: 0, ask: .act(press("Save")))) == .refused(.conflict))
+    #expect(lab.screen?.steps.isEmpty != false)
+  }
+
+  @Test func aPasswordIsNeverTypedByTheBot() async {
+    var field = button("Password", [.secret])
+    field.role = "password field"
+    let named = BotAct.Target.element(
+      .init(sight: 1, ref: 3, role: "password field", label: "Password"))
+    lab.machine.inside = { [field] in
+      $0 == .front
+        ? .front(app: "Notes", isSecret: true)
+        : .aimed(InsideAim(element: field, app: "Notes", window: "Sign in"))
+    }
+    for target in [named, nil] {
+      let act = BotAct(target: target, doing: .text("made up", replaces: false))
+      #expect(await lab.ask(.bot(gen: 0, ask: .act(act))) == .refused(.secret))
+    }
+    #expect(lab.screen?.steps.isEmpty != false)
+  }
+
+  /// The hand of the owner always wins, also over what is on its way.
+  @Test func aTakeEndsTheStepOfTheBotAndNoneGoesInUntilItIsGivenBack() async {
+    lab.machine.inside = { _ in nil }
+    let act = press("Save")
+    let step = Task { await lab.ask(.bot(gen: 0, ask: .act(act))) }
+    await lab.eventually { lab.machine.written.count == 1 }
+    #expect(await lab.ask(.freeze(gen: 1, isFrozen: true)) == .done)
+    #expect(await step.value == .refused(.conflict))
+    for ask in [BotAsk.sight, .programs, .launch(id: "com.example.notes"), .act(act)] {
+      #expect(await lab.ask(.bot(gen: 1, ask: ask)) == .refused(.conflict))
+    }
+    #expect(await lab.ask(.freeze(gen: 2, isFrozen: false)) == .done)
+    let sight = InsideSight(number: 2, app: nil, window: "", elements: [], isCut: false)
+    lab.machine.inside = { $0 == .sight ? .sight(sight) : nil }
+    #expect(await lab.ask(.bot(gen: 1, ask: .sight)) == .refused(.conflict), "from before")
+    #expect(await lab.ask(.bot(gen: 2, ask: .sight)) == .says(.sight(sight)))
+    #expect(lab.screen?.steps.isEmpty != false)
+  }
 }

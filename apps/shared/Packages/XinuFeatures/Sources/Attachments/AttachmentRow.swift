@@ -38,6 +38,7 @@ struct AttachmentTile: View {
   let index: Int
   let composer: ComposerState
   @State private var image: Image?
+  @State private var pointing: Pointing?
 
   var body: some View {
     Group {
@@ -51,12 +52,22 @@ struct AttachmentTile: View {
               Text(Self.withNotes)
             }
           }
+          points
           Button("Remove", systemImage: "trash", role: .destructive) { composer.remove(at: index) }
         } label: {
           tile
         }
         .buttonStyle(.plain)
         .accessibilityHint("Offers to send the original")
+      } else if image != nil {
+        Menu {
+          points
+          Button("Remove", systemImage: "trash", role: .destructive) { composer.remove(at: index) }
+        } label: {
+          tile
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Offers to mark a place in it")
       } else {
         tile
       }
@@ -65,6 +76,9 @@ struct AttachmentTile: View {
     .accessibilityValue(state)
     .accessibilityIdentifier("composer.file.\(index)")
     .overlay(alignment: .topTrailing) { RemoveMark(file.name) { composer.remove(at: index) } }
+    .sheet(item: $pointing) { picture in
+      PointSheet(picture) { composer.mark($0, at: index) }
+    }
     .task(id: file.blob) {
       image = nil
       guard ShownFile(file).isPicture, let data = await composer.workspace.ownFile(file.blob)
@@ -76,8 +90,30 @@ struct AttachmentTile: View {
   private var tile: some View {
     AttachedTile(
       image.map(AttachedTile.Face.picture) ?? .file(name: file.name, mime: file.mediaType),
-      isOriginal: isOriginal)
+      isOriginal: isOriginal
+    )
+    .overlay(alignment: .bottomTrailing) {
+      if file.point != nil { PlaceRing().padding(Space.xs) }
+    }
   }
+
+  @ViewBuilder private var points: some View {
+    if image != nil {
+      Button("Point at something", systemImage: "scope") { Task { await point() } }
+        .accessibilityIdentifier("composer.point")
+    }
+  }
+
+  private func point() async {
+    guard let data = await composer.workspace.ownFile(file.blob),
+      let picture = await Compat.talkPicture(data, longest: Self.longest)
+    else { return }
+    pointing = Pointing(
+      image: picture.image,
+      size: CGSize(width: picture.facts.width, height: picture.facts.height),
+      place: file.point.map { CGPoint(x: $0.x, y: $0.y) })
+  }
+  private static let longest = 2048
 
   static let withPlace: LocalizedStringKey = "The place where it was taken goes along."
   static let maybePlace: LocalizedStringKey =
@@ -85,6 +121,10 @@ struct AttachmentTile: View {
   static let withNotes: LocalizedStringKey = "What the camera noted about itself goes along."
 
   private var state: Text {
+    file.point == nil ? about : Text("\(about) A place is marked")
+  }
+
+  private var about: Text {
     if composer.goesWithPlace(at: index), composer.isUnsure(at: index) {
       return isOriginal
         ? Text("Original, perhaps with the place where it was taken")
