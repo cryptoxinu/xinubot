@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { holds, wordsOnly } from '../../memory/tombstones.ts';
 import type { Redactor } from '../../ports.ts';
 import { STAND_INS } from '../../vault/file-text.ts';
+import { checksOf } from '../rules/held.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { fileText, sharePage } from './page.ts';
 import { type PlainTask, plainTask } from './plain-task.ts';
@@ -44,10 +45,26 @@ export function personalIn(
   if (said.some((x) => holds(all, x.toLowerCase()))) return 'memory';
   return texts.some((x) => REACHES.test(x)) ? 'address' : null;
 }
+/**
+ * What the task keeps here because it is a value of its owner. A step can say it once more, and then the step stays too:
+ * nobody can take it out of the sentence and leave a step that is right.
+ */
+function valuesOf(task: TaskJson): string[] {
+  const limits = task.rules
+    .flatMap((rule) => checksOf(rule, task.sources))
+    .flatMap((c) => (c.kind === 'limit' || c.kind === 'leave_out' ? [c.value] : []));
+  return [
+    ...task.inputs.flatMap((i) => [...(i.choices ?? []), i.assume?.value ?? '']),
+    ...task.sources.flatMap((s) => [s.account ?? '', s.connection ?? '', ...(s.items ?? [])]),
+    // "4711 EUR" is told by its figure alone as well.
+    ...limits.flatMap((v) => [v, ...(v.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? [])]),
+  ].filter((v) => wordsOnly(v).length >= LEAST_CHARS);
+}
 const WHY = {
   secret: 'something of the vault',
   memory: 'something that the owner said of themselves',
   address: 'an address, an account or a long number',
+  value: 'a value of yours that stays here, as a limit or a choice',
 } as const;
 
 interface From {
@@ -60,7 +77,10 @@ export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
   const plain = plainTask(task, { at: o.at });
   // Its id and its day are made by code, and hold as many figures as an account has.
   const words = Object.entries(plain.task).filter(([field]) => field !== 'id' && field !== 'taughtAt');
-  const why = personalIn(r, o, Object.fromEntries(words));
+  const file: Json = Object.fromEntries(words);
+  const said = stringsIn(file).join('\n').toLowerCase();
+  const why =
+    personalIn(r, o, file) ?? (valuesOf(task).some((v) => holds(said, v.toLowerCase())) ? 'value' : null);
   if (why !== null)
     throw new XinuError(
       'policy_blocked',

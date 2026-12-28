@@ -136,6 +136,10 @@ test('task-file-clean: a step that holds what the owner said of themselves, or h
     ['Write to a.person@example.org for the price', /an address/],
     ['Call 555 010 0199 for the price', /an address/],
     ['Log in with [vault: Boxmove]', /the vault/],
+    // What the task keeps here goes in no sentence of a step either.
+    ['Leave out whatever is over 4711', /a value of yours/],
+    ['Take the canary-choice one', /a value of yours/],
+    ['Begin with canary-assume', /a value of yours/],
   ];
   const { d, thread } = await day(
     t,
