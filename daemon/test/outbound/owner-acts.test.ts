@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { IF_ALLOWED, actions, everything, uses, waiting, withThread } from '../support/if-allowed.ts';
+import { IF_ALLOWED, actions, everything, signed, uses, waiting, withThread } from '../support/if-allowed.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { MIRA, type OutboundTest, outboundStart, toMira } from '../support/outbound-start.ts';
 import { race } from '../support/race.ts';
@@ -55,11 +55,7 @@ for (const path of ['grant', 'mode'] as const) {
           x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
         } else {
           everything(x);
-          x.tx((tx) =>
-            tx
-              .prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = 'primary.mode'")
-              .run(),
-          );
+          signed(x, 'bot_permission', 'primary.mode', 'ask');
         }
       } else {
         // A different conversation with the same reader, so the earlier open card alone cannot hold the new one.

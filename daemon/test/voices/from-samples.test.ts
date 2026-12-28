@@ -104,7 +104,11 @@ test('own_voice.kept: a draft that ever quoted a sample keeps that, whatever tak
 
 test('own_voice.short: a telling word or short clause from a sample needs a look', () => {
   for (const [sample, text, language] of [
-    ['My mother has cancer, so I am away for the week.', 'The plan comes tomorrow, because my mother has cancer.', 'en'],
+    [
+      'My mother has cancer, so I am away for the week.',
+      'The plan comes tomorrow, because my mother has cancer.',
+      'en',
+    ],
     ['I am pregnant.', 'I am pregnant.', 'en'],
     ['We talked about the divorce last week.', 'It is about the divorce.', 'en'],
     ['Yesterday my sister called.', 'It was my sister.', 'en'],

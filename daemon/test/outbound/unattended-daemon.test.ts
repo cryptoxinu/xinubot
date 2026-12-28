@@ -222,12 +222,37 @@ test('daemon.second_reply: a new question in the same conversation gets its own 
   wentAlone(x, 'named');
   x.answers('m-3');
   mails.box(samAtWork).put({
-    id: 'm-3', thread: 't-1', at: d.host.clock.now() + 10_000, subject: 'Re: The plan',
-    text: 'Is the plan ready too?', headers: proofLines('google', 'firm.example'),
+    id: 'm-3',
+    thread: 't-1',
+    at: d.host.clock.now() + 10_000,
+    subject: 'Re: The plan',
+    text: 'Is the plan ready too?',
+    headers: proofLines('google', 'firm.example'),
   });
   await d.waited(MINUTE + 1000);
   await until('the second draft is there', () => d.rows('SELECT id FROM drafts').length === 2);
-  await until('the second answer has gone or asks', () => d.rows("SELECT id FROM drafts WHERE state = 'sent' OR context ->> 'notSent' IS NOT NULL").length === 2);
-  assert.deepEqual([mails.taken.length, d.rows('SELECT uses FROM grants')[0]?.['uses']], [2, 2], JSON.stringify(d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts")));
+  await until(
+    'the second answer has gone or asks',
+    () =>
+      d.rows("SELECT id FROM drafts WHERE state = 'sent' OR context ->> 'notSent' IS NOT NULL").length === 2,
+  );
+  assert.deepEqual(
+    [mails.taken.length, d.rows('SELECT uses FROM grants')[0]?.['uses']],
+    [2, 2],
+    JSON.stringify(d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts")),
+  );
   assert.ok(mails.taken[1]?.text.includes('The plan is ready too'));
+});
+
+test('daemon.routine_after_discard: the phone puts a draft away before a routine answers the same item', async (t) => {
+  const { x, card } = await waits(t);
+  const { d, mails } = x;
+  await d.phone.answer(card.cardId, { action: 'discard', rev: card.rev });
+  assert.deepEqual(await x.over('named', 1), ['nothing_to_do']);
+  x.answers('m-1');
+  await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
+  const latest = () => d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts WHERE state <> 'discarded'")[0];
+  await until('the routine leaves a decision', () => latest()?.['state'] === 'sent' || typeof latest()?.['why'] === 'string');
+  assert.match(String(latest()?.['why']), /put away/);
+  assert.deepEqual([latest()?.['state'], mails.taken, d.rows('SELECT uses FROM grants')[0]?.['uses']], ['open', [], 0]);
 });

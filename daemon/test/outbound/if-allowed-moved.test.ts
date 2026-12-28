@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
 import type { Draft } from '../../src/voices/types.ts';
@@ -234,18 +233,7 @@ const BETWEEN: [what: string, change: (x: OutboundTest, d: Draft) => void][] = [
         `config = json_set(config, '$.connection', json_object('service', 'mail', 'inForce', 2, 'since', 0, 'deadlines', json_array()))`,
       ),
   ],
-  [
-    'restore',
-    (x) => {
-      // Only a restore, outside the live store's transactions, can raise the epoch.
-      const db = new DatabaseSync(x.dir.database);
-      try {
-        db.exec("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'epoch'");
-      } finally {
-        db.close();
-      }
-    },
-  ],
+  ['restore', (x) => void x.store.bumpEpoch('restore', 2)],
   [
     'another revision',
     (x, d) => void x.tx((tx) => tx.prepare('UPDATE drafts SET rev = rev + 1 WHERE id = ?').run([d.id])),

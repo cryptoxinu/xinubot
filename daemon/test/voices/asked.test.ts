@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import { asksForAnother, isAsked, wishOf } from '../../src/voices/asked.ts';
 
 const mira = { names: ['Mira Holt'], handle: 'mira@holt.example' };
-const asks = (text: string, here = true): boolean =>
-  isAsked(wishOf(text, [mira], here), [mira.handle]);
+const asks = (text: string, here = true): boolean => isAsked(wishOf(text, [mira], here), [mira.handle]);
 
 test('owner.words: a fresh request has to be about this reader or this draft', () => {
   for (const text of ['Write to Mira Holt.', 'Now send it to Mira.', 'Please reply to mira@holt.example.'])
@@ -12,16 +11,34 @@ test('owner.words: a fresh request has to be about this reader or this draft', (
   assert.ok(asks('Send it.'));
   assert.ok(!asks('Send it.', false));
   for (const text of [
-    'Write to Mira Lee.', 'What did Mira write?', 'Tell Ben to email Mira.',
-    'Tell Ben that mira@holt.example is away.', 'Do not write to Mira.',
-    'Answer Mira. Wait.', 'Answer Mira, but show me first.', 'Send it. Do not send it.',
-    'Send it to Mira only after I approve it.', 'Do not rewrite it.',
-  ]) assert.ok(!asks(text), text);
+    'Write to Mira Lee.',
+    'What did Mira write?',
+    'Tell Ben to email Mira.',
+    'Tell Ben that mira@holt.example is away.',
+    'Do not write to Mira.',
+    'Answer Mira. Wait.',
+    'Answer Mira, but show me first.',
+    'Send it. Do not send it.',
+    'Send it to Mira only after I approve it.',
+    'Do not rewrite it.',
+  ])
+    assert.ok(!asks(text), text);
 });
 
 test('owner.reword: sending an edit and rewriting it are different requests', () => {
-  for (const text of ['Rewrite it more briefly.', 'Try again.', 'Say it differently.', 'Write to Mira instead.'])
+  for (const text of [
+    'Rewrite it more briefly.',
+    'Try again.',
+    'Say it differently.',
+    'Write to Mira instead.',
+  ])
     assert.ok(asksForAnother(text), text);
-  for (const text of ['How is the weather?', 'Send it.', 'Send it as is.', 'Do not rewrite it.', 'Tell Ben the time.'])
+  for (const text of [
+    'How is the weather?',
+    'Send it.',
+    'Send it as is.',
+    'Do not rewrite it.',
+    'Tell Ben the time.',
+  ])
     assert.ok(!asksForAnother(text), text);
 });

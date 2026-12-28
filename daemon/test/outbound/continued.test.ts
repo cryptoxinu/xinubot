@@ -14,7 +14,7 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 
 test('reply.openers: every place that opens a thread considers what the earlier one was for', () => {
   const root = new URL('../../src/', import.meta.url);
-  const openers = readdirSync(root, { recursive: true })
+  const openers = readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts'))
     .map((file) => [file, readFileSync(new URL(file, root), 'utf8')] as const)
     .filter(([, code]) => /INSERT (?:OR \w+ )?INTO threads\b/i.test(code));
@@ -37,47 +37,78 @@ for (const kind of ['spawn', 'handoff'] as const)
       events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
     });
     const ref = () => ({ channel: 'mail', account, threadId: 't-1', messageId: 'm-1' });
-    const x = await mailDaemon(t, (seen) => {
-      const text = textOf(seen);
-      if (/^BRIEF /m.test(text)) return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
-      if (seen.tools.length === 0) return says('Done.');
-      if (!started) {
-        started = true;
-        return kind === 'spawn'
-          ? call('spawn_task', { op: 'spawn', title: 'Reply', instructions: job, tools: ['draft_message'] })
-          : call('task', { op: 'handoff', bot: 'ada', body: job });
-      }
-      if (!written && /has given you this part|has handed this task/.test(text)) {
-        written = true;
-        return call('draft_message', {
-          op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', intent: 'send_if_allowed',
-          recipients: [{ handle: DANA }], thread: ref(),
-        });
-      }
-      return says('Done.');
-    }, { spaces: ['personal', 'work'] });
+    const x = await mailDaemon(
+      t,
+      (seen) => {
+        const text = textOf(seen);
+        if (/^BRIEF /m.test(text))
+          return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
+        if (seen.tools.length === 0) return says('Done.');
+        if (!started) {
+          started = true;
+          return kind === 'spawn'
+            ? call('spawn_task', { op: 'spawn', title: 'Reply', instructions: job, tools: ['draft_message'] })
+            : call('task', { op: 'handoff', bot: 'ada', body: job });
+        }
+        if (!written && /has given you this part|has handed this task/.test(text)) {
+          written = true;
+          return call('draft_message', {
+            op: 'draft',
+            channel: 'mail',
+            brief: 'the plan comes tomorrow',
+            intent: 'send_if_allowed',
+            recipients: [{ handle: DANA }],
+            thread: ref(),
+          });
+        }
+        return says('Done.');
+      },
+      { spaces: ['personal', 'work'] },
+    );
     const { d, mails } = x;
     account = (await x.connect('google', samAtWork, 'work')).mail;
     await allowMail(x, 'google', samAtWork, account);
     knowsDana(d);
     mails.box(samAtWork).put({
-      id: 'm-1', thread: 't-1', at: d.host.clock.now() - 60_000, subject: 'Plan',
-      text: 'When does the plan come?', headers: proofLines('google', 'firm.example'),
+      id: 'm-1',
+      thread: 't-1',
+      at: d.host.clock.now() - 60_000,
+      subject: 'Plan',
+      text: 'When does the plan come?',
+      headers: proofLines('google', 'firm.example'),
     });
     await mayAnswerDana(d, account, 't-1');
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const parent = (thread as { id: string }).id;
     d.store.tx((tx) => {
-      if (kind === 'handoff') putBot(d.host, tx, { slug: 'ada', spaces: ['work'], soul: 'Ada answers letters.', at: d.host.clock.now() });
+      if (kind === 'handoff')
+        putBot(d.host, tx, {
+          slug: 'ada',
+          spaces: ['work'],
+          soul: 'Ada answers letters.',
+          at: d.host.clock.now(),
+        });
       openedFor(tx, parent, ref(), d.host.clock.now());
     });
     assert.equal(await d.ask(parent, 'Get help with this draft.'), 'succeeded', d.lines.slice(-6).join(''));
     const child = () => d.rows('SELECT thread_id, state FROM runs WHERE link = ?', kind)[0];
-    await until('the helper has finished', () => ['succeeded','needs_owner','failed'].includes(String(child()?.['state'])));
+    await until('the helper has finished', () =>
+      ['succeeded', 'needs_owner', 'failed'].includes(String(child()?.['state'])),
+    );
     const id = String(child()?.['thread_id']);
     assert.notEqual(id, parent);
-    assert.deepEqual(d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]), [ref(), true]);
+    assert.deepEqual(
+      d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),
+      [ref(), true],
+    );
     assert.equal(written, true);
-    assert.deepEqual(d.rows('SELECT state FROM drafts WHERE thread_id = ?', id).map((r) => r['state']), ['open'], d.lines.slice(-6).join(''));
-    assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions'), d.rows('SELECT uses FROM grants')[0]?.['uses']], [[], [], 0]);
+    assert.deepEqual(
+      d.rows('SELECT state FROM drafts WHERE thread_id = ?', id).map((r) => r['state']),
+      ['open'],
+      d.lines.slice(-6).join(''),
+    );
+    assert.deepEqual(
+      [mails.taken, d.rows('SELECT id FROM actions'), d.rows('SELECT uses FROM grants')[0]?.['uses']],
+      [[], [], 0],
+    );
   });

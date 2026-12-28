@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toldTo } from '../../src/policy/disclosure.ts';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
-import { LEE, connectTelegram, drafts, hears, idOf, telegramDesk } from '../support/fake-telegram/desk.ts';
-import { tapSend } from '../support/mail-daemon.ts';
-import { UNDO_MS } from '../support/mail-desk.ts';
-import { until } from '../support/model-lab.ts';
+import { LEE, SAM, connectTelegram, drafts, hears, idOf, telegramDesk } from '../support/fake-telegram/desk.ts';
 import { slackDaemon } from '../support/slack-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -28,12 +25,10 @@ test('daemon.known_telegram: earlier words belong to this chat and the next mess
   const x = await telegramDesk(t);
   const { d } = x;
   const link = await connectTelegram(x);
+  // The Bot API reports the owner's own messages as updates, separately from the receipt.
+  x.api.write(link.bot, { chat: LEE, from: SAM, connection: link.connection, text: 'Tomorrow.' });
   await hears(x, link, LEE, 'When are you coming?');
-  const first = await drafts(x, link.id, LEE, 'Tomorrow.');
-  await tapSend(d, first);
-  await d.waited(UNDO_MS + 500);
-  await until('the fixture took the answer', () => x.api.taken.length === 1);
   const next = await drafts(x, link.id, LEE, 'On my way.', { intent: 'send_if_allowed' });
   known(d, next.draftId, link.id, idOf(LEE));
-  assert.deepEqual([next.state, x.api.taken.length], ['open', 1]);
+  assert.deepEqual([next.state, x.api.taken.length], ['open', 0]);
 });
