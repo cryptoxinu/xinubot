@@ -29,6 +29,16 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
 }
 
 /**
+ * What the owner says of words that came while their app was closed (R-704): they were theirs, or they were not. A message
+ * with any other mark keeps it, so nothing becomes the owner's word by this that was not asked about.
+ */
+export function answerClosed(o: Open, id: string, proof: `held:${string}` | `denied:${string}`): void {
+  const row = o.db.prepare("SELECT 1 AS n FROM messages WHERE id = ? AND proof GLOB 'closed:*'").get([id]);
+  if (row === undefined) return fail('conflict', 'this message waits for no answer');
+  o.db.prepare('UPDATE messages SET proof = ? WHERE id = ?').run([proof, id]);
+}
+
+/**
  * Gives a message of the owner to a run once more. Null in a thread that is archived, where nothing runs. `starts: false`:
  * no run begins with it, and the next one that somebody starts reads it.
  */

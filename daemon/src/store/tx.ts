@@ -135,7 +135,7 @@ const OWN_ROWS = new Set([
   'blobs',
 ]);
 /** The columns of those tables that another module may change. */
-const SHARED_COLUMNS: Readonly<Record<string, readonly string[]>> = { messages: ['run_id', 'proof'] };
+const SHARED_COLUMNS: Readonly<Record<string, readonly string[]>> = { messages: ['run_id'] };
 /** A step or a session that another module takes away takes its records with it. Only a migration makes a trigger. */
 const OF_HOLDER = /^file_records_of_/;
 export const MODULE_ACCESS: Access = {

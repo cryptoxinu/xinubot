@@ -2987,6 +2987,7 @@ export interface DraftCard {
   grantMaySend: boolean;
   undoUntil?: Millis;
   held?: boolean;
+  ordered?: boolean;
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
@@ -3023,6 +3024,7 @@ export interface ApprovalCard {
   choices: ApprovalDecision[];
   grant?: GrantBody;
   covers: GrantSwitch[];
+  ordered?: boolean;
   selection?: MandateOffer;
 }
 

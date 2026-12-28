@@ -82,8 +82,12 @@ const settling = new Registry<'settles', CardAnswer>('answer of a card that sett
 export const registerSettling = (fn: CardAnswer): void => settling.add('settles', fn);
 export const settlingAnswer = (): CardAnswer | null => settling.get('settles') ?? null;
 
-/** What came of a draft that a bot was to send if it may. `notSent`: it is on its card, and `why` is for the bot. */
-export type SentOrNot = { sent: { receiptLevel: string } } | { notSent: { code: ErrorCode; why?: string } };
+/**
+ * What came of a draft that a bot was to send if it may. `notSent`: it is on its card, and `why` is for the bot. `goesAt`: the
+ * owner ordered it, and it goes by itself then unless they take it back.
+ */
+export type SentOrNot =
+  { sent: { receiptLevel: string } } | { goesAt: number } | { notSent: { code: ErrorCode; why?: string } };
 /** The call that is to send it. */
 export interface ToSend {
   runId: string;

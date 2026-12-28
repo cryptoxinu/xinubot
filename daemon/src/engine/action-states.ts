@@ -6,7 +6,7 @@ import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
 import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
-import { byOwner, hooksOf, sentByEngine } from './registry.ts';
+import { byOwner, goesByItself, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { Action, ActionStates, Gen, Receipt } from './types.ts';
@@ -48,7 +48,7 @@ export class StoredActionStates implements ActionStates {
     if (!signed && a.decision.answer !== 'allow')
       throw new XinuError('needs_approval', 'the policy did not allow this action');
     const undo =
-      signed && sentByEngine(a) && !isPaused(t)
+      goesByItself({ ...a, authorisedBy: by }) && !isPaused(t)
         ? { undo_until: this.#e.clock.now() + undoSeconds(t) * 1000 }
         : {};
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });
@@ -189,7 +189,7 @@ export class StoredActionStates implements ActionStates {
   }
 
   #isAnswer(a: Action): boolean {
-    if (a.state === 'approved') return byOwner(a);
+    if (a.state === 'approved') return byOwner(a) || goesByItself(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
 }

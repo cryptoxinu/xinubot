@@ -14,7 +14,7 @@ const openCard = (r: Reader, code: NoticeCode): { id: string; at: number; body: 
   const row = r
     .prepare(
       `SELECT id, created_at, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
-       ORDER BY id DESC LIMIT 1`,
+       ORDER BY rowid DESC LIMIT 1`,
     )
     .get([code]);
   return row === undefined

@@ -265,6 +265,8 @@ export interface Decision {
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
   own?: OwnOrder;
+  /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
+  isOrdered?: true;
   /**
    * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
    * closed (`asker`). They are asked which one in the chat, and on no card.
