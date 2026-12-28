@@ -69,7 +69,7 @@ import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
 import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
 import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
-import { closeSignInCards, openSignInCards } from './sign-in-cards.ts';
+import { closeSignInCards, signInCardReaches } from './sign-in-cards.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
@@ -1301,13 +1301,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   /**
-   * Show or clear the owner's sign-in card for this sign-in (LN-7). On a lost sign-in a single `sign_in` card goes up
-   * for the account — the same error on every message does not pile up a second, and a second talk on the same sign-in
-   * does not either, since a sign-in is lost for the account, not for one thread: the dedup is by the account's open
-   * card across every thread. On the next good answer every open card for the account is superseded, wherever it sits,
-   * and the breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon
-   * made this card for a model before (audit N17, "on any lane"); the card is created in the thread that first met the
-   * lost sign-in.
+   * Show or clear the owner's sign-in card for this sign-in (LN-7, A1). On a lost sign-in a single `sign_in` card goes up
+   * for the account — the same error on every message does not pile up a second, and a second talk of the SAME audience
+   * does not either, since a sign-in is lost for the account, not for one thread. But the dedup is by audience, not
+   * across every thread: a card raised in a talk private to one device is never seen in a shared space, so a talk of
+   * another audience that meets the same lost sign-in still gets its own prompt (`signInCardReaches`), telling it nothing
+   * of the private talk. On the next good answer every open card for the account is superseded, wherever it sits, and the
+   * breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon made this
+   * card for a model before (audit N17, "on any lane"); the card is created in the thread that met the lost sign-in.
    */
   #settleSignIn(turn: Turn, lost: boolean): void {
     const { spec, plan } = this.#here();
@@ -1324,7 +1325,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         true);
     turn.ctx.commit((t) => {
       if (lost) {
-        if (openSignInCards(t, accountId).length === 0)
+        if (!signInCardReaches(t, accountId, spec.threadId))
           t.putCard({
             ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
             ...{
