@@ -3,6 +3,7 @@ import type { Account } from '../../connections/types.ts';
 import type { SlackUnread } from '../../connectors/slack/digest.ts';
 import { fitting } from '../../connectors/slack/fitting.ts';
 import {
+  LIST_LIMIT,
   type DigestThread,
   type SlackConnector,
   type SlackMessage,
@@ -91,13 +92,13 @@ export async function readChannels(
   if (accounts.length === 0) return noAccount();
   const limit = a.limit ?? USUAL.channels;
   const { got, unread } = await askEach(accounts, ctx, (x) =>
-    p.slack.channels(x, a.text, limit, underOf(p, x, ctx)),
+    p.slack.channelList(x, a.text, limit, underOf(p, x, ctx)),
   );
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
-  const all = got.flatMap(({ account, value }) => value.map((x) => ({ account: account.id, ...x })));
+  const all = got.flatMap(({ account, value }) => value.items.map((x) => ({ account: account.id, ...x })));
   return answer(
-    { channels: all.slice(0, limit), ...notRead(p, unread) },
+    { channels: all.slice(0, limit), ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}), ...notRead(p, unread) },
     [],
     labelsOf(
       ctx.space,
@@ -163,13 +164,13 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
   const found = got
-    .flatMap((x) => x.value)
+    .flatMap((x) => x.value.items)
     .sort((x, y) => y.at - x.at)
     .slice(0, limit);
   return messagesAnswer(
     found.toReversed(),
     { kind: 'search' },
-    { searched: got.map((x) => ({ account: x.account.id, label: x.account.label })), ...notRead(p, unread) },
+    { ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}), searched: got.map((x) => ({ account: x.account.id, label: x.account.label })), ...notRead(p, unread) },
     ctx,
     // That nothing was found is something the account has told, too.
     found.length === 0
@@ -189,7 +190,7 @@ async function readDigest(p: SlackToolParts, id: string, ctx: ToolContext): Prom
     })),
     leftOut: digest.omittedBy,
     ...(digest.unreadable.length === 0 ? {} : { notRead: digest.unreadable }),
-    note: 'Replies in threads older than 14 days are not in it.',
+    note: ['Replies in threads older than 14 days are not in it.', ...(digest.incomplete ? [LIST_LIMIT] : [])].join(' '),
   };
   const sources = digest.threads.map((t) => sourceRef(account, t.channelId));
   return answer(facts, texts, labelsOf(ctx.space, sources.length === 0 ? [account] : sources));

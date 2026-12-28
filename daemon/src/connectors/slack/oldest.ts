@@ -4,6 +4,7 @@ import { nameOf } from '../../connections/words.ts';
 import { type Reader, isPaused } from '../../engine/rows.ts';
 import { watching } from '../../scheduler/triggers/rows.ts';
 import { startsWork } from './access.ts';
+import { LIST_LIMIT } from './index.ts';
 import { oldestLook } from './source.ts';
 
 // How far the reading of new messages is behind, for `GET /health` (rule 6). Without a socket the conversations are read in
@@ -23,8 +24,10 @@ function within(ms: number): string {
 export function readingHealth(r: Reader, now: number): HealthComponent[] {
   if (isPaused(r)) return [];
   const oldest = new Map<string, number>();
+  const incomplete = new Set<string>();
   for (const { source, accountId, state } of watching(r)) {
     if (source !== 'message:slack' || accountId === null || state === null) continue;
+    if ((JSON.parse(state) as { incomplete?: boolean }).incomplete) incomplete.add(accountId);
     const at = oldestLook(state);
     if (at !== null) oldest.set(accountId, Math.min(at, oldest.get(accountId) ?? at));
   }
@@ -34,11 +37,12 @@ export function readingHealth(r: Reader, now: number): HealthComponent[] {
   });
   return rows.map(({ a, at }) => {
     const isLate = now - at > LATE_MS;
-    const read = `Every conversation was read within ${within(now - at)}.`;
+    const read = `Watched conversations were checked within ${within(now - at)}.`;
+    const limits = 'Replies in older threads can be late, and those in threads over 14 days old do not start work.';
     return {
-      ...{ component: `reading/${a.id}`, state: isLate ? 'degraded' : 'ok' },
+      ...{ component: `reading/${a.id}`, state: isLate || incomplete.has(a.id) ? 'degraded' : 'ok' },
       title: `New messages in ${nameOf(a)}${rows.length === 1 ? '' : `, ${a.label}`}`,
-      detail: isLate ? `${read} A new message may start its work late.` : read,
+      detail: [isLate ? `${read} A new message may start its work late.` : read, limits, ...(incomplete.has(a.id) ? [LIST_LIMIT] : [])].join(' '),
     };
   });
 }

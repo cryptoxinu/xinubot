@@ -42,14 +42,13 @@ export interface SlackParts extends WorkParts {
 
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
+export const LIST_LIMIT = 'Slack returned only part of the conversation list (up to 2,000), so other conversations may be missing.';
 const MOST_REPLIES = 1000;
 /** Of a thread that is longer than one page, at least so many of the newest replies are read, and one page at most. */
 const NEWEST = 100;
 const PAGE = 200;
 /** So many questions find the newest replies of any thread, however unevenly they came. */
 const MOST_LOOKS = 40;
-/** After so many, whatever was found of them is enough. */
-const USUAL_LOOKS = 12;
 const AT_ONCE = 5;
 const NAME_LASTS_MS = 10 * 60_000;
 /** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
@@ -120,17 +119,24 @@ export class SlackConnector {
   // -- For the tool
 
   async channels(a: Account, text = '', limit = 50, o?: Under): Promise<SlackChannel[]> {
+    return (await this.channelList(a, text, limit, o)).items;
+  }
+  async channelList(a: Account, text = '', limit = 50, o?: Under): Promise<{ items: SlackChannel[]; isWhole: boolean }> {
     return this.at(
       a,
       async (c) => {
-        const { all } = await this.joined(c, a);
-        const wanted = text.trim().toLowerCase();
+        const id = text.trim();
+        const { all, isWhole } = isConversation(id)
+          ? { all: await this.byId(c, a, [id]), isWhole: true }
+          : await this.joined(c, a);
+        const wanted = id.toLowerCase();
         const named = await this.named(c, a, all);
-        return named
+        const items = named
           .filter((x) => wanted === '' || x.name.toLowerCase().includes(wanted) || x.id === text.trim())
           .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
           .slice(0, limit)
           .map((x) => this.#channelOf(a, x));
+        return { items, isWhole };
       },
       o,
     );
@@ -172,16 +178,22 @@ export class SlackConnector {
     const cut = rest.length - newest.length;
     return { messages: [first, ...newest], leftOut: leftOut === null ? null : leftOut + cut };
   }
-  async search(a: Account, query: string, limit: number, o?: Under): Promise<SlackMessage[]> {
+  async search(a: Account, query: string, limit: number, o?: Under): Promise<{ items: SlackMessage[]; isWhole: boolean }> {
     return this.at(
       a,
       async (c) => {
-        const { all } = await this.joined(c, a);
+        const { all, isWhole } = await this.joined(c, a);
         const mine = new Map(all.map((x) => [x.id, x]));
         const page = await this.#p.api.read(c, a.id, 'search.messages', {
           ...{ query, count: 100, sort: 'timestamp', sort_dir: 'desc' },
         });
-        const hits = listIn(objectIn(page, 'messages'), 'matches').flatMap((m) => {
+        const matches = listIn(objectIn(page, 'messages'), 'matches');
+        if (!isWhole) {
+          const ids = matches.map((m) => textIn(objectIn(m, 'channel'), 'id'))
+            .filter((id) => isConversation(id) && !mine.has(id) && this.#accessOf(a, id) !== 'none');
+          for (const of of await this.byId(c, a, ids)) mine.set(of.id, of);
+        }
+        const hits = matches.flatMap((m) => {
           // What the owner has not joined, has left or has switched off is dropped before anything is made of it.
           const of = mine.get(textIn(objectIn(m, 'channel'), 'id'));
           if (of === undefined || this.#accessOf(a, of.id) === 'none' || !isTs(textIn(m, 'ts'))) return [];
@@ -190,7 +202,7 @@ export class SlackConnector {
         const found: SlackMessage[] = [];
         for (const { of, raw } of hits.slice(0, limit))
           found.push(...(await this.read(c, a, of, [raw])).map(shownOf));
-        return found;
+        return { items: found, isWhole };
       },
       o,
     );
@@ -212,6 +224,19 @@ export class SlackConnector {
     const all = items.map((x) => conversationIn(x, own, true)).filter((x) => x.isMember && x.id !== '');
     if (isWhole) this.#endLeft(a, new Set(all.map((x) => x.id)));
     return { all, isWhole };
+  }
+  /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
+  async byId(c: Credentials, a: Account, ids: readonly string[]): Promise<Conversation[]> {
+    const found: Conversation[] = [];
+    for (const id of new Set(ids)) {
+      try {
+        const of = await this.conversation(c, a, id);
+        if (of.isMember && !of.isArchived) found.push(of);
+      } catch (e) {
+        if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
+      }
+    }
+    return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
   async conversation(c: Credentials, a: Account, id: string, o?: ReadOptions): Promise<Conversation> {
@@ -283,7 +308,10 @@ export class SlackConnector {
       all.map((m) => textIn(m, 'ts')).reduce(newestOf, from);
     const end = lastOf(begin, threadTs);
     // More than one page stands after `early`; what stands after `late` is on one page.
-    let [early, late] = [end, isTs(latest) ? atOf(latest) : this.#p.clock.now()];
+    // Keep Slack's full precision. Hundreds of replies can have the same millisecond.
+    const micros = (ts: string): bigint => BigInt(ts.replace('.', ''));
+    let early = micros(end);
+    let late = micros(isTs(latest) ? latest : tsAt(this.#p.clock.now()));
     let newest: RawMessage[] = [];
     let after = end;
     for (let n = 0; n < MOST_LOOKS; n += 1) {
@@ -292,12 +320,15 @@ export class SlackConnector {
       if (page.isWhole) {
         if (after === end) return { newest: items, isNext: true };
         if (items.length > newest.length) newest = items;
-        if (newest.length >= NEWEST || (newest.length > 0 && n >= USUAL_LOOKS)) break;
-        late = atOf(after);
-      } else early = lastOf(items, after);
-      const middle = Math.floor((atOf(early) + late) / 2);
-      if (middle <= atOf(early)) break;
-      after = tsAt(middle);
+        if (newest.length >= NEWEST) break;
+        late = micros(after);
+      } else {
+        // The last item of a full page may be just one reply short of the end.
+        early = micros(after);
+      }
+      const middle = (early + late) / 2n;
+      if (middle <= early) break;
+      after = `${middle / 1_000_000n}.${String(middle % 1_000_000n).padStart(6, '0')}`;
     }
     if (newest.length === 0)
       throw new XinuError('provider_error', 'Slack did not say which replies of this thread are the newest');

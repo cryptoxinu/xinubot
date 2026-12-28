@@ -9,6 +9,10 @@ import { type SlackTest, factsOf, messagesOf, slackStart } from '../support/slac
 
 const [MINUTE, HOUR, DAY] = [60_000, 60 * 60_000, 24 * 60 * 60_000];
 const TOKENS = 1500;
+function words(value: unknown): string {
+  assert.equal(typeof value, 'string');
+  return value;
+}
 
 const linked = async (t: TestContext): Promise<{ x: SlackTest; account: string }> => {
   const x = await slackStart(t);
@@ -39,8 +43,8 @@ test('slack.long_thread: of 1,500 replies the bot has the first message and the 
     Array.from({ length: 49 }, (_, n) => `Reply ${1451 + n}.`),
   );
   const { leftOut } = factsOf(got);
-  assert.match(String(leftOut), /^1451 replies after the first message are left out/);
-  assert.doesNotMatch(String(leftOut), /with before/, 'the thread has no such argument');
+  assert.match(words(leftOut), /^1451 replies after the first message are left out/);
+  assert.doesNotMatch(words(leftOut), /with before/, 'the thread has no such argument');
   assert.ok(repliesAsked(x) - before <= 20, `${repliesAsked(x) - before} questions for one thread`);
 });
 
@@ -54,7 +58,7 @@ test('slack.long_thread: what is read of a thread of 250 is whole, and only the 
     x.alone('thread', { account, channelId: 'C0TEAM', threadTs: root.ts, ...more });
   const got = await ask({ limit: 100 });
   assert.equal(messagesOf(got).at(-1)?.text, 'Reply 249.');
-  assert.match(String(factsOf(got)['leftOut']), /^151 replies after the first message are left out/);
+  assert.match(words(factsOf(got)['leftOut']), /^151 replies after the first message are left out/);
   const { posts } = x.there.rooms.get('C0TEAM') ?? assert.fail();
   posts.splice(20);
   const short = await ask({});
@@ -77,13 +81,13 @@ test('slack.long_thread: where the texts are too long for one answer, the first 
   const between = 61 - all.length;
   assert.ok(between > 0);
   assert.ok(
-    String(factsOf(got)['leftOut']).startsWith(`${between} replies after the first message are left out`),
-    String(factsOf(got)['leftOut']),
+    words(factsOf(got)['leftOut']).startsWith(`${between} replies after the first message are left out`),
+    words(factsOf(got)['leftOut']),
   );
   // A search has no such argument either.
   const hits = await x.alone('search', { account, query: 'word', limit: 50 });
-  assert.match(String(factsOf(hits)['leftOut']), /^\d+ older messages did not fit/);
-  assert.doesNotMatch(String(factsOf(hits)['leftOut']), /with before/);
+  assert.match(words(factsOf(hits)['leftOut']), /^\d+ older messages did not fit/);
+  assert.doesNotMatch(words(factsOf(hits)['leftOut']), /with before/);
 });
 
 test('slack.long_thread: a draft of an answer has the first message, the one it answers and the newest, with a mark for each hole', async (t) => {

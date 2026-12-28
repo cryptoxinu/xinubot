@@ -65,6 +65,7 @@ interface State extends Armed {
   looked?: Record<string, number>;
   /** Which conversation is the first of the next look. */
   turn: number;
+  incomplete?: boolean;
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
   older?: Record<string, Older>;
 }
@@ -178,10 +179,13 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const found: { of: Conversation; m: Read }[] = [];
     const missed: { name: string; range: Range }[] = [];
     let { turn } = known;
+    let incomplete = false;
     await slack.at(
       a,
       async (c) => {
-        const all = await this.#wanted(c, a, filter);
+        const wanted = await this.#wanted(c, a, filter);
+        const { all } = wanted;
+        incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
         for (const { id } of all) looked[id] ??= known.looked?.[id] ?? since;
@@ -243,7 +247,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);
-    return { firings, state: { ...known, places, looked, turn, older: Object.fromEntries(older) } };
+    return { firings, state: { ...known, places, looked, turn, incomplete, older: Object.fromEntries(older) } };
   }
   /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
   async #goBack(
@@ -280,17 +284,19 @@ export class SlackSource implements TriggerSource<ByMessage> {
     }
   }
   /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
-  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<Conversation[]> {
+  async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<{ all: Conversation[]; incomplete: boolean }> {
     const { slack, store } = this.#p;
-    const { all } = await slack.joined(c, a);
-    const named = await slack.named(c, a, all);
     const channels = filter.filter((e) => e.field === 'channel');
-    return store().readTx((r) => {
+    const id = channels.find((e) => e.op === 'equals' && isConversation(e.value.trim()))?.value.trim();
+    const { all, isWhole } = id === undefined ? await slack.joined(c, a) : { all: await slack.byId(c, a, [id]), isWhole: true };
+    const named = await slack.named(c, a, all);
+    const wanted = store().readTx((r) => {
       const now = findRow(r, a.id) ?? a;
       return named
         .filter((of) => accessOf(r, now, of.id) !== 'none' && channels.every((e) => isNamed(e, of)))
         .toSorted((x, y) => Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')));
     });
+    return { all: wanted, incomplete: !isWhole };
   }
   #itemOf(r: Reader, a: Account, of: Conversation, m: Read): NewItem {
     const facts: MessageFacts = {

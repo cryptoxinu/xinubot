@@ -83,6 +83,7 @@ export interface DigestThread {
   unread: SlackMessage[];
 }
 export interface SlackDigest extends DigestInput {
+  incomplete?: boolean;
   ranges: Record<string, Coverage>;
   threads: DigestThread[];
   /** So many messages of this conversation did not fit in. */

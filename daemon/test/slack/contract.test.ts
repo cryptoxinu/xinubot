@@ -256,11 +256,11 @@ test('slack.list_limit: tools tell of a partial list and check membership by id 
   for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
   x.there.say('C82000', DANA, 'Daybreak');
   const list = factsOf(await x.alone('channels', { account, text: 'room-' }));
-  assert.match(String(list['note']), /2,000/);
+  assert.match(JSON.stringify(list['note']), /2,000/);
   const one = factsOf(await x.alone('channels', { account, text: 'C82000' }));
   assert.equal((one['channels'] as JsonObject[])[0]?.['id'], 'C82000');
   const search = await x.alone('search', { account, query: 'Daybreak' });
-  assert.match(String(factsOf(search)['note']), /2,000/);
+  assert.match(JSON.stringify(factsOf(search)['note']), /2,000/);
   assert.equal(messagesOf(search)[0]?.text, 'Daybreak');
   x.tx((tx) => setAccess(tx, x.clock, account, 'C82000', 'none'));
   assert.deepEqual(messagesOf(await x.alone('search', { account, query: 'Daybreak' })), []);

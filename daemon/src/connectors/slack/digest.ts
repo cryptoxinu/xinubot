@@ -16,7 +16,7 @@ import { accessOf } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { FIRST_MS, type Outcome, after, timesOf, windowsOf } from './coverage.ts';
 import { type Cut, type Ranked, capped, inOrder, itemsOf, placeOf, threadsOf } from './digest-parts.ts';
-import { type SlackConnector, needsOwner, slackRow } from './index.ts';
+import { LIST_LIMIT, type SlackConnector, needsOwner, slackRow } from './index.ts';
 import { type News, newsOf } from './reading.ts';
 import {
   type Conversation,
@@ -62,6 +62,7 @@ type State = {
   unreadable: string[];
   /** So many conversations were not looked at. */
   skipped: number;
+  incomplete?: boolean;
   /** When each was looked at last. Only where one look does not reach all of them: whichever waits longest comes first. */
   lookedAt?: Record<string, number>;
   /** By conversation: replies in threads that began before this were not looked at, and a card still has to say it. */
@@ -104,11 +105,17 @@ export class SlackUnread {
     let lookedAt: Record<string, number> = {};
     let olderThreads: NonNullable<State['olderThreads']> = {};
     let skipped = 0;
+    let incomplete = false;
     await this.#p.slack.at(a, async (c) => {
       looked.length = 0;
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
+      incomplete = !isWhole && channels === null;
+      if (!isWhole && channels !== null) {
+        const missing = channels.filter((id) => !all.some((x) => x.id === id));
+        all.push(...await this.#p.slack.byId(c, a, missing));
+      }
       // Whatever is not reached this time keeps its place. The owner has left what a whole list does not name.
       const there = new Set(all.map((x) => x.id));
       const stays = ([id]: [string, unknown]): boolean => !isWhole || there.has(id);
@@ -121,7 +128,7 @@ export class SlackUnread {
       // One that was named and that the owner is not in any more, or has closed, is said and not passed over.
       for (const id of channels ?? []) if (!readable.some((x) => x.id === id)) unreadable.push(id);
       const some = readable.slice(0, MOST_CONVERSATIONS);
-      skipped = readable.length - some.length + (isWhole ? 0 : 1);
+      skipped = readable.length - some.length;
       let isOver = false;
       for (const of of await this.#p.slack.named(c, a, some)) {
         const known = before?.ranges[of.id];
@@ -168,6 +175,7 @@ export class SlackUnread {
     const id = `dig_${randomUUID()}`;
     const state: State = {
       ...{ id, account: a.id, at: i.now, first, ranges, made, unreadable, skipped },
+      ...(incomplete ? { incomplete } : {}),
       ...(skipped === 0 ? {} : { lookedAt }),
       ...(Object.keys(olderThreads).length === 0 ? {} : { olderThreads }),
     };
@@ -314,6 +322,7 @@ function build(state: State, looked: readonly Looked[]): Made {
       })),
       omittedBy: cut.omittedBy,
       unreadable: state.unreadable,
+      ...(state.incomplete ? { incomplete: true } : {}),
     },
   };
 }
@@ -343,6 +352,7 @@ function limitsOf(state: State, digest: SlackDigest): string[] {
     .join(', ');
   return [
     'Not read: replies in threads older than 14 days.',
+    ...(state.incomplete ? [LIST_LIMIT] : []),
     ...(older.length === 0
       ? []
       : [
