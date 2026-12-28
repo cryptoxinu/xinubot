@@ -19,14 +19,17 @@
 
     /// Once all that the page reads has come and it looks the same for half a second. One that never rests is taken as it
     /// stands after a while.
-    static func settled(_ page: some View, _ scheme: ColorScheme) async -> CGImage? {
+    static func settled(
+      _ page: some View, _ scheme: ColorScheme, once isThere: () -> Bool
+    ) async -> CGImage? {
       let window = Hidden(page, scheme)
       defer { window.close() }
       var image: CGImage?
       var before: Data?
       var alike = 0
-      for _ in 0..<80 where alike < 5 {
+      for _ in 0..<150 where alike < 5 {
         try? await Task.sleep(for: .milliseconds(100))
+        guard isThere() else { continue }
         image = window.picture()
         let now = image?.dataProvider?.data as Data?
         alike = now == before ? alike + 1 : 0
@@ -36,7 +39,7 @@
     }
 
     #if os(macOS)
-      private struct Hidden {
+      @MainActor private struct Hidden {
         private let window: NSWindow
         private let view: NSView
 
@@ -73,7 +76,7 @@
         }
       }
     #else
-      private struct Hidden {
+      @MainActor private struct Hidden {
         private let window = UIWindow()
         private let host: UIViewController
 

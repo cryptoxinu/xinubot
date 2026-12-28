@@ -15,7 +15,7 @@ import XinuSync
 /// The invented talks are those of one afternoon. How to take the pictures anew stands at `LookPicture`.
 @MainActor @Suite(.serialized) struct PagePictures {
   /// Tuesday, 29 December 2026, at 14:12. The seconds leave a page half a minute to be drawn in the same one.
-  private static let afternoon = Date(timeIntervalSince1970: 1_798_553_540)
+  nonisolated private static let afternoon = Date(timeIntervalSince1970: 1_798_553_540)
 
   /// The app open on some talks, and all that it reads by itself.
   @MainActor private final class Scene {
@@ -57,10 +57,10 @@ import XinuSync
     }
   }
 
-  private func at<R>(_ work: () async throws -> R) async rethrows -> R {
+  private func at(_ work: @MainActor () async throws -> Void) async throws {
     let begun = Date()
     let now: @Sendable () -> Date = { Self.afternoon + Date().timeIntervalSince(begun) }
-    return try await SampleTime.$now.withValue(now) { try await work() }
+    try await SampleTime.$now.withValue(now) { try await work() }
   }
 
   private func expectAlike(
@@ -210,7 +210,7 @@ import XinuSync
           ("sidebar", "mac.talk", "bot.poppy", "search"), ("you", "mac.work", "you", nil),
         ]
 
-    @Test(arguments: windows)
+    @Test(arguments: Self.windows)
     func theWindow(name: String, scene: String, place: String, layer: String?) async throws {
       try await at {
         try await window(name, scene, place, layer, Size.Mac.window)
@@ -219,12 +219,16 @@ import XinuSync
 
     /// Those that have to give something up when the window is small.
     @Test(
-      arguments: windows.filter { ["talk", "computer", "can-do", "sidebar"].contains($0.name) })
+      arguments: Self.windows.filter {
+        ["talk", "computer", "can-do", "sidebar"].contains($0.name)
+      })
     func theSmallWindow(name: String, scene: String, place: String, layer: String?) async throws {
       try await at {
         try await window("\(name)-small", scene, place, layer, CGSize(width: 900, height: 600))
       }
     }
+
+    @MainActor private final class Way { var isDone = false }
 
     private func window(
       _ name: String, _ scene: String, _ place: String, _ layer: String?, _ size: CGSize
@@ -232,15 +236,17 @@ import XinuSync
       let (demo, _) = try await open(.scene(scene))
       let desk = Desk()
       let app = AppView(client: demo.client, scanner: demo.scanner, desk: desk)
-      // The window needs a moment until it knows its bots; then it goes where the picture is.
+      // The window goes where the picture is as soon as it knows its bots.
+      let way = Way()
       let going = Task {
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually("the window knows its bots") { desk.roster?.faces.isEmpty == false }
         desk.show(place)
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(300))
         if let layer { desk.show(layer: layer) }
+        way.isDone = true
       }
       defer { going.cancel() }
-      let problems = await LookPicture.checkPage(app, "window-\(name)", window: size)
+      let problems = await LookPicture.checkPage(app, "window-\(name)", window: size) { way.isDone }
       #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
     }
   #endif

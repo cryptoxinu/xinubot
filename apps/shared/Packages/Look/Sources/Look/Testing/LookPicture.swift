@@ -52,15 +52,16 @@
       }
     }
 
-    /// A whole page of the app in a window of this size, drawn once all that the page reads has come.
+    /// A whole page of the app in a window of this size, drawn once all that the page reads has come. Until
+    /// `isThere` it is not looked at.
     public static func checkPage(
       _ page: some View, _ name: String, window: CGSize, size: DynamicTypeSize = .large,
-      beside file: String = #filePath
+      beside file: String = #filePath, once isThere: () -> Bool = { true }
     ) async -> [String] {
       var problems: [String] = []
       for scheme in [ColorScheme.light, .dark] {
         let whole = still(page.frame(width: window.width, height: window.height), size, scheme)
-        let image = await WindowPicture.settled(whole, scheme)
+        let image = await WindowPicture.settled(whole, scheme, once: isThere)
         if let problem = compare(image, Reference(name, scheme, beside: file), Shelf.asked) {
           problems.append(problem)
         }
