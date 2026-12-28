@@ -153,3 +153,37 @@ test('import.same_source: a later export replaces a waiting note and an older on
   assert.equal(earlier.line.ticked, false);
   assert.match(earlier.line.notes.join(), /Berth 7/);
 });
+
+test('import.same_source: shared file names alone cannot withdraw another assistant’s notes', async (t) => {
+  const x = await importStart(t);
+  const bring = async (colour: string) => {
+    const archive = await x.upload(
+      oldZip({
+        'notes/boat.md': 'The boat is ' + colour + '.',
+        'notes/garden.md': 'The gate is ' + colour + '.',
+        'notes/office.md': 'The door is ' + colour + '.',
+      }),
+    );
+    return (await x.bring({ archive })).id;
+  };
+  const first = await bring('blue');
+  const second = await bring('red');
+  assert.equal((await x.list(first)).known.length, 3);
+  const { known } = await x.list(second);
+  assert.equal(known.length, 3);
+  assert.ok(known.every((line) => !line.ticked && line.notes.join().includes('blue')));
+});
+
+test('chats.names: purging the import removes its report file and the card that opens its list', async (t) => {
+  const x = await importStart(t);
+  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const root = oldFolder(t, { 'sessions/2026-05-02 Zorvelin.md': transcript });
+  const { id } = await x.bring({ root });
+  const cards = () =>
+    x.count("SELECT count(*) FROM cards WHERE kind = 'file' OR body ->> '$.code' = 'import_list'");
+  assert.equal(cards(), 2);
+  assert.ok(isKept(x, 'Zorvelin').length > 0);
+  await purge(x, id);
+  assert.equal(cards(), 0);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
