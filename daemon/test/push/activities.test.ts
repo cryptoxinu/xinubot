@@ -229,6 +229,17 @@ test('activities: the address of a run that is over goes also when Apple answers
   await until(() => addresses(x) === 0);
 });
 
+test('activities: a restart after the last delivery window forgets a running activity without a push', async (t) => {
+  const { x, run } = await following(t);
+  await x.calm();
+  x.g.clock.set(LONGEST_MS + FAREWELL_MS);
+  await x.g.restart();
+  await x.g.host.need('push');
+  await until(() => addresses(x) === 0);
+  assert.deepEqual(stands(x.apple), [['update', 'running', 0]]);
+  assert.equal(x.g.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'], 'running');
+});
+
 test('activities: a restart keeps the deadline of a finished run', async (t) => {
   const x = await pushLab(t);
   x.secret.text = null;
