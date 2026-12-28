@@ -199,6 +199,13 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  answering: {
+    sheet: {
+      ...{ service: { accountId: 'acc_1', generation: 1 }, name: 'Robin Lark', greeting: 'Hi, this is Robin.' },
+      callback: { number: '+13125550167', provedAt: 0 },
+      ...{ mostSeconds: 300, mostMicro: 1, monthMicro: 1 },
+    },
+  },
   call: {
     sheet: {
       ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },

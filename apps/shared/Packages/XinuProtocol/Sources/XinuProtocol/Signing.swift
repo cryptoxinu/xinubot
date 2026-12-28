@@ -3156,6 +3156,128 @@ public struct OwnerCall: Codable, Sendable, Equatable {
   }
 }
 
+public struct AnsweringTimes: Codable, Sendable, Equatable {
+  public var accountId: String
+  public var zone: String
+  public var open: [CallOpenTime]
+  public var minutes: Int
+  public var mayMove: Bool
+
+  public init(accountId: String, zone: String, open: [CallOpenTime], minutes: Int, mayMove: Bool) {
+    self.accountId = accountId
+    self.zone = zone
+    self.open = open
+    self.minutes = minutes
+    self.mayMove = mayMove
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId, zone, open, minutes, mayMove
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["accountId", "zone", "open", "minutes", "mayMove"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try values.decode(String.self, forKey: .accountId)
+    try decoder.require(self.accountId.utf16.count <= 128, "accountId")
+    self.zone = try values.decode(String.self, forKey: .zone)
+    try decoder.require(self.zone.utf16.count <= 64, "zone")
+    self.open = try values.decode([CallOpenTime].self, forKey: .open)
+    try decoder.require(self.open.count <= 14, "open")
+    self.minutes = try values.decode(Int.self, forKey: .minutes)
+    try decoder.require((0...9007199254740991).contains(self.minutes), "minutes")
+    self.mayMove = try values.decode(Bool.self, forKey: .mayMove)
+  }
+}
+
+/// What the bot may do with calls to the owner (R-698), whole. Without appointments it takes messages alone.
+public struct AnsweringSheet: Codable, Sendable, Equatable {
+  public var service: CallService
+  public var name: String
+  public var greeting: String
+  public var callback: CallBack
+  public var appointments: AnsweringTimes?
+  public var mostSeconds: Int
+  public var mostMicro: Int
+  public var monthMicro: Int
+
+  public init(service: CallService, name: String, greeting: String, callback: CallBack, appointments: AnsweringTimes? = nil, mostSeconds: Int, mostMicro: Int, monthMicro: Int) {
+    self.service = service
+    self.name = name
+    self.greeting = greeting
+    self.callback = callback
+    self.appointments = appointments
+    self.mostSeconds = mostSeconds
+    self.mostMicro = mostMicro
+    self.monthMicro = monthMicro
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case service, name, greeting, callback, appointments, mostSeconds, mostMicro, monthMicro
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["service", "name", "greeting", "callback", "appointments", "mostSeconds", "mostMicro", "monthMicro"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.service = try values.decode(CallService.self, forKey: .service)
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 60, "name")
+    self.greeting = try values.decode(String.self, forKey: .greeting)
+    try decoder.require(self.greeting.utf16.count <= 400, "greeting")
+    self.callback = try values.decode(CallBack.self, forKey: .callback)
+    self.appointments = try values.decodeIfPresent(AnsweringTimes.self, forKey: .appointments)
+    self.mostSeconds = try values.decode(Int.self, forKey: .mostSeconds)
+    try decoder.require((0...9007199254740991).contains(self.mostSeconds), "mostSeconds")
+    self.mostMicro = try values.decode(Int.self, forKey: .mostMicro)
+    try decoder.require((0...9007199254740991).contains(self.mostMicro), "mostMicro")
+    self.monthMicro = try values.decode(Int.self, forKey: .monthMicro)
+    try decoder.require((0...9007199254740991).contains(self.monthMicro), "monthMicro")
+  }
+}
+
+/// Switches the answering of calls on. sheet is the one that the daemon offered last, unchanged.
+public struct OwnerAnswering: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var sheet: AnsweringSheet
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, sheet: AnsweringSheet) {
+    self.v = 1
+    self.kind = "answering"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.sheet = sheet
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, sheet
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "answering", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.sheet = try values.decode(AnsweringSheet.self, forKey: .sheet)
+  }
+}
+
 public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
@@ -3181,6 +3303,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case vaultDevice(OwnerVaultDevice)
   case vaultRekey(OwnerVaultRekey)
   case call(OwnerCall)
+  case answering(OwnerAnswering)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -3209,6 +3332,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "vault_device": self = .vaultDevice(try OwnerVaultDevice(from: decoder))
     case "vault_rekey": self = .vaultRekey(try OwnerVaultRekey(from: decoder))
     case "call": self = .call(try OwnerCall(from: decoder))
+    case "answering": self = .answering(try OwnerAnswering(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -3239,6 +3363,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .vaultDevice(let value): try value.encode(to: encoder)
     case .vaultRekey(let value): try value.encode(to: encoder)
     case .call(let value): try value.encode(to: encoder)
+    case .answering(let value): try value.encode(to: encoder)
     }
   }
 }

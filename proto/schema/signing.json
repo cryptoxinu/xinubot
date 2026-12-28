@@ -1244,6 +1244,57 @@
         "sheet": { "$ref": "#/$defs/CallSheet" }
       }
     },
+    "AnsweringTimes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "zone", "open", "minutes", "mayMove"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "zone": { "type": "string", "maxLength": 64 },
+        "open": {
+          "description": "Inside these hours a time that is free may be offered.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallOpenTime" },
+          "maxItems": 14
+        },
+        "minutes": { "description": "How long one appointment is.", "type": "integer", "minimum": 0 },
+        "mayMove": {
+          "description": "An appointment that the caller names with its time and their name may be moved to another free time.",
+          "type": "boolean"
+        }
+      }
+    },
+    "AnsweringSheet": {
+      "description": "What the bot may do with calls to the owner (R-698), whole. Without appointments it takes messages alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "name", "greeting", "callback", "mostSeconds", "mostMicro", "monthMicro"],
+      "properties": {
+        "service": { "$ref": "#/$defs/CallService" },
+        "name": { "type": "string", "maxLength": 60 },
+        "greeting": { "description": "The exact first sentences. Code speaks them.", "type": "string", "maxLength": 400 },
+        "callback": { "$ref": "#/$defs/CallBack" },
+        "appointments": { "$ref": "#/$defs/AnsweringTimes" },
+        "mostSeconds": { "type": "integer", "minimum": 0 },
+        "mostMicro": { "description": "For one call: the line with that of the owner, and the voice.", "type": "integer", "minimum": 0 },
+        "monthMicro": { "description": "For all of them in one month. Beyond it nobody is answered.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerAnswering": {
+      "description": "Switches the answering of calls on. sheet is the one that the daemon offered last, unchanged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "answering" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "sheet": { "$ref": "#/$defs/AnsweringSheet" }
+      }
+    },
     "OwnerBody": {
       "oneOf": [
         { "$ref": "#/$defs/OwnerPolicy" },
@@ -1269,7 +1320,8 @@
         { "$ref": "#/$defs/OwnerVaultChoice" },
         { "$ref": "#/$defs/OwnerVaultDevice" },
         { "$ref": "#/$defs/OwnerVaultRekey" },
-        { "$ref": "#/$defs/OwnerCall" }
+        { "$ref": "#/$defs/OwnerCall" },
+        { "$ref": "#/$defs/OwnerAnswering" }
       ]
     },
     "OfferedRelay": {

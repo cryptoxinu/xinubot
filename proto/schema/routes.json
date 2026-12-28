@@ -2,6 +2,104 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "routes.json",
   "$defs": {
+    "CallTextQuery": {
+      "description": "after: the rev that the device has.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "after": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "rev", "lines", "isKept", "isOver"],
+      "properties": {
+        "callId": { "$ref": "common.json#/$defs/ActionId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "lines": {
+          "description": "Each line that is another since `after`, by n.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/CallLine" },
+          "maxItems": 2000
+        },
+        "isKept": { "type": "boolean" },
+        "isOver": { "type": "boolean" }
+      }
+    },
+    "CallCalendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "label"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "CallsView": {
+      "description": "The page of calls: what is possible, and what the owner has chosen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canCall", "canAnswer", "keepsText", "answers", "calendars", "spentMicro"],
+      "properties": {
+        "canCall": { "description": "A phone service is connected.", "type": "boolean" },
+        "canAnswer": { "description": "It has a number of its own, at which the bot can answer.", "type": "boolean" },
+        "keepsText": { "type": "boolean" },
+        "answers": { "description": "The bot answers now.", "type": "boolean" },
+        "sheet": { "description": "The one that holds, or the last one that did.", "$ref": "signing.json#/$defs/AnsweringSheet" },
+        "name": { "type": "string", "maxLength": 60 },
+        "number": { "description": "Where the owner is reached, proved by a code.", "type": "string", "maxLength": 16 },
+        "asked": { "description": "A code went to this number and was not typed yet.", "type": "string", "maxLength": 16 },
+        "problem": { "type": "string", "maxLength": 300 },
+        "calendars": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallCalendar" },
+          "maxItems": 50
+        },
+        "spentMicro": { "description": "For answered calls in this month.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallsChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "keepText"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "keepText": { "type": "boolean" }
+      }
+    },
+    "CallsNumber": {
+      "description": "Where the owner is reached: name and number, and then the code that went there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 60 },
+        "number": { "type": "string", "maxLength": 30 },
+        "code": { "type": "string", "maxLength": 12 }
+      }
+    },
+    "AnsweringWish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "minutes", "monthMicro"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "minutes": { "description": "The longest call.", "type": "integer", "minimum": 1, "maximum": 10 },
+        "monthMicro": { "type": "integer", "minimum": 0 },
+        "appointments": { "$ref": "signing.json#/$defs/AnsweringTimes" }
+      }
+    },
+    "AnsweringOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet"],
+      "properties": {
+        "sheet": { "$ref": "signing.json#/$defs/AnsweringSheet" }
+      }
+    },
     "Operation": {
       "description": "A mutation that needs no more than its id.",
       "type": "object",
@@ -6512,6 +6610,44 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/ErrandsQuery" },
       "response": { "$ref": "#/$defs/ErrandsAnswer" }
+    },
+    "GET /calls": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/CallsView" } },
+    "POST /calls/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CallsChoice" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/number": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CallsNumber" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/answering/offer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AnsweringWish" },
+      "response": { "$ref": "#/$defs/AnsweringOffer" }
+    },
+    "POST /calls/answering": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["answering"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/answering/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "GET /calls/{id}/text": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/CallTextQuery" },
+      "response": { "$ref": "#/$defs/CallText" }
     },
     "POST /calls/{id}/sign": {
       "auth": "device",

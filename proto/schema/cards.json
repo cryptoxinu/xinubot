@@ -784,14 +784,14 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `call`: the page of the call `id`, on its card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
         "place": {
           "type": "string",
-          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on"]
+          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on", "call"]
         },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
@@ -1682,6 +1682,67 @@
         "micro": { "type": "integer", "minimum": 0 }
       }
     },
+    "CallNeed": {
+      "description": "Why the owner is wanted on the line. who: they ask outright who or what is speaking. urgent: an emergency, or somebody who is upset. asked: they want to speak with the owner.",
+      "type": "string",
+      "enum": ["who", "urgent", "asked"]
+    },
+    "CallLive": {
+      "description": "A call that goes on. Its text is `GET /calls/{id}/text` and the live event `call.now`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["since"],
+      "properties": {
+        "since": { "description": "When somebody answered.", "$ref": "common.json#/$defs/Millis" },
+        "needs": { "$ref": "#/$defs/CallNeed" },
+        "until": { "description": "So long the other side is asked to wait for the owner.", "$ref": "common.json#/$defs/Millis" },
+        "owner": {
+          "description": "called: the telephone of the owner rings. on: the owner speaks, and the bot is silent until the end.",
+          "type": "string",
+          "enum": ["called", "on"]
+        },
+        "waits": { "description": "There is music on the line.", "type": "boolean" }
+      }
+    },
+    "CallAgreed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "signed"],
+      "properties": {
+        "what": { "type": "string", "maxLength": 200 },
+        "signed": { "description": "The line of the sheet that allows it.", "type": "string", "maxLength": 200 }
+      }
+    },
+    "CallCaller": {
+      "description": "Who has called. All of it is what somebody unknown says of themselves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["call", "urgent", "spam"]
+        },
+        "number": { "description": "What the telephone network says. It proves nothing.", "type": "string", "maxLength": 16 },
+        "maybe": { "description": "Whose number this is in the address book. It proves nothing.", "type": "string", "maxLength": 120 },
+        "name": { "description": "What they call themselves.", "type": "string", "maxLength": 60 },
+        "wants": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "CallPromise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "what", "state"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "what": { "type": "string", "maxLength": 300 },
+        "state": {
+          "description": "made: it holds. open: it can be undone with one tap. unsure: nobody can say whether it stands in the calendar. undoing, undone, stays: after that tap; stays says that it could not be undone.",
+          "type": "string",
+          "enum": ["made", "open", "unsure", "undoing", "undone", "stays"]
+        }
+      }
+    },
     "CallCard": {
       "description": "One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.",
       "type": "object",
@@ -1710,6 +1771,41 @@
         "seconds": { "type": "integer", "minimum": 0 },
         "costMicro": { "type": "integer", "minimum": 0 },
         "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
+        "way": {
+          "description": "in: somebody has called the owner. Without it the bot calls.",
+          "type": "string",
+          "enum": ["out", "in"]
+        },
+        "runId": {
+          "description": "What a device follows on its lock screen. It is there once the number was dialled.",
+          "$ref": "common.json#/$defs/RunId"
+        },
+        "live": {
+          "$ref": "#/$defs/CallLive"
+        },
+        "agreed": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallAgreed" },
+          "maxItems": 10
+        },
+        "left": {
+          "description": "What the owner still has to settle: it came up and was not on the sheet.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 10
+        },
+        "caller": {
+          "$ref": "#/$defs/CallCaller"
+        },
+        "promises": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallPromise" },
+          "maxItems": 10
+        },
+        "hasText": {
+          "description": "The text of this call was kept.",
+          "type": "boolean"
+        },
         "stopped": { "description": "This number is never called again.", "type": "boolean" }
       }
     },
@@ -1762,6 +1858,34 @@
       "required": ["kind"],
       "properties": { "kind": { "const": "close" } }
     },
+    "CallWhisper": {
+      "description": "For the bot alone, while it talks. The other side hears nothing of it, and it allows nothing that is not on the sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "const": "whisper" },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "CallTake": {
+      "description": "The telephone of the owner rings, and then they speak.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "take" }
+      }
+    },
+    "CallUndo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "promise"],
+      "properties": {
+        "kind": { "const": "undo" },
+        "promise": { "type": "string", "maxLength": 64 }
+      }
+    },
     "CallAnswer": {
       "description": "number: who calls and where the owner is reached. never: this number is not to be called again, for good.",
       "oneOf": [
@@ -1770,6 +1894,9 @@
         { "$ref": "#/$defs/CallOtherNumber" },
         { "$ref": "#/$defs/CallAgain" },
         { "$ref": "#/$defs/CallHangUp" },
+        { "$ref": "#/$defs/CallWhisper" },
+        { "$ref": "#/$defs/CallTake" },
+        { "$ref": "#/$defs/CallUndo" },
         { "$ref": "#/$defs/CallNever" },
         { "$ref": "#/$defs/CallClose" }
       ]
