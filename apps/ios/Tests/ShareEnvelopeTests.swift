@@ -325,7 +325,7 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
     let phone = try await opened()
     await phone.desk.look()
     let identity = try #require(try phone.demo.identities.identity())
-    let own = try #require(try phone.demo.vault.pushKey(identity.keys))
+    let own = try #require(phone.demo.vault.pushKey(identity.keys))
     #expect(
       folder.shareAddress() == ShareAddress(key: own.publicKey, device: identity.deviceId))
     let id = try seal("Sealed with it alone")
