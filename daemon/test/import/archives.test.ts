@@ -146,13 +146,15 @@ test('chats.archives: a completed dry run identifies only the matching shared up
   assert.equal((await y.keepChats(waiting.id)).report.chats?.kept, 1);
 });
 
-for (const scenario of ['an unrelated purge', 'a file over the count limit']) {
+for (const [scenario, limited] of [
+  ['an unrelated purge', false],
+  ['a file over the count limit', true],
+] as const) {
   test(`chats.archives: preview membership survives ${scenario}`, async (t) => {
     const x = await importStart(t);
     const main = conversation('main', 'Answer 0.');
     const second = conversation('second', 'Answer 1.');
     await bringAgain(x, { root: oldFolder(t, { [path]: file(main), [other]: file(second) }) });
-    const limited = scenario === 'a file over the count limit';
     if (limited) {
       const { chatCount } = LIMITS;
       t.after(() => void Object.assign(LIMITS, { chatCount }));
@@ -179,6 +181,7 @@ for (const scenario of ['an unrelated purge', 'a file over the count limit']) {
     await purge(y, answer(y, 0));
     const check = async (lab: ImportLab): Promise<void> => {
       assert.deepEqual(hasArchive(lab, archive), [0, false]);
+      assert.equal(lab.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
       assert.equal((await lab.list(personal.id)).conversations?.pickAgain, true);
       await assert.rejects(lab.keepChats(personal.id), conflict('folder_gone'));
       assert.deepEqual(hasArchive(lab, separate), [1, true]);
@@ -189,7 +192,8 @@ for (const scenario of ['an unrelated purge', 'a file over the count limit']) {
     const z = await importStart(t, { root: x.d.root });
     await check(z);
     assert.equal((await z.keepChats(waiting.id)).report.chats?.kept, 1);
-    assert.equal(z.count("SELECT count(*) FROM imported_chats WHERE space = 'personal' AND text = 'Noon.'"), 1);
+    const kept = "SELECT count(*) FROM imported_chats WHERE space = 'personal' AND text = 'Noon.'";
+    assert.equal(z.count(kept), 1);
   });
 }
 

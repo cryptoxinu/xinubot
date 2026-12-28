@@ -194,9 +194,9 @@ export class Run {
   }
   #oldChats(bots: readonly OldBot[], counted: Counted | null = null): OldChats {
     const { store, clock, newId, indexer } = this.#p;
-    const { space, importId, ownerZone } = this.#o;
+    const { space, importId, ownerZone, isDry } = this.#o;
     return new OldChats({
-      ...{ store, sealing: this.#sealing, space, zone: ownerZone },
+      ...{ store, sealing: this.#sealing, space, zone: ownerZone, isDry },
       chats: new ChatStore({
         ...{ newId, indexer, importId, space, keys: this.#ask.keys, now: () => clock.now() },
       }),

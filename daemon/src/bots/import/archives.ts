@@ -309,7 +309,8 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
   const archives = [...archivesWith(t, refs, chats, uploads), ...known];
   const rows = t
     .prepare(
-      `SELECT id, state, report FROM imports WHERE archive IN ${REFS} OR id IN (SELECT value FROM json_each(?2))`,
+      `SELECT id, state, report, archive FROM imports
+       WHERE archive IN ${REFS} OR id IN (SELECT value FROM json_each(?2))`,
     )
     .all([JSON.stringify(archives), JSON.stringify(ids)]);
   letGo(
@@ -325,6 +326,16 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
     if (row['state'] === 'reading') continue;
     const report = JSON.parse(String(row['report'])) as Partial<ImportReport>;
     if (report.items === undefined) continue;
+    // An incomplete count can close a preview while another space still holds the bytes.
+    // Keep only the exact upload mark for archivesWith. Without a space it cannot identify
+    // an earlier assistant, and the preview has neither the input nor a way to reopen it.
+    if (report.dryRun && typeof row['archive'] === 'string') {
+      const archive = row['archive'];
+      t.prepare(
+        `UPDATE imports SET known_by = json_object('root', ?) WHERE id = ? AND known_by IS NULL
+           AND EXISTS (SELECT 1 FROM imports WHERE archive = ?)`,
+      ).run([digests(t)(sha256Hex(archive)), id, archive]);
+    }
     t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
       JSON.stringify({ ...report, items: withPickAgain(report.items) }),
       id,
