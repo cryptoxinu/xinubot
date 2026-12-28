@@ -17,6 +17,7 @@ import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
+import type { RefStart } from './starts.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;
@@ -27,8 +28,8 @@ export interface RowPlace {
   name: string;
   table: string;
   kind: string;
-  /** How its refs begin. */
-  ids: string;
+  /** How its refs begin. `shown.ts` says of each start which device may hear of it. */
+  ids: RefStart;
   /** The rest of the ref: an expression, or for what is content itself a digest of it. */
   key: string | ((row: Row, digest: Digest) => string);
   at: string;

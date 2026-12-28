@@ -310,12 +310,21 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
-      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
-      h.extend('devices', (d) => {
-        d.onRevoked((t, _, { approvalOnly }) => {
-          if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
+      const atLeft = (t: Tx): void =>
+        pauseLeft(t, {
+          ...{ holds, now: p.clock.now(), engine: () => h.port('engine') },
+          drop: (tx, those, reason) => scheduler?.drop(tx, those, reason),
         });
-        d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
+      lookAtLeft = () => h.store.tx(atLeft);
+      h.extend('devices', (d) => {
+        d.onRevoked((t, _, { approvalOnly, isDisowned = false }) => {
+          if (!approvalOnly && !isDisowned) atLeft(t);
+        });
+        d.onDisowned((t, gone) => {
+          const lines = takeBackAutomations(t, { holds, cancel }, gone);
+          atLeft(t);
+          return lines;
+        });
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {

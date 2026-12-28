@@ -18,6 +18,7 @@ import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { BotUpdates, type StarterOf, shippedStarter } from '../shipped/bots.ts';
 import { owedHolds } from '../scheduler/holds-owed.ts';
+import { stopLeft } from '../scheduler/left-behind.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { registerFilePreview } from '../tools/files/previews.ts';
@@ -175,9 +176,20 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   home.addCheck('spaces/*/sharing.yaml', readBy(readSharing));
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
   h.extend('devices', (d) => {
-    d.onRevoked((t) => stopRuns(t));
+    // The scheduler ends its private work, and holds what would begin again. A start without it does that later.
+    const endPrivate = (t: Tx): void => {
+      if (h.optional('holds') === null) stopLeft(t, { engine: () => h.port('engine') });
+    };
+    d.onRevoked((t, _, { approvalOnly, isDisowned = false }) => {
+      stopRuns(t);
+      if (!approvalOnly && !isDisowned) endPrivate(t);
+    });
     const holds = () => h.optional('holds') ?? owedHolds(clock);
-    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
+    d.onDisowned((t, gone) => {
+      const lines = takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone);
+      endPrivate(t);
+      return lines;
+    });
   });
   h.extend('updates', (u) =>
     u.onAgain('bots', async (slugs) => {

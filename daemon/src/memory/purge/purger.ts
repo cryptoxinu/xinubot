@@ -84,7 +84,7 @@ import {
   type Narrow,
   searchRows,
 } from './rows.ts';
-import { askedAbout, pathShownTo, shownTo } from './shown.ts';
+import { askedAbout, keptInHome, pathShownTo, shownTo } from './shown.ts';
 import { finderOf, isOwnText, isShown, preview, soughtIn } from './texts.ts';
 import { PURGE, filesUndone, undoneBy } from './undo.ts';
 
@@ -606,17 +606,31 @@ export class DataPurger implements Purger {
     return blobsWith(r, refs, ofRows);
   }
 
+  /** The items of these that a device may be told of. */
+  async #shownTo(deviceId: string): Promise<<T extends { ref: string }>(items: readonly T[]) => T[]> {
+    const { store, clock, root, home } = this.#p;
+    const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
+    const digest = read(digests);
+    const kept = await keptInHome(() => home().versions(), { read, deviceId, digest });
+    return (items) =>
+      read((r) => {
+        const isShown = shownTo(r, { store: store(), root, deviceId, now: clock.now(), digest, kept });
+        return items.filter((i) => isShown(i.ref));
+      });
+  }
+  /** What a device wants to purge. It names nothing that is kept from it, by whatever way it has an id. */
+  async gatherFor(refs: readonly string[], deviceId: string): Promise<Gathered> {
+    const shown = await this.#shownTo(deviceId);
+    if (shown(refs.map((ref) => ({ ref }))).length < refs.length)
+      throw new XinuError('not_found', 'none of these is here');
+    return this.gather(refs);
+  }
+
   /** `deviceId`: who asks. What is kept from that device is not on the card either. */
   async card(refs: readonly string[], deviceId: string): Promise<PurgeCard> {
     this.#requireAll();
-    const { store, clock, root } = this.#p;
-    const shown = <T extends { ref: string }>(items: readonly T[]): T[] =>
-      store().readTx((r) => {
-        const isShown = shownTo(r, {
-          ...{ store: store(), root, deviceId, now: clock.now(), digest: digests(r) },
-        });
-        return items.filter((i) => isShown(i.ref));
-      });
+    const { store } = this.#p;
+    const shown = await this.#shownTo(deviceId);
     const g = await this.gather(shown(refs.map((ref) => ({ ref }))).map((i) => i.ref));
     const named = <T extends PlaceItem>(i: T): T & { title: string } => ({
       ...i,

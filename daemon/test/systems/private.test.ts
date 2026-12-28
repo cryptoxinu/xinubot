@@ -132,6 +132,14 @@ test('system.private: a shared one that a private talk changes is of that talk f
   const [card] = d.rows("SELECT thread_id FROM cards WHERE kind = 'text' ORDER BY rowid DESC LIMIT 1");
   const [talk] = d.rows('SELECT private_to FROM threads WHERE id = ?', String(card?.['thread_id']));
   assert.equal(talk?.['private_to'], d.phone.id, 'what it reports is told there');
+  // The search for what is to be removed goes by the same rule as its list, for it and for each of its versions.
+  const [last] = d.rows('SELECT digest FROM system_versions ORDER BY version DESC LIMIT 1');
+  for (const ref of ['sys:primary/counter', `svs:primary/counter/${String(last?.['digest'])}`]) {
+    const found = async (x: ScriptedDevice): Promise<string> =>
+      JSON.stringify(await x.call('GET', `/memory/search?places=1&refs=${encodeURIComponent(ref)}`));
+    assert.match(await found(d.phone), /primary\/counter/, ref);
+    assert.doesNotMatch(await found(other), /primary\/counter/, ref);
+  }
   // The way back gives nobody else what this talk has kept in it.
   await y.state('counter', 'rollback');
   assert.deepEqual(await slugsFor(other), []);
