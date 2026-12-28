@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { InstallationView, SetupAnswer } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { PolicyFilter } from '../../src/models/policy-filter.ts';
+import { signs } from '../support/hosted.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const HOST = 'Robin';
@@ -37,10 +38,15 @@ test('recovery.row: "Set up" asks for the recovery key where the host is another
 
 test('ready.not_here: the person agrees to a version and never starts one, forwards or back', async (t) => {
   const d = await wholeDaemon(t, [], { hosted: { operatorName: HOST } });
-  const release = { kind: 'release', version: '9.9.9', commit: 'a'.repeat(40), digest: 'b'.repeat(64) };
+  const release = {
+    kind: 'release' as const,
+    version: '9.9.9',
+    commit: 'a'.repeat(40),
+    digest: 'b'.repeat(64),
+  };
   const calls = [
-    ['/update/start', d.phone.own(release)],
-    ['/update/back', d.phone.own({ kind: 'rollback', version: '0.0.1' })],
+    ['/update/start', signs(d.phone, release)],
+    ['/update/back', signs(d.phone, { kind: 'rollback', version: '0.0.1' })],
   ] as const;
   for (const [path, authority] of calls)
     await assert.rejects(d.phone.change('POST', path, { authority }), {

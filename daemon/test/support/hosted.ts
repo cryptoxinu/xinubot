@@ -18,16 +18,20 @@ export const hostedBy = (operatorName: string, back?: Record['back']): Record =>
 /** The words themselves are the app's. The daemon knows only their version. */
 export const WORDS = sha256Hex('what the one who runs the computer could do');
 
+/** What the owner signs with this phone, as the body of a request carries it. */
+export const signs = (phone: ScriptedDevice, body: Parameters<ScriptedDevice['own']>[0]): JsonObject =>
+  phone.own(body) as unknown as JsonObject;
+
 export const signNotice = (
   phone: ScriptedDevice,
   host: string,
   change: JsonObject = {},
 ): Promise<JsonObject> =>
   phone.change('POST', '/installation/notice', {
-    authority: phone.own({
+    authority: signs(phone, {
       ...{ kind: 'hosted_notice', version: 1, textDigest: WORDS, host },
       ...{ daemonKeyHash: keyHashOf(phone.daemonPub), ...change },
-    }) as unknown as JsonObject,
+    }),
   });
 
 /** A claim without the answer of its owner. */
@@ -77,11 +81,9 @@ export async function signsAgain(
   phone: ScriptedDevice,
   o: { profile: string; model: string; space: string; ceilingMicro: number },
 ): Promise<void> {
-  const own = (body: Parameters<ScriptedDevice['own']>[0]): JsonObject =>
-    phone.own(body) as unknown as JsonObject;
   for (const limit of ['day', 'month'])
     await phone.change('POST', '/limits/raise', {
-      authority: own({ kind: 'limit', limit, ceilingMicro: o.ceilingMicro }),
+      authority: signs(phone, { kind: 'limit', limit, ceilingMicro: o.ceilingMicro }),
     });
   await phone.change('POST', '/models/allow', {
     ...{ profile: o.profile, models: [o.model], spaces: [o.space] },
@@ -93,6 +95,6 @@ export async function signsAgain(
   };
   for (const { pendingId, diff } of pending)
     await phone.change('POST', '/policy/confirm', {
-      authority: own({ kind: 'policy', pendingId, diffDigest: sha256Hex(diff), policyVersion }),
+      authority: signs(phone, { kind: 'policy', pendingId, diffDigest: sha256Hex(diff), policyVersion }),
     });
 }

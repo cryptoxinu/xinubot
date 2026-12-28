@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import type { InstallationView, JsonObject, RelayAnswer } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { readyIn } from '../../src/installation/ready.ts';
-import { claims, proves, signNotice } from '../support/hosted.ts';
+import { claims, proves, signNotice, signs } from '../support/hosted.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -137,7 +137,9 @@ test('copy.carried, retire.signed: the sealed files go to the phone one by one, 
   assert.equal(none.body['code'], 'not_found');
 
   const leave = (body: JsonObject): Promise<JsonObject> =>
-    d.phone.change('POST', '/installation/retire', { authority: d.phone.own({ kind: 'retire', ...body }) });
+    d.phone.change('POST', '/installation/retire', {
+      authority: signs(d.phone, { kind: 'retire', ...body }),
+    });
   const { set, files } = listed;
   await assert.rejects(leave({ choice: 'copy', set }), { code: 'conflict' }, 'nobody carried it yet');
   const carried = (o: JsonObject): Promise<JsonObject> =>
@@ -154,7 +156,7 @@ test('copy.carried, retire.signed: the sealed files go to the phone one by one, 
   // Nothing goes on from here, and no resume brings it back.
   assert.equal(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
   const resumed = await d.phone
-    .change('POST', '/resume', { authority: d.phone.own({ kind: 'resume' }) })
+    .change('POST', '/resume', { authority: signs(d.phone, { kind: 'resume' }) })
     .catch((e: { code: string }) => e.code);
   assert.equal(resumed, 'conflict');
 });
@@ -164,7 +166,7 @@ test('ready.after_signature: a build is named ready only when Xinu Host agreed a
   const digest = 'a'.repeat(64);
   const release = { kind: 'release' as const, version: '9.9.9', commit: 'b'.repeat(40), digest };
   const sign = (): Promise<JsonObject> =>
-    d.phone.change('POST', '/installation/ready', { authority: d.phone.own(release) });
+    d.phone.change('POST', '/installation/ready', { authority: signs(d.phone, release) });
   const state = async (): Promise<string | undefined> => (await view(d)).ready?.state;
   const ended = async (): Promise<void> => {
     await until('ready or not', () => d.host.store.readTx((r) => readyIn(r)?.state) !== 'saving', 120_000);

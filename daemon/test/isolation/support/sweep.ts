@@ -553,21 +553,19 @@ export async function answers(of: Installation): Promise<{ id: RouteId; answer: 
   return all;
 }
 
-/** How many rows each table holds, without the two that a daemon writes about a wrong pairing code. */
+/**
+ * How many rows each table holds, without what a daemon writes of itself: how its own parts are, which comes whenever one
+ * of them begins and also tells of a wrong pairing code, and the line of that code in the audit log.
+ */
 export const rowsOf = (i: Installation): Record<string, number> =>
   i.read((db) => {
     const all = sizes(db);
-    for (const [table, column] of [
-      ['events', 'payload'],
-      ['audit_log', 'body'],
+    for (const [table, own] of [
+      ['events', "type = 'health.changed'"],
+      ['audit_log', `instr(body, '"wrong_code"') > 0`],
     ] as const) {
-      const wrong = db
-        .prepare(`SELECT count(*) AS n FROM ${table} WHERE instr(${column}, '"wrong_code"') > 0`)
-        .get();
-      all[table] = (all[table] ?? 0) - Number(wrong?.['n']);
+      const rows = db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${own}`).get();
+      all[table] = (all[table] ?? 0) - Number(rows?.['n']);
     }
-    // How its own parts are is no answer to anybody, and comes whenever one of them begins.
-    const own = db.prepare("SELECT count(*) AS n FROM events WHERE type = 'health.changed'").get();
-    all['events'] = (all['events'] ?? 0) - Number(own?.['n']);
     return all;
   });
