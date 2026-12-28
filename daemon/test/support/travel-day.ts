@@ -16,7 +16,7 @@ import {
 import type { DaemonModule } from '../../src/host.ts';
 import { lookupModule } from '../../src/tasks/lookup/module.ts';
 import type { SiteEntry } from '../../src/tasks/sites/list.ts';
-import { FakeConnections, putAdList, testChrome } from './browser-lab.ts';
+import { putAdList, testChrome, watchedSites } from './browser-lab.ts';
 import { asksCheckpoint, checkpoint } from './checkpoints.ts';
 import { PUBLIC } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
@@ -128,7 +128,6 @@ export interface TravelDay extends TeachDay {
   web: FixtureWeb;
   /** What each site answers, which a test may change. */
   sites: Record<TravelHost, TravelSite>;
-  connections: FakeConnections;
   /** Everything that the model was told, the newest last. */
   heard: string[];
   /** Sends words of the owner, plays the moves, and gives the run when it rests. */
@@ -150,17 +149,9 @@ export function servesTravel(web: FixtureWeb, sites: Record<TravelHost, TravelSi
     web.set(`${host}/*`, (_n, r) => answersAt(sites[host], r));
   }
 }
-/** Connections in which whoever has signed in is signed in. */
-export function signedInBy(): FakeConnections {
-  const connections = new FakeConnections();
-  connections.onSignedIn = (id, x) => {
-    x.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-  };
-  return connections;
-}
-/** The lookup with the list of these sites, and a browser that has its three tabs. */
+/** The lookup with the list of these sites, and a browser that has its three tabs and the real accounts of sites. */
 export const travelParts =
-  (web: FixtureWeb, connections: FakeConnections) =>
+  (web: FixtureWeb) =>
   (m: DaemonModule, root: string): DaemonModule => {
     if (m.name === 'task-lookup') return lookupModule({ ca: web.ca, sites: TRAVEL_LIST });
     if (m.name !== 'browser') return m;
@@ -168,7 +159,7 @@ export const travelParts =
     return {
       ...m,
       wire(h) {
-        h.provide('siteConnections', connections);
+        h.provide('siteConnections', watchedSites(h));
         m.wire(h);
       },
     };
@@ -194,10 +185,9 @@ export async function travelDay(
   const sites = travelSites();
   o.sites?.(sites);
   servesTravel(web, sites);
-  const connections = signedInBy();
   const moves: Move[] = [];
   const heard: string[] = [];
-  const swap = travelParts(web, connections);
+  const swap = travelParts(web);
   const d = await teachDay(t, {
     ...{ web, browser: testChrome(web), swap, writes: () => TRIP, clockOff: fromJanuary() },
     chat: decidesBy(
@@ -229,7 +219,7 @@ export async function travelDay(
         .map((x) => String(x['body']))[0] ?? '{}',
     ) as JsonObject;
   return {
-    ...{ ...d, web, sites, connections, heard },
+    ...{ ...d, web, sites, heard },
     async asks(thread, words, ...given) {
       moves.splice(0, moves.length, ...given);
       const { runId } = (await d.phone.send(thread, words)) as { runId: string };

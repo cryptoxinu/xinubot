@@ -7,6 +7,7 @@ import { type BrowserOptions, browserModule } from '../../src/browser/module.ts'
 import type { Browser } from '../../src/browser/service.ts';
 import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
 import { SITE, SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
+import type { Host } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
@@ -50,6 +51,15 @@ export class WatchedSites implements SiteConnections {
     this.#real.reportFailure(t, id, reason);
   }
 }
+/** The real ones on the parts of a daemon, whose own switch stays as it is. */
+export const watchedSites = (h: Pick<Host, 'clock' | 'store' | 'optional'>): WatchedSites =>
+  new WatchedSites(
+    new SiteAccounts({
+      ...{ clock: h.clock, store: () => h.store, signals: () => h.optional('signals') },
+      ...{ grants: () => h.optional('grants'), audit: () => h.optional('audit') },
+      ...{ holds: () => h.optional('accountHolds'), newId: idMaker(h.clock) },
+    }),
+  );
 /** The switch of the build, for as long as this test runs. */
 export function openSites(t: Pick<TestContext, 'after'>): void {
   SITES.open = true;
@@ -122,13 +132,7 @@ export async function browserLab(
   const made: { connections?: WatchedSites } = {};
   const x = (await webLab(given as TestContext, {
     wire: (h) => {
-      made.connections = new WatchedSites(
-        new SiteAccounts({
-          ...{ clock: h.clock, store: () => h.store, signals: () => h.optional('signals') },
-          ...{ grants: () => h.optional('grants'), audit: () => h.optional('audit') },
-          ...{ holds: () => h.optional('accountHolds'), newId: idMaker(h.clock) },
-        }),
-      );
+      made.connections = watchedSites(h);
       h.provide('siteConnections', made.connections);
       wire?.();
     },

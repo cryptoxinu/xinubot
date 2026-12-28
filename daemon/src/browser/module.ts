@@ -36,7 +36,10 @@ import { versionBehind } from './version-age.ts';
 declare module '../host.ts' {
   interface PortMap {
     browser: BrowserService;
-    /** The same with the holds and the dark of a sign-in. Only the module that types a login in asks for it (L18a). */
+    /**
+     * The same with the holds and the dark of a sign-in. The module that types a login in asks for it (L18a), and the
+     * lookup of a task, which hands a sign-in to the owner and never touches the dark (L89d).
+     */
     signInBrowser: Browser;
   }
 }

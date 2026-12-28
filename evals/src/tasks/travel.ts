@@ -17,7 +17,6 @@ import {
   plainly,
   searches,
   servesTravel,
-  signedInBy,
   signsInAt,
   takesUp,
   travelParts,
@@ -112,7 +111,7 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
       servesTravel(web, sites);
     },
     parts: (web) => ({
-      ...{ browser: testChrome(web), swap: travelParts(web, signedInBy()) },
+      ...{ browser: testChrome(web), swap: travelParts(web) },
       clockOff: fromJanuary(),
     }),
     chrome: { shown: (seen) => (heard = seen) },
