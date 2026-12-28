@@ -10,13 +10,18 @@
     public private(set) var asked: [JSONValue] = []
     /// What the next import finds. Nil: a list of plug-ins.
     public var next: ExtensionShown? = Self.garden
-    /// Why the next import finds nothing.
+    /// Why the next import finds nothing, and what the daemon names with it.
     public var fails: String?
+    public var fault: (code: String, field: String?, reason: String?)?
+    /// The versions that a link fits, each with the folder that is left of it then.
+    public var meanings: [(version: String, subdir: String?)] = []
     /// What is no plug-in itself but a list of them, as an archive can be.
     public var isList = false
     /// It takes until this is taken back.
     public var isSlow = false
-    public private(set) var stopped = false
+    /// The names of the imports that were ended, and whether the last one was.
+    private var stops: Set<String> = []
+    public var stopped: Bool { stops.contains("imp_plug_\(asked.count)") }
     /// Those that were signed, removed or refused, in order.
     public private(set) var ended: [String] = []
 
@@ -128,10 +133,9 @@
 
     fileprivate mutating func begin(_ source: JSONValue) -> String {
       asked.append(source)
-      stopped = false
       return "imp_plug_\(asked.count)"
     }
-    fileprivate mutating func stop() { stopped = true }
+    fileprivate mutating func stop(_ id: String) { stops.insert(id) }
 
     /// What has become of the last import.
     fileprivate mutating func now(_ id: String) throws -> ImportAnswer {
@@ -143,12 +147,32 @@
         return try JSONDecoder().decode(ImportAnswer.self, from: JSONEncoder().encode(all))
       }
       func failed(_ why: String) throws -> ImportAnswer {
-        try answer("failed", .object(["message": .string(why)]))
+        var report: JSONObject = ["message": .string(why)]
+        if let fault {
+          var details: JSONObject = [:]
+          details["field"] = fault.field.map(JSONValue.string)
+          details["reason"] = fault.reason.map(JSONValue.string)
+          report["error"] = .string(fault.code)
+          report["details"] = .object(details)
+        }
+        return try answer("failed", .object(report))
       }
-      if stopped { return try failed("the import was stopped") }
+      if stops.contains(id) { return try failed("the import was stopped") }
       if isSlow { return try answer("reading", .object([:])) }
       if let fails { return try failed(fails) }
       let (kind, entry) = Self.said(asked.last)
+      if kind == "link", !meanings.isEmpty {
+        let all = meanings.map { one in
+          var source: JSONObject = [
+            "kind": .string("git"), "url": .string("https://github.com/example/garden"),
+            "version": .string(one.version),
+          ]
+          source["subdir"] = one.subdir.map(JSONValue.string)
+          return JSONValue.object(source)
+        }
+        return try answer("ready", .object(["meanings": .array(all)]))
+      }
+      if isList, kind == "link" { return try answer("ready", Self.listOnTheWeb) }
       if isList, kind != "catalogue" {
         return try failed("this folder holds no plug-in and no skill")
       }
@@ -182,6 +206,14 @@
       "text":"Its files are in this list."},
       {"name":"Orchard","description":"For trees","state":"not_pinned",
       "text":"The list does not say which commit it means, so nobody could say what would come."}]}}
+      """)
+
+    private static let listOnTheWeb: JSONValue = made(
+      """
+      {"catalogue":{"name":"Example Gardens","entries":[
+      {"name":"Garden Helper","description":"What to sow","version":"1.0.0","state":"can_import",
+      "text":"Its files are in this list.","source":{"kind":"catalogue","entry":"Garden Helper",
+      "in":{"kind":"git","url":"https://github.com/example/garden","commit":"\(digit("c", 40))"}}}]}}
       """)
 
     /// The yes or the no of the owner.
@@ -233,7 +265,7 @@
       case ("GET", "imports", 2) where words[1].hasPrefix("imp_plug_"):
         return try json(plugIns.now(words[1]))
       case ("POST", "imports", 3) where words[1].hasPrefix("imp_plug_"):
-        plugIns.stop()
+        plugIns.stop(words[1])
         return try json(ImportStarted(importId: words[1]))
       default: return nil
       }

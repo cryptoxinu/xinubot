@@ -78,10 +78,13 @@ function partsOf(link: string): { origin: string; parts: string[] } {
   try {
     // A slash that was written as %2F is one of the name too.
     const parts = url.pathname.split('/').flatMap((p) => decodeURIComponent(p).split('/'));
-    return { origin: url.origin, parts: parts.filter((p) => p !== '') };
+    // Written with %2F, a way out of a folder is still there when the address has been read.
+    if (!parts.includes('..') && !parts.includes('.'))
+      return { origin: url.origin, parts: parts.filter((p) => p !== '') };
   } catch {
-    return wrong('link', 'this is no link');
+    // It holds a sign that is none. What is said of it is the same.
   }
+  return wrong('link', 'this is no link');
 }
 
 /** Where the repository ends in the path. Of github.com that is known; elsewhere it can lie in groups of groups. */

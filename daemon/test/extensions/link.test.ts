@@ -92,7 +92,7 @@ test('link.refuses: what is no public repository is refused before anybody is as
     'https://example.local/a/b',
     'someone/garden',
     `${URL_OF_IT}/commit/abc1234`,
-    `${URL_OF_IT}/tree/main/%2e%2e/b/c`,
+    `${URL_OF_IT}/tree/main%2F..%2Fb/c`,
     `${URL_OF_IT}/tree/%zz/a`,
     `${URL_OF_IT}/${'a'.repeat(3000)}`,
   ])

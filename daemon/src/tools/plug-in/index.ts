@@ -108,7 +108,7 @@ export function plugInTool(p: PlugInToolParts): Tool {
     },
 
     async run(_op, given, ctx): Promise<ToolResult> {
-      const { state, report } = await read(given as AddArgs, ctx);
+      const { state, report } = await read(given, ctx);
       if (state !== 'ready')
         throw new XinuError(
           (report.error ?? 'internal') as ErrorCode,

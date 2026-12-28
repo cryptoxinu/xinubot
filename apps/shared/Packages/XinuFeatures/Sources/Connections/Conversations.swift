@@ -7,11 +7,36 @@ import XinuProtocol
 /// here counts once it is signed on the next sheet.
 struct ConversationsPage: View {
   let flow: ConnectionFlow
-  @State private var words = ""
-  @FocusState private var isTyping: Bool
 
   var body: some View {
     AskSheet {
+      ConversationsView(flow: flow)
+    } buttons: {
+      if let choices = flow.conversations {
+        if !choices.places.isEmpty {
+          BigPill("Go on", id: "conversations.sign") { await flow.signConversations() }
+            .disabled(!choices.canGoOn)
+        }
+      } else if flow.missing != nil {
+        BigPill("Try again", id: "conversations.again") { await flow.lookAtConversations() }
+      }
+      WordButton("Back", id: "conversations.back") { flow.show(.detail) }
+    }
+  }
+}
+
+struct ConversationsView: View {
+  let flow: ConnectionFlow
+  @State private var words: String
+  @FocusState private var isTyping: Bool
+
+  init(flow: ConnectionFlow, words: String = "") {
+    self.flow = flow
+    _words = State(initialValue: words)
+  }
+
+  var body: some View {
+    VStack(spacing: Space.m) {
       VaultFace(service: flow.name)
       HeroWords(
         title: Text(verbatim: ConnectionWords.conversations(flow.name)).exactly(),
@@ -23,16 +48,6 @@ struct ConversationsPage: View {
       } else {
         ComingRows("Loading the conversations")
       }
-    } buttons: {
-      if let choices = flow.conversations {
-        if !choices.places.isEmpty {
-          BigPill("Go on", id: "conversations.sign") { await flow.signConversations() }
-            .disabled(!choices.canGoOn)
-        }
-      } else if flow.missing != nil {
-        BigPill("Try again", id: "conversations.again") { await flow.lookAtConversations() }
-      }
-      WordButton("Back", id: "conversations.back") { flow.show(.detail) }
     }
   }
 

@@ -1,6 +1,6 @@
 import XCTest
 
-/// A plug-in from the page "You" to the switch of one of its skills (L28b, rule 36).
+/// A plug-in from the page "You" to one thing in it that is turned on (L28b, rule 36).
 final class PlugInUITests: DemoCase {
   func testInstallingAndTurningOneSkillOn() {
     start("scene.plug_ins")
@@ -11,7 +11,9 @@ final class PlugInUITests: DemoCase {
     picture("plug-ins")
     tap("plug_ins.garden-helper")
     see("plug_in.promise")
-    XCTAssertFalse(app.switches.firstMatch.exists, "nothing can be on before the signature")
+    XCTAssertFalse(
+      app.descendants(matching: .any)["plug_in.skill.watering"].firstMatch.exists,
+      "nothing can be turned on before the signature")
     comesToRest("plug_in.sign")
     picture("plug-in-waits")
     tap("plug_in.sign")
@@ -19,14 +21,14 @@ final class PlugInUITests: DemoCase {
     seeText("Install the plug-in")
     picture("plug-in-sheet")
     approve()
-    seeText("Nothing is on")
-    let one = see("plug_in.skill.watering")
-    XCTAssertEqual(one.value as? String, "0")
+    see("plug_in.all")
     picture("plug-in-installed")
-    one.switches.firstMatch.exists ? one.switches.firstMatch.tap() : one.tap()
+    goDown(to: "plug_in.skill.watering")
+    tap("plug_in.skill.watering")
+    app.buttons["On"].firstMatch.tap()
     see("signing.sheet")
     approve()
-    seeText("1 of 3 skills on")
+    seeText("1 of 3 on")
     picture("plug-in-on")
   }
 
@@ -46,7 +48,7 @@ final class PlugInUITests: DemoCase {
     seeText("No plug-ins yet")
   }
 
-  func testALinkAsksForItsVersion() {
+  func testALinkIsAllThatIsAsked() {
     start("scene.plug_ins.none")
     tap("roster.you")
     goDown(to: "you.plug_ins")
@@ -55,12 +57,11 @@ final class PlugInUITests: DemoCase {
     picture("plug-ins-none")
     tap("plug_ins.add")
     let link = see("plug_in_add.link")
+    XCTAssertFalse(see("plug_in_add.fetch").isEnabled)
     link.tap()
     link.typeText("github.com/example/garden")
-    XCTAssertFalse(see("plug_in_add.fetch").isEnabled)
-    let version = see("plug_in_add.version")
-    version.tap()
-    version.typeText("v1.0.0")
+    XCTAssertFalse(
+      app.textFields["plug_in_add.version"].exists, "a version is asked of nobody")
     picture("plug-in-add")
     tap("plug_in_add.fetch")
     see("plug_in_add.done")

@@ -378,7 +378,7 @@ final class ConnectionFlow {
     isSearching = true
     defer { if mine == searches { isSearching = false } }
     do {
-      try await Task.sleep(for: pause)
+      try await clock.sleep(for: pause)
       let found = try await host.connections(choicesOf: id, conversation: wanted)
       guard isWanted() else { return }
       conversations?.add(ConversationChoices(found.choices ?? []).places)
