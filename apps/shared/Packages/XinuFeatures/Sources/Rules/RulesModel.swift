@@ -83,6 +83,17 @@ final class RulesModel {
   static let usualUndo = 10
   static let undoChoices = [0, 5, 10, 20, 30]
 
+  /// How many messages a day go out by the rules alone, before the next one is shown first.
+  var repliesPerDay: Int {
+    guard case .integer(let count)? = item("thing_setting", Self.replies)?.value else {
+      return Self.usualReplies
+    }
+    return Int(count)
+  }
+  static let replies = "send.replies_per_day"
+  static let usualReplies = 20
+  static let replyChoices = [0, 5, 10, 20, 50]
+
   func staysHere(_ space: Slug) -> Bool {
     item("thing_setting", "local_only.\(space)")?.value == .bool(true)
   }

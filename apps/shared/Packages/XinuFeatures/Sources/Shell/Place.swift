@@ -17,9 +17,10 @@ public enum Place: Hashable, Sendable {
   /// A view that the owner keeps.
   case view(ViewId)
   case inbox
-  /// The day on one screen, and what made no sound.
+  /// The day on one screen, what made no sound, and what was done without asking.
   case today
   case heldBack
+  case activity
   /// The owner's devices at home.
   case rooms
   case you
@@ -221,6 +222,7 @@ struct PhoneShell: View {
       case "inbox": return .inbox
       case "today": return .today
       case "held_back": return .heldBack
+      case "activity": return .activity
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mandates": return .mandates
@@ -272,7 +274,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "today", "held_back", "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
+    /// "today", "held_back", "activity", "you", "mandates", "mac", "log", "connection", "relay", "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
@@ -350,6 +352,7 @@ struct PlaceView: View {
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .today: TodayPage(roster: roster, stage: stage, go: go)
     case .heldBack: HeldBackPage(roster: roster, stage: stage, go: go)
+    case .activity: DoneForYouPage(roster: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
       RoomsPage(model: rooms, bot: keeper?.face.name) {

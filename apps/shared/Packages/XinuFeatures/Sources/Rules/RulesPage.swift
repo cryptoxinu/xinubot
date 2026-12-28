@@ -352,6 +352,7 @@ private struct General: View {
         }
         Text("so that you can call it back.")
       }
+      RepliesSentence(model: model)
       ForEach(spaces, id: \.self) { space in
         let stays = model.staysHere(space)
         Sentence {
@@ -385,6 +386,25 @@ private struct General: View {
 
   private static func seconds(_ n: Int) -> String {
     n == 0 ? "not at all" : n == 1 ? "1 second" : "\(n) seconds"
+  }
+}
+
+/// How many messages a day go out by the rules alone. What the owner signed for by itself has limits of its own.
+struct RepliesSentence: View {
+  let model: RulesModel
+
+  var body: some View {
+    Sentence {
+      Text("By your rules alone")
+      InlinePill(RuleWords.messages(model.repliesPerDay), id: "rules.replies") {
+        ForEach(RulesModel.replyChoices.filter { $0 != model.repliesPerDay }, id: \.self) { n in
+          Button(RuleWords.messages(n)) {
+            Task { await model.change("thing_setting", RulesModel.replies, .integer(Int64(n))) }
+          }
+        }
+      }
+      Text("a day may go out unshown.")
+    }
   }
 }
 

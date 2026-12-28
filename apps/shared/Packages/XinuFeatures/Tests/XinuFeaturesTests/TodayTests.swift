@@ -239,6 +239,28 @@ import XinuSync
     let said = await desk.demo.daemon.attention
     #expect(said.map(\.itemId) == [row.itemId] && said.map(\.word) == [.more])
   }
+
+  /// The answer of the list is the one that the card of the message takes.
+  @Test func whatABotIsAboutToSendCanBeTakenBackFromTheList() async throws {
+    let desk = try await desk()
+    defer { desk.following.cancel() }
+    let path = ReadPath.path("/activity", ["days": "7"])
+    let before: ActivityAnswer = try await desk.workspace.load(path)
+    let row = try #require(before.rows.first)
+    #expect(row.state == .waiting && row.cardId == DemoScenes.goesAlone)
+    let start = Date(millis: try #require(row.undoUntil)) - 5
+    try await desk.workspace.queue(try #require(DoneForYou.undo(row, now: start)))
+    try await eventually("it has left the list") {
+      let after: ActivityAnswer? = try? await desk.workspace.load(path)
+      return after?.rows.count == before.rows.count - 1
+    }
+    let card = try #require(await desk.demo.daemon.cards.first { $0.id == row.cardId })
+    guard case .draft(let draft) = card.body else {
+      Issue.record("it is a draft")
+      return
+    }
+    #expect(draft.state == .open && draft.actionId == nil && draft.undoUntil == nil)
+  }
 }
 
 /// Every state of a row, one below the other. The times are words here, so the picture is the same in every zone.
@@ -346,6 +368,32 @@ private final class Reads: Sendable {
         == .item(card: "crd_1", item: "a"))
     #expect(act("POST /cards/crd_1/answer", ["answer": .object(["choice": .integer(1)])]) == nil)
     #expect(act("POST /threads/thr_1/messages", ["text": .string("x")]) == nil)
+  }
+
+  @Test func whatWasDoneAloneSaysHowItStands() {
+    func done(_ state: ActivityRow.State, until: Date? = nil, card: CardId? = "crd_1")
+      -> ActivityRow
+    {
+      ActivityRow(
+        actionId: "act_1", title: "Mail to Mara", text: "Friday works.",
+        why: "Your rules allow it.",
+        state: state, at: now.millis, undoUntil: until?.millis, threadId: "thr_1", cardId: card,
+        bot: "poppy", space: "personal")
+    }
+    let waits = done(.waiting, until: now + 9.5)
+    #expect(DoneForYou.state(waits, now: now) == "Goes in 10 s")
+    #expect(
+      DoneForYou.line(waits, by: "Poppy", now: now)
+        == "Goes in 10 s\nFriday works.\nYour rules allow it. · Poppy")
+    #expect(DoneForYou.undo(waits, now: now)?.route == "POST /cards/crd_1/answer")
+    // Once its time is over nothing is promised any more.
+    #expect(DoneForYou.state(waits, now: now + 10) == "Sending")
+    #expect(DoneForYou.undo(waits, now: now + 10) == nil)
+    #expect(DoneForYou.state(done(.confirmed), now: now) == nil)
+    #expect(DoneForYou.undo(done(.confirmed), now: now) == nil)
+    #expect(DoneForYou.state(done(.unknown("unknown")), now: now) == "It may have gone")
+    #expect(
+      DoneForYou.state(done(.unknown("unknown"), card: nil), now: now) == "It may have been done")
   }
 
   /// What the row offers finds its own way back to the row, or the answer would not show on it.

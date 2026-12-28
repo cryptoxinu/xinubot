@@ -79,6 +79,14 @@
               found("parcel", "Your parcel arrives today", "The shop wrote at 7:12."),
             ]),
           TodayPart(
+            name: .done,
+            rows: [
+              TodayRow(
+                id: "activity", kind: "done",
+                title: "3 things were done for you without asking today",
+                actions: [.open], more: [], on: TodayPlace(screen: .activity))
+            ]),
+          TodayPart(
             name: .heldBack,
             rows: [
               TodayRow(
@@ -87,6 +95,29 @@
             ]),
         ])
     }
+
+    /// What bots did without asking. `card`: the message that still waits, until `until`.
+    func alone(card: CardId, until: Millis, thread: ThreadId) -> [ActivityRow] {
+      let row = {
+        (id: String, title: String, text: String, state: ActivityRow.State, ago: Double) in
+        ActivityRow(
+          actionId: id, title: title, text: text, why: "You gave this bot full access.",
+          state: state, at: hours(-ago), threadId: thread, bot: "poppy", space: "personal")
+      }
+      var waiting = row(
+        Self.waits, "Mail to Mara Lind", "Friday the 14th works for us.", .waiting, 0)
+      (waiting.cardId, waiting.undoUntil) = (card, until)
+      return [
+        waiting,
+        row(
+          "act_01JZ0000000000000000000096", "A change to your calendar", "“Dentist”", .confirmed,
+          2),
+        row(
+          "act_01JZ0000000000000000000097", "Mail to Ben Castell", "Tuesday at ten is fine.",
+          .unknown("unknown"), 26),
+      ]
+    }
+    static let waits: ActionId = "act_01JZ0000000000000000000095"
 
     static func item(_ id: String, _ title: String, _ summary: String) -> DigestItem {
       DigestItem(
@@ -98,6 +129,7 @@
   extension DemoScenes {
     static let dentist: CardId = "crd_01JZ0000000000000000000091"
     static let findings: CardId = "crd_01JZ0000000000000000000092"
+    static let goesAlone: CardId = "crd_01JZ0000000000000000000098"
 
     func day() async {
       await fill("quiet")
@@ -124,9 +156,16 @@
         text: "Call the dentist back", dueAt: now.addingTimeInterval(-1800).millis)
       let today = DemoToday(now: now).full(
         card: Self.dentist, list: Self.findings, thread: thread)
+      let until = now.addingTimeInterval(30).millis
+      let alone = DemoToday(now: now).alone(card: Self.goesAlone, until: until, thread: thread)
       await daemon.turn { [now, samples] daemon in
+        daemon.activity = alone
         for (id, body) in [
           (Self.dentist, CardRecord.Body.reminder(reminder)), (Self.findings, .digest(list)),
+          (
+            Self.goesAlone,
+            Samples.draft(state: .prepared, action: DemoToday.waits, undoUntil: until)
+          ),
         ] {
           daemon.add(card: samples.card(body, id: id, by: .engine))
         }

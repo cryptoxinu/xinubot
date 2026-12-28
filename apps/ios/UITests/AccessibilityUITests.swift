@@ -297,6 +297,7 @@ final class AccessibilityUITests: DemoCase {
     for (scene, place, part) in [
       ("scene.day", "today", "today.rem:poppy/r-bins"),
       ("scene.day", "held_back", "held.crd_01JZ0000000000000000000092"),
+      ("scene.day", "activity", "activity.act_01JZ0000000000000000000095"),
       ("scene.still", "today", "today.quiet"),
     ] {
       start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])

@@ -118,6 +118,19 @@
       return true
     }
 
+    /// A message that a bot sends by itself and that still waits is a draft again, and leaves the list.
+    func takeBack(_ card: CardRecord, _ answer: JSONValue?) -> Bool {
+      guard case .draft(var draft) = card.body, case .object(let fields)? = answer,
+        fields["action"] == .string("undo"), case .string(let action)? = fields["actionId"],
+        activity.contains(where: { $0.actionId == action && $0.state == .waiting })
+      else { return false }
+      activity.removeAll { $0.actionId == action }
+      (draft.state, draft.actionId, draft.undoUntil) = (.open, nil, nil)
+      draft.rev += 1
+      update(card.id) { [draft] in $0.body = .draft(draft) }
+      return true
+    }
+
     private func leave(_ isGone: (TodayRow) -> Bool) {
       guard var day = today else { return }
       for place in day.parts.indices { day.parts[place].rows.removeAll(where: isGone) }

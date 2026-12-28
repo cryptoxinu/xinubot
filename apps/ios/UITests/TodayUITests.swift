@@ -14,6 +14,14 @@ final class TodayUITests: DemoCase {
     picture("held-back")
   }
 
+  func testWhatWasDoneWithoutAskingStandsInAList() {
+    start("scene.day", ["XINU_OPEN": "today"])
+    tap("today.activity")
+    see("activity.\(Self.waits)")
+    seeText("Mail to Ben Castell")
+    picture("done-for-you")
+  }
+
   /// One that has not come yet has no card. A tap opens the reminder itself.
   func testAReminderThatHasNotComeCanBeRemoved() {
     start("scene.day", ["XINU_OPEN": "today"])
@@ -61,5 +69,6 @@ final class TodayUITests: DemoCase {
   }
 
   private static let dentist = "crd_01JZ0000000000000000000091"
+  private static let waits = "act_01JZ0000000000000000000095"
   private static let findings = "crd_01JZ0000000000000000000092"
 }

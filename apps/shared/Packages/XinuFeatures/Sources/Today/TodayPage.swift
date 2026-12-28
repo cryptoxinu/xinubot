@@ -113,6 +113,7 @@ struct TodayPage: View {
     switch on.screen {
     case .inbox: return { go(.inbox) }
     case .heldBack: return { go(.heldBack) }
+    case .activity: return { go(.activity) }
     case .unknown, nil: break
     }
     if let card = on.cardId { return { stage.open(card, in: on.threadId) } }

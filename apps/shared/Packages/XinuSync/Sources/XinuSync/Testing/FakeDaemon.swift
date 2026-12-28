@@ -121,6 +121,8 @@
     /// The day as it puts it together, and what it held back. Nil: it is too old to have one.
     public var today: Today?
     public var heldBack: [HeldBackRow] = []
+    /// What bots did without asking.
+    public var activity: [ActivityRow] = []
     /// What the owner said about the things that nobody asked for.
     public internal(set) var attention: [AttentionLessRequest] = []
     /// What the owner said to a reminder.
@@ -1000,6 +1002,7 @@
         today.asOf = now().millis
         return try json(today)
       case ("GET", "attention", 2): return try json(HeldBackAnswer(rows: heldBack))
+      case ("GET", "activity", 1): return try json(ActivityAnswer(rows: activity))
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
@@ -1234,6 +1237,7 @@
         if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
         if putAway(card, fields["answer"], by: device) { break }
+        if takeBack(card, fields["answer"]) { break }
         if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
           let done = try byHand(card, draft, answer, device)
         {
