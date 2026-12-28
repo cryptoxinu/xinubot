@@ -88,9 +88,23 @@ import Testing
       }
       expectStill(talk) { talk.add(FakeTalk.page(1, Self.heights(seed + 5))) }
       expectStill(talk) { talk.append([.init(id: "last", height: 900)]) }
-      expectStill(talk) {
-        talk.add(FakeTalk.page(2, Self.heights(seed + 7)))
-        talk.append([.init(id: "at once", height: 400)])
+    }
+  }
+
+  /// The reader rests on one line all the while, so no step of theirs says that the page before is in its place.
+  @Test(arguments: [false, true], [0, 1, 2])
+  func pagesAndNewWordsMayComeTogether(rowsFirst: Bool, between: Int) {
+    for seed in 1...12 {
+      let talk = talk(seed)
+      talk.tellsRowsFirst = rowsFirst
+      for page in 1...4 {
+        expectStill(talk) {
+          talk.add(FakeTalk.page(page, Self.heights(seed + page * 7)))
+          talk.append([.init(id: "at once \(page)", height: 400)])
+        }
+        for index in 0..<between {
+          expectStill(talk) { talk.append([.init(id: "later \(page).\(index)", height: 900)]) }
+        }
       }
     }
   }

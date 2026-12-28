@@ -26,6 +26,8 @@ import CoreGraphics
   private var page: Int?
   /// The page is among the rows, and the length of the talk does not show it yet.
   private var isDue = false
+  /// The rows have said where they lie with the page, and the talk has not told of it yet.
+  private var isTold = false
   private var isHolding = false
   /// The talk went as far as its length says, which is a guess: rows that were never drawn have the height of others.
   /// None of the rows in view was drawn there and said how far it really was.
@@ -54,7 +56,8 @@ import CoreGraphics
   /// For whoever takes the talk elsewhere.
   func letGo() {
     (before, since) = ([:], [:])
-    (isDue, isHolding, waits, isSought, hasNews, rest) = (false, false, false, false, false, 0)
+    (isDue, isTold, isHolding, waits, isSought) = (false, false, false, false, false)
+    (hasNews, rest) = (false, 0)
   }
 
   /// A row says where it lies now.
@@ -65,7 +68,12 @@ import CoreGraphics
     }
     guard let old = before[id] else { return }
     guard isTrue(span) else { return }
-    if abs(span.at - (since[id] ?? old).at) >= 0.5 { hasNews = true }
+    if abs(span.at - (since[id] ?? old).at) >= 0.5 {
+      hasNews = true
+      if !isTold, isDue || span.page != page {
+        (isTold, hasLanded, repairs) = (true, false, 0)
+      }
+    }
     since[id] = span
     guard isHolding else { return }
     waits = false
@@ -93,11 +101,17 @@ import CoreGraphics
       return false
     }
     if isDue, grew >= 1 {
-      (isDue, hasLanded, repairs) = (false, false, 0)
+      let wasTold = isTold
+      (isDue, isTold) = (false, false)
       let isFirst = !waits
+      // An earlier page has long been in its place, and nothing has moved since. This one begins anew.
+      if isHolding, isFirst, !wasTold, !hasNews, hasLanded, abs(rest) < 1 {
+        (isHolding, before, since) = (false, inView(), [:])
+      }
+      (hasLanded, repairs) = (false, 0)
       if !isHolding { (isHolding, start, left, moved) = (true, scroller.y, scroller.y, 0) }
       // The rows may have told of the page before the talk did.
-      if isFirst, abs(owed) >= 1 {
+      if isFirst, wasTold {
         catchUp()
         return false
       }
