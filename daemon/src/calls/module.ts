@@ -78,11 +78,21 @@ export function callsModule({
         ...{ lines, wanted, keeper },
         personAt: (r, space, number) => personAt(h, r, space, number),
       });
-      const calls: Calls = new Calls(p, { lines, wanted, answered: answers });
+      const calls: Calls = new Calls(p, {
+        lines,
+        wanted,
+        answered: answers,
+        order: () => h.optional('ownerOrder'),
+      });
       const page = new CallsPage(p, calendarsOf, () => void real?.look());
       if (phone !== undefined)
         h.extend('toolRegistry', (r) =>
-          r.register(callTool({ parts: p, addresses: () => h.port('addressRecord') })),
+          r.register(
+            callTool({
+              ...{ parts: p, addresses: () => h.port('addressRecord') },
+              goByOrder: (id, stepId) => calls.goByOrder(id, stepId),
+            }),
+          ),
         );
       registerFacts(TOOL, '*', []);
       onCardAnswer('call', (t, card, answer, c) => calls.answered(t, card, answer, c));

@@ -219,6 +219,8 @@ export interface ProposedAction extends StoredFacts {
   machine: string;
   payload: Uint8Array;
   labels?: Labels;
+  /** Each such act is another one, as calls are: what was read for one says nothing of the next (`owner-order.ts`). */
+  isReadAlone?: true;
   /** Set by the policy engine, never by a caller. */
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }

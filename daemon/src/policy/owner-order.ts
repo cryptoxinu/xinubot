@@ -119,7 +119,11 @@ export const mayGoByOrder = (c: Case): boolean => !isHelperGated(c.where);
 
 /** What is read anew for each such act, as only its reader sees whether it is the very thing that the owner meant. */
 export const isReadEach = (a: ProposedAction, isDeletion: boolean, isTainted: boolean): boolean =>
-  a.kept !== undefined || a.pays !== undefined || a.installs !== undefined || (isDeletion && isTainted);
+  a.isReadAlone === true ||
+  a.kept !== undefined ||
+  a.pays !== undefined ||
+  a.installs !== undefined ||
+  (isDeletion && isTainted);
 
 // -- The act against the words
 

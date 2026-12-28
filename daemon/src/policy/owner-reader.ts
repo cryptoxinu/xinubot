@@ -77,6 +77,13 @@ const PAYING = `
 This act pays. \`sum\`: the owner's words with the sum and the currency, as "50 euros"; empty when they named none.
 \`is_most\`: true when they gave it as the most that it may cost.`;
 
+const CALLING = `
+
+This act is a phone call. A machine calls for the owner and says what stands in \`text\`: \`says_first\`, \`asks\`, \`tells\`,
+which is all that it may tell about the owner, and \`may_agree_to\`. \`ordered\` is true only when each of these follows from
+the owner's words: what they said, or what nobody could ask this without. False when \`tells\` has something about the owner
+that they did not say, or when \`may_agree_to\` goes further than they did, as another day, a deposit or a higher price.`;
+
 /** Quoted text cannot end its own marks. */
 const marked = (name: string, body: string): string =>
   `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|act))/gi, '(')}\n</${name}>`;
@@ -101,7 +108,7 @@ export const ownerReader =
     const late = new Error('nobody has read the order in time');
     const asked = {
       ...{ body, labels: q.labels, stepId: q.stepId, maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
-      system: q.pays === undefined ? SYSTEM : `${SYSTEM}${PAYING}`,
+      system: `${SYSTEM}${q.pays === undefined ? '' : PAYING}${q.tool === 'call' ? CALLING : ''}`,
       output: outputOf(q.pays === undefined ? FIELDS : { ...FIELDS, ...PAID }),
     };
     try {

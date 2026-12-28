@@ -24,7 +24,10 @@ function callOf(r: Row): Call {
     ...{ id: String(r['action_id']), space: String(r['space']), bot: String(r['bot']) },
     ...{ runId: String(r['run_id']), threadId: String(r['thread_id']), state: r['state'] as CallState },
     ...{ epoch: Number(r['epoch']), request: parsed<Request>(r['request']) },
-    ...{ sheet: parsed<CallSheet>(r['sheet']), authority: parsed<OwnerSigned>(r['authority']) },
+    ...{
+      sheet: parsed<CallSheet>(r['sheet']),
+      authority: parsed<NonNullable<Call['authority']>>(r['authority']),
+    },
     looked: JSON.parse(String(r['looked'])) as Looked[],
     ...{ lookUps: Number(r['look_ups']), lookUpsMicro: Number(r['look_ups_micro']) },
     ...{ labels: JSON.parse(String(r['labels'])) as Labels, createdAt: Number(r['created_at']) },
@@ -71,7 +74,7 @@ export interface CallPatch {
   cardId?: string;
   request?: Request;
   sheet?: CallSheet | null;
-  authority?: OwnerSigned;
+  authority?: NonNullable<Call['authority']>;
   signedAt?: number;
   diallingAt?: number;
   serviceId?: string;

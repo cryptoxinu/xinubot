@@ -1,4 +1,5 @@
 import type { CallFacts, CallHours, CallOutcome, CallSheet, Labels, OwnerSigned } from '@xinu/proto';
+import type { ByOrder } from './ordered.ts';
 
 export type CallState =
   | 'preparing'
@@ -63,7 +64,8 @@ export interface Call {
   /** Null when a purge has taken the words. */
   request: Request | null;
   sheet: CallSheet | null;
-  authority: OwnerSigned | null;
+  /** The signature on the sheet, or the order in an open app that covers all of it. */
+  authority: OwnerSigned | ByOrder | null;
   /** Before the sheet and before dialling. */
   looked: Looked[];
   signedAt?: number;

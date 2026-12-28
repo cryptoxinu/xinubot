@@ -1,9 +1,10 @@
 import type { CallAnswer, CallSheet, CardRecord, Json, OwnerSigned } from '@xinu/proto';
 import { validateCallAnswer } from '@xinu/proto/validators';
-import { epochOf, isPaused } from '../engine/rows.ts';
+import { type Reader, epochOf, isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
 import { sameJson } from '../policy/case.ts';
+import type { OwnerOrder } from '../policy/types.ts';
 import type { CallContext } from '../ports.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { forgetAsked } from './callback.ts';
@@ -13,6 +14,7 @@ import { closesAt } from './hours.ts';
 import { connected, requireMonth } from './look.ts';
 import { closeOpen, goOn, make, whyOf } from './make.ts';
 import { hold } from './money.ts';
+import { type ByOrder, actOf, isUsed, orderOf } from './ordered.ts';
 import type { CallParts } from './parts.ts';
 import { beginReach, endReach, sendReach } from './reach.ts';
 import { releaseOrphans, settleCall, stepIdOf } from './settle.ts';
@@ -51,6 +53,8 @@ export function inTalk(
   else after(() => talk.handBack());
 }
 
+type Offered = Call & { sheet: CallSheet };
+
 /** Calls to businesses, up to one dialling for one signature (R-643), and what the owner does while one goes on. */
 export class Calls {
   readonly #p: CallParts;
@@ -61,8 +65,15 @@ export class Calls {
   /** Calls to the owner, which have cards of the same kind. */
   readonly #answered: AnsweredCalls;
 
-  constructor(p: CallParts, o: { lines: Live; wanted: Wanted; answered: AnsweredCalls }) {
+  /** Says whether the owner has ordered an act. Null: only a signature counts. */
+  readonly #order: () => OwnerOrder | null;
+
+  constructor(
+    p: CallParts,
+    o: { lines: Live; wanted: Wanted; answered: AnsweredCalls; order: () => OwnerOrder | null },
+  ) {
     this.#p = p;
+    this.#order = o.order;
     this.#dialler = new Dialler(p, o);
     this.#answered = o.answered;
   }
@@ -79,8 +90,10 @@ export class Calls {
    * the card, byte for byte.
    */
   async hold(id: string, c: CallContext): Promise<string> {
+    return this.#hold(this.#p.store().readTx((r) => this.#requireSigned(r, id, c)));
+  }
+  async #hold(call: Offered): Promise<string> {
     const p = this.#p;
-    const call = p.store().readTx((r) => this.#requireOffered(r, id, c));
     const { rates } = await connected(p).catch((e: unknown) => late(whyOf(e)));
     try {
       p.store().readTx((r) => requireMonth(r, call.sheet.mostMicro, p.clock.now()));
@@ -88,7 +101,7 @@ export class Calls {
       return late(whyOf(e));
     }
     return hold(p.budget().beside(), {
-      ...{ runId: call.runId, stepId: stepIdOf(id), amountMicro: call.sheet.mostMicro, rates },
+      ...{ runId: call.runId, stepId: stepIdOf(call.id), amountMicro: call.sheet.mostMicro, rates },
     });
   }
   release(reservationId: string): void {
@@ -96,8 +109,11 @@ export class Calls {
   }
 
   sign(t: Tx, id: string, o: { authority: OwnerSigned; reservationId: string }, c: CallContext): Call {
+    this.#requireSigned(t, id, c);
+    return this.#sign(t, id, o);
+  }
+  #sign(t: Tx, id: string, o: { authority: OwnerSigned | ByOrder; reservationId: string }): Call {
     const p = this.#p;
-    this.#requireOffered(t, id, c);
     const now = p.clock.now();
     const { authority, reservationId } = o;
     const signed =
@@ -107,19 +123,53 @@ export class Calls {
     return drawCard(p, t, signed);
   }
 
-  #requireOffered(
-    t: Parameters<typeof findCall>[0],
-    id: string,
-    c: CallContext,
-  ): Call & { sheet: CallSheet } {
-    const call = readCall(t, id);
-    if (!new Visibility(t, c.deviceId).thread(call.threadId))
+  /**
+   * Dials what waits for a signature without one, where the owner has ordered all of it in their own words in an open app
+   * (R-697, R-708). False: the sheet stays as it is, and only a signature on it dials.
+   */
+  async goByOrder(id: string, stepId: string): Promise<boolean> {
+    const p = this.#p;
+    let held: string | null = null;
+    try {
+      const call = p.store().readTx((r) => this.#requireOffered(r, id));
+      const message = await orderOf(this.#order(), actOf(call, call.sheet, stepId));
+      if (message === null) return false;
+      const isFree = (r: Reader): boolean => !isUsed(r, call, call.sheet.number, message);
+      if (!p.store().readTx(isFree)) return false;
+      const reservationId = await this.#hold(call);
+      held = reservationId;
+      const isGone = p.store().tx((t) => {
+        // The owner may have closed or signed it meanwhile.
+        const now = this.#requireOffered(t, id);
+        if (!isFree(t) || !sameJson(now.sheet, call.sheet)) return false;
+        this.#sign(t, id, { authority: { order: message }, reservationId });
+        return true;
+      });
+      if (isGone) held = null;
+      return isGone;
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+      p.log().info('calls.no_order', { code: e.code });
+      return false;
+    } finally {
+      if (held !== null) this.release(held);
+    }
+  }
+
+  #requireSigned(t: Reader, id: string, c: CallContext): Offered {
+    if (!new Visibility(t, c.deviceId).thread(readCall(t, id).threadId))
       throw new XinuError('not_found', 'no such call');
-    const { sheet } = call;
-    if (call.state !== 'offered' || sheet === null) return late('this sheet was signed or closed already');
     const { signed } = c;
+    const { sheet } = readCall(t, id);
+    if (sheet === null) return late('this sheet was signed or closed already');
     if (signed?.kind !== 'call' || signed.sheet.actionId !== id || !sameJson(signed.sheet, sheet))
       throw new XinuError('approval_mismatch', 'the signature is for another sheet than the one on the card');
+    return this.#requireOffered(t, id);
+  }
+  #requireOffered(t: Reader, id: string): Offered {
+    const call = readCall(t, id);
+    const { sheet } = call;
+    if (call.state !== 'offered' || sheet === null) return late('this sheet was signed or closed already');
     if (!isShownWhole(t, call)) return late('the card does not show this sheet');
     if (call.epoch !== epochOf(t))
       throw new XinuError('stale_epoch', 'a backup was put back since this sheet');
