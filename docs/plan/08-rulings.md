@@ -10513,10 +10513,13 @@ until the desk has seen it work with a real account.
    Messages", says why, and everything else runs on.
 6. **What came is untrusted.** Every text that is read is private and untrusted, also from people the owner knows. Codes
    and links that let somebody in are masked. Photos, voice notes and files are named and never opened.
+7. **What waits for an answer is known.** A draft is given what its people wrote in the last 30 days and the owner has not
+   answered, in each chat and group that they are in; the chats of one person are one talk. An answer to what one of them
+   asked elsewhere goes to that one alone, never to all whom the draft names.
 
 *Tests:* `texts.send_once`, `texts.can_send`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`,
-`texts.untrusted`, `texts.handoff`, `daemon.text`, `daemon.text_starts`, and in Swift `texts.store`, `texts.send`,
-`texts.proof`.
+`texts.untrusted`, `texts.handoff`, `texts.waiting`, `daemon.text`, `daemon.text_starts`, and in Swift `texts.store`,
+`texts.send`, `texts.proof`.
 
 **R-669. A sign-in code in a text is read like one in a mail (L23, L18b).** Goes before rule 23 of L23.
 
