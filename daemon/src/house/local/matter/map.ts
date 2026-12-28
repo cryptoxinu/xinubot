@@ -299,9 +299,19 @@ export function aboutOf(c: Cluster | undefined): About {
   };
 }
 
+/** Whether this door is told to open and to close, and says when it cannot. */
+const canMove = (c: Cluster | undefined): boolean =>
+  c !== undefined && has(c, 'positioning') && Array.isArray(c['currentErrorList']);
+/** It stands, or waits to begin, and names nothing that is wrong. A door in any other state is left alone. */
+const isClear = (c: Cluster): boolean =>
+  canMove(c) &&
+  (c['currentErrorList'] as unknown[]).length === 0 &&
+  [0, 2].includes(num(c['mainState']) ?? -1);
+
 function limitsOf(t: Thing): Limits {
-  // A door that moves is shown. It closes from here only once its driver knows that nothing stands in its way.
-  if (t.kind !== 'blind' && abilitiesOf(t).includes('cover')) return { tellsOnly: ['cover'] };
+  // A door that moves is only shown where its maker has no standard for how it is moved, and for what stands in its way.
+  const isShown = t.kind !== 'blind' && !t.endpoints.some((e) => canMove(e.state('closureControl')));
+  if (isShown && abilitiesOf(t).includes('cover')) return { tellsOnly: ['cover'] };
   if (!t.endpoints.some((e) => e.state('thermostat') !== undefined)) return {};
   const c = t.endpoints.map((e) => e.state('thermostat')).find((s) => s !== undefined) ?? {};
   const modes = ['off'];
@@ -362,7 +372,10 @@ export function askOf(t: Thing, ability: Ability, value: Value, isQuiet = false)
 
   switch (ability) {
     case 'power':
-      if (t.kind === 'valve') return value === 'off' ? ask('valveConfigurationAndControl', 'close') : null;
+      if (t.kind === 'valve')
+        return value === 'off'
+          ? ask('valveConfigurationAndControl', 'close')
+          : ask('valveConfigurationAndControl', 'open', {});
       return (
         ask('onOff', value === 'on' ? 'on' : 'off') ??
         write('fanControl', { percentSetting: value === 'on' ? 100 : 0 })
@@ -408,9 +421,15 @@ export function askOf(t: Thing, ability: Ability, value: Value, isQuiet = false)
       return mode === undefined ? null : write('thermostat', { systemMode: Number(mode[0]) });
     }
     case 'lock':
-      return value === 'locked' ? ask('doorLock', 'lockDoor', {}) : null;
+      return ask('doorLock', value === 'locked' ? 'lockDoor' : 'unlockDoor', {});
     case 'cover':
-      if (t.kind !== 'blind') return null;
+      if (t.kind !== 'blind') {
+        // Fully open or fully closed, and nothing between: 0 and 1 are what the standard calls the two.
+        if (value !== 0 && value !== 100) return null;
+        return ask('closureControl', 'moveTo', (c) =>
+          isClear(c) ? { position: value === 0 ? 0 : 1 } : null,
+        );
+      }
       return value === 'stop'
         ? ask('windowCovering', 'stopMotion')
         : ask('windowCovering', 'goToLiftPercentage', {

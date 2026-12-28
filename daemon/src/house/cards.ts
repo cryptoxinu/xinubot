@@ -8,7 +8,7 @@ import type {
   Labels,
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { isSafer } from './classes.ts';
+import { needsItsWord } from './classes.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
@@ -143,7 +143,7 @@ export function outcomeLine(all: readonly Happened[], says?: Says): string {
           const [good, open] = [same.filter(isDone), same.filter(isOpen)];
           const [watched, others] = [true, false].map((yes) =>
             open
-              .filter((h) => isSafer(h.part.kind, h.ability, h.value, h.part.limits) === yes)
+              .filter((h) => needsItsWord(h.part.kind, h.ability, h.value, h.part.limits) === yes)
               .map((h) => h.part),
           ) as [Happened['part'][], Happened['part'][]];
           const [{ ability, value } = { ability: 'power' as const, value: null }] = same;

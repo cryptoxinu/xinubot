@@ -9,6 +9,7 @@ import type {
   HouseState,
   Json,
   JsonObject,
+  OwnerSigned,
   PartId,
 } from '../gen/ts/index.ts';
 
@@ -92,9 +93,19 @@ export interface Requests {
   unpair: { params: { ref: string; last?: true }; result: { answered: boolean } };
   /** The owner removes the house: every device, every file and every key goes, whatever `xinud` knows of them. */
   forget: { params: Record<string, never>; result: { unanswered: number } };
-  /** `quiet`: a lamp that is off takes the value and stays off. */
+  /**
+   * `quiet`: a lamp that is off takes the value and stays off. `authority`: what the owner has signed, for an act that opens
+   * a way or lets something heat. Without it, or when it does not fit, such an act is `refused` here whatever `xinud` says.
+   */
   act: {
-    params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number; quiet?: true };
+    params: {
+      part: PartId;
+      ability: HouseAbility;
+      value: Json;
+      deadlineMs: number;
+      quiet?: true;
+      authority?: OwnerSigned;
+    };
     result: { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
   };
   read: { params: { part: PartId }; result: { states: State[] } };

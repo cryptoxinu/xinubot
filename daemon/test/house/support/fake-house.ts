@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test';
 import type { DeviceId, HouseKind, HouseLinkId, HouseNow, HouseState, PartId } from '@xinu/proto';
 import type { Candidate, Described, PairProof, Paired, PairedPart, Reach, State } from '@xinu/proto/house';
 import { House, type HouseOptions } from '../../../src/house/house.ts';
+import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
@@ -197,8 +198,14 @@ export class FakeDriver implements HouseDriver {
     }
     return this.leaves;
   }
-  async act(part: string, ability: Ability, value: Value, o?: { quiet?: boolean }): Promise<ActResult> {
-    this.asked.push(`act ${ability} ${JSON.stringify(value)}${o?.quiet === true ? ' quiet' : ''}`);
+  async act(
+    part: string,
+    ability: Ability,
+    value: Value,
+    o?: { quiet?: boolean; isSigned?: boolean },
+  ): Promise<ActResult> {
+    const how = `${o?.quiet === true ? ' quiet' : ''}${o?.isSigned === true ? ' signed' : ''}`;
+    this.asked.push(`act ${ability} ${JSON.stringify(value)}${how}`);
     const result = (await this.answers.get(part)?.()) ?? 'confirmed';
     const p = this.parts.get(part);
     if (result === 'confirmed' && p !== undefined) p.told[ability] = asTold(ability, value, p.told[ability]);
@@ -329,9 +336,11 @@ export async function fakeHouse(
       return () => undefined;
     },
   };
+  /** What the program knows of the owner's keys. `support/owner.ts` says them to it, as Xinu Host does. */
+  const authorities = new Authorities(clock);
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
-    ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log }),
+    ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log, authorities }),
   );
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
@@ -365,7 +374,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, clock, store, log, make, live, isThere, asks },
+    ...{ house, host, driver, authorities, clock, store, log, make, live, isThere, asks },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

@@ -540,6 +540,36 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** One act that opens a way or lets something heat (R-477): this part, this value, once, within 30 seconds of at. at and expiresAt are in the time of the daemon. name is what the owner read: the daemon refuses it when the part has another name by then. The program that speaks with the device checks all of it once more. */
+export interface OwnerHouseAct {
+  v: 1;
+  kind: "house_act";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  ability: string;
+  value: Json;
+  at: number;
+}
+
+/** What bots and rules may do with this part from now on, where it is more than before (R-478): choice, or the limits of a target in tenths of a degree. One of the two. always stands until the owner takes it back or its device is revoked, whatever expiresAt says of the request. */
+export interface OwnerHouseChoice {
+  v: 1;
+  kind: "house_choice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  choice?: "always" | "ask";
+  min?: number;
+  max?: number;
+}
+
 /** Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along. */
 export interface OwnerHouseCamera {
   v: 1;
@@ -915,7 +945,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -3188,6 +3218,7 @@ export interface SecretFormCard {
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
 export interface NoticeOther {
   label: string;
+  about?: string;
 }
 
 /** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
@@ -3323,9 +3354,9 @@ export interface HouseBefore {
   at?: Millis;
 }
 
-/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set. */
 export interface HouseAsk {
-  kind: "which" | "do";
+  kind: "which" | "do" | "sign";
   parts: PartId[];
   set: HouseSetting[];
   words?: string;
@@ -3339,7 +3370,7 @@ export interface HouseAskStep {
   set: HouseSetting[];
 }
 
-/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
+/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card. */
 export interface HouseCard {
   line: string;
   parts: HouseCardPart[];
@@ -7323,6 +7354,14 @@ export interface HouseActRequest {
   until?: Millis;
 }
 
+/** One act of the class guarded, as house_act names it. card: the card that asked for it, which then says what came of it. */
+export interface HouseSignedActRequest {
+  clientOpId: ClientOpId;
+  authority: OwnerSigned;
+  card?: CardId;
+  tTap?: Millis;
+}
+
 /** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
 export interface HouseActOutcome {
   part: PartId;
@@ -7385,8 +7424,16 @@ export interface HousePartPatch {
   heats?: boolean;
   notCalled?: string;
   loudest?: number;
+  choice?: "ask" | "never";
+  limits?: HouseTargetLimits;
   leaveAlone?: boolean;
   order?: number;
+}
+
+/** Of a thermostat: between which targets, in tenths of a degree, it is set without a signature. Here only narrower than they were. */
+export interface HouseTargetLimits {
+  min: number;
+  max: number;
 }
 
 export interface HouseRoomPatch {
@@ -9340,6 +9387,7 @@ export const ROUTES = {
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/act/signed": {"method":"POST","path":"/house/act/signed","auth":"device","approvalKey":["house_act"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/read": {"method":"POST","path":"/house/read","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/find": {"method":"POST","path":"/house/find","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
@@ -9354,6 +9402,7 @@ export const ROUTES = {
   "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /house/parts/{id}/choice": {"method":"POST","path":"/house/parts/{id}/choice","auth":"device","approvalKey":["house_choice"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rooms/{id}": {"method":"PATCH","path":"/house/rooms/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/groups/{id}": {"method":"PATCH","path":"/house/groups/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

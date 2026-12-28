@@ -1,4 +1,4 @@
-import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState } from '@xinu/proto';
+import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState, OwnerSigned } from '@xinu/proto';
 import type { State } from '@xinu/proto/house';
 import { quietUntil } from '../attention/quiet.ts';
 import { XinuError } from '../errors.ts';
@@ -8,7 +8,7 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type MakerAct, type MakerDone, wayOf, whyStopped } from './accounts.ts';
 import { noteTried, setReach } from './adopting.ts';
-import { classOf, isSafer } from './classes.ts';
+import { classOf, needsItsWord } from './classes.ts';
 import type { Keeper } from './keeper.ts';
 import {
   type Ability,
@@ -43,6 +43,7 @@ import {
   didNot,
   isAsked,
   isMissed,
+  isNeverOpened,
   refusal,
   replaced,
   sayWhat,
@@ -54,6 +55,8 @@ import {
 export const CONFIRM_MS = 3_000;
 /** What has a motor takes its time: a lock, a blind, a door, a valve. */
 export const SLOW_MS = 30_000;
+/** What was opened has to say so within this, else the owner is told to look (rule 61). One that moves gets its time. */
+export const OPENS_MS = 10_000;
 /**
  * A thing at home that has a program of its own (R-631): it is listened for, its program may have to start, and all of it once
  * more when that took long. A start was measured at 0.7 seconds on GitHub's Mac, and here it may take more than two.
@@ -93,6 +96,8 @@ export interface Target {
   value: Value;
   /** Only for when it is on: it does not switch a lamp on. */
   quiet?: true;
+  /** What the owner has signed for this one act (R-477). It goes with it to whoever speaks with the thing. */
+  authority?: OwnerSigned;
   /** Undo restores volume only in the confirmed group. A speaker reference means together, null means alone. */
   requireGroup?: string | null;
 }
@@ -144,7 +149,8 @@ const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as co
 const EXPECTED: ReadonlySet<string> = new Set(['house_no_answer', 'house_away', 'house_refused']);
 
 const key = (part: string, ability: string): string => `${part}|${ability}`;
-const waitOf = ({ kind, via }: Pick<PartRow, 'kind' | 'via'>, ability: Ability, value: Value): number => {
+const waitOf = ({ kind, via, limits }: PartRow, ability: Ability, value: Value): number => {
+  if (classOf(kind, ability, value, limits) === 'guarded') return OPENS_MS;
   if (ability === 'media' && favouriteIn(value) !== undefined) return SAVED_MS;
   if (ability === 'lock' || ability === 'cover' || kind === 'valve') return SLOW_MS;
   return via?.isNear === true ? NEAR_MS : CONFIRM_MS;
@@ -245,7 +251,8 @@ export class Acts {
         throw new XinuError('invalid_argument', `${part.kind} takes no such value for ${ability}`);
       const most = ability === 'media' ? this.#ceilingOf(t, part, o.cause) : undefined;
       const { value, isCut } = clipped(asked.value, most);
-      const target = { ...asked, value };
+      const authority = asked.authority ?? standingFor(part, { ability, value }, o.cause);
+      const target: Target = { ...asked, value, ...(authority === undefined ? {} : { authority }) };
       const cut = {
         ...(most === undefined ? {} : { ceiling: most }),
         ...(isCut ? { isCut: true as const } : {}),
@@ -267,8 +274,8 @@ export class Acts {
         started.steps.push({ target, outcome: null, row: was.id, ...cut });
         continue;
       }
-      const before = was === undefined || was.isSafer ? stateOf(part.state, ability) : was.before;
-      const isGuarding = isSafer(part.kind, ability, value, part.limits);
+      const before = was === undefined || was.isWatched ? stateOf(part.state, ability) : was.before;
+      const isWatched = needsItsWord(part.kind, ability, value, part.limits);
       this.#turns.flush(t, id);
       // What goes on beside it counts already for where this one leads.
       const isMore = was !== undefined && !isUndoneBy(ability, was.value, value);
@@ -279,14 +286,14 @@ export class Acts {
         ...{ ...(o.tTap === undefined ? {} : { tTap: o.tTap }), tIn: now },
       });
       // What closes a way or shuts a thing off is never taken for done: what it last said of itself stays.
-      if (!isGuarding) writeState(t, id, { ability, value: to, at: now, source: 'assumed' });
-      else if (was?.isSafer === false) putBack(t, id, ability, was.before);
+      if (!isWatched) writeState(t, id, { ability, value: to, at: now, source: 'assumed' });
+      else if (was?.isWatched === false) putBack(t, id, ability, was.before);
       this.#changed(t, id);
       started.rows.push({ id: row, part: id });
       started.steps.push({ target, outcome: null, row, ...cut });
       sends.push({
         ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
-        ...{ isSafer: isGuarding, way: wayOf(t, part), waitMs: waitOf(part, ability, value) },
+        ...{ isWatched, way: wayOf(t, part), waitMs: waitOf(part, ability, value) },
         ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),
         ...(most?.isNight === undefined ? {} : { isNight: most.isNight }),
@@ -319,13 +326,16 @@ export class Acts {
 
   #whyNot(
     part: PartRow,
-    { ability, value }: Target,
+    { ability, value, authority }: Target,
     o: { cause: Cause; reach: Keeper['reach'] },
   ): { result: 'refused' | 'away'; words: string } | null {
     if (part.limits.missed === true) return { result: 'refused', words: isMissed(part.name) };
     if (part.limits.unsaid === true) return { result: 'refused', words: sayWhat(part.name) };
-    if (classOf(part.kind, ability, value, part.limits) === 'guarded')
-      return { result: 'refused', words: refusal(part.kind) };
+    // A bot and a rule have their own word for it only where the owner has signed "Always".
+    if (classOf(part.kind, ability, value, part.limits) === 'guarded' && authority === undefined) {
+      const isNever = part.choice === 'never' && !isHis(o.cause);
+      return { result: 'refused', words: isNever ? isNeverOpened(part.name) : refusal(part.kind) };
+    }
     if (part.limits.tellsOnly?.includes(ability) === true)
       return { result: 'refused', words: showsOnly(part.kind) };
     const stopped = whyStopped(part);
@@ -465,13 +475,13 @@ export class Acts {
       // A number that a hand sets after it is news, however soon it comes after the one before.
       this.#noted.delete(p.part);
       this.#wait(p);
-      if (p.isSafer) this.#o.moved(p.part);
+      if (p.isWatched) this.#o.moved(p.part);
       void this.#send(p);
     }
   }
-  #wait(p: Pending): void {
+  #wait(p: Pending, ms = p.waitMs): void {
     p.timer.cancel();
-    p.timer = this.#o.clock.setTimer(p.waitMs, () => this.#settle(p, 'no_answer'));
+    p.timer = this.#o.clock.setTimer(ms, () => this.#settle(p, 'no_answer'));
   }
 
   async #send(p: Pending): Promise<void> {
@@ -484,7 +494,7 @@ export class Acts {
     let why: string | undefined;
     let also: readonly Setting[] = [];
     try {
-      const { part, ability, value, quiet, most, isNight } = p;
+      const { part, ability, value, quiet, most, isNight, authority } = p;
       const deadlineMs = p.waitMs - REST_MS;
       ({
         result,
@@ -496,6 +506,7 @@ export class Acts {
         ...(p.request === undefined ? {} : { request: p.request }),
         ...(p.requireGroup === undefined ? {} : { requireGroup: p.requireGroup }),
         ...(quiet === undefined ? {} : { quiet }),
+        ...(authority === undefined ? {} : { authority }),
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),
       }));
@@ -536,13 +547,13 @@ export class Acts {
       if (result === 'confirmed') this.#noteTried(t, p, part);
       if (result === 'confirmed') this.#awaited.delete(p.part);
       if (result === 'confirmed') this.#silences.heard(p.part, ability, part.tells);
-      if (p.isSafer || state?.source === 'assumed') {
+      if (p.isWatched || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
-        else if (!p.isSafer) putBack(t, p.part, ability, p.before);
+        else if (!p.isWatched) putBack(t, p.part, ability, p.before);
       }
       if (result === 'confirmed') setReach(t, part.device, 'ok', now, true);
       // Somebody relies on this one, and nobody knows whether it was done, whatever it answers from now on.
-      else if (result === 'no_answer' && p.isSafer) setReach(t, part.device, 'unconfirmed', now);
+      else if (result === 'no_answer' && p.isWatched) setReach(t, part.device, 'unconfirmed', now);
       else if (result === 'no_answer' && p.heardAt === undefined && p.quiet !== true)
         setReach(t, part.device, 'no_answer', now);
       this.#changed(t, p.part);
@@ -606,7 +617,7 @@ export class Acts {
 
   /** What a part is asked now, of what it alone can say is so. */
   askedOf(part: string): HouseSetting | undefined {
-    const p = [...this.#pending.values()].find((x) => x.isSafer && x.part === part);
+    const p = [...this.#pending.values()].find((x) => x.isWatched && x.part === part);
     return p === undefined ? undefined : { ability: p.ability, value: p.value };
   }
 
@@ -615,7 +626,7 @@ export class Acts {
   /** The answer to who does not wait for the end. */
   onItsWay(id: number, part: string): HouseActOutcome {
     const p = this.#underWay.find((x) => x.id === id);
-    const words = p?.isSafer === true ? { words: isAsked(p) } : {};
+    const words = p?.isWatched === true ? { words: isAsked(p) } : {};
     return { part, result: 'sent', at: this.#o.clock.now(), ...words };
   }
 
@@ -669,7 +680,7 @@ export class Acts {
       if (this.#isDoneBy(pending)) this.#noteTried(t, pending, part);
       this.#changed(t, s.part);
       this.#endIn(t, pending, 'confirmed');
-      this.#tellDone(t, pending, (pending.isSafer ? before : pending.before)?.value, value, at);
+      this.#tellDone(t, pending, (pending.isWatched ? before : pending.before)?.value, value, at);
       return;
     }
     if (pending !== undefined && isFailure(ability, value)) {
@@ -677,7 +688,7 @@ export class Acts {
       this.#pending.delete(key(s.part, ability));
       this.#late.set(key(s.part, ability), { ...pending, over: this.#o.clock.now() });
       this.#write(t, s.part, { ability, value, at, source: s.source });
-      const from = (pending.isSafer ? before : pending.before)?.value ?? null;
+      const from = (pending.isWatched ? before : pending.before)?.value ?? null;
       writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });
       this.#changed(t, s.part);
       this.#endIn(t, pending, 'failed');
@@ -685,9 +696,9 @@ export class Acts {
       return;
     }
     // It is on its way, and a long blind needs its time.
-    if (pending !== undefined && ability === 'cover' && isMoving(value)) this.#wait(pending);
+    if (pending !== undefined && ability === 'cover' && isMoving(value)) this.#wait(pending, SLOW_MS);
     // While an act is under way, an older word of the device does not take back what the owner sees.
-    if (pending?.isSafer === false) {
+    if (pending?.isWatched === false) {
       pending.before = { ability, value, at, source: s.source };
       return;
     }
@@ -807,6 +818,21 @@ export class Acts {
     }
   }
   recover = (t: Tx): CutOff[] => recoverActs(t);
+}
+
+/**
+ * What the owner has signed for as long as they do not take it back. A bot or a rule opens a thing on it, and a target
+ * between the limits that they have widened needs it too: the program at home knows only those that everybody has. A tap of
+ * the owner's own on a lock is never carried by it.
+ */
+function standingFor(
+  { kind, limits, choice, standing }: PartRow,
+  { ability, value }: Pick<Target, 'ability' | 'value'>,
+  cause: Cause,
+): OwnerSigned | undefined {
+  if (classOf(kind, ability, value, limits) !== 'guarded')
+    return classOf(kind, ability, value, {}) === 'guarded' ? standing : undefined;
+  return choice === 'always' && !isHis(cause) ? standing : undefined;
 }
 
 /** What an act that makes a speaker sound brings it down to, where the owner's own hand may set it higher again. */

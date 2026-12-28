@@ -6,6 +6,7 @@ import { systemClock } from '../../../src/clock.ts';
 import { HouseClient } from '../../../src/house/links.ts';
 import { type Played, loopbackDialer } from '../../../src/house/local/dialer.ts';
 import { MatterDriver } from '../../../src/house/local/matter/driver.ts';
+import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { dialedSigns } from '../../../src/house/local/signs.ts';
 import { Things } from '../../../src/house/local/things.ts';
@@ -36,6 +37,8 @@ export interface Running {
   readonly log: ReturnType<typeof lines>;
   readonly secrets: ReturnType<typeof secrets>;
   readonly dir: string;
+  /** What the program knows of the owner's keys. */
+  readonly authorities: Authorities;
   ask<O extends HouseOp>(op: O, params: Requests[O]['params']): Promise<Requests[O]['result']>;
   /** Waits for an event, among those that came already too. */
   event<E extends HouseEvent['event']>(
@@ -72,6 +75,7 @@ export async function runningHouse(
   const log = lines();
   const store = secrets();
   const events: HouseEvent[] = [];
+  const authorities = new Authorities(clock);
   let program: HouseProgram;
   let client: HouseClient;
   const start = async (): Promise<void> => {
@@ -81,7 +85,7 @@ export async function runningHouse(
     );
     const base = { clock, log };
     program = new HouseProgram({
-      ...{ ...base, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
+      ...{ ...base, authorities, stream: theirs, signs: dialedSigns({ ...base, dialer }) },
       drivers: [
         new MatterDriver({ ...base, dir, dialer, secrets: store, things: new Things({ dir, ...base }) }),
       ],
@@ -95,7 +99,7 @@ export async function runningHouse(
   };
   await start();
   return {
-    ...{ house, events, log, secrets: store, dir },
+    ...{ house, events, log, secrets: store, dir, authorities },
     ask: (op, params) => client.ask(op, params, 60_000),
     async event(name, is = () => true) {
       const find = () => events.find((e): e is never => e.event === name && is(e as never));

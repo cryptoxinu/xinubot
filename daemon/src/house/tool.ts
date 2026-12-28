@@ -11,12 +11,13 @@ import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
+import { labelsAround } from '../policy/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
 import { calledIn, hasTitle, labelsOf } from './cards.ts';
-import { classOf, isSafer } from './classes.ts';
+import { classOf, hasChoice, needsItsWord } from './classes.ts';
 import { languageOf } from './commands.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
@@ -34,7 +35,18 @@ import { isSomebodyHome, isToldAtAll, readPhones } from './rules/presence.ts';
 import { type HouseRule, RULE_WORDS } from './rules/types.ts';
 import { goesByPresence } from './rules/when.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
-import { NO_PHONE_SAYS, SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
+import {
+  NOBODY_THERE,
+  NO_PHONE_SAYS,
+  ONE_BY_ONE,
+  OUTSIDE_TEXT,
+  SAY_WHAT,
+  isNeverOpened,
+  refusal,
+  saying,
+  showsOnly,
+  wouldDo,
+} from './words.ts';
 
 const NAME = 'house';
 /** What is heard comes within this after a question. */
@@ -55,7 +67,7 @@ const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
 const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
 const VALUE = {
   description:
-    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with}, "alone" and {favourite: name} for a playlist, album or station that the owner has saved in the app of the speaker. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked" or "unlocked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with}, "alone" and {favourite: name} for a playlist, album or station that the owner has saved in the app of the speaker. vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
 };
 const ACT = form(
   { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },
@@ -118,16 +130,50 @@ export function houseTool(p: HouseToolParts): Tool {
       if (!row.abilities.includes(ability) || !isAct(ability, value, row.limits))
         throw new XinuError('invalid_argument', `a ${row.kind} takes no such value for ${ability}`);
       if (row.limits.unsaid === true) throw new XinuError('house_refused', SAY_WHAT);
-      if (classOf(row.kind, ability, value, row.limits) === 'guarded')
-        throw new XinuError('house_refused', refusal(row.kind));
       if (row.limits.tellsOnly?.includes(ability) === true)
         throw new XinuError('house_refused', showsOnly(row.kind));
     }
     return targets;
   }
 
-  /** Whether the parts are listed first, and done after a tap (rule 24). */
-  function asksFirst(r: Reader, op: string, targets: readonly Target[], ctx: ToolContext): boolean {
+  /**
+   * What needs the owner's signature (R-478), in the order of rule 106: a run that has read text from outside gets no card
+   * and no approval, whatever the owner has chosen, and so does one that nobody attends.
+   */
+  function guardOf(
+    r: Reader,
+    op: string,
+    args: unknown,
+    targets: readonly Target[],
+    ctx: ToolContext,
+  ): 'none' | 'asks' | 'runs' {
+    const guarded = targets.flatMap(({ part, ability, value }) => {
+      const row = readPart(r, part);
+      return row !== null && classOf(row.kind, ability, value, row.limits) === 'guarded' ? [row] : [];
+    });
+    const [row] = guarded;
+    if (row === undefined) return 'none';
+    const no = (words: string): XinuError => new XinuError('house_refused', words);
+    if (labelsAround(r, p.labels(), ctx.runId).labels.untrusted) throw no(OUTSIDE_TEXT);
+    if (!ctx.attended) throw no(NOBODY_THERE);
+    if (op !== 'act' || (args as ActArgs).group !== undefined || targets.length > 1) throw no(ONE_BY_ONE);
+    if (row.kind === 'thermostat') return 'asks';
+    if (!hasChoice(row)) throw no(refusal(row.kind));
+    if (row.choice === 'never') throw no(isNeverOpened(row.name));
+    const isNamed = namedIn(house, r, ownWords(r, ctx.runId)).has(row.id);
+    return row.choice === 'always' && row.standing !== undefined && isNamed ? 'runs' : 'asks';
+  }
+
+  /** Whether the parts are listed first, and done after a tap (rule 24), or after a signature. */
+  function asksFirst(
+    r: Reader,
+    op: string,
+    args: unknown,
+    targets: readonly Target[],
+    ctx: ToolContext,
+  ): boolean {
+    const guard = guardOf(r, op, args, targets, ctx);
+    if (guard !== 'none') return guard === 'asks';
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
     if (targets.length > MOST_AT_ONCE) return true;
     const named = namedIn(house, r, ownWords(r, ctx.runId));
@@ -139,7 +185,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const names = [...new Set(rows.map((x) => x.row?.name ?? ''))];
     const [first] = targets;
     const isWatched = rows.some(
-      (x) => x.row !== null && isSafer(x.row.kind, x.ability, x.value, x.row.limits),
+      (x) => x.row !== null && needsItsWord(x.row.kind, x.ability, x.value, x.row.limits),
     );
     // Of a lock it says what is wished, and nothing that reads as if it were so.
     const what =
@@ -157,6 +203,20 @@ export function houseTool(p: HouseToolParts): Tool {
     };
   }
 
+  /** `house_guarded` stands on the floor of the policy, for an act that neither a card nor a choice of the owner covers. */
+  function aimAt(
+    r: Reader,
+    op: string,
+    args: unknown,
+    ctx: ToolContext,
+  ): { target: Aim; risks: ActionFacts['risks'] } {
+    const targets = targetsOf(r, op, args);
+    const target = aimOf(r, targets);
+    const isCovered = guardOf(r, op, args, targets, ctx) !== 'none';
+    const isGuarded = target.parts.some((x) => x.class === 'guarded');
+    return { target, risks: isGuarded && !isCovered ? ['house_guarded'] : [] };
+  }
+
   async function act(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const { labels, sources } = p.labels().read(ctx.threadId);
     // The same sentence as on the card of an approval: a yes is worth what he knows of the wish.
@@ -164,9 +224,21 @@ export function houseTool(p: HouseToolParts): Tool {
     const at = { threadId: ctx.threadId, runId: ctx.runId, ...taint };
     if (ctx.approved === undefined) {
       return p.store().tx((t) => {
-        talk.askFirst(t, at, targetsOf(t, op, args));
+        const wanted = targetsOf(t, op, args);
+        const [first] = wanted;
+        if (first === undefined || guardOf(t, op, args, wanted, ctx) === 'none') {
+          talk.askFirst(t, at, wanted);
+          return answer(
+            { asked: true, note: 'A card lists the parts. Nothing is done until the owner says so on it.' },
+            labelsOf([]),
+          );
+        }
+        talk.askToSign(t, at, first);
         return answer(
-          { asked: true, note: 'A card lists the parts. Nothing is done until the owner says so on it.' },
+          {
+            asked: true,
+            note: 'A card asks the owner. Only their own signature on it does it, once. Nothing is done yet, and you will not hear of it.',
+          },
           labelsOf([]),
         );
       });
@@ -179,6 +251,9 @@ export function houseTool(p: HouseToolParts): Tool {
     requireGoing(ctx);
     const started = p.store().tx((t) => {
       const cause = `bot:${ctx.runId}` as const;
+      // The run may have read something since, or the owner may have taken their choice back.
+      if (guardOf(t, op, args, targets, ctx) === 'asks')
+        throw new XinuError('house_refused', 'this asks the owner now; ask for it once more');
       const done = talk.do(t, at, targets, cause);
       const scene = op === 'scene' ? sceneOf(t, args) : undefined;
       if (scene !== undefined) house.sceneRan(t, scene.id, cause);
@@ -320,7 +395,7 @@ export function houseTool(p: HouseToolParts): Tool {
     if (rules === null) throw new XinuError('unsupported', 'no rule for the home can be made here now');
     if (!ctx.attended)
       throw new XinuError('policy_blocked', 'a rule for the home is made only when the owner asks for it');
-    const { labels } = p.labels().read(ctx.threadId);
+    const { labels } = read((r) => labelsAround(r, p.labels(), ctx.runId));
     const made = p.store().tx((t) =>
       rules.make(t, args as { name: string; rule: unknown; trigger?: Trigger }, {
         ...{ bot: ctx.bot, space: ctx.space, runId: ctx.runId, threadId: ctx.threadId, labels },
@@ -452,7 +527,7 @@ export function houseTool(p: HouseToolParts): Tool {
     ...{ schema, labels: 'per_result' as const },
     effect: (args: unknown, ctx: ToolContext) =>
       read((r) =>
-        asksFirst(r, 'act', targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
+        asksFirst(r, 'act', args, targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
       ),
   });
 
@@ -460,7 +535,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. To unlock, open, disarm or switch on what heats, name one part: the owner signs it on a card, unless they have chosen Always for it. It is never part of a scene or a group.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },
@@ -506,11 +581,10 @@ export function houseTool(p: HouseToolParts): Tool {
     facts(op, args, ctx): Promise<ActionFacts> {
       return Promise.try(() => {
         if (op === 'describe') return p.describing.facts(args as { description: JsonObject }, ctx);
-        const target = ['act', 'scene'].includes(op) ? read((r) => aimOf(r, targetsOf(r, op, args))) : {};
-        const payload = new TextEncoder().encode(
-          canonicalJson(op === 'act' || op === 'scene' ? target : (args as JsonObject)),
-        );
-        return { subject: null, risks: [], target, account: null, machine: 'host', payload };
+        const isAct = op === 'act' || op === 'scene';
+        const { target, risks } = isAct ? read((r) => aimAt(r, op, args, ctx)) : { target: {}, risks: [] };
+        const payload = new TextEncoder().encode(canonicalJson(isAct ? target : (args as JsonObject)));
+        return { subject: null, risks, target, account: null, machine: 'host', payload };
       });
     },
     run(op, args, ctx) {

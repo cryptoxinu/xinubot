@@ -41,6 +41,8 @@ export type Risk =
   | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
+  /** What opens a way into the home or lets something heat there (R-476). */
+  | 'house_guarded'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
 

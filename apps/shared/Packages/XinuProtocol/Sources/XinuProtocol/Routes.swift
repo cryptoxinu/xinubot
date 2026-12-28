@@ -11422,6 +11422,21 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// One act of the class guarded, as house_act names it. card: the card that asked for it, which then says what came of it.
+public struct HouseSignedActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var authority: OwnerSigned
+  public var card: CardId?
+  public var tTap: Millis?
+
+  public init(clientOpId: ClientOpId, authority: OwnerSigned, card: CardId? = nil, tTap: Millis? = nil) {
+    self.clientOpId = clientOpId
+    self.authority = authority
+    self.card = card
+    self.tTap = tTap
+  }
+}
+
 /// confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.
 public struct HouseActOutcome: Codable, Sendable, Equatable {
   public var part: PartId
@@ -11610,10 +11625,12 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
   public var heats: Bool?
   public var notCalled: String?
   public var loudest: Int?
+  public var choice: Choice?
+  public var limits: HouseTargetLimits?
   public var leaveAlone: Bool?
   public var order: Int?
 
-  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, loudest: Int? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
+  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, loudest: Int? = nil, choice: Choice? = nil, limits: HouseTargetLimits? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.room = room
@@ -11622,8 +11639,45 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
     self.heats = heats
     self.notCalled = notCalled
     self.loudest = loudest
+    self.choice = choice
+    self.limits = limits
     self.leaveAlone = leaveAlone
     self.order = order
+  }
+
+  public enum Choice: OpenEnum {
+    case ask
+    case never
+    case unknown(String)
+
+    public static let known: [Self] = [.ask, .never]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ask": self = .ask
+      case "never": self = .never
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ask: "ask"
+      case .never: "never"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Of a thermostat: between which targets, in tenths of a degree, it is set without a signature. Here only narrower than they were.
+public struct HouseTargetLimits: Codable, Sendable, Equatable {
+  public var min: Int
+  public var max: Int
+
+  public init(min: Int, max: Int) {
+    self.min = min
+    self.max = max
   }
 }
 
@@ -12079,6 +12133,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/act/signed", auth: .device, approvalKey: ["house_act"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/read", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/find", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
@@ -12093,6 +12148,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
+    Route(method: "POST", path: "/house/parts/{id}/choice", auth: .device, approvalKey: ["house_choice"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/rooms/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/groups/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

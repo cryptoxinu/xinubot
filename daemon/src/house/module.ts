@@ -14,6 +14,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
+import { approvalsOf } from './approvals.ts';
 import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
 import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
@@ -102,7 +103,10 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
       // Without one, whoever writes such a connector hears that it is not open yet.
       let near = givenNear ?? (PROVEN.near ? xinuNear(h) : undefined);
       SIMULATED: if (given === undefined) {
-        const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
+        const made = simulatedHost({
+          ...{ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log },
+          approvals: () => h.store.readTx(approvalsOf),
+        });
         [host, close, isSimulated] = [made, made.close, true];
         near = givenNear ?? simulatedNear();
       }
@@ -212,7 +216,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   );
   acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
-  mountHouse({ house: () => house, store, clock, log });
+  mountHouse({ house: () => house, talk: () => talk, store, clock, log });
   registerSystemJob('house.upkeep', 'daily@04:40', () =>
     Promise.try(() =>
       store().tx((t) => {

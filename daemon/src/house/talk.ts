@@ -9,10 +9,21 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
 import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
-import { Doings, type Group, setBack, spaceOf } from './doing.ts';
+import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
+import { hasChoice } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
-import { WHICH, askFor, leftOut, saveLate, stillDo, together, wouldDo } from './words.ts';
+import {
+  WHICH,
+  askFor,
+  isNeverOpened,
+  leftOut,
+  saveLate,
+  signFor,
+  stillDo,
+  together,
+  wouldDo,
+} from './words.ts';
 
 /** More parts than this are listed first, and done after a tap (R-475, point 4). */
 export const MOST_AT_ONCE = 8;
@@ -81,6 +92,7 @@ export class HouseTalk {
       this.#put(t, at, { line, parts: [] });
       return;
     }
+    if (c.do === 'act' && c.isGuarded === true) return this.#guarded(t, at, c, { cause, isLate });
     const wishes = c.do === 'several' ? c.steps : [c];
     const left = [...new Set(wishes.flatMap((w) => (w.do === 'act' ? w.left.map((l) => l.part) : [])))];
     const also = leftOut(left.flatMap((id) => readPart(t, id)?.name ?? []));
@@ -91,6 +103,45 @@ export class HouseTalk {
     else if (isLate) this.#askFirst(t, at, steps, { also, age });
     else if (parts.size > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
     else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
+  }
+
+  /** One thing that needs a signature (R-478): what the owner has chosen for it says what words alone may do. */
+  #guarded(t: Tx, at: Place, c: Act, { cause, isLate }: { cause: Cause; isLate: boolean }): void {
+    const part = readPart(t, c.parts[0] ?? '');
+    if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    const target = { part: part.id, ability: c.ability, value: c.value };
+    if (hasChoice(part) && part.choice === 'never')
+      return this.says(t, at, isNeverOpened(part.name), [part.id]);
+    const { standing } = part;
+    if (hasChoice(part) && part.choice === 'always' && standing !== undefined && !isLate)
+      return void this.#do(t, at, { groups: [{ targets: [{ ...target, authority: standing }] }], cause });
+    this.askToSign(t, at, target);
+  }
+  /** The card whose quiet button asks for the owner's face or finger, and does this one act (rule 56). */
+  askToSign(t: Tx, at: Asked, { part: id, ability, value }: Target): void {
+    const part = readPart(t, id);
+    if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    const ask: HouseAsk = { kind: 'sign', parts: [part.id], set: [{ ability, value }] };
+    this.#put(t, at, {
+      line: signFor(part, { ability, value }),
+      parts: [part.id],
+      ability,
+      ask,
+      ...taint(at),
+    });
+  }
+  /** It was signed on that card, so the card says what came of it. */
+  signed(t: Tx, card: CardRecord, target: Target, cause: Cause): Started {
+    const ask = card.kind === 'house' ? card.body.ask : undefined;
+    const [set] = ask?.set ?? [];
+    const isIt =
+      ask?.kind === 'sign' &&
+      ask.parts[0] === target.part &&
+      set?.ability === target.ability &&
+      JSON.stringify(set.value) === JSON.stringify(target.value);
+    if (card.kind !== 'house' || !isIt)
+      throw new XinuError('approval_mismatch', 'the card asks for another act');
+    return this.#begin(t, card.id, { groups: [{ targets: [target] }], cause, ...taint(card.body) });
   }
 
   #stepOf(r: Reader, w: Act | RunScene): HouseAskStep {
@@ -238,10 +289,14 @@ export class HouseTalk {
       .filter((s) =>
         s.scene === undefined ? s.parts.length > 0 : readGroups(t).some((g) => g.id === s.scene),
       );
-    this.#doings.begin(t, { groups: this.#groupsOf(t, there), cause, ...taint(body) }, (c) => {
+    this.#begin(t, cardId, { groups: this.#groupsOf(t, there), cause, ...taint(body) });
+  }
+  /** Does it, and the card that asked for it says what comes of it. */
+  #begin(t: Tx, cardId: string, d: Doing): Started {
+    return this.#doings.begin(t, d, (c) => {
       t.updateCard(cardId, houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }));
       return cardId;
-    });
+    }).started;
   }
 
   /** Sets back what could be seen before the act, as one act. */

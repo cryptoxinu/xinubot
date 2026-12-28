@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
-import { NO_PLACE, ONLY_ON_ARRIVAL, checkRule, plainRule } from '../../../src/house/rules/check.ts';
+import {
+  NO_PLACE,
+  ONLY_ON_ARRIVAL,
+  OPENS_ON_ARRIVAL,
+  checkRule,
+  plainRule,
+} from '../../../src/house/rules/check.ts';
 import { overlaps, touchWords } from '../../../src/house/rules/overlap.ts';
 import { allTargets } from '../../../src/house/rules/reach.ts';
 import { sunOn, isSunUp, nextSun } from '../../../src/house/rules/sun.ts';
-import type { HouseRule } from '../../../src/house/rules/types.ts';
+import type { HouseRule, RuleHouse } from '../../../src/house/rules/types.ts';
 import { ID, PLACE, smallHouse } from './support.ts';
 
 const h = smallHouse();
@@ -72,7 +78,7 @@ test('house.rules.check: nobody waits for what a speaker never stands at, and it
 test('house.rules.check: nothing that needs a signature is taken, whatever holds it', () => {
   const guarded: [HouseRule['do'][number], RegExp][] = [
     [{ part: ID.DOOR, ability: 'lock', value: 'unlocked' }, new RegExp(ONLY_ON_ARRIVAL)],
-    [{ part: ID.OVEN, ability: 'power', value: 'on' }, /needs your signature/],
+    [{ part: ID.OVEN, ability: 'power', value: 'on' }, new RegExp(OPENS_ON_ARRIVAL)],
     [{ part: ID.HEATING, ability: 'target', value: 300 }, /needs your signature/],
   ];
   for (const [act, words] of guarded)
@@ -88,7 +94,20 @@ test('house.rules.check: nothing that needs a signature is taken, whatever holds
     { when: { presence: 'i_arrive' }, do: [{ part: ID.DOOR, ability: 'lock', value: 'unlocked' }] },
     h,
   );
-  assert.match(arrival?.what ?? '', /not unlock it/);
+  assert.match(arrival?.what ?? '', /opens “?Front door”? only when you set it to Always/);
+  // Set to Always, and only as the owner arrives: not later, not as one of many, and not by anything else that happens.
+  const front = h.parts.map((p) => (p.id === ID.DOOR ? { ...p, choice: 'always' as const } : p));
+  const open: RuleHouse = { ...h, parts: front };
+  const unlock = { part: ID.DOOR, ability: 'lock', value: 'unlocked' };
+  const what = (rule: unknown): string | undefined => checkRule(rule, open)[0]?.what;
+  assert.equal(what({ when: { presence: 'i_arrive' }, do: [unlock] }), undefined);
+  for (const rule of [
+    { when: { presence: 'first_arrives' }, do: [unlock] },
+    { when: SET, do: [unlock] },
+    { when: null, do: [unlock] },
+    { when: { presence: 'i_arrive' }, do: [ON], then: { after: 60, do: [unlock] } },
+  ])
+    assert.equal(what(rule), ONLY_ON_ARRIVAL, JSON.stringify(rule));
 });
 
 test('house.rules.check: the sun asks for a place, and what was left out is said', () => {

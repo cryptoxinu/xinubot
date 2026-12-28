@@ -17,6 +17,8 @@ export const SIGNATURE_REASONS = [
   ...(['hidden_text', 'hidden_people', 'books_room', 'second_one'] as const),
   /** Of a mail (R-632). */
   ...(['leaves_list'] as const),
+  /** What opens a way into the home, or lets something heat there (R-477). */
+  ...(['house_guarded'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

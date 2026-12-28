@@ -745,7 +745,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["label"],
-      "properties": { "label": { "type": "string", "maxLength": 80 } }
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "about": { "description": "What it is done to, for the server alone.", "type": "string", "maxLength": 64 }
+      }
     },
     "NoticeRaise": {
       "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
@@ -968,12 +971,12 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
       "properties": {
-        "kind": { "type": "string", "enum": ["which", "do"] },
+        "kind": { "type": "string", "enum": ["which", "do", "sign"] },
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
@@ -992,7 +995,7 @@
       }
     },
     "HouseCard": {
-      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["line", "parts"],

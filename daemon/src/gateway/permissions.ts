@@ -270,6 +270,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /house/look': 'write',
   'POST /house/look/{id}/open': 'write',
   'DELETE /house/look/{id}': 'write',
+  'POST /house/act/signed': 'key',
+  'POST /house/parts/{id}/choice': 'key',
   'POST /house/parts/{id}/camera': 'key',
   'POST /house/presence': 'write',
   'PATCH /house/rules/{bot}/{slug}': 'write',

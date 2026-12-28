@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { OwnerHouseChoice, OwnerSigned } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
+import { OUTSIDE_TEXT } from '../../src/house/words.ts';
+import { codeIs } from '../support/temp-store.ts';
+import { chatHouse } from './support/chat.ts';
+import { type FakeDriver, prt } from './support/fake-house.ts';
+import { ownerOf } from './support/owner.ts';
+
+// L92c: what opens a way into the home, or lets something heat there, goes only with the owner's signature.
+
+const HEATS = { heats: true } as const;
+const things = (d: FakeDriver): unknown =>
+  d
+    .has(1, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } })
+    .has(2, { name: 'Garage door', kind: 'garage', told: { cover: { position: 0, moving: false } } })
+    .has(3, { name: 'Panel heater', kind: 'plug', told: { power: 'off' }, limits: HEATS })
+    .has(4, { name: 'Heating', kind: 'thermostat', told: { target: 200 } })
+    .has(5, { name: 'Hall light', kind: 'light', told: { power: 'off' } });
+const UNLOCK = { parts: [prt(1)], ability: 'lock', value: 'unlocked' };
+const SAID = 'would you be so kind and unlock the front door for the plumber';
+
+async function lab(t: TestContext) {
+  const h = await chatHouse(t, things);
+  h.store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
+  const owner = ownerOf(h);
+  const acts = (): string[] => h.driver.asked.filter((a) => a.startsWith('act'));
+  return {
+    ...{ ...h, owner, acts },
+    /** The page of a thing, once the gateway has taken the signature. */
+    signed: (
+      n: number,
+      ability: 'lock' | 'cover' | 'power' | 'target',
+      value: string | number,
+      by: OwnerSigned,
+    ) =>
+      h.store.tx((x) =>
+        h.house.start(x, [{ part: prt(n), ability, value, authority: by }], `you:${owner.deviceId}`),
+      ),
+    chooses(n: number, name: string, choice: Parameters<typeof owner.signsChoice>[2]) {
+      const by = owner.signsChoice(n, name, choice);
+      const body: OwnerHouseChoice = parseSignedBody(by.body, ['house_choice']);
+      return h.store.tx((x) => h.house.edits.choose(x, body, by));
+    },
+    narrows: (n: number, choice: 'ask' | 'never') =>
+      h.store.tx((x) => h.house.edits.patchPart(x, prt(n), { choice })),
+  };
+}
+
+test('house.open: "Unlock" with a signature opens the door once, and nothing says so before the lock does (rule 61)', async (t) => {
+  const h = await lab(t);
+  assert.equal(h.act(1, 'lock', 'unlocked').outcomes[0]?.result, 'refused', 'a tap alone opens nothing');
+  h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
+  const by = h.owner.signsAct(1, 'Front door', 'lock', 'unlocked');
+  h.signed(1, 'lock', 'unlocked', by);
+  await h.clock.advance(1_000);
+  assert.deepEqual(h.acts(), ['act lock "unlocked" signed']);
+  assert.equal(h.part(1)?.state[0]?.value, 'locked');
+  assert.match(h.view().line, /Unlocking the front door/i);
+  h.driver.tells(1, 'lock', 'unlocked');
+  await h.clock.advance(100);
+  assert.equal(h.part(1)?.state[0]?.value, 'unlocked');
+  // The same signature once more: the program has used it.
+  h.driver.tells(1, 'lock', 'locked');
+  await h.clock.advance(100);
+  h.signed(1, 'lock', 'unlocked', by);
+  await h.clock.advance(1_000);
+  assert.equal(h.acts().filter((a) => a.endsWith('signed')).length, 1);
+});
+
+test('house.open: a lock that does not say that it opened is not known, and the owner is told to look', async (t) => {
+  const h = await lab(t);
+  h.driver.answers.set(prt(1), () => Promise.resolve('sent'));
+  const s = h.signed(1, 'lock', 'unlocked', h.owner.signsAct(1, 'Front door', 'lock', 'unlocked'));
+  await h.clock.advance(11_000);
+  const end = h.house.acts.outcomeOf(s.rows[0]?.id ?? 0);
+  assert.deepEqual([end?.result, end?.words], ['no_answer', 'The lock did not confirm. Check the door.']);
+  assert.equal(h.part(1)?.reach, 'unconfirmed');
+});
+
+test('house.guard: a sentence of the owner makes one card with no model, and its choice says the rest (R-478)', async (t) => {
+  const h = await lab(t);
+  assert.equal(h.says('unlock the front door'), true);
+  const { id, body } = h.last();
+  assert.deepEqual(
+    [body.line, body.ask],
+    [
+      'Unlock the front door?',
+      { kind: 'sign', parts: [prt(1)], set: [{ ability: 'lock', value: 'unlocked' }] },
+    ],
+  );
+  await h.clock.advance(1_000);
+  assert.deepEqual(h.acts(), []);
+  // No button of the card is a yes. The yes is a signature.
+  assert.throws(() => h.taps(id, { action: 'do' }), codeIs('invalid_argument'));
+  h.taps(id, { action: 'no' });
+  assert.equal(h.last().body.line, 'Nothing was done.');
+
+  h.says('turn on the panel heater');
+  assert.equal(h.last().body.line, 'Turn on the panel heater?');
+  h.says('set the heating to 28 degrees');
+  assert.equal(h.last().body.line, 'Heating is set to stay between 16° and 25°. Set 28° once?');
+
+  h.narrows(1, 'never');
+  h.says('unlock the front door');
+  assert.equal(h.last().body.line, 'You set “Front door” to Never. Only your own tap opens it.');
+  assert.deepEqual(h.acts(), []);
+  h.chooses(1, 'Front door', { choice: 'always' });
+  h.says('unlock the front door');
+  await h.clock.advance(1_000);
+  assert.deepEqual(h.acts(), ['act lock "unlocked" signed']);
+});
+
+test('house.guard: the card says what came of the signature, and it fits no other act', async (t) => {
+  const h = await lab(t);
+  h.says('unlock the front door');
+  const { id } = h.last();
+  const by = h.owner.signsAct(1, 'Front door', 'lock', 'unlocked');
+  const card = () => ({ id, kind: 'house', body: h.cards().find((c) => c.id === id)?.body }) as never;
+  const target = { part: prt(1), ability: 'lock', value: 'unlocked', authority: by } as const;
+  const does = (x: object): unknown =>
+    h.store.tx((x2) => h.talk.signed(x2, card(), { ...target, ...x }, `you:${h.owner.deviceId}`));
+  assert.throws(() => does({ part: prt(2) }), codeIs('approval_mismatch'));
+  assert.throws(() => does({ value: 'locked' }), codeIs('approval_mismatch'));
+  does({});
+  await h.clock.advance(1_000);
+  assert.equal(h.last().body.line, 'Front door: unlocked.');
+  assert.equal(h.last().body.ask, undefined);
+  assert.throws(() => does({}), codeIs('approval_mismatch'), 'it asks for nothing any more');
+});
+
+test('house.proposal.own_words: a bot gets one card on the owner’s words, and runs it only with Always', async (t) => {
+  const h = await lab(t);
+  const asked = await h.calls('act', UNLOCK, { said: SAID });
+  assert.deepEqual([asked.effect, asked.json['asked'], h.cards().length], ['internal_write', true, 1]);
+  assert.equal(h.last().body.ask?.kind, 'sign');
+  assert.deepEqual(h.acts(), []);
+
+  h.chooses(1, 'Front door', { choice: 'always' });
+  const ran = await h.calls('act', UNLOCK, { said: SAID });
+  assert.deepEqual([ran.effect, h.acts()], ['external_effect', ['act lock "unlocked" signed']]);
+  // Always holds for what the owner has asked for. A bot that thinks of it by itself still asks.
+  const own = await h.calls('act', UNLOCK, { said: 'the plumber is here' });
+  assert.deepEqual([own.effect, h.acts().length], ['internal_write', 1]);
+
+  h.narrows(1, 'never');
+  await assert.rejects(h.calls('act', UNLOCK, { said: SAID }), /set “Front door” to Never/);
+  assert.equal(h.acts().length, 1);
+});
+
+test('house.outside_text: a run that has read from outside, or that nobody attends, gets no card, also with Always', async (t) => {
+  const h = await lab(t);
+  h.chooses(1, 'Front door', { choice: 'always' });
+  h.chooses(2, 'Garage door', { choice: 'always' });
+  await assert.rejects(h.calls('act', UNLOCK, { said: SAID, attended: false }), codeIs('house_refused'));
+  h.hasRead([]);
+  h.runsEverything();
+  for (const args of [
+    UNLOCK,
+    { parts: [prt(2)], ability: 'cover', value: 100 },
+    { parts: [prt(3)], ability: 'power', value: 'on' },
+    { parts: [prt(4)], ability: 'target', value: 280 },
+  ])
+    await assert.rejects(h.calls('act', args, { said: SAID }), (e: Error & { code?: string }) => {
+      assert.deepEqual([e.code, e.message], ['house_refused', OUTSIDE_TEXT]);
+      return true;
+    });
+  assert.deepEqual([h.acts(), h.cards()], [[], []]);
+  // What only closes is as free as it was.
+  await h.calls('act', { ...UNLOCK, value: 'locked' }, { said: 'lock the front door' });
+  assert.deepEqual(h.acts(), ['act lock "locked"']);
+});
+
+test('house.limits: a heating goes beyond its limits once by a signature, and always once they are wider', async (t) => {
+  const h = await lab(t);
+  assert.equal(h.act(4, 'target', 280).outcomes[0]?.result, 'refused');
+  h.signed(4, 'target', 280, h.owner.signsAct(4, 'Heating', 'target', 280));
+  await h.clock.advance(1_000);
+  assert.deepEqual(h.acts(), ['act target 280 signed']);
+
+  const patch = (limits: { min: number; max: number }) =>
+    h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { limits }));
+  assert.throws(() => patch({ min: 160, max: 290 }), codeIs('house_refused'), 'wider takes a signature');
+  const { words } = h.chooses(4, 'Heating', { min: 150, max: 290 });
+  assert.equal(words, 'Heating is set to stay between 15° and 29°.');
+  h.act(4, 'target', 285, 'bot:run_1');
+  await h.clock.advance(1_000);
+  assert.deepEqual(h.acts().slice(1), ['act target 285 signed']);
+  patch({ min: 170, max: 220 });
+  assert.equal(h.act(4, 'target', 225).outcomes[0]?.result, 'refused');
+  assert.throws(() => h.chooses(4, 'Heating', { choice: 'always' }), codeIs('invalid_argument'));
+  assert.throws(() => h.chooses(1, 'Front door', { min: 150, max: 290 }), codeIs('invalid_argument'));
+  assert.throws(() => h.chooses(5, 'Hall light', { choice: 'always' }), codeIs('invalid_argument'));
+  assert.throws(() => h.chooses(1, 'Back door', { choice: 'always' }), codeIs('conflict'));
+});
+
+test('house.guard: what was chosen ends with the key that signed it, and "Never" stays', async (t) => {
+  const h = await lab(t);
+  h.chooses(1, 'Front door', { choice: 'always' });
+  h.narrows(2, 'never');
+  assert.deepEqual([h.part(1)?.choice, h.part(2)?.choice], ['always', 'never']);
+  h.store.tx((x) => x.prepare("UPDATE approval_keys SET state = 'retired'").run([]));
+  assert.deepEqual([h.part(1)?.choice, h.part(2)?.choice], ['ask', 'never']);
+  assert.equal(h.act(1, 'lock', 'unlocked', 'bot:run_1').outcomes[0]?.result, 'refused');
+  assert.throws(() => h.narrows(5, 'never'), codeIs('invalid_argument'));
+  assert.throws(() => h.narrows(2, 'ask'), codeIs('house_refused'), 'to ask after Never is more');
+});

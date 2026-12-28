@@ -184,6 +184,8 @@ const SIGNED: Record<string, JsonObject> = {
   restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  house_act: { part: 'prt_1', name: 'Front door', ability: 'lock', value: 'unlocked', at: 1 },
+  house_choice: { part: 'prt_1', name: 'Front door', choice: 'always' },
   house_camera: { part: 'prt_1', name: 'Porch', on: true },
   house_camera_sound: { part: 'prt_1', name: 'Porch', on: true },
   link_relay: { url: 'https://relay.example/', billDay: 14 },

@@ -1457,9 +1457,11 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
 /// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
 public struct NoticeOther: Codable, Sendable, Equatable {
   public var label: String
+  public var about: String?
 
-  public init(label: String) {
+  public init(label: String, about: String? = nil) {
     self.label = label
+    self.about = about
   }
 }
 
@@ -1948,7 +1950,7 @@ public struct HouseBefore: Codable, Sendable, Equatable {
   }
 }
 
-/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button. steps, when it is more than one thing: what is done, in this order, instead of set.
 public struct HouseAsk: Codable, Sendable, Equatable {
   public var kind: Kind
   public var parts: [PartId]
@@ -1967,14 +1969,16 @@ public struct HouseAsk: Codable, Sendable, Equatable {
   public enum Kind: OpenEnum {
     case which
     case `do`
+    case sign
     case unknown(String)
 
-    public static let known: [Self] = [.which, .`do`]
+    public static let known: [Self] = [.which, .`do`, .sign]
 
     public init(rawValue: String) {
       switch rawValue {
       case "which": self = .which
       case "do": self = .`do`
+      case "sign": self = .sign
       default: self = .unknown(rawValue)
       }
     }
@@ -1983,6 +1987,7 @@ public struct HouseAsk: Codable, Sendable, Equatable {
       switch self {
       case .which: "which"
       case .`do`: "do"
+      case .sign: "sign"
       case .unknown(let value): value
       }
     }
@@ -2002,7 +2007,7 @@ public struct HouseAskStep: Codable, Sendable, Equatable {
   }
 }
 
-/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.
 public struct HouseCard: Codable, Sendable, Equatable {
   public var line: String
   public var parts: [HouseCardPart]

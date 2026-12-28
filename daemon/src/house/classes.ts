@@ -64,6 +64,20 @@ export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limi
 export const isSafer = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
   classOf(kind, ability, value, limits) === 'safer';
 
+/**
+ * An act that shows nothing as done before the thing itself says so (R-537, rule 61): one that somebody goes to bed on, and
+ * one that opens a way or lets something heat.
+ */
+export const needsItsWord = (kind: Kind, ability: Ability, value: Value, limits: Limits): boolean =>
+  classOf(kind, ability, value, limits) !== 'open';
+
+/**
+ * Whether bots and rules have a choice of the owner's for this thing (R-478): each that a signature opens or switches on. A
+ * thermostat has its limits instead, and nobody but the owner looks through a camera.
+ */
+export const hasChoice = ({ kind, class: is }: { kind: Kind; class: Class }): boolean =>
+  is === 'guarded' && !['camera', 'thermostat', 'sensor'].includes(kind);
+
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {
   if (kind === 'sensor') return 'open';

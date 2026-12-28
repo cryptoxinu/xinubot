@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { NoticeCard } from '@xinu/proto';
+import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { MINUTE } from '../../support/scheduler-lab.ts';
+import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
+import { type FakeDriver, prt } from '../support/fake-house.ts';
+import { rulesLab } from '../support/rules-lab.ts';
+
+// Rule 60: a rule opens the door for the owner who arrives, and for nobody else.
+
+const [DOOR, HALL] = [1, 2] as const;
+const things = (d: FakeDriver): unknown =>
+  d
+    .has(DOOR, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } })
+    .has(HALL, { name: 'Hall light', kind: 'light', told: { power: 'off' } });
+const UNLOCK: HouseRule = {
+  when: { presence: 'i_arrive' },
+  do: [
+    { part: prt(DOOR), ability: 'lock', value: 'unlocked' },
+    { part: prt(HALL), ability: 'power', value: 'on' },
+  ],
+};
+
+async function lab(t: TestContext) {
+  const l = await rulesLab(t, things);
+  l.chooses(DOOR, 'Front door', { choice: 'always' });
+  const phone = l.enrolled('My phone');
+  const says = async (state: 'home' | 'away', at = l.b.clock.now()): Promise<void> => {
+    await l.b.route('POST /house/presence', { body: { clientOpId: `op-${l.b.clock.now()}`, state, at } }, {
+      ...l.b.context(),
+      deviceId: phone,
+      kind: 'phone',
+    } as never);
+    await l.passes(2_000, 500);
+  };
+  return { ...l, says, opened: () => l.acts().filter((a) => a.startsWith('act lock "unlocked"')) };
+}
+
+test('house.rules.arrival: a rule that opens takes a signature, and then opens as its owner comes home, once, and tells them', async (t) => {
+  const l = await lab(t);
+  const { id, shown } = l.wishes('Coming home', UNLOCK);
+  assert.equal(shown.isTapEnough, false);
+  await assert.rejects(l.b.accept(id, { plain: true }), codeIs('needs_approval'));
+  await l.b.accept(id);
+  await l.says('away');
+  await l.passes(MINUTE);
+  await l.says('home');
+  assert.deepEqual([l.opened(), l.is(DOOR, 'lock')], [['act lock "unlocked" signed'], 'unlocked']);
+  const told = l.notices().filter((n) => n.code === 'house_opened') as unknown as NoticeCard[];
+  assert.deepEqual(
+    told.map((n) => [n.text, n.actions, n.other]),
+    [
+      [
+        'Front door is unlocked. Coming home did it because you arrived.',
+        ['other', 'ack'],
+        { label: 'Lock', about: prt(DOOR) },
+      ],
+    ],
+  );
+});
+
+test('house.rules.arrival: an old word of the phone, or none, opens nothing, and the rest of the rule is done', async (t) => {
+  const l = await lab(t);
+  await l.b.accept(l.wishes('Coming home', UNLOCK).id);
+  await l.says('away');
+  await l.passes(10 * MINUTE, MINUTE);
+  // It says now that it came home five minutes ago. Whoever was in front of the door then need not be there now.
+  await l.says('home', l.b.clock.now() - 5 * MINUTE);
+  assert.deepEqual(l.opened(), []);
+  assert.deepEqual([l.is(DOOR, 'lock'), l.is(HALL, 'power')], ['locked', 'on']);
+  const last = l.houseCards().at(-1);
+  assert.equal(last?.line, 'Coming home did not unlock: I could not be sure it was you.');
+  assert.equal(last.ask, undefined, 'words, and no button');
+});
+
+test('house.rules.arrival: what the owner takes back holds for the rule that they signed before', async (t) => {
+  const l = await lab(t);
+  await l.b.accept(l.wishes('Coming home', UNLOCK).id);
+  l.b.tx((x) => l.b.port('house').edits.patchPart(x, prt(DOOR), { choice: 'never' }));
+  await l.says('away');
+  await l.passes(MINUTE);
+  await l.says('home');
+  assert.deepEqual([l.opened(), l.is(DOOR, 'lock')], [[], 'locked']);
+});
+
+test('house.rules.arrival: a talk that has read from outside proposes no rule that opens, and one that closes as before', async (t) => {
+  const l = await lab(t);
+  const make = (rule: HouseRule) =>
+    l.b.tx((x) =>
+      l.b.port('houseRules').make(
+        x,
+        { name: 'Coming home', rule },
+        {
+          ...{ bot: 'primary', space: 'personal', threadId: l.thread, provenance: 'bot' as const },
+          labels: { ...NO_LABELS, untrusted: true },
+        },
+      ),
+    );
+  assert.throws(() => make(UNLOCK), codeIs('house_refused'));
+  assert.deepEqual(l.b.proposals('automation'), []);
+  const lock: HouseRule = {
+    when: { presence: 'i_leave' },
+    do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }],
+  };
+  assert.equal('faults' in make(lock), false);
+});

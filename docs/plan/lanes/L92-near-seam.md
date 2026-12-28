@@ -93,7 +93,7 @@ One JSON object a line, one request at a time.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
   `this_mac`, `not_home`, `stranger`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
   characters at most. `xinud` ends a program that says anything else, or a line of more than 512 KB.
-- `"tls":{"name":"…","pin":null}` may stand in a request (R-674): then the same connection speaks TLS, and nothing of the request
+- `"cert":{"name":"…","pin":null}` may stand in a request (R-674): then the same connection speaks TLS, and nothing of the request
   goes out before the device has shown a certificate that calls itself `name`. `pin` is the SHA-256 of the certificate of the first
   time, in small hex letters; with it only that one counts. Whatever does not fit is `{"failed":"stranger"}`. The answer has the
   print of the certificate beside it, as `"seal"`. No authority is asked: a bridge signs for itself.

@@ -539,6 +539,56 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerHouseAct": {
+      "description": "One act that opens a way or lets something heat (R-477): this part, this value, once, within 30 seconds of at. at and expiresAt are in the time of the daemon. name is what the owner read: the daemon refuses it when the part has another name by then. The program that speaks with the device checks all of it once more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "part",
+        "name",
+        "ability",
+        "value",
+        "at"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_act" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "ability": { "type": "string", "maxLength": 32 },
+        "value": { "x-json": true },
+        "at": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerHouseChoice": {
+      "description": "What bots and rules may do with this part from now on, where it is more than before (R-478): choice, or the limits of a target in tenths of a degree. One of the two. always stands until the owner takes it back or its device is revoked, whatever expiresAt says of the request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "part", "name"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "house_choice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "part": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 64 },
+        "choice": { "type": "string", "enum": ["always", "ask"] },
+        "min": { "type": "integer", "minimum": 50, "maximum": 400 },
+        "max": { "type": "integer", "minimum": 50, "maximum": 400 }
+      }
+    },
     "OwnerHouseCamera": {
       "description": "Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along.",
       "type": "object",
@@ -1180,6 +1230,8 @@
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
+        { "$ref": "#/$defs/OwnerHouseAct" },
+        { "$ref": "#/$defs/OwnerHouseChoice" },
         { "$ref": "#/$defs/OwnerHouseCamera" },
         { "$ref": "#/$defs/OwnerHouseCameraSound" },
         { "$ref": "#/$defs/OwnerLinkRelay" },

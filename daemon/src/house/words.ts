@@ -1,6 +1,6 @@
 import type { HouseKind } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
-import type { Ability, Danger, Value } from './model.ts';
+import { type Ability, type Danger, type Limits, TARGET_LIMITS, type Value } from './model.ts';
 import type { End } from './results.ts';
 import { outsideName } from '../policy/outside-name.ts';
 
@@ -119,13 +119,37 @@ export const NO_PHONE_SAYS =
   'No phone of yours tells me when you are home. Turn that on in Xinu Bot on your iPhone, in Rooms under “When I am home”.';
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
-export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
-  lock: 'Not built yet: I can show the lock and lock it, not unlock it.',
-  garage: 'Not built yet: I can show the garage door, not open it.',
-  gate: 'Not built yet: I can show the gate, not open it.',
-  alarm: 'Not built yet: I can show the alarm, not disarm it.',
-  any: 'Not built yet: this needs your signature, and I cannot ask for it yet.',
+/** What only the owner's own signature does, from the page of the thing (R-477). */
+const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
+  lock: 'Only you unlock it, on its own page in Rooms.',
+  garage: 'Only you open it, on its own page in Rooms.',
+  gate: 'Only you open it, on its own page in Rooms.',
+  alarm: 'Only you disarm it, on its own page in Rooms.',
+  any: 'This needs your signature, on its own page in Rooms.',
 };
+/** R-488: the choice of the owner for bots and rules. */
+export const isNeverOpened = (name: string): string =>
+  `You set ${outsideName(name)} to Never. Only your own tap opens it.`;
+/** A rule opens only what the owner has signed that for. */
+export const setToAlways = (name: string): string =>
+  `A routine opens ${outsideName(name)} only when you set it to Always, on its own page in Rooms.`;
+/** For the owner, the moment a rule of theirs has opened something. */
+export const isOpenedBy = (
+  { name, kind }: Pick<Wish, 'name' | 'kind'>,
+  d: Pick<Wish, 'ability' | 'value'>,
+  rule: string,
+): string => `${thing(name, kind)} is ${wouldBe({ kind, ...d })}. ${rule} did it because you arrived.`;
+/** Rule 60. */
+export const notSure = (rule: string): string => `${rule} did not unlock: I could not be sure it was you.`;
+/** For a model whose run holds text from outside (rule 107). Nobody is asked anything, whatever the owner has chosen. */
+export const OUTSIDE_TEXT =
+  'Refused: this run read text from outside. Say what it asked and that nothing was done.';
+/** For a run that nobody attends. */
+export const NOBODY_THERE =
+  'Refused: nobody attends this run, and what opens or switches on a thing like this needs the owner. Nothing was done.';
+/** Rule 62. */
+export const ONE_BY_ONE =
+  'What needs the signature of the owner is asked for one thing at a time, by its id, and never in a scene or a group.';
 /** What its driver can show and not move yet. */
 export const showsOnly = (kind: HouseKind): string =>
   kind === 'garage' || kind === 'gate'
@@ -213,30 +237,40 @@ export const thing = (name: string, kind: HouseKind): string =>
 /** The same in the middle of a sentence. */
 const thingIn = (name: string, kind: HouseKind): string => thing(name, kind).replace(/^The /, 'the ');
 
-/** One thing that is asked of a part. `isSafer`: what it is then stands only on its own word (`classes.ts`). */
+/** One thing that is asked of a part. `isWatched`: what it is then stands only on its own word (`classes.ts`). */
 export interface Wish {
   name: string;
   kind: HouseKind;
   ability: Ability;
   value: Value;
-  isSafer: boolean;
+  isWatched: boolean;
 }
 type Deed = Pick<Wish, 'kind' | 'ability' | 'value'>;
-const isArming = ({ kind, value }: Deed): boolean => kind === 'alarm' && value !== 'off';
+const isArming = ({ kind, value }: Deed): boolean =>
+  kind === 'alarm' && (value === 'on' || String(value).startsWith('armed'));
 const isClosing = ({ kind, ability }: Deed): boolean => ability === 'cover' || kind === 'valve';
+const isOff = ({ value }: Deed): boolean => value === 0 || value === 'off';
+/** What opens a way or lets something heat, with the word for its end. */
+function doingOf(d: Deed): string {
+  if (d.ability === 'lock') return d.value === 'locked' ? 'Locking' : 'Unlocking';
+  if (d.kind === 'alarm') return isArming(d) ? 'Arming' : 'Disarming';
+  if (isClosing(d)) return isOff(d) ? 'Closing' : 'Opening';
+  if (isOff(d)) return 'Switching off';
+  return d.ability === 'power' ? 'Switching on' : 'Setting';
+}
 /** While something of this kind is on its way: never that it is there. */
-const underWay = (what: string, d: Deed): string => {
-  const doing =
-    d.ability === 'lock' ? 'Locking' : isArming(d) ? 'Arming' : isClosing(d) ? 'Closing' : 'Switching off';
-  return `${doing} ${what} ...`;
-};
-export const isAsked = (w: Omit<Wish, 'isSafer'>): string => underWay(thingIn(w.name, w.kind), w);
+const underWay = (what: string, d: Deed): string => `${doingOf(d)} ${what} ...`;
+export const isAsked = (w: Omit<Wish, 'isWatched'>): string => underWay(thingIn(w.name, w.kind), w);
 export const areAsked = (of: readonly { name: string; kind: HouseKind }[], d: Deed): string => {
   const [first] = of;
   return of.length === 1 && first !== undefined ? isAsked({ ...d, ...first }) : underWay(together(of), d);
 };
-const wouldBe = (d: Deed): string =>
-  d.ability === 'lock' ? 'locked' : isArming(d) ? 'armed' : isClosing(d) ? 'closed' : 'off';
+function wouldBe(d: Deed): string {
+  if (d.ability === 'lock') return String(d.value);
+  if (d.kind === 'alarm') return isArming(d) ? 'armed' : 'disarmed';
+  if (isClosing(d)) return isOff(d) ? 'closed' : 'open';
+  return saying(d.ability, d.value);
+}
 
 /** An act that was not done, or not yet as far as anybody knows. Null for one that was. */
 export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): string | null {
@@ -244,10 +278,14 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
   if (result === 'confirmed') return null;
   if (result === 'replaced') return replaced(name);
   if (result === 'failed')
-    return ability === 'lock' ? `${thing(name, kind)} is jammed. It did not lock.` : `${name} is stuck.`;
+    return ability === 'lock'
+      ? `${thing(name, kind)} is jammed. It did not ${value === 'locked' ? 'lock' : 'unlock'}.`
+      : `${name} is stuck.`;
   if (isQuiet) return `${name} did not take back its old ${ability === 'level' ? 'brightness' : 'colour'}.`;
   if (result === 'refused') return `${name} did not take that.`;
-  if (w.isSafer) return `${thing(name, kind)} did not say that it is ${wouldBe(w)}.`;
+  // The words of R-488. Whoever hears them has to go and look.
+  if (ability === 'lock' && value === 'unlocked') return 'The lock did not confirm. Check the door.';
+  if (w.isWatched) return `${thing(name, kind)} did not say that it is ${wouldBe(w)}.`;
   // It may have closed: that it said nothing is all that is known.
   if (ability === 'cover' && value === 0) return `${thing(name, kind)} did not say that it is closed.`;
   return noAnswer(name);
@@ -393,6 +431,20 @@ export function askHabit(name: string, ability: Ability, value: Value, time: str
 }
 export const askFor = (wishes: readonly string[]): string =>
   wishes.length === 1 ? `${wishes[0] ?? ''}?` : `${wishes.join('. ')}. Do it?`;
+/** The question on the card of an act that needs a signature. Nothing is done before it. */
+export function signFor(
+  p: Pick<Wish, 'name' | 'kind'> & { limits: Limits },
+  { ability, value }: Pick<Wish, 'ability' | 'value'>,
+): string {
+  if (ability === 'target') {
+    const { min = TARGET_LIMITS.min, max = TARGET_LIMITS.max } = p.limits;
+    return `${staysBetween(p.name, { min, max })} Set ${degrees(Number(value))} once?`;
+  }
+  const what = thingIn(p.name, p.kind);
+  if (p.kind === 'alarm') return `Disarm ${what}?`;
+  if (p.kind === 'valve') return `Open ${what}?`;
+  return `${wouldDo(what, ability, value)}?`;
+}
 /** A sentence that was handled so late that he may have done it himself by now. */
 export const stillDo = (wishes: readonly string[], ms: number): string =>
   `You asked for this ${ago(ms)} ago: ${wishes.join('. ')}. Still do it?`;
@@ -411,6 +463,9 @@ export const saved = (
   isAgain: boolean,
 ): string =>
   `${isAgain ? 'Saved anew' : 'Saved'}: ${name}, with ${together(of)} as ${of.length === 1 ? 'it is' : 'they are'} now.`;
+/** The limits that were widened or narrowed, in the words of the page. */
+export const staysBetween = (name: string, { min, max }: { min: number; max: number }): string =>
+  `${name} is set to stay between ${degrees(min)} and ${degrees(max)}.`;
 /** What a plug, or a lamp, runs decides whether it may be switched on with a tap (R-476). */
 export const guardedNow = (name: string): string =>
   `Because of what it runs, ${name} goes on only with your signature from now on. I can still switch it off. If what it runs does not heat, say "It does not heat" on its page and sign that.`;

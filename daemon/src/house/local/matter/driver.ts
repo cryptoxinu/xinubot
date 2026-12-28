@@ -946,12 +946,12 @@ export class MatterDriver implements HouseDriver {
     id: string,
     ability: Ability,
     value: Value,
-    { signal, quiet }: { signal: AbortSignal; quiet?: boolean },
+    { signal, quiet, isSigned = false }: { signal: AbortSignal; quiet?: boolean; isSigned?: boolean },
   ): Promise<ActResult> {
     const { here, part } = this.#part(id);
     const ended = (result: ActResult['result']): ActResult => ({ result, at: this.#o.clock.now() });
     // `xinud` has refused it already. Nothing that needs a signature leaves this program without one.
-    if (classOf(part.thing.kind, ability, value, {}) === 'guarded') return ended('refused');
+    if (!isSigned && classOf(part.thing.kind, ability, value, {}) === 'guarded') return ended('refused');
     const ask = askOf(part.thing, ability, value, quiet);
     if (ask === null) return ended('refused');
     const endpoint = [...here.node.endpoints].find((e) => e.number === ask.endpoint);

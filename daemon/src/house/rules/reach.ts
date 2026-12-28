@@ -17,6 +17,16 @@ export const can = (p: HousePart, ability: Ability, value: Value): boolean =>
 export const isGuarded = (p: HousePart, ability: Ability, value: Value): boolean =>
   classOf(p.kind, ability, value, p.limits) === 'guarded';
 
+/** What this rule opens, or lets heat, by naming the thing itself. Nothing else can stand in a rule (R-478, point 4). */
+export function openedBy({ do: first, then }: HouseRule, h: Pick<RuleHouse, 'parts'>): HousePart[] {
+  return [...first, ...(then?.do ?? [])].flatMap(({ part, ability, value }) => {
+    const p = part === undefined ? undefined : partIn(h, part);
+    const isIt =
+      p !== undefined && ability !== undefined && value !== undefined && isGuarded(p, ability, value);
+    return isIt ? [p] : [];
+  });
+}
+
 /** "Everything" never holds a thing whose plain use needs a signature, nor one that he wants left alone (R-475, point 3). */
 function isAmongMany(p: HousePart, ability: Ability, value: Value, isEverything: boolean): boolean {
   if (p.leaveAlone || p.untried === true || !can(p, ability, value) || isGuarded(p, ability, value))

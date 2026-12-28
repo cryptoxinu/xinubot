@@ -68,7 +68,7 @@ test('house.tool: with "Run everything", or with nobody there to tap, the policy
   assert.equal(h.effectOf('act', args, h.ctxOf(h.wrote('hello').runId)), 'external_effect');
 });
 
-test('house.tool: no way of asking opens the door, and it is refused before anybody is asked (R-476)', async (t) => {
+test('house.tool: a door is opened by no scene and not as one of several, and else a card asks (R-476, R-478)', async (t) => {
   const h = await chatHouse(t, some);
   const open = { ability: 'lock', value: 'unlocked' };
   h.scene('Open house', [{ part: prt(4), set: [open] }]);
@@ -77,21 +77,18 @@ test('house.tool: no way of asking opens the door, and it is refused before anyb
     h.calls('act', { parts: [prt(1), prt(4)], ...open }, { said: 'open the front door' }),
     codeIs('invalid_argument'),
   );
-  for (const [op, args] of [
-    ['act', { parts: [prt(4)], ...open }],
-    ['scene', { name: 'open house' }],
-  ] as const)
-    await assert.rejects(
-      h.calls(op, args, { said: 'open the front door' }),
-      (e: Error & { code?: string }) => {
-        assert.deepEqual(
-          [e.code, e.message],
-          ['house_refused', 'Not built yet: I can show the lock and lock it, not unlock it.'],
-        );
-        return true;
-      },
-    );
+  await assert.rejects(
+    h.calls('scene', { name: 'open house' }, { said: 'open the front door' }),
+    (e: Error & { code?: string }) => e.code === 'house_refused' && e.message.includes('one thing at a time'),
+  );
   assert.deepEqual([acts(h.driver), h.cards()], [[], []]);
+  const { effect, facts } = await h.calls(
+    'act',
+    { parts: [prt(4)], ...open },
+    { said: 'open the front door' },
+  );
+  assert.deepEqual([effect, facts.risks], ['internal_write', []]);
+  assert.deepEqual([acts(h.driver), h.cards().length, h.last().body.ask?.kind], [[], 1, 'sign']);
 });
 
 test('house.tool: an id that is not there, a value that cannot be, and two ways to say what are refused', async (t) => {

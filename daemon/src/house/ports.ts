@@ -1,7 +1,6 @@
 import type { Duplex } from 'node:stream';
 import type { Ability, Value } from './model.ts';
 import type { Candidate, Described, PairProof, Paired, Reach, State } from '@xinu/proto/house';
-import type { SignedAuthority } from '@xinu/proto';
 
 // The house reaches the world through these three alone (rule 104). Each has a fake for a test and a loopback form for
 // the simulated house (`fakes/house`); the real ones are L92j's.
@@ -155,8 +154,11 @@ export interface HouseDriver {
     part: string,
     ability: Ability,
     value: Value,
-    /** `quiet`: a lamp that is off takes the value and stays off. */
-    o: { authority?: SignedAuthority; signal: AbortSignal; quiet?: boolean },
+    /**
+     * `quiet`: a lamp that is off takes the value and stays off. `isSigned`: the owner has signed it, and the program has
+     * checked that. Without it nothing that is `guarded` goes out.
+     */
+    o: { signal: AbortSignal; quiet?: boolean; isSigned?: boolean },
   ): Promise<ActResult>;
   /** Only by rule 21: for "Check again", and for a part that cannot tell. */
   read(part: string, signal: AbortSignal): Promise<State[]>;
@@ -175,4 +177,16 @@ export interface HouseDriver {
   /** Resumes what was added before. No device is added again. */
   start(): Promise<void>;
   stop(): Promise<void>;
+}
+
+/** A key of the owner that is in force, as Xinu Host knows it. */
+export interface ApprovalKey {
+  id: string;
+  device: string;
+  pub: string;
+}
+/** The line of Xinu Host. */
+export interface SaidKeys {
+  epoch: number;
+  keys: readonly ApprovalKey[];
 }

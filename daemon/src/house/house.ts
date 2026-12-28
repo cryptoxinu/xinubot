@@ -14,6 +14,7 @@ import type {
 } from '@xinu/proto';
 import type { Described, HouseEvent, PairProof, Paired, Reach, Where } from '@xinu/proto/house';
 import { XinuError } from '../errors.ts';
+import { omit } from '../policy/case.ts';
 import type { Reader } from '../engine/rows.ts';
 import { noticeThread } from '../engine/health.ts';
 import type { UpRecord } from '../host/up.ts';
@@ -173,7 +174,8 @@ export class House {
       send: async (m) => {
         const via = store().readTx((r) => readPart(r, m.part))?.via;
         if (via === undefined) return this.keeper.client.ask('act', m, m.deadlineMs + 200);
-        return this.#throughMaker(via, m);
+        // A maker is asked by this process, which has looked at the signature itself. It is no business of theirs.
+        return this.#throughMaker(via, omit(m, 'authority'));
       },
       moved: (part) => this.#say(part),
       again: (t, a) => this.#heardAgain(t, a),

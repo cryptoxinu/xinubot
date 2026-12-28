@@ -168,6 +168,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/look': 'refused',
   'POST /house/look/{id}/open': 'refused',
   'DELETE /house/look/{id}': 'own',
+  'POST /house/act/signed': 'refused',
+  'POST /house/parts/{id}/choice': 'refused',
   'POST /house/parts/{id}/camera': 'refused',
   // Who is home, what a rule says and a try of it are the owner's own.
   'POST /house/presence': 'refused',

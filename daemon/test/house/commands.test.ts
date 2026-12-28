@@ -14,10 +14,10 @@ const nameOf = (id: string): string =>
   [...view.parts, ...view.groups].find((x) => x.id === id)?.name ?? `nothing with the id ${id}`;
 
 /** What one act is by the names of the things. The value stands under the name of its ability. */
-type Done = { parts?: string[]; scene?: string; left?: string[] } & { [A in Ability]?: Value };
+type Done = { parts?: string[]; scene?: string; left?: string[]; sign?: true } & { [A in Ability]?: Value };
 /**
  * One sentence of the list and what it does, or `no` for one that code must leave to a model. `left` may be missing:
- * then what was left out is not compared.
+ * then what was left out is not compared. `sign`: it needs the signature of the owner, and is one thing by its name.
  */
 type Sentence = Done & { say: string; no?: true; ask?: string[]; save?: string; steps?: Done[] };
 
@@ -26,7 +26,8 @@ const names = (ids: readonly string[]): string[] => ids.map(nameOf).sort();
 function doneBy(step: Act | RunScene, wanted: Done | undefined): object {
   if (step.do === 'scene') return { scene: nameOf(step.group) };
   const left = wanted?.left === undefined ? {} : { left: names(step.left.map((l) => l.part)) };
-  return { parts: names(step.parts), ...act(step), ...left };
+  const sign = step.isGuarded === true ? { sign: true } : {};
+  return { parts: names(step.parts), ...act(step), ...left, ...sign };
 }
 function said(c: Command | null, wanted: Sentence): object {
   if (c === null) return { no: true };
@@ -59,16 +60,20 @@ test('house.commands: every sentence of the list means what it says, and code re
   assert.ok(sentences.length >= 200 && sentences.filter((s) => s.no === true).length >= 30);
 });
 
-test('house.commands: nothing guarded is ever in what the grammar acts on', () => {
+test('house.commands: nothing guarded is in what the grammar acts on, but one thing by its name, and that is said', () => {
   for (const say of [
     'turn everything off',
     'turn everything on',
     'all off',
-    'open the garage door',
     'open everything',
+    'unlock everything',
+    'unlock the front door and the garage door',
+    'unlock the front door and turn everything off',
+    'turn everything on but the hall light',
   ])
     for (const c of [houseCommands.read(say, view, 'en')]) {
       if (c === null || c.do !== 'act') continue;
+      assert.equal(c.isGuarded, undefined, say);
       for (const id of c.parts) {
         const p = view.parts.find((x) => x.id === id);
         assert.ok(

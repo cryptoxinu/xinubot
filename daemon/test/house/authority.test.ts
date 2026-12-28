@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { duplexPair } from 'node:stream';
+import { type TestContext, test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import type { OwnerSigned } from '@xinu/proto';
+import { ACT_MS, Authorities, sayKeys } from '../../src/house/local/authority.ts';
+import { secretsOver } from '../../src/house/local/secrets.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { newNonce, newSigner } from '../support/signer.ts';
+import { prt } from './support/fake-house.ts';
+import { runningHouse } from './support/program.ts';
+
+const PART = prt(1);
+const UNLOCK = { part: PART, ability: 'lock', value: 'unlocked' } as const;
+
+function lab() {
+  const clock = new FakeClock();
+  const phone = newSigner('dev_phone');
+  const all = new Authorities(clock);
+  const keys = { epoch: 3, keys: [{ id: phone.keyId, device: phone.deviceId, pub: phone.pub }] };
+  all.hear({ approvals: keys });
+  const body = (more: object = {}): object => ({
+    ...{ v: 1, epoch: 3, deviceId: phone.deviceId, nonce: newNonce(), expiresAt: clock.now() + 60_000 },
+    ...{ kind: 'house_act', name: 'Front door', at: clock.now(), ...UNLOCK, ...more },
+  });
+  return { clock, phone, all, keys, act: (more: object = {}): OwnerSigned => phone.sign(body(more)) };
+}
+
+test('house.authority.last_hop: the program opens only what the owner has signed, once and at once (rule 55)', async () => {
+  const { all, act, clock } = lab();
+  const one = act();
+  assert.equal(all.allows(UNLOCK, one), true);
+  assert.equal(all.allows(UNLOCK, one), false, 'a second time');
+  for (const [why, more] of Object.entries({
+    'another door': { part: prt(2) },
+    'another value': { value: 'locked' },
+    'another ability': { ability: 'power' },
+    'from before a restore': { epoch: 2 },
+    'another device': { deviceId: 'dev_other' },
+    'a time to come': { at: clock.now() + 10_000 },
+    'its time is over': { expiresAt: clock.now() },
+  }))
+    assert.equal(all.allows(UNLOCK, act(more)), false, why);
+  const late = act();
+  await clock.advance(ACT_MS);
+  assert.equal(all.allows(UNLOCK, late), false, '30 seconds are over');
+  // One that was signed before the program began could have been used in the one before it.
+  assert.equal(new Authorities(clock).allows(UNLOCK, act()), false, 'no key is known');
+});
+
+test('house.authority.last_hop: a changed body, a strange key and a list that nobody can read open nothing', () => {
+  const { all, act, phone, keys } = lab();
+  const good = act();
+  assert.equal(
+    all.allows({ ...UNLOCK, part: prt(2) }, { ...good, body: good.body.replace(PART, prt(2)) }),
+    false,
+  );
+  const stranger = newSigner(phone.deviceId);
+  assert.equal(all.allows(UNLOCK, { ...stranger.sign(JSON.parse(good.body)), keyId: phone.keyId }), false);
+  for (const approvals of [null, {}, { epoch: 3, keys: [{ id: 1 }] }, { epoch: 4, keys: keys.keys }]) {
+    all.hear({ approvals });
+    assert.equal(all.allows(UNLOCK, act()), false, JSON.stringify(approvals));
+  }
+  all.hear({ approvals: keys });
+  assert.equal(all.allows(UNLOCK, act()), true);
+});
+
+test('house.authority.last_hop: a choice stands for its part, and wider limits only for what lies in them', async () => {
+  const { all, act, clock } = lab();
+  const choice = (more: object) =>
+    act({ kind: 'house_choice', at: undefined, ability: undefined, value: undefined, ...more });
+  const always = choice({ choice: 'always' });
+  await clock.advance(400 * 24 * 60 * 60_000);
+  assert.deepEqual([all.allows(UNLOCK, always), all.allows(UNLOCK, always)], [true, true]);
+  assert.equal(all.allows({ ...UNLOCK, part: prt(2) }, always), false);
+  assert.equal(all.allows(UNLOCK, choice({ choice: 'ask' })), false);
+  const limits = choice({ min: 150, max: 290 });
+  const target = (value: number) => all.allows({ part: PART, ability: 'target', value }, limits);
+  assert.deepEqual([150, 290, 149, 291].map(target), [true, true, false, false]);
+  assert.equal(all.allows(UNLOCK, limits), false);
+});
+
+test('house.authority.last_hop: the keys come over the pair of the secrets, and are forgotten when it ends', async () => {
+  const { act, clock, keys } = lab();
+  const [mine, theirs] = duplexPair();
+  const all = new Authorities(clock);
+  secretsOver(mine, all);
+  sayKeys(theirs, keys);
+  await setImmediate();
+  await setImmediate();
+  assert.equal(all.allows(UNLOCK, act()), true);
+  theirs.destroy();
+  mine.destroy();
+  await setImmediate();
+  assert.equal(all.allows(UNLOCK, act()), false);
+});
+
+test('house.authority.last_hop: a real lock turns with a signature and stays shut without', async (t: TestContext) => {
+  const r = await runningHouse(t);
+  const lock = await r.house.lock('Front door');
+  const paired = await r.ask('pair', { proof: { code: lock.code } });
+  const part = paired.devices[0]?.parts[0]?.id ?? '';
+  const phone = newSigner('dev_phone');
+  const ask = async (value: string, authority?: OwnerSigned) =>
+    (
+      await r.ask('act', {
+        ...{ part, ability: 'lock' as const, value, deadlineMs: 5_000 },
+        ...(authority === undefined ? {} : { authority }),
+      })
+    ).result;
+  assert.notEqual(await ask('locked'), 'refused');
+  await r.event('state', (e) => e.state.value === 'locked');
+  const signs = (): OwnerSigned =>
+    phone.sign({
+      ...{ v: 1, epoch: 1, deviceId: phone.deviceId, nonce: newNonce(), expiresAt: Date.now() + 30_000 },
+      ...{ kind: 'house_act', part, name: 'Front door', ability: 'lock', value: 'unlocked', at: Date.now() },
+    });
+  assert.equal(await ask('unlocked'), 'refused');
+  assert.equal(await ask('unlocked', signs()), 'refused', 'the program knows no key of this phone');
+  assert.equal(lock.is('doorLock')['lockState'], 1);
+  const known = { id: phone.keyId, device: phone.deviceId, pub: phone.pub };
+  r.authorities.hear({ approvals: { epoch: 1, keys: [known] } });
+  const one = signs();
+  assert.notEqual(await ask('unlocked', one), 'refused');
+  await r.event('state', (e) => e.state.value === 'unlocked' && lock.is('doorLock')['lockState'] === 2);
+  assert.equal(await ask('unlocked', one), 'refused', 'it is used');
+});

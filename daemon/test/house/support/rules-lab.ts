@@ -1,7 +1,9 @@
 import type { TestContext } from 'node:test';
 import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
+import { parseSignedBody } from '@xinu/proto/signing';
 import type { DaemonModule, Host } from '../../../src/host.ts';
 import type { UpRecord } from '../../../src/host/up.ts';
+import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import type { Ability, Value } from '../../../src/house/model.ts';
 import { houseModule } from '../../../src/house/module.ts';
@@ -18,6 +20,7 @@ import type { Reader } from '../../../src/engine/rows.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 import { triggersLab } from '../../support/triggers-lab.ts';
 import { FakeDriver, FakeHost, prt } from './fake-house.ts';
+import { ownerOf } from './owner.ts';
 import { lines } from './program.ts';
 
 /** Berlin, rounded to a tenth of a degree. */
@@ -37,6 +40,7 @@ export async function rulesLab(
   /** The things and where the server is outlive the daemon. */
   let mark = 'home' as string | null;
   const log = lines();
+  let authorities = null as Authorities | null;
   const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
   const house = (dir: Parameters<typeof houseModule>[0]['dir']): DaemonModule => {
     let own: DaemonModule | null = null;
@@ -45,8 +49,11 @@ export async function rulesLab(
       wire(h) {
         const clock = h.clock as FakeClock;
         if (driver === null) has((driver = new FakeDriver(clock)));
-        const drivers = [driver];
-        host = new FakeHost(mark, ({ stream }) => new HouseProgram({ stream, signs, drivers, clock, log }));
+        const [drivers, keys] = [[driver], (authorities ??= new Authorities(clock))];
+        host = new FakeHost(
+          mark,
+          ({ stream }) => new HouseProgram({ stream, signs, drivers, clock, log, authorities: keys }),
+        );
         own = houseModule({ dir, host });
         own.wire(h);
       },
@@ -94,6 +101,7 @@ export async function rulesLab(
     });
     return phone.deviceId;
   };
+  let owner = null as ReturnType<typeof ownerOf> | null;
   const thread = b.thread('personal');
   const view = (): HouseView => b.read((r) => b.port('house').view(r));
   const cards = <T>(kind: string): (T & { id: string; state: string })[] =>
@@ -101,6 +109,14 @@ export async function rulesLab(
   const houseCards = () => cards<HouseCard>('house');
   return {
     ...{ lab, b, thread, view, enrolled, houseCards },
+    /** The owner sets a thing to Always, or widens its limits, with their signature. */
+    chooses(n: number, name: string, choice: Parameters<ReturnType<typeof ownerOf>['signsChoice']>[2]): void {
+      owner ??= ownerOf({
+        ...{ store: { tx: b.tx, readTx: b.read }, clock: b.clock, authorities: the(authorities) },
+      });
+      const by = owner.signsChoice(n, name, choice);
+      b.tx((x) => b.port('house').edits.choose(x, parseSignedBody(by.body, ['house_choice']), by));
+    },
     /** A talk that this device alone sees. */
     privateTalk(device: string): string {
       const id = b.thread('personal');

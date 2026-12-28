@@ -30,6 +30,32 @@ export function meansOf(before: Phones, device: string, state: Known): Presence[
   return ['i_leave', ...(isSomebodyHome(after) === false ? (['last_leaves'] as const) : [])];
 }
 
+/** So long a word of a phone that somebody came home opens a door for them. */
+const ARRIVED_MS = 120_000;
+/**
+ * Whether the start of a rule is an arrival of the owner that may open this now (rule 60): a phone of theirs said it, less
+ * than two minutes ago, it is still what it said last, and nothing else has opened the same thing by it.
+ */
+export function isArrival(
+  r: Reader,
+  o: { key: string; cause: string; part: string; ability: string; now: number },
+): boolean {
+  const id = /^h:presence:i_arrive:([0-9]+)$/.exec(o.key)?.[1];
+  if (id === undefined) return false;
+  const row = r
+    .prepare(
+      `${HISTORY} AND p.id = ? AND p.state = 'home' AND NOT EXISTS (
+         SELECT 1 FROM house_presence n WHERE n.device_id = p.device_id AND n.id > p.id AND n.state <> 'home')`,
+    )
+    .get([Number(id)]);
+  if (row === undefined) return false;
+  const { at, receivedAt } = rowOf(row);
+  if (o.now - Math.min(at, receivedAt) > ARRIVED_MS) return false;
+  const used = `SELECT 1 FROM house_log WHERE part_id = ? AND ability = ? AND at >= ? AND cause GLOB 'rule:*' AND cause <> ?
+    AND value_to NOT IN ('"locked"', '0', '"off"') AND result IN ('sent', 'confirmed')`;
+  return r.prepare(used).get([o.part, o.ability, receivedAt, o.cause]) === undefined;
+}
+
 const DAY_MS = 24 * 60 * 60_000;
 const KEEP_MS = 30 * DAY_MS;
 

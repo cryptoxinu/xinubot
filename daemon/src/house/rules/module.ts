@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DaemonModule } from '../../host.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
 import { registerTurnHandler } from '../../runtime/module.ts';
 import { LOOP, registerHoldWords } from '../../scheduler/holds.ts';
 import { registerJob, registerTrigger } from '../../scheduler/registries.ts';
@@ -9,7 +10,7 @@ import { Habits } from './habits.ts';
 import { RuleMaker } from './maker.ts';
 import { mountRules } from './routes.ts';
 import { forgetPresence } from './presence.ts';
-import { Runs } from './runner.ts';
+import { OPENED, Runs, closeAgain } from './runner.ts';
 import { AWAY, NO_ANSWER, Still } from './still.ts';
 import { Starts } from './triggers.ts';
 import { whyNotHandler } from './why-not.ts';
@@ -58,6 +59,7 @@ export function houseRulesModule(): DaemonModule {
         });
         registerTriggerSource('house', starts.source);
         registerJob('house', runs.run, runs.parts);
+        onNoticeAction(OPENED, (t, card, action, c) => closeAgain(talk(), t, card, action, c));
         registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
         registerHoldWords(AWAY, 'The server is not at home.');
         registerHoldWords(NO_ANSWER, 'The house does not answer.');

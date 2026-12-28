@@ -14,6 +14,7 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { ABILITIES, isWatched } from '../model.ts';
 import type { HouseDriver, SignSource } from '../ports.ts';
+import type { Authorities } from './authority.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
 import { LocalLooks } from './looks.ts';
@@ -37,6 +38,8 @@ export interface ProgramOptions {
   drivers: readonly HouseDriver[];
   clock: Clock;
   log: Logger;
+  /** Who says whether the owner has signed an act. Without it nothing that needs a signature is done. */
+  authorities?: Authorities;
   /** The interface that the home stands on, for whoever dials a thing that was heard here. */
   interface?: () => string | null;
 }
@@ -165,15 +168,19 @@ export class HouseProgram {
         this.#finder.again();
         return { unanswered };
       }),
-    act: ({ part, ability, value, deadlineMs, quiet = false }) => {
+    act: ({ part, ability, value, deadlineMs, quiet = false, authority }) => {
       const { clock } = this.#o;
       const since = clock.elapsed();
       return this.#inTurn(part, () => {
         // The act before it took too long. A blind that moves now moves behind his back.
         if (clock.elapsed() - since > TURN_MS)
           return Promise.resolve({ result: 'no_answer' as const, at: clock.now() });
+        // Looked at when it goes out: a signature may have waited behind another act, and its time is short.
+        const isSigned =
+          authority !== undefined &&
+          this.#o.authorities?.allows({ part, ability, value }, authority) === true;
         return this.#within(deadlineMs, (signal) =>
-          this.#ofPart(part).act(part, ability, value, { signal, quiet }),
+          this.#ofPart(part).act(part, ability, value, { signal, quiet, isSigned }),
         );
       });
     },

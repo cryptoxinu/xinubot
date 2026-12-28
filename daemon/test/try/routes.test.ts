@@ -146,6 +146,8 @@ const CLOSED: readonly string[] = [
     'POST /house/scenes',
     'POST /house/remove',
     'POST /house/parts/{id}/no-heat',
+    'POST /house/act/signed',
+    'POST /house/parts/{id}/choice',
     'POST /house/parts/{id}/camera',
     'POST /house/look',
     'POST /house/look/{id}/open',
