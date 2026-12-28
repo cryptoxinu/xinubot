@@ -122,6 +122,9 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   online_reads: { why: 'which files online a conversation has read, for a short time' },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
+  // Its folders are in that Mac alone, and after a restore none of them is known there.
+  desk_projects: { why: "projects in the bot's own Mac, which is in no backup" },
+  desk_jobs: { why: "what ran in the bot's own Mac, which is in no backup" },
   sign_ins: {
     why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
   },
@@ -163,6 +166,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'run/mac-files/': { out: "on its way to or from a bot's own Mac" },
+  'run/mac-work/': { out: "on its way to or from the work in a bot's own Mac" },
   'previous/': { out: 'the release before this one' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'try/': { out: 'a try-out: a second copy, which goes after 7 days (R-569)' },

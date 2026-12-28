@@ -43,6 +43,8 @@ const FORMS = 'Read a web form that you name, and put one sheet with every line 
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const OWN_MAC =
+  'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
@@ -203,6 +205,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.close': FORMS,
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  ...Object.fromEntries(
+    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [`ownmac.${x}`, OWN_MAC]),
+  ),
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,

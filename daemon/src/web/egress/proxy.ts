@@ -66,6 +66,11 @@ export interface Pace {
   /** After so many bytes have gone out. */
   sent(bytes: number): PaceWord;
 }
+/** One job in the account for work of a bot's Mac (L60c). It gets the hosts that the owner's word was for and no other. */
+export interface WorkRequest {
+  runId: string;
+  hosts: readonly string[];
+}
 /**
  * The same way out for the bot's own Mac (L60a): every public name on the ports of the web. It comes in by a Unix
  * socket that only this account can open, `run/web.sock` in the data folder, so no port of this Mac stands between
@@ -73,6 +78,13 @@ export interface Pace {
  */
 export interface MachineProxy {
   issueToMachine(s: MachineRequest): Promise<Login>;
+  /**
+   * By the same socket, for a single job. The sources of packages are open to it as well: what it installs runs in that
+   * Mac alone, in an account that holds nothing of the owner's (R-682).
+   */
+  issueToWork(s: WorkRequest): Promise<Login & { digest: string }>;
+  /** Lets a job that runs already go on with the credential that it has. */
+  keepWork(s: WorkRequest & { kept: { id: string; digest: string } }): Promise<void>;
   revoke(id: string): void;
   /** False: nobody can say by which address the internet sees this home, so that one is not refused (R-604). */
   knowsHome(): Promise<boolean>;
@@ -86,7 +98,7 @@ interface Issued {
   id: string;
   door: DoorName;
   digest: Buffer;
-  client: EgressRequest['client'] | 'machine';
+  client: EgressRequest['client'] | 'machine' | 'machine_shell';
   runId?: string;
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
@@ -211,6 +223,20 @@ export class Proxy implements EgressProxy, MachineProxy {
     return login;
   }
 
+  async issueToWork(s: WorkRequest): Promise<Login & { digest: string }> {
+    const { login } = await this.#admit('socket', this.#ofWork(s));
+    return { ...login, digest: digestOf(login.password).toString('hex') };
+  }
+  async keepWork({ kept, ...s }: Parameters<MachineProxy['keepWork']>[0]): Promise<void> {
+    await this.#admit('socket', this.#ofWork(s), { id: kept.id, digest: Buffer.from(kept.digest, 'hex') });
+  }
+  #ofWork(s: WorkRequest): Omit<Issued, 'id' | 'door' | 'digest' | 'open' | 'told'> {
+    this.#refuseShut();
+    if (this.#p.socket === undefined)
+      throw new XinuError('unsupported', "there is no way out for a bot's Mac here");
+    return { client: 'machine_shell', hosts: new Set(s.hosts.map(exactHost)), runId: s.runId };
+  }
+
   knowsHome(): Promise<boolean> {
     return this.#p.knowsHome?.() ?? Promise.resolve(false);
   }
@@ -224,12 +250,11 @@ export class Proxy implements EgressProxy, MachineProxy {
   async #admit(
     door: DoorName,
     of: Omit<Issued, 'id' | 'door' | 'digest' | 'open' | 'told'>,
+    kept?: { id: string; digest: Buffer },
   ): Promise<{ login: Login; port: number | null }> {
-    const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
-    this.#issued.set(id, {
-      ...of,
-      ...{ id, door, digest: digestOf(password), open: new Set(), told: new Set() },
-    });
+    const password = randomBytes(32).toString('base64url');
+    const { id, digest } = kept ?? { id: this.#p.newId(), digest: digestOf(password) };
+    this.#issued.set(id, { ...of, ...{ id, door, digest, open: new Set(), told: new Set() } });
     try {
       const [{ port }] = await Promise.all([
         (this.#doors[door] ??= this.#listen(door)),

@@ -63,7 +63,14 @@ export interface MacInside {
 /** The namespace `vm` of Xinu Host. Every call answers at once; how far things are says `status`. */
 export interface MacMachine {
   facts(space: string): Promise<MacFacts>;
-  start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void>;
+  /** `copyFirst`: the copy `before_run` is taken anew before it begins, and when it cannot be nothing begins. */
+  start(o: {
+    space: string;
+    attempt: number;
+    size: MacSize;
+    proxy: MacCredential;
+    copyFirst: boolean;
+  }): Promise<void>;
   /** Asks the guest to shut down, or ends it by force. */
   stop(attempt: number, force: boolean): Promise<void>;
   /** The way out and the input are closed and the guest stands still when this answers. Then it shuts down. */

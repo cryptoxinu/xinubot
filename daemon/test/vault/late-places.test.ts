@@ -46,6 +46,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
+  desk_projects: ['name', 'repository', 'hosts'],
+  desk_jobs: ['command', 'left_over'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
   // Trip bookings and company metrics share these tracker rows and their history.

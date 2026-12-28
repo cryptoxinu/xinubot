@@ -3,7 +3,6 @@ import type { Helper } from '../helper/client.ts';
 import type { MacCredential, MacMachine, MachineStatus } from './ports.ts';
 import type { MacFacts } from './precheck.ts';
 import type { MacWord } from './settings.ts';
-import type { MacSize } from './types.ts';
 
 /** A Xinu Host without `xinu-vm` says one of these: it does not know the operation, or has no switch of that name. */
 const NOT_HERE: ReadonlySet<string> = new Set(['unsupported', 'permission_missing']);
@@ -38,12 +37,13 @@ export class HostMac implements MacMachine {
     };
   }
 
-  async start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void> {
+  async start(o: Parameters<MacMachine['start']>[0]): Promise<void> {
     const { username, password } = o.proxy;
     await this.#ask(() =>
       this.#helper.call('vm.start', {
         ...{ space: o.space, attempt: o.attempt, size: o.size },
         proxy: { username, password },
+        ...(o.copyFirst ? { copyFirst: true } : {}),
       }),
     );
   }

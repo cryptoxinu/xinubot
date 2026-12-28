@@ -47,7 +47,28 @@ const SAYS: Partial<Record<ErrorCode, string>> = {
   timeout: "the bot's Mac did not answer in time",
   outcome_unknown: "nobody knows whether the bot's Mac has done this",
   node_offline: "the bot's Mac is not there now",
+  owner_in_control: "the owner has the bot's Mac, so nothing begins there until they give it back",
+  sandbox_unavailable:
+    "the place for work in the bot's Mac is not closed as it should be, so nothing runs there",
+  too_large: "this is more than the bot's Mac takes or gives at once",
 };
+
+/** Of a refusal only its code counts. What it says may be a word of the guest's, so ours stands in its place. */
+export async function askGuest<M extends HelperMethod>(
+  helper: Helper,
+  m: M,
+  p: HelperParams[M],
+): Promise<HelperResults[M]> {
+  try {
+    return await helper.call(m, p);
+  } catch (error) {
+    const code = error instanceof XinuError ? error.code : 'tool_failed';
+    const says = SAYS[code];
+    throw says === undefined
+      ? new XinuError('tool_failed', "the bot's Mac could not do this")
+      : new XinuError(code, says);
+  }
+}
 
 /** The name of an app as one plain line: it is the guest's own word, so it carries no address, no mark and no control. */
 const appName = (said: string): string => plainLine(said, APP_NAME);
@@ -65,17 +86,8 @@ export class GuestNode {
     this.#helper = helper;
   }
 
-  /** Of a refusal only its code counts. What it says may be a word of the guest's, so ours stands in its place. */
-  async #call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
-    try {
-      return await this.#helper.call(m, p);
-    } catch (error) {
-      const code = error instanceof XinuError ? error.code : 'tool_failed';
-      const says = SAYS[code];
-      throw says === undefined
-        ? new XinuError('tool_failed', "the bot's Mac could not do this")
-        : new XinuError(code, says);
-    }
+  #call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
+    return askGuest(this.#helper, m, p);
   }
 
   // -- The picture

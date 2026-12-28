@@ -758,6 +758,7 @@ export const FOLDERS: readonly FolderPlace[] = [
   { name: 'work/file-jobs/' },
   // Files between a bot's own Mac and this one, and the names of those that runs have laid down there.
   { name: 'run/mac-files/' },
+  { name: 'run/mac-work/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },

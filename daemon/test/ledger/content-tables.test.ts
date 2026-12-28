@@ -86,6 +86,9 @@ const GOES: Record<string, Record<string, string>> = {
     system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
+  "work in the bot's own Mac (L60c, its own rows in the list of L12)": {
+    ...{ desk_projects: 'name repository hosts', desk_jobs: 'command left_over' },
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },

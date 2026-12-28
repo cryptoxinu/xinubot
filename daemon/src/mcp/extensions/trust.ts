@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import { SKILL_FILE, readSkill } from '../../skills/folder.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
@@ -39,7 +40,8 @@ const MOST_LISTED = 300;
 const [MOST_SERVERS, MOST_ASKED, MOST_TOLD] = [300, 200, 400_000];
 
 const MAX_NAME = 60;
-const NOT_YET = 'Not yet: it runs only once Xinu Bot has containers.';
+const NOT_YET = 'Not yet: it runs only once the bot has a Mac of its own.';
+const RUNS_THERE = "It runs in the bot's own Mac alone, once you turn the skill on.";
 
 /** All that a copy holds, and what may become of it. Its files are read; none is run, and of a hook only the name is told. */
 export async function inspect(o: {
@@ -137,7 +139,12 @@ function skillNameIn(text: string): string | null {
 
 function skillItem({ skill, description, isCommand }: FoundSkill, clean: Clean): TrustItem {
   const { name, key, digest, files, scripts, hidden } = skill;
-  const more = scripts.length === 0 ? '' : ' Its programs stay off.';
+  const more =
+    scripts.length === 0
+      ? ''
+      : WORK.open
+        ? " Its programs run in the bot's own Mac alone."
+        : ' Its programs stay off.';
   return {
     ...{ id: `skill:${name}`, kind: 'skill', state: 'can_enable', name, key, digest, files },
     ...{ scripts: scripts.length, hidden: { ...hidden }, description: line(clean, description) },
@@ -155,7 +162,7 @@ function scriptItems({ skill, at }: FoundSkill, files: readonly PinnedFile[], cl
     .map(({ path, sha256 }) => ({
       ...{ id: `script:${sha256.slice(0, 12)}:${pathLine(clean, path)}`, kind: 'script' },
       ...{ state: 'needs_container', path: pathLine(clean, path), sha256 },
-      text: `A program of the skill ${outsideName(skill.name)}. ${NOT_YET}`,
+      text: `A program of the skill ${outsideName(skill.name)}. ${WORK.open ? RUNS_THERE : NOT_YET}`,
     }));
 }
 

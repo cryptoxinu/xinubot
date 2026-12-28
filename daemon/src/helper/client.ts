@@ -45,6 +45,7 @@ const LIMITS: Partial<Record<HelperMethod, number>> = {
   ...{ 'system.update.verify': VERIFY_MS, 'system.update.lay': VERIFY_MS },
   // Up to 100 MB on the way into the bot's own Mac or out of it.
   ...{ 'vm.file_get': GUEST_FILE_MS, 'vm.file_put': GUEST_FILE_MS },
+  ...{ 'vm.work_get': GUEST_FILE_MS, 'vm.work_put': GUEST_FILE_MS },
 };
 
 type Handler = (params: never) => Promise<Json> | Json;

@@ -59,6 +59,8 @@ export interface MacParts {
   onState?: () => void;
   /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
+  /** The guest in which work goes on that outlives a daemon (L60c). Null, or not given: there is none. */
+  goesOn?: () => { attempt: number; space: string } | null;
 }
 
 export interface Refusal {
@@ -80,6 +82,8 @@ interface Attempt {
   /** `airing`: awake without a way out, for the housekeeping of macOS. For everybody else that is a rest. */
   state: 'making' | 'starting' | 'awake' | 'resting' | 'airing' | 'stopping';
   memoryMb: number;
+  /** The copy `before_run` was taken right before it began. */
+  hasCopy: boolean;
   /** Its process was there. Before that, "there is none" may only mean "not yet". */
   isSeen: boolean;
   credential: MacCredential | null;
@@ -166,13 +170,25 @@ export class MacLife {
   }
 
   /** The attempt that is there, with its size. */
-  get attempt(): { id: number; memoryMb: number; isIdle: boolean; isGoing: boolean } | null {
+  get attempt(): {
+    id: number;
+    memoryMb: number;
+    isIdle: boolean;
+    isGoing: boolean;
+    hasCopy: boolean;
+  } | null {
     const now = this.#now;
     if (now === null) return null;
     return {
+      hasCopy: now.hasCopy,
       ...{ id: now.id, memoryMb: now.memoryMb, isIdle: this.#holds === 0 && this.#acts === 0 },
       isGoing: now.state === 'stopping' || now.state === 'making',
     };
+  }
+
+  /** Whether somebody has said what an earlier daemon has left behind. */
+  get isKnown(): boolean {
+    return this.#isKnown;
   }
 
   /** The daemon ends: nothing is looked at any more. Xinu Host ends the guest when the channel closes. */
@@ -221,17 +237,49 @@ export class MacLife {
     });
   }
 
-  /** At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. */
+  /**
+   * At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. One in
+   * which work goes on is taken over instead.
+   */
   async begin(): Promise<void> {
     if (this.#isClosed || this.#isKnown) return;
     const found = await this.#p.machine.status();
     if (this.#isClosed || this.#isKnown) return;
+    const kept = this.#p.goesOn?.() ?? null;
+    const isKept =
+      kept !== null &&
+      kept.attempt === found.attempt &&
+      !isGone(found) &&
+      !this.#p.isPaused() &&
+      this.#isEnabled(kept.space);
+    if (isKept) return this.#adopt(kept);
     this.#isKnown = true;
     if (isGone(found) || found.attempt === null) return;
     this.#lastId = found.attempt;
     const left = this.#open(found.attempt, '', 'stopping', 0);
     left.isSeen = true;
     await this.#shutDown(left, false);
+  }
+
+  /**
+   * The next start wakes it with a way out of its own, as from a rest. It takes its place among the large parts again. When
+   * there is none it stays all the same: the memory is in use already, and the work in it is worth more than the place.
+   */
+  async #adopt({ attempt, space }: { attempt: number; space: string }): Promise<void> {
+    const facts = await this.look(space);
+    if (this.#isClosed || this.#isKnown) return;
+    const size = this.#sizeOn('start', facts);
+    const place = await this.#take('start', facts);
+    if (this.#isClosed || this.#isKnown) {
+      if (place.ok) place.giveBack();
+      return;
+    }
+    this.#isKnown = true;
+    this.#lastId = attempt;
+    const taken = this.#open(attempt, space, 'resting', size?.memoryMb ?? 0);
+    Object.assign(taken, { isSeen: true, hasBeenReady: true });
+    if (place.ok) taken.place = { isKept: place.isKept, giveBack: once(place.giveBack) };
+    this.#p.log.info('desk.adopted', { attempt, hasPlace: place.ok });
   }
 
   /** `wantedMb`: for making one, the size to keep ready that was chosen with it. */
@@ -251,8 +299,11 @@ export class MacLife {
     return precheck(op, facts, grants, wantedMb);
   }
 
-  /** For a lease of a run and for the owner's tap. It answers at once; `state` says how far it is. */
-  start(space: string): Promise<StartAnswer> {
+  /**
+   * For a lease of a run and for the owner's tap. It answers at once; `state` says how far it is. `copyFirst`: code of
+   * strangers is about to run, so one that is off is copied before it begins (L60, rule 52).
+   */
+  start(space: string, copyFirst = false): Promise<StartAnswer> {
     const now = this.#now;
     if (now !== null && !isStill(now)) {
       if (now.leaves !== null || (now.state !== 'starting' && now.state !== 'awake'))
@@ -265,9 +316,9 @@ export class MacLife {
     }
     if (this.#asking !== null) {
       const { space: other, answer } = this.#asking;
-      return other === space ? answer : answer.then(() => this.start(space));
+      return other === space ? answer : answer.then(() => this.start(space, copyFirst));
     }
-    const answer = (now === null ? this.#ask(space) : this.#wake(now, space)).finally(
+    const answer = (now === null ? this.#ask(space, copyFirst) : this.#wake(now, space)).finally(
       () => (this.#asking = null),
     );
     this.#asking = { space, answer };
@@ -504,13 +555,13 @@ export class MacLife {
     return this.#cuts === from ? { ok: true, attempt: of.id } : this.#cutBy;
   }
 
-  #ask(space: string): Promise<StartAnswer> {
+  #ask(space: string, copyFirst: boolean): Promise<StartAnswer> {
     if (this.#p.kept.failures >= MOST_FAILURES)
       return Promise.resolve(
         refuse('tool_failed', 'it did not start three times; set it back in Xinu Host at the Mac'),
       );
     return this.#prepare({ space, op: 'start', wantedMb: null }, (size, place, cut) =>
-      this.#launch(space, size, place, cut),
+      this.#launch({ space, copyFirst }, size, place, cut),
     );
   }
 
@@ -548,7 +599,12 @@ export class MacLife {
     return go(size, { isKept: place.isKept, giveBack: once(place.giveBack) }, cut);
   }
 
-  async #launch(space: string, size: MacSize, place: Reservation, cut: () => boolean): Promise<StartAnswer> {
+  async #launch(
+    { space, copyFirst }: { space: string; copyFirst: boolean },
+    size: MacSize,
+    place: Reservation,
+    cut: () => boolean,
+  ): Promise<StartAnswer> {
     const { proxy, machine, log } = this.#p;
     let credential: MacCredential;
     try {
@@ -566,9 +622,10 @@ export class MacLife {
     const made = this.#open(this.#newId(), space, 'starting', size.memoryMb);
     made.credential = credential;
     made.place = place;
+    made.hasCopy = copyFirst;
     this.#wait(made, READY_MS, () => void this.#tooLate(made));
     try {
-      await machine.start({ space, attempt: made.id, size, proxy: credential });
+      await machine.start({ space, attempt: made.id, size, proxy: credential, copyFirst });
       made.isSeen = true;
     } catch (error) {
       log.error('desk.start', error);
@@ -625,7 +682,7 @@ export class MacLife {
     const tell = (): void => this.#tellState();
     let is = state;
     const made: Attempt = {
-      ...{ id, space, memoryMb, isSeen: false, credential: null, place: null },
+      ...{ id, space, memoryMb, isSeen: false, hasCopy: false, credential: null, place: null },
       get state() {
         return is;
       },

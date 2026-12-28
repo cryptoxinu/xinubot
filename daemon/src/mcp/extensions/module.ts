@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import type { Importer, Importers } from '../../bots/import/registry.ts';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
@@ -30,7 +31,7 @@ const PARTS = 'extension:';
 const notBuilt = (): never => {
   throw new XinuError(
     'unsupported',
-    'Not yet: programs that come with a plug-in run only once Xinu Bot has containers',
+    'Not yet: programs that come with a plug-in run only once the bot has a Mac of its own',
     { kind: 'not_built', lane: CONTAINERS },
   );
 };
@@ -47,7 +48,7 @@ function checkSkill(r: Reader, { key, value }: ChangedItem): void {
   if (scriptIn(key) !== null) return notBuilt();
   const set = settingIn(value);
   if (set === null) return; // the rule of the skills refuses it
-  if (Object.keys(set.scripts).length > 0) return notBuilt();
+  if (!WORK.open && Object.keys(set.scripts).length > 0) return notBuilt();
   if (!set.enabled) return;
   const p = currentOf(r, at.id);
   if (p?.state !== 'installed')

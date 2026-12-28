@@ -31,7 +31,7 @@ import {
   textPart,
   userEntry,
 } from './history.ts';
-import { linkedInput } from './linked-input.ts';
+import { linkedInput, newsWords } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
 
@@ -194,7 +194,8 @@ export function unread(
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
-    const given = linkedInput()?.news(r, i) ?? null;
+    const own = newsWords(i.kind);
+    const given = (own === undefined ? linkedInput()?.news(r, i) : own(r, i)) ?? null;
     if (given !== null) return [{ id: JSON.stringify(i), parts: given }];
     if (i.kind === 'handed_back')
       return i.back === undefined

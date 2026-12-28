@@ -22,6 +22,8 @@ import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
 import { MacSource } from './source.ts';
 import { homeKept, wayOut, wayPace } from './way-out.ts';
+import { WORK } from './work-open.ts';
+import { goesOnIn } from './work-rows.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -54,7 +56,15 @@ const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Set Back. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
-export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: boolean }): DaemonModule {
+export function macModule(o: {
+  folder: string;
+  proxy?: MacProxy;
+  isMakingOpen?: boolean;
+  isWorkOpen?: boolean;
+}): DaemonModule {
+  const isWorkOpen = o.isWorkOpen ?? WORK.open;
+  /** Work in the guest outlives this daemon, so the guest does too. */
+  let stays = (): boolean => false;
   let life: MacLife;
   let ready: MacReady;
   let home: HomeSeen;
@@ -99,6 +109,7 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
+        goesOn: () => (isWorkOpen ? store().readTx(goesOnIn) : null),
         isPaused: () => h.optional('pauseSwitch')?.isHeld === true || store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
@@ -130,6 +141,10 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
         onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),
       });
       h.provide('ownMac', life);
+      stays = () => {
+        const at = isWorkOpen ? store().readTx((r) => (isPaused(r) ? null : goesOnIn(r))) : null;
+        return at !== null && life.attempt?.id === at.attempt && !life.attempt.isGoing;
+      };
       const node = new GuestNode({ call: (m, p) => h.port('helper').call(m, p) });
       files = new GuestFiles({
         ...{ node, folder: o.folder, life: () => life, store, clock: h.clock, log: () => h.log },
@@ -198,7 +213,8 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
       home.close();
       ready.close();
       source.close();
-      const stopping = life.stop();
+      // Xinu Host keeps it for a few minutes, without a way out, and the next daemon takes it over (L60c).
+      const stopping = stays() ? Promise.resolve() : life.stop();
       life.close();
       await stopping;
     },

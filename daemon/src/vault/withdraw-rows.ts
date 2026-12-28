@@ -94,6 +94,7 @@ export class Rows {
     this.#edits();
     this.#files();
     this.#jobs();
+    this.#desk();
     this.#found();
     this.#made();
     return { seqs, reworded: [...this.#reworded] };
@@ -313,6 +314,24 @@ export class Rows {
     }
   }
 
+  /** What ran in the bot's own Mac, and what its projects are called. */
+  #desk(): void {
+    for (const [table, columns, time] of DESK_TEXTS)
+      for (const x of this.#rows(
+        `SELECT id, thread_id, ${time} AS at, ${columns.join(', ')} FROM ${table} WHERE thread_id ${inThreads}`,
+      )) {
+        const swaps = this.#reach.at(String(x['thread_id']), Number(x['at'] ?? Infinity));
+        for (const column of columns) {
+          const was = x[column];
+          const next = typeof was === 'string' ? swapped(was, swaps) : was;
+          if (next !== was)
+            this.#t
+              .prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`)
+              .run([String(next), String(x['id'])]);
+        }
+      }
+  }
+
   /** What was looked for and found. A tap on its card, which is written anew above, says then that it is no longer known. */
   #found(): void {
     for (const f of this.#rows(
@@ -383,6 +402,10 @@ const OWN_STAY = { chips: true, owner: null } as const;
 const THREAD = '(SELECT v.thread_id FROM views v WHERE v.id = view_id)';
 const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
 const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
+const DESK_TEXTS = [
+  ['desk_projects', ['name', 'repository', 'hosts'], 'created_at'],
+  ['desk_jobs', ['command', 'left_over'], 'ended_at'],
+] as const;
 const VIEW_TEXTS = [
   ['views', 'title', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
   ['views', 'name', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],

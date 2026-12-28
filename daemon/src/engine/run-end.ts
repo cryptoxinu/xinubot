@@ -253,7 +253,9 @@ export function queueNext(e: Engine, t: Tx, threadId: string, rootId?: string): 
 
 const isWell = (run: Run): boolean => run.state === 'succeeded' || run.state === 'nothing_to_do';
 const isNewsOf = (t: Tx, i: StoredInput): boolean =>
-  i.kind === 'task' || (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
+  i.kind === 'task' ||
+  i.kind === 'mac_job' ||
+  (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
 
 /** The run above hears of the end, unless a call of its own waits for it. */
 function tellAbove(e: Engine, t: Tx, run: Run): void {

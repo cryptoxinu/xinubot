@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
+import { WORK } from '../../desk/work-open.ts';
 import { XinuError } from '../../errors.ts';
 import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
@@ -257,15 +258,17 @@ export function shellTool(p: ShellParts): Tool {
     notYet: {
       container: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot run commands in a container yet.',
-        nearest: 'They run in the workspace.',
-        lane: 'L31',
+        what: 'Xinu Bot has no containers.',
+        nearest: `They run in the workspace${WORK.open ? ", or in the bot's own Mac with `own_mac`" : ''}.`,
+        lane: 'L60c',
       },
       strangers: {
         kind: 'not_built',
-        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
-        nearest: 'It reads that code and writes what is needed itself.',
-        lane: 'L31',
+        what: 'Xinu Bot does not run the code of others on this Mac.',
+        nearest: WORK.open
+          ? "That code runs in the bot's own Mac, with `own_mac`."
+          : 'It reads that code and writes what is needed itself.',
+        lane: 'L60c',
       },
       packages: {
         kind: 'not_allowed',

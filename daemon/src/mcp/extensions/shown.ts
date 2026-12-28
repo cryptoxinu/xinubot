@@ -9,6 +9,7 @@ import type {
   JsonObject,
 } from '@xinu/proto';
 import type { Proposal, Proposals } from '../../bots/proposals.ts';
+import { WORK } from '../../desk/work-open.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { settingsOf } from '../../skills/settings.ts';
 import { changeOf } from './plug-ins.ts';
@@ -85,6 +86,7 @@ function wordsOf(report: TrustReport, isOn: IsOn, found?: ExtensionOff['found'])
 function itemOf(i: TrustItem, isOn: IsOn): ExtensionItem {
   if (i.kind === 'skill') return { ...i, enabled: isOn(i.key, i.digest) };
   // What the apps say in the place of a switch.
+  if (i.kind === 'script' && WORK.open) return i;
   return i.kind === 'remote_server' ? i : { ...i, unsupported: { kind: 'not_built', lane: CONTAINERS } };
 }
 const variablesOf = (all: JsonObject): ExtensionVariable[] =>

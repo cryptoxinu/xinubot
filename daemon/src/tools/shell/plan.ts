@@ -1,5 +1,6 @@
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import type { Labels } from '@xinu/proto';
+import { WORK } from '../../desk/work-open.ts';
 import { Quoted, XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { type FileParts, knownOf } from '../files/parts.ts';
@@ -76,7 +77,7 @@ const untrustedCode = (name: string, labels: Labels | undefined): XinuError =>
   new Quoted(
     new XinuError(
       'unsupported',
-      `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
+      `${name} came from outside, and code of others is not run on this Mac. ${WORK.open ? 'Run it in the bot’s own Mac, with `own_mac`' : 'Read it, and write what you need yourself'}`,
       { notYet: 'strangers' },
     ),
     labels,
