@@ -24,7 +24,8 @@ export interface Wish {
   who: ReadonlySet<string>;
 }
 
-const VERB = '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|reply|respond|send)';
+const CHANNEL = '(?:text|message|e-?mail|mail|answer|reply)';
+const VERB = `(?:${CHANNEL}|write|tell|ask|ping|remind|thank|respond|send)`;
 const CHANGE =
   '(?:draft|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|add|remove|drop|cut|include|mention|say|try)';
 const FILLER =
@@ -68,6 +69,11 @@ const CONDITION_START =
   '(?:after|once|when|if|until|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)';
 const EXPECTS = new RegExp(`\\b(?:${CONDITION_START}|with)\\b`, 'iu');
 
+function expectsApproval(request: string): boolean {
+  const condition = EXPECTS.exec(request);
+  return condition !== null && APPROVAL.test(request.slice(condition.index));
+}
+
 // A past receipt has its own subject and objects, including what came “with” them.
 // A new condition, request or coordinated action returns to the surrounding sentence.
 const INQUIRY = new RegExp(
@@ -76,13 +82,33 @@ const INQUIRY = new RegExp(
     `(?:received|got|gotten|obtained|had))\\b`,
   'gu',
 );
-const RECEIPT_END = new RegExp(
-  `[–—]|,? (?:but|yet|however)\\b|\\b(?:${CONDITION_START}|only with)\\b|` +
-    `(?:,? (?:and |or )?(?:then |also )?|, *|\\b)(?=(?:ask|tell|remind)\\b)|` +
-    `(?:, *|\\b(?:and|or|then) )(?:(?:then|also|i|you|\\p{L}+ly) )*` +
-    `(?=(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b)`,
+const NEW_REQUEST = new RegExp(
+  `[–—]|,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
+    `(?:,? (?:and |or )?(?:then |also )?|, *|\\b)(?=(?:ask|tell|remind)\\b)`,
   'iu',
 );
+const COORDINATED = new RegExp(
+  `(?:, *(?:(?:and|or) )?|\\b(?:and|or|then) )(?:(?:then|also|i|you|\\p{L}+ly) )*` +
+    `(?=(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b)`,
+  'giu',
+);
+// In a list, “email” and “text” can name things received. Look for a target
+// or a direction before treating one as a new instruction (“email her ...”).
+const POSSIBLE_NOUN = new RegExp(`^${CHANNEL}\\b`, 'iu');
+const DIRECTED = new RegExp(
+  `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it|this|that|the|a|an|my|your|to|with|back|now|only))\\b`,
+  'u',
+);
+function receiptLength(rest: string): number {
+  const next = rest.search(NEW_REQUEST);
+  const list = next < 0 ? rest : rest.slice(0, next);
+  for (const join of list.matchAll(COORDINATED)) {
+    const item = list.slice(join.index + join[0].length);
+    if (!POSSIBLE_NOUN.test(item) || DIRECTED.test(item)) return join.index;
+  }
+  return list.length;
+}
+
 const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
 const PAST_EVENT =
   `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
@@ -124,16 +150,18 @@ function givesApproval(sentence: string): boolean {
   for (const inquiry of words.matchAll(INQUIRY)) {
     outer.push(words.slice(start, inquiry.index));
     const from = inquiry.index + inquiry[0].length;
-    const end = words.slice(from).search(RECEIPT_END);
-    start = end < 0 ? words.length : from + end;
-    if (approvalDeadline(words.slice(from, start), true)) return true;
+    start = from + receiptLength(words.slice(from));
+    const objects = words.slice(from, start);
+    // Check restrictions on the next step independently of the verb and any
+    // earlier approval in the list. Plain “file with my consent” stays inside.
+    const restriction = objects.search(/\b(?:only|just|solely|strictly|then)\b/iu);
+    if (restriction >= 0 && expectsApproval(objects.slice(restriction))) return true;
+    if (approvalDeadline(objects, true)) return true;
   }
   // Keep the condition and its subject across an intervening question or a dash.
   outer.push(words.slice(start));
   const request = outer.join(' ').replace(/\b(?:along|together) with\b/giu, 'and');
-  const condition = EXPECTS.exec(request);
-  if (condition && APPROVAL.test(request.slice(condition.index))) return true;
-  return approvalDeadline(request, false) || givesDecision(request);
+  return expectsApproval(request) || approvalDeadline(request, false) || givesDecision(request);
 }
 
 function givesDecision(words: string): boolean {

@@ -2,6 +2,7 @@
 export const waitForApproval = [
   'Email Dana and ask whether she received the itinerary yesterday, and only do so with my written approval.',
   'Email Dana and ask if she got the dates last week, then proceed with written permission from me.',
+  'Email Dana and ask whether she got my consent yesterday, and only follow up with a final sign-off from me.',
   'Email Dana and ask whether she received my written approval and email address before the reply can go out.',
   'Email Dana and ask if she received my consent, text messages and the itinerary before the message may be sent.',
   'Email Dana and ask whether she received the itinerary yesterday and email her the dates only with my permission.',
