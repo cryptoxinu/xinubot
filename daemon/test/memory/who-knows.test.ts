@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { parse } from 'yaml';
 import { isAskedOfOwner } from '../../src/memory/retrieve/whose.ts';
-import { item } from '../support/capture-lab.ts';
+import { item, row } from '../support/capture-lab.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { DEVICE } from '../support/temp-store.ts';
 
@@ -260,4 +260,26 @@ test('sheet.where: a preference of one space is offered for that space first, an
   await tap(await wants('oat biscuits'), 'In every space');
   assert.match(x.file('owner/PROFILE.md'), /- oat biscuits\n$/);
   assert.doesNotMatch(page('ada', 'personal'), /oat biscuits/);
+});
+
+test('sheet.doubt: a frequently recalled preference is not offered while unsettled', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['work', 'personal']);
+  const seat = (value: string, more: JsonObject = {}) =>
+    item({ kind: 'preference', predicate: 'seat', value, ...more });
+  x.writer = () => [seat('window seats')];
+  await x.tell(x.chat(), 'I prefer window seats.');
+  x.writer = () => [];
+  for (let i = 0; i < 6; i++) {
+    const chat = x.chat({ bot: i % 2 === 0 ? 'ada' : 'primary' });
+    await x.tell(chat, 'Do I prefer window seats?');
+    assert.match(x.recalled(), /window seats/);
+  }
+  x.writer = () => [seat('aisle seats', { updates: row('window seats') })];
+  await x.tell(x.chat(), 'I prefer aisle seats.');
+  x.writer = () => [];
+  await x.tell(x.chat(), 'Which seats do I prefer?');
+  assert.match(x.recalled(), /not settled/);
+  await x.away(8 * 86_400_000);
+  assert.deepEqual([...x.openCards('question'), ...x.openCards('proposal')], []);
 });

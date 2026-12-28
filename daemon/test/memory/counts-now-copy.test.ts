@@ -119,3 +119,11 @@ test('copy.doubt_stays: the doubt outlives an undo and a second forgetting', asy
   await s.goes('forget', 'Bonn');
   assert.match(await s.asked(), MAYBE);
 });
+
+test('copy.sheet: the row restored by a forget is unsure on the sheet', async (t) => {
+  const s = await lab(t);
+  await s.goes('forget', 'Bonn');
+  const page = await s.x.route('GET /memory/search', {}, {}, { query: { space: 'work' } });
+  const current = (page as { items: JsonObject[] }).items.find((i) => i['ref'] === s.idOf('Porto'));
+  assert.equal(current?.['unsure'], true);
+});
