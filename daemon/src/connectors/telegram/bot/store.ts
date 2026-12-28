@@ -171,15 +171,6 @@ const seqsOf = (r: Reader, where: string, params: (string | number)[]): number[]
     .all(params)
     .map((x) => Number(x['seq']));
 
-/** Which of these are kept here, by their ids at the service. */
-export const keptOf = (r: Reader, account: string, chat: string, ids: readonly string[]): string[] =>
-  r
-    .prepare(
-      `SELECT message_id FROM telegram_messages WHERE account_id = ? AND chat_id = ?
-         AND message_id IN (SELECT value FROM json_each(?))`,
-    )
-    .all([account, chat, JSON.stringify(ids)])
-    .map((x) => String(x['message_id']));
 export const dropMessages = (t: Tx, account: string, chat: string, ids: readonly string[]): void =>
   drop(
     t,
