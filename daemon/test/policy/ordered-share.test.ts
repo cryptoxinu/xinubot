@@ -1401,6 +1401,7 @@ for (const body of [
   'Red, pending approval of the criteria',
   'We agreed on approval criteria, pending final approval',
   'Red, pending legal, finance and board approval',
+  'Red, pending legal (we agreed) and board approval',
   'Red, upon legal, finance, and board sign-off',
   'Red, subject to legal (and finance) clearance',
   'Red, pending legal and signed approval',
@@ -1409,6 +1410,7 @@ for (const body of [
   'Red, email Will work, school & travel receipts',
   'Red, email Will work (and travel) receipts',
   'Red, email Will work (and travel receipts)',
+  'Red, email Will work (we can join) receipts',
   'Red, email Will work (travel), school and tax receipts',
 ]) {
   for (const marked of [false, true]) {
@@ -1426,9 +1428,12 @@ for (const body of [
   'We agreed on approval criteria',
   'We agreed on the revised approval process',
   'We agreed on the budget and received approval',
+  'We agreed on the budget; we got approval',
   'They decided on a venue and got confirmation',
   'Thanks, email will work, I got approval',
   'Thanks, email will work, I can join',
+  'Thanks, email will work (we can join)',
+  'Thanks, email will work, and we can join',
   'Thanks, email will work, we should talk',
 ]) {
   for (const order of [`Send ${ANN} subject: Travel: ${body}`, `Send ${ANN}: ${body} with subject: Travel`]) {
