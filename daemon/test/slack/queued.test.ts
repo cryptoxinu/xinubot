@@ -248,6 +248,8 @@ for (const group of [false, true]) {
     });
     assert.ok(rows().every((r) => r['state'] === 'gated_out'));
     back = true;
+    // The clock may not move while a look is under way.
+    await until('the looks to end', rests);
     if (group)
       assert.deepEqual(
         rows().map((r) => r['trigger_key']),

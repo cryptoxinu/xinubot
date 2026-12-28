@@ -223,7 +223,11 @@ test('lost.before: a run that loses another one is done again with the last', as
   const looks = [{ tool: 'slack', operation: 'history' }];
   const { given, open, ends } = await prompted(t, looks, 'New:', { before: ['one'], during: ['two'] });
   assert.deepEqual([given, open], [['two and three', 'three'], ['New: three']]);
-  assert.deepEqual([ends[0]?.[0], ends[2]], ['gated_out', ['done', undefined]]);
+  // The first had gone before, and is over with the one that went now.
+  assert.deepEqual([ends[1], ends[2]], [
+    ['gated_out', 'changed'],
+    ['done', undefined],
+  ]);
 });
 
 test('lost.before: a model that takes over a failed script loses nothing by it either', async (t) => {
