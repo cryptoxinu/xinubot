@@ -127,6 +127,27 @@ test('choice.missing_source: a missing private message does not make the replace
   assert.ok(!mac.applied().some((e) => e.type === 'vault.changed' && e.payload.version === 2));
 });
 
+test('choice.keep_ask: a stale signed version with the right count cannot clear a new reminder', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const first = await save(x.phone, 'made up 4417');
+  const id = itemOf(first);
+  await x.choose(id, 'always');
+  const next = await save(x.phone, 'made up 4418');
+  assert.deepEqual([itemOf(next), next['version']], [id, 2]);
+  assert.deepEqual(await waiting(x.phone), [[id], [id]]);
+  // The signer uses the next choice count, but still has the earlier version on screen.
+  await assert.rejects(x.choose(id, 'ask', { version: first['version'] }), { code: 'conflict' });
+  assert.deepEqual(await waiting(x.phone), [[id], [id]]);
+  await x.choose(id, 'ask');
+  assert.deepEqual(await waiting(x.phone), [undefined, undefined]);
+  await x.choose(id, 'always');
+  for (const choice of ['ask', 'never'] as const) {
+    const answer = await x.choose(id, choice, null);
+    assert.equal((answer['item'] as unknown as VaultItem).choice, choice);
+  }
+});
+
 test('daemon.vault_saved_version: a repeat returns the version of that save after another edit', async (t) => {
   const x = await wholeDaemon(t, []);
   const owner = vaultOwner(x.phone, x.mac.vault);
