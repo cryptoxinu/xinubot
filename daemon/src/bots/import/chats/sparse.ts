@@ -13,42 +13,58 @@ export function openingOf(c: OldChat, day?: string): string {
 
 const nameOf = (source: string, base: string): string => hash('sha256', JSON.stringify([source, base]));
 
-/** A live purge leaves its key in import_items. An older backup can lack both that key and
- * every preceding one. A whole import that was still reading can lack just the last ones.
- * Only the explicit conversation refs or a missing/unfinished import can have such keys. */
-function missingKeys(r: Reader): Set<string> {
+/** A retained key says nothing about the ordinals before it. Count limits applied
+ * after sorting can leave gaps even in a completed import. Include every actual
+ * deleted key. If the restore predates the import or the named message, even an
+ * apparent alias might be a real key: the old ledger did not tag the two kinds. */
+function ledgerKeys(r: Reader): Set<string> {
   const rows = r.prepare(`
     WITH refs AS MATERIALIZED (
       SELECT t.id, j.value AS ref FROM tombstones t, json_each(t.match, '$.refs') j
-      WHERE t.mode = 'purge' AND (j.value GLOB 'och:*' OR j.value GLOB 'imp_*')
-    ), possible AS (
+      WHERE t.mode = 'purge' AND (j.value GLOB 'och:*' OR j.value GLOB 'och_*' OR j.value GLOB 'imp_*')
+    ), uncertain AS (
+      SELECT DISTINCT id FROM refs WHERE
+        (ref GLOB 'imp_*' AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = ref AND i.state = 'ready'))
+        OR (ref GLOB 'och_*' AND NOT EXISTS (SELECT 1 FROM imported_chats c WHERE c.id = ref))
+    ), explicit AS (
       SELECT id, substr(ref, 5, 24) AS chat FROM refs WHERE ref GLOB 'och:*'
-      UNION SELECT refs.id, g.chat FROM refs JOIN imported_chats_gone g ON g.tombstone_id = refs.id
-        WHERE ref GLOB 'imp_*' AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = ref AND i.state = 'ready')
     )
-    SELECT DISTINCT g.chat FROM possible p JOIN imported_chats_gone g
-      ON g.tombstone_id = p.id AND g.chat = p.chat AND g.from_position = 0 AND g.to_position IS NULL
-    WHERE NOT EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g')`);
+    SELECT DISTINCT g.chat FROM imported_chats_gone g
+    WHERE g.tombstone_id IN (SELECT id FROM uncertain)
+       OR (g.tombstone_id, g.chat) IN (SELECT id, chat FROM explicit)
+       OR EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g')`);
   return new Set(rows.all().map((row) => String(row['chat'])));
 }
 
-/** The old writer numbered before sorting by time and taking chatCount. Even the shortest
- * {"turns":[{"role":"a","text":"x"}]} takes over 32 bytes beside the text. A JSONL file
- * can also have one group of loose messages for that id. */
-const MIN_BYTES = 32;
+/** Even {"turns":[{"role":"a","text":"x"}]} needs over 32 bytes beside
+ * the words. Each repeated id costs at least ,"id":0. A timestamp other
+ * than a file day also needs a field. Numbers may use exponent notation.
+ * Allow one further group of loose messages in a JSONL file. */
+function lastOrdinal({ id, said }: OldChat): number {
+  const first = said[0]!;
+  const on = first.on;
+  const when =
+    on === undefined || /^\d{4}-\d{2}-\d{2}$/.test(on)
+      ? 0
+      : 6 + (Number.isFinite(Number(on)) ? 1 : Buffer.byteLength(on));
+  const bytes = 32 + Buffer.byteLength(first.text) + (id === undefined ? 0 : 7) + when;
+  return Math.floor(LIMITS.chatFile / bytes);
+}
+
 const YIELD_AFTER = 2_000;
 
-/** Recover only missing ledger keys. Keep matches by opening for the rest of the folder,
+/** Recover sparse ledger keys. Keep matches by opening for the rest of the folder,
  * including a second file with the same id. Never run a database query per possible ordinal. */
 export class SparseKeys {
   readonly #missing: Set<string>;
   readonly #found = new Map<string, string[]>();
   readonly #checked = new Set<string>();
   readonly #keyed: (text: string) => string;
-  #room: number = LIMITS.chatsCounted;
+  // Charge the fixed-size digest work, not a long path on every ordinal.
+  #room = Math.floor(LIMITS.chatsCounted / 64);
 
   constructor(r: Reader) {
-    this.#missing = missingKeys(r);
+    this.#missing = ledgerKeys(r);
     this.#keyed = digests(r);
   }
 
@@ -62,13 +78,16 @@ export class SparseKeys {
     turn: () => void,
   ): Promise<boolean> {
     if (!this.#missing.size) return true;
-    const pending = new Map<string, { base: string; source: string; bytes: number }>();
+    const pending = new Map<string, { base: string; sources: Map<string, string>; last: number }>();
     for (const c of all) {
       const opening = openingOf(c, day);
-      const bytes = MIN_BYTES + Buffer.byteLength(c.said[0]?.text ?? '');
+      const last = lastOrdinal(c);
       const add = (source: string, base: string): void => {
         const name = nameOf(source, base);
-        if (!this.#checked.has(name)) pending.set(name, { base, source, bytes });
+        if (this.#checked.has(name)) return;
+        const work = pending.get(base) ?? { base, sources: new Map<string, string>(), last };
+        work.sources.set(name, source);
+        pending.set(base, work);
       };
       add(path, opening);
       if (c.id !== undefined) {
@@ -78,37 +97,47 @@ export class SparseKeys {
     }
     // Use the wire form of Keys.of with the common prefix hashed once, outside the read
     // transaction. Visit all openings at each ordinal before going on to the next.
-    const work = [...pending].map(([name, { base, source, bytes }]) => ({
-      name,
+    const suffix = '",' + JSON.stringify('chat:' + space) + ']';
+    const work = [...pending.values()].map(({ base, sources, last }) => ({
       prefix: createHash('sha256').update(base),
-      source,
-      last: Math.floor(LIMITS.chatFile / bytes),
+      paths: [...sources].map(([name, source]) => {
+        const start = '[' + JSON.stringify(source) + ',"';
+        const prefix = start.length > 128 ? createHash('sha256').update(start) : null;
+        return { name, start, prefix };
+      }),
+      last,
     }));
     let tried = 0;
     for (let n = 0; work.length > 0; n++) {
       for (let i = work.length - 1; i >= 0; i--) {
         const item = work[i];
         if (!item) continue;
-        if (++tried % YIELD_AFTER === 0) {
-          await othersFirst();
-          turn();
-        }
         const inner = item.prefix
           .copy()
           .update(n ? String(n) : '')
           .digest('hex');
-        const wire = JSON.stringify([item.source, inner, 'chat:' + space]);
-        this.#room -= Buffer.byteLength(wire);
-        if (this.#room < 0) return false;
-        const key = this.#keyed(hash('sha256', wire));
-        if (this.#missing.delete(shortOf(key))) {
-          const hits = this.#found.get(item.name) ?? [];
-          hits.push(key);
-          this.#found.set(item.name, hits);
-          if (!this.#missing.size) return true;
+        for (const { name, start, prefix } of item.paths) {
+          if (--this.#room < 0) return false;
+          if (++tried % YIELD_AFTER === 0) {
+            await othersFirst();
+            turn();
+          }
+          const digest = prefix
+            ? prefix
+                .copy()
+                .update(inner + suffix)
+                .digest('hex')
+            : hash('sha256', start + inner + suffix);
+          const key = this.#keyed(digest);
+          if (this.#missing.delete(shortOf(key))) {
+            const hits = this.#found.get(name) ?? [];
+            hits.push(key);
+            this.#found.set(name, hits);
+            if (!this.#missing.size) return true;
+          }
+          if (n === item.last) this.#checked.add(name);
         }
         if (n === item.last) {
-          this.#checked.add(item.name);
           const last = work.pop();
           if (last !== undefined && i < work.length) work[i] = last;
         }

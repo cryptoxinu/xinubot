@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Reader } from '../../../engine/rows.ts';
 import { namesToAsk, openingNames } from './begins.ts';
 import type { SeenChat } from './counted.ts';
-import { goneOf, isAnyGone, isIn, shortOf } from './gone.ts';
+import { type Span, goneOf, isAnyGone, shortOf } from './gone.ts';
+import { Prefixes } from './prefixes.ts';
 import { Reach, asRead } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
 
@@ -52,7 +53,8 @@ export class Claims {
   }
 }
 
-interface Branch {
+export interface Branch {
+  omit?: boolean;
   opening: string;
   missing: readonly string[];
   idOpening: string | null;
@@ -64,115 +66,112 @@ interface Branch {
 
 type Keys = Pick<Branch, 'byId' | 'byPath'>;
 type Mark = Pick<SeenChat, 'key' | 'count' | 'digest'> & { counted?: boolean };
-type Slot = Keys & { ids: string[]; marks: Mark[] };
+type Slot = Keys & { ids: string[]; marks: Mark[]; positions: Map<string, Span[]> };
+const only = (key: string): Keys => ({ byId: null, byPath: key });
 
-/** A full digest cannot identify a shorter export. Only after the full matches, compare with the
- * surviving messages, never a count alone or just the last checkpoint before the file ends. */
-function matchShorter(
-  r: Reader,
-  group: Branch[],
-  slots: Slot[],
-  originals: ReadonlyMap<string, readonly OldMessage[]>,
-  free: Set<Slot>,
-  assigned: Map<Branch, Keys>,
-): void {
-  const pending = group.filter((b) => !assigned.has(b)).sort((a, b) => b.said.length - a.said.length);
-  if (pending.length === 0) return;
-  const rows = r.prepare(
-    'SELECT position, speaker, text, said_at FROM imported_chats WHERE chat = ? AND position < ?',
-  );
-  for (const slot of slots) {
-    for (const { key, count, digest, counted } of slot.marks) {
-      if (counted) continue;
-      const original = originals.get(digest);
-      const shorter = (b: Branch): boolean => !assigned.has(b) && b.said.length < count;
-      const longest = pending.find(shorter);
-      if (longest === undefined) continue;
-      const gone = goneOf(r, key);
-      if (!free.has(slot) && gone.length === 0) continue;
-      const kept = new Map(rows.all([key, longest.said.length]).map((row) => [Number(row['position']), row]));
-      for (const b of pending) {
-        if (!shorter(b)) continue;
-        const crosses = gone.some((span) => span.from < b.said.length);
-        if (!crosses && !free.has(slot)) continue;
-        const agrees = b.said.every((m, n) => {
-          // A copy verified against the saved digest can distinguish a different answer
-          // even at a blank. Without one the blank must remain ambiguous.
-          if (original && isIn(gone, n)) return original[n]?.text === m.text;
-          const row = kept.get(n);
-          if (row === undefined) return isIn(gone, n);
-          if (row['speaker'] !== m.who || (m.at !== null && row['said_at'] !== m.at)) return false;
-          return row['text'] === m.text || (row['text'] === '' && isIn(gone, n));
-        });
-        if (!agrees) continue;
-        // Even beside the full copy, a shorter copy crossing an erasure must use the very same
-        // key. Neither another ordinal nor its alternative path carries the positional bar.
-        assigned.set(b, crosses ? { byId: null, byPath: key } : slot);
-        if (!crosses) free.delete(slot);
-      }
-    }
-  }
-}
-
-/** A new answer may now stand where a surviving one used to be. Reserve the surviving keys before
- * handing out the remaining positions. Match the longest saved prefix, also when the answer went on. */
+/** Exact answers have first claim. A positional deletion, unlike an ordinary ordinal, is
+ * not consumed by that claim. Every copy with that digest must observe the same positions. */
 function matchKept(
   r: Reader,
   group: Branch[],
   free: Set<Slot>,
   assigned: Map<Branch, Keys>,
-  allowExtensions: boolean,
+  barred: boolean,
 ): void {
-  const byDigest = new Map<string, Slot[]>();
-  const lengths = new Set<number>();
-  for (const slot of free) {
-    for (const { count, digest, counted } of slot.marks) {
-      // A pending list is no proof that an ambiguous continuation was ever kept.
-      if (counted && !allowExtensions) continue;
-      lengths.add(count);
-      const slots = byDigest.get(digest) ?? [];
-      slots.push(slot);
-      byDigest.set(digest, slots);
+  const saved = [...free];
+  const unknown = new Set<string>();
+  for (const slot of saved) {
+    for (const key of slot.positions.keys()) {
+      if (!slot.marks.some((m) => !m.counted && m.key === key)) unknown.add(key);
     }
   }
-  if (lengths.size === 0) return;
-  const saved = [...free];
-  const originals = new Map<string, readonly OldMessage[]>();
-  for (const branch of group) {
-    if (assigned.has(branch) || !lengths.has(branch.said.length)) continue;
-    const digest = new Reach(branch.said).to(branch.said.length).digest(r);
-    const exact = byDigest.get(digest)?.find((slot) => free.has(slot));
-    if (exact === undefined) continue;
-    originals.set(digest, branch.said);
-    assigned.set(branch, exact);
-    free.delete(exact);
+
+  type Choice = { slot: Slot; key: string };
+  const byDigest = new Map<string, Choice[]>();
+  const protectedBy = new Map<string, Choice>();
+  const lengths = new Set<number>();
+  for (const slot of saved) {
+    for (const { key, count, digest, counted } of slot.marks) {
+      // The waiting list is no proof that a suspect branch survived an older purge.
+      if (counted && (barred || unknown.size)) continue;
+      lengths.add(count);
+      const choices = byDigest.get(digest) ?? [];
+      const choice = { slot, key };
+      choices.push(choice);
+      byDigest.set(digest, choices);
+      if (!counted && slot.positions.has(key)) protectedBy.set(digest, choice);
+    }
   }
-  if (!allowExtensions) return matchShorter(r, group, saved, originals, free, assigned);
-  const extensions = new Map<Branch, Slot[][]>();
+
+  const originals = new Map<string, readonly OldMessage[]>();
+  const extensions = new Map<Branch, string[]>();
   const counts = [...lengths].sort((a, b) => a - b);
+  const claim = (branch: Branch, digest: string): boolean => {
+    const protectedChoice = protectedBy.get(digest);
+    const choices = byDigest.get(digest);
+    if (!choices) return false;
+    while (choices.length && !free.has(choices.at(-1)!.slot)) choices.pop();
+    const match = protectedChoice ?? choices.pop();
+    if (!match) return false;
+    assigned.set(branch, protectedChoice ? only(match.key) : match.slot);
+    free.delete(match.slot);
+    return true;
+  };
   for (const branch of group) {
     if (assigned.has(branch)) continue;
-    const read = new Reach(branch.said);
-    const choices: Slot[][] = [];
+    const { said } = branch;
+    const read = new Reach(said);
+    const choices: string[] = [];
     for (const count of counts) {
-      if (count >= branch.said.length) break;
+      if (count > said.length) break;
       const digest = read.to(count).digest(r);
-      const slots = byDigest.get(digest);
-      if (slots === undefined) continue;
-      originals.set(digest, branch.said);
-      choices.push(slots);
+      if (!byDigest.has(digest)) continue;
+      originals.set(digest, said);
+      if (count === said.length) claim(branch, digest);
+      else if (!barred && !unknown.size) choices.push(digest);
     }
-    if (choices.length > 0) extensions.set(branch, choices);
+    if (choices.length && !assigned.has(branch)) extensions.set(branch, choices);
   }
-  matchShorter(r, group, saved, originals, free, assigned);
+
+  // A full copy can identify even a blank. Without it compare the surviving rows
+  // at their actual positions. Never scan all pending branches for each saved mark.
+  const pending = group.filter((b) => !assigned.has(b));
+  if (!pending.length) return;
+  const prefixes = new Prefixes(pending, saved.length);
+  for (const slot of saved) {
+    for (const { key, count, digest, counted } of slot.marks) {
+      if (counted) continue;
+      const gone = slot.positions.get(key) ?? [];
+      if (!free.has(slot) && !gone.length) continue;
+      const complete = prefixes.match(r, key, count, gone, originals.get(digest), (b, crosses) => {
+        if (assigned.has(b) || (!crosses && !free.has(slot))) return;
+        assigned.set(b, crosses ? only(key) : slot);
+        free.delete(slot);
+      });
+      if (!complete) {
+        for (const b of pending) if (!assigned.has(b)) b.omit = true;
+        return;
+      }
+    }
+  }
+  if (barred) return;
   for (const [branch, choices] of extensions) {
     if (assigned.has(branch)) continue;
-    let match: Slot | undefined;
-    for (const slots of choices) match = slots.find((slot) => free.has(slot)) ?? match;
-    if (match === undefined) continue;
-    assigned.set(branch, match);
-    free.delete(match);
+    for (const digest of choices.reverse()) if (claim(branch, digest)) break;
   }
+
+  // A restore may leave only a position, without even one surviving message.
+  // One chain of overlapping copies can share that key. Divergent chains or
+  // several orphaned keys give no way to tell which one to write.
+  if (!unknown.size) return;
+  const remaining = pending.filter((b) => !assigned.has(b));
+  const [key] = unknown;
+  const claims = new Claims();
+  if (key === undefined || unknown.size > 1 || remaining.some((b) => !claims.takes(key, b.said))) {
+    for (const b of remaining) b.omit = true;
+    return;
+  }
+  for (const b of remaining) assigned.set(b, only(key));
 }
 
 /** A backup may predate every key in a whole-import purge. Only an actual opening mark on
@@ -226,9 +225,14 @@ export function matchBranches(
       const prior = seen.get(key);
       if (prior !== undefined) marks.push({ ...prior, counted: true });
     }
-    return { byId, byPath, ids: purges(keys.map(shortOf)), marks };
+    const positions = new Map<string, Span[]>();
+    for (const key of keys) {
+      const gone = goneOf(r, key).filter((span) => span.from !== 0 || span.to !== null);
+      if (gone.length) positions.set(key, gone);
+    }
+    return { byId, byPath, ids: purges(keys.map(shortOf)), marks, positions };
   };
-  const vacant = (s: Slot): boolean => s.ids.length === 0 && s.marks.length === 0;
+  const vacant = (s: Slot): boolean => s.ids.length === 0 && s.marks.length === 0 && !s.positions.size;
   for (const group of Map.groupBy(branches, (b) => b.opening).values()) {
     const first = group[0];
     if (first === undefined) continue;
@@ -241,11 +245,11 @@ export function matchBranches(
       if (vacant(extra)) break;
       slots.push(extra);
     }
-    const whole = slots.some((s) => s.ids.length > 0);
-    if (!first.missing.length && (slots.length < 2 || !whole)) {
-      // A single erased message is enough to bind overlapping exports to the same key.
-      if (slots.length < 2 || !slots.some((s) => s.marks.some((m) => goneOf(r, m.key).length > 0))) continue;
-    }
+    // Recovered ordinals need not be contiguous. Include their actual keys without
+    // materialising every empty slot between them or assigning an alternate path.
+    const present = new Set(slots.flatMap((s) => [s.byId, s.byPath]));
+    for (const key of first.missing) if (!present.has(key)) slots.push(slotOf(only(key)));
+    if (!slots.some((s) => s.positions.size || s.ids.length)) continue;
     // Keep the original slots intact until every removed branch has claimed one. A swap can move
     // a second removed key into a slot we have already visited.
     const free = new Set(slots);
@@ -281,8 +285,8 @@ export function matchBranches(
     // With no opening evidence an unmatched answer could be the removed one at any position.
     // Route it through the actual barred key, never a fresh ordinal or the alternative path key.
     const barred = assigned.size < group.length ? keyOnly(r, slots, first) : undefined;
-    matchKept(r, group, free, assigned, barred === undefined);
-    for (const slot of free) if (slot.marks.length > 0) free.delete(slot);
+    matchKept(r, group, free, assigned, barred !== undefined);
+    for (const slot of free) if (!vacant(slot)) free.delete(slot);
     for (const [index, branch] of group.entries()) {
       if (barred !== undefined) break;
       const own = slots[index];

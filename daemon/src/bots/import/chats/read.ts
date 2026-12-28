@@ -17,7 +17,7 @@ import {
   whyEnded,
 } from '../types.ts';
 import { beginsOf, legacyLengths, retainedLengths, talkOf } from './begins.ts';
-import { Claims, matchBranches } from './claims.ts';
+import { type Branch, Claims, matchBranches } from './claims.ts';
 import {
   type Counted,
   NOTHING_SEEN,
@@ -458,9 +458,11 @@ export class OldChats {
       if (this.#keeps) this.#isPartial = true;
       return await take(f, [], talks.length);
     }
-    const chats = (await this.#named(f, talks)).sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
+    const { chats, omitted } = await this.#named(f, talks);
+    if (omitted && this.#keeps) this.#isPartial = true;
+    chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     this.#talks.set(entry.path, this.#talksOf(chats));
-    return await take(f, chats.slice(0, room), Math.max(0, chats.length - room));
+    return await take(f, chats.slice(0, room), omitted + Math.max(0, chats.length - room));
   }
 
   /**
@@ -469,7 +471,7 @@ export class OldChats {
    * writes it, or without one the day in the name of the file. One without an id, or without any time, is known by where
    * it stood instead. The noon that is made of such a day is only shown: it moves with the clock that the owner lives by.
    */
-  async #named(f: Sorted, all: readonly OldChat[]): Promise<Named[]> {
+  async #named(f: Sorted, all: readonly OldChat[]): Promise<{ chats: Named[]; omitted: number }> {
     const { path, at: written } = f.entry;
     const day = dayOfName(path);
     const ofFile = day === undefined ? null : middayOf(day, this.#p.zone);
@@ -494,7 +496,9 @@ export class OldChats {
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
       const recovered = new Map<string, string[]>();
-      const keyed = all.map((c, index) => {
+      const counted = this.#p.counted?.get(path)?.chats ?? [];
+      const order = new Map(counted.map((c, i) => [c.key, i]));
+      const keyed: Branch[] = all.map((c, index) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
         const begins = openingOf(c, day);
@@ -505,8 +509,7 @@ export class OldChats {
         if (c.id !== undefined && first.on === undefined) {
           const undated = openingOf(c);
           const old = keyOf('', undated);
-          const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
-          if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
+          if (order.has(old) || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
             byId = old;
             idOpening = undated;
           }
@@ -517,16 +520,21 @@ export class OldChats {
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
-      matchBranches(r, keyed, this.#p.counted?.get(path)?.chats ?? [], ({ opening, idOpening }, n) => ({
+      matchBranches(r, keyed, counted, ({ opening, idOpening }, n) => ({
         byPath: chats.keyOf(r, path, opening + n),
         byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
       }));
       const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
       for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
       chats.open(openings);
-      const named = all.map((c, n) => {
+      let omitted = 0;
+      const named = all.flatMap((c, n) => {
+        if (keyed[n]?.omit) {
+          omitted++;
+          return [];
+        }
         const { byPath, byId, begins } = keyed[n] as (typeof keyed)[number];
-        const key = byId === null ? byPath : this.#keyFor(r, path, { byId, byPath, said: c.said });
+        const key = byId === null ? byPath : this.#keyFor(r, order, { byId, byPath, said: c.said });
         this.#met.add(key);
         const said = c.said.map((m) => (m.at === null && ofFile !== null ? { ...m, at: ofFile } : m));
         const last = said.reduce<number | null>((l, m) => (m.at === null ? l : Math.max(l ?? 0, m.at)), null);
@@ -541,7 +549,7 @@ export class OldChats {
       for (const c of named) {
         if (c.said.length > (longest.get(c.key)?.said.length ?? 0)) longest.set(c.key, c);
       }
-      return [...longest.values()];
+      return { chats: [...longest.values()], omitted };
     });
   }
   /**
@@ -551,12 +559,14 @@ export class OldChats {
    */
   #keyFor(
     r: Reader,
-    path: string,
+    order: ReadonlyMap<string, number>,
     { byId, byPath, said }: { byId: string; byPath: string; said: readonly OldMessage[] },
   ): string {
-    const { chats, counted } = this.#p;
-    const seen = counted?.get(path)?.chats.find((c) => c.key === byPath || c.key === byId);
-    if (seen !== undefined) return seen.key;
+    const { chats } = this.#p;
+    const pathIndex = order.get(byPath) ?? Infinity;
+    const idIndex = order.get(byId) ?? Infinity;
+    if (pathIndex < idIndex) return byPath;
+    if (idIndex < Infinity) return byId;
     const isThere = chats.isKnown(r, byPath);
     if (chats.isKnown(r, byId)) {
       // The owner had it removed, and nobody can say any more what it was.
