@@ -251,9 +251,10 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[]): voi
   );
   for (const row of rows) {
     const id = String(row['id']);
-    // One that is read says it at its end, and of one that goes itself nothing is said.
-    if (row['state'] === 'reading' || refs.includes(id)) continue;
+    if (refs.includes(id)) continue;
+    // Even a reader must let go now, or fillArchives can reconnect it to another space's upload on restart.
     forgetInput(t, blobs, id);
+    if (row['state'] === 'reading') continue;
     const report = JSON.parse(String(row['report'])) as Partial<ImportReport>;
     if (report.items === undefined) continue;
     t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
