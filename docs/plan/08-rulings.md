@@ -7877,8 +7877,14 @@ L42e builds and measures it; every lane holds it.
    `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
    that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
    It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). "Take over" keeps every draft of a bot in that conversation back for 7
-   days or until the owner sends one there.
+   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
+   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
+   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
+   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
+   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
+   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
+   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -7891,7 +7897,7 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b), `own_voice.*`,
-`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `daemon.who_writes`.
+`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `who.waits`, `daemon.who_writes`.
 
 **R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
 forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
@@ -10577,12 +10583,12 @@ asked: reminders, trackers, the house, the models in use. A sentence that is onl
 with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in
 it was heard by nobody.
 
-1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("and",
-   "then", "also", "but", "or", "please", in the languages that code reads), no sign that does ("," ";" ":" a dash between
-   spaces, a second sentence), and at most 12 words. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and
-   every handler with such a place asks it. No handler has a list of its own.
-2. **In doubt the model reads all of it.** "Buy milk and eggs" does too. That costs one request; an order that is lost in
-   silence costs more.
+1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("then",
+   "also", "but", "or", "please"), no sign that does ("," ";" ":" a dash between spaces, a second sentence), no order behind
+   the first one ("call the bank and book a table"), and at most 12 words. "And" alone is no such word: "buy milk and eggs"
+   is one thing. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and every handler with such a place asks
+   it. No handler has a list of its own.
+2. **In doubt the model reads all of it.** That costs one request; an order that is lost in silence costs more.
 3. **Two times are no time.** A sentence that names another day and also "tonight" or "this evening" is left to the model.
 4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
 
@@ -10603,3 +10609,35 @@ twice the tokens, so a bot that had been given nothing wrong could not begin a c
 4. **The rest of the window gives way.** What a compaction keeps is measured against the real size of the fixed part.
 
 *Tests:* `prefix.long`, `limits`, `rules.room`, `rules.whole`, `rules.every_way`, `daemon.long_texts`.
+
+**R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
+thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
+is removed opens nothing to another. But nobody loses sight of such a thing without being told.
+
+1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
+   that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known. The
+   audit log keeps its rows about such a thing from the others too, also once it is removed.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it. It says
+   the same before a device unpairs itself. When the number does not come it says that it is not known, and the device can
+   go all the same: a lost one does not wait. A command line and a device in question are not told it.
+3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
+   when there is another one. The list of the vault says it for as long as it is so.
+4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
+   the same ones any more nothing is shown, and the owner looks again. While its device is there nothing of it can be shown
+   this way. The talk stays closed, and so does every stand-in in it.
+5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
+   saved, without its chip. The answer tells a thing that another device shows from one that none does (`unseen`), so that
+   nobody is sent to a device that is gone.
+6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+7. **"Always" ends with the key that signed it, and the owner is told once** (`vault_device_gone`). A key that may count
+   again, as while Xinu Host is silent, ends nothing. What a device signed that was never the owner's is not offered to
+   them as what they chose before. Xinu Host can still open such a thing, so when no device opens the vault and a new key
+   begins it again, that key opens it.
+8. **What a device left that was never the owner's is counted apart** (`notYours`), and the notice says where it came from.
+   Throwing it away comes first, unseen and without a signature. Showing it stays possible, by signature. What the owner
+   gave as well, on any device of theirs, is theirs and never among these.
+9. **All of this holds before the vault is set up,** as the vault keeps things from the first start.
+
+*Tests:* `daemon.vault_unseen`, `vault.unseen` (five), `vault.not_yours` (four), `devices.work`, `audit.hidden`, `migration.vault_lost_source` (from 196 and from 205),
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`, `choice.device_gone`
+(three), `migration.vault_device_gone`.

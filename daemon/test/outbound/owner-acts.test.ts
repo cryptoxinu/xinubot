@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { Visibility } from '../../src/gateway/private.ts';
+import { messageOf as pushOf } from '../../src/gateway/push/words.ts';
 import type { ProposedAction } from '../../src/policy/types.ts';
 import { type OrderAnswer, ownerOrder } from '../../src/voices/owner-acts.ts';
 import {
@@ -16,6 +18,8 @@ import {
 import { calls, says } from '../support/loop-lab.ts';
 import { MIRA, type OutboundTest, outboundStart, toMira } from '../support/outbound-start.ts';
 import { race } from '../support/race.ts';
+import { DEVICE } from '../support/temp-store.ts';
+import { speaks } from '../support/who-asks.ts';
 
 const REVIEW = { ...IF_ALLOWED, intent: 'review' };
 const MINE = 'I will tell you myself on Monday.';
@@ -154,6 +158,23 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   const last = await x.mail(IF_ALLOWED, { said: LATER });
   const why = String(x.card(last).body.notSent);
   assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1], why);
+});
+
+test('owner.told: the next one waits because they put one away, and they are told of it at once, with the reason', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  const first = await x.mail(REVIEW);
+  await x.tap(first, { action: 'discard', rev: first.rev });
+  const next = await x.mail(IF_ALLOWED, { said: LATER });
+  held(x);
+  assert.ok(speaks(x, next), 'although the work may only fill the inbox');
+  const line = (d: typeof next): string | undefined =>
+    x.store.readTx((r) => pushOf(r, `card:${d.cardId}`, new Visibility(r, DEVICE), () => undefined))?.body;
+  assert.equal(
+    line(next),
+    `Xinu Bot did not send this by itself. You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself. ${x.card(next).body.text}`,
+  );
 });
 
 test('owner.rewrite: only after a word of the owner may a bot write over them, and it never sends that itself', async (t) => {

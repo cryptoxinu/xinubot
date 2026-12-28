@@ -75,6 +75,51 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       VaultCall.all(content { $0.isSetUp = false }, devices, canApprove: true).isEmpty)
   }
 
+  /// Also before the set-up and where nothing opens: the things are saved all the same (R-691).
+  @Test func whatNoDeviceSeesIsSaidOnEveryone() throws {
+    let hidden = { (setUp: Bool, opens: Bool) in
+      content {
+        ($0.isSetUp, $0.opens) = (setUp, opens)
+        $0.unseen = VaultUnseen(items: 2, digest: "ab")
+      }
+    }
+    for (setUp, opens) in [(true, true), (true, false), (false, false)] {
+      let calls = VaultCall.all(hidden(setUp, opens), devices, canApprove: false)
+      #expect(calls == [.unseen(2)] && calls[0].route?.surface == VaultUnseenSheet.id)
+      #expect(calls[0].words.title == "2 things can’t be seen on any device")
+    }
+    #expect(VaultCall.all(VaultContent(), devices, canApprove: true).isEmpty, "nothing is read yet")
+    #expect(UnseenView.line(1, mayShow: false).hasSuffix("on a device that can approve."))
+    let notice = NoticeCard(
+      code: "vault_unseen", text: "", actions: [.open, .ack],
+      opens: NoticePlace(place: .vaultUnseen))
+    guard case .open(let surface, _)? = NoticeModule.actions(notice, CardStatus()).first?.effect
+    else {
+      Issue.record("it answers instead")
+      return
+    }
+    #expect(surface == VaultUnseenSheet.id && Catalog(registrations).hasSurface(surface))
+  }
+
+  /// It says where they came from, and comes before what was the owner's.
+  @Test func whatAStrangerLeftIsSaidAsThat() {
+    let left = content {
+      $0.isSetUp = false
+      ($0.unseen, $0.notYours) = (
+        VaultUnseen(items: 2, digest: "ab"), VaultUnseen(items: 1, digest: "cd")
+      )
+    }
+    let calls = VaultCall.all(left, devices, canApprove: false)
+    #expect(calls == [.notYours(1), .unseen(2)])
+    #expect(calls[0].words.title == "One thing came from a device that wasn’t yours")
+    #expect(calls.map(\.route?.surface) == [VaultUnseenSheet.id, VaultUnseenSheet.id])
+    #expect(calls[0].route != calls[1].route)
+    #expect(UnseenView.strangeLine(1, mayShow: true).contains("throw it away. If you want to look"))
+    // Only what another device still shows is to be looked for there.
+    #expect(VaultWords.savedUnseen != VaultWords.savedElsewhere)
+    #expect(!VaultWords.savedUnseen.contains("another"))
+  }
+
   @Test func onlyAReadyKeyIsOfferedForRecovery() throws {
     for known in [devices, []] {
       let ready = content { $0.opens = false }
@@ -123,6 +168,14 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(call(["a"]) == .turnOn(2, .both))
     #expect(call(["a", "b"])?.words.line.contains("new values") == true)
     #expect(VaultCall.turnOn(1, .newValue).words.line.hasPrefix("It has a new value"))
+    let gone = { (gone: Set<ItemId>) in
+      VaultCall.all(
+        content { ($0.wereAlways, $0.deviceGone) = (["a", "b"], gone) }, devices, canApprove: true
+      ).first
+    }
+    #expect(gone(["a", "b"]) == .turnOn(2, .deviceGone) && gone(["a"]) == .turnOn(2, .several))
+    #expect(
+      VaultCall.turnOn(1, .deviceGone).words.line.hasPrefix("The device you approved it on was"))
   }
 
   /// "Removed" never claims more than is certain: a backup goes once a newer one was checked, and a disk can stay away for
@@ -304,6 +357,21 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       })
   }
 
+  /// The longest reason, over the list and on the page that it opens.
+  @Test(arguments: Self.sizes) func deviceGone(size: DynamicTypeSize) {
+    var items = DemoVault.items(now: now).filter { $0.choice == .always }
+    for index in items.indices { items[index].choice = .ask }
+    let shown = Array(items.prefix(1))
+    expectAlike(
+      "device-gone", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.turnOn(3, .deviceGone)], read: {}) { _ in }
+        TurnOnView(
+          items: shown, left: [], unticked: [], why: .deviceGone, name: \.capitalized,
+          keepAsking: { _ in }, tick: { _ in })
+      })
+  }
+
   @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {
     expectAlike(
       "copy", size,
@@ -315,6 +383,26 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
         typed: .constant(Typed()),
         saved: CopyView.Saved(
           name: "Vault 2026-12-25.age", folder: "Downloads", count: 6, left: ["Alarm"])))
+  }
+
+  @Test(arguments: Self.sizes) func unseen(size: DynamicTypeSize) {
+    expectAlike(
+      "unseen", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.unseen(3)], read: {}) { _ in }
+        UnseenView(count: 3, mayShow: true)
+        UnseenView.button(3) {}
+      })
+  }
+
+  @Test(arguments: Self.sizes) func notYours(size: DynamicTypeSize) {
+    expectAlike(
+      "not-yours", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.notYours(1)], read: {}) { _ in }
+        UnseenView(count: 1, mayShow: true, isStrange: true)
+        StrangeActs(count: 1, show: {}) {}
+      })
   }
 
   @Test(arguments: Self.sizes) func calls(size: DynamicTypeSize) {

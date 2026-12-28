@@ -165,10 +165,13 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []]);
 
   // The work has gone on, and the question is a card that the owner answers in their own words.
-  assert.deepEqual(await x.over('news', 1), [TOLD_NOTHING], d.lines.slice(-8).join(''));
+  assert.deepEqual(await x.over('news', 1), ['done'], d.lines.slice(-8).join(''));
   const [asked, ...more] = d.rows("SELECT id, body FROM cards WHERE kind = 'question' AND state = 'open'");
   assert.equal(more.length, 0);
-  assert.match(String(asked?.['body']), /What you type here is sent to Dana.* as written/);
+  assert.match(
+    String(asked?.['body']),
+    /What you type here is sent to Dana.* as written\. A message to them waits until you have answered\./,
+  );
   const words = 'Ha, no. It is me, Sam!  See you at the lake';
   await d.phone.change('POST', `/cards/${String(asked?.['id'])}/answer`, { answer: { text: words } });
   const own = (): string =>
@@ -184,20 +187,19 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   );
   assert.equal(mail?.text.trim(), words, 'word for word, with nothing before it and nothing behind it');
 
-  // They have answered there, and the draft of before has run out by itself. The next one goes.
-  d.store.tx((t) => {
-    t.prepare("UPDATE drafts SET state = 'expired' WHERE state = 'open'").run();
-    t.prepare("UPDATE cards SET state = 'expired' WHERE kind = 'draft' AND state = 'open'").run();
-  });
+  // The mailbox shows it a while later. Then the mail that has waited goes by itself, once.
   mails.box(samAtWork).sent({
-    ...{ id: 'm-3', thread: 't-2', at: d.host.clock.now(), subject: 'Re: One question', text: 'It is me.' },
+    ...{ id: 'm-3', thread: 't-2', at: d.host.clock.now(), subject: 'Re: One question', text: words },
     to: [`Dana <${DANA}>`],
   });
-  x.writesNew();
-  await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
-  await until('it is over', () => mails.taken.length > 1 || held() !== undefined);
-  assert.equal(held(), undefined);
+  assert.notEqual(held(), undefined);
+  await d.waited(5 * MINUTE + 1000);
+  await until('it has gone', () => held() === undefined);
+  await until('it has arrived', () => mails.taken.length > 1);
+  assert.ok(mails.taken[1]?.text.includes(WROTE));
+  await d.waited(5 * MINUTE + 1000);
   assert.equal(mails.taken.length, 2, d.lines.slice(-8).join(''));
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'"), []);
 });
 
 /**

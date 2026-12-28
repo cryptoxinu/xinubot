@@ -1,6 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
-import { WHO_WRITES } from '../gateway/asked.ts';
+import { WHO_WRITES, isWaitingDraft } from '../gateway/asked.ts';
 import type {
   AttentionChannel,
   AttentionItem,
@@ -33,7 +33,9 @@ const ALWAYS: Readonly<Record<string, true | ((r: Reader, i: AttentionItem) => b
   ...{ approval: true, challenge: true, sign_in: true, device: true },
   // Somebody waits to hear from the owner whether a person writes to them, and no bot answers it.
   question: (_, i) => i.class === WHO_WRITES,
+  // The run of one that waits for their word goes on, so nothing else would tell them that it has not gone.
   draft: (r, i) =>
+    isWaitingDraft(r, i.id) ||
     r
       .prepare(
         `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id

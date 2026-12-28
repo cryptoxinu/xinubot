@@ -14,10 +14,13 @@ struct Unpair: View {
   @State private var isBusy = false
   @State private var open: [OpenDevice] = []
   @State private var asksWhose = false
+  /// So many things in the vault can be seen on this device alone. Nil: it is not known.
+  @State private var onlyHere: Int?
+  @Environment(Client.self) private var client: Client?
 
   var body: some View {
     WordButton(isBusy ? "One moment" : "Unpair this \(Compat.deviceWord)", .danger, id: id) {
-      asks = true
+      ask()
     }
     .frame(minHeight: Size.touch)
     .disabled(isBusy)
@@ -26,13 +29,34 @@ struct Unpair: View {
       titleVisibility: .visible
     ) {
       Button("Remove everything", role: .destructive) { go([]) }
+      if onlyHere == nil { Button("Look again") { ask() } }
     } message: {
-      Text(
-        "What you have not sent yet is lost. Your bots and your talks stay on the Mac. If it cannot be reached now, remove this \(Compat.deviceWord) there too."
-      )
+      Text(verbatim: Self.message(onlyHere: onlyHere))
     }
     .sheet(isPresented: $asksWhose) {
       WhosePage(devices: open, isBusy: isBusy, done: go) { asksWhose = false }.sheetLook()
+    }
+  }
+
+  /// First what nobody would find out afterwards.
+  static func message(onlyHere: Int?) -> String {
+    let always =
+      "What you have not sent yet is lost. Your bots and your talks stay on the Mac. If it cannot be reached now, remove this \(Compat.deviceWord) there too."
+    guard let onlyHere else {
+      return "\(VaultWords.notCounted(on: "this \(Compat.deviceWord)"))\n\n\(always)"
+    }
+    guard onlyHere > 0 else { return always }
+    return
+      "\(VaultWords.onlyHere(onlyHere)). \(VaultWords.afterRemoval(onlyHere))\n\n\(always)"
+  }
+
+  /// The question comes with what only this device can see. Where the Mac does not say it, it comes all the same.
+  private func ask() {
+    isBusy = true
+    Task {
+      onlyHere = await client?.seenOnlyHere()
+      isBusy = false
+      asks = true
     }
   }
 

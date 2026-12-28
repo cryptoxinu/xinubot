@@ -207,6 +207,7 @@ const SIGNED: Record<Own, JsonObject> = {
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
   vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
   vault_rekey: { former: 'x', ownerPub: 'y', wraps: [], items: 0, digest: 'ab' },
+  vault_show: { items: 1, digest: 'ab' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

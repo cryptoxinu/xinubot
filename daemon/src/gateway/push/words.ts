@@ -73,7 +73,8 @@ function ofCard(
     case 'secret_form':
       return named(`${name} asks for something for your vault`, card.body.why);
     case 'draft':
-      return named(`${name} wrote a draft for you`, card.body.text);
+      // Why it did not go by itself comes first, as a long text would push it off the line.
+      return named(`${name} wrote a draft for you`, [card.body.notSent, card.body.text].join(' '));
     case 'challenge':
       return named(`${name} needs a hand`, `${card.body.site} wants to see that you are there.`);
     case 'sign_in':

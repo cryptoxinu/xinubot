@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { CardRecord, QuestionCard } from '@xinu/proto';
 import { readAction } from '../../src/engine/rows.ts';
-import { WHO_WRITES, actOnAnswer, openAsked } from '../../src/gateway/asked.ts';
+import { WHO_WRITES } from '../../src/gateway/asked.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { itemOfCard, messageOf } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isEnoughSaid, mustBeTyped } from '../../src/policy/typed-answer.ts';
 import { ownerOrder } from '../../src/voices/owner-acts.ts';
-import type { Draft } from '../../src/voices/types.ts';
-import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { rest, soon } from '../support/engine-start.ts';
-import { HOUR, IF_ALLOWED, actions, again, answer, withThread } from '../support/if-allowed.ts';
+import { HOUR, IF_ALLOWED, actions, again } from '../support/if-allowed.ts';
 import {
   MIRA,
   OTHER,
@@ -23,55 +21,9 @@ import {
 } from '../support/outbound-start.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { calls, says as botSays } from '../support/loop-lab.ts';
+import { ASKED, MINE, type Question, asks, only, own, questions, says, told } from '../support/who-asks.ts';
 
 /* They ask outright who is writing, and the owner answers on the card of that question (R-547, point 6). */
-
-const ASKED = 'Am I talking to a bot?';
-const MINE = 'No, it is me.  Call me if you like!';
-type Question = CardRecord & { body: QuestionCard };
-
-const questions = (x: OutboundTest): Question[] =>
-  x.store.readTx((r) =>
-    openAsked(r, WHO_WRITES).map(({ cardId }) => visibleCard(r, cardId, DEVICE) as Question),
-  );
-function only(x: OutboundTest): Question {
-  const [one, ...more] = questions(x);
-  assert.ok(one !== undefined && more.length === 0, `${questions(x).length} questions`);
-  return one;
-}
-/** What the route does with an answer of the owner on that card. */
-function says(x: OutboundTest, words: string, device = DEVICE): string {
-  const card = only(x);
-  // What was pasted is theirs as well.
-  const answerRanges = [{ start: 0, end: 2, kind: 'pasted' as const }];
-  x.tx((tx) => {
-    actOnAnswer(tx, card, words, { deviceId: device, kind: 'phone', epoch: 1 } as const);
-    const body = { ...card.body, answer: words, answerRanges };
-    tx.updateCard(card.id, { body, state: 'resolved', resolvedBy: device });
-  });
-  return card.id;
-}
-const own = (x: OutboundTest): Draft => {
-  const [one, ...more] = x.drafts().filter((d) => d.context.ownAnswer !== undefined);
-  assert.ok(one !== undefined && more.length === 0);
-  return one;
-};
-const told = (x: OutboundTest): string[] =>
-  x.store.readTx((r) =>
-    r
-      .prepare("SELECT body ->> 'text' AS text FROM cards WHERE body ->> 'code' = 'answer_not_sent'")
-      .all()
-      .map((c) => String(c['text'])),
-  );
-/** Mira asks in the thread that the bot may answer. */
-async function asks(
-  t: TestContext,
-): Promise<{ x: OutboundTest; d: Draft; talk: FixtureThread; write: () => Promise<Draft> }> {
-  const { x, thread, talk } = await withThread(t);
-  talk.messages.push({ id: 'm2', from: MIRA, at: x.clock.now(), text: ASKED });
-  const write = (): Promise<Draft> => answer(x, thread);
-  return { x, d: await write(), talk, write };
-}
 
 test('who.answer: what the owner types goes to who asked, as they typed it, and the draft of the bot stays', async (t) => {
   const { x, d, write } = await asks(t);
@@ -107,6 +59,10 @@ test('who.answer: what the owner types goes to who asked, as they typed it, and 
     assert.throws(() => mustBeTyped(tx, { ...a, id: 'act_other' }, card.id, bytes), /another message/);
     assert.throws(() => mustBeTyped(tx, a, card.id, new TextEncoder().encode('Yes.')), /not what the owner/);
     assert.throws(() => mustBeTyped(tx, a, d.cardId, bytes), /no answer of the owner/);
+    // Another action for the same draft, once the first has gone.
+    const twin = `act_${'9'.repeat(26)}`;
+    tx.prepare('UPDATE drafts SET action_id = ? WHERE id = ?').run([twin, mine.id]);
+    assert.throws(() => mustBeTyped(tx, { ...a, id: twin }, card.id, bytes), /it has gone already/);
   });
 });
 
@@ -216,6 +172,24 @@ test('who.closed: the owner has answered in another way, so the question goes', 
   assert.deepEqual(questions(x), []);
 });
 
+test('who.moved: when others would get it by now, or it would go to another talk, the answer goes nowhere', async (t) => {
+  const { x, d } = await asks(t);
+  const { context } = x.now(d);
+  const { askedIn } = context;
+  assert.ok(askedIn !== undefined);
+  const others = context.recipients.map((p) => ({ ...p, handle: 'ann@holt.example' }));
+  const elsewhere = { ...askedIn, thread: { ...askedIn.thread, threadId: 'c2' } };
+  for (const more of [
+    { recipients: others, askedIn: { ...askedIn, who: ['ann@holt.example'] } },
+    { askedIn: elsewhere },
+  ]) {
+    x.tx((tx) => x.port('drafts').save(tx, { ...x.now(d), context: { ...context, ...more } }));
+    assert.equal(await refusalOf(Promise.try(() => says(x, MINE))), 'conflict');
+  }
+  await x.wait(UNDO_MS + 1);
+  assert.deepEqual([only(x).state, actions(x), x.drafts().length], ['open', 0, 1]);
+});
+
 test('who.device: no command line answers it, and no device that is not the owner’s', async (t) => {
   const { x } = await asks(t);
   for (const set of ["kind = 'cli'", "kind = 'phone', disowned_at = 1"]) {
@@ -287,6 +261,20 @@ test('who.crash: a stop right after the answer loses nothing, and it goes once',
   await x.crash();
   await x.wait(UNDO_MS + 1);
   assert.deepEqual(x.service.texts(), [MINE]);
+});
+
+test('who.hold: a restart in the time to undo keeps it, and the owner hears of it at once and once', async (t) => {
+  const { x } = await asks(t);
+  says(x, MINE);
+  await x.wait(1);
+  assert.equal(x.states(own(x))[1], 'approved');
+  await x.crash();
+  await x.wait(1);
+  assert.match(told(x).join(), /^Your answer was not sent\. .* It is on its card\.$/);
+  assert.deepEqual([x.states(own(x))[1], x.service.texts()], ['approved', []]);
+  // An hour later its approval is over, and that is no news.
+  await x.wait(HOUR + 1);
+  assert.deepEqual([own(x).state, told(x).length, x.service.texts()], ['open', 1, []]);
 });
 
 test('who.notice: it is urgent and can be answered where it stands, and the answer itself makes no sound', async (t) => {

@@ -1,4 +1,4 @@
-import type { CardRecord, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { CardRecord, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { isClosedSpace } from '../engine/registry.ts';
 import { type Reader, shownAt } from '../engine/rows.ts';
@@ -129,6 +129,27 @@ export const openAsked = (r: Pick<Tx, 'prepare'>, kind: string): { cardId: strin
     )
     .all([`${ASKED}${kind}`])
     .map((c) => ({ cardId: String(c['id']), kept: JSON.parse(String(c['position'])) as JsonObject }));
+/** An open question says something more. It is the same card, so nobody is told of it anew. */
+export function reword(t: Tx, cardId: string, prompt: string): void {
+  const row = t.prepare('SELECT body FROM cards WHERE id = ?').get([cardId]);
+  const body = JSON.parse(String(row?.['body'])) as QuestionCard;
+  if (body.prompt !== prompt) t.updateCard(cardId, { body: { ...body, prompt } });
+}
+/**
+ * Whether this is the card of a message that was to go by itself and waits for the owner's word on who writes, or in a talk
+ * that they have taken over. Of the one with which the open question came they are told by that question. `isLate`: they have
+ * known the card before, and what they took over themself is no news to them.
+ */
+export const isWaitingDraft = (r: Pick<Tx, 'prepare'>, cardId: string, isLate = false): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d WHERE d.card_id = ? AND d.state = 'open' AND d.context ->> '$.toGo.since' IS NOT NULL
+         AND (d.context ->> '$.asksWho' IS NOT NULL OR d.context ->> '$.takenOver' = 1)
+         AND NOT (? = 1 AND d.context ->> '$.takenOver' IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM cursors c JOIN cards k ON c.stream = 'card:' || k.id
+           WHERE c.account_id = ? AND k.state = 'open' AND c.position ->> '$.draftId' = d.id)`,
+    )
+    .get([cardId, isLate ? 1 : 0, `${ASKED}${WHO_WRITES}`]) !== undefined;
 /** Nobody needs the answer any more. */
 export function takeBack(t: Tx, cardId: string): void {
   t.updateCard(cardId, { state: 'superseded' });

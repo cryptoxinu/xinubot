@@ -1,9 +1,11 @@
 const words = (...lists: readonly string[]): ReadonlySet<string> =>
   new Set(lists.flatMap((l) => l.split(/\s+/u)));
 
-/** What can join a second wish to the first, in the languages that code reads. */
-const JOINS =
-  /(?<![\p{L}\p{N}])(?:and|then|also|plus|but|or|while|so|please|und|dann|danach|außerdem|sowie|aber|oder|bitte)(?![\p{L}\p{N}])/iu;
+/**
+ * What can join a second wish to the first. "And" is no such sign: "buy milk and eggs" is one thing, and a second order behind
+ * it is found by its own word (`holdsOrder`).
+ */
+const JOINS = /(?<![\p{L}\p{N}])(?:then|also|plus|but|or|while|so|please)(?![\p{L}\p{N}])/iu;
 /**
  * Words with nothing but a space between them: every other sign between two of them may join two wishes, so none has to be
  * listed. The one inside "5:30", "1,200", "Kim's" or "follow-up" joins nothing.
@@ -66,8 +68,8 @@ function holdsOrder(said: string): boolean {
 /**
  * Whether words that stand in the open place of a sentence, such as the text of a reminder or the name of a list, are surely
  * one thing (R-689). Code that answers before a model takes them as they are, so whatever else they hold would be lost in
- * silence. The whole sentence is surely understood, or it goes to the model: "buy milk and eggs" does as well, which costs one
- * request, and a second order that nobody heard costs more.
+ * silence. The whole sentence is surely understood, or it goes to the model, which costs one request. A second order that
+ * nobody heard costs more.
  */
 export const isOneThing = (words: string): boolean => {
   const said = words.trim();

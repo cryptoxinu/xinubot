@@ -50,6 +50,7 @@ import {
   asksWhoIn,
   isTakenOver,
   isTypedThere,
+  readWithAnswer,
 } from './who-asks.ts';
 import { without } from './without.ts';
 
@@ -401,6 +402,7 @@ export class Pipeline {
       excerpt?.newest.own === true &&
       !(a.thread !== undefined && isTypedThere(t, a.thread, excerpt.newest));
     const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
+    const isSeen = isSeenFirst(t, by.threadId) || place.old?.context.seeFirst === true;
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -417,7 +419,11 @@ export class Pipeline {
       ...q.asked,
       ...(isTaken ? { takenOver: true as const } : {}),
       ...(a.intent === 'send_if_allowed' ? heldFor({ ...q.asked, takenOver: isTaken }) : {}),
-      ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
+      ...(isSeen
+        ? { seeFirst: true as const }
+        : a.intent === 'send_if_allowed'
+          ? { toGo: { since: this.#p.clock.now() } }
+          : {}),
       ...(isAfterOwn ? { afterOwn: true as const } : {}),
     };
     const seen = {
@@ -671,8 +677,9 @@ export class Pipeline {
           ).catch(failed('target'))
         : null;
     store().tx((t) => {
-      let there = drafts.read(t, id);
-      if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
+      const stored = drafts.read(t, id);
+      if (!['open', 'prepared'].includes(drafts.stateOf(t, stored))) return;
+      let there = excerpt === undefined ? stored : readWithAnswer(t, stored, excerpt);
       const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
       const { asks, isRead } = askedSince(there.context, excerpt, waiting);
       const isTyped = thread !== undefined && excerpt != null && isTypedThere(t, thread, excerpt.newest);
@@ -686,7 +693,7 @@ export class Pipeline {
         ...{ ...there, context },
         ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),
       };
-      if (JSON.stringify(next) !== JSON.stringify(there)) drafts.save(t, next);
+      if (JSON.stringify(next) !== JSON.stringify(stored)) drafts.save(t, next);
       // Only what was read just now: a question that was kept from before can have its answer since.
       if (isRead && asks.asksWho === undefined) askNoMore(t, there.context);
       else if (isRead) askOwner(t, this.#p, drafts.read(t, id));
