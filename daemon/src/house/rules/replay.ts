@@ -95,7 +95,7 @@ export function replay(rule: HouseRule, past: Past): Replayed {
     const isHome = asksWho ? isSomebodyHome(phonesAt(heard)) : null;
     const isFit = onlyIf.every((c) =>
       holds(c, {
-        ...{ at, place: past.place, zone: past.zone, isHome },
+        ...{ at: heard, place: past.place, zone: past.zone, isHome },
         valueOf: (part, ability) => {
           const k = key(part, ability);
           return values.has(k) ? values.get(k) : past.current(part, ability);
