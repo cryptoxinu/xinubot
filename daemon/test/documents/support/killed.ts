@@ -200,7 +200,8 @@ export async function killedAt(t: TestContext, point: string, place: Place) {
   assert.deepEqual(
     await Promise.race([first.ended, isOver]),
     { code: null, signal: 'SIGKILL' },
-    'it ends where it was told to',
+    // What the bot was told says why it never came there.
+    `it ends where it was told to: ${JSON.stringify([resultsIn(d.script.seen.at(-1)), first.lines().slice(-12)])}`,
   );
   const atDeath = written();
   meanwhile?.();
