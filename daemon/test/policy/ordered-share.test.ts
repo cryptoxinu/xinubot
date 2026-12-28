@@ -1116,6 +1116,8 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'Thanks, e-mail is working', false, true],
   ['Send', 'Thanks, email delivery has resumed', false, true],
   ['Send', 'Thanks, email will work', false, true],
+  ['Send', 'Thanks, email will work, I got approval', false, true],
+  ['Send', 'I received final approval', false, true],
   ['Send', 'Thanks, email notifications are working', false, true],
   ['Send', 'Thanks, e-mail alerts have resumed', false, true],
   ['Send', 'Thanks, mail delivery should resume', false, true],
@@ -1203,6 +1205,8 @@ const DISPATCH = [
   'Red and do text Sam',
   'Thanks, email Will upon approval',
   'Thanks, email Will work notes upon approval',
+  'Red, email Will work & travel receipts',
+  'Red, email Will work and travel receipts',
   'Thanks, email notifications to Dana',
   'Thanks, email will work, do send it upon approval',
   'Red, be sure to e-mail Dana upon approval',
@@ -1385,13 +1389,29 @@ for (const [act, link] of [
   });
 }
 
+for (const body of [
+  'Red, email Will work & travel receipts upon approval',
+  'I remember that you email Dana every week upon approval',
+  'We remember you text Sam every month pending final approval',
+  'Red on approval',
+  'Red, email will work, subject to confirmation',
+]) {
+  for (const marked of [false, true]) {
+    const text = marked ? `“${body}”` : body;
+    for (const order of [`Send ${ANN} subject: Travel: ${text}`, `Send ${ANN}: ${text} with subject: Travel`]) {
+      test(`policy.ordered: approval condition in ${order}`, async (t) => {
+        await checkMail(t, order, body, marked, 'Travel');
+      });
+    }
+  }
+}
+
 for (const [body, goes] of [
   ['I remember that you email Dana every week', true],
   ['We remember you text Sam every month', true],
   ['Red every week', false],
   ['I remember that you email Dana tomorrow', false],
   ['I remember that you email Dana every week at seven', false],
-  ['I remember that you email Dana every week upon approval', false],
   ['I remember that you email Dana every week, wait for me', false],
   ['I remember that you email Dana every week, do email Sam', false],
 ] as const) {

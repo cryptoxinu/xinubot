@@ -163,7 +163,7 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
 });
 
-async function orderedMail(t: TestContext) {
+async function orderedMail(t: TestContext, discardOpen = false) {
   const turns: Turn[] = [];
   const subject = 'Travel';
   let text = '';
@@ -238,7 +238,7 @@ async function orderedMail(t: TestContext) {
     if (state === 'needs_owner') {
       assert.equal(shown.state, 'open');
       // Another open draft for this recipient would itself require review on the next turn.
-      await d.phone.answer(String(draft['id']), { action: 'discard', rev: shown.rev });
+      if (discardOpen) await d.phone.answer(String(draft['id']), { action: 'discard', rev: shown.rev });
     }
     return state;
   };
@@ -246,7 +246,7 @@ async function orderedMail(t: TestContext) {
 }
 
 test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
-  const { d, mails, questions, send } = await orderedMail(t);
+  const { d, mails, questions, send } = await orderedMail(t, true);
   const plain = 'Yes, I had a lovely trip';
   assert.equal(await send(plain), 'succeeded');
   assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
@@ -283,6 +283,8 @@ const DIRECT_EMAIL = 'Red, email Dana upon approval';
 const DO_EMAIL = 'Red, do email Dana upon approval';
 const AND_EMAIL = 'Red & email Dana upon approval';
 const HABIT = 'I remember that you email Dana every week';
+const QUALIFIED_HABIT = `${HABIT} upon approval`;
+const TRAVEL = 'Red, email Will work & travel receipts upon approval';
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
@@ -311,9 +313,17 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   [HABIT, true],
   [HABIT, true, HABIT, ' with '],
   [`${HABIT}, tomorrow`, false, `${HABIT}, tomorrow`, ' with '],
-  [`${HABIT} upon approval`, false, `${HABIT} upon approval`, ' with '],
+  [QUALIFIED_HABIT, false],
+  [QUALIFIED_HABIT, false, QUALIFIED_HABIT, ' with '],
+  [`“${QUALIFIED_HABIT}”`, true, QUALIFIED_HABIT],
+  [`“${QUALIFIED_HABIT}”`, true, QUALIFIED_HABIT, ' with '],
+  [TRAVEL, false],
+  [TRAVEL, false, TRAVEL, ' with '],
+  [`“${TRAVEL}”`, true, TRAVEL],
+  [`“${TRAVEL}”`, true, TRAVEL, ' with '],
   ['Thanks, email is working', true],
   ['Thanks, email will work', true],
+  ['Thanks, email will work', true, 'Thanks, email will work', ' with '],
   ['Thanks, email notifications are working', true],
   ['Thanks, email Will upon approval', false],
   ['Thanks, email Will work notes upon approval', false],
@@ -346,18 +356,22 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
     const { d, mails, send } = await orderedMail(t);
     const state = await send(read, read, dictated, subjectLink);
     const [grant] = d.rows('SELECT id, uses FROM grants');
-    const actions = d.rows('SELECT state, authorised_by FROM actions');
+    const drafts = d.rows('SELECT state FROM drafts').map((row) => row['state']);
+    const actions = d
+      .rows('SELECT state, authorised_by FROM actions')
+      .map((a) => [a['state'], a['authorised_by']]);
     const sent = mails.taken.map((m) => [lineIn(m.lines, 'To'), lineIn(m.lines, 'Subject'), m.text]);
     assert.deepEqual(
-      { state, sent, uses: grant?.['uses'], actions: actions.map((a) => [a['state'], a['authorised_by']]) },
+      { state, drafts, sent, uses: grant?.['uses'], actions },
       goes
         ? {
             state: 'succeeded',
+            drafts: ['sent'],
             sent: [[DANA, 'Travel', read]],
             uses: 1,
             actions: [['confirmed', `grant:${String(grant?.['id'])}`]],
           }
-        : { state: 'needs_owner', sent: [], uses: 0, actions: [] },
+        : { state: 'needs_owner', drafts: ['open'], sent: [], uses: 0, actions: [] },
     );
   });
 }
