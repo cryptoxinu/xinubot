@@ -1233,3 +1233,50 @@ test('tasks.followup: an explicitly different budget starts its own question', a
   checkDispute(plan, [{ name: 'flight budget', value: '900 EUR', from: 'answer' }, hotel], []);
   assert.deepEqual(plan.requests, []);
 });
+
+for (const words of [
+  'Hotel budget: 150 euros, did you mean for two nights and both passengers? Passengers: 2.',
+  'Hotel budget: 150 euros, would that cover both passengers and breakfast? Passengers: 2.',
+]) {
+  test(`tasks.qualifiers: keep disputed memory private in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+const prices = '180 EUR for both passengers or, if needed and approved, up to 220 EUR for both passengers';
+for (const remembered of [false, true]) {
+  test(`tasks.qualifiers: neither budget takes a competing price (memory ${remembered})`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', `Hotel budget: ${prices}.`, '220 EUR', remembered);
+    if (remembered) checkDispute(plan, [hotel], ['flight budget']);
+    else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.qualifiers: keep the independent flight amount after a qualified choice', async (t) => {
+  const words = `Hotel budget: ${prices} and Flight budget: 900 EUR.`;
+  const plan = await answer(t, 'flight budget', 'money', words, '220 EUR');
+  checkDispute(plan, [{ name: 'flight budget', value: '900 EUR', from: 'answer' }, hotel], []);
+  assert.deepEqual(plan.requests, []);
+});
+
+for (const remembered of [false, true]) {
+  for (const offer of ['900 EUR', '800 EUR', '900']) {
+    test(`tasks.qualifiers: flight correction offers ${offer} (memory ${remembered})`, async (t) => {
+      const evidence = 'Correction: 900 EUR instead of 800 EUR, for flights only.';
+      const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, remembered);
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');
+      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+      if (offer === '900 EUR') {
+        const flight = { name: 'flight budget', value: offer, from: 'answer' };
+        if (remembered) checkDispute(plan, [flight, hotel], []);
+        else checkReply(plan, { 'flight budget': offer }, ['hotel budget']);
+      } else if (remembered) checkDispute(plan, [hotel], ['flight budget']);
+      else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+    });
+  }
+}
