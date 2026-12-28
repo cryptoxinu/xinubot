@@ -44,8 +44,7 @@ export function mustBeLookedEverywhere(r: Reader): void {
 export function mustBeLooked(r: Reader, account: string): void {
   if (!isLooked(r, account)) notLooked();
 }
-export const LOOK_FIRST =
-  'Xinu Bot went back to older data, so it may not know your newest posts. Look at them once, and it posts again.';
+export const LOOK_FIRST = 'Review your recent posts on X after the restore. Other pauses still apply.';
 function notLooked(): never {
   throw new XinuError('policy_blocked', LOOK_FIRST, { why: MUST_LOOK });
 }
