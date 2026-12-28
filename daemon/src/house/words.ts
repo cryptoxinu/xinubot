@@ -237,7 +237,7 @@ export const NOTHING_LINED_UP =
 export const ANOTHER_SPEAKER = 'Another speaker';
 /** Speakers that play along and may be too loud for what was asked. It says what was not done, and why. */
 export function notTurnedDown(tooLoud: readonly string[], unheard: readonly string[]): string {
-  // Both the outcome and the whole answer allow 300 characters. Keep each reason and count whole.
+  // Both the outcome and the whole answer allow 300 UTF-16 units. Keep each reason and count whole.
   const message = (name: (group: readonly string[]) => string): string => {
     const why: string[] = [];
     if (tooLoud.length > 0)
@@ -251,11 +251,11 @@ export function notTurnedDown(tooLoud: readonly string[], unheard: readonly stri
     return `${why.join(', and ')}. So I started nothing.`;
   };
   const all = message(listed);
-  if (Array.from(all).length <= 300) return all;
+  if (all.length <= 300) return all;
   const first = message((group) =>
     group.length === 1 ? listed(group) : `${group[0]} and ${group.length - 1} more`,
   );
-  if (Array.from(first).length <= 300) return first;
+  if (first.length <= 300) return first;
   return message((group) => (group.length === 1 ? 'One speaker' : `${group.length} speakers`));
 }
 

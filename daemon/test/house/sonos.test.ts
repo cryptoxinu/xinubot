@@ -360,21 +360,27 @@ for (const value of ['playing', 'radio', 'next'])
   });
 
 test('house.sonos.long_names: a whole group can hear why nothing started', () => {
-  const names = Array.from({ length: MOST_SPEAKERS }, (_, i) => `Room ${i} ${'🔈'.repeat(56)}`);
+  const room = (i: number) => `Room ${i} ${'🔈'.repeat(28)}`;
+  const names = Array.from({ length: MOST_SPEAKERS }, (_, i) => room(i));
   for (const split of [0, 16, 32]) {
     const words = notTurnedDown(names.slice(0, split), names.slice(split));
     const outcome = { part: 'prt_01JZ0000000000000000000000', result: 'refused', words, at: 1 };
     assert.ok(validateHouseActOutcome(outcome));
     assert.ok(validateHouseActAnswer({ outcomes: [outcome], words }));
-    assert.ok(words.includes(names[0] ?? 'missing'));
+    assert.ok(words.includes(room(0)));
     assert.ok(words.endsWith('So I started nothing.'));
     if (split > 0) assert.ok(words.includes('too loud'));
     if (split < names.length) assert.ok(words.includes('did not say how loud'));
     if (split === 16) {
-      assert.ok(words.includes(names[16] ?? 'missing'));
+      assert.ok(words.includes(room(16)));
       assert.equal(words.match(/15 more/g)?.length, 2);
     } else assert.ok(words.includes('31 more'));
   }
+  const oversized = names.map((name) => `${name}${'🔈'.repeat(28)}`);
+  const words = notTurnedDown(oversized.slice(0, 16), oversized.slice(16));
+  assert.ok(validateHouseActAnswer({ outcomes: [], words }));
+  assert.ok(words.includes('16 speakers are too loud'));
+  assert.ok(words.includes('16 speakers play along'));
 });
 
 test('house.sonos.group: when one that plays along stays loud or says nothing, nothing begins and they hear why', async (t) => {
