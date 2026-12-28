@@ -184,10 +184,11 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   );
   assert.equal(mail?.text.trim(), words, 'word for word, with nothing before it and nothing behind it');
 
-  // They have answered there and want no draft of before. The next one goes.
-  const [old] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND state = 'open'");
-  const { rev } = JSON.parse(String(old?.['body'])) as DraftCard;
-  await d.phone.answer(String(old?.['id']), { action: 'discard', rev });
+  // They have answered there, and the draft of before has run out by itself. The next one goes.
+  d.store.tx((t) => {
+    t.prepare("UPDATE drafts SET state = 'expired' WHERE state = 'open'").run();
+    t.prepare("UPDATE cards SET state = 'expired' WHERE kind = 'draft' AND state = 'open'").run();
+  });
   mails.box(samAtWork).sent({
     ...{ id: 'm-3', thread: 't-2', at: d.host.clock.now(), subject: 'Re: One question', text: 'It is me.' },
     to: [`Dana <${DANA}>`],
