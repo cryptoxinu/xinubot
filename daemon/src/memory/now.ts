@@ -74,3 +74,10 @@ const sidesOf = (r: Reader, ids: readonly string[]): Side[] =>
     .all([JSON.stringify(ids)])
     .map((x) => ({ f: factOf(x), said: Number(x['said'] ?? x['created_at']) }))
     .sort(newest);
+
+/** May a reader use this particular row without mentioning a doubt? A later or hidden side cannot stand in for it. */
+export function isSettled(r: Reader, row: Pick<Fact, 'subject' | 'predicate' | 'id'>, today: Day): boolean {
+  const { subject, predicate: key, id } = row;
+  const [here] = standingOf(r, { subject, key, today, fits: (f) => f.id === id });
+  return here !== undefined && !here.isOpen;
+}
