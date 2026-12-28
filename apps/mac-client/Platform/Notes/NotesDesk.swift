@@ -63,6 +63,12 @@ struct NotesDesk {
   let source: any NotesSource
 
   func answer(_ asked: NotesAsked) throws -> NotesAnswer {
+    // Only setup can discover accounts without a selection.
+    if asked.what != .look {
+      guard let selected = asked.accounts, !selected.isEmpty,
+        selected.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+      else { throw NotesFault.failed }
+    }
     let accounts = try source.accounts().filter { asked.accounts?.contains($0.id) ?? true }
       .prefix(Most.accounts)
     let folders = try accounts.flatMap { account in
@@ -137,6 +143,7 @@ struct NotesDesk {
 
   private func get(_ asked: NotesAsked, _ open: [NotesFolder]) throws -> NotesAnswer {
     guard let id = asked.id else { throw NotesFault.failed }
+    guard !open.isEmpty else { throw NotesFault.gone }
     let (line, place) = try source.line(of: id)
     // One that was thrown away still answers by its id, and its folder tells it.
     guard line.id == id, let folder = open.first(where: { $0.id == place }) else {
