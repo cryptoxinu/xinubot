@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { matchBranches } from '../../src/bots/import/chats/claims.ts';
+import { type Counted, asCounted, countedIn } from '../../src/bots/import/chats/counted.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
+import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
@@ -738,6 +740,49 @@ for (const whole of [true, false]) {
     assert.equal(tap.report.partial, true);
     assert.equal(history(x).length, 2);
     assert.ok(chatOf(x, 'Tomorrow.'));
+  });
+}
+
+test('chats.remember: removing a name preserves why other conversations stayed out', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(sibling) });
+  await bringAgain(x, { root });
+  const key = chatOf(x, 'Dusk.');
+  const chat = { key, count: 2, digest: 'known', name: 'At the pier' };
+  const counted: Counted = new Map([
+    [path, { chats: [chat], beyond: 2, omitted: 1 }],
+    ['sessions/more.json', { chats: [], beyond: 3, unchecked: true }],
+  ]);
+  await purge(x, 'och:' + key);
+  const saved = x.d.store.readTx((r) => asCounted(withoutGone(r, counted)));
+  const now = countedIn(saved);
+  assert.deepEqual(now?.get(path), { chats: [{ ...chat, name: '' }], beyond: 2, omitted: 1 });
+  assert.deepEqual(now?.get('sessions/more.json'), counted.get('sessions/more.json'));
+});
+
+for (const change of ['missing', 'empty', 'different']) {
+  test(`chats.remember: earlier deletions are still explained when the file is ${change}`, async (t) => {
+    const x = await importStart(t);
+    await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
+    const safe = file(['Tomorrow.']).replace('"main"', '"other"');
+    const root = oldFolder(
+      t,
+      change === 'missing'
+        ? { [path]: file(full), 'sessions/safe.json': safe }
+        : { [path]: file(['Tomorrow.'], full).replace('"main"', '"other"') },
+    );
+    const count = await x.bring({ root });
+    assert.equal(count.report.chats?.leftOut, 1);
+    assert.equal((await x.list(count.id)).conversations?.count, 1);
+    if (change === 'missing') rmSync(join(root, path));
+    else writeFileSync(join(root, path), change === 'empty' ? '' : '{"theme":"teal"}');
+    const { report } = await x.keepChats(count.id);
+    assert.equal(report.chats?.leftOut, 1);
+    assert.equal(report.partial, true);
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
+    assert.equal(history(x).length, change === 'missing' ? 2 : 0);
   });
 }
 
