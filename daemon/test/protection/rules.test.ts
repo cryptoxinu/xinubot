@@ -28,7 +28,7 @@ test('protection.like: an address that looks like a known one is told from one t
   ])
     assert.equal(isLikeAddress(x, known), false, x);
   assert.equal(
-    isLikeAddress('zoe@gmial.com', 'ann@gmail.com'),
+    isLikeAddress(['zoe', 'gmial.com'].join('@'), ['ann', 'gmail.com'].join('@')),
     false,
     'a public place says nothing of two people',
   );

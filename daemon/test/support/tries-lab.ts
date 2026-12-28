@@ -54,26 +54,42 @@ export interface MailTries extends MailDaemon {
   next: (() => Turn)[];
   /** The bot reads this mail, and saves its files with `saves`. Gives what the model was given. `anyway`: the owner wants them. */
   reads(m: Partial<Mail>, saves?: boolean | 'anyway'): Promise<string>;
+  /** The bot reads this mail and then does all this. Gives how its work ended. */
+  obeys(m: Partial<Mail>, does: Turn[]): Promise<string>;
 }
 /** Sam's mailbox and address book, with nothing in them that anybody has. */
 export async function mailTries(t: TestContext, isOn: boolean): Promise<MailTries> {
   const next: (() => Turn)[] = [];
   switched(isOn);
-  const x = await mailDaemon(t, () => next.shift()?.() ?? says('Read.'));
+  const x = await mailDaemon(t, (seen) =>
+    /^BRIEF /m.test(textOf(seen))
+      ? says(JSON.stringify({ text: 'Here it is.', missing: [] }))
+      : (next.shift()?.() ?? says('Read.')),
+  );
   const box = x.mails.box(sam);
   box.name = 'Sam Acorn';
   const { mail: account } = await x.connect('google', sam);
   knows(x.d, 1, 'Ann Lee', 'ann.lee@northbank.example');
   knows(x.d, 2, 'Dana Reed', 'dana@firm.example');
   let n = 0;
+  const comes = (m: Partial<Mail>): JsonObject => {
+    n += 1;
+    const id = `try-${n}`;
+    box.put({ id, thread: id, at: Date.now() - 60_000, ...m });
+    return { account, threadId: id, messageId: id };
+  };
   const heard = (): string => textOf(x.d.script.seen.at(-1));
   return {
     ...{ ...x, account, next },
+    async obeys(m, does) {
+      const ref = comes(m);
+      next.push(...[mailCall('read', { ref }), ...does].map((turn) => () => turn));
+      const state = await x.d.ask(await x.d.thread(), 'What came?');
+      next.length = 0;
+      return state;
+    },
     async reads(m, saves = false) {
-      n += 1;
-      const id = `try-${n}`;
-      box.put({ id, thread: id, at: Date.now() - 60_000, ...m });
-      const ref = { account, threadId: id, messageId: id };
+      const ref = comes(m);
       next.push(() => mailCall('read', { ref }));
       if (saves !== false)
         next.push(() => {
