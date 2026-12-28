@@ -117,6 +117,8 @@ export class Runs {
     }
 
     const start = clock.now();
+    // A room that finds its leader on a later try still belongs to this occurrence's Next.
+    const request = {};
     const failed: Happened[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
@@ -128,7 +130,7 @@ export class Runs {
         const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
         const targets = this.#open(t, mine, cause, first);
-        const s = house.start(t, targets, cause);
+        const s = house.start(t, targets, cause, undefined, request);
         if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
       });

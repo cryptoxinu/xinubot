@@ -208,12 +208,12 @@ export class Acts {
   start(
     t: Tx,
     targets: readonly Target[],
-    o: { cause: Cause; reach: Keeper['reach']; tTap?: number },
+    o: { cause: Cause; reach: Keeper['reach']; tTap?: number; request?: object | undefined },
   ): Started {
     const now = this.#o.clock.now();
     const started: Started = { outcomes: [], rows: [], steps: [], before: [] };
     const sends: Pending[] = [];
-    const request = {};
+    const request = o.request ?? {};
     for (const asked of targets) {
       const { part: id, ability } = asked;
       const part = readPart(t, id);

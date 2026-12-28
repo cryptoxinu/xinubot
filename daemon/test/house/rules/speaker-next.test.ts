@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { HouseActAnswer, ProposalCard } from '@xinu/proto';
+import { FakeHousehold, type FakeSpeaker } from '../../../../fakes/house/index.ts';
+import { XinuError } from '../../../src/errors.ts';
+import type { NearQuestion } from '../../../src/house/accounts.ts';
+import { ByNear } from '../../../src/house/near-way.ts';
+import { finds, says } from '../../kept/talk.ts';
+import { until } from '../../support/model-lab.ts';
+import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
+import { nearHere } from '../support/near-here.ts';
+import { act, now, withHouse } from '../support/with-daemon.ts';
+
+async function rooms(t: TestContext) {
+  const turns: Turn[] = [];
+  const { d, home } = await withHouse(
+    t,
+    (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'),
+    nearHere(),
+  );
+  const speakers = new FakeHousehold();
+  t.after(speakers.close);
+  // Different tracks with the same title. A refresh cannot tell the rule whether Next happened.
+  const tracks = Array.from({ length: 6 }, () => ({ title: 'Interlude' }));
+  const lead = speakers.speaker('Kitchen', { play: 'PLAYING', tracks });
+  const member = speakers.speaker('Bath');
+  speakers.joins(member, lead);
+  let silent = false;
+  t.mock.method(ByNear.prototype, 'ask', (thing: string, { soap }: NearQuestion) => {
+    const ref = thing.slice('sonos:'.length);
+    const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
+    if (silent && ref === member.ref && action === 'GetMediaInfo')
+      return Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
+    return Promise.resolve(speakers.answer(ref, action, soap?.body ?? ''));
+  });
+  for (const s of speakers.speakers) home.others.add(await speakers.on(s));
+  await d.host.port('house').find();
+  const candidate = `sonos:${lead.ref}`;
+  await until('the kitchen is heard', () => now(d).candidates.some((c) => c.key === candidate));
+  await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
+  await until('both speakers are paired', () => now(d).parts.length === 2);
+  const id = (s: FakeSpeaker) =>
+    now(d).parts.find((p) => p.name.startsWith(s.name))?.id ?? assert.fail(s.name);
+  const tap = (s: FakeSpeaker, value: 'next' | { volume: number }) =>
+    act<HouseActAnswer>(d, { part: id(s), ability: 'media', value, tTap: d.host.clock.now() });
+  // The owner tries the connection before a rule can use it.
+  assert.equal((await tap(lead, { volume: 20 })).outcomes[0]?.result, 'confirmed');
+  await d.host.need('houseRules');
+  const make = async (name: string, presence: string) => {
+    const rule = {
+      when: { presence },
+      do: [lead, member].map((s) => ({ part: id(s), ability: 'media', value: 'next' })),
+    };
+    turns.push(finds('house', 'rule', { name, rule }), says('Ready.'));
+    assert.equal(await d.ask(await d.thread(), `Make the rule ${name}.`), 'succeeded');
+    const [row] = d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+    const card = JSON.parse(String(row?.['body'])) as ProposalCard;
+    assert.ok(card.rule);
+    await d.phone.change('POST', `/proposals/${card.proposalId}/resolve`, { decision: 'accept' });
+    return card.rule.slug;
+  };
+  const run = async (slug: string) => {
+    const answer = await d.phone.change('POST', `/automations/primary/${slug}/run`, {});
+    assert.equal(answer['fired'], 'created');
+  };
+  const log = () =>
+    d.rows(
+      "SELECT part_id, cause, result FROM house_log WHERE cause LIKE 'rule:%' AND t_out IS NOT NULL ORDER BY id",
+    );
+  const skips = () => lead.asked.filter((a) => a === 'Next').length;
+  const setSilent = (value: boolean) => {
+    silent = value;
+  };
+  return { d, lead, member, id, tap, make, run, log, skips, setSilent };
+}
+
+test('daemon.rule_next: a room that finds its leader on retry shares the first skip', async (t) => {
+  const { d, lead, member, id, make, run, log, skips, setSilent } = await rooms(t);
+  const slug = await make('Arrival music', 'i_arrive');
+  setSilent(true);
+  await run(slug);
+  await until('both first answers', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+  assert.deepEqual(
+    log().map((r) => [r['part_id'], r['result']]),
+    [
+      [id(lead), 'confirmed'],
+      [id(member), 'no_answer'],
+    ],
+  );
+  assert.equal(skips(), 1);
+  setSilent(false);
+  await d.waited(10_001);
+  await until('the member answers on retry', () => log()[2]?.['result'] === 'confirmed');
+  assert.equal(log()[2]?.['part_id'], id(member));
+  assert.equal(log()[2]?.['cause'], log()[0]?.['cause']);
+  assert.equal(skips(), 1, 'one physical Next after member recovery');
+  assert.equal(lead.at, 1);
+});
+
+test('daemon.rule_next: a later occurrence, a different rule and separate taps each advance again', async (t) => {
+  const { lead, member, tap, make, run, log, skips } = await rooms(t);
+  const arrival = await make('Arrival music', 'i_arrive');
+  const leaving = await make('Leaving music', 'i_leave');
+  assert.notEqual(arrival, leaving);
+  for (const [i, slug] of [arrival, arrival, leaving].entries()) {
+    await run(slug);
+    await until(
+      'both rooms confirm',
+      () => log().filter((r) => r['result'] === 'confirmed').length === 2 * (i + 1),
+    );
+    assert.equal(skips(), i + 1);
+  }
+  assert.equal(new Set(log().map((r) => r['cause'])).size, 3);
+  for (const room of [lead, member]) assert.equal((await tap(room, 'next')).outcomes[0]?.result, 'confirmed');
+  assert.equal(skips(), 5);
+  assert.equal(lead.at, 5);
+});
