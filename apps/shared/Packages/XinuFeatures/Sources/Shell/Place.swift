@@ -224,7 +224,7 @@ struct PhoneShell: View {
       case "relay": return .ownRelay
       case "device": return .device
       case "vault", VaultOpeners.id, VaultTurnOn.id, VaultPhoto.id, VaultSent.id,
-        VaultCopy.id:
+        VaultUnseenSheet.id, VaultCopy.id:
         return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
@@ -371,7 +371,12 @@ struct PlaceView: View {
       } else {
         VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
       }
-    case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
+    case .vaultAdd:
+      VaultAdd(workspace: workspace) {
+        replace($0.map(Place.vaultItem) ?? .vault)
+      } review: {
+        stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
+      }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)

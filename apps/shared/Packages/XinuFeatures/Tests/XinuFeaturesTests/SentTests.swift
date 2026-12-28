@@ -16,6 +16,12 @@ import XinuProtocol
     #expect(!NoticeModule.opensPage(notice))
   }
 
+  /// A bot that works for only one device keeps its things there: this one says where they are and shows no name.
+  @Test func whatAnotherDeviceShowsHasNoNameHere() {
+    #expect(KeptNow(VaultAddAnswer(version: 1)) == .away(isUnseen: false))
+    #expect(KeptNow(VaultAddAnswer(unseen: true, version: 1)) == .away(isUnseen: true))
+  }
+
   nonisolated private static let sizes: [DynamicTypeSize] =
     Size.target == Size.touch ? [.large, .accessibility5] : [.large]
 
@@ -35,6 +41,6 @@ import XinuProtocol
     expectAlike("ask", size, SentView(from: from))
     let chip = VaultChip(
       item: "itm_1", kind: .login, title: "Sign-in from \(from)", hint: VaultHint())
-    expectAlike("kept", size, SentView(from: from, kept: chip))
+    expectAlike("kept", size, SentView(from: from, kept: .here(chip)))
   }
 }

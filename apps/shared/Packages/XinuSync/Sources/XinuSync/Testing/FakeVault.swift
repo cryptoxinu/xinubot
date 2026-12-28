@@ -46,6 +46,22 @@
     var wereAlways: [ItemId] = []
     /// Those of them that have a new value since.
     var renewed: Set<ItemId> = []
+    /// Those whose approval ended with the device that gave it.
+    var deviceGone: Set<ItemId> = []
+    /// What only another device can see, and what none can any more.
+    var elsewhere: [VaultItem] = []
+    var unseen: [VaultItem] = []
+    /// What a device left that was never the owner's.
+    var notYours: [VaultItem] = []
+    /// An item that is typed in anew belongs to another device, or to one that is gone.
+    var hidesSaved = false
+    var losesSaved = false
+    static func counted(_ items: [VaultItem]) -> VaultUnseen? {
+      items.isEmpty
+        ? nil
+        : VaultUnseen(
+          items: items.count, digest: "d\(items.map(\.id).joined(separator: ","))")
+    }
     /// New locks that wait for a new key.
     var waiting: [ItemId: VaultWrap] = [:]
     /// Somebody puts something in, just before the locks are handed in.
@@ -297,6 +313,7 @@
       let item = kept[try index(id)].item
       wereAlways.removeAll { $0 == id }
       renewed.remove(id)
+      deviceGone.remove(id)
       return VaultChanged(chip: FakeDaemon.chip(item), version: item.version)
     }
 
@@ -467,7 +484,10 @@
           ? nil : room.hostOwner == nil ? VaultItemsAnswer.Host.none : .same,
         asks: room.asks.isEmpty ? nil : room.asks.keys.sorted(),
         wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways,
-        renewed: room.renewed.isEmpty ? nil : room.renewed.sorted())
+        renewed: room.renewed.isEmpty ? nil : room.renewed.sorted(),
+        deviceGone: room.deviceGone.isEmpty ? nil : room.deviceGone.sorted(),
+        elsewhere: room.elsewhere.isEmpty ? nil : room.elsewhere.count,
+        unseen: FakeVault.counted(room.unseen), notYours: FakeVault.counted(room.notYours))
     }
 
     /// What was typed under the lock becomes a message with a stand-in where the value was.
@@ -503,8 +523,26 @@
       return answer
     }
 
+    func showUnseen(_ signed: OwnerVaultShow) throws {
+      let said = VaultUnseen(items: signed.items, digest: signed.digest)
+      let shown: [VaultItem]
+      if said == FakeVault.counted(room.unseen) {
+        (shown, room.unseen) = (room.unseen, [])
+      } else if said == FakeVault.counted(room.notYours) {
+        (shown, room.notYours) = (room.notYours, [])
+      } else {
+        throw refusal(.conflict)
+      }
+      for item in shown {
+        try keep(item, [(name: "password", secret: true, value: "made up")])
+      }
+    }
+
     /// `POST /secrets/vault`. The title is made from the kind, as the real one does without a better one.
     func add(_ request: VaultAddRequest) throws -> VaultAddAnswer {
+      if room.hidesSaved || room.losesSaved {
+        return VaultAddAnswer(unseen: room.losesSaved ? true : nil, version: 2)
+      }
       if let scan = request.scan { return try add(scan) }
       // The real one reads the message again. Here each has the same made-up password.
       if request.sent != nil {

@@ -1398,6 +1398,7 @@ public final class Workspace {
     case .vaultChoice(let choice): ("POST /vault/items/\(choice.item)/choice", [:])
     case .vaultDevice: ("POST /vault/device", [:])
     case .vaultRekey: ("POST /vault/rekey", [:])
+    case .vaultShow: ("POST /vault/show", [:])
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.

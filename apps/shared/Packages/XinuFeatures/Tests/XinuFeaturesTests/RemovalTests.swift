@@ -2,6 +2,7 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
+import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuSync
@@ -18,11 +19,14 @@ import XinuSync
   ]
 
   private func removal(
-    _ work: [DeviceWork] = Self.work
+    _ work: [DeviceWork] = Self.work, onlyThere: Int? = nil
   ) async throws -> (Demo, DeviceRemoval) {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.enrol(other: Self.old, name: "Old phone")
-    await demo.daemon.set { $0.work[Self.old] = work }
+    await demo.daemon.set {
+      $0.work[Self.old] = work
+      $0.onlyThere[Self.old] = onlyThere
+    }
     let answer: DevicesAnswer = try await workspace.load("/devices")
     let device = try #require(answer.devices.first { $0.id == Self.old })
     let model = DeviceRemoval(device, workspace: workspace)
@@ -71,6 +75,59 @@ import XinuSync
     let (_, unseen) = try await removal([])
     unseen.say(.lost)
     #expect(unseen.fate == "It stops when you remove the device.")
+  }
+
+  /// Before it goes the owner reads what nobody could see after that (R-691).
+  @Test func whatOnlyItCouldSeeIsCountedBeforeItGoes() async throws {
+    #expect(try await removal().1.onlyThere == 0)
+    let (_, model) = try await removal(onlyThere: 2)
+    #expect(model.onlyThere == 2)
+    #expect(VaultWords.onlyThere(2) == "2 things in your vault can be seen only on that device")
+    let said = OpenersView.removal(opens: true, onlyThere: 1)
+    #expect(said.hasPrefix(OpenersView.removal(opens: true)))
+    #expect(said.contains("One thing in your vault can be seen only on that device. Once"))
+    #expect(OpenersView.removal(opens: false, onlyThere: 0) == OpenersView.removal(opens: false))
+  }
+
+  /// Not known is said as that, and the device may go all the same.
+  @Test func aCountThatDoesNotLoadIsSaidAndHoldsNothingUp() async throws {
+    let (demo, model) = try await removal()
+    #expect(!model.isNotCounted)
+    let unread = DeviceRemoval(model.device, workspace: try workspace(of: demo))
+    await demo.daemon.turn {
+      $0.refusals["/devices/\(Self.old)/work"] = ErrorBody(
+        code: .toolFailed, message: "", retryable: false)
+    }
+    #expect(!unread.isNotCounted, "nobody has asked yet")
+    await unread.load()
+    #expect(unread.isNotCounted && unread.onlyThere == nil)
+    unread.say(.lost)
+    #expect(unread.canRemove)
+
+    await demo.daemon.turn { $0.refusals = [:] }
+    await demo.daemon.set { $0.onlyThere[Self.old] = 2 }
+    await unread.load()
+    #expect(!unread.isNotCounted && unread.onlyThere == 2)
+
+    let said = OpenersView.removal(opens: true, onlyThere: nil)
+    #expect(said.contains("It is not known now whether something in your vault"))
+    #expect(Unpair.message(onlyHere: nil).hasPrefix("It is not known now"))
+  }
+
+  private func workspace(of demo: Demo) throws -> Workspace {
+    guard case .open(let workspace) = demo.client.phase else { throw NotOpen() }
+    return workspace
+  }
+  private struct NotOpen: Error {}
+
+  /// The same before this device itself is unpaired: nothing else could say it afterwards.
+  @Test func whatOnlyThisOneSeesIsSaidBeforeItIsUnpaired() {
+    let always = Unpair.message(onlyHere: 0)
+    #expect(always.hasPrefix("What you have not sent yet is lost.") && !always.contains("vault"))
+    let said = Unpair.message(onlyHere: 2)
+    #expect(
+      said.hasPrefix("2 things in your vault can be seen only on this \(Compat.deviceWord). Once"))
+    #expect(said.hasSuffix(always))
   }
 
   @Test func whatItBeganGoesOnWhenTheOwnerLeavesIt() async throws {
@@ -174,6 +231,40 @@ import XinuSync
     .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
     let problems = LookPicture.check(
       page.padding(Space.l), isIdle ? "remove-device-idle" : "remove-device")
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  @Test(arguments: Self.sizes) func thePageThatCountsWhatOnlyItCouldSee(size: DynamicTypeSize)
+    async throws
+  {
+    let (_, model) = try await removal([], onlyThere: 2)
+    model.say(.lost)
+    let page = VStack(spacing: Space.card) {
+      RemoveDeviceContent(model: model) { _ in nil }
+    }
+    .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+    let problems = LookPicture.check(
+      page.padding(Space.l), "remove-device-vault-\(size == .large ? "usual" : "largest")",
+      size: size)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  @Test(arguments: Self.sizes) func thePageThatCouldNotCount(size: DynamicTypeSize) async throws {
+    let (demo, model) = try await removal([])
+    let unread = DeviceRemoval(model.device, workspace: try workspace(of: demo))
+    await demo.daemon.set { $0.countsVault = false }
+    await unread.load()
+    unread.say(.lost)
+    let page = VStack(spacing: Space.card) {
+      RemoveDeviceContent(model: unread) { _ in nil }
+    }
+    .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
+    let problems = LookPicture.check(
+      page.padding(Space.l), "remove-device-unknown-\(size == .large ? "usual" : "largest")",
+      size: size)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

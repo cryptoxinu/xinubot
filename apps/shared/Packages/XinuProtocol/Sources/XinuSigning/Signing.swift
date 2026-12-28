@@ -174,6 +174,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
   case vaultRekey = "vault_rekey"
+  case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
   case codeSource = "code_source"

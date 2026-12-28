@@ -41,7 +41,7 @@ public struct AppView: View {
         } leave: {
           await client.leave(about: $0)
         }
-        .tint(Tint.ink)
+        .tint(Tint.ink).environment(client)
       }
       .cover(item: offering) { item in
         OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)

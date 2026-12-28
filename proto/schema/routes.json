@@ -1299,15 +1299,7 @@
         "way": { "$ref": "#/$defs/RequestWay" },
         "kind": {
           "type": "string",
-          "enum": [
-            "held",
-            "wrong_pin",
-            "face_failed",
-            "new_device",
-            "imitator",
-            "harmful",
-            "blocked"
-          ]
+          "enum": ["held", "wrong_pin", "face_failed", "new_device", "imitator", "harmful", "blocked"]
         },
         "who": { "type": "string", "maxLength": 200 },
         "asked": { "type": "string", "maxLength": 4000 },
@@ -3033,7 +3025,16 @@
     "EntityPerson": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entityId", "kind", "name", "audience", "audienceConfirmed", "voicePin", "handles", "state"],
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "audience",
+        "audienceConfirmed",
+        "voicePin",
+        "handles",
+        "state"
+      ],
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "kind": { "const": "person" },
@@ -3746,7 +3747,10 @@
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
         },
-        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+        "why": {
+          "description": "What it waits for, or why it did not begin: a whole sentence.",
+          "type": "string"
+        }
       }
     },
     "AutomationModel": {
@@ -4349,7 +4353,10 @@
       "required": ["gone"],
       "properties": {
         "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
-        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+        "stale": {
+          "description": "true: it was made from an older list, and nothing of it counts.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmReport": {
@@ -4359,7 +4366,11 @@
       "required": ["firingId", "command", "rev", "state"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "command": {
+          "description": "The number of the command that it comes from.",
+          "type": "integer",
+          "minimum": 0
+        },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
         "reason": { "type": "string", "enum": ["limit", "failed"] }
@@ -4623,7 +4634,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "type": "string",
+          "pattern": "^[CDG][A-Z0-9]{1,30}$",
+          "maxLength": 31,
+          "examples": ["C0TEAM"]
+        }
       }
     },
     "ConnectionStep": {
@@ -5714,7 +5730,7 @@
       }
     },
     "VaultItemsAnswer": {
-      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them.",
+      "description": "`setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off \"Always\" since a restore, since a new value came that the owner did not sign for (`renewed` names those among them), or since the device that signed it was removed or set up again (`deviceGone`). `elsewhere`: so many more can be seen only on another device of the owner. `unseen`: so many no device can see any more, as the one they were kept to is removed or their talk is gone; `digest` names them for `POST /vault/show`. `notYours`: the same of what came only from a device that the owner said was not theirs, for `POST /vault/throw-away` or `POST /vault/show`. Of none of these is more said here than the number (R-691).",
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "setUp", "opens"],
@@ -5729,7 +5745,31 @@
         "host": { "type": "string", "enum": ["same", "none", "other"] },
         "asks": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
         "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
-        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
+        "renewed": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
+        "deviceGone": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } },
+        "elsewhere": { "type": "integer", "minimum": 1 },
+        "unseen": { "$ref": "#/$defs/VaultUnseen" },
+        "notYours": { "$ref": "#/$defs/VaultUnseen" }
+      }
+    },
+    "VaultThrowAwayRequest": {
+      "description": "Just the things that `notYours` of the list counted. Nobody has seen them, so no name of them stands here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "items", "digest"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "VaultUnseen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "digest"],
+      "properties": {
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
       }
     },
     "VaultItemAnswer": {
@@ -5805,7 +5845,11 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
-        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "helper.json#/$defs/VaultFieldName" },
+          "maxItems": 40
+        },
         "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -5970,12 +6014,13 @@
       }
     },
     "VaultAddAnswer": {
-      "description": "`isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["chip"],
+      "required": [],
       "properties": {
         "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "unseen": { "type": "boolean" },
         "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
@@ -6299,10 +6344,14 @@
       }
     },
     "DeviceWorkAnswer": {
+      "description": "`vault`: so many things in the vault can be seen on this device alone. Without it the device that asks is not told: it is a command line, or the owner is still asked about it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["work"],
-      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+      "properties": {
+        "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } },
+        "vault": { "type": "integer", "minimum": 0 }
+      }
     },
     "DeviceWork": {
       "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
@@ -6506,7 +6555,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "version": { "type": "integer", "minimum": 1 },
-        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "field": {
+          "type": "string",
+          "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$",
+          "maxLength": 40,
+          "examples": ["do.0"]
+        },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
@@ -7885,6 +7939,19 @@
       "auth": "device",
       "mutation": true,
       "approvalKey": ["vault_rekey"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "POST /vault/throw-away": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultThrowAwayRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /vault/show": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_show"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "x-json": true }
     },

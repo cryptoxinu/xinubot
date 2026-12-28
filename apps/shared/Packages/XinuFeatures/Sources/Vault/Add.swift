@@ -8,10 +8,14 @@ import XinuSync
 /// Puts something into the vault by hand: first what it is, then its fields.
 struct VaultAdd: View {
   let workspace: Workspace
-  /// With what was made.
-  let done: (ItemId) -> Void
+  /// With what was made, or nil when only another device can show that.
+  let done: (ItemId?) -> Void
+  /// Leads to what no device can show any more.
+  let review: () -> Void
   @State private var kind: VaultKind?
   @State private var photo: ScannedPhoto?
+  @State private var isElsewhere = false
+  @State private var isUnseen = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.botFaces) private var bots
 
@@ -27,14 +31,32 @@ struct VaultAdd: View {
       } else {
         VaultAddView(kind: $kind, photo: VaultScan.isOn ? { photo = ScannedPhoto(item: $0) } : nil)
         { given in
-          let chip = try await workspace.secrets.add(given) { item in
+          let saved = try await workspace.secrets.add(given) { item in
             VaultWords.again(item) { slug in bots.first { $0.slug == slug }?.name ?? slug }
           }
           workspace.secrets.refresh()
-          done(chip.item)
+          if let chip = saved.chip {
+            done(chip.item)
+          } else {
+            (isElsewhere, isUnseen) = (!saved.isUnseen, saved.isUnseen)
+          }
         }
       }
       .padding(.bottom, Space.xl)
+    }
+    .alert("Saved", isPresented: $isElsewhere) {
+      Button("OK") { done(nil) }
+    } message: {
+      Text(verbatim: VaultWords.savedElsewhere)
+    }
+    .alert("Saved", isPresented: $isUnseen) {
+      Button("Review") {
+        done(nil)
+        review()
+      }
+      Button("Later", role: .cancel) { done(nil) }
+    } message: {
+      Text(verbatim: VaultWords.savedUnseen)
     }
     .scrollDismissesKeyboard(.interactively)
     .safeAreaBar(edge: .top, spacing: 0) {

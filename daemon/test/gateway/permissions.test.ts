@@ -106,6 +106,7 @@ test('permissions.table: a command line answers questions and notices only, and 
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
   ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
+  ...(['POST /vault/show'] as const),
   'POST /vault/items/{id}/choice',
 ];
 
@@ -223,6 +224,7 @@ const SIGNED: Record<string, JsonObject> = {
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
   vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
   vault_rekey: { ownerPub: 'x', wraps: [], items: 0, former: 'x', digest: 'x' },
+  vault_show: { items: 1, digest: 'x' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },
   device: {

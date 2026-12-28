@@ -29,7 +29,7 @@ public enum VaultSent: Surface {
 private struct SentSheet: View {
   let sent: VaultGivenSent
   let from: String
-  @State private var kept: VaultChip?
+  @State private var kept: KeptNow?
   @State private var isSaving = false
   @State private var problem: String?
   @Environment(VaultDesk.self) private var desk: VaultDesk?
@@ -49,7 +49,7 @@ private struct SentSheet: View {
     (isSaving, problem) = (true, nil)
     Task {
       defer { isSaving = false }
-      do { kept = try await desk.add(sent).chip } catch { problem = Words.problem(error) }
+      do { kept = KeptNow(try await desk.add(sent)) } catch { problem = Words.problem(error) }
     }
   }
 }
@@ -57,7 +57,7 @@ private struct SentSheet: View {
 struct SentView: View {
   /// As the Mac wrote it down: an address, or the name that a person gave themselves.
   let from: String
-  var kept: VaultChip?
+  var kept: KeptNow?
   var problem: String?
 
   var body: some View {
@@ -65,7 +65,7 @@ struct SentView: View {
       CardHead(
         Text(verbatim: kept == nil ? "Keep it in your vault?" : "It is in your vault"),
         line: Text(verbatim: line))
-      if let kept { KeptRow(chip: kept) }
+      if let kept { KeptRow(its: kept) }
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("sent.problem")

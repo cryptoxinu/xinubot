@@ -968,6 +968,22 @@
         "proof": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerVaultShow": {
+      "description": "What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_show" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerVaultRekey": {
       "description": "Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.",
       "type": "object",
@@ -1308,16 +1324,7 @@
       "description": "The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703).",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "sessionId",
-        "sessionPub"
-      ],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sessionId", "sessionPub"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "unlock" },
@@ -1364,15 +1371,7 @@
       "description": "The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "purpose"
-      ],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "purpose"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "pin" },
@@ -1387,15 +1386,7 @@
       "description": "Opens a device again that was locked after ten wrong PINs. Another device signs it.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "lockedDevice"
-      ],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "lockedDevice"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "let_back" },
@@ -1410,15 +1401,7 @@
       "description": "A second key of this device, which its own code opens too. It opens the app and signs nothing else.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "pub"
-      ],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "pub"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "unlock_key" },
@@ -1460,7 +1443,8 @@
         { "$ref": "#/$defs/OwnerLock" },
         { "$ref": "#/$defs/OwnerPin" },
         { "$ref": "#/$defs/OwnerLetBack" },
-        { "$ref": "#/$defs/OwnerUnlockKey" }
+        { "$ref": "#/$defs/OwnerUnlockKey" },
+        { "$ref": "#/$defs/OwnerVaultShow" }
       ]
     },
     "OfferedRelay": {

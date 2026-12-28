@@ -36,7 +36,7 @@ enum ScanStep: Equatable {
   case read(lines: Int)
   /// No words were found, or it is no picture.
   case nothing
-  case kept(VaultChip, isChecked: Bool)
+  case kept(KeptNow, isChecked: Bool)
 
   static func of(_ text: String) -> Self {
     let lines = text.split(whereSeparator: \.isNewline)
@@ -94,7 +94,7 @@ private struct PhotoSheet: View {
         let place = VaultGivenPhoto(messageId: photo.message, blob: photo.blob, takeOut: takesOut)
         let saved = try await desk.add(VaultGivenScan(text: text, photo: place))
         text = ""
-        step = .kept(saved.chip, isChecked: saved.isChecked == true)
+        step = .kept(KeptNow(saved), isChecked: saved.isChecked == true)
       } catch { problem = Words.problem(error) }
     }
   }
@@ -129,8 +129,8 @@ struct ScanView: View {
           }
           .accessibilityIdentifier("scan.take_out")
         }
-      case .kept(let chip, let isChecked):
-        kept(chip, isChecked)
+      case .kept(let its, let isChecked):
+        kept(its, isChecked)
       case .reading, .nothing: EmptyView()
       }
       if let problem {
@@ -161,16 +161,18 @@ struct ScanView: View {
     }
   }
 
-  private func kept(_ chip: VaultChip, _ isChecked: Bool) -> some View {
+  private func kept(_ its: KeptNow, _ isChecked: Bool) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      KeptRow(chip: chip)
-      Label {
-        Text(verbatim: Self.sure(chip.kind, isChecked))
-      } icon: {
-        Image(systemName: isChecked ? "checkmark.circle" : "eye")
+      KeptRow(its: its)
+      if case .here(let chip) = its {
+        Label {
+          Text(verbatim: Self.sure(chip.kind, isChecked))
+        } icon: {
+          Image(systemName: isChecked ? "checkmark.circle" : "eye")
+        }
+        .font(Letters.small).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("scan.checked")
       }
-      .font(Letters.small).foregroundStyle(Tint.text2)
-      .accessibilityIdentifier("scan.checked")
     }
   }
 
@@ -182,11 +184,32 @@ struct ScanView: View {
   }
 }
 
-/// What has just gone into the vault, by its name.
+/// What has just gone into the vault, as far as this device may show it (R-691).
+enum KeptNow: Equatable {
+  case here(VaultChip)
+  /// Only another device can show it, or none can now.
+  case away(isUnseen: Bool)
+
+  init(_ saved: VaultAddAnswer) {
+    self = saved.chip.map(Self.here) ?? .away(isUnseen: saved.unseen == true)
+  }
+}
+
+/// It by its name, or where it can be seen.
 struct KeptRow: View {
-  let chip: VaultChip
+  let its: KeptNow
 
   var body: some View {
+    switch its {
+    case .here(let chip): row(chip)
+    case .away(let isUnseen):
+      Text(verbatim: isUnseen ? VaultWords.savedUnseen : VaultWords.savedElsewhere)
+        .font(Letters.small).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("vault.kept_away")
+    }
+  }
+
+  private func row(_ chip: VaultChip) -> some View {
     HStack(spacing: Space.m) {
       VaultFace(VaultWords.face(chip.kind, chip.title), .small)
       VStack(alignment: .leading, spacing: Space.hair) {
@@ -324,7 +347,7 @@ struct ScanPage: View {
       do {
         let saved = try await save(VaultGivenScan(text: text, space: space))
         text = ""
-        step = .kept(saved.chip, isChecked: saved.isChecked == true)
+        step = .kept(KeptNow(saved), isChecked: saved.isChecked == true)
       } catch { problem = Words.problem(error) }
     }
   }

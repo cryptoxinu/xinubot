@@ -482,6 +482,7 @@ public enum NoticeModule: CardModule {
       if case .string(let sender)? = place.values?["from"] { from = sender }
       return open(VaultSent.route(VaultGivenSent(account: account, message: message), from: from))
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .unknown: return nil
     }
   }

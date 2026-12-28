@@ -121,7 +121,7 @@ import XinuProtocol
   @Test(arguments: Self.sizes) func pictures(size: DynamicTypeSize) {
     expectAlike("read", size, .read(lines: 4))
     expectAlike("nothing", size, .nothing)
-    expectAlike("kept", size, .kept(chip(.card), isChecked: true))
-    expectAlike("note", size, .kept(chip(.note), isChecked: false))
+    expectAlike("kept", size, .kept(.here(chip(.card)), isChecked: true))
+    expectAlike("note", size, .kept(.here(chip(.note)), isChecked: false))
   }
 }
