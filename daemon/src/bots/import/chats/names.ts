@@ -116,12 +116,13 @@ function unnamed(
   counted: Counted,
   gone: ReadonlyMap<string, number>,
   isGone: IsGone,
+  space?: unknown,
 ): Counted | null {
   if (gone.size === 0) return null;
   const names = new Set(gone.keys());
   let isChanged = false;
   const all = [...counted].flatMap(([path, { chats, beyond }]) => {
-    const talks = chats.map((c) => talkOf(r, c));
+    const talks = chats.map((c) => talkOf(r, c, space));
     if (beyond === 0 && isGone(talks)) {
       isChanged = true;
       return [];
@@ -146,8 +147,9 @@ function inHanded(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void 
   for (const { id, source_blob: blob, since } of rows) {
     const handed = handedIn(blobs, String(blob));
     const counted = countedIn(handed?.more ?? {});
-    const left = counted === null ? null : unnamed(t, counted, gone, goneSince(gone, Number(since)));
-    if (handed === null || left === null) continue;
+    if (handed === null || counted === null) continue;
+    const left = unnamed(t, counted, gone, goneSince(gone, Number(since)), handed.input['space']);
+    if (left === null) continue;
     const now = putInput(t, blobs, { ...handed, more: { ...handed.more, ...asCounted(left) } });
     t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([now, String(id)]);
     blobs.dropNow(t, String(blob));

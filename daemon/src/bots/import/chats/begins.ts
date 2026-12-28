@@ -111,14 +111,22 @@ export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
       ),
   );
 }
-/** What a purge can have written down of this conversation: the short form of its key, and how it begins. */
-export const namesOf = (r: Reader, c: { key: string; begins?: readonly string[] }): string[] => [
-  shortOf(c.key),
-  ...namesToAsk(r, c.begins ?? []),
-];
+/** Only an earlier count without openings asks for this exact match. A later export with its own
+ * id and time must not inherit a purge just because another conversation had the same words. */
+const counted = (keyed: Keyed, space: string, digest: string): string =>
+  shortOf(keyed(`counted ${space} ${digest}`));
+type Named = { key: string; begins?: readonly string[]; digest?: string };
+
+/** Before 0176 the key could change with the path, but the digest covered the whole transcript. */
+export function namesOf(r: Reader, c: Named, space?: unknown): string[] {
+  const key = shortOf(c.key);
+  if (c.begins !== undefined) return [key, ...namesToAsk(r, c.begins)];
+  if (c.digest === undefined || typeof space !== 'string') return [key];
+  const keyed = digests(r);
+  return [key, ended(keyed, original(keyed, space, c.digest)), counted(keyed, space, c.digest)];
+}
 /** A report must also match a shorter version that was kept and later purged. */
-export const talkOf = (r: Reader, c: { key: string; begins?: readonly string[] }): string =>
-  namesOf(r, c).join('.');
+export const talkOf = (r: Reader, c: Named, space?: unknown): string => namesOf(r, c, space).join('.');
 export const isOneOf = (names: ReadonlySet<string>, talk: string): boolean =>
   talk.split('.').some((name) => names.has(name));
 
@@ -161,7 +169,9 @@ function survivingNames(
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
 export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]): Map<string, string[]> {
   const row = r.prepare(
-    "SELECT key, said_begins, said_digest, said_count FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
+    `SELECT key, said_begins, said_digest, said_count,
+       (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1) AS space
+     FROM import_items i WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1`,
   );
   const keyed = digests(r);
   return new Map(
@@ -174,6 +184,8 @@ export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]
         names.push(
           ...survivingNames(r, keyed, String(item['key']), item['said_digest'], item['said_count'], lengths),
         );
+      else if (typeof item?.['space'] === 'string' && typeof item['said_digest'] === 'string')
+        names.push(counted(keyed, item['space'], item['said_digest']));
       return [chat, names];
     }),
   );

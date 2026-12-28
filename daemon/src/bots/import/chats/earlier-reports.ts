@@ -33,7 +33,7 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   const talksOf = (path: string): Talks => {
     const seen = counted?.get(path);
     if (seen === undefined || seen.beyond > 0) return 'many';
-    return seen.chats.map((c) => talkOf(t, c));
+    return seen.chats.map((c) => talkOf(t, c, report.space));
   };
   const items = report.items.map((item) => {
     if (item.kind !== 'conversation' || item.talks !== undefined || item.of !== undefined) return item;

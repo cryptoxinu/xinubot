@@ -135,7 +135,8 @@ function archivesHolding(r: Reader, blobs: Blobs, chats: ReadonlySet<string>): s
     const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
     if (handed === null || handed.input['dryRun'] === true) return true;
     const counted = countedIn(handed.more ?? {});
-    return counted !== null && chatsIn(counted).some((c) => namesOf(r, c).some((name) => chats.has(name)));
+    const space = handed.input['space'];
+    return counted !== null && chatsIn(counted).some((c) => namesOf(r, c, space).some((n) => chats.has(n)));
   };
   return r
     .prepare('SELECT archive, source_blob FROM imports WHERE archive IS NOT NULL')
