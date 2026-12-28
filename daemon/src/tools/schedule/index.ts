@@ -55,7 +55,6 @@ import type { Tx } from '../../store/index.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import type { Robots } from '../../web/robots.ts';
 import { ownerZone } from '../../engine/zone.ts';
-import { chosenIn, forAnswer, questionEnded } from '../cards/ask-owner.ts';
 import { facts as said, wordsOnly } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { Folders } from '../paths/folders.ts';
@@ -117,8 +116,6 @@ interface RemindArgs extends WhenAsked {
 /** The question about a form that does not match the owner's words (rule 68). */
 export const REMINDER_FORM = 'reminder_form';
 export const [YES, CHANGE] = ['Yes', 'Change'];
-const [CANCEL_IT, KEEP_IT] = ['Cancel it', 'Keep it'];
-const STAYS = 'The owner has not said that this alarm goes, so it stays.';
 /** What is kept beside it. */
 export interface FormKept {
   a: Automation;
@@ -284,8 +281,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
     const isOwn = isRead || isOwnWish(messages, words, when, zone);
     const by = askedBy(ctx);
-    // What a mail or a page says is an alarm only once the owner has seen its words and time on a card (R-709).
-    const isOfPage = isNamed && !isOwn && by.labels.untrusted;
+    // Whether they asked for an alarm is all that counts. Where its words are from a page, the line about it says so (R-709).
     const isAlarm = isNamed;
     const asked: Asked = {
       ...{ ...by, provenance: isOwn ? 'user' : 'bot' },
@@ -295,7 +291,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       ...{ a: isAlarm || alarm === false ? withAlarm(planned.a, isAlarm) : planned.a, asked },
       ...(when.from === undefined ? {} : { from: when.from }),
       ...(alarm === true && !isAlarm ? { isPlain: true } : {}),
-      ...(read?.isUnsure === true || isOfPage ? { isUnsure: true } : {}),
+      ...(read?.isUnsure === true ? { isUnsure: true } : {}),
     };
   }
   /** A rule and a distance have no day to compare, so their numbers are. */
@@ -539,14 +535,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
           t,
           {
             ...{ kind: REMINDER_FORM, threadId: ctx.threadId, runId: ctx.runId, labels: asked.labels },
-            prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”${at === '' ? '' : `, on ${at}`}${asked.alarmAsked === true ? ', with an alarm' : ''}.`,
+            prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
             ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
           },
           p.clock.now(),
         );
       return {
         status: 'asked',
-        note: 'Nothing is set yet: the time or the text in this call is not in their own words, so a card asks the owner. Do not ask again.',
+        note: 'Nothing is set yet: the time in this call is not the one in their words, so a card asks the owner. Do not ask again.',
       };
     });
   }
@@ -572,7 +568,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const { source, readAs, text } = a.job?.params ?? {};
     const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
     const made = { ...put, ...(other === undefined ? {} : { other }) };
-    const where = { ctx, labels: asked.labels, text };
+    const where = { ctx, labels: asked.labels, text, isWish: asked.alarmAsked === true };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
     return made;
   }
@@ -638,33 +634,6 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return { origin: 'system', content: said(done), receipt };
   }
 
-  /** An alarm that is to wake the owner goes by their tap alone once something from outside was read (R-709). */
-  function wordOnAlarm(slug: string, ctx: ToolContext): { asks: string } | { said: string } | null {
-    return p.store().tx((t) => {
-      const s = own(t, slug, ctx);
-      const isAsked = slug.startsWith('r-') && s.enabled && p.alarms.isWanted(t, s);
-      if (!isAsked || !p.labels().read(ctx.threadId).labels.untrusted) return null;
-      const a = inForce(p, t, s);
-      const at = a?.trigger.kind === 'once' ? `, on ${timeWords(a.trigger.at, ownerZone(t))}` : '';
-      const asks = `Shall I cancel the alarm “${a?.name ?? slug}”${at}? I have read something from outside here.`;
-      const said = chosenIn(t, ctx.runId, asks);
-      return said === null ? { asks } : { said };
-    });
-  }
-  function stop(args: { slug: string }, ctx: ToolContext): ToolResult {
-    const word = wordOnAlarm(args.slug, ctx);
-    if (word !== null && 'asks' in word) {
-      const { labels } = p.labels().read(ctx.threadId);
-      const body = { prompt: word.asks, options: [CANCEL_IT, KEEP_IT], allowFreeText: false };
-      const cardId = ctx.cards.create('question', body, labels);
-      return { origin: 'system', content: said({ status: 'waiting', cardId }), wait: forAnswer(ctx) };
-    }
-    if (word !== null && word.said !== CANCEL_IT)
-      return { origin: 'system', content: said({ status: 'on', slug: args.slug, note: STAYS }) };
-    const done = disable(args, ctx);
-    p.pulse();
-    return { origin: 'system', content: said(done) };
-  }
   function disable({ slug }: { slug: string }, ctx: ToolContext): JsonObject {
     return p.store().tx((t) => {
       const s = own(t, slug, ctx);
@@ -853,13 +822,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
     async run(name, args, ctx) {
       if (name === 'test_gate') return testGate(args as TestArgs, ctx);
       if (ctx.key !== undefined) return signed(name, ctx);
-      if (name === 'disable') return stop(args as { slug: string }, ctx);
       const answer = async (): Promise<JsonObject> => {
         switch (name) {
           case 'list':
             return list(args as { slug?: string }, ctx);
           case 'guide':
             return { guide: GUIDE };
+          case 'disable':
+            return disable(args as { slug: string }, ctx);
           case 'alarm_kind':
             return alarmKind(args as { kind: string; on: boolean }, ctx);
           case 'run_now':
@@ -871,12 +841,6 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const value = await answer();
       if (name !== 'list' && name !== 'guide') p.pulse();
       return { origin: 'system', content: said(value) };
-    },
-    async resume(name, args, ctx, end) {
-      if (name !== 'disable') throw new XinuError('unsupported', 'nothing else here waits for an answer');
-      if (end.by === 'answer') return stop(args as { slug: string }, ctx);
-      const { told } = questionEnded(p.store(), ctx, end);
-      return Promise.resolve({ origin: 'system', content: said({ ...told, note: STAYS }) });
     },
     about: 'your reminders and planned work',
     lookup: (name, action) =>

@@ -23,6 +23,7 @@ import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
+import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
@@ -82,7 +83,7 @@ import {
 import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
-import { chosenIn, forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/ask-owner.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -102,7 +103,6 @@ const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
 const LEAVE_OUT = 'Leave the figure out.';
-const [TAKE_OUT, LEAVE_IT] = ['Take it out', 'Leave it'];
 /** `what`: a figure and its period, of which nothing is approved. */
 class NoFigure extends AskFirst {
   readonly what: string;
@@ -474,40 +474,30 @@ export function trackerTool(o: TrackerToolParts): Tool {
     };
   }
 
-  /** Undefined: nobody has to be asked. Else what the owner has tapped in this run, and it throws for the first time. */
-  function wordOnRow(a: JsonObject, ctx: ToolContext, labels: Labels): string | undefined {
-    const [slug, recordId] = [textOf(a['collection']), textOf(a['recordId'])];
-    return o.store().tx((t) => {
-      const c = requireSight(t, findCollection(t, ctx.space, slug), slug, ctx.bot);
-      requireRight(t, c, ctx.bot);
-      if (!o.records().asksToRemove(t, c, { recordId, origin: 'agent', labels })) return undefined;
-      const row = titleOf(c, findRow(t, recordId)?.data ?? {});
-      const prompt = `Shall I take “${row}” out of ${nameOf(c.slug)}? You have written in this row, and I have read something from outside here.`;
-      const said = chosenIn(t, ctx.runId, prompt);
-      if (said === null) throw new AskFirst(prompt, [TAKE_OUT, LEAVE_IT]);
-      return said;
-    });
-  }
   function remove(a: JsonObject, ctx: ToolContext): ToolResult {
-    const { labels } = o.labels().read(ctx.threadId);
-    return orAsk(ctx, labels, () => removeNow(a, ctx, labels, wordOnRow(a, ctx, labels)));
-  }
-  function removeNow(a: JsonObject, ctx: ToolContext, labels: Labels, said: string | undefined): ToolResult {
     const slug = textOf(a['collection']);
-    if (said !== undefined && said !== TAKE_OUT)
-      return answer({ ok: false, note: 'The owner keeps this row.' }, ofSpace(ctx, slug));
+    const { labels } = o.labels().read(ctx.threadId);
     return ctx.commit((t) => {
       const c = requireSight(t, findCollection(t, ctx.space, slug), slug, ctx.bot);
       requireRight(t, c, ctx.bot);
       const { origin, evidence } = evidenceFor(t, o.blobs(), {
         ...{ collection: c, values: {}, source: undefined, runId: ctx.runId, labels, now: ctx.clock.now() },
       });
+      const recordId = textOf(a['recordId']);
+      // It goes at once: the owner reads which row it was, and one tap brings it back (R-709).
+      const isTold = labels.untrusted && o.records().isTheirs(t, recordId);
+      const changeId = o.records().newChange();
+      const row = titleOf(c, findRow(t, recordId)?.data ?? {});
       o.records().remove(
         t,
         c,
-        { recordId: textOf(a['recordId']), origin, evidence, labels, runId: ctx.runId },
-        said === undefined ? {} : { isTapped: true },
+        { recordId, origin, evidence, labels, runId: ctx.runId, changeId },
+        { isTold },
       );
+      if (isTold) {
+        const text = `“${row}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
+        tell(t, c, { text, changeId, ctx, canFollow: false });
+      }
       return answer({ ok: true }, labelsOfRows(t, c, []));
     });
   }
@@ -550,6 +540,17 @@ export function trackerTool(o: TrackerToolParts): Tool {
     );
   }
 
+  /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
+  const answeredIn = (t: Tx, runId: string, prompt: string): string | null => {
+    const card = t
+      .prepare(
+        `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
+         WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
+           AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.rowid DESC LIMIT 1`,
+      )
+      .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
+    return typeof card?.['answer'] === 'string' ? card['answer'] : null;
+  };
   /** Asks about one figure and its period once: what was answered in this run holds, and an open question is enough. */
   function queryOrAsk(a: JsonObject, ctx: ToolContext): ToolResult {
     const labels = ofSpace(ctx, textOf(a['collection']));
@@ -666,7 +667,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const words = asked.map((m) => m.words).join('\n');
         const kept = keeper?.list(t, {
           ...{ collection: c, table: got.table, columns, every, words },
-          answered: (prompt) => chosenIn(t, ctx.runId, prompt),
+          answered: (prompt) => answeredIn(t, ctx.runId, prompt),
         });
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
@@ -900,12 +901,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
       }
     },
     async resume(op, given, ctx, { by }: WaitEnd) {
-      if (op !== 'fill' && op !== 'query' && op !== 'remove')
+      if (op !== 'fill' && op !== 'query')
         throw new XinuError('unsupported', 'nothing else here waits for an answer');
       const slug = textOf((given as JsonObject)['collection']);
       if (by === 'answer') {
         if (op === 'fill') return fill(given as JsonObject, ctx);
-        if (op === 'remove') return remove(given as JsonObject, ctx);
         const reply = read((r) =>
           r
             .prepare(
@@ -931,9 +931,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const note =
         op === 'query'
           ? LEAVE_OUT
-          : op === 'remove'
-            ? 'The owner did not say that this row goes, so it stays.'
-            : 'The owner did not say how the days of this file are read, so nothing was written.';
+          : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
     facts(op, given, ctx) {

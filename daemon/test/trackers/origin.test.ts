@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, QuestionCard } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { evidenceFor } from '../../src/trackers/evidence.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
 import type { Values } from '../../src/trackers/types.ts';
-import { rest } from '../support/engine-start.ts';
-import { calls, says } from '../support/loop-lab.ts';
-import { DEVICE, codeIs } from '../support/temp-store.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { FROM_OUTSIDE, MONEY, byHand, eur, trackerLab } from './support/lab.ts';
 
@@ -159,34 +157,40 @@ test('origin.owner_wins: nothing from outside replaces what the owner wrote, pro
   assert.equal(x.row(id).data['next_step'], 'Write');
 });
 
-test('origin.removed: after something from outside a row of the owner goes by their tap alone, and they are asked (R-709)', async (t) => {
+test('origin.removed: a row of the owner goes at once also after something from outside, and one tap brings it back (R-709)', async (t) => {
   const x = await trackerLab(t);
   x.tracker('pipeline');
   const { id } = (await x.edit(byHand({ firm: 'Birch', next_step: 'Wait' }))) as { id: string };
   const thread = x.chat({ labels: FROM_OUTSIDE });
-  const args = { collection: 'pipeline', recordId: id, reason: 'It is over' };
-  const asked = async (words: string, answer: string): Promise<void> => {
-    x.script.add(
-      calls({ name: 'tool_call', args: { op: 'call', name: 'tracker', operation: 'remove', args } }),
-    );
-    x.script.add(says('All right.'));
-    const run = await x.ask(thread, words);
-    assert.equal(x.run(run).needs, 'question');
-    assert.equal(x.row(id).deletedAt, null, 'nothing before the tap');
-    const [card, ...more] = x.openCards('question');
-    assert.ok(card !== undefined && more.length === 0);
-    const body = card.body as unknown as QuestionCard;
-    assert.match(body.prompt, /Birch.*Pipeline.*something from outside/);
-    const now = { body: { ...body, answer }, state: 'resolved' as const, resolvedBy: DEVICE };
-    x.tx((tx) => tx.updateCard(card.id, now));
-    await rest();
-    await x.settled(run);
-    assert.equal(x.run(run).state, 'succeeded');
-  };
-  await asked('What does the page say?', 'Leave it');
-  assert.equal(x.row(id).deletedAt, null);
-  await asked('Take Birch out of the pipeline.', 'Take it out');
+  await x.tell(thread, 'Take Birch out of the pipeline.');
+  const done = await x.use(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'It is over' });
+  assert.equal(done.isError, false, done.text);
   assert.notEqual(x.row(id).deletedAt, null);
+  assert.deepEqual(x.openCards('question'), []);
+  const [told, ...more] = x.openCards('notice');
+  assert.ok(told !== undefined && more.length === 0);
+  assert.match(JSON.stringify(told.body), /“Birch” was taken out of Pipeline while something from outside/);
+  await x.tapNotice('tracker_filled');
+  assert.equal(x.row(id).deletedAt, null);
+  assert.equal(x.row(id).data['next_step'], 'Wait');
+});
+
+test('origin.removed: a sheet in which others write takes no row of the owner away', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const { id } = (await x.edit(byHand({ firm: 'Birch', next_step: 'Wait' }))) as { id: string };
+  const others = x.port('trackers').sheet.ofOthers();
+  const w = {
+    recordId: id,
+    changeId: others.newChange(),
+    labels: { ...NONE, untrusted: true },
+    evidence: [],
+  };
+  assert.throws(
+    () => x.tx((tx) => others.remove(tx, findCollection(tx, 'work', 'pipeline') ?? assert.fail(), w)),
+    codeIs('policy_blocked'),
+  );
+  assert.equal(x.row(id).deletedAt, null);
 });
 
 test('evidence.fields: one place for each change, one more for each protected field, and nothing that the source does not say', async (t) => {
