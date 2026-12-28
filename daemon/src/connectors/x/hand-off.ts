@@ -1,5 +1,6 @@
-import type { HandoffAnswer, JsonObject, SendTarget, XTarget } from '@xinu/proto';
-import type { Reader } from '../../engine/rows.ts';
+import type { HandoffAnswer, JsonObject, SendTarget, XAnswered, XTarget } from '@xinu/proto';
+import { type Reader, readAction } from '../../engine/rows.ts';
+import type { ActionStates } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { HandedOver, HandoffWay } from '../../outbound/handoff.ts';
 import { partsOf } from '../../outbound/series.ts';
@@ -9,7 +10,8 @@ import type { Drafts } from '../../voices/drafts.ts';
 import type { Draft } from '../../voices/types.ts';
 import type { xCardPart } from './card.ts';
 import { type Claims, type Ref, likeOf } from './claims.ts';
-import { X, xRow } from './index.ts';
+import { type XDrafting, questionShown } from './drafting.ts';
+import { X, whoOf, xRow } from './index.ts';
 import { mustBeLooked } from './looked.ts';
 import { type SeenPosts, newestOf } from './seen.ts';
 
@@ -17,6 +19,8 @@ export interface HandoffParts {
   store: () => Store;
   claims: Claims;
   seen: SeenPosts;
+  drafting: XDrafting;
+  states: () => ActionStates;
   drafts: () => Drafts;
   card: ReturnType<typeof xCardPart>;
   /** Runs something once the transaction at hand is over. */
@@ -50,12 +54,30 @@ export function xHandoff(p: HandoffParts): HandoffWay {
     const { posts = [], ...rest } = (v ?? {}) as { posts?: { text: string }[] } & JsonObject;
     return { ...rest, posts: posts.map((x) => x.text) };
   };
-  const conflict = (d: Draft, why: string): never => {
+  const conflict = (d: Draft, why: string, answer?: XAnswered): never => {
     // Whatever is thrown takes back what was written, so the card is drawn anew right after.
     p.later(() =>
       p.store().tx((t) => {
-        const now = p.drafts().read(t, d.id);
-        if (now.state === 'open' || now.state === 'prepared') p.drafts().save(t, now);
+        const drafts = p.drafts();
+        let now = drafts.read(t, d.id);
+        if (now.rev !== d.rev || (now.state !== 'open' && now.state !== 'prepared')) return;
+        if (answer === undefined) return void drafts.save(t, now);
+        if (now.actionId !== null) {
+          if (readAction(t, now.actionId).state !== 'proposed') return;
+          p.states().supersede(t, now.actionId, 'thread_moved');
+          now = drafts.read(t, d.id);
+        }
+        const { postId, author } = answer;
+        const target = { ...(now.target as JsonObject), replyTo: { postId, author } };
+        const thread = { channel: X, account: now.accountId, postId };
+        const shown = questionShown(answer, p.seen.versionsOf(postId));
+        drafts.save(t, {
+          ...now,
+          target,
+          rev: now.rev + 1,
+          newestMessageId: postId,
+          context: { ...now.context, thread, shown },
+        });
       }),
     );
     throw new XinuError('conflict', why);
@@ -71,7 +93,10 @@ export function xHandoff(p: HandoffParts): HandoffWay {
     if (partsOf(X, target, text).length > 1)
       throw new XinuError('unsupported', 'X’s page takes one post at a time, so make a draft of each');
   };
-  const like = (h: HandedOver) => likeOf(xIn(h.target), h.d.intentId, h.textDigest);
+  const like = (h: HandedOver) => ({
+    ...likeOf(xIn(h.target), h.d.intentId, h.textDigest),
+    versions: (h.d.context.shown?.['versions'] as string[] | undefined) ?? [],
+  });
   return {
     channel: X,
     asShown(t, d) {
@@ -83,9 +108,19 @@ export function xHandoff(p: HandoffParts): HandoffWay {
       if (typeof card !== 'string' || !sameJson(said(JSON.parse(card)), said(now)))
         conflict(d, 'something about this has changed since you saw it, so read it once more');
       const { account, replyTo } = xIn(d.target as unknown as SendTarget);
-      const seen = replyTo === undefined ? null : p.seen.get(account, replyTo.postId);
-      if (seen !== null && newestOf(seen.post) !== replyTo?.postId)
-        conflict(d, 'the post that this answers was changed since, so read it once more');
+      if (replyTo === undefined) return;
+      const seen = p.seen.get(account, replyTo.postId);
+      const me = whoOf(xRow(t, account));
+      const answer = seen === null || me === null ? undefined : p.drafting.shown(seen.post, me);
+      if (seen !== null && newestOf(seen.post) !== answer?.postId)
+        throw new XinuError('conflict', 'read the latest version of this post again first');
+      if (answer !== undefined && !sameJson(now?.answers ?? null, answer))
+        conflict(d, 'the post that this answers has changed, so read it once more', answer);
+      if (
+        now?.answers !== undefined &&
+        (now.answers.postId !== replyTo.postId || now.answers.author !== replyTo.author)
+      )
+        conflict(d, 'check which post this answers before opening X', answer);
     },
     begin(t, h) {
       const target = xIn(h.target);

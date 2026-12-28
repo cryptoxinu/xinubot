@@ -9,7 +9,7 @@ const LINK_SIGNS = 23;
 // X permits punctuation and non-ASCII words immediately before an explicit scheme.
 // A following Japanese word does not extend an ASCII suffix such as ".org".
 const LINK =
-  /(?:(?<![a-z0-9@＠$#＃\ufffe\ufeff\uffff])https?:\/\/|(?<![\p{L}\p{N}_@＠$#＃./-]))(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,}|\p{L}{2,})(?::\d{1,5})?(?:[/?#]\S*)?/giu;
+  /(?:(?<![a-z0-9@＠$#＃\ufffe\ufeff\uffff])https?:\/\/|(?<![\p{L}\p{N}_@＠$#＃./-]))(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:xn--[a-z0-9-]+|[a-z]{2,}|\p{L}{2,})(?::\d{1,5})?/giu;
 const NAME = /(?<![\p{L}\p{N}_@/.])@([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_@])/gu;
 const CASHTAG = /(?<![\p{L}\p{N}_$])\$[A-Za-z]{1,6}(?:[._][A-Za-z]{1,2})?(?![\p{L}\p{N}_])/gu;
 /** Letters that X counts as one sign. Every other one counts as two. */
@@ -25,17 +25,33 @@ const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 interface Found extends XLink {
   at: number;
 }
+/** Stop at a closing wrapper, but keep balanced parentheses within a path. */
+function endOfLink(text: string, start: number): number {
+  if (!/[/?#]/.test(text.charAt(start))) return start;
+  let depth = 0;
+  let end = start;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (/[\s<>{}[\]"“”]/u.test(ch) || (ch === ')' && depth === 0)) break;
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (depth === 0 && !/[.,;:!?'’]/u.test(ch)) end = i + 1;
+  }
+  return end;
+}
 /** The links of a text as X makes them, also those that are written without "https". */
 function linksOf(text: string): Found[] {
-  return [...text.matchAll(LINK)].flatMap((m) => {
-    // A full stop or a bracket behind an address belongs to the sentence.
-    const found = m[0].replace(/[.,;:!?'"”’)\]}>]+$/u, '');
+  const links: Found[] = [];
+  const pattern = new RegExp(LINK);
+  for (let m = pattern.exec(text); m !== null; m = pattern.exec(text)) {
+    pattern.lastIndex = endOfLink(text, pattern.lastIndex);
+    const found = text.slice(m.index, pattern.lastIndex);
     const url = /^https?:/i.test(found) ? found : `https://${found}`;
     const host = URL.canParse(url) ? new URL(url).hostname : '';
     const { isIcann, domain } = parse(host);
-    if (host === '' || domain === null || isIcann !== true) return [];
-    return [{ text: found, host, at: m.index }];
-  });
+    if (host !== '' && domain !== null && isIcann === true) links.push({ text: found, host, at: m.index });
+  }
+  return links;
 }
 function weightOf(text: string): number {
   let all = 0;

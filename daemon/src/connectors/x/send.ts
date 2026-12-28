@@ -11,7 +11,7 @@ import { type ByRun, type Outgoing, type Sender, bytesOf } from '../../outbound/
 import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Going, XPost } from './api.ts';
 import { type Ref, likeOf } from './claims.ts';
-import type { DraftingParts, XDrafting } from './drafting.ts';
+import { type DraftingParts, type XDrafting, questionShown } from './drafting.ts';
 import { type XWho, whoOf, xRow } from './index.ts';
 import { LOOK_FIRST, isLooked, mustBeLooked } from './looked.ts';
 import type { Meter } from './meter.ts';
@@ -196,13 +196,15 @@ export class XSender implements Sender {
       await x.api.describe(c, id, description, g);
       media.push(id);
     }
+    const like = likeOf(target, a.intentId ?? '', a.textDigest ?? '');
     if (target.replyTo !== undefined) {
       const { postId, author } = target.replyTo;
       const post = await x.api.current(c, postId, g);
+      like.versions = post.versions;
       const answer = this.#p.drafting.shown(post, q.me);
       if (answer.postId !== postId || answer.author !== author) {
         const replyTo = { postId: answer.postId, author: answer.author };
-        const changed = { target: { ...target, replyTo }, shown: { answers: { ...answer } } };
+        const changed = { target: { ...target, replyTo }, shown: questionShown(answer, post.versions) };
         this.#whys.set(a.id, { words: 'The post changed. Read it again before answering.', changed });
         throw new XinuError('approval_mismatch', 'the post changed since you saw it');
       }
@@ -212,7 +214,7 @@ export class XSender implements Sender {
         // The last word before the first byte: the same sign-in, the newest posts looked at, and no other like it.
         mustBeSignIn(t, xRow(t, target.account), q.signIn);
         mustBeLooked(t, target.account);
-        claims.claim(t, refOf(a), target.account, likeOf(target, a.intentId ?? '', a.textDigest ?? ''));
+        claims.claim(t, refOf(a), target.account, like);
         line.isOut = true;
       });
     const post = {

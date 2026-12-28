@@ -34,6 +34,15 @@ export class SeenPosts {
     const seen = this.#all.get(`${account} ${id}`);
     return seen === undefined || this.#clock.now() - seen.at > FRESH_MS ? null : seen;
   }
+  /** Post ids are global. A browser press may name any version, without naming an account. */
+  versionsOf(id: string): string[] {
+    const ids = new Set<string>();
+    for (const { post } of new Set(this.#all.values())) {
+      if (post.id !== id && !post.versions.includes(id)) continue;
+      for (const version of post.versions) ids.add(version);
+    }
+    return [...ids.add(id)];
+  }
 }
 export const newestOf = (p: XPost): string => p.versions.at(-1) ?? p.id;
 /** Why X takes no correction of it. Null: it does. */

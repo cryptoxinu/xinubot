@@ -63,7 +63,10 @@ test('x.review: an adjacent bracketed address has its own 23 signs', () => {
   const second = 'https://example.com/rain';
   for (const text of [`(${first})(${second})`, `[${first}][${second}]`, `<${first}><${second}>`]) {
     const p = looksOf(text);
-    assert.deepEqual(p.links.map((l) => l.text), [first, second]);
+    assert.deepEqual(
+      p.links.map((l) => l.text),
+      [first, second],
+    );
     assert.equal(p.length, 50);
   }
 });

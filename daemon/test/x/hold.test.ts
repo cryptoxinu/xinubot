@@ -246,6 +246,10 @@ test('x.review: a different answer to another version waits for the first outcom
   await refused(x.open(x.card(s)), 'duplicate_unresolved');
   const url = `${COMPOSE}?in_reply_to=${changed.id}`;
   assert.throws(() => site.press('Every Sunday.', { url }), isDoubt);
+  x.d.later(6 * 60_000);
+  const other = x.x.add({ by: x.other, text: 'How much?', names: [x.me.id] });
+  await x.draft('Free.', { answers: other.id });
+  await refused(x.open(x.card(s)), 'duplicate_unresolved');
   assert.equal(postings(x.x), 1);
   await x.settle(actionId, 'failed');
   await x.prepare(x.card(s));

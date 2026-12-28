@@ -63,7 +63,8 @@ export function xPressGate(p: {
       if (isHarmless || actionId === undefined) return;
       if (!compose && /^(?:follow|unfollow|like|unlike)$/i.test(control ?? '')) return;
       const visible = fields.filter((f) => f.trim() !== '');
-      const text = (visible.length === 1 ? visible[0] : previous?.text) ?? initial;
+      // With several populated fields we cannot identify the editor. Earlier typing may have changed.
+      const text = visible.length > 1 ? '' : (visible[0] ?? previous?.text ?? initial);
       if (!compose && text.trim() === '' && visible.length === 0) return;
       p.store().tx((t) => {
         try {

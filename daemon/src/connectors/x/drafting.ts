@@ -23,6 +23,11 @@ export interface DraftingParts {
 }
 /** `as` of a ref: an answer goes under the post, a correction takes its place. */
 export const CORRECTION = 'correction';
+/** A hand-off can outlive the lookup cache. Keep the ids with the masked question, off the card. */
+export const questionShown = (answer: XAnswered, versions: string[]): JsonObject => ({
+  answers: { ...answer },
+  ...(versions.length > 1 ? { versions } : {}),
+});
 export const refOf = (account: string, postId: string, as?: typeof CORRECTION): JsonObject => ({
   ...{ channel: X, account, postId },
   ...(as === undefined ? {} : { as }),
@@ -114,7 +119,7 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       conversation: `${corrects ? 'edit' : 'post'}:${post.versions[0] ?? post.id}`,
       newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
       ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
-      shown: { [corrects ? 'was' : 'answers']: { ...shown } },
+      shown: corrects ? { was: { ...shown } } : questionShown(shown, post.versions),
     };
   }
   /** The owner's own posts are read when they ask for that, and not for every draft: X takes money for it. */

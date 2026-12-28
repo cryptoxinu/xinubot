@@ -83,7 +83,8 @@ export function xModule(o: {
       registerConnection(xDescriptor({ api: () => api, ask: () => connections().ask }));
 
       const mask = (text: string) => masker(h.port('redactor'))(text);
-      const [book, seen] = [new Claims(clock), new SeenPosts(clock)];
+      const seen = new SeenPosts(clock);
+      const book = new Claims(clock, seen);
       claims = book;
       const about = { clock, store, x: connector, seen, claims: book, mask };
       const drafting = new XDrafting(about);
@@ -98,7 +99,8 @@ export function xModule(o: {
       registerHandoff(
         X,
         xHandoff({
-          ...{ store, claims: book, seen, drafts, card },
+          ...{ store, claims: book, seen, drafts, card, drafting },
+          states: () => h.port('actionStates'),
           later: (work) => {
             later('x.redraw', work);
           },

@@ -1,7 +1,7 @@
 import type { DraftCard, DraftOnX, Labels, XAnswered, XPostState, XTarget } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { partsOf } from '../../outbound/series.ts';
+import { type Part, partsOf } from '../../outbound/series.ts';
 import { seriesOf } from '../../policy/series.ts';
 import type { Draft } from '../../voices/types.ts';
 import type { Claims } from './claims.ts';
@@ -79,12 +79,7 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
             ];
           }),
         ];
-    const cost = isOver
-      ? null
-      : costOf(
-          target,
-          parts.map((part) => part.text),
-        );
+    const cost = isOver ? null : costOf(parts, handle);
     const x: DraftOnX = {
       ...(handle === undefined ? {} : { handle: `@${handle}` }),
       posts: looks.map((one, n) => {
@@ -109,18 +104,13 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
     return { x, ...(isByHand ? { byHand: 'x' as const } : {}) };
   };
 
-  function costOf(target: XTarget, texts: readonly string[]): number | null {
-    if (target.byHand !== undefined) return 0;
+  function costOf(parts: readonly Part[], handle: string | undefined): number | null {
     try {
-      return texts
-        .map((text, n) =>
-          p.sender.costOf(
-            n === 0 ? target : { ...target, attachments: [] },
-            text,
-            target.replyTo === undefined,
-          ),
-        )
-        .reduce((a, b) => a + b, 0);
+      return parts.reduce((sum, { target, text }) => {
+        if (target.channel !== X || target.byHand !== undefined) return sum;
+        const mine = target.replyTo === undefined || target.replyTo.author === handle;
+        return sum + p.sender.costOf(target, text, mine);
+      }, 0);
     } catch (e) {
       // It is said when the owner wants to send it, with what has no price.
       if (e instanceof XinuError) return null;

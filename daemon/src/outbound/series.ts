@@ -80,18 +80,30 @@ export function restOnNewCard(
     members.slice(0, q.stands).map((m) => m.actionId),
   );
   const { threadId, runId, bot, space, channel, accountId, withSignature, language, claims } = d;
+  // A continuation answers the last post that stands. Without its id the rest starts a new series.
+  const reply = target.channel === 'x' ? target.replyTo : undefined;
+  const previous = texts[q.stands - 1];
+  const context = without(d.context, 'canSend', 'thread', 'conversation', 'shown');
+  const about =
+    reply === undefined || previous === undefined
+      ? {}
+      : {
+          thread: { channel, account: accountId, postId: reply.postId },
+          conversation: `post:${reply.postId}`,
+          shown: { answers: { ...reply, text: previous } },
+        };
   drafts.add(t, {
     ...{ threadId, runId, bot, space, channel, accountId, withSignature, language, claims },
     ...{ voice: d.voice, voiceVersion: d.voiceVersion, voiceReason: d.voiceReason },
     ...{ threadAudience: d.threadAudience, exemplarIds: d.exemplarIds, model: d.model },
     ...{ modelRevision: d.modelRevision, lintVersion: d.lintVersion, lint: d.lint },
-    newestMessageId: null,
+    newestMessageId: reply?.postId ?? null,
     intentId: String(intent?.['intent_id'] ?? d.intentId),
     target: target as unknown as Draft['target'],
     // Made by no step of a run, and once for each place at which a series can end.
     stepId: `${d.id}:rest:${from}`,
     ...{ text: joined(left), labels },
-    context: { ...without(d.context, 'canSend', 'thread', 'conversation'), notSent: why },
+    context: { ...context, ...about, notSent: why },
   });
   if (from === 0) return d;
   return drafts.save(t, { ...d, rev: d.rev + 1 }, { text: joined(texts.slice(0, from)) }).d;

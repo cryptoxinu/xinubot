@@ -98,8 +98,8 @@ export async function handOff(p: HandOffParts, a: HandOffArgs, ctx: ToolContext)
     if (a.what === 'like') target.byHand = { like: postId };
     else {
       seen = await look(p, account, postId, ctx);
-      const author = seen?.shown?.['answers'] as { author?: string } | undefined;
-      target.replyTo = { postId, author: author?.author ?? '' };
+      const answer = seen?.shown?.['answers'] as { author: string; postId: string } | undefined;
+      target.replyTo = { postId: answer?.postId ?? postId, author: answer?.author ?? '' };
     }
   }
   const place = target.byHand?.follow ?? target.byHand?.like ?? '';

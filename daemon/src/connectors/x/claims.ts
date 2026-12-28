@@ -5,6 +5,7 @@ import { keysUnder } from '../../engine/send-keys.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Row, Tx } from '../../store/index.ts';
+import { SeenPosts } from './seen.ts';
 
 // One row for each post that may go out on X, whichever way it goes (`x_holds`). The interface, the browser and the hand-off
 // all come through `claim`, which looks and writes in one transaction before anything leaves.
@@ -17,6 +18,7 @@ export interface Like {
   intentId: string;
   textDigest: string;
   answers?: string | undefined;
+  versions?: readonly string[];
   edits?: string | undefined;
 }
 /** Which post it is: the action, the hand-off or the press that it belongs to. */
@@ -71,10 +73,12 @@ function alike(h: Hold, isOnItsWay: boolean): never {
 
 export class Claims {
   readonly #clock: Clock;
+  readonly #seen: SeenPosts;
   /** What this very process has claimed. Any other claim that still stands was cut off with the one before it. */
   readonly #own = new Set<string>();
-  constructor(clock: Clock) {
+  constructor(clock: Clock, seen = new SeenPosts(clock)) {
     this.#clock = clock;
+    this.#seen = seen;
   }
 
   of(r: Reader, { from, ref }: Ref): Hold | null {
@@ -83,17 +87,20 @@ export class Claims {
   }
   /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
   mustBeFree(r: Reader, like: Like, self: Ref | null): void {
+    const versions = like.answers === undefined ? [] : this.#seen.versionsOf(like.answers);
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
-           AND (intent_id = :intent OR text_digest = :text OR answers = :answers OR edits = :edits
+           AND (intent_id = :intent OR text_digest = :text OR edits = :edits
+                OR answers IN (SELECT value FROM json_each(:answers))
                 OR text_digest = :unknown OR :text = :unknown)
          ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
       )
       .get({
         ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
         unknown: UNKNOWN_TEXT,
-        ...{ answers: like.answers ?? null, edits: like.edits ?? null },
+        answers: JSON.stringify([...versions, ...(like.versions ?? [])]),
+        edits: like.edits ?? null,
       });
     if (row === undefined) return;
     const hold = holdOf(row);
