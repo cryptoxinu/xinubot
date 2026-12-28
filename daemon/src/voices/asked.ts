@@ -105,11 +105,14 @@ const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earl
 // Match the whole item. A determiner can just as easily start a subject
 // (“my assistant has …”) as an object (“my written approval for the trip”).
 const DETERMINER = '(?:the|a|an|my|your|her|his|their|our|this|that)';
-const HEAD = "(?!(?:is|are|has|have|had|was|were|will|can|must|needs?)\\b)[\\p{L}'-]+";
+const HEAD = "(?!(?:is|are|has|have|had|was|were|will|can|must|needs?|to|of|for|with)\\b)[\\p{L}'-]+";
 const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
-const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) ${NOUN})?(?: ${PAST_TIME})?$`, 'iu');
+const NAME = "(?-i:\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
+const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) (?:${NOUN}|${NAME}))?(?: ${PAST_TIME})?$`, 'iu');
+// Before “with my approval”, only a single head is unambiguous. A second
+// word could be a predicate (“my assistant replies”, “our team proceeds”).
 const APPROVAL_ITEM = new RegExp(
-  `^(?:${NOUN} (?:along |together )?with )?(?:a copy of )?${MINE}` +
+  `^(?:${DETERMINER} ${HEAD} (?:along |together )?with )?(?:a copy of )?${MINE}` +
     `(?: for (?:${TEXT}|${NOUN}))?(?: ${PAST_TIME})?$`,
   'iu',
 );
@@ -226,7 +229,7 @@ function givesDecision(words: string): boolean {
 // A prerequisite can be a separate sentence, without repeating what needs checking.
 const BEFORE_SEND =
   `\\bbefore (?:${TEXT}|they|we|you|anything|this|that) (?:(?:can|may|will) )?` +
-  '(?:go(?:es)?|leaves?|(?:is|are|gets?|be) sent|sends?|answer|write|reply|respond)\\b';
+  `(?:go(?:es)?|leaves?|(?:is|are|gets?|be) sent|sends|${VERB})\\b`;
 const LOOKS = [
   BEFORE_SEND,
   '\\bbefore (?:sending|replying|responding)\\b',
@@ -248,7 +251,8 @@ const sentencesOf = (said: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s !== '');
 const NEXT = new RegExp(
-  `(?:,|\\s-+)\\s*(?=(?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)|\\s+(?=(?:and|but|then|so|or) (?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)`,
+  '(?<=: ""),?\\s+|' +
+    `(?:,|\\s-+)\\s*(?=(?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)|\\s+(?=(?:and|but|then|so|or) (?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)`,
   'iu',
 );
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
@@ -262,10 +266,10 @@ const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|messag
 const PLAIN_TITLE = /[\p{L}\p{N}][\p{L}\p{N}.’'-]*/u;
 const SUBJECT = ' (?:with )?(?:the )?subject: *';
 const SUBJECT_FIELD = new RegExp(`${SUBJECT}(?:${QUOTED.source}|${PLAIN_TITLE.source})$`, 'iu');
-// A named body supplies its own boundary. Leave the entire unquoted subject
+// A named body supplies its own boundary. Leave the entire subject
 // in the request so any condition before the body still applies.
 const SUBJECT_AND_BODY = new RegExp(
-  `${SUBJECT}[\\p{L}\\p{N}][^:"“”«»]*(?:, *(?:and )?| and )(?:the )?(?:body|text|message)$`,
+  `${SUBJECT}(?:${QUOTED.source}|[\\p{L}\\p{N}][^:"“”«»]*)(?:, *(?:and )?| and )(?:the )?(?:body|text|message)$`,
   'iu',
 );
 const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
@@ -279,7 +283,8 @@ function namesField(line: string): boolean {
 }
 
 // A dictated field can span sentences. Hide it before splitting the owner's
-// instructions, keeping a placeholder so a following body can still find its subject.
+// instructions. The placeholder links a body to its subject and starts a new
+// clause for any instruction after the closing quote, even without punctuation.
 function outsideFields(said: string): string {
   let start = 0;
   let prefix = '';
