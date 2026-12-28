@@ -84,7 +84,9 @@ struct NotesDesk {
   private func look(
     _ asked: NotesAsked, _ accounts: [NotesAccount], _ folders: [NotesFolder]
   ) -> NotesAnswer {
-    NotesAnswer(
+    // At the account limit the daemon needs an explicit end to distinguish older, truncated lists.
+    let overflow = accounts.count > Most.accounts || folders.count > Most.folders
+    return NotesAnswer(
       askId: asked.askId,
       accounts: accounts.prefix(Most.accounts).map {
         NotesAccount(id: $0.id, name: $0.name.cut(to: Most.name))
@@ -93,7 +95,7 @@ struct NotesDesk {
         NotesFolder(
           id: $0.id, name: $0.name.cut(to: Most.name), account: $0.account, shared: $0.shared)
       },
-      more: accounts.count > Most.accounts || folders.count > Most.folders ? true : nil)
+      more: overflow ? true : (accounts.count == Most.accounts ? false : nil))
   }
 
   private struct Hit {
