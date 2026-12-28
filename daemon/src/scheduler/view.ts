@@ -6,6 +6,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
+import { actsView } from './acts.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { dayWords, hadItsDay } from './daily-cap.ts';
@@ -55,6 +56,7 @@ export function viewOf(
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
   const again = a !== null ? mayNot(p, r, versions, s) : {};
   const hooks = hooksOf(r, s);
+  const acts = a === null ? [] : actsView(r, s, a);
   const models = mindsOf(p, r, shown, { bot: s.bot, mandateId: a === null ? null : s.mandateId });
   return {
     ...(models === null ? {} : { models }),
@@ -73,6 +75,7 @@ export function viewOf(
     ...(waiting === null ? {} : { waiting: waiting.sheet }),
     ...again,
     ...(hooks.length === 0 ? {} : { hooks }),
+    ...(acts.length === 0 ? {} : { acts }),
   };
 }
 const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {

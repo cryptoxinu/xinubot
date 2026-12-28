@@ -1,0 +1,104 @@
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { SEND } from '../outbound/facts.ts';
+import { serverToolsRule } from '../policy/registries.ts';
+import { mcpServer, names } from '../policy/settings.ts';
+import { givesStanding, standingOf } from '../policy/standing-order.ts';
+import type { StandingAct } from '../policy/types.ts';
+import type { Act, Automation, AutomationId } from './automation.ts';
+
+// R-707: "Every Friday mail Mira the report" is one order. The routine names what it does to others each time, so that the
+// owner reads it with the routine, orders or signs exactly that, and is asked for nothing of it at its time.
+
+const refuse = (what: string, field: string): never => {
+  throw new XinuError('invalid_argument', what, { field });
+};
+
+/** As the policy keeps and compares it. */
+export const standingIn = ({ acts = [] }: Pick<Automation, 'acts'>): StandingAct[] =>
+  acts.map(({ tool, operation, account = null, to = [] }) => ({ tool, operation, account, people: to }));
+
+const sends = ({ tool, operation }: Act): boolean => tool === SEND.tool && operation === SEND.operation;
+/** By which kind of account it is done. */
+const kindOf = (act: Act): string =>
+  sends(act) ? ((act.to ?? []).every((x) => x.includes('@')) ? 'mail' : 'slack') : act.tool;
+
+/**
+ * With the account by its id, as a bot knows it by the name that the owner gave it. Where there is one that can do it, the bot
+ * need not name it.
+ */
+export function withAccounts(r: Reader, acts: readonly Act[], space: string): Act[] {
+  return acts.map((act) => {
+    const server = mcpServer(act.tool);
+    const all = r
+      .prepare(
+        `SELECT id, label, kind, json_extract(config, '$.server') AS server FROM accounts
+         WHERE space = ? AND state <> 'removing' ORDER BY id`,
+      )
+      .all([space])
+      .filter((x) => (server === null ? x['kind'] === kindOf(act) : `mcp:${String(x['server'])}` === server));
+    const plain = (s: string): string => s.trim().toLowerCase();
+    const { account: wanted } = act;
+    const found =
+      wanted === undefined
+        ? all
+        : all.filter((x) => x['id'] === wanted || plain(String(x['label'])) === plain(wanted));
+    const [one, ...more] = found;
+    if (one !== undefined && more.length === 0) return { ...act, account: String(one['id']) };
+    const known = all.map((x) => `${String(x['label'])} (${String(x['id'])})`).join(', ');
+    return refuse(
+      known === '' ? 'no account here can do this: it is connected first' : `name one of these: ${known}`,
+      'acts.account',
+    );
+  });
+}
+
+/** Refuses what could never match an act of its runs, while the owner is still there. */
+export function checkActs({ acts = [], tools }: Pick<Automation, 'acts' | 'tools'>): void {
+  for (const act of acts) {
+    const { tool, operation, account, to } = act;
+    if (!names(tools, tool, operation) && !tools.some((x) => x.split('.', 1)[0] === tool))
+      refuse(`${tool} is not among its tools`, 'acts.tool');
+    if (tool === SEND.tool && !sends(act)) refuse('a message has the operation send', 'acts.operation');
+    if (to === undefined && mcpServer(tool) === null)
+      refuse('name whom it reaches in `to`, or leave it out: what reaches nobody else needs no right', 'acts.to');
+    if (account === undefined) refuse('name the account', 'acts.account');
+    if (sends(act) && kindOf(act) === 'mail' && to?.some((x) => !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(x)) === true)
+      refuse('give each of them by the address alone', 'acts.to');
+  }
+}
+
+/** In words of ours: "Write to mira@example.com from Work". */
+export function actWords(r: Reader | undefined, act: Act): string {
+  const { tool, operation, account, to = [] } = act;
+  const row = r?.prepare('SELECT label FROM accounts WHERE id = ?').get([account ?? '']);
+  const from = typeof row?.['label'] === 'string' ? row['label'] : account;
+  const people = to.join(', ');
+  if (sends(act)) return `Write to ${people}${from === undefined ? '' : ` from ${from}`}`;
+  const server = r === undefined ? undefined : serverToolsRule()?.wordsOf(r, tool)?.label;
+  const what =
+    mcpServer(tool) === null
+      ? `Use ${tool} (${operation})${from === undefined ? '' : ` in ${from}`}`
+      : `Use “${tool.split(':').slice(2).join(':')}” of ${server ?? from ?? tool}`;
+  return people === '' ? what : `${what} with ${people}`;
+}
+
+export interface ActView {
+  words: string;
+  /** The owner is asked for it each time. */
+  asks: boolean;
+}
+/** Each act of the version in force, and whether the right to it stands. */
+export function actsView(r: Reader, { bot, slug }: AutomationId, a: Pick<Automation, 'acts'>): ActView[] {
+  const { acts = [] } = a;
+  if (acts.length === 0) return [];
+  const same = (x: StandingAct): string =>
+    JSON.stringify([x.tool, x.operation, x.account, x.people.map((p) => p.toLowerCase()).sort()]);
+  const given = givesStanding()
+    ? standingOf(r, { bot, automation: slug }).map(same)
+    : [];
+  return standingIn(a).map((x, i) => ({
+    words: actWords(r, acts[i] as Act),
+    asks: !given.includes(same(x)),
+  }));
+}

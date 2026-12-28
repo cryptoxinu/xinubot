@@ -39,6 +39,17 @@ export interface Automation {
   stopAfterResults?: number;
   expiresAt?: number;
   provenance: Provenance;
+  /** What it does to others each time without a question, as the owner ordered it with the routine (R-707). */
+  acts?: Act[];
+}
+/** One act, by one account, that reaches exactly these people. The words are free, and everything else asks. */
+export interface Act {
+  /** As it is judged: `draft_message` and `send` for a message, `mcp:<server>:<tool>` and `call` for a connected service. */
+  tool: string;
+  operation: string;
+  account?: string;
+  /** Whole addresses, or the id of a conversation. */
+  to?: string[];
 }
 /** Code shipped in xinud. */
 export interface Job {
@@ -222,8 +233,22 @@ export const AUTOMATION: JSONSchema = only(
     priority: oneOf('low', 'normal', 'high'),
     ...{ stopAfterResults: int(1, 10_000), expiresAt: int(0) },
     provenance: oneOf('user', 'bot', 'template', 'imported', 'system'),
+    acts: {
+      ...{ type: 'array', minItems: 1, maxItems: 10 },
+      description:
+        'What the owner ordered it to do to others each time, so that nobody is asked then. As `guide` says.',
+      items: only(
+        {
+          ...{ tool: text(128), operation: text(64), account: text(200) },
+          to: { type: 'array', items: text(320), minItems: 1, maxItems: 20, uniqueItems: true },
+        },
+        'account',
+        'to',
+      ),
+    },
   },
   ...['prompt', 'script', 'job', 'task', 'why', 'gate', 'brief', 'stopAfterResults', 'expiresAt', 'models'],
+  'acts',
 );
 const GATE_BUILTIN = only({ builtin: text(64), params: free });
 
@@ -339,6 +364,8 @@ export function readAutomation(v: unknown): Automation {
   if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');
   if (a.prompt === undefined && a.task === undefined && a.tools.length > 0)
     refuse('only a prompt or a task has tools', 'tools');
+  if (a.prompt === undefined && a.task === undefined && a.acts !== undefined)
+    refuse('only a prompt or a task does something to others', 'acts');
   try {
     canonicalJson(v as Json);
   } catch {
@@ -388,5 +415,6 @@ export function accountOf(t: Trigger): string | null {
 /** The accounts that it names. */
 export function accountsOf(a: Automation): string[] {
   const of = (t: Trigger): (string | null)[] => (t.kind === 'group' ? t.any.flatMap(of) : [accountOf(t)]);
-  return [...new Set(of(a.trigger))].filter((id) => id !== null);
+  const acting = (a.acts ?? []).map((act) => act.account ?? null);
+  return [...new Set([...of(a.trigger), ...acting])].filter((id) => id !== null);
 }

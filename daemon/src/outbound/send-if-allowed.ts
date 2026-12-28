@@ -15,7 +15,8 @@ import {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import { whyHeld } from '../policy/card-words.ts';
-import { sameJson } from '../policy/case.ts';
+import { recipientsOf, sameJson } from '../policy/case.ts';
+import { isStanding } from '../policy/standing-order.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -25,7 +26,7 @@ import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../
 import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
-import { factsOf } from './facts.ts';
+import { SEND, factsOf } from './facts.ts';
 import { refusalOf, waysOf } from './senders.ts';
 import { heldBack } from './words.ts';
 
@@ -98,9 +99,10 @@ const UNREAD: ForCard = {
 
 /**
  * Why nothing but the owner's own Send may send this draft, or null. What is new in its thread counts as well: the owner
- * may have answered, or somebody has written what the draft knows nothing of (rule 44).
+ * may have answered, or somebody has written what the draft knows nothing of (rule 44). `runId`: the run that would send it,
+ * whose routine can have been ordered to.
  */
-function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
+function keptFor(r: Reader, d: Draft, runId: string): { code: ErrorCode; why: string } | null {
   // The owner asked for it to look at it, has had a hand in it, or has just said who this is.
   const theirs: string | null =
     d.context.seeFirst === true
@@ -111,7 +113,7 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
           ? 'voice_changes'
           : null;
   if (theirs !== null) return { code: 'needs_approval', why: theirs };
-  const why = grantMaySend(d);
+  const why = grantMaySend(d, isOrdered(r, d, runId));
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
   const { flags, notes } = d.context;
@@ -120,6 +122,12 @@ function keptFor(d: Draft): { code: ErrorCode; why: string } | null {
   const hasMoved = notes.some((n) => n.flag === 'thread_moved');
   return hasMoved ? { code: 'needs_approval', why: 'thread_moved' } : null;
 }
+
+/** The routine of this run was made to write to exactly these people. */
+const isOrdered = (r: Reader, d: Draft, runId: string): boolean => {
+  const people = recipientsOf(d.target as unknown as SendTarget, []).map(({ handle }) => handle);
+  return isStanding(r, runId, { ...SEND, account: d.accountId, people });
+};
 
 const inTime = <T>(clock: Clock, work: () => Promise<T>, late: () => XinuError): Promise<T> =>
   withDeadline(clock, READ_MS, Promise.try(work), late);
@@ -133,8 +141,8 @@ export function heldToDraft(
   effect: EffectSpec,
   o: Pick<SendIfParts, 'store' | 'clock' | 'drafts' | 'voices'>,
 ): EffectSpec {
-  const mustBeFree = (d: Draft): void => {
-    const kept = keptFor(d);
+  const mustBeFree = (r: Reader, a: Action): void => {
+    const kept = keptFor(r, draftOfAction(r, o.drafts(), a.id), a.runId);
     if (kept !== null) throw new XinuError(kept.code, `only the owner may send this: ${kept.why}`);
   };
   return {
@@ -145,11 +153,11 @@ export function heldToDraft(
       const { id } = o.store().readTx((r) => draftOfAction(r, o.drafts(), a.id));
       const look = (): Promise<void> => o.voices().look(id);
       await inTime(o.clock, look, () => new Unread());
-      o.store().readTx((r) => mustBeFree(draftOfAction(r, o.drafts(), a.id)));
+      o.store().readTx((r) => mustBeFree(r, a));
     },
     still(r, a) {
       effect.still?.(r, a);
-      if (!byOwner(a)) mustBeFree(draftOfAction(r, o.drafts(), a.id));
+      if (!byOwner(a)) mustBeFree(r, a);
     },
   };
 }
@@ -202,7 +210,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       if (d.actionId !== null) return { came: stands(readAction(r, d.actionId)) };
       if (d.state !== 'open') return { came: stood(d) };
       if (d.rev !== by.rev) return MOVED;
-      const kept = keptFor(d);
+      const kept = keptFor(r, d, by.runId);
       if (kept !== null) return { came: not(kept.code, kept.why) };
       // The run under which it is allowed: when somebody else has the run by then, nothing goes.
       const run = readRun(r, by.runId).generation;
@@ -222,7 +230,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       return { came: not('needs_approval', 'the conversation could not be read again'), card: UNREAD };
     }
     const d = asNoted(noted);
-    const kept = keptFor(d);
+    const kept = o.store().readTx((r) => keptFor(r, d, by.runId));
     if (kept !== null) return { came: not(kept.code, kept.why) };
 
     const j = await judged({ ...noted, d }, text, by);
@@ -240,7 +248,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
 
     const made = change(noted, (t, d): { id: string } | Came => {
       // Another draft for the same conversation, or a message in it, can have come since.
-      const kept = keptFor(d);
+      const kept = keptFor(t, d, by.runId);
       if (kept !== null) return { came: not(kept.code, kept.why) };
       // What the card cannot show whole is not sent for anybody.
       if (!o.drafts().shows(t, d, text))

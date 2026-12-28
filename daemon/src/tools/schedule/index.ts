@@ -9,6 +9,8 @@ import { XinuError } from '../../errors.ts';
 import { sessionKeyOf } from '../../policy/session-key.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
+import { SEND } from '../../outbound/facts.ts';
+import { standingIn, withAccounts } from '../../scheduler/acts.ts';
 import type { AlarmDesk } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
@@ -407,7 +409,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const source = await sourceOf(p.store(), p.blobs(), sources);
       return read((r) => remindPlan(r, args as RemindArgs, ctx, source));
     }
-    const w = read((r) => placed(r, op, wanted(op, args, ctx), ctx));
+    const w = read((r) => {
+      const { acts, ...rest } = placed(r, op, wanted(op, args, ctx), ctx);
+      return acts === undefined ? rest : { ...rest, acts: withAccounts(r, acts, ctx.space) };
+    });
     const asks = w.prompt !== undefined && w.budget.perRunMicro === 0;
     const budget = asks ? await offeredBudget(p.firstCost(), w, ctx) : w.budget;
     const { a, recheck } = await prepared(p.clock, readAutomation({ ...w, budget }), ctx.signal);
@@ -422,11 +427,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
     let target: JsonObject;
     let slug: string;
     let shown: string;
+    let made: Pick<Automation, 'acts'>;
     if (op === 'enable') {
       const { s, sheet, isWaiting } = read((r) => again(r, args as { slug: string; version?: number }, ctx));
       slug = s.slug;
       target = { slug, version: sheet.ref.version, digest: sheet.ref.digest, waiting: isWaiting };
       shown = sheet.text;
+      made = sheet.automation as unknown as Automation;
     } else {
       const { a, asked, from, recheck } = await planOf(op, args, ctx);
       const text = read((r) => {
@@ -444,13 +451,16 @@ export function scheduleTool(p: ScheduleParts): Tool {
         ...{ provenance: asked.provenance ?? 'bot', ...(from === undefined ? {} : { from }) },
       };
       shown = text;
+      made = a;
     }
+    const standing = standingIn(made);
     const payload = new TextEncoder().encode(shown);
     if (payload.byteLength > MAX_SHOWN_BYTES)
       throw new XinuError('invalid_argument', 'this is too long to show to the owner. Make it shorter');
     return {
       ...{ subject: { kind: 'job', bot: ctx.bot, name: slug }, target, payload },
       ...{ risks: ['automation_change'], account: null, machine: 'host' },
+      ...(standing.length === 0 ? {} : { standing }),
     };
   }
   function requirePlace(r: Reader, op: string, a: Automation, ctx: ToolContext): void {
@@ -468,7 +478,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
   const shownOf = (r: Reader, id: AutomationId, ctx: ToolContext): JsonObject => {
     const s = findAutomation(r, id);
     const v = s === null || !isHeard(r, s, ctx) ? null : viewOf(p, r, p.versions, s, seesFor(r, ctx));
-    return v === null ? {} : brief(v);
+    if (s === null || v === null) return {};
+    const note = rightsNote(inForce(p, r, s), v);
+    return { ...brief(v), ...(note === null ? {} : { note }) };
   };
 
   async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
@@ -611,8 +623,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (digest(t, ctx.bot, a) !== target['digest'])
           throw new EffectNotApplied('the bot or a connection has changed since it was shown');
         requirePlace(t, op, a, ctx);
+        const message = readAction(t, key).facts.own?.message;
         const asked: Asked = {
           ...askedBy(ctx, target['given'] as unknown as Given[]),
+          ...(message === undefined ? {} : { message }),
           provenance: target['provenance'] === 'user' ? 'user' : 'bot',
         };
         if (op === 'remind') {
@@ -932,6 +946,17 @@ const localTime = (at: number, zone: string): string =>
     .toPlainDateTime()
     .toString({ smallestUnit: 'minute' });
 
+/** What will ask at its time is said while the owner is still there, and not first in the night (R-707). */
+function rightsNote(a: Automation | null, { acts = [] }: AutomationView): string | null {
+  const asks = acts.filter((x) => x.asks).map((x) => x.words);
+  if (asks.length > 0)
+    return `The owner is still asked each time before this: ${asks.join('; ')}. Tell them so now. Once they say in their open app that it needs no question, make the same \`update\` again.`;
+  const writes = a?.tools.some((x) => x.split('.', 1)[0] === SEND.tool) === true;
+  return writes && acts.length === 0
+    ? 'It only drafts: each message waits for the owner to send it. If they ordered it to send, name that in `acts` with `update` now. Otherwise tell them that it only drafts.'
+    : null;
+}
+
 /** A list row for a model: what it is called, whether it runs, what it costs, and what became of it. */
 const brief = (v: AutomationView): JsonObject => ({
   ...{ slug: v.slug, name: v.name, version: v.version, when: v.when, cost: v.cost.words },
@@ -940,5 +965,6 @@ const brief = (v: AutomationView): JsonObject => ({
   ...(v.holdWords === undefined ? {} : { why: v.holdWords.join(' ') }),
   ...(v.waitsFor === undefined ? {} : { waitsFor: v.waitsFor }),
   ...(v.waits === undefined ? {} : { waits: v.waits }),
+  ...(v.acts === undefined ? {} : { acts: v.acts.map((x) => ({ ...x })) }),
   ...(v.last === undefined ? {} : { last: { ...v.last } }),
 });

@@ -1,9 +1,8 @@
 import { type Reader, readRun } from '../engine/rows.ts';
-import type { Action } from '../engine/types.ts';
+import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { LOCK } from '../unlock/open.ts';
 import { type Case, handleOf } from './case.ts';
-import { sessionKeyOf } from './session-key.ts';
 import { type Asking, deletes, peopleOf } from './owner-order.ts';
 import type { OwnOrder, StandingAct } from './types.ts';
 
@@ -26,16 +25,22 @@ const IN_FORCE = `standing_orders s
 const peopleIn = (people: readonly string[]): string =>
   JSON.stringify([...new Set(people.map(handleOf))].sort());
 
+/** Whether a routine can have such a right in this build. */
+export const givesStanding = (): boolean => LOCK.open;
+
 /**
- * Called in the transaction that puts the version in force, after `approved_digest` was written. `made`: the action by which
- * the owner had the routine made or changed; its facts named these acts, so their people stood in the owner's words. The
- * rights of an earlier version end. False: no order in an open app made it, so its acts ask as before.
+ * Called in the transaction that puts a version in force, after `approved_digest` was written. `acts`: those that the version
+ * names, which the owner has ordered in an open app or read on the sheet that they signed. `key`: by which they did.
+ * `message`: the one that ordered it. The rights of an earlier version end. Without a key its acts ask as before.
  */
-export function giveStanding(t: Tx, routine: Routine, made: Action, now: number): boolean {
+export function giveStanding(
+  t: Tx,
+  routine: Routine,
+  { acts, key, message = '' }: { acts: readonly StandingAct[]; key: string | undefined; message?: string },
+  now: number,
+): void {
   endStanding(t, routine, now);
-  const key = sessionKeyOf(t, made);
-  const acts = made.facts.standing ?? [];
-  if (key === null || acts.length === 0) return false;
+  if (key === undefined) return;
   for (const { tool, operation, account, people } of acts)
     t.prepare(
       `INSERT INTO standing_orders (bot, automation, own_id, digest, tool, operation, account, people, key_id, message_id,
@@ -44,9 +49,15 @@ export function giveStanding(t: Tx, routine: Routine, made: Action, now: number)
        WHERE bot = ?1 AND slug = ?2 AND approved_digest IS NOT NULL`,
     ).run([
       ...[routine.bot, routine.automation, tool, operation, account, peopleIn(people), key],
-      ...[made.facts.own?.message ?? '', now],
+      ...[message, now],
     ]);
-  return true;
+}
+
+/** The owner has signed a change of its bot, and with it this very plan under another digest. */
+export function moveStanding(t: Tx, { bot, automation }: Routine, from: string, to: string): void {
+  t.prepare(
+    'UPDATE standing_orders SET digest = ? WHERE bot = ? AND automation = ? AND digest = ? AND revoked_at IS NULL',
+  ).run([to, bot, automation, from]);
 }
 
 /** The owner takes it back, or the routine is another one now. */
@@ -70,19 +81,32 @@ export const standingOf = (r: Reader, { bot, automation }: Routine): StandingAct
 /** The order behind this very act of a routine, given when the routine was made. Null: there is none. */
 export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | null {
   const { t, run, a } = c;
-  if (!LOCK.open || run.attended || run.mandate !== undefined || c.isLeftBehind || deletes(asking))
-    return null;
-  const root = readRun(t, run.rootId);
-  if (root.automation === undefined) return null;
-  const people = peopleIn(peopleOf(c));
-  const row = t
+  if (run.attended || run.mandate !== undefined || c.isLeftBehind || deletes(asking)) return null;
+  // The routine names no sum, nothing to install and no login, so each of these is another question.
+  if (a.pays !== undefined || a.installs !== undefined || a.kept !== undefined) return null;
+  const people = peopleOf(c);
+  const { tool, operation, account } = a;
+  const message = standingMessage(t, run, { tool, operation, account, people });
+  if (message === null || (c.sends && isSentHere(c, peopleIn(people)))) return null;
+  return { message, receivers: [] };
+}
+
+/** Whether the routine of this run may do exactly this without a question. */
+export const isStanding = (r: Reader, runId: string, act: StandingAct): boolean =>
+  standingMessage(r, readRun(r, runId), act) !== null;
+
+/** The message with which the owner ordered it. Null: they have not. */
+function standingMessage(r: Reader, run: Pick<Run, 'rootId'>, act: StandingAct): string | null {
+  if (!LOCK.open) return null;
+  const { bot, automation } = readRun(r, run.rootId);
+  if (automation === undefined) return null;
+  const row = r
     .prepare(
       `SELECT s.message_id FROM ${IN_FORCE} AND s.bot = ? AND s.automation = ? AND s.tool = ? AND s.operation = ?
          AND s.account IS ? AND s.people = ? LIMIT 1`,
     )
-    .get([root.bot, root.automation, a.tool, a.operation, a.account, people]);
-  if (row === undefined || (c.sends && isSentHere(c, people))) return null;
-  return { message: String(row['message_id']), receivers: [] };
+    .get([bot, automation, act.tool, act.operation, act.account, peopleIn(act.people)]);
+  return row === undefined ? null : String(row['message_id']);
 }
 
 /** Once in each run, so that a page which the routine reads cannot make it write ten times. */

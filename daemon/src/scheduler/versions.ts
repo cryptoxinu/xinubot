@@ -13,10 +13,12 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
+import { endStanding, giveStanding, moveStanding } from '../policy/standing-order.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import { THREAD_OF_PROPOSAL, type Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tool } from '../tools/types.ts';
+import { checkActs, standingIn } from './acts.ts';
 import {
   type Automation,
   type AutomationId,
@@ -74,6 +76,8 @@ export interface Asked {
   runId?: string;
   threadId?: string;
   deviceId?: string;
+  /** The message in the open app by which the owner ordered it. */
+  message?: string;
   provenance?: Provenance;
   /** Of a reminder: code has read in the owner's own words that they want a real alarm (R-641). */
   alarmAsked?: true;
@@ -228,6 +232,7 @@ export class Versions implements Automations, AutomationDigests {
       own === null || names(own, ...toolName(x)) || (hasMore && this.#isInside(x));
     const more = a.tools.find((x) => !isTheirs(x));
     if (more !== undefined) refuse(`this bot does not have ${more}`, 'tools');
+    checkActs(a);
     if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug }, { r, a });
     else if (nextFiring(a.trigger, ownerZone(r), this.#p.clock.now()) === null)
       refuse('that time is over, or never comes', 'trigger');
@@ -481,12 +486,19 @@ export class Versions implements Automations, AutomationDigests {
       ...(why.by === 'signed' ? { mandateId: null } : {}),
       ...(starts ? { enabled: true, offByBot: false } : {}),
     });
+    this.#giveRights(t, id, a, why, from.message);
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
     if (why.by === 'signed' || o.turnsOn === true) this.#endHolds(t, id);
     this.#holds.endStrange(t, id, a);
     announce(t, id);
     return { version, free: why.by === 'free', ref };
+  }
+  /** What it does to others hangs on the owner's key, whether they ordered it in the open app or signed its sheet (R-707). */
+  #giveRights(t: Tx, { bot, slug }: AutomationId, a: Automation, why: Authority, message?: string): void {
+    const key = why.by === 'signed' ? why.keyId : undefined;
+    const by = { acts: standingIn(a), key, ...(message === undefined ? {} : { message }) };
+    giveStanding(t, { bot, automation: slug }, by, this.#p.clock.now());
   }
   readonly #actor = (from: Asked): HomeChange['actor'] =>
     from.by === 'owner' && from.deviceId !== undefined
@@ -771,6 +783,11 @@ export class Versions implements Automations, AutomationDigests {
 
   // -- What needs no signature
 
+  /** The owner takes back what it could do to others without a question. */
+  askFirst(t: Tx, id: AutomationId): void {
+    endStanding(t, { bot: id.bot, automation: id.slug }, this.#p.clock.now());
+    announce(t, id);
+  }
   disable(t: Tx, id: AutomationId, reason = 'disabled', offByBot = false): void {
     const s = readStored(t, id);
     if (!s.enabled) {
@@ -873,6 +890,7 @@ export class Versions implements Automations, AutomationDigests {
           ...{ priority: a.priority, space: a.delivery.space },
           ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro },
         });
+        this.#giveRights(t, id, a, why);
         this.#arm(t, id, null, a, true);
       } else {
         this.#edited(t, id, info);
@@ -941,6 +959,7 @@ export class Versions implements Automations, AutomationDigests {
       const s = readStored(t, ref);
       if (s.approvedVersion !== ref.version) throw mismatch(ref);
       patchStored(t, ref, { approvedDigest: ref.digest, toldDigest: null });
+      moveStanding(t, { bot: s.bot, automation: s.slug }, s.approvedDigest ?? '', ref.digest);
       announce(t, ref);
     }
   }

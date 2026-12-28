@@ -3703,7 +3703,11 @@
       "required": ["clientOpId", "state"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["pause", "disable"] },
+        "state": {
+          "description": "ask_first: what it did to others without a question it asks each time from now on. It goes on otherwise.",
+          "type": "string",
+          "enum": ["pause", "disable", "ask_first"]
+        },
         "seen": { "$ref": "#/$defs/AutomationSeen" }
       }
     },
@@ -3913,7 +3917,22 @@
           "type": "array",
           "items": { "$ref": "#/$defs/HookView" },
           "maxItems": 5
+        },
+        "acts": {
+          "description": "What it does to others each time, as the owner ordered it with the routine.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AutomationAct" },
+          "maxItems": 10
         }
+      }
+    },
+    "AutomationAct": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["words", "asks"],
+      "properties": {
+        "words": { "description": "As \"Write to mira@example.com from Work\".", "type": "string" },
+        "asks": { "description": "The owner is asked for it each time.", "type": "boolean" }
       }
     },
     "HookView": {
