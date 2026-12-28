@@ -10493,3 +10493,19 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-689. The whole sentence is surely understood, or it goes to the model.** Code answers some messages before a model is
+asked: reminders, trackers, the house, the models in use. A sentence that is only fixed words was held to this already. One
+with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in
+it was heard by nobody.
+
+1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("and",
+   "then", "also", "but", "or", "please", in the languages that code reads), no sign that does ("," ";" ":" a dash between
+   spaces, a second sentence), and at most 12 words. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and
+   every handler with such a place asks it. No handler has a list of its own.
+2. **In doubt the model reads all of it.** "Buy milk and eggs" does too. That costs one request; an order that is lost in
+   silence costs more.
+3. **Two times are no time.** A sentence that names another day and also "tonight" or "this evening" is left to the model.
+4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
+
+*Tests:* `turn.one_thing`, `reminders.wordings`, `reminders.whole`, `reminders.said`, `capture.patterns`, `house.commands`.
