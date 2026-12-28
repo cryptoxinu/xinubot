@@ -538,6 +538,7 @@ const LETTERS: readonly (readonly [words: string, act: string, text: string])[] 
   ['Email ann@example.com saying I am late', 'Email', 'I am late'],
   ['Send ann@example.com: Are you coming?', 'Send', 'Are you coming?'],
   ['Text ann@example.com "Red. See you at 8." please', 'Text', 'Red. See you at 8.'],
+  ['Send ann@example.com: "tomorrow"', 'Send', 'tomorrow'],
   ['Schick ann@example.com: Rot', 'Schick', 'Rot'],
   ['Scrivi a ann@example.com: Rosso', 'Scrivi', 'Rosso'],
 ];
@@ -941,8 +942,14 @@ test('policy.ordered: a message that is read again orders nothing a second time'
         p.port('engine').notify(threadId);
       });
       assert.notEqual(again.run.rootId, w.run.rootId);
-      const { answer } = await p.judge(again.ctx, x.call('Red'));
-      assert.equal(answer, what === 'nothing' ? 'allow' : 'ask');
+      const expected = what === 'nothing' ? 'allow' : 'ask';
+      assert.equal((await p.judge(again.ctx, x.call('Red'))).answer, expected);
+      // The same message cannot pay for the same entry through a different tool either.
+      const tool = 'mcp:tickets:add_note';
+      const subject = { kind: 'account', account: p.server } as const;
+      p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
+      const other = mcp(p.server, RED_NOTE, { tool });
+      assert.equal((await p.judge(again.ctx, other)).answer, expected, tool);
       await again.end();
     });
 });
