@@ -207,7 +207,8 @@ test('daemon.house_leaving: the phone says that its owner has left and the light
     const { runId } = await d.phone.send(thread, 'Why did the hall light not go off?');
     assert.equal(await d.settled(runId as string), 'succeeded');
     const [last] = d.rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id DESC LIMIT 1");
-    return (JSON.parse(String(last?.['body'])) as HouseCard).line;
+    assert.ok(last !== undefined, 'the house itself did not answer');
+    return (JSON.parse(String(last['body'])) as HouseCard).line;
   };
   assert.match(await why(), /“Leaving” goes by who is home\. No phone of yours tells me /);
   await tells('home');
