@@ -169,7 +169,7 @@ function numberIn(name: string, words: string, today: Day): Read {
 
 const JOIN = '(?:or|nor|and|oder|und)';
 const QUALIFIER = '(?:at|with|from|for|the|a|an|my|our|your|this|that|either)';
-const CONTINUATION = new RegExp(`^${JOIN}(?: +${QUALIFIER})*$`, 'iu');
+const CONTINUATION = new RegExp(String.raw`^,?\s*${JOIN}(?:\s+${QUALIFIER})*$`, 'iu');
 export const continuesRefusal = (between: string): boolean => CONTINUATION.test(between.trim());
 
 /** A comma ends a refusal unless a conjunction carries it on, as in "neither Hertz, nor Sixt". */
@@ -181,14 +181,22 @@ function choiceIn(choices: readonly string[], words: string): Read {
   const namedAs = (form: (c: string) => string): { choice: string; isWanted: boolean }[] => {
     // "Premium economy" does not name "economy" as well.
     let rest = words;
-    const found: { choice: string; at: number }[] = [];
+    const found: { choice: string; at: number; end: number }[] = [];
     for (const choice of all)
       rest = rest.replace(new RegExp(form(RegExp.escape(choice)), 'giu'), (m: string, at: number) => {
-        found.push({ choice, at });
+        found.push({ choice, at, end: at + m.length });
         return ' '.repeat(m.length);
       });
-    const prefix = (at: number) => bare(rest.slice(0, at)).replace(/[^\S\n\r]+/gu, ' ');
-    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(prefix(at)) }));
+    // A line break can wrap "nor Sixt", but "Sixt please" on its own line starts a new answer.
+    let refusedUntil: number | undefined;
+    found.sort((a, b) => a.at - b.at);
+    return found.map(({ choice, at, end }) => {
+      const before = bare(rest.slice(0, at)).replace(/[^\S\n\r]+/gu, ' ');
+      const continued = refusedUntil !== undefined && continuesRefusal(bare(words.slice(refusedUntil, at)));
+      const refused = continued || NOT_THIS.test(before);
+      refusedUntil = refused ? end : undefined;
+      return { choice, isWanted: !refused };
+    });
   };
   const whole = namedAs((c) => `(?<![\\p{L}\\p{N}])${c}(?:e?s)?(?![\\p{L}\\p{N}])`);
   const named = whole.length > 0 ? whole : namedAs((c) => c);

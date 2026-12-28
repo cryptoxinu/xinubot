@@ -1,11 +1,27 @@
 import type { Day } from '../../memory/dates.ts';
 import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
+import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, continuesRefusal, valueIn } from './values.ts';
+
+/** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
+function besideBudget(part: string, named: { input: TaskInput }[]): string {
+  let words = part;
+  for (const { input } of named) {
+    if (input.type !== 'money') return '';
+    const label = new RegExp(RegExp.escape(input.name), 'giu');
+    if (!label.test(words)) return '';
+    words = words.replace(label, ' ');
+  }
+  for (const { start, end } of amountsIn(words).reverse()) {
+    words = words.slice(0, start) + ' ' + words.slice(end);
+  }
+  return words;
+}
 
 /** A named amount belongs to that input alone. "Not hotel budget" is not a label for the preceding amount. */
 function clauses(answer: string, inputs: TaskInput[]) {
@@ -15,6 +31,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
   const parts = answer.split(/([.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+)/iu);
   const remaining: string[] = [];
   const rest = [...parts];
+  const choices = [...parts];
   let endsInRefusal = false;
   for (let n = 0; n < parts.length; n += 2) {
     const part = parts[n] ?? '';
@@ -27,6 +44,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
     });
     if (named.length === 0) remaining.push(part);
     else {
+      choices[n] = besideBudget(part, named);
       // Remove the labelled clause without joining two separate answers across it.
       rest[n] = '';
       if (n + 1 < parts.length) rest[n + 1] = '';
@@ -38,8 +56,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
     for (const { input, at, end } of named.sort((a, b) => a.at - b.at)) {
       const before = words.slice(0, at);
       const afterOr = refusedUntil !== undefined && continuesRefusal(before.slice(refusedUntil));
-      const continued =
-        endsInRefusal && end === words.length - 1 && continuesRefusal(separator.replace(/^,/u, '') + before);
+      const continued = endsInRefusal && end === words.length - 1 && continuesRefusal(separator + before);
       if (continued || afterOr || NOT_THIS.test(before)) {
         excluded.add(input.name);
         refusedUntil = end;
@@ -55,7 +72,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
       labelled.set(only.name, before === undefined ? part : `${before} ${part}`);
     }
   }
-  return { labelled, excluded, remaining, rest: rest.join('').trim() };
+  return { labelled, excluded, remaining, rest: rest.join('').trim(), choices: choices.join('') };
 }
 
 /** One answer to a task question. Only values taken from the same unlabelled words compete with one another. */
@@ -72,7 +89,7 @@ export async function replyInputs(
   const open = inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
   // A settled budget can start a refusal even though the question no longer lists it.
   const labels = inputs.filter((i) => i.type === 'money' || open.includes(i));
-  const { labelled, excluded, remaining, rest } = clauses(answer, labels);
+  const { labelled, excluded, remaining, rest, choices } = clauses(answer, labels);
   // Neither code nor the writer may use unlabelled words for an explicitly excluded input.
   const eligible = missing.filter((i) => labelled.has(i.name) || !excluded.has(i.name));
   const found = new Map<string, string>();
@@ -85,7 +102,7 @@ export async function replyInputs(
     found.set(name, value);
   };
   for (const i of eligible) {
-    const value = valueIn(i, labelled.get(i.name) ?? rest, today);
+    const value = valueIn(i, labelled.get(i.name) ?? (i.type === 'choice' ? choices : rest), today);
     if (value !== null) take(i.name, value);
   }
   // Only the owner's unambiguous choice counts. A writer can copy even a refused option verbatim.
