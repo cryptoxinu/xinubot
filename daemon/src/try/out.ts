@@ -107,8 +107,15 @@ export class TryOut {
   way(id: string): Way | null {
     return this.#now?.isUp === true && this.#now.id === id && this.#ending === 0 ? this.#now.way : null;
   }
-  /** The one that the owner wants. */
+  /** An app cannot restart an expired copy, even if the clock moved ahead of its timer. */
   wanted(r: Reader): Wanted | null {
+    const wanted = this.#requested(r);
+    if (wanted === null) return null;
+    const note = this.#folder.note();
+    return note?.id === wanted.id && note.endsAt <= this.#h.clock.now() ? null : wanted;
+  }
+  /** Cleanup still needs the stored id after the deadline. */
+  #requested(r: Reader): Wanted | null {
     const wanted = wantedIn(r);
     return wanted?.id === this.#over ? null : wanted;
   }
@@ -138,7 +145,7 @@ export class TryOut {
    * A late repeat must leave a stopped replacement alone. What begins goes on by itself.
    */
   settle(id: string | undefined): Promise<void> {
-    const wanted = this.#h.store.readTx((r) => this.wanted(r));
+    const wanted = this.#h.store.readTx((r) => this.#requested(r));
     const over = this.#endUnwanted(wanted);
     if (wanted !== null && wanted.id === id) this.#begin(wanted);
     return over;
@@ -149,7 +156,7 @@ export class TryOut {
   }
   /** A successful delete can be repeated after another copy has stopped. Finish removal without starting it. */
   async left(): Promise<void> {
-    const over = this.#endUnwanted(this.#h.store.readTx((r) => this.wanted(r)));
+    const over = this.#endUnwanted(this.#h.store.readTx((r) => this.#requested(r)));
     // What went wrong is in the log, and is tried again.
     over.catch(() => undefined);
     await Promise.race([
@@ -188,7 +195,7 @@ export class TryOut {
   async resume(): Promise<void> {
     const note = this.#folder.note();
     const { clock, store } = this.#h;
-    const wanted = store.readTx((r) => this.wanted(r));
+    const wanted = store.readTx((r) => this.#requested(r));
     const isGood =
       this.isOpen &&
       note !== null &&
@@ -197,13 +204,13 @@ export class TryOut {
       note.by === this.#p.version() &&
       note.epoch === store.head().epoch &&
       note.forgotten === store.readTx(forgottenIn);
-    const isShort = isGood && (await this.#free()) < LEAST;
-    if (isGood && !isShort) return this.settle(note.id);
+    if (isGood) {
+      if ((await this.#free()) < LEAST) return this.#finish(note.id, 'no_room');
+      return this.settle(note.id);
+    }
     const over = this.end();
-    // Said at once, as it may take a while until nothing is left.
-    if (isShort) this.#fault = 'no_room';
     // Asked for, and cut off before it was whole.
-    else if (wanted !== null && note === null) this.#fault = 'failed';
+    if (wanted !== null && note === null) this.#fault = 'failed';
     await over;
   }
 
@@ -217,12 +224,10 @@ export class TryOut {
     }
     const isShort = (await this.#free()) < LEAST;
     if (!isShort && note.endsAt > this.#h.clock.now()) return;
-    const over = this.end();
-    if (isShort) this.#fault = 'no_room';
-    await over;
+    await this.#finish(note.id, isShort ? 'no_room' : undefined);
   }
   #isWanted({ id }: TryNote): boolean {
-    return this.#h.store.readTx((r) => this.wanted(r))?.id === id;
+    return this.#h.store.readTx((r) => this.#requested(r))?.id === id;
   }
   /** By what is wanted and not by whether its note is there: that may be the very thing that could not be taken away. */
   #clear(): Promise<void> {
@@ -261,12 +266,18 @@ export class TryOut {
    * written: it may be the one that has filled the disk.
    */
   end(): Promise<void> {
-    const there = this.#h.store.readTx((r) => this.wanted(r));
+    return this.#finish();
+  }
+  /** A disk check or deadline belongs to the copy that started it. */
+  #finish(id?: string, fault?: TryFault): Promise<void> {
+    const there = this.#h.store.readTx((r) => this.#requested(r));
+    if (id !== undefined && there?.id !== id) return Promise.resolve();
     if (there !== null) this.#over = there.id;
     // Mostly there is none: then nobody is told that one is being removed.
     const isNone =
       this.#making === null && this.#now === null && this.#ending === 0 && this.#folder.isEmpty();
     const over = isNone ? Promise.resolve() : this.#end();
+    if (fault !== undefined) this.#fault = fault;
     this.#tell();
     return over;
   }
@@ -338,6 +349,7 @@ export class TryOut {
   }
   #cutShort(): void {
     this.#ends += 1;
+    this.#cancel('last');
     this.#fetch?.abort();
     void this.#worker?.end();
   }
@@ -354,6 +366,7 @@ export class TryOut {
 
   /** Until this has succeeded, everybody is told that it is still being removed. */
   async #away(): Promise<void> {
+    this.#cancel('last');
     this.#cancel('again');
     try {
       await this.#folder.remove();
@@ -423,12 +436,22 @@ export class TryOut {
     );
   }
 
-  async #run(given: TryNote, goesOn: () => boolean): Promise<void> {
+  async #run(given: TryNote, current: () => boolean): Promise<void> {
     const { laid = programOf, reserve = RESERVE } = this.#p;
     const h = this.#h;
     const { clock, log, store } = h;
     const { door: path, program: newer } = this.#folder;
     const { id, version, endsAt } = given;
+    const goesOn = (): boolean => {
+      if (!current()) return false;
+      if (clock.now() < endsAt) return true;
+      // Removal follows this step in the queue, so this step cannot wait for it.
+      this.#finish(id).catch((e: unknown) => log.error('try.end', e));
+      return false;
+    };
+    if (!goesOn()) return;
+    // The copy keeps its deadline even when it never comes up, falls or gives back its memory.
+    this.#timer('last', Math.max(0, endsAt - clock.now()), () => this.#finish(id));
     const data = this.#folder.checked(id);
     const isOwn = version === given.by;
     if (!isOwn) {
@@ -465,18 +488,22 @@ export class TryOut {
         },
       },
     });
-    const givesBack = await this.#memory();
-    let child: TryChild;
+    let givesBack: (() => void) | undefined;
+    let child: TryChild | undefined;
     try {
+      givesBack = await this.#memory();
+      if (!goesOn()) return;
       await door.listen();
+      if (!goesOn()) return;
       child = new TryChild({
         ...{ data, door: path, key: key.publicKey, version, clock },
         ...(program && { program }),
       });
-    } catch (e) {
-      door.close();
-      givesBack();
-      throw e;
+    } finally {
+      if (child === undefined) {
+        door.close();
+        givesBack?.();
+      }
     }
     void child.ended.then(givesBack);
     const way = new Way({ socket: wayIn(path), key, clock });
@@ -488,7 +515,7 @@ export class TryOut {
       this.#close();
       if (running.isUp && this.#ending === 0) this.#fault = 'fell';
     });
-    this.#watch();
+    this.#watch(running);
     await child.isUp();
     if (!goesOn()) return;
     // That it listens says nothing yet of whether the two understand each other. A newer build may speak differently.
@@ -498,19 +525,16 @@ export class TryOut {
     if (this.#now !== running) throw new XinuError('tool_failed', 'the try-out fell', { reason: 'fell' });
     running.isUp = true;
     log.info('try.on');
-    this.#timer('last', Math.max(0, endsAt - clock.now()), () => this.end());
   }
 
   /** Until it has ended, whatever goes wrong at one look. */
-  #watch(): void {
+  #watch(running: Running): void {
     this.#timer('watch', WATCH_MS, async () => {
       try {
-        if (this.#now === null || (await this.#free()) >= LEAST) return;
-        const over = this.end();
-        this.#fault = 'no_room';
-        await over;
+        if ((await this.#free()) >= LEAST || this.#now !== running) return;
+        await this.#finish(running.id, 'no_room');
       } finally {
-        if (this.#now !== null) this.#watch();
+        if (this.#now === running) this.#watch(running);
       }
     });
   }
@@ -531,7 +555,6 @@ export class TryOut {
   }
 
   #close(): void {
-    this.#cancel('last');
     this.#cancel('watch');
     this.#now?.door.close();
     this.#now?.way.close();

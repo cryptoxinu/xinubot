@@ -183,11 +183,11 @@ for (const wait of ['memory', 'door'])
           release();
         };
       });
-      const listen = Door.prototype.listen;
       const listens = t.mock.method(Door.prototype, 'listen', async function (this: Door) {
-        await listen.call(this);
+        listens.mock.restore();
+        await this.listen();
         await hold('door');
-      }).mock;
+      });
       const closes = t.mock.method(Door.prototype, 'close').mock;
       const starts = t.mock.method(TryChild.prototype, 'isUp').mock;
       let removal: Promise<JsonObject> | undefined;
@@ -205,7 +205,7 @@ for (const wait of ['memory', 'door'])
       await removal;
       const now = await rests(d);
       assert.equal(starts.callCount(), 0, 'no child started');
-      assert.equal(listens.callCount(), wait === 'memory' ? 0 : 1);
+      assert.equal(listens.mock.callCount(), wait === 'memory' ? 0 : 1);
       assert.equal(closes.callCount(), 1);
       assert.equal(returned, 1);
       assert.equal(now.state, 'none');
