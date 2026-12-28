@@ -146,6 +146,10 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     anything inside a stand-in. Nothing else that it writes has an effect, so a text from outside can at most have a word
     marked that stands in the message. **It can take back what code took by a word beside it alone**, several plain words
     sooner than one, and never what has the form of a secret or what the redactor finds.
+26b. **A value that is given without a word for a secret** (`vault/given.ts`; `CHANGES.md`, 1802). Code takes one word that is made
+    like a password when a verb hands it over ("use", "try", "log in with") and a device or an account stands in the same
+    sentence. Neither says so alone. Names of settings, models, coupons, addresses and user names stay. The reader can take it
+    back like any guess of code, and the owner with Undo. A plain word that is given so is for the reader.
 27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
     What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
     back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
