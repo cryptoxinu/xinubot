@@ -98,6 +98,7 @@ export async function schedulerLab(
     wire?: (h: Host) => void;
     zone?: string;
     disk?: Disk;
+    isOffline?: () => boolean;
     modules?: (dir: DataDir) => DaemonModule[];
     /** The real tools, for a test that provides their registry in `wire`. */
     tools?: (dir: DataDir) => DaemonModule[];
@@ -114,7 +115,10 @@ export async function schedulerLab(
   const b = await botsStart(t, wire, o.tools, (dir) => [
     attentionRulesModule(),
     ...(o.modules?.(dir) ?? []),
-    schedulerModule({ dir, scripts, ...(o.disk === undefined ? {} : { disk: o.disk }) }),
+    schedulerModule({
+      ...{ dir, scripts, isOffline: o.isOffline ?? (() => false) },
+      ...(o.disk === undefined ? {} : { disk: o.disk }),
+    }),
   ]);
   b.worker.usual = (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));
