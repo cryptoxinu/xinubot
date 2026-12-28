@@ -129,7 +129,7 @@ async function answer(
   type: string,
   text: string,
   fallback?: string,
-  remembered = true,
+  remembered: boolean | 'flight' | 'hotel' = true,
 ) {
   const requests: string[] = [];
   const choices = type === 'choice' ? ['Hertz', 'Sixt'] : [];
@@ -160,7 +160,7 @@ async function answer(
         said.includes(value)
           ? [
               item({
-                predicate: 'hotel_budget',
+                predicate: remembered === 'flight' ? 'flight_budget' : 'hotel_budget',
                 value,
                 ...(value === '150 euros' ? { updates: row('120 euros') } : {}),
               }),
@@ -179,7 +179,8 @@ async function answer(
   });
   for (const said of [
     `Whenever I ask for a flight, look at Wayline, with a ${field} and hotel budget.`,
-    ...(remembered ? ['My hotel budget is 120 euros.', 'My hotel budget is 150 euros.'] : []),
+    ...(remembered === true ? ['My hotel budget is 120 euros.', 'My hotel budget is 150 euros.'] : []),
+    ...(typeof remembered === 'string' ? [`My ${remembered} budget is 120 euros.`] : []),
   ]) {
     assert.equal(await d.ask(await d.thread(), said), 'succeeded', tail(d));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
@@ -188,7 +189,8 @@ async function answer(
   assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
   const card = d.question(thread);
   assert.ok(card !== null);
-  if (remembered) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
+  if (remembered === true) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
+  if (typeof remembered === 'string') assert.ok(!card.prompt.includes(`${remembered} budget`));
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
   await d.phone.answer(card.id, { text });
   assert.equal(await d.settled(String(run?.['run_id']), 'needs_owner'), 'succeeded', tail(d));
@@ -238,8 +240,56 @@ test('tasks.choice: a positive alternative after a quoted refusal counts', async
   assert.deepEqual(plan.requests, []);
 });
 
+for (const [choice, amount, writer] of [
+  ['Not for “Hertz”, Sixt please.', '180 EUR', false],
+  ['Not for “Hertz”, Sixt please.', 'now 180 EUR instead of 220 EUR', true],
+  ['Not for Hertz; Sixt please!', '180 EUR', false],
+  ['Not for Hertz. Sixt please.', '180 EUR', false],
+] as const) {
+  test(`tasks.boundaries: "${choice} Hotel budget: ${amount}."`, async (t) => {
+    const words = `${choice} Hotel budget: ${amount}.`;
+    const plan = await answer(t, 'company', 'choice', words, '180 EUR', false);
+    assert.deepEqual(plan.inputs, [
+      { name: 'company', value: 'Sixt', from: 'answer' },
+      { name: 'hotel budget', value: '180 EUR', from: 'answer' },
+    ]);
+    assert.deepEqual(plan.missing, []);
+    assert.equal(plan.requests.length, writer ? 1 : 0);
+    if (writer) {
+      assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+      assert.ok(plan.requests[0]?.includes(choice));
+    }
+  });
+}
+
+for (const choice of ['Hertz or Sixt', 'Not for Hertz and Sixt', 'Neither Hertz nor Sixt']) {
+  test(`tasks.boundaries: "${choice}" stays open beside a labelled amount`, async (t) => {
+    const plan = await answer(t, 'company', 'choice', `${choice}. Hotel budget: 180 EUR.`, undefined, false);
+    assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+    assert.deepEqual(plan.missing, ['company']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const settled of ['flight', 'hotel'] as const) {
+  for (const amount of ['180 EUR', '180 EUR instead of 220 EUR']) {
+    test(`tasks.boundaries: "${amount}" excludes both budgets with ${settled} settled`, async (t) => {
+      const words = `${amount} (not for the flight budget or my hotel budget)`;
+      const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', settled);
+      assert.deepEqual(plan.inputs, [{ name: `${settled} budget`, value: '120 euros', from: 'memory' }]);
+      assert.deepEqual(plan.missing, [settled === 'flight' ? 'hotel budget' : 'flight budget']);
+      assert.deepEqual(plan.requests, []);
+    });
+  }
+}
+
 for (const remembered of [true, false]) {
   for (const words of [
+    '180 EUR (not for the flight budget or my hotel budget)',
+    '180 EUR (not for my hotel budget or the flight budget)',
+    '180 EUR, not for the flight budget and for my hotel budget',
+    '180 EUR, neither for my flight budget nor for my hotel budget',
+    '180 EUR, not for the flight budget, or for my hotel budget',
     '180 EUR (not for the flight budget or the hotel budget)',
     '180 EUR (not for the “hotel-budget” or the flight  budget)',
     '180 EUR, not for the flight budget and the hotel budget',
