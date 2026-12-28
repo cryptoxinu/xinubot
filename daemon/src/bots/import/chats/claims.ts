@@ -120,7 +120,8 @@ function matchKept(
   const byDigest = new Map<string, Choice[]>();
   const protectedBy = new Map<string, Choice>();
   const verified = new Map<string, Choice[]>();
-  const earlier = new Set<string>();
+  const reserved = new Set<string>();
+  let restored: Mark | undefined;
   const lengths = new Set<number>();
   for (const slot of saved) {
     for (const mark of slot.marks) {
@@ -143,9 +144,17 @@ function matchKept(
           protectedPrefixes.set(key, mark.earlier ?? mark);
         }
         if (slot.positions.has(key)) protectedBy.set(digest, choice);
+        // Only the sole unresolved key can continue from its own saved ending.
+        // Record competing endings before exact copies consume any choices.
+        if (unknown.size === 1 && unknown.has(key)) {
+          restored = mark;
+          protectedPrefixes.set(key, mark.earlier ?? mark);
+          continue;
+        }
+        if (count < unknownThrough) reserved.add(digest);
         if (mark.earlier && (unknown.size || slot.positions.has(key))) {
           lengths.add(mark.earlier.count);
-          earlier.add(mark.earlier.digest);
+          reserved.add(mark.earlier.digest);
         }
       }
     }
@@ -154,6 +163,7 @@ function matchKept(
   const originals = new Map<string, readonly OldMessage[]>();
   const extensions = new Map<Branch, string[]>();
   const overlaps = new Map<Branch, number>();
+  const continuations = new Set<Branch>();
   const counts = [...lengths].sort((a, b) => a - b);
   const claim = (branch: Branch, digest: string, minimum = 0): boolean => {
     const protectedChoice = protectedBy.get(digest);
@@ -176,14 +186,12 @@ function matchKept(
     for (const count of counts) {
       if (count > said.length) break;
       const digest = read.to(count).digest(r);
-      if (earlier.has(digest)) overlaps.set(branch, count);
+      if (reserved.has(digest)) overlaps.set(branch, count);
+      if (digest === restored?.digest) continuations.add(branch);
       if (!byDigest.has(digest)) continue;
       originals.set(digest, said);
       if (count === said.length) claim(branch, digest);
-      // An ending before the blank could belong to either branch. Without
-      // stronger evidence this continuation must not take the orphan either.
-      else if (count < unknownThrough) overlaps.set(branch, count);
-      else if (!barred) choices.push(digest);
+      else if (!barred && count >= unknownThrough) choices.push(digest);
     }
     if (choices.length && !assigned.has(branch)) extensions.set(branch, choices);
   }
@@ -258,8 +266,9 @@ function matchKept(
     return;
   }
   for (const b of remaining) {
-    // A spare copy ending before the blank cannot establish whose key this is.
-    if (b.said.length < unknownThrough) b.omit = true;
+    // A surviving digest on this key must agree too. Never let a spare short
+    // copy establish a new ending before the deletion has been crossed.
+    if (b.said.length < unknownThrough || (restored && !continuations.has(b))) b.omit = true;
     else assigned.set(b, only(key));
   }
 }
