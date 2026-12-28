@@ -179,8 +179,7 @@ export class SlackUnread {
       );
       starts = before?.starts === undefined ? {} : { ...kept };
       // A refusal preserves the initial day's work, but cannot reopen a former room.
-      if (before?.starts === undefined)
-        for (const id of refused) if (!departed.has(id)) starts[id] = first;
+      if (before?.starts === undefined) for (const id of refused) if (!departed.has(id)) starts[id] = first;
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
