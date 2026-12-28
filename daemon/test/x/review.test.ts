@@ -215,6 +215,53 @@ test('x.review: empty reviews for two signed accounts cannot be exchanged', asyn
   assert.equal((await review(tablet, x.account)).looked, false);
 });
 
+test('x.review: matching replies identify their posts without copying the original text or target', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.other, text: 'When on Friday?', names: [x.me.id] });
+  const second = x.x.add({ by: x.other, text: 'When on Sunday?', names: [x.me.id] });
+  const own = x.x.add({ by: x.me, text: 'The garden opens at one.' });
+  const one = await x.draft(TEXT, { answers: first.id });
+  const two = await x.draft(TEXT, { answers: second.id });
+  const edit = await x.draft(TEXT, { corrects: own.id });
+  const post = await x.draft(TEXT);
+  assert.equal(one.rev, two.rev);
+  const tablet = await restore(x);
+  const before = x.x.requests.length;
+  const page = await review(tablet, x.account);
+  assert.equal(x.x.requests.length, before + 1);
+  assert.equal(page.drafts.length, 4);
+  const check = (draft: typeof one, destination: JsonObject) => {
+    const row = page.drafts.find((d) => d.draftId === draft.draftId);
+    assert.ok(row && Number.isFinite(row.at));
+    assert.deepEqual(row, { draftId: draft.draftId, rev: draft.rev, text: TEXT, at: row.at, ...destination });
+  };
+  const author = x.other.handle;
+  check(one, { replyTo: { postId: first.id, author } });
+  check(two, { replyTo: { postId: second.id, author } });
+  check(edit, { edits: own.id });
+  check(post, { newPost: true });
+  await review(tablet, x.account, confirm(page, [two]));
+  assert.deepEqual([one, two, edit, post].map((d) => x.card(d).state), ['open', 'sent', 'open', 'open']);
+  assert.equal(x.x.requests.length, before + 1);
+});
+
+test('x.review: repeating a confirmed operation with a different selection only reads present state', async (t) => {
+  const x = await xDesk(t);
+  const one = await x.draft(TEXT);
+  const two = await x.draft('Bring boots.');
+  const tablet = await restore(x);
+  const page = await review(tablet, x.account);
+  const accepted = confirm(page, [one]);
+  const before = [x.x.requests.length, x.booked()];
+  const answer = await review(tablet, x.account, accepted);
+  assert.equal(answer.looked, true);
+  const right = confirm(page, [two])['right'];
+  assert.ok(right);
+  assert.deepEqual(await review(tablet, x.account, { ...accepted, right }), answer);
+  assert.deepEqual([x.card(one).state, x.card(two).state], ['sent', 'open']);
+  assert.deepEqual([x.x.requests.length, x.booked()], before);
+});
+
 test('x.review: likes and follows keep their own hand-off controls', async (t) => {
   const x = await xDesk(t);
   const post = await x.draft(TEXT);
@@ -227,6 +274,7 @@ test('x.review: likes and follows keep their own hand-off controls', async (t) =
   const follow = await byHand({ what: 'follow', handle: '@garden_club' }, 'Let me follow garden_club.');
   const opened = await x.open(like);
   const tablet = await restore(x);
+  await refused(x.open(x.card(follow)), 'policy_blocked');
   const page = await review(tablet, x.account);
   assert.deepEqual(
     page.drafts.map((d) => d.draftId),
