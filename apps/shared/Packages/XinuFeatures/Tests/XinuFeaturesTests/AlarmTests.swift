@@ -98,7 +98,9 @@ private final class MacOfAlarms: Sendable {
 /// The phone's part of R-641. At each step something rings.
 @MainActor @Suite(.serialized) struct AlarmTests {
   private let alarms = TestAlarms()
-  private let soon = Date() + 3600
+  /// A whole second, because the Mac says times in milliseconds.
+  private let soon = Date(
+    timeIntervalSince1970: (Date().timeIntervalSince1970 + 3600).rounded(.down))
 
   private func opened() async throws -> (Demo, Workspace, MacOfAlarms) {
     let demo = try await Demo(.talks, pace: .milliseconds(1), alarms: alarms)
