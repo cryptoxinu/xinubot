@@ -138,9 +138,87 @@ import XinuSync
     }
   }
 
+  @Test func aConflictingRetryWaitsForTheFirstSavedPost() async throws {
+    let card = samples.card(Samples.onX(["At nine."]))
+    let model = try DraftModule.model(card)
+    let original = model.draft
+    var saved = try draft(Samples.onX(["See https://garden.org/a"], price: 200_000))
+    saved.rev = original.rev + 1
+    let refreshed = samples.card(.draft(saved))
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let store = try Store(.memory, of: "one")
+    var content = ThreadContent()
+    var typing = DraftTyping(original)
+    typing.now.text = saved.text
+    let first = typing.edit(model, CardStatus())
+    await stage.perform(try #require(first), card: card)
+    let accepted = UUID()
+    try await store.enqueue(try #require(host.queued.first), id: accepted, at: 1)
+    try await store.settle(accepted.uuidString.lowercased(), .accepted)
+    content.outbox = try await store.outbox()
+    #expect(content.outbox.isEmpty)
+
+    // Save again before the accepted revision has reached this device.
+    let gap = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+    let second = typing.edit(model, gap)
+    await stage.perform(try #require(second), card: card)
+    let retry = UUID()
+    let request = try #require(host.queued.dropFirst().first)
+    try await store.enqueue(request, id: retry, at: 2)
+    try await store.settle(retry.uuidString.lowercased(), .refused, error: .conflict)
+    content.outbox = try await store.outbox()
+    let conflict = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+    #expect(conflict.refusedEdit?.id == retry.uuidString.lowercased())
+    typing = typing.afterRefusal(conflict)
+    typing.now.text = original.text
+    #expect(typing.needsXReview(original))
+    #expect(typing.actions(card, conflict, catalog: catalog).isEmpty)
+    let kept = try #require(typing.kept)
+    var reopened = DraftTyping(original)
+    reopened.goOn(from: kept)
+    for var editor in [typing, reopened.afterRefusal(conflict)] {
+      #expect(editor.needsXReview(original))
+      #expect(editor.actions(card, gap, catalog: catalog).isEmpty)
+      editor.meet(saved)
+      #expect(editor.now.text == original.text && editor.needsXReview(saved))
+      #expect(editor.actions(refreshed, conflict, catalog: catalog).isEmpty)
+      editor.now.text = saved.text
+      #expect(editor.kept == nil && !editor.needsXReview(saved))
+      #expect(editor.actions(refreshed, conflict, catalog: catalog).map(\.id) == ["send"])
+    }
+    var later = DraftTyping(saved)
+    later.goOn(from: kept)
+    #expect(later.now.text == original.text && later.needsXReview(saved))
+  }
+
+  @Test func reopeningKeepsTheExactBytesOfAnUnsubmittedPost() throws {
+    let original = try draft(Samples.onX(["Caf\u{E9}"]))
+    let edited = "Cafe\u{301}"
+    var typing = DraftTyping(original)
+    typing.now.text = edited
+    let kept = try #require(typing.kept)
+    var reopened = DraftTyping(original)
+    reopened.goOn(from: kept)
+    #expect(reopened.now.text.utf8.elementsEqual(edited.utf8))
+    #expect(reopened.needsXReview(original) && reopened.isChanged(original))
+    #expect(reopened.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog).isEmpty)
+
+    // An older half-written post must not replace a byte-only edit made during the read.
+    var older = DraftTyping(original)
+    older.now.text = "Earlier."
+    typing.goOn(from: try #require(older.kept))
+    #expect(typing.now.text.utf8.elementsEqual(edited.utf8))
+    var changed = try draft(Samples.onX(["New words."]))
+    changed.rev = original.rev + 1
+    reopened.meet(changed)
+    #expect(reopened.isBehind && reopened.now.text.utf8.elementsEqual(edited.utf8))
+  }
+
   @Test func refusedEditRestoresSavedActionsEvenAfterReopening() async throws {
     let link = "See https://garden.org/a"
-    let tooLong = String(repeating: "x", count: 281)
+    // The daemon rejects edit text over 20,000 UTF-16 units. The X post limit only warns.
+    let tooLong = String(repeating: "x", count: 20_001)
     for (body, action) in [
       (Samples.onX([link], price: 200_000), "send"),
       (Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x), "handoff"),
@@ -166,7 +244,7 @@ import XinuSync
       typing.now.text = original.text
       #expect(typing.actions(card, pending, catalog: catalog).isEmpty)
       let kept = try #require(typing.kept)
-      try await store.settle(id.uuidString.lowercased(), .refused, error: .tooLarge)
+      try await store.settle(id.uuidString.lowercased(), .refused, error: .invalidArgument)
       content.outbox = try await store.outbox()
       let refused = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
       #expect(refused.outbox == .refused)
