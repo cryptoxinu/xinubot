@@ -122,13 +122,16 @@ export function chipsIn(r: Reader, blocks: readonly MessageBlock[]): VaultChip[]
 
 /** Older messages copied the chip's name into the stand-in and the line above a vault receipt.
  * Keep the surrounding words and move their ranges with them. */
-export function visibleBlocks(blocks: MessageBlock[], shows: (item: string) => boolean): MessageBlock[] {
+export function visibleBlocks(
+  blocks: MessageBlock[],
+  shows: (item: string, source?: string) => boolean,
+): MessageBlock[] {
   const marker = '[vault: private]';
   const hiddenReceipt = (b: MessageBlock | undefined): boolean =>
     b?.type === 'receipt' &&
     (b.change === 'replaced' || b.change === 'offered') &&
     b.item !== undefined &&
-    !shows(b.item);
+    !shows(b.item, b.messageId ?? b.cardId);
   return blocks.map((block, i): MessageBlock => {
     if (block.type === 'receipt' && hiddenReceipt(block))
       return { type: 'receipt', change: block.change, lines: [] };

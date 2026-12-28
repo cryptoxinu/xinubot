@@ -64,6 +64,47 @@ export function showsVaultEvent(
     if (talk === '') return true;
     return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
   }
+  return showsHistoricalChip(r, item, version, how, shows);
+}
+
+/** A stored stand-in may have been made for a pending take, before the value in force was shared. */
+export function showsStandIn(
+  r: Reader,
+  source: string,
+  item: string,
+  shows: (thread: string) => boolean,
+): boolean {
+  const take = r
+    .prepare(
+      `SELECT k.version, k.how, v.offered FROM vault_takes k
+       JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([source, item]);
+  if (take === undefined) return false;
+  const how = take['offered'] === null ? take['how'] : 'offered';
+  return showsHistoricalChip(r, item, Number(take['version']), how, shows);
+}
+
+function showsHistoricalChip(
+  r: Reader,
+  item: string,
+  version: number,
+  how: unknown,
+  shows: (thread: string) => boolean,
+): boolean {
+  if (how === 'new' || how === 'version') return true;
+  // A confirmed repeat of the version in force is itself evidence. A copy of a pending take is not.
+  if (how === 'same') {
+    const confirmed = r
+      .prepare(
+        `SELECT 1 FROM vault_items i JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
+         WHERE i.id = ? AND i.version = ? AND v.offered IS NULL AND NOT EXISTS (
+           SELECT 1 FROM vault_takes k WHERE k.item_id = i.id AND k.version = i.version AND k.how = 'pending')`,
+      )
+      .get([item, version]);
+    if (confirmed !== undefined) return true;
+  }
   const versions = r
     .prepare(
       `SELECT v.source_thread, h.id AS thread FROM vault_versions v
@@ -72,7 +113,6 @@ export function showsVaultEvent(
     .all([item, version]);
   const named = versions.at(-1);
   if (named === undefined) return false;
-  if (how === 'new' || how === 'version') return true;
   if (how === undefined && named['source_thread'] !== '')
     return typeof named['thread'] === 'string' && shows(named['thread']);
   if (versions.length !== version) return false;

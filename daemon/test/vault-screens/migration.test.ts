@@ -154,7 +154,10 @@ test('migration.vault_version_thread: a repeated value keeps its origin and a lo
   const now = tempStore(t, { dir: old.dir });
   const [change] = now.store.readEvents({ after: 0, limit: 1 });
   assert.ok(change?.type === 'vault.changed');
-  assert.equal(now.store.readTx((r) => new Visibility(r, now.newId('dev')).event(change)), false);
+  assert.equal(
+    now.store.readTx((r) => new Visibility(r, now.newId('dev')).event(change)),
+    false,
+  );
   now.raw((db) => {
     assert.deepEqual(
       all(db, 'SELECT source_thread FROM vault_versions ORDER BY version').map((v) => v['source_thread']),

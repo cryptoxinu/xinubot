@@ -4,7 +4,7 @@ import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 import { visibleBlocks } from '../vault/chip.ts';
-import { showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
+import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -119,6 +119,10 @@ export class Visibility {
     return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
   }
 
+  standIn(item: string, source: string): boolean {
+    return this.vault(item) && showsStandIn(this.#r, source, item, (id) => this.thread(id));
+  }
+
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
@@ -186,10 +190,11 @@ export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: str
       const runId =
         message.beside === true && message.runId === undefined ? v.besideRun(message.id, e.threadId) : null;
       const { chips, blocks, ...rest } = message;
-      const shown = chips?.filter((chip) => v.vault(chip.item)) ?? [];
+      const shows = (item: string, source = message.id) => v.standIn(item, source);
+      const shown = chips?.filter((chip) => shows(chip.item)) ?? [];
       const record = {
         ...rest,
-        blocks: visibleBlocks(blocks, (item) => v.vault(item)),
+        blocks: visibleBlocks(blocks, shows),
         ...(shown.length === 0 ? {} : { chips: shown }),
         ...(runId === null ? {} : { runId }),
       };
@@ -198,7 +203,8 @@ export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: str
   }
   if (e.type === 'message.block' && isObject(e.payload) && isObject(e.payload['block'])) {
     const block = e.payload['block'] as unknown as MessageBlock;
-    const [shown] = visibleBlocks([block], (item) => v.vault(item));
+    const id = idIn(e.payload, 'messageId') ?? '';
+    const [shown] = visibleBlocks([block], (item, source = id) => v.standIn(item, source));
     return { ...e, payload: { ...e.payload, block: shown as unknown as Json } };
   }
   // The stored counts are those of all threads. The present ones of this device stand in for them.
