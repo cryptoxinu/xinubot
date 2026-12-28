@@ -1,4 +1,5 @@
 import { XinuError } from '../../../errors.ts';
+import { PACK_LIMITS } from './pack.ts';
 
 /** How git writes to a server: lines that begin with their length, and three marks without a line. */
 export const FLUSH = '0000';
@@ -76,6 +77,8 @@ export function packIn(body: Buffer): Buffer {
     body.copyWithin(length, from, from + piece.length);
     length += piece.length;
   }
+  if (length > PACK_LIMITS.bytes)
+    throw new XinuError('invalid_argument', 'the repository pack is larger than 50 MB', { field: 'url' });
   return body.subarray(0, length);
 }
 function* piecesIn(body: Buffer): Generator<Buffer> {
