@@ -1023,3 +1023,56 @@ for (const words of [
     assert.deepEqual(plan.requests, []);
   });
 }
+
+for (const words of [
+  'Is the hotel budget 150 euros and flight budget 900 euros?',
+  'Are flight budget 900 euros and hotel budget 150 euros？',
+  'Is the hotel budget 150 euros, flight budget 900 euros?',
+  'Could the hotel budget be 150 euros and flight budget 900 EUR instead of 800 EUR?',
+]) {
+  test(`tasks.boundary: a question covers both budgets in "${words}"`, async (t) => {
+    const plan = await answer(t, 'flight budget', 'money', words, '900 EUR');
+    checkDispute(plan, [hotel], ['flight budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const words of [
+  'We need 2 passengers and is the hotel budget 150 euros?',
+  'Please book for two passengers and could the hotel budget be 150 euros?',
+  'We need 2 passengers, is the hotel budget 150 euros?',
+]) {
+  test(`tasks.boundary: preserve an answer before a question in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const heading of ['Correction (for flights)', 'Update (flights)', 'Actually (for the flight)']) {
+  for (const offer of ['900 EUR', '800 EUR', '900']) {
+    test(`tasks.boundary: ${heading} gives the writer only flight evidence for ${offer}`, async (t) => {
+      const evidence = `${heading}: 900 EUR instead of 800 EUR.`;
+      const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer);
+      const flight = { name: 'flight budget', value: '900 EUR', from: 'answer' };
+      if (offer === flight.value) checkDispute(plan, [flight, hotel], []);
+      else checkDispute(plan, [hotel], [flight.name]);
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], flight.name);
+      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+    });
+  }
+}
+
+for (const words of [
+  'Hotel budget: 180 EUR or less and book for 2 passengers.',
+  'Hotel budget: 180 EUR or lower and we need two passengers.',
+  'Hotel budget: 180 EUR or less and reserve seats for 2 passengers.',
+]) {
+  test(`tasks.boundary: separate a bound from a count in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', false);
+    checkReply(plan, { passengers: '2', 'hotel budget': '180 EUR' }, []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
