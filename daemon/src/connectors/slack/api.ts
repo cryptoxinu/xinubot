@@ -250,6 +250,7 @@ export class SlackApi extends ApiReader {
       items.push(...got.items);
       if (!got.isWhole) return { items, isWhole: false };
       const next = cursorIn(page);
+      if (next === null) return { items, isWhole: false };
       if (next === '') return { items, isWhole: true };
       // A cursor that comes back would go round for ever.
       if (next === cursor || items.length >= o.most) return { items, isWhole: false };
@@ -306,7 +307,12 @@ export class SlackApi extends ApiReader {
 }
 type Said = { ok: true; body: JsonObject } | { ok: false; busy: boolean; broke: boolean; error: string };
 
-export function cursorIn(page: JsonObject): string {
+/** An absent or empty cursor ends the list. A malformed one leaves the next page unknown. */
+export function cursorIn(page: JsonObject): string | null {
   const meta = page['response_metadata'];
-  return isObject(meta) ? textIn(meta, 'next_cursor') : '';
+  if (meta === undefined) return '';
+  if (!isObject(meta)) return null;
+  const next = meta['next_cursor'];
+  if (next === undefined) return '';
+  return typeof next === 'string' ? next : null;
 }

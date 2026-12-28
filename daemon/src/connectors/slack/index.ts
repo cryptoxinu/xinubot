@@ -79,8 +79,11 @@ export function slackRow(r: Reader, id: string, space?: string): Account {
   return a;
 }
 const notThere = (): XinuError => new XinuError('not_found', 'there is no such conversation in this account');
-export const membershipUncertain = (): XinuError =>
-  new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
+export class MembershipUncertain extends XinuError {
+  constructor() {
+    super('policy_blocked', 'Slack could not confirm membership. Try again later.');
+  }
+}
 export const mustBeConversation = (id: string): void => {
   if (!isConversation(id)) throw notThere();
 };
@@ -289,11 +292,11 @@ export class SlackConnector {
       ...([c, a.id, 'conversations.info', { channel: id, include_num_members: 'true' }, o] as const),
     );
     const channel = objectIn(said, 'channel');
-    if (channel === undefined || textIn(channel, 'id') !== id) throw membershipUncertain();
+    if (channel === undefined || textIn(channel, 'id') !== id) throw new MembershipUncertain();
     const of = conversationIn(channel, configOf(a).workspaceId ?? '', false);
     // Direct messages and the owner's own list can establish membership without a flag.
     if (!of.isArchived && !of.kind.endsWith('dm') && typeof channel['is_member'] !== 'boolean')
-      throw membershipUncertain();
+      throw new MembershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
     return named;
   }

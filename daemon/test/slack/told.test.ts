@@ -333,9 +333,7 @@ for (const action of ['pause', 'disable'] as const) {
     try {
       await until('membership lookup in the gate', () => waiting);
       await automationApp(d.phone).state('slack', action);
-      const due = d.rows(
-        "SELECT started_at FROM occurrences WHERE automation = 'slack' AND state = 'due'",
-      );
+      const due = d.rows("SELECT started_at FROM occurrences WHERE automation = 'slack' AND state = 'due'");
       assert.equal(typeof due[0]?.['started_at'], 'number');
       room.members = [DANA];
       release.resolve();

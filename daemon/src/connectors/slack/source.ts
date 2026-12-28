@@ -21,7 +21,7 @@ import {
 import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy, SlackRefused } from './api.ts';
 import { timesOf } from './coverage.ts';
-import { type SlackConnector, isSlack, reasonIn } from './index.ts';
+import { MembershipUncertain, type SlackConnector, isSlack, reasonIn } from './index.ts';
 import { type ReplyPlace, olderReplies, watchNews } from './reading.ts';
 import {
   type Conversation,
@@ -422,8 +422,8 @@ export class SlackSource implements TriggerSource<ByMessage> {
             if ((await slack.message(c, a, of, n.ts)) !== null) here.push(key);
           } catch (e) {
             if (
-              e instanceof SlackRefused &&
-              ['channel_is_limited_access', 'access_denied'].includes(e.error)
+              e instanceof MembershipUncertain ||
+              (e instanceof SlackRefused && ['channel_is_limited_access', 'access_denied'].includes(e.error))
             ) {
               later.push(key);
               continue;

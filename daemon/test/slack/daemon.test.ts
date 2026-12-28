@@ -338,7 +338,9 @@ test('daemon.slack_retry: a queued mention waits for membership and starts once'
   );
   if (!made.free) await app.enable(made.ref);
   const place = () => {
-    const [row] = d.rows("SELECT state ->> '$.places.C0TEAM' AS place FROM watches WHERE source = 'message:slack'");
+    const [row] = d.rows(
+      "SELECT state ->> '$.places.C0TEAM' AS place FROM watches WHERE source = 'message:slack'",
+    );
     return row?.['place'];
   };
   await until('the first look', () => typeof place() === 'string');

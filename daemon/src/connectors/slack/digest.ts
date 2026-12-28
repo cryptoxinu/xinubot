@@ -20,7 +20,7 @@ import { accessOf, configOf } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { FIRST_MS, type Outcome, after, timesOf, windowsOf } from './coverage.ts';
 import { type Cut, type Ranked, capped, inOrder, itemsOf, placeOf, threadsOf } from './digest-parts.ts';
-import { LIST_LIMIT, type SlackConnector, membershipUncertain, needsOwner, slackRow } from './index.ts';
+import { LIST_LIMIT, MembershipUncertain, type SlackConnector, needsOwner, slackRow } from './index.ts';
 import { type News, newsOf } from './reading.ts';
 import {
   type Conversation,
@@ -409,7 +409,7 @@ export class SlackUnread {
       return refused.size > 0;
     });
     for (const id of current(true).closed) closed.add(id);
-    if (uncertain) throw membershipUncertain();
+    if (uncertain) throw new MembershipUncertain();
     if (there !== undefined) {
       if (closed.size === 0 && this.#kept.has(state.id)) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
@@ -438,7 +438,7 @@ export class SlackUnread {
         slack.mustBeOn(a, id);
         const [of] = await slack.byId(c, a, [id], undefined, { mostWaitMs: MOST_WAIT_MS, onLeft: retire });
         if (of === undefined) {
-          if (!closed.has(id)) throw membershipUncertain();
+          if (!closed.has(id)) throw new MembershipUncertain();
           continue;
         }
         const news: News[] = [];
@@ -529,6 +529,9 @@ export class SlackUnread {
 }
 
 function liveGate(r: Reader, i: GateInput, state: Membership): boolean {
+  // A started occurrence stays due until the scheduler gets its answer, even after the owner stops it.
+  const automation = findAutomation(r, { bot: i.bot, slug: i.automation });
+  if (!automation?.enabled || automation.holds.length > 0) return false;
   const live = r
     .prepare(
       `SELECT 1 FROM occurrences WHERE id = ? AND bot = ? AND automation = ?
