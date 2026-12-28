@@ -811,9 +811,9 @@ export function useOffered(
       'It came from a device that I asked you about. Say first whether it is yours.',
     );
   t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
-  t.prepare(
-    "UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ? AND how <> 'same'",
-  ).run([item, version]);
+  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ? AND how <> 'same'").run(
+    [item, version],
+  );
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = its['kind'] as Kind;
