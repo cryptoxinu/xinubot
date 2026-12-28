@@ -196,6 +196,8 @@ const dana = { names: ['Dana'], handle: 'dana@firm.example' };
 test('owner.dictation: a quoted field leaves conditions outside it in force', () => {
   for (const text of [
     'Email Dana: “Red, pending my verbal approval” with subject: Travel.',
+    'Email Dana: “Send only after I approve.”',
+    'Email Dana with subject: “Travel” and body: “Wait for my written approval.”',
     'Send Dana subject: Travel: "Blue, only with my written consent".',
   ]) {
     assert.ok(!wishOf(text, [], true).isHeld, text);
@@ -203,6 +205,7 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
   }
   for (const text of [
     'Email Dana: Red, pending my verbal approval with subject: Travel.',
+    'Email Dana the dates, but follow this rule for the message: “Wait for my written approval.”',
     'Email Dana: “Red”, pending my verbal approval with subject: “Travel”.',
     'Email Dana only with my consent: “Red”.',
     'Email Dana: “Red, pending my verbal approval.',

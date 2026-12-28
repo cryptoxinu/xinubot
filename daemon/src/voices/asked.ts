@@ -66,8 +66,8 @@ const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?fr
 const APPROVAL = new RegExp(`\\b${MINE}`, 'iu');
 const REQUIRED = new RegExp(`\\b${MINE} (?:first|(?:is |will be )?(?:needed|required))\\b`, 'iu');
 const CONDITION_START =
-  '(?:after|once|when|if|until|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)';
-const EXPECTS = new RegExp(`\\b(?:${CONDITION_START}|with)\\b`, 'iu');
+  '(?:after|once|when|until|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)';
+const EXPECTS = new RegExp(`\\b(?:${CONDITION_START}|if|with)\\b`, 'iu');
 
 function expectsApproval(request: string): boolean {
   const condition = EXPECTS.exec(request);
@@ -85,7 +85,7 @@ const INQUIRY = new RegExp(
 const NEW_REQUEST = new RegExp(
   `,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
     `\\b(?:only|just|solely|strictly) with\\b|` +
-    `(?:,? (?:and |or )?(?:also )?|, *|\\b)(?=(?:then|ask|tell|remind|if)\\b)`,
+    `(?:,? (?:and |or )?(?:also )?|, *|\\b)(?=(?:then|ask|tell|remind)\\b)`,
   'iu',
 );
 const JOIN = /[–—]|, *(?:(?:and|or) )?|\b(?:and|or) /giu;
@@ -107,9 +107,11 @@ function nextAction(question: string, afterTime = false): number {
   const joins = [...question.matchAll(JOIN)];
   for (const [i, join] of joins.entries()) {
     const part = question.slice(join.index + join[0].length, joins[i + 1]?.index);
-    // A dash or a switch back to the sender ends the list, even with a contracted auxiliary.
-    if (/^[–—]/u.test(join[0]) || /^(?:i|you)\b/iu.test(part)) return join.index;
-    if (afterTime && /^whether\b/iu.test(part)) return join.index;
+    // A sender can be the subject inside a second action ("verify that you've ...").
+    // A subject inside the past event ("before you called") still dates the receipt.
+    const [step = ''] = part.split(/\bbefore\b/iu, 1);
+    if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
+    if (afterTime && /^(?:whether|if)\b/iu.test(part)) return join.index;
     if (LIMITED_STEP.test(part) && expectsApproval(part)) return join.index;
     if (!ACTION.test(part)) continue;
     if (afterTime || !POSSIBLE_NOUN.test(part)) return join.index;
@@ -166,10 +168,11 @@ function givesApproval(sentence: string): boolean {
     const rest = words.slice(from);
     const next = rest.search(NEW_REQUEST);
     const question = next < 0 ? rest : rest.slice(0, next);
-    // The deadline can follow a dash, a coordinated action or a final noun such as
-    // “reply to her question”. Check it before returning actions to the sender.
+    // A deadline can govern both questions in "ask if ... and if ...". Read it
+    // across the pair, then keep the second "if" as a possible condition too.
     if (approvalDeadline(question, true)) return true;
-    start = from + nextAction(question);
+    const [receipt = ''] = question.split(/\bif\b/iu, 1);
+    start = from + nextAction(receipt);
   }
   // Keep the condition and its subject across an intervening question or a dash.
   outer.push(words.slice(start));
@@ -208,9 +211,22 @@ const NEXT = new RegExp(
   'iu',
 );
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
-// A quoted field after a colon is dictated text. Keep both sides of it, including
-// any condition between the message and the subject. Unclosed quotes give no exemption.
+// Only a named field or the position of the body just after the address
+// (and optional subject) identifies dictation. A colon also introduces instructions.
 const DICTATED = /: *(?:"[^"“”«»]*"|“[^"“”«»]*”|«[^"“”«»]*»|'[^']*'(?!\p{L}))/gu;
+const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
+const SUBJECT = / (?:with )?(?:the )?subject: (?!.*\b(?:but|then|however)\b)[^,:–—]+$/iu;
+const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
+function outsideFields(line: string): string {
+  const request = REQUEST.exec(line);
+  if (!request) return line;
+  return line.replace(DICTATED, (quoted: string, at: number) => {
+    const lead = line.slice(request[0].length, at).trim();
+    if (/\bwith (?:the )?subject$/iu.test(lead)) return ': ""';
+    const address = lead.replace(FIELD, '').replace(SUBJECT, '');
+    return ADDRESS.test(address) ? ': ""' : quoted;
+  });
+}
 
 /** "Write to Ann, Ben and Nora": right behind the verb, or in the list that begins there. */
 function isTold(clause: string, { handle, names }: Called): boolean {
@@ -249,7 +265,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
   for (const line of sentencesOf(said)) {
-    const sentence = REQUEST.test(line) ? line.replace(DICTATED, ': ""') : line;
+    const sentence = outsideFields(line);
     if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;

@@ -117,12 +117,16 @@ const SUBJECT = words('i we they he she you it');
 const ABOUT = words('agreed decided worked focused');
 const RECEIVED = words('received got obtained secured earned gained won');
 const PERFECT = words('has have had');
+const RECEIPT_ADVERB = words('already previously recently finally just also');
 const PREDICATE = words('is are was were has have had works worked seems looks sounds arrived came went');
 const MODAL = words('will can could would should may might must');
 
 /** A coordinated verb can share the earlier subject, with or without an auxiliary. */
 function reportsReceipt(all: readonly string[], at: number): boolean {
-  const verb = PERFECT.has(all[at] ?? '') ? at + 1 : at;
+  let verb = at;
+  if (RECEIPT_ADVERB.has(all[verb] ?? '')) verb++;
+  if (PERFECT.has(all[verb] ?? '')) verb++;
+  if (RECEIPT_ADVERB.has(all[verb] ?? '')) verb++;
   return RECEIVED.has(all[verb] ?? '');
 }
 
