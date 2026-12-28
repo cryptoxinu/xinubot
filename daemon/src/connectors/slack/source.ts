@@ -217,6 +217,10 @@ export class SlackSource implements TriggerSource<ByMessage> {
           if (opened !== undefined && atOf(pending.get(id)?.[0]?.afterTs ?? places[id]) < opened)
             pending.delete(id);
         }
+        // Give one waiting round first use of the shared reply allowance. The rest of
+        // the same five-page budget follows the live posts, including any new rounds.
+        const resume = (pages: number) => this.#goBack(c, a, all, older, found, refused, pages);
+        const used = await resume(1);
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
         for (const of of some) {
@@ -244,12 +248,15 @@ export class SlackSource implements TriggerSource<ByMessage> {
               places[of.id] = news.place;
               if (news.replies.since === news.place && !news.replies.round && !news.replies.ahead)
                 older.delete(of.id);
-              else older.set(of.id, news.replies);
+              else {
+                if (news.replies.round && !older.get(of.id)?.round) older.delete(of.id);
+                older.set(of.id, news.replies);
+              }
             }
           } catch (e) {
             const isShut = e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code);
             // What was read so far counts, and the next look begins with this one.
-            if (e instanceof SlackBusy && turn !== known.turn) break;
+            if (e instanceof SlackBusy && (turn !== known.turn || used > 0)) break;
             if (!isShut) throw e;
             refused.add(of.id);
             turn += 1;
@@ -259,7 +266,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
           turn += 1;
         }
         if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
-        await this.#goBack(c, a, all, older, found, refused);
+        await resume(OLDER_PAGES - used);
       },
       { signal, signIn },
     );
@@ -302,7 +309,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       },
     };
   }
-  /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
+  /** A round goes to the back after each page, even if it needed the entire reply allowance. */
   async #goBack(
     c: Credentials,
     a: Account,
@@ -310,30 +317,31 @@ export class SlackSource implements TriggerSource<ByMessage> {
     older: Map<string, ReplyPlace>,
     found: { of: Conversation; m: Read }[],
     refused: Set<string>,
-  ): Promise<void> {
+    pages: number,
+  ): Promise<number> {
     const there = new Map(all.map((of) => [of.id, of]));
-    for (let n = 0; n < OLDER_PAGES; n += 1) {
-      const [first] = [...older]
-        .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
-        .flatMap(([id, x]) => {
-          const of = there.get(id);
-          return of === undefined || refused.has(id) || x.round === undefined
-            ? []
-            : [{ of, known: { ...x, round: x.round } }];
-        });
-      if (first === undefined) return;
+    for (let n = 0; n < pages; n += 1) {
+      const [first] = [...older].flatMap(([id, x]) => {
+        const of = there.get(id);
+        return of === undefined || refused.has(id) || x.round === undefined
+          ? []
+          : [{ of, known: { ...x, round: x.round } }];
+      });
+      if (first === undefined) return n;
       const { of, known } = first;
       try {
         const got = await olderReplies(this.#p.slack, c, a, of, known, this.#p.clock.now());
         for (const m of got.replies) if (!m.isOwn) found.push({ of, m });
+        older.delete(of.id);
         older.set(of.id, got.place);
       } catch (e) {
         // The place stays, and the next look goes on from there.
-        if (e instanceof SlackBusy) return;
+        if (e instanceof SlackBusy) return n + 1;
         if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
         refused.add(of.id);
       }
     }
+    return pages;
   }
   /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
   async #wanted(

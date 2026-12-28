@@ -166,7 +166,7 @@ export type ReplyPlace = {
   since: string;
   /** A thread already read beyond the common position need not be read twice. */
   ahead?: Record<string, string>;
-  round?: { before: string; next: string };
+  round?: { before: string; next: string; inclusive?: true };
 };
 
 export async function watchNews(
@@ -203,6 +203,7 @@ export async function olderReplies(
   const { before, next } = known.round;
   const page = await slack.api.read(c, a.id, 'conversations.history', {
     ...{ channel: of.id, latest: before, oldest: tsAt(now - LONGEST_MS), limit: PAGE },
+    ...(known.round.inclusive ? { inclusive: 'true' } : {}),
   });
   const starts = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
   const last = starts.at(-1);
@@ -233,8 +234,13 @@ async function repliesIn(
       thread = await slack.threadSince(c, a, of, ts, since);
     } catch (e) {
       // The API enforces the shared per-minute budget, including pages of long threads.
-      // Resume strictly below the last finished root. The interrupted root is still due.
-      if (!(e instanceof SlackBusy) || lastRead === null) throw e;
+      if (!(e instanceof SlackBusy)) throw e;
+      // Another conversation can spend the last call before our first root. Queue that
+      // root too, without throwing away the posts already read or moving an existing round.
+      if (lastRead === null) {
+        if (known.round !== undefined) throw e;
+        return { replies, place: { ...known, round: { before: ts, next, inclusive: true } } };
+      }
       before = lastRead;
       break;
     }
