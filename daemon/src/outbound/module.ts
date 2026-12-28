@@ -6,7 +6,12 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFloor, registerGrantLimit } from '../policy/index.ts';
 import { mount } from '../routes.ts';
-import { registerDraftAnswer, registerSendIfAllowed, registerSettling } from '../voices/ports.ts';
+import {
+  registerDraftAnswer,
+  registerSendAnswer,
+  registerSendIfAllowed,
+  registerSettling,
+} from '../voices/ports.ts';
 import { sendEffect } from './effect.ts';
 import { SEND } from './facts.ts';
 import { floorsOfSend } from './floors.ts';
@@ -103,9 +108,11 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   registerDraftAnswer('not_sent', handoffs.end('not_sent'));
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
-  registerSendIfAllowed(
-    sendIfAllowedBy({ store, clock, log, drafts, policy, effects, states, effect, voices }),
-  );
+  const sends = sendIfAllowedBy({
+    ...{ store, clock, log, drafts, policy, effects, states, signals, effect, voices },
+  });
+  registerSendIfAllowed(sends.ifAllowed);
+  registerSendAnswer(sends.answer);
   h.provide('handoffs', handoffs);
   h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });
 

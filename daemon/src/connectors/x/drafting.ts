@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { readLabels } from '../../tools/account-answers.ts';
-import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type { Account as Named, Attachment, Excerpt, ThreadRef } from '../../voices/types.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { XPost } from './api.ts';
@@ -119,11 +119,21 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       conversation: `${corrects ? 'edit' : 'post'}:${post.versions[0] ?? post.id}`,
       newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
       ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
+      // One post is read, for X takes money for each. What else its author wrote under it is not known here.
+      unanswered: own ? [] : [text],
       shown: corrects ? { was: { ...shown } } : questionShown(shown, post.versions),
     };
   }
   /** The owner's own posts are read when they ask for that, and not for every draft: X takes money for it. */
   ownLast(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  /**
+   * A post of its own is written to nobody, so nobody waits for it. Of an answer, `excerpt` has read the post that it is
+   * for. X is asked for no more: it takes money for each post, and all that goes there is signed by the owner anyway.
+   */
+  waiting(): Promise<Waiting[]> {
     return Promise.resolve([]);
   }
 

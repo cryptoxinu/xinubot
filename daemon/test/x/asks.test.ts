@@ -7,6 +7,7 @@ import { idMaker } from '../../src/ids.ts';
 import { registerSubjectRule } from '../../src/policy/index.ts';
 import { putGrant } from '../../src/policy/minting.ts';
 import type { ProposedAction } from '../../src/policy/types.ts';
+import type { DraftContext } from '../../src/voices/types.ts';
 import { sendIfAllowed } from '../../src/voices/ports.ts';
 import { turnOn } from '../support/choice.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
@@ -170,5 +171,32 @@ test('x.asks: full access with every kind of message at "send" sends no post and
   learnt(x, reply);
   const under = await judged(x, reply);
   assert.deepEqual([under.answer, under.rules.includes(ASKS)], ['ask', true], under.rules.join());
+  assert.equal(postings(x.x), 0);
+});
+
+/** What the draft knows of a question who writes, and of messages that nobody could read. */
+const whoAsks = ({ d }: XDesk, { draftId }: Shown): unknown[] => {
+  const [row] = d.rows('SELECT context FROM drafts WHERE id = ?', draftId);
+  const { asksWho, unread } = JSON.parse(String(row?.['context'])) as DraftContext;
+  return [asksWho, unread];
+};
+
+test('x.who_asks: a post of its own waits for no unread message, and X is asked for nothing', async (t) => {
+  const x = await xDesk(t);
+  const before = x.x.requests.length;
+  const s = await x.draft('The garden is open.');
+  assert.deepEqual(whoAsks(x, s), [undefined, undefined]);
+  assert.equal(x.x.requests.length, before);
+});
+
+test('x.who_asks: who asks under a post whether a program writes is told to the owner on the card', async (t) => {
+  const x = await xDesk(t);
+  const names = [x.me.id];
+  const asks = x.x.add({ by: x.other, text: 'Am I talking to a bot?', names });
+  assert.deepEqual(whoAsks(x, await x.draft('Ask away.', { answers: asks.id })), [asks.text, undefined]);
+  const other = x.x.add({ by: x.other, text: 'When do you open?', names });
+  assert.deepEqual(whoAsks(x, await x.draft('At nine.', { answers: other.id })), [undefined, undefined]);
+  const own = x.x.add({ by: x.me, text: 'Am I talking to a bot?' });
+  assert.deepEqual(whoAsks(x, await x.draft('No idea.', { answers: own.id })), [undefined, undefined]);
   assert.equal(postings(x.x), 0);
 });

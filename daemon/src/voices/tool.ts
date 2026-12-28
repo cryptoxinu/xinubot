@@ -94,6 +94,10 @@ const ON_CARD =
 /** Whatever stands there by now is the owner's, and no bot is told of it. */
 const THEIRS =
   'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
+const ASKED_WHO =
+  'It has not gone out. They ask whether a person or a program writes to them. The owner has that question on a card and answers it themself: say nothing about it to anybody. This text waits on its card. Go on with everything else now.';
+const TAKEN_OVER =
+  'It has not gone out. The owner writes to these people themself for now, so this text waits on its card. Go on with everything else.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -185,6 +189,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
     const isOver =
       came.notSent.code === 'outcome_unknown' || ['sent', 'discarded', 'expired'].includes(state);
+    // The owner has the question on a card of its own, so nothing else of this work waits for it.
+    if (came.notSent.why === 'who_writes' || came.notSent.why === 'taken_over')
+      return told(made, came, came.notSent.why === 'who_writes' ? ASKED_WHO : TAKEN_OVER);
     return {
       ...told(made, came),
       ...(isOver

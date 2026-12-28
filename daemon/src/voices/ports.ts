@@ -11,6 +11,13 @@ import type { StyleEvents } from './style-events.ts';
 import type { ImportReport, SampleBatch } from './samples.ts';
 import type { Account, Attachment, Channel, Draft, Excerpt, Recipient, Task, ThreadRef } from './types.ts';
 
+/** One message that waits for the owner, and the ref with which it is answered. */
+export interface Waiting {
+  text: string;
+  thread: ThreadRef;
+  /** Who wrote it, where an answer goes to people and not to a place. */
+  from?: string;
+}
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
   /** `by`: for which step it is read, where a service takes money for that. */
@@ -20,6 +27,12 @@ export interface ThreadSource {
    * text and signature block, masked.
    */
   ownLast(account: Account, to: string[], ref?: ThreadRef): Promise<string[]>;
+  /**
+   * What these people have written there and the owner has not answered, in whatever talk it stands, but for that of `ref`
+   * where `excerpt` reads all of it. It throws when it cannot be read. Without it nobody can say so, and a new message
+   * waits for the owner.
+   */
+  waiting?(account: Account, to: string[], ref?: ThreadRef): Promise<Waiting[]>;
   /** Where those are from. Without it they are the owner's own words from this account. */
   ownLabels?(account: Account, to: string[]): Labels;
 }
@@ -106,6 +119,12 @@ type SendIfAllowed = (draftId: string, by: ToSend) => Promise<SentOrNot>;
 const sendIfs = new Registry<'send', SendIfAllowed>('way to send without a tap');
 export const registerSendIfAllowed = (fn: SendIfAllowed): void => sendIfs.add('send', fn);
 export const sendIfAllowed = (): SendIfAllowed | null => sendIfs.get('send') ?? null;
+
+/** Sends what the owner has typed on the card of the question who writes, as they typed it. It never throws. */
+type SendAnswer = (draftId: string) => Promise<void>;
+const sendAnswers = new Registry<'send', SendAnswer>('way to send an answer of the owner');
+export const registerSendAnswer = (fn: SendAnswer): void => sendAnswers.add('send', fn);
+export const sendAnswer = (): SendAnswer | null => sendAnswers.get('send') ?? null;
 
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 

@@ -19,6 +19,8 @@ export const SIGNATURE_REASONS = [
   ...(['leaves_list'] as const),
   /** Of X (R-153): a post there, one that is taken back, and a card for it that only a text from outside has asked for. */
   ...(['public_post', 'takes_post_back', 'not_named'] as const),
+  /** The text says that a program or an assistant writes it (R-547). */
+  ...(['speaks_of_itself'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
