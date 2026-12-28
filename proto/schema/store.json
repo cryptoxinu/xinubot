@@ -3187,7 +3187,7 @@
         "reservation_id": { "type": "text", "optional": true, "mark": "metadata" },
         "outcome": {
           "type": "text",
-          "values": ["done", "busy", "no_answer", "failed", "not_called", "closed", "unknown"],
+          "values": ["done", "cut", "voicemail", "busy", "no_answer", "failed", "not_called", "closed", "unknown"],
           "optional": true,
           "mark": "metadata"
         },
