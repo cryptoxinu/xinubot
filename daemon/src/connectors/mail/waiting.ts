@@ -30,8 +30,6 @@ const MOST_THREADS = 30;
 const MOST_CHARS = 8000;
 const MOST_OF_ONE = 1500;
 const MOST_SENDER = 160;
-/** So many waiting mails are remembered as told. */
-const MOST_TOLD = 200;
 
 export interface WaitingParts {
   clock: Clock;
@@ -134,6 +132,11 @@ export class WaitingMail {
       try {
         const { threads, isCut } = await this.#heads(a, Math.min(since, i.now - MOST_DAYS * DAY));
         found.push(...this.#waitingIn(a, threads, { since, told, now: i.now, days }));
+        // Keep every previously shown head still in this account's window ahead of ones that fell out.
+        for (const h of threads.values()) {
+          const ref = sourceRef(a.id, h.id);
+          if (told.delete(ref)) told.add(ref);
+        }
         if (isCut) cut += 1;
       } catch (e) {
         this.#p.log().error('mail.waiting', e, { account: a.id });
@@ -148,10 +151,15 @@ export class WaitingMail {
     found.sort((x, y) => y.h.date - x.h.date);
     const some = found.slice(0, MOST_THREADS);
     for (const { a, h, isOld } of some) if (isOld) told.add(sourceRef(a.id, h.id));
+    const remembered = [...told];
     const state: State = {
       ...{ at: i.now, from: Math.min(i.now, ...accounts.map(sinceOf)) },
       scoped: true,
-      told: [...told].slice(-MOST_TOLD),
+      // Each account can contribute a full search window, even when another is temporarily unreadable.
+      told: accounts.flatMap((a) => {
+        const prefix = sourceRef(a.id, '');
+        return remembered.filter((ref) => ref.startsWith(prefix)).slice(-MOST_HEADS);
+      }),
       listed: some.map(({ a, h }, n) => ({
         ...{ no: `mail-${n + 1}`, account: a.id, threadId: h.threadId, messageId: h.id },
       })),
