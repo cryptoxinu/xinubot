@@ -6,6 +6,7 @@ import {
   type ImportLab,
   bringAgain,
   conflict,
+  ended,
   hasArchive,
   importStart,
   isKept,
@@ -107,14 +108,14 @@ test('chats.earlier: a legacy list keeps its file names until the last of two ta
   earlierReports(x);
   await purge(x, retry.id);
   assert.deepEqual([linesOf(x), linesOf(x, 'the yard')], [3, 0]);
-  const report = async () => (await x.d.phone.call('GET', '/imports/' + id))['report'];
-  const remaining = await report();
+  const { report: remaining } = await ended(x.d, id);
   assert.match(JSON.stringify(remaining), /Zorvelin/);
-  assert.ok(remaining && typeof remaining === 'object' && !Array.isArray(remaining));
   assert.notEqual(remaining['chatsGone'], true);
   await assert.rejects(x.keepChats(id), conflict('conversations_removed'));
   await purge(x, partial.id);
-  assert.doesNotMatch(JSON.stringify(await report()), /Zorvelin/);
+  const { report: gone } = await ended(x.d, id);
+  assert.equal(gone['chatsGone'], true);
+  assert.doesNotMatch(JSON.stringify(gone), /Zorvelin/);
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
 });
 

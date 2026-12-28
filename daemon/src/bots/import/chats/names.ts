@@ -46,7 +46,7 @@ function goneSince(
   const later = new Set([...gone].filter(([, at]) => at >= since).map(([name]) => name));
   const removed = (talks: string[]): boolean =>
     talks.length > 0 && talks.every((x) => isOneOf(all, x)) && talks.some((x) => isOneOf(later, x));
-  // chatsGone closes the latest tap. Earlier attempts can still account for files in the same list.
+  // Older versions marked the list gone even when earlier attempts still accounted for some files.
   const whole = earlierKeys.length === 0 ? isAllGone : removed(earlierKeys);
   return (talks) => (talks === 'many' ? whole : removed(talks));
 }
@@ -91,13 +91,22 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
   const names = new Set(gone.keys());
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, since } of rows) {
-    const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean };
+    const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
     const isGone = goneSince(gone, Number(since), was.chatsGone === true, was.earlierKeys);
     const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone));
-    if (items.every((i, n) => i === was.items[n])) continue;
+    const changed = items.some((item, n) => item !== was.items[n]);
+    const allGone = isGone('many');
+    const update = (was.chatsClosed === true && allGone) || (was.chatsGone === true && !allGone);
+    if (!changed && !update) continue;
     const now = { ...was, items };
+    if (update) {
+      delete now.chatsClosed;
+      delete now.chatsGone;
+      if (allGone) now.chatsGone = true;
+      else now.chatsClosed = true;
+    }
     put.run([JSON.stringify(now), String(id)]);
-    renewReport(t, blobs, now);
+    if (changed) renewReport(t, blobs, now);
   }
 }
 
@@ -155,7 +164,8 @@ export function forgetNames(t: Tx, blobs: Blobs): void {
   // No tap can begin with such a list any more, so nothing has a use for what it had counted.
   const over = t
     .prepare(
-      "SELECT id FROM imports WHERE state <> 'reading' AND source_blob IS NOT NULL AND report ->> '$.chatsGone' = 1",
+      `SELECT id FROM imports WHERE state <> 'reading' AND source_blob IS NOT NULL
+         AND (report ->> '$.chatsGone' = 1 OR report ->> '$.chatsClosed' = 1)`,
     )
     .all();
   for (const { id } of over) forgetInput(t, blobs, String(id));

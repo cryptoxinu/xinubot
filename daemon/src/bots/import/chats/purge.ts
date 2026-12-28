@@ -39,10 +39,13 @@ function forget(t: Tx, chats: readonly string[], imports: string): void {
   for (const chat of chats) gone.run([imports, chat]);
 }
 
-/** The list from which these have kept conversations remembers that they are gone, and does not offer them once more. */
+/** Close the tap immediately. With several earlier attempts, the keys decide when the whole list is gone. */
 function markLists(t: Tx, imports: string): void {
   t.prepare(
-    `UPDATE imports SET report = json_set(report, '$.chatsGone', json('true')) WHERE report ->> '$.chatsBy' IN ${REFS}`,
+    `UPDATE imports SET report = json_set(report,
+       iif(json_array_length(report, '$.earlierKeys') > 0 AND json_array_length(report, '$.chatsWere') > 0,
+         '$.chatsClosed', '$.chatsGone'), json('true'))
+     WHERE report ->> '$.chatsBy' IN ${REFS} AND ifnull(report ->> '$.chatsGone', 0) = 0`,
   ).run([imports]);
 }
 /** One that is still read ends at its next write: from the tombstone on it brings nothing more. */

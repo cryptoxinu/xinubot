@@ -175,14 +175,13 @@ export class ImportLists {
     /** The owner has had them purged, also while they were still coming in. */
     isGone: boolean;
   } {
-    const {
-      chats,
-      chatsBy,
-      chatsGone: isGone = false,
-    } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
+    const { chats, chatsBy, chatsGone, chatsClosed } = this.#o.imports.read(r, id)
+      .report as Partial<ImportReport> & {
       chatsBy?: string;
       chatsGone?: boolean;
+      chatsClosed?: boolean;
     };
+    const isGone = chatsGone === true || chatsClosed === true;
     if (chats === undefined) return { by: null, isGone };
     if (chatsBy === undefined) return { read: chats, by: null, isGone };
     const { state, report } = this.#o.imports.read(r, chatsBy);
