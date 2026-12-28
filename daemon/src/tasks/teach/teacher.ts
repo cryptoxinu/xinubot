@@ -33,7 +33,15 @@ import { type Proposal, missedBy } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { type Did, wentWell } from './from-run.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
-import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
+import {
+  type TaughtRow,
+  askedBy,
+  earlierQuestions,
+  markTaught,
+  openCards,
+  openRows,
+  taughtOf,
+} from './taught.ts';
 import { wordsAt } from './evidence.ts';
 import { pointsAtWork, savesWork } from './undoing.ts';
 import { type Brief, WRITER_MS, type WriterParts, isOfUse, writeUp } from './writer.ts';
@@ -307,12 +315,17 @@ export class Teacher {
     const { prompt } = ask;
     const options = Object.keys(ask.options);
     // The preview may be shortened. Compare the full instruction and its target, even on a repeat in a new message.
-    const wishes = Object.values(ask.options).map((wish) => {
-      if (!('messageId' in wish)) return wish;
-      const { messageId, start, end, ...action } = wish;
-      return { ...action, words: wordsAt(said, { messageId, start, end }) };
-    });
-    const asks = JSON.stringify([w.bot, w.space, prompt, options, wishes]);
+    const key = (buttons: Record<string, Wish>, messages: readonly Said[]): string => {
+      const wishes = Object.values(buttons).map((wish) => {
+        if (!('messageId' in wish)) return wish;
+        const { messageId, start, end, ...action } = wish;
+        return { ...action, words: wordsAt(messages, { messageId, start, end }) };
+      });
+      return JSON.stringify([w.bot, w.space, prompt, Object.keys(buttons), wishes]);
+    };
+    const asks = key(ask.options, said);
+    for (const old of earlierQuestions(t, w.bot, w.space, prompt))
+      if (key(old.options, [old.said]) === asks) t.updateCard(old.id, { state: 'superseded' });
     const id = putQuestion(t, {
       ...{ kind: TAUGHT, asks, prompt, options },
       ...{ threadId: w.threadId, runId: w.runId, labels: this.#labels(w) },

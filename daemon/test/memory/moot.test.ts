@@ -27,8 +27,7 @@ test('memory.moot: a question of the memory stands while its row does, and then 
     assert.deepEqual(card.body['options'], ['Replace', 'Leave it']);
     return card.id;
   };
-  const why = (id: string, answer?: string): string | null =>
-    s.store.readTx((r) => whyMoot(r, id, answer));
+  const why = (id: string, answer?: string): string | null => s.store.readTx((r) => whyMoot(r, id, answer));
   const change = async (id: string, before: string, after: string) => {
     await says(after, row(before));
     const card = s.cards().at(-1) ?? assert.fail('no health question');
