@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { asksForAnother, isAsked, wishOf } from '../../src/voices/asked.ts';
+import { askAboutReceipt, waitForApproval } from './receipts.ts';
 
 const mira = { names: ['Mira Holt'], handle: 'mira@holt.example' };
 const asks = (text: string, here = true): boolean => isAsked(wishOf(text, [mira], here), [mira.handle]);
@@ -190,6 +191,81 @@ test('owner.reader: coordinated infinitives keep the same recipient', () => {
     assert.ok(!wishOf(text, [], true).isHeld, text);
   }
 });
+
+const dana = { names: ['Dana'], handle: 'dana@firm.example' };
+for (const text of [
+  ...waitForApproval,
+  'Email Dana and ask if she got the dates before lunch, then ask if she received my consent and the file before the reply can go out.',
+  'Email Dana and ask whether she got my approval before lunch, but get the itinerary along with my written permission before sending.',
+  'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
+  'Email Dana and tell her to wait, but you need written permission from me first.',
+  'Email Dana after I give her the code and ask her to wait, but to send it you need approval.',
+  'Email Dana only once you’ve received written consent directly from me.',
+  'Email Dana only after you receive a written go-ahead from me.',
+  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and my final sign-off.',
+  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and a final sign-off from me.',
+  'Email Dana and ask her to confirm she received my approval before the reply can go out.',
+  'Email Dana and ask her to confirm she received my approval before the message may be sent.',
+  'Email Dana and ask her to confirm she received my approval before the next release window.',
+  'Email Dana only once you have received the code, the itinerary, and written permission directly from me.',
+  'Email Dana only after receiving the itinerary and my written approval.',
+  'Email Dana only after you receive the itinerary and have my written approval.',
+  'Email Dana only once you get the dates and receive a final sign-off from me.',
+  'Email Dana, but get the dates and my consent.',
+  'Email Dana and ask her to confirm she received my approval before the draft has been cleared for delivery.',
+  'Email Dana and ask her to confirm she received my approval before we can reply.',
+  'Email Dana and ask her to confirm she received my approval before the call is scheduled.',
+  'Email Dana and ask her to confirm she received my approval before lunch and before the reply can go out.',
+  'Email Dana once you have an explicit okay directly from me.',
+  'Email Dana only upon receipt of a final sign-off from me.',
+  'Email Dana, but my written approval before sending is essential.',
+  'Email Dana, but get an explicit approval from me before the meeting.',
+  'Email Dana only if she received my approval before lunch.',
+  'Email Dana and ask her to confirm she received my approval before you send it.',
+  'Email Dana and ask her to confirm she received my approval before sending the reply.',
+  'Email Dana and ask her to confirm she received my approval before the reply goes out.',
+  'Email Dana and ask her to confirm she received my approval before lunch, but only with a final sign-off from me.',
+  'Email Dana only after you secure approval from me.',
+  'Email Dana only after obtaining written approval from me.',
+  'Email Dana only when you have personally received permission from me.',
+  'Email Dana, but you must have written permission from me to send it.',
+  'Email Dana only with final sign-off directly from me.',
+  'Email Dana after I give her the code and ask her to check my dates and my approval is required to send it.',
+  'Email Dana and ask her to confirm she received approval from me yesterday, but wait for my final consent.',
+  'Email Dana and ask her to confirm she received the file, then get written approval from me.',
+])
+  test(`owner.condition: ${text}`, () => {
+    assert.ok(wishOf(text, [], true).isHeld);
+    const wish = wishOf(text, [dana], false);
+    assert.ok(wish.isHeld);
+    assert.ok(!isAsked(wish, [dana.handle]));
+  });
+
+for (const text of [
+  ...askAboutReceipt,
+  'Email Dana and ask if she received the itinerary along with my written approval before yesterday’s meeting.',
+  'Email Dana and ask whether she received my approval before lunch, then ask if she got the itinerary before dinner.',
+  'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
+  'Email Dana and ask her to confirm she received written approval from me yesterday.',
+  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
+  'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
+  'Email Dana and ask whether they got my permission before you met last week.',
+  'Email Dana after you receive the itinerary and ask her to confirm she got my consent before lunch.',
+  'Email Dana and ask if she received the itinerary and my approval yesterday.',
+  'Email Dana after you get the dates and ask her to confirm she received the itinerary and my approval yesterday.',
+  'Email Dana and ask whether she had received written permission directly from me before the call.',
+  'Email Dana after I give her the code and ask her to check whether she got my consent before lunch.',
+  'Email Dana after I give her the code and ask if she received my approval before this morning.',
+  'Email Dana and ask her to check whether she has received written consent directly from me.',
+  'Email Dana once I send the file and tell him to check my dates, review my itinerary and sign off.',
+  'Email Dana after I give her the code and ask her to check my dates and then review the itinerary.',
+  'Email Dana after I give her the details and ask her to confirm she already received my written consent.',
+  'Email Dana about the approval from me last week.',
+])
+  test(`owner.content: ${text}`, () => {
+    assert.ok(!wishOf(text, [], true).isHeld);
+    assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]));
+  });
 
 test('owner.reader: approval from the owner ends the recipient request', () => {
   for (const text of [

@@ -24,7 +24,8 @@ export interface Wish {
   who: ReadonlySet<string>;
 }
 
-const VERB = '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|reply|respond|send)';
+const CHANNEL = '(?:text|message|e-?mail|mail|answer|reply)';
+const VERB = `(?:${CHANNEL}|write|tell|ask|ping|remind|thank|respond|send)`;
 const CHANGE =
   '(?:draft|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|add|remove|drop|cut|include|mention|say|try)';
 const FILLER =
@@ -60,31 +61,125 @@ const REFERENCE = new RegExp(
 const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
 const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b`, 'u');
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
-const MINE = new RegExp(
-  `\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}|\\b${DECISION} from me\\b`,
+// “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
+const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?from me\\b)`;
+const APPROVAL = new RegExp(`\\b${MINE}`, 'iu');
+const REQUIRED = new RegExp(`\\b${MINE} (?:first|(?:is |will be )?(?:needed|required))\\b`, 'iu');
+const CONDITION_START =
+  '(?:after|once|when|if|until|without|upon|pending|need|require|get|obtain|wait for|ask for|must have)';
+const EXPECTS = new RegExp(`\\b(?:${CONDITION_START}|with)\\b`, 'iu');
+
+function expectsApproval(request: string): boolean {
+  const condition = EXPECTS.exec(request);
+  return condition !== null && APPROVAL.test(request.slice(condition.index));
+}
+
+// A past receipt has its own subject and objects, including what came “with” them.
+// A new condition, request or coordinated action returns to the surrounding sentence.
+const INQUIRY = new RegExp(
+  `\\b(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
+    `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
+    `(?:received|got|gotten|obtained|had))\\b`,
+  'gu',
+);
+const NEW_REQUEST = new RegExp(
+  `[–—]|,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
+    `\\b(?:only|just|solely|strictly) with\\b|` +
+    `(?:,? (?:and |or )?(?:also )?|, *|\\b)(?=(?:then|ask|tell|remind)\\b)`,
   'iu',
 );
+const JOIN = /, *(?:(?:and|or) )?|\b(?:and|or) /giu;
+const ACTION = new RegExp(
+  `^(?:(?:also|just|\\p{L}+ly) )*(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b`,
+  'iu',
+);
+const POSSIBLE_NOUN = new RegExp(`^${CHANNEL}\\b`, 'iu');
+const TAKES_OBJECT = new RegExp(
+  `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
+  'u',
+);
+const LIMITED_STEP = /^(?:only|just|solely|strictly) (?!the |a |an |my |your |her |his |their )/iu;
 
+// A channel can name a thing received (“email address and my consent”).
+// Look for approval in the action's own clause (“reply here asking for my
+// consent”). A verb with an object of its own can start a second list.
+function nextAction(question: string, afterTime = false): number {
+  const joins = [...question.matchAll(JOIN)];
+  for (const [i, join] of joins.entries()) {
+    const part = question.slice(join.index + join[0].length, joins[i + 1]?.index);
+    if (/^(?:i|you) /iu.test(part) || (LIMITED_STEP.test(part) && expectsApproval(part))) return join.index;
+    if (!ACTION.test(part)) continue;
+    if (afterTime || !POSSIBLE_NOUN.test(part)) return join.index;
+    if (TAKES_OBJECT.test(part) || APPROVAL.test(part)) return join.index;
+  }
+  return question.length;
+}
+
+const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+const PAST_EVENT =
+  `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
+  `|${PAST_TIME}(?:'s \\p{L}+)?|(?:the|our) (?:call|meeting)|breakfast|lunch|dinner)`;
+const EARLIER = new RegExp(`^before ${PAST_EVENT}$`, 'iu');
+
+function approvalDeadline(objects: string, inquiry: boolean): boolean {
+  const approval = APPROVAL.exec(objects);
+  if (!approval) return false;
+  if (REQUIRED.test(objects)) return true;
+
+  // “Before” dates the entire list. Only a complete past event in a recipient
+  // inquiry is unambiguous. Keep the draft for any other deadline.
+  const rest = objects.slice(approval.index + approval[0].length);
+  const deadline = rest.search(/\bbefore\b/iu);
+  if (deadline < 0) return false;
+  if (!inquiry) return true;
+  const timing = rest.slice(deadline);
+  const action = nextAction(timing, true);
+  return !EARLIER.test(timing.slice(0, action).trimEnd()) || /\bbefore\b/iu.test(timing.slice(action));
+}
+
+// A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
+// second action, and a noun can be the next item in the list of things the owner is giving.
+const CONTINUES = /^(?:to|(?:\p{L}+ly )*(?:review|sign off|check|read|confirm|approve))\b/iu;
 function ownerDecision(clause: string): boolean {
   let toReader = false;
-  for (const item of clause.split(/,|\b(?:and|but|or|then)\b/iu)) {
+  for (const item of clause.split(/,|\b(?:and|or|then)\b/iu)) {
     const part = item.trim();
-    if (!part || (toReader && /^to\b/iu.test(part))) continue;
+    if (!part) continue;
     const request = TO_READER.exec(part);
-    if (ASSENT.test(part.slice(0, request?.index))) return true;
-    toReader = request?.[1] !== undefined;
+    const before = part.slice(0, request?.index);
+    if (ASSENT.test(before) && !(toReader && CONTINUES.test(before))) return true;
+    if (request) toReader = request[1] !== undefined;
   }
   return false;
 }
 
 function givesApproval(sentence: string): boolean {
   const words = sentence.replace(REFERENCE, ' ');
-  if (MINE.test(words)) return true;
+  const outer: string[] = [];
+  let start = 0;
+  for (const inquiry of words.matchAll(INQUIRY)) {
+    outer.push(words.slice(start, inquiry.index));
+    const from = inquiry.index + inquiry[0].length;
+    const rest = words.slice(from);
+    const next = rest.search(NEW_REQUEST);
+    const question = next < 0 ? rest : rest.slice(0, next);
+    // The deadline can follow a coordinated action or a final noun such as
+    // “reply to her question”. Check it before returning actions to the sender.
+    if (approvalDeadline(question, true)) return true;
+    start = from + nextAction(question);
+  }
+  // Keep the condition and its subject across an intervening question or a dash.
+  outer.push(words.slice(start));
+  const request = outer.join(' ').replace(/\b(?:along|together) with\b/giu, 'and');
+  return expectsApproval(request) || approvalDeadline(request, false) || givesDecision(request);
+}
+
+function givesDecision(words: string): boolean {
   const giving = GIVING.exec(words);
   if (giving === null) return false;
-  // A break in the sentence or a return to the first person ends any request to the recipient.
+  // A contrast or a change of subject ends a request to the reader. “My dates” keeps the same subject.
   const rest = words.slice(giving.index + giving[0].length);
-  return rest.split(/[–—]|\s-+\s|\b(?:i|my|me to|let me)\b/iu).some(ownerDecision);
+  return rest.split(/[–—]|\s-+\s|\b(?:but|yet|however|i|me to|let me)\b/iu).some(ownerDecision);
 }
 
 const LOOKS = [
