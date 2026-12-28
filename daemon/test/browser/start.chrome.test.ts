@@ -158,7 +158,7 @@ test(
     const { running } = runningOn(x, systemClock);
     const chrome = await running.need('work');
     const busy = await chrome.profile.newPage();
-    await busy.evaluate(() => addEventListener('beforeunload', (e) => e.preventDefault()));
+    await busy.evaluate("addEventListener('beforeunload', (e) => e.preventDefault())");
     void busy.evaluate('for (;;);').catch(() => undefined);
     const profile = join(x.folder, 'work');
     assert.ok((await macBrowserSystem.processesOf(profile)).length > 2);
