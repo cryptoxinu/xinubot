@@ -16,14 +16,16 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
-/** A correction can continue an empty field. Its parenthesis can name a different field or just a unit. */
+/** Only a correction about the same subject can continue an empty field. */
 export function startsField(words: string, previous: Field | undefined, fields: readonly Field[]): boolean {
   const heading = /^(\p{L}(?:[\p{L}\p{M}\p{Zs}\t'’-]|\([^()\r\n]*\))*)(?:[:–—]|[ \t]-)/u.exec(words);
-  const title = heading?.[1];
-  if (!title) return false;
+  if (!heading?.[1]) return false;
+  const title = heading[1];
   const name = title.replaceAll(/\([^()]*\)/gu, '').trim();
   if (!previous || !/^(?:correction|actually|update|korrektur)$/iu.test(name)) return true;
-  const topic = meant(title);
+  // The subject can be in parentheses or after the heading. Stop at the value or the next clause.
+  const [lead] = words.slice(heading[0].length).split(/[\d,;.!?？\r\n]/u, 1);
+  const topic = meant(`${title} ${lead}`);
   const current = meant(previous.name);
   return fields.some((field) => [...meant(field.name)].some((w) => topic.has(w) && !current.has(w)));
 }
