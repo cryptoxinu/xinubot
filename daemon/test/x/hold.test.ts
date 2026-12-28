@@ -492,7 +492,7 @@ for (const startup of ['before', 'after'])
     await refused(x.open(draft), 'duplicate_unresolved');
   });
 
-for (const live of [false, true])
+for (const live of [false, true]) {
   test(`x.correction: a split chain stays together across holds and restarts (live=${live})`, async (t) => {
     const x = await xDesk(t);
     const book = new Claims(systemClock);
@@ -516,18 +516,45 @@ for (const live of [false, true])
       book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: '103' });
       book.doubt(tx, press);
     });
-    const check = (claims: Claims): void =>
-      x.d.store.readTx((r) => {
-        for (const id of ids) {
-          assert.deepEqual(claims.versionsOf(r, id), ids);
-          const like = { intentId: 'reply', textDigest: 'cake', answers: id };
-          assert.throws(() => claims.mustBeFree(r, like, null), isDoubt);
-        }
-      });
-    check(book);
-    for (let i = 0; i < 2; i++) {
-      const restarted = new Claims(systemClock);
-      restarted.recover(x.d.store);
-      check(restarted);
-    }
+    checkRestarts(x, book, ids);
   });
+
+  test(`x.correction: a known prefix stays before a restored chain (live=${live})`, async (t) => {
+    const x = await xDesk(t);
+    const book = new Claims(systemClock);
+    if (live) book.recover(x.d.store);
+    x.d.store.tx((tx) => {
+      book.remember(tx, [['101', '103', '104']]);
+      for (const [edits, postId] of [
+        ['102', '103'],
+        ['103', '104'],
+      ] as const) {
+        const ref = { from: 'action', ref: postId } as const;
+        book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
+        if (live) book.corrected(tx, edits, postId);
+        book.end(tx, ref, 'posted', postId);
+      }
+      const press = { from: 'browser', ref: 'press' } as const;
+      book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: '102' });
+      book.doubt(tx, press);
+    });
+    checkRestarts(x, book, ['101', '102', '103', '104']);
+  });
+}
+
+function checkRestarts(x: XDesk, book: Claims, ids: string[]): void {
+  const check = (claims: Claims): void =>
+    x.d.store.readTx((r) => {
+      for (const id of ids) {
+        assert.deepEqual(claims.versionsOf(r, id), ids);
+        const like = { intentId: 'reply', textDigest: 'cake', answers: id };
+        assert.throws(() => claims.mustBeFree(r, like, null), isDoubt);
+      }
+    });
+  check(book);
+  for (let i = 0; i < 2; i++) {
+    const restarted = new Claims(systemClock);
+    restarted.recover(x.d.store);
+    check(restarted);
+  }
+}

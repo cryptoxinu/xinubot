@@ -286,3 +286,36 @@ test('x.review: the first restart keeps a later destination beyond two split cor
   const page = await confirmDestination(x, reviewed, last.id);
   assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last.id);
 });
+
+test('x.review: the first restart keeps the original before two recovered corrections', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const draft = await x.draft('At noon.', { answers: first.id });
+  const second = x.x.edit(first.id, 'Saturday.');
+  const one = await x.post('Sunday.', { corrects: second.id });
+  const third = first.history[2] ?? assert.fail('no correction');
+  const two = await x.post('Monday.', { corrects: third });
+  const last = first.history[3] ?? assert.fail('no second correction');
+  const purger = x.d.host.port('purger');
+  const all = await purger.gather([one.draftId, two.draftId]);
+  x.d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  // Only the receipt for Sunday still names Saturday. The index starts with Friday.
+  x.d.store.tx((tx) => {
+    tx.prepare('DELETE FROM x_post_versions WHERE post_id = ?').run([second.id]);
+    tx.prepare('UPDATE x_post_versions SET revision = revision - 1 WHERE revision > 1').run([]);
+  });
+  const rows = x.d.rows('SELECT post_id FROM x_post_versions ORDER BY revision');
+  assert.deepEqual(
+    rows.map((row) => row['post_id']),
+    [first.id, third, last],
+  );
+  await x.d.phone.snapshot();
+  await x.process();
+  await refused(x.open(draft), 'conflict');
+  const reviewed = await onPhone(x.d, draft.cardId, 'the newest destination', (c) => c.rev > draft.rev);
+  assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, last);
+  await refused(confirmDestination(x, reviewed, first.id), 'conflict');
+  const page = await confirmDestination(x, reviewed, last);
+  assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last);
+});
