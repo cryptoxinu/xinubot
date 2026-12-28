@@ -46,7 +46,7 @@ export async function trackerDay(
     asksEveryMs?: number;
   } & Pick<
     NonNullable<Parameters<typeof wholeDaemon>[2]>,
-    'root' | 'tools' | 'web' | 'rules' | 'clockOff'
+    'root' | 'tools' | 'web' | 'rules' | 'clockOff' | 'backup'
   > = {},
 ): Promise<TrackerDay> {
   const { templates = [], asksEveryMs, ...rest } = o;

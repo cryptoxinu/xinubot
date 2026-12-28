@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject, View } from '@xinu/proto';
+import { addAim, findAim } from '../../src/trackers/aims/rows.ts';
 import { calls, seen, uses } from '../documents/support/talk.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -287,3 +288,97 @@ test('daemon.aims: "3,000 more by June" is held against all accounts, says nothi
   assert.deepEqual(d.rows("SELECT id FROM views WHERE body LIKE '%4500%'"), []);
   assert.deepEqual(d.rows("SELECT seq FROM events WHERE payload LIKE '%4500.00%'"), []);
 });
+
+const WEEKLY: JsonObject = {
+  ...{ collection: 'books', counts: 'entries', goal: 3, every: 'week', until: 'weekday:7' },
+  words: { number: '3', time: 'a week until Sunday' },
+};
+
+for (const [name, args] of [
+  ['part of a number', { goal: 2, words: { number: '2' } }],
+  ['a different period', { until: 'next_month', words: { number: '20', time: 'this year' } }],
+  ['an unsaid recurrence', { every: 'week', words: { number: '20', time: 'books' } }],
+] as const) {
+  test(`daemon.aims: the quote cannot supply ${name}`, async (t) => {
+    const d = await aimDay(t, '2027-01-04');
+    d.tracker('books', BOOKS);
+    const base = { collection: 'books', counts: 'entries', goal: 20 };
+    await d.tells('Read 20 books this year', aim({ ...base, ...args }));
+    assert.deepEqual(d.aims(), []);
+    assert.deepEqual(d.heard('aim_set'), []);
+  });
+}
+
+test('daemon.aims: the first aim starts Trips without inventing a journey', async (t) => {
+  const d = await aimDay(t, '2027-01-04');
+  assert.deepEqual(d.rows("SELECT slug FROM collections WHERE slug = 'trips'"), []);
+  await d.tells(
+    'I want to take 4 trips this year',
+    aim({ ...READ, collection: 'trips', goal: 4, words: { number: '4 trips', time: 'this year' } }),
+  );
+  assert.equal(d.aims().length, 1);
+  assert.equal((await d.page('trips')).total, 0);
+  assert.deepEqual(d.rows('SELECT id FROM record_history'), []);
+  const [card] = d.rows("SELECT labels FROM cards WHERE body ->> 'code' = 'aim_set'");
+  const labels = JSON.parse(String(card?.['labels'])) as JsonObject;
+  assert.equal(labels['private'], true);
+  assert.deepEqual(labels['privateSources'], ['tracker:personal/trips']);
+  await d.tells('Show my aims', uses('send_card', { op: 'view', view: { ready: 'aims' } }));
+  assert.deepEqual(await shownNow(d), [['Trips', 0, 4, 'this year. On course']]);
+});
+
+for (const change of ['deadline', 'recurrence'] as const) {
+  test(`daemon.aims: changing just the ${change} keeps the rest of the schedule`, async (t) => {
+    const d = await aimDay(t, '2027-01-04');
+    d.tracker('books', BOOKS);
+    await d.tells('Read 3 books a week until Sunday', aim(WEEKLY));
+    if (change === 'deadline')
+      await d.tells('Until June', aim({ aim: 1, until: 'month:6', words: { time: 'Until June' } }));
+    else await d.tells('Make it monthly', aim({ aim: 1, every: 'month', words: { time: 'monthly' } }));
+    const what = d.store.readTx((r) => findAim(r, 1)?.what);
+    assert.deepEqual(
+      [what?.every, what?.until],
+      change === 'deadline' ? ['week', '2027-06-30'] : ['month', '2027-01-10'],
+    );
+  });
+}
+
+test('daemon.aims: the final Sunday ends once on Monday and no new week starts', async (t) => {
+  const d = await aimDay(t, '2027-01-04');
+  d.tracker('books', BOOKS);
+  await d.tells('Read 3 books a week until Sunday', aim(WEEKLY));
+  await d.writes('books', { title: 'A', read_on: '2027-01-05' });
+  await d.comes('2027-01-11');
+  assert.deepEqual(d.heard(...SPOKEN), ['Books: 1 of 3. That was the week up to 10 January 2027.']);
+  assert.ok(d.aims()[0]?.['dropped_at']);
+});
+
+for (const reason of ['full', 'duplicate', 'edited'] as const) {
+  test(`daemon.aims: Undo respects the active aims when ${reason}`, async (t) => {
+    const d = await aimDay(t, '2027-01-04');
+    d.tracker('books', BOOKS);
+    await d.tells('Read 20 books this year', aim(READ));
+    if (reason === 'edited')
+      await d.tells('By June', aim({ aim: 1, until: 'month:6', words: { time: 'By June' } }));
+    else await d.tells('Drop my aim', aim({ aim: 1, drop: true }));
+    const card = d.notice(reason === 'edited' ? 'aim_set' : 'aim_dropped').id;
+    if (reason === 'full') {
+      d.store.tx((tx) => {
+        const first = findAim(tx, 1);
+        assert.ok(first);
+        for (let day = 1; day <= 20; day++) {
+          const until = `2027-02-${String(day).padStart(2, '0')}`;
+          addAim(tx, { ...first, what: { ...first.what, until } });
+        }
+      });
+    } else await d.tells('Read 20 books this year', aim(READ));
+    const before = d.aims();
+    assert.equal(before.length, reason === 'full' ? 21 : 2);
+    await assert.rejects(d.taps(card, 'undo'), { code: 'conflict' });
+    assert.deepEqual(d.aims(), before);
+    await d.tells('Drop the second one', aim({ aim: 2, drop: true }));
+    await d.taps(card, 'undo');
+    assert.equal(d.aims()[0]?.['dropped_at'], null);
+    assert.equal(d.store.readTx((r) => findAim(r, 1)?.what.until), '2027-12-31');
+  });
+}

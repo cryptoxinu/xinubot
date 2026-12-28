@@ -63,3 +63,13 @@ test('aims.days: one that begins anew counts from the first day of its week, fro
   assert.equal(timeWords(what, '2027-01-13'), 'every week');
   assert.deepEqual(periodOf('quarter', '2027-05-31'), { from: '2027-04-01', to: '2027-06-30' });
 });
+
+for (const [until, words] of [
+  ['in:1 month', 'this year'],
+  ['in:3 months', 'in three weeks'],
+  ['next_month', 'this month'],
+] as const) {
+  test(`aims.days: ${words} does not mean ${until}`, () => {
+    assert.throws(() => timeOf(until, words, TODAY), codeIs('invalid_argument'));
+  });
+}
