@@ -57,7 +57,9 @@ struct PurgeList: Decodable, Equatable, Sendable {
     let whole =
       clearOnly.isEmpty
       ? []
-      : ["Browser profiles, virtual machines and backups can only be cleared as a whole."]
+      : [
+        "What the browsers of your bots, their own Macs and your backups hold can only be cleared as a whole."
+      ]
     var said: Set<String> = []
     return files + notSearched.map(Self.words).filter { said.insert($0).inserted } + whole
   }
