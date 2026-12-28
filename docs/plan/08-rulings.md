@@ -10493,3 +10493,27 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-695. How the owner decides is read from what they do, and kept nowhere twice (L98).**
+
+1. **Only their own acts teach**: an answer on a card, a signature, a press on Undo, a send, from a device in their hand. No
+   text by others does, no act of a bot alone, and nothing in a chat that is private to a device. No model reads anything
+   for it.
+2. **A way is worked out, not stored.** Code reads the rows that hold the acts of the last 180 days each time. So a purge, a
+   forgetting, a device that was not theirs and a restore need no second place to reach, and new acts change or end a way
+   by themselves. Only what no row holds is kept beside: that Undo was pressed, what the owner said of a way or an area,
+   what a run was given, how fast a past mail was answered. Those are ids, codes and numbers.
+3. **What they say of it is a fact of theirs** in memory, under the key of the way, and wins over what the acts show.
+4. **The keys are a fixed list in code**: times, lengths, days, prices, answers to a person, the length of messages, what is
+   said yes or no to. Nothing can be concluded about health, beliefs or the like, as there is no key for it.
+5. **Thin evidence says nothing.** Evidence that goes two ways leads to one question, once for each key.
+
+**R-696. A learned way never gives a right (L98).**
+
+1. What is sent, paid, deleted, signed or shown to others stays with the policy engine and the owner's signatures. Nothing in
+   `policy/` reads a way, and no card is left out for one.
+2. A way can say that the owner always says yes. It then names "From now on", which they sign themselves.
+3. A way stays in its space, and one about a person comes up only in a task that names that person.
+4. The owner sees every way with its evidence, corrects it, removes it for good, and turns learning off for an area.
+
+*Tests:* `ways.*`, `daemon.ways`.
