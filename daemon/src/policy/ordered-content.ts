@@ -1,7 +1,8 @@
 import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
+import { SMALL } from '../capture/tables.ts';
 import { Pieces } from '../reminders/pieces.ts';
-import { tokensOf } from '../reminders/words.ts';
+import { type Token, tokensOf } from '../reminders/words.ts';
 import { type Language, isHow, words } from './ordered-lists.ts';
 
 // How far the thing itself reaches in an order (R-023). A model has quoted it, and whatever it takes in is no word for the
@@ -67,6 +68,19 @@ const AT_A_TIME = new RegExp(
   'iu',
 );
 const COUNT_UNIT = /^\s+(?:points?|percent|degrees?|metres?|meters?|feet|miles?)\b/iu;
+/** The reminder reader knows only some written counts. Give it the digits of the offset
+ * without "at", so that "thirteen" alone cannot be read as a 24-hour clock. */
+function isOffset(all: readonly Token[], i: number): boolean {
+  const first = all[i];
+  if (first === undefined) return false;
+  const pair = SMALL.get(`${first.word}-${all[i + 1]?.word ?? ''}`);
+  const count = pair ?? SMALL.get(first.word);
+  if (count === undefined || count > 59) return false;
+  const next = i + (pair === undefined ? 1 : 2);
+  // At most "minutes past seven" follows the number.
+  const phrase = [{ ...first, word: String(count) }, ...all.slice(next, next + 3)];
+  return new Pieces(phrase, phrase.length).beginsAt(0);
+}
 /** The reminder grammar also reads "twenty past seven" and "a quarter to six". A unit of
  * measure right after a number makes it a count instead. Keep looking for another clock. */
 function hasTime(raw: string): boolean {
@@ -78,7 +92,7 @@ function hasTime(raw: string): boolean {
     if (word !== 'at') return false;
     const number = all[i + 1];
     if (number === undefined || COUNT_UNIT.test(raw.slice(number.to))) return false;
-    return pieces.beginsAt(i);
+    return pieces.beginsAt(i) || isOffset(all, i + 1);
   });
 }
 /** Stronger than "as" or "or": these can put a condition on the act even within the first clause. */
@@ -92,7 +106,11 @@ const CONDITIONS = words(`
 /** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
 const CONDITIONAL_PHRASE =
   /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
-const qualifies = (raw: string): boolean => hasTime(raw) || CONDITIONAL_PHRASE.test(raw);
+/** "The moment Max agrees" starts a clause. "Enjoy the moment" does not. */
+const ON_EVENT =
+  /(?<!\p{L})the\s+(?:very\s+)?(?:moment|instant|minute|second)\s+(?!of\s)\p{L}[\p{L}'-]*\s+\p{L}/iu;
+const qualifies = (raw: string): boolean =>
+  hasTime(raw) || CONDITIONAL_PHRASE.test(raw) || ON_EVENT.test(raw);
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
@@ -100,6 +118,15 @@ function isAside(clause: string, l: Language): boolean {
 }
 const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
+
+/** In "your email" and "one message" the act is a noun, even with "just" elsewhere. */
+function hasSending(all: readonly string[], l: Language): boolean {
+  return all.some((w, i) => {
+    const before = all[i - 1] ?? '';
+    if (l.things.has(w) && (l.its.has(before) || SMALL.has(before))) return false;
+    return l.sends.has(w) || l.sendings.has(w);
+  });
+}
 
 /** Behind a colon: the first line and sentence, without what could be an aside. */
 function isText(raw: string, receivers: readonly string[], l: Language): boolean {
@@ -110,7 +137,7 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
     !holdsBack(tail, receivers) &&
     !qualifies(raw) &&
     // A second sending instruction can specify how to do it without a comma.
-    !(all.some((w) => l.sends.has(w) || l.sendings.has(w)) && all.some((w) => isHow(w, l))) &&
+    !(hasSending(all, l) && all.some((w) => isHow(w, l))) &&
     !all.some((w) => l.depends.has(w) && CONDITIONS.has(w)) &&
     // "Reply to Ann: tomorrow" could be either.
     !all.every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&

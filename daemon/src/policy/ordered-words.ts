@@ -191,7 +191,8 @@ export function withMarks(text: string, at: Span): Span {
  * that the whole span is one quotation. A list may include items for another call. */
 export function keepsWording(message: string, at: Span, marked: boolean, values: readonly string[]): boolean {
   const written = message.normalize('NFC').slice(at.from, at.to);
-  if (!marked && !MARKS.test(written) && !/(?:^|\s)['‘’‚]/u.test(written)) return true;
+  // A single quote can open immediately after punctuation. An apostrophe inside a word cannot.
+  if (!marked && !MARKS.test(written) && !/(?<![\p{L}\p{N}\p{M}])['‘’‚]/u.test(written)) return true;
   const key = folded(written);
   return values.every((v) => folded(v) !== key || v.normalize('NFC') === written);
 }
