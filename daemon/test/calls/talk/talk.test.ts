@@ -342,10 +342,14 @@ test('talk.text_off: without the setting no word stays once the call is over', a
 
 test('talk.account_closed: the service closes the account, so calls end cleanly and the owner is told once', async (t) => {
   const x = await office(t);
-  const { sheet, id } = await x.sheet();
+  const { sheet } = await x.sheet();
   x.line.isClosed = true;
-  await x.sign(sheet);
-  assert.equal((await x.shows('over', id)).body.outcome, 'not_called');
+  await assert.rejects(x.sign(sheet), /takes no more calls of this account/);
+  assert.deepEqual(
+    x.d.rows("SELECT id FROM reservations WHERE state = 'held'"),
+    [],
+    'no money is held for it',
+  );
   dialled(x, 0);
   assert.equal(notices(x, 'phone_line_closed').length, 1);
   assert.match(await x.orders(), /no phone service is signed for/);
@@ -354,4 +358,14 @@ test('talk.account_closed: the service closes the account, so calls end cleanly 
   assert.equal(view.line?.state, 'closed');
   // Everything else goes on.
   assert.equal((await x.d.phone.call('GET', '/state'))['error'], undefined);
+});
+
+test('talk.closed_at_the_dial: the account is closed right after the signature, and nobody is called', async (t) => {
+  const x = await office(t);
+  const { sheet, id } = await x.sheet();
+  x.line.dialAnswers = 'closed';
+  await x.sign(sheet);
+  assert.equal((await x.shows('over', id)).body.outcome, 'not_called');
+  dialled(x, 0);
+  assert.equal(notices(x, 'phone_line_closed').length, 1);
 });

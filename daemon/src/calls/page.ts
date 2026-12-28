@@ -41,13 +41,16 @@ export const inWords = (e: unknown): never => {
 export class CallsPage {
   readonly #p: CallParts;
   readonly #calendars: Calendars;
+  readonly #lineChanged: () => void;
   /** What went wrong with the last code, until the next one is asked for. */
   #problem: string | null = null;
   readonly #begun = new Set<Promise<void>>();
 
-  constructor(p: CallParts, calendars: Calendars) {
+  /** `lineChanged`: a phone service was signed for, or is not any more. */
+  constructor(p: CallParts, calendars: Calendars, lineChanged: () => void = () => undefined) {
     this.#p = p;
     this.#calendars = calendars;
+    this.#lineChanged = lineChanged;
   }
 
   view(r: Reader): CallsView {
@@ -149,6 +152,8 @@ export class CallsPage {
     if (why !== null || number === null) return refuse('invalid_argument', why ?? 'this is no whole number');
     if (w.monthMicro <= 0) return refuse('invalid_argument', 'say how much calls may cost in a month');
     const { service } = await serviceOf(p, phone, { accountId: w.accountId }).catch(inWords);
+    if (service.numbers?.includes(number) === false)
+      return refuse('conflict', 'this number is not one of yours at the phone service');
     return p.store().readTx((r) => {
       const me = provedCallback(r) ?? { name: '[your name]', number: '[your number]' };
       return {
@@ -170,12 +175,14 @@ export class CallsPage {
     signSheet(t, 'line', { signed: signed.sheet, authority, now: this.#p.clock.now() });
     // What was signed for the service before was signed for its number and its prices.
     endSheet(t, 'answering', 'off');
+    openOf(t).afterCommit.push(this.#lineChanged);
     this.#later(t, () => goOn(this.#p));
     return this.view(t);
   }
   lineOff(t: Tx): CallsView {
     endSheet(t, 'answering', 'off');
     endSheet(t, 'line', 'off');
+    openOf(t).afterCommit.push(this.#lineChanged);
     return this.view(t);
   }
 

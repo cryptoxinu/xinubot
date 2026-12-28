@@ -26,6 +26,8 @@ export interface LineService {
    * that connects the service, once, and the signature there is the owner's choice (R-697).
    */
   rules: string | null;
+  /** The numbers that the owner has there, when it says so. */
+  numbers?: readonly string[];
 }
 
 /** What a look-up says of a number. */
@@ -78,6 +80,8 @@ export type LineNews = { n: number; at: number } & (
       text: string;
       whole: boolean;
     }
+  /** The first sentences begin now. Whoever is called has said hello before them, or nothing. */
+  | { is: 'begins' }
   /** What the voice has spoken of the words that it was given under this key. `cut`: it was interrupted. */
   | { is: 'spoken'; key: string; text: string; cut: boolean }
   | { is: 'music'; on: boolean }

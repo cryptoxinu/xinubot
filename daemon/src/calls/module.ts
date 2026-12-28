@@ -7,8 +7,10 @@ import type { Reader } from '../engine/rows.ts';
 import { TOOL, callTool } from '../tools/call/call-tool.ts';
 import { Answers } from './answer/answers.ts';
 import { Keeper } from './answer/keeper.ts';
+import { type AdapterOptions, adapters } from './adapters.ts';
 import { chosenOf } from './choice.ts';
 import type { Phone } from './line.ts';
+import { CALLS } from './open.ts';
 import { CallsPage } from './page.ts';
 import type { CallParts } from './parts.ts';
 import { mountCalls } from './routes.ts';
@@ -26,24 +28,32 @@ const calendarsOf = (r: Reader): { accountId: string; label: string }[] =>
     .prepare("SELECT id, label FROM accounts WHERE kind = 'calendar' AND state = 'ok' ORDER BY id LIMIT 50")
     .all([])
     .map((a) => ({ accountId: String(a['id']), label: String(a['label']).slice(0, 300) }));
+const WANTS: NonNullable<DaemonModule['wants']> = ['connections', 'guardedDialer'];
 /** Who has this number in the address book. */
 const personAt = (h: Host, r: Reader, space: string, number: string): string | null =>
   h.optional('people')?.byHandle(r, { space }, { kind: 'phone', value: number })?.name ?? null;
 
 /**
  * Calls to businesses, up to one dialling for one signed sheet, and the owner's telephone (L97). `phone`: a test gives one,
- * and the adapters once `open.ts` lets them. Without it no bot has the tool and nothing can be signed, while what is kept is
+ * and `adapters.ts` makes the real one once `open.ts` lets it. Without it no bot has the tool and nothing can be signed, while what is kept is
  * still moved, purged, put back and closed.
  */
-export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
+export function callsModule({
+  phone: given,
+  isOpen = CALLS.open,
+  ...way
+}: { phone?: Phone; isOpen?: boolean } & Partial<AdapterOptions> = {}): DaemonModule {
   let begin = (): void => undefined;
   let end = (): Promise<void> => Promise.resolve();
   return {
     name: 'calls',
     core: false,
     requires: ['toolRegistry', 'budget', 'prices', 'revocationLedger', 'addressRecord'],
+    ...(isOpen && given === undefined ? { wants: WANTS } : {}),
     wire(h) {
       const { clock } = h;
+      const real = isOpen && given === undefined ? adapters(h, { port: null, ...way }) : null;
+      const phone = given ?? real?.phone;
       const p: CallParts = {
         ...{ clock, newId: idMaker(clock), phone: phone ?? null, log: () => h.log, store: () => h.store },
         ...{ budget: () => h.port('budget'), prices: () => h.port('prices') },
@@ -69,7 +79,7 @@ export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
         personAt: (r, space, number) => personAt(h, r, space, number),
       });
       const calls: Calls = new Calls(p, { lines, wanted, answered: answers });
-      const page = new CallsPage(p, calendarsOf);
+      const page = new CallsPage(p, calendarsOf, () => void real?.look());
       if (phone !== undefined)
         h.extend('toolRegistry', (r) =>
           r.register(callTool({ parts: p, addresses: () => h.port('addressRecord') })),
@@ -79,6 +89,7 @@ export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
       registerSystemJob('calls.upkeep', 'every@5m', () =>
         Promise.try(() => {
           calls.upkeep();
+          void real?.look();
           h.store.tx((t) => answers.upkeep(t, clock.now()));
         }),
       );
@@ -86,6 +97,8 @@ export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
       mountSocket('/calls/{id}/sound', callSocket({ p, talk: (id) => calls.talk(id) }));
       h.provide('followedCall', followedCall);
       begin = () => {
+        real?.begin();
+        void real?.look();
         calls.start();
         answers.start();
         const off = h.store.onCommit((events) => {
@@ -96,6 +109,7 @@ export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
         end = async () => {
           off();
           await Promise.all([calls.stop(), answers.stop(), page.stop()]);
+          await real?.stop();
         };
       };
     },

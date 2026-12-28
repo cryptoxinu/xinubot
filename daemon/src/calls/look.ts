@@ -159,6 +159,10 @@ export async function connected(p: CallParts, signal?: AbortSignal): Promise<Con
   const { service, voice } = await serviceOf(p, phone, { accountId: sheet.service.accountId }, signal);
   if (service.generation !== sheet.service.generation)
     throw new NotCallable('the phone service was connected anew: sign its sheet once more under Calls');
+  if (service.numbers?.includes(sheet.number) === false) {
+    closed(p, new LineClosed(`The phone service no longer has the number ${sheet.number} for you.`));
+    throw new NotCallable('the number that the bot calls from is gone: give another one under Calls');
+  }
   return { phone, service, rates: ratesOf(p.prices(), service, voice, (s) => phone.voice.most(s)) };
 }
 

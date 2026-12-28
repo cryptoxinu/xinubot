@@ -239,6 +239,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
   };
   const begins = (c: Held): void => {
     c.said.push(c.first);
+    tell(c, { is: 'begins' });
     speaking = { call: c, key: FIRST, text: c.first };
     if (!line.isSlow) spoken();
   };

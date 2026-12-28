@@ -101,6 +101,8 @@ const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
 
 /** Where other programs of this Mac call: beside the port of the daemon, so that two installations have two. */
 const besides = (own: Address | null): number => (own?.port === 0 ? 0 : (own?.port ?? PORT) + 1);
+/** Where the phone service comes in, by the owner's own way from outside: beside that one again. */
+const callsBeside = (own: Address | null): number => (own?.port === 0 ? 0 : besides(own) + 1);
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
@@ -211,7 +213,16 @@ export const modules = (o: {
     // Calls to businesses, each by a signed sheet of its own (L97). While paused it dials nothing, and it still ends a call
     // and closes what the last process had under way.
     ...(o.waits === undefined
-      ? [{ module: callsModule(o.phone === undefined ? {} : { phone: o.phone }), whenPaused: true as const }]
+      ? [
+          {
+            module: callsModule({
+              ...(o.phone === undefined ? {} : { phone: o.phone }),
+              port: callsBeside(o.address),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
+        ]
       : []),
     { module: callStopsModule(), whenPaused: true },
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.

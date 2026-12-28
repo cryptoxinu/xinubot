@@ -97,6 +97,8 @@ export class Talk {
   #isEnding = false;
   #asksStill = 0;
   #fillers = 0;
+  /** Whoever is called says hello before the first sentences begin, and is not taken for somebody who interrupts them. */
+  #isBegun = false;
   /** The sentence that notes are taken was cut off, so it comes with the next words. */
   #owesNotes = false;
   #ownerFrom: number | null = null;
@@ -294,7 +296,11 @@ export class Talk {
       case 'heard':
         if (x.who === 'them') this.#hear(x.text, x.whole);
         return;
+      case 'begins':
+        this.#isBegun = true;
+        return;
       case 'spoken':
+        this.#isBegun = true;
         if (this.#speaking?.key === x.key) this.#spoken(x.key, x.cut);
         return;
       case 'music':
@@ -326,6 +332,10 @@ export class Talk {
     if (hears.isVoicemail(text) && this.#o.way === 'out') return this.#isMachine(isWhole);
     if (this.#voicemail !== 'no') return;
     if (hears.isNod(text) && this.#speaking !== null) return;
+    if (!this.#isBegun && !hears.asksOutright(text) && !this.#end.wantsNoCalls) {
+      this.#heardMenu ||= isWhole && hears.isMenu(text);
+      return;
+    }
     // They speak, so the bot is silent, and what it was about to say is out of date.
     if (this.#speaking !== null) this.#hush();
     this.#thinking?.abort();
