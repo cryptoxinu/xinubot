@@ -137,7 +137,7 @@ test('choice.keep_ask: a stale signed version with the right count cannot clear 
   assert.deepEqual([itemOf(next), next['version']], [id, 2]);
   assert.deepEqual(await waiting(x.phone), [[id], [id]]);
   // The signer uses the next choice count, but still has the earlier version on screen.
-  await assert.rejects(x.choose(id, 'ask', { version: first['version'] }), { code: 'conflict' });
+  await assert.rejects(x.choose(id, 'ask', { version: Number(first['version']) }), { code: 'conflict' });
   assert.deepEqual(await waiting(x.phone), [[id], [id]]);
   await x.choose(id, 'ask');
   assert.deepEqual(await waiting(x.phone), [undefined, undefined]);
