@@ -104,6 +104,8 @@ function said(card: CardRecord): CardWords {
       return { title: 'File search', lines: some(card.body.request) };
     case 'errand':
       return { title: 'Errand', lines: some(card.body.purpose) };
+    case 'call':
+      return { title: 'Call', lines: some([card.body.business, card.body.said ?? ''].join(': ')) };
     case 'challenge':
     case 'grant_renewal':
     case 'mandate':

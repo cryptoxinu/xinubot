@@ -25,7 +25,8 @@ final class BotUITests: DemoCase {
     see("bot.edit.back")
     tap("header.back")
     tap("roster.search")
-    see("archived.mara")
+    // The list gives way to the search with a movement, and the keyboard comes.
+    comesToRest("archived.mara.back")
     tap("archived.mara.back")
     isGone("archived.mara")
   }

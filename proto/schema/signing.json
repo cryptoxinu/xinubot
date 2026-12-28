@@ -1130,6 +1130,120 @@
         "notAfter": { "type": "integer", "minimum": 0 }
       }
     },
+    "CallFacts": {
+      "description": "What the look-ups found, in the one form that is signed and compared again right before dialling. calledSidePays: false on every sheet, as no other number is called. page: the page of the business that has the number and the opening hours. When and from what bytes they were read is kept beside the call and is not signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "line", "country", "calledSidePays"],
+      "properties": {
+        "page": { "type": "string", "maxLength": 2048 },
+        "line": { "const": "landline" },
+        "country": { "const": "US" },
+        "calledSidePays": { "type": "boolean" }
+      }
+    },
+    "CallOpenTime": {
+      "description": "days: 0 is Sunday. from and to are HH:MM in the zone of the business; 24:00 is midnight at the end of the day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["days", "from", "to"],
+      "properties": {
+        "days": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 6 },
+          "maxItems": 7
+        },
+        "from": { "type": "string", "maxLength": 5 },
+        "to": { "type": "string", "maxLength": 5 }
+      }
+    },
+    "CallHours": {
+      "description": "said: the words of the page that say so, as they stand there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone", "open", "said"],
+      "properties": {
+        "zone": { "type": "string", "maxLength": 64 },
+        "open": { "type": "array", "items": { "$ref": "#/$defs/CallOpenTime" }, "maxItems": 14 },
+        "said": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "CallService": {
+      "description": "The connected phone service. Another generation is another connection, for which nothing was signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "generation"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "generation": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallBack": {
+      "description": "Where the owner is reached, and when a code proved it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "provedAt"],
+      "properties": {
+        "number": { "type": "string", "maxLength": 16 },
+        "provedAt": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallSheet": {
+      "description": "One call to one business, whole (R-643). opening: the first sentences, spoken by code as they stand here. mostMicro: all that is paid from the signature on: the look-ups right before dialling, the line and the voice. until: after it nothing is dialled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId",
+        "service",
+        "business",
+        "number",
+        "country",
+        "about",
+        "facts",
+        "callback",
+        "opening",
+        "asks",
+        "tells",
+        "mayAgree",
+        "hours",
+        "mostSeconds",
+        "mostMicro",
+        "until"
+      ],
+      "properties": {
+        "actionId": { "type": "string", "maxLength": 128 },
+        "service": { "$ref": "#/$defs/CallService" },
+        "business": { "type": "string", "maxLength": 120 },
+        "number": { "type": "string", "maxLength": 16 },
+        "country": { "const": "US" },
+        "about": { "type": "string", "enum": ["table", "opening_hours", "appointment", "question"] },
+        "facts": { "$ref": "#/$defs/CallFacts" },
+        "callback": { "$ref": "#/$defs/CallBack" },
+        "opening": { "type": "string", "maxLength": 400 },
+        "asks": { "type": "string", "maxLength": 400 },
+        "tells": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 },
+        "mayAgree": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 10 },
+        "hours": { "$ref": "#/$defs/CallHours" },
+        "mostSeconds": { "type": "integer", "minimum": 60, "maximum": 600 },
+        "mostMicro": { "type": "integer", "minimum": 0 },
+        "until": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OwnerCall": {
+      "description": "One signature for one call. sheet is that of the card, unchanged: the daemon refuses any other.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sheet"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "call" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "sheet": { "$ref": "#/$defs/CallSheet" }
+      }
+    },
     "OwnerBody": {
       "oneOf": [
         { "$ref": "#/$defs/OwnerPolicy" },
@@ -1154,7 +1268,8 @@
         { "$ref": "#/$defs/OwnerVaultSetup" },
         { "$ref": "#/$defs/OwnerVaultChoice" },
         { "$ref": "#/$defs/OwnerVaultDevice" },
-        { "$ref": "#/$defs/OwnerVaultRekey" }
+        { "$ref": "#/$defs/OwnerVaultRekey" },
+        { "$ref": "#/$defs/OwnerCall" }
       ]
     },
     "OfferedRelay": {

@@ -23,6 +23,7 @@
   "mandate": ["engine"],
   "reminder": ["engine"],
   "errand": ["engine"],
+  "call": ["engine"],
   "model_picker": ["engine"],
   "house": ["engine"]
 }

@@ -38,9 +38,13 @@ const ERRAND_WAITS: readonly string[] = [
   ...['proposed', 'sheet', 'more', 'class', 'puzzle', 'sign_in', 'view', 'unconfirmed', 'handed_over'],
 ];
 
+/** The steps of a call at which the owner has the next word. While it runs and once it is over, nothing waits. */
+const CALL_WAITS: readonly string[] = ['number', 'code', 'sheet'];
+
 /** Whether an open card offers the owner an action. The query below says the same to the database. */
 export const cardWaits = (c: CardRecord): boolean =>
   (c.kind === 'errand' && ERRAND_WAITS.includes(c.body.step)) ||
+  (c.kind === 'call' && CALL_WAITS.includes(c.body.step)) ||
   (WAITING.includes(c.kind) &&
     !(c.kind === 'notice' && QUIET.includes(c.body.code)) &&
     !(c.kind === 'files' && c.body.waits !== true)) ||
@@ -76,10 +80,11 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
          AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
          SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1
            AND json_extract(value, '$.done') IS NOT 1))
-         OR (kind = 'errand' AND json_extract(cards.body, '$.step') IN (SELECT value FROM json_each(?4))))
+         OR (kind = 'errand' AND json_extract(cards.body, '$.step') IN (SELECT value FROM json_each(?4)))
+         OR (kind = 'call' AND json_extract(cards.body, '$.step') IN (SELECT value FROM json_each(?5))))
        GROUP BY kind ORDER BY kind`,
     )
-    .all([deviceId, ...[WAITING, QUIET, ERRAND_WAITS].map((x) => JSON.stringify(x))]);
+    .all([deviceId, ...[WAITING, QUIET, ERRAND_WAITS, CALL_WAITS].map((x) => JSON.stringify(x))]);
   const counts = Object.fromEntries(cards.map((r) => [text(r, 'kind'), num(r, 'n')]));
   // As many as the inbox has blocks: an unread answer asks for nothing, and what no chat shows has no block.
   const badge = Object.values(counts).reduce((a, b) => a + b, 0);

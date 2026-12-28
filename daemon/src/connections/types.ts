@@ -255,6 +255,8 @@ export interface ConnectionDescriptor {
   isUnsigned?(a: Account): boolean;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
+  /** The key of the list of bots that may use this account, for one that begins with none (R-498). */
+  botsKey?(a: Account): string;
   /** Whether this bot of the space may use the account. Without it every bot of the space may. */
   mayUse?(r: Reader, a: Account, bot: string): boolean;
   /**

@@ -20,7 +20,7 @@ enum NeedWords {
 
   /// The words name where an act goes or which site asks. That is never cut: by it the owner decides whom to trust.
   static func namesPlace(_ card: CardRecord) -> Bool {
-    [CardKind.approval, .challenge, .errand].map(\.rawValue).contains(card.kind)
+    [CardKind.approval, .challenge, .errand, .call].map(\.rawValue).contains(card.kind)
   }
 
   private static func approval(_ card: CardRecord) -> VerifiedApproval? {
@@ -40,7 +40,9 @@ enum NeedWords {
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
     case .secretForm(let form): return "Fill in: \(VaultWords.kind(form.itemKind).lowercased())?"
-    case .signIn: return "Sign in again?"
+    case .signIn(let ask):
+      // The address says whose page it is. A name that somebody gave it could say anything.
+      return SiteAsk(card.id, ask).map { "Sign in to \($0.name)?" } ?? "Sign in again?"
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
         ? "Renew a permission?" : "Renew \(renewal.grants.count) permissions?"
@@ -52,6 +54,7 @@ enum NeedWords {
       } ?? "A sheet that cannot be signed"
     case .reminder(let reminder): return reminder.text
     case .errand(let errand): return ErrandWords.question(errand)
+    case .call(let call): return CallWords.question(call)
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .screenHelp(let help): return first(help.question) ?? "Your bot needs your hand"
@@ -83,9 +86,11 @@ enum NeedWords {
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
     case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
+    case .call(let call): return "\(CallWords.line(call)): \(call.asks)"
     case .files(let files): return files.request
     case .redactReview(let review): return RedactReviewModule.line(review)
     case .fileHandoff(let handoff): return handoff.name
+    case .signIn(let account) where account.of == .site: return SiteWords.card(account.reason)
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }
         ?? SignInModule.words(account.reason)
