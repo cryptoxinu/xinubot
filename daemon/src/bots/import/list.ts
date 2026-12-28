@@ -144,7 +144,7 @@ export class ImportLists {
         reason: 'conversations_removed',
       });
     if (by !== null && by.state !== 'failed') return by.id;
-    if (folder === null) throw folderGone();
+    if (folder === null || by?.report.chats?.needsFolder) throw folderGone();
     const input = Object.fromEntries(Object.entries(folder.input).filter(([k]) => OF_THE_FOLDER.includes(k)));
     let started: string;
     try {

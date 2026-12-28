@@ -111,7 +111,7 @@ export class OldChats {
   #since = 0;
   /** Something that was counted is not here, and may come with another tap. */
   #isPartial = false;
-  /** Of what is there now something stayed out that nobody has looked at. */
+  /** Something needs a fresh count before it can be kept. */
   #isOther = false;
   /** Something was written since the last look at whether the import goes on. */
   #isDue = false;
@@ -204,7 +204,7 @@ export class OldChats {
   }
   #withOmissions(item: ReportItem, omitted: number): ReportItem {
     if (!omitted) return item;
-    if (this.#keeps) this.#isPartial = true;
+    if (this.#keeps) this.#isOther = true;
     const note = `I left out ${several(omitted)} because I could not tell which earlier deletions apply`;
     const explained = { ...item, notes: [...item.notes, note] };
     this.#inPart.add(explained);
@@ -232,8 +232,8 @@ export class OldChats {
     for (const [path, seen] of counted) {
       const f = there.get(path);
       if (f !== undefined && f.entry.fault === undefined) continue;
-      if (!seen.omitted && !seen.unchecked && this.#lacking(seen) === 0) continue;
-      this.#isPartial = true;
+      if (this.#lacking(seen) > 0) this.#isPartial = true;
+      else if (!seen.omitted && !seen.unchecked) continue;
       const item =
         f === undefined
           ? skip(aboutPath(path), 'unreadable', 'it is not there any more')
@@ -252,6 +252,7 @@ export class OldChats {
           const item = skip(aboutOf(f), 'not_converted');
           return Promise.resolve(this.#withOmissions(item, seen.omitted));
         }
+        if (seen.unchecked) this.#isOther = true;
         return Promise.resolve(this.#overLimit(f, seen.beyond, seen.unchecked));
       }
       bytes += f.entry.size;
@@ -467,7 +468,7 @@ export class OldChats {
   #unreadFile(item: ReportItem, seen: SeenFile): ReportItem {
     this.sum.leftOut += seen.beyond;
     if (!seen.unchecked) return this.#withOmissions(item, seen.omitted ?? 0);
-    this.#isPartial = true;
+    this.#isOther = true;
     const explained = { ...item, notes: [...item.notes, several(seen.beyond), UNCHECKED] };
     this.#inPart.add(explained);
     return explained;
@@ -495,8 +496,9 @@ export class OldChats {
     }
     const { chats, omitted } = await this.#named(f, talks);
     chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
-    this.#talks.set(entry.path, this.#talksOf(chats));
     const left = Math.max(omitted, this.#p.counted?.get(entry.path)?.omitted ?? 0);
+    // Assigned keys cannot prove that a purge emptied a file with unresolved conversations.
+    this.#talks.set(entry.path, left > 0 ? 'many' : this.#talksOf(chats));
     const item = await take(f, chats.slice(0, room), Math.max(0, chats.length - room), left);
     return this.#withOmissions(item, left);
   }
