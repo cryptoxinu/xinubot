@@ -6,6 +6,7 @@ import XinuProtocol
 import XinuReminders
 import XinuRooms
 import XinuSync
+import XinuVerify
 
 /// The whole app, the same for both platforms: paired or not, locked or open, and covered when it is not in front.
 public struct AppView: View {
@@ -229,7 +230,7 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
-    .onChange(of: client.destination, initial: true) { follow(client.destination) }
+    .onChange(of: destination, initial: true) { follow(destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
@@ -254,12 +255,38 @@ struct WorkspaceView: View {
     !workspace.isInSight || !workspace.isAttended && !roster.isAtWork
   }
 
+  /// After unlock the first roster can still be empty, or from before the phone caught up. Keep the tap in the
+  /// usual place until then, so a newer address can replace it and no lookup outlives this workspace.
+  private var destination: AppLink? {
+    guard case .run? = client.destination else { return client.destination }
+    guard !workspace.isTryOut, !client.isCovered, case .open(let current) = client.phase,
+      current === workspace, roster.isLoaded, workspace.link != .connecting,
+      !workspace.link.isLive || roster.isKnown
+    else { return nil }
+    return client.destination
+  }
+
+  private func waitingCard(for run: RunId, in thread: ThreadId) -> CardId? {
+    guard workspace.link.isLive else { return nil }
+    // The roster names only one run per talk. Another run can also be waiting there.
+    if let known = roster.threads[thread]?.run, known.id == run, known.state != .needsOwner {
+      return nil
+    }
+    // A card can run out before its change arrives. Never guess between two requests in one run.
+    let now = workspace.now().millis
+    let waiting = roster.needs.filter {
+      $0.threadId == thread && $0.runId == run && $0.state == .open && ($0.endsAt ?? .max) > now
+    }
+    return waiting.count == 1 ? waiting.first?.id : nil
+  }
+
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
   /// moment is not answered by it, and goes.
   private func follow(_ link: AppLink?) {
     // They are of the real bots, and the app leaves the try-out for them.
     guard let link, !workspace.isTryOut else { return }
     client.destination = nil
+    if case .run(_, let thread) = link, roster.threads[thread] == nil { return }
     stage.endSigning()
     stage.surface = nil
     stage.open(nil)
@@ -269,6 +296,13 @@ struct WorkspaceView: View {
     case .card(let id, let thread):
       jump = .thread(thread)
       stage.open(id, in: thread)
+    case .run(let run, let thread):
+      jump = .thread(thread)
+      if let card = waitingCard(for: run, in: thread) {
+        stage.open(card, in: thread)
+      } else if desk.panel?.surface == Stage.cardSurface {
+        desk.closePanel()
+      }
     case .device, .phone: jump = .device
     case .mac: jump = .mac
     case .computer(let id): jump = .surface(ComputerSurface.route(id))

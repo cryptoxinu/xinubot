@@ -4,14 +4,13 @@ import SwiftUI
 import WidgetKit
 import XinuShared
 
-/// A run that the owner follows. There is no button in it: a tap opens the talk, where a card is answered. Anybody can
-/// read the lock screen and open the island there, so no title of the work is in either.
+/// Only the app knows which card still waits. Neither the lock screen nor the island gets its text or a button.
 struct TaskActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: TaskActivityAttributes.self) { context in
       LockedTask(context.state, isStale: context.isStale)
         .activityBackgroundTint(Tint.canvas)
-        .widgetURL(Self.link(context.attributes))
+        .widgetURL(Self.link(context))
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) { TaskSign(context.state) }
@@ -26,11 +25,14 @@ struct TaskActivityWidget: Widget {
       } minimal: {
         Image(systemName: context.state.symbol).accessibilityLabel(Text(context.state.words))
       }
-      .widgetURL(Self.link(context.attributes))
+      .widgetURL(Self.link(context))
     }
   }
 
-  private static func link(_ run: TaskActivityAttributes) -> URL? {
-    URL(string: "xinubot://thread/\(run.threadId)")
+  private static func link(_ context: ActivityViewContext<TaskActivityAttributes>) -> URL? {
+    let run = context.attributes
+    let talk = "xinubot://thread/\(run.threadId)"
+    guard !context.isStale, context.state.state == "needs_owner" else { return URL(string: talk) }
+    return URL(string: "\(talk)/run/\(run.runId)")
   }
 }
