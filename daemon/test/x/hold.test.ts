@@ -576,6 +576,42 @@ function retain(x: XDesk, draftId: string, versions: string[]): void {
   x.d.store.tx((tx) => tx.prepare(save).run([JSON.stringify({ versions }), draftId]));
 }
 
+for (const migrated of [false, true]) {
+  test(`x.correction: one misordered group keeps its hold on restart (migrated=${migrated})`, async (t) => {
+    const x = await xDesk(t);
+    const book = new Claims(systemClock);
+    const ids = [
+      '9999999999999999999',
+      '10000000000000000000',
+      '10000000000000000001',
+      '10000000000000000002',
+    ] as const;
+    const [a, b, c, d] = ids;
+    retain(x, (await x.draft('At noon.')).draftId, migrated ? [a, d] : [b, c]);
+    if (migrated) retain(x, (await x.draft('At dawn.')).draftId, [...ids]);
+    x.d.store.tx((tx) => {
+      const insert = tx.prepare(
+        'INSERT INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, ?, 0)',
+      );
+      const order = migrated ? [a, d, b, c] : [b, c, d, a];
+      for (const [i, id] of order.entries()) {
+        insert.run([id, migrated ? a : b, migrated && i > 1 ? i - 1 : i]);
+      }
+      const receipt = (edits: string, postId: string): void => {
+        const ref = { from: 'action', ref: postId } as const;
+        book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
+        book.end(tx, ref, 'posted', postId);
+      };
+      receipt(b, c);
+      if (!migrated) receipt(c, d);
+      const press = { from: 'browser', ref: 'press' } as const;
+      book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: b });
+      book.doubt(tx, press);
+    });
+    checkRestarts(x, book, [...ids]);
+  });
+}
+
 test('x.correction: partial drafts interleave with indexed edits up to the history limit', async (t) => {
   const x = await xDesk(t);
   const book = new Claims(systemClock);

@@ -288,34 +288,43 @@ test('x.review: the first restart keeps a later destination beyond two split cor
 });
 
 test('x.review: the first restart keeps the original before two recovered corrections', async (t) => {
-  await reviewCorrections(await xDesk(t), false);
+  await reviewCorrections(await xDesk(t), 'missing');
 });
 
 test('x.review: a partial draft keeps the newest correction as the confirmed destination', async (t) => {
-  await reviewCorrections(await xDesk(t), true);
+  await reviewCorrections(await xDesk(t), 'partial');
 });
 
-async function reviewCorrections(x: XDesk, partial: boolean): Promise<void> {
+test('x.review: a persisted chain ahead of its original still opens the newest post', async (t) => {
+  await reviewCorrections(await xDesk(t), 'persisted');
+});
+
+async function reviewCorrections(x: XDesk, index: 'missing' | 'partial' | 'persisted'): Promise<void> {
   const first = x.x.add({ by: x.me, text: 'Friday.' });
   const draft = await x.draft('At noon.', { answers: first.id });
   const second = x.x.edit(first.id, 'Saturday.');
   const one = await x.post('Sunday.', { corrects: second.id });
   const third = first.history[2] ?? assert.fail('no correction');
-  const reply = partial ? await x.draft('At dawn.', { answers: third }) : undefined;
+  const reply = index === 'missing' ? undefined : await x.draft('At dawn.', { answers: third });
   const two = await x.post('Monday.', { corrects: third });
   const last = first.history[3] ?? assert.fail('no second correction');
   const purger = x.d.host.port('purger');
   const all = await purger.gather([one.draftId, two.draftId]);
   x.d.store.tx((tx) => purger.begin(tx, all, false));
   await purger.resume();
-  // The index starts with Friday. A retained reply may also name Saturday and Sunday together.
+  // An earlier recovery could put Friday last with both correction receipts already adjacent.
   x.d.store.tx((tx) => {
     if (reply !== undefined) {
       const keep = "UPDATE drafts SET context = json_remove(context, '$.shown.versions[0]') WHERE id = ?";
       tx.prepare(keep).run([reply.draftId]);
     }
-    tx.prepare('DELETE FROM x_post_versions WHERE post_id = ?').run([second.id]);
-    tx.prepare('UPDATE x_post_versions SET revision = revision - 1 WHERE revision > 1').run([]);
+    if (index === 'persisted') {
+      const move = 'UPDATE x_post_versions SET original_id = ?, revision = (revision + 3) % 4';
+      tx.prepare(move).run([second.id]);
+    } else {
+      tx.prepare('DELETE FROM x_post_versions WHERE post_id = ?').run([second.id]);
+      tx.prepare('UPDATE x_post_versions SET revision = revision - 1 WHERE revision > 1').run([]);
+    }
   });
   if (reply !== undefined) {
     const question = "SELECT context -> '$.shown.versions' AS ids FROM drafts WHERE id = ?";
@@ -325,14 +334,59 @@ async function reviewCorrections(x: XDesk, partial: boolean): Promise<void> {
   const rows = x.d.rows('SELECT post_id FROM x_post_versions ORDER BY revision');
   assert.deepEqual(
     rows.map((row) => row['post_id']),
-    [first.id, third, last],
+    index === 'persisted' ? [second.id, third, last, first.id] : [first.id, third, last],
   );
+  await checkDestination(x, draft, first.id, third, last);
+}
+
+test('x.review: overlapping migrated drafts keep the last edit beyond an adjacent receipt', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const draft = await x.draft('At noon.', { answers: first.id });
+  const second = x.x.edit(first.id, 'Saturday.');
+  await x.post('Sunday.', { corrects: second.id });
+  const third = first.history[2] ?? assert.fail('no correction');
+  const last = x.x.edit(third, 'Monday.');
+  const short = await x.draft('At dawn.', { answers: last.id });
+  const full = await x.draft('At dusk.', { answers: last.id });
+  x.d.store.tx((tx) => {
+    const trim = "UPDATE drafts SET context = json_set(context, '$.shown.versions', json(?)) WHERE id = ?";
+    tx.prepare(trim).run([JSON.stringify([first.id, last.id]), short.draftId]);
+    tx.prepare('DELETE FROM x_post_versions').run([]);
+    // Migration 0188 sees the shorter history first, so the last edit keeps revision 1.
+    const insert = tx.prepare(
+      `INSERT OR IGNORE INTO x_post_versions (post_id, original_id, revision, created_at)
+       SELECT v.value, d.context ->> '$.shown.versions[0]', v.key, d.created_at
+       FROM drafts d, json_each(d.context, '$.shown.versions') v WHERE d.id = ?`,
+    );
+    for (const d of [short, full]) insert.run([d.draftId]);
+  });
+  const rows = x.d.rows('SELECT post_id, revision FROM x_post_versions ORDER BY rowid');
+  assert.deepEqual(
+    rows.map((row) => [row['post_id'], row['revision']]),
+    [
+      [first.id, 0],
+      [last.id, 1],
+      [second.id, 1],
+      [third, 2],
+    ],
+  );
+  await checkDestination(x, draft, first.id, third, last.id);
+});
+
+async function checkDestination(
+  x: XDesk,
+  draft: Shown,
+  first: string,
+  third: string,
+  last: string,
+): Promise<void> {
   await x.d.phone.snapshot();
   await x.process();
   await refused(x.open(draft), 'conflict');
   const reviewed = await onPhone(x.d, draft.cardId, 'the newest destination', (c) => c.rev > draft.rev);
   assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, last);
-  await refused(confirmDestination(x, reviewed, first.id), 'conflict');
+  await refused(confirmDestination(x, reviewed, first), 'conflict');
   await refused(confirmDestination(x, reviewed, third), 'conflict');
   const page = await confirmDestination(x, reviewed, last);
   assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last);
