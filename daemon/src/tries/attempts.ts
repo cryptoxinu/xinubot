@@ -4,7 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
-import { short, tell } from './notices.ts';
+import { BLOCK, short, tell } from './notices.ts';
 import type { OwnerAttempts, Tried } from './ports.ts';
 
 const HOUR_MS = 60 * 60_000;
@@ -25,13 +25,15 @@ const WHAT: Readonly<Record<Attempt['kind'], string>> = {
   face_failed: 'was not recognised by Face ID or Touch ID',
   new_device: 'was added as a new device',
   imitator: 'wrote as if they were you',
+  look_alike: 'wrote as if they were somebody you know',
   harmful: 'sent something harmful',
   blocked: 'tried again although you blocked them',
 };
 /** The owner has just said "Not me", a new device has a notice of its own, and one slip of a finger is no try. */
-const isTold = ({ kind, isUrgent }: Tried, count: number): boolean =>
+const isTold = ({ kind, isUrgent, isQuiet }: Tried, count: number): boolean =>
   isUrgent === true ||
-  (!['while_closed', 'blocked', 'new_device'].includes(kind) &&
+  (isQuiet !== true &&
+    !['while_closed', 'blocked', 'new_device'].includes(kind) &&
     (!['wrong_pin', 'face_failed'].includes(kind) || count >= 3));
 
 export class Attempts implements OwnerAttempts {
@@ -80,17 +82,19 @@ export class Attempts implements OwnerAttempts {
     );
   }
 
-  block(t: Tx, id: string, blocked: boolean): void {
+  block(t: Tx, id: string, wanted?: boolean): boolean {
     const row = t.prepare('SELECT way, address FROM owner_attempts WHERE id = ?').get([id]);
     if (row === undefined) throw new XinuError('not_found', 'there is no such try');
     const { way, address } = row;
     if (typeof address !== 'string')
       throw new XinuError('invalid_argument', 'it came from a device of yours. Remove the device instead');
+    const blocked = wanted ?? !this.isBlocked(t, way as RequestWay, address);
     if (blocked)
       t.prepare(
         'INSERT INTO blocked_ways (way, address, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
       ).run([String(way), address, this.#clock.now()]);
     else t.prepare('DELETE FROM blocked_ways WHERE way = ? AND address = ?').run([String(way), address]);
+    return blocked;
   }
 
   list(r: Reader): Attempt[] {
@@ -124,7 +128,7 @@ export class Attempts implements OwnerAttempts {
   }
 
   /** One sentence for the last, and how many there were since the owner looked. */
-  #tell(t: Tx, id: string, { who, kind, way, asked, done }: Tried, count: number): void {
+  #tell(t: Tx, id: string, { who, kind, way, asked, done, line, address }: Tried, count: number): void {
     const open = t
       .prepare(
         `SELECT created_at FROM cards WHERE kind = 'notice' AND state = 'open'
@@ -143,12 +147,9 @@ export class Attempts implements OwnerAttempts {
     const said = asked === undefined ? '' : ` They wrote: “${short(asked)}”.`;
     const more =
       others === 0 ? '' : ` ${others === 1 ? 'One other try' : `${others} other tries`} came since.`;
-    tell(
-      t,
-      'who_tried',
-      `${who} ${WHAT[kind]} ${BY[way]}${times}.${said} ${done}${more} “Who tried” shows it all, and what you can do.`,
-      id,
-    );
+    const first = line ?? `${who} ${WHAT[kind]} ${BY[way]}${times}.${said} ${done}`;
+    const text = `${first}${more} “Who tried” shows it all, and what you can do.`;
+    tell(t, 'who_tried', text, { id, ...(address === undefined ? {} : { button: BLOCK }) });
   }
 
   #tidy(t: Tx, now: number): void {

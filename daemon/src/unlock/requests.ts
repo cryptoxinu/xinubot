@@ -5,8 +5,8 @@ import { Visibility } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
 import { CLOSED_WORDS, WHILE_CLOSED } from '../policy/closed-app.ts';
 import type { Tx } from '../store/index.ts';
-import { type Attempts, BY } from './attempts.ts';
-import { short, tell } from './notices.ts';
+import { BY } from '../tries/attempts.ts';
+import { short, tell } from '../tries/notices.ts';
 import type { Sessions } from './sessions.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -92,12 +92,10 @@ function requestOf(r: Reader, runId: string): Request | null {
 export class Requests {
   readonly #h: () => Host;
   readonly #sessions: Sessions;
-  readonly #attempts: Attempts;
 
-  constructor(o: { host: () => Host; sessions: Sessions; attempts: Attempts }) {
+  constructor(o: { host: () => Host; sessions: Sessions }) {
     this.#h = o.host;
     this.#sessions = o.sessions;
-    this.#attempts = o.attempts;
   }
 
   /** What this device may see: one out of a talk that is private to another device is not there. */
@@ -138,10 +136,12 @@ export class Requests {
     this.#mark(t, q, `denied:${q.way}`);
     for (const action of q.actions) this.#h().port('signals').replaced(t, action);
     for (const run of ended) this.#h().port('linkedRuns').cancelIn(t, run, deviceId);
-    this.#attempts.note(t, {
-      ...{ kind: 'while_closed', way: q.way, who: q.who, deviceId: q.deviceId, asked: q.asks },
-      ...{ messageId: q.id, done: 'You said that it was not you, so it was stopped.' },
-    });
+    this.#h()
+      .optional('ownerAttempts')
+      ?.note(t, {
+        ...{ kind: 'while_closed', way: q.way, who: q.who, deviceId: q.deviceId, asked: q.asks },
+        ...{ messageId: q.id, done: 'You said that it was not you, so it was stopped.' },
+      });
     this.tell(t);
     return { threadId: q.threadId, ended };
   }
@@ -174,7 +174,7 @@ export class Requests {
       all.length === 1
         ? `While your app was closed, ${by}. ${isLate ? 'It still waits' : 'It waits'} for you. ${end}`
         : `${all.length} requests came while your app was closed and wait for you. The last one: ${by}. ${end}`;
-    tell(t, WHILE_CLOSED, text, last.id, isLate ? last.at + DAY_MS : 0);
+    tell(t, WHILE_CLOSED, text, { id: last.id, since: isLate ? last.at + DAY_MS : 0 });
   }
 }
 

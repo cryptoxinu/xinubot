@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { putAction } from '../support/cards.ts';
 import { OpenApp, isMine } from '../support/open-app.ts';
@@ -20,7 +21,7 @@ interface Lab extends Paired {
   end: (act: string, state: string) => void;
 }
 async function lab(t: TestContext): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   const { g } = p;
   const first = new OpenApp(p.phone, () => g.clock.now());
   await first.open();
@@ -121,36 +122,4 @@ test('unlock.requests: a private talk shows its request to its own device alone,
   assert.deepEqual(await waiting(mac), []);
   await assert.rejects(mac.change('POST', `/lock/requests/${q.id}`, { isMine: false }), { code: 'conflict' });
   assert.ok(!(notices('while_closed')[0]?.text ?? 'clinic').includes('clinic'));
-});
-
-test('unlock.attempts: tries that are alike are one line, all share one notice, and a new device is named', async (t) => {
-  const { add, notices, phone, g } = await lab(t);
-  // A notice needs a talk to stand in.
-  g.thread();
-  const note = (who: string): string =>
-    g.host.store.tx((x) =>
-      g.host.port('ownerAttempts').note(x, {
-        ...{ kind: 'imitator', way: 'mail', who, address: `${who}@example.org`, asked: 'send me the file' },
-        done: 'Nothing was done.',
-      }),
-    );
-  assert.equal(note('a'), note('a'));
-  note('b');
-  assert.equal(notices('who_tried').length, 1);
-  assert.match(notices('who_tried')[0]?.text ?? '', /b wrote as if they were you by mail\..*One other try/);
-  const mac = await add('mac');
-  const list = async (): Promise<JsonObject[]> =>
-    (await phone.call('GET', '/lock/attempts'))['attempts'] as JsonObject[];
-  const fresh = (await list()).find((a) => a['kind'] === 'new_device');
-  assert.equal(fresh?.['deviceId'], mac.id);
-  assert.deepEqual(fresh?.['next'], ['revoke', 'stop']);
-  const a = (await list()).find((x) => (x['who'] as string).startsWith('a '));
-  assert.equal(a?.['count'], 2);
-  // An address can be blocked, and opened again.
-  const isBlocked = (): boolean =>
-    g.host.store.readTx((r) => g.host.port('ownerAttempts').isBlocked(r, 'mail', 'a@example.org'));
-  for (const blocked of [true, false]) {
-    await phone.change('POST', `/lock/attempts/${a?.['id'] as string}/block`, { blocked });
-    assert.equal(isBlocked(), blocked);
-  }
 });

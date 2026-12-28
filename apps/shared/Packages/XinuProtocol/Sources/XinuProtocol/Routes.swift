@@ -2447,11 +2447,12 @@ public struct Attempt: Codable, Sendable, Equatable {
     case faceFailed
     case newDevice
     case imitator
+    case lookAlike
     case harmful
     case blocked
     case unknown(String)
 
-    public static let known: [Self] = [.whileClosed, .wrongPin, .faceFailed, .newDevice, .imitator, .harmful, .blocked]
+    public static let known: [Self] = [.whileClosed, .wrongPin, .faceFailed, .newDevice, .imitator, .lookAlike, .harmful, .blocked]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2460,6 +2461,7 @@ public struct Attempt: Codable, Sendable, Equatable {
       case "face_failed": self = .faceFailed
       case "new_device": self = .newDevice
       case "imitator": self = .imitator
+      case "look_alike": self = .lookAlike
       case "harmful": self = .harmful
       case "blocked": self = .blocked
       default: self = .unknown(rawValue)
@@ -2473,6 +2475,7 @@ public struct Attempt: Codable, Sendable, Equatable {
       case .faceFailed: "face_failed"
       case .newDevice: "new_device"
       case .imitator: "imitator"
+      case .lookAlike: "look_alike"
       case .harmful: "harmful"
       case .blocked: "blocked"
       case .unknown(let value): value

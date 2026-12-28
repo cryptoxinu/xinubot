@@ -1,6 +1,4 @@
 import type {
-  AttemptsAnswer,
-  BlockRequest,
   ClosedAnswerRequest,
   ClosedRequests,
   FaceFailedRequest,
@@ -27,7 +25,6 @@ import type { CallContext } from '../ports.ts';
 import type { RouteId } from '@xinu/proto';
 import { type RouteHandler, type RouteInput, mount as mountRoute } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import type { Attempts } from './attempts.ts';
 import type { Hashed, Pin, Tried } from './pin.ts';
 import { endPaused } from './paused.ts';
 import type { Requests } from './requests.ts';
@@ -39,7 +36,6 @@ export interface LockParts {
   host: () => Host;
   sessions: Sessions;
   pin: Pin;
-  attempts: Attempts;
   requests: Requests;
 }
 
@@ -83,7 +79,7 @@ function mount<Q extends RouteInput, R>(route: RouteId, r: RouteHandler<Q, R>): 
 /** The lock of the owner's apps: sessions, the PIN, what waits, and who tried (R-703, R-704). */
 export function mountLock(p: LockParts): void {
   const h = p.host;
-  const { sessions, pin, attempts, requests } = p;
+  const { sessions, pin, requests } = p;
   const ok: { status: number; response: JsonObject } = { status: 200, response: {} };
   const noted = (t: Tx, body: JsonObject): void => {
     h().port('audit').append(t, { kind: 'policy', body });
@@ -100,13 +96,15 @@ export function mountLock(p: LockParts): void {
     ) {
       const isLocked = said.state === 'locked';
       if (isLocked) sessions.endAll(t, deviceId, 'locked');
-      attempts.note(t, {
-        ...{ kind: 'wrong_pin', way: 'app', who: nameOf(t, deviceId), deviceId },
-        done: isLocked
-          ? 'That device is locked now. Your other device or your recovery key opens it.'
-          : 'The app stayed closed.',
-        ...(isLocked ? { isUrgent: true } : {}),
-      });
+      h()
+        .optional('ownerAttempts')
+        ?.note(t, {
+          ...{ kind: 'wrong_pin', way: 'app', who: nameOf(t, deviceId), deviceId },
+          done: isLocked
+            ? 'That device is locked now. Your other device or your recovery key opens it.'
+            : 'The app stayed closed.',
+          ...(isLocked ? { isUrgent: true } : {}),
+        });
     }
     return said;
   }
@@ -310,11 +308,13 @@ export function mountLock(p: LockParts): void {
 
   mount<RouteInput<FaceFailedRequest>, JsonObject>('POST /lock/face-failed', {
     handle(t, { body: { requestId } }, { deviceId }) {
-      attempts.note(t, {
-        ...{ kind: 'face_failed', way: requestId === undefined ? 'app' : 'notice', deviceId },
-        who: nameOf(t, deviceId),
-        done: requestId === undefined ? 'The app stayed closed.' : 'The request was not carried out.',
-      });
+      h()
+        .optional('ownerAttempts')
+        ?.note(t, {
+          ...{ kind: 'face_failed', way: requestId === undefined ? 'app' : 'notice', deviceId },
+          who: nameOf(t, deviceId),
+          done: requestId === undefined ? 'The app stayed closed.' : 'The request was not carried out.',
+        });
       return ok;
     },
   });
@@ -344,16 +344,4 @@ export function mountLock(p: LockParts): void {
       present: (_, { threadId }) => ({ threadId }),
     },
   );
-
-  mount<RouteInput, AttemptsAnswer>('GET /lock/attempts', {
-    handle: (t) => ({ status: 200, response: { attempts: attempts.list(t) } }),
-  });
-  mount<RouteInput<BlockRequest>, JsonObject>('POST /lock/attempts/{id}/block', {
-    handle(t, { params, body: { blocked } }, { deviceId }) {
-      const id = params['id'] ?? '';
-      attempts.block(t, id, blocked);
-      noted(t, { lock: blocked ? 'blocked' : 'unblocked', try: id, deviceId });
-      return ok;
-    },
-  });
 }
