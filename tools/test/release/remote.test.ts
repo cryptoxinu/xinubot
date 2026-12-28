@@ -148,7 +148,10 @@ test('release.remote: a withdrawal survives a fresh reader and a failed change o
     'releases/tags/mac-v0.2.0': marked,
     'PATCH releases/1': {},
   });
-  assert.deepEqual(fresh.it.releases().map((r) => r.isWithdrawn), [true, undefined]);
+  assert.deepEqual(
+    fresh.it.releases().map((r) => r.isWithdrawn),
+    [true, undefined],
+  );
   fresh.it.withdraw('0.2.0', '0.1.0');
   assert.deepEqual(fresh.sent, sent);
 });
