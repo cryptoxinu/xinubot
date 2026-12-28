@@ -83,7 +83,8 @@ export function restOnNewCard(
   // A continuation answers the last post that stands. Without its id the rest starts a new series.
   const reply = target.channel === 'x' ? target.replyTo : undefined;
   const previous = texts[q.stands - 1];
-  const context = without(d.context, 'canSend', 'thread', 'conversation', 'shown');
+  // The original draft keeps the restore history for all parts. A second copy would warn twice.
+  const context = without(d.context, 'canSend', 'thread', 'conversation', 'shown', 'was');
   const about =
     reply === undefined || previous === undefined
       ? {}

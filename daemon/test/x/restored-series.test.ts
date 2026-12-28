@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject, PrepareAnswer, XLookedAnswer, XTarget } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
@@ -18,7 +18,17 @@ import { tempRoot } from '../support/temp-store.ts';
 import { rested, resume } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { X_CLIENT, says, signInX } from '../support/x-daemon.ts';
-import { drafts, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
+import {
+  UNDO_MS,
+  drafts,
+  isPosting,
+  postings,
+  refused,
+  settle,
+  sign,
+  standing,
+  xDesk,
+} from '../support/x-desk.ts';
 
 const FIRST = 'The gates open at noon.';
 const SECOND = 'Bring a picnic.';
@@ -57,7 +67,7 @@ test('x.restored_series: another restore keeps the whole draft and each post onc
   assert.doesNotMatch(String(row?.['was']), /gates|picnic/i);
 });
 
-test('x.restored_series: after a backup, publication and restore, a new request for post two needs a signed warning', async (t) => {
+async function restoreSeries(t: TestContext, when: 'open' | 'sending') {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
@@ -65,10 +75,29 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   const { account } = x;
   const s = await x.draft(SERIES);
   assert.equal(s.actionId, undefined);
-  await x.d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
-  const [set = ''] = (await rested(x.d)).sets.map((one) => one.name);
-  await x.d.host.port('backupService').idle();
-  await x.tap(s);
+  const backup = async (): Promise<string> => {
+    await x.d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+    const [set = ''] = (await rested(x.d)).sets.map((one) => one.name);
+    await x.d.host.port('backupService').idle();
+    return set;
+  };
+  let set: string;
+  if (when === 'open') {
+    set = await backup();
+    await x.tap(s);
+  } else {
+    const answer = Promise.withResolvers<void>();
+    x.x.before = (r) => (isPosting(r) ? answer.promise : Promise.resolve());
+    try {
+      const p = await x.tap(s);
+      await x.d.waited(UNDO_MS);
+      await until('the first post is on its way', () => postings(x.x) === 1);
+      assert.equal(x.stateOf(p.actionId), 'dispatched');
+      set = await backup();
+    } finally {
+      answer.resolve();
+    }
+  }
   await x.out();
   assert.deepEqual(standing(x), [FIRST, SECOND]);
   await x.d.host.port('backupService').idle();
@@ -115,10 +144,23 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   );
   const rev = seen.drafts[0]?.rev;
   assert.ok(rev !== undefined);
-  const right = { epoch: seen.epoch, there: [s.draftId], revs: [rev] };
-  const said = (await phone.change('POST', path, { right })) as unknown as XLookedAnswer;
-  assert.equal(said.looked, true);
-  assert.equal(d.rows('SELECT state FROM drafts WHERE id = ?', s.draftId)[0]?.['state'], 'sent');
+  assert.equal(seen.drafts[0]?.text, SERIES);
+  const members = () =>
+    d.rows(
+      'SELECT a.id, a.state FROM send_series s JOIN actions a ON a.id = s.action_id WHERE s.draft_id = ? ORDER BY s.n',
+      s.draftId,
+    );
+  if (when === 'sending') {
+    assert.deepEqual(
+      members().map((m) => m['state']),
+      ['unconfirmed', 'expired'],
+    );
+  }
+  const review = async (posted: boolean): Promise<void> => {
+    const right = { epoch: seen.epoch, there: posted ? [s.draftId] : [], revs: posted ? [rev] : [] };
+    const said = (await phone.change('POST', path, { right })) as unknown as XLookedAnswer;
+    assert.equal(said.looked, true);
+  };
 
   const prepare = async (text: string): Promise<PrepareAnswer> => {
     const thread = await d.thread();
@@ -144,6 +186,14 @@ test('x.restored_series: after a backup, publication and restore, a new request 
     const body = { rev: card.rev, text, target: card.target as unknown as JsonObject };
     return (await phone.change('POST', `/drafts/${card.draftId}/prepare`, body)) as unknown as PrepareAnswer;
   };
+  return { d, x, account, s, members, review, prepare };
+}
+
+async function reportedSeries(t: TestContext, when: 'open' | 'sending'): Promise<void> {
+  const { d, x, account, s, members, review, prepare } = await restoreSeries(t, when);
+  await review(true);
+  assert.equal(d.rows('SELECT state FROM drafts WHERE id = ?', s.draftId)[0]?.['state'], 'sent');
+  const remaining = d.rows("SELECT id FROM drafts WHERE account_id = ? AND state = 'open'", account);
   const again = await prepare(SECOND);
   assert.deepEqual(
     again.earlier.map((one) => one.state),
@@ -152,6 +202,26 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   );
   assert.equal(again.floor, true);
   await refused(sign(d, { ...again, earlier: [] }), 'approval_mismatch');
+  const [sent] = d.rows(
+    'SELECT body FROM cards WHERE id = (SELECT card_id FROM drafts WHERE id = ?)',
+    s.draftId,
+  );
+  const card = JSON.parse(String(sent?.['body'])) as DraftCard;
+  assert.deepEqual(
+    card.x?.posts.map((p) => [p.text, p.state]),
+    [
+      [FIRST, 'stands'],
+      [SECOND, 'stands'],
+    ],
+  );
+  if (when === 'sending') {
+    assert.deepEqual(
+      members().map((m) => m['state']),
+      ['confirmed', 'expired'],
+    );
+    assert.deepEqual(remaining, []);
+    assert.equal(d.rows("SELECT ref FROM x_holds WHERE state <> 'ended'").length, 0);
+  }
   assert.deepEqual((await prepare(OTHER)).earlier, []);
   assert.deepEqual(copies(d, 'another-account', SECOND), []);
   for (const text of [SERIES, FIRST, SECOND]) {
@@ -165,6 +235,35 @@ test('x.restored_series: after a backup, publication and restore, a new request 
       ['dup.unresolved'],
     );
   }
+  assert.equal(postings(x.x), 2);
+  await d.stop();
+}
+
+test('x.restored_series: after a backup, publication and restore, a new request for post two needs a signed warning', async (t) => {
+  await reportedSeries(t, 'open');
+});
+
+test('x.restored_series: reporting the whole series after a backup during dispatch covers post two', async (t) => {
+  await reportedSeries(t, 'sending');
+});
+
+test('x.restored_series: resolving only the first action leaves post two in doubt after a backup during dispatch', async (t) => {
+  const { d, x, account, members, review, prepare } = await restoreSeries(t, 'sending');
+  await review(false);
+  await settle(d, String(members()[0]?.['id']), 'confirmed');
+  const rest = d.rows("SELECT id FROM drafts WHERE account_id = ? AND state = 'open'", account);
+  assert.equal(rest.length, 1);
+  const again = await prepare(SECOND);
+  assert.deepEqual(
+    again.earlier.map((one) => one.state),
+    ['expired'],
+    'post two must retain its restore warning without a report',
+  );
+  assert.deepEqual(
+    copies(d, account, SECOND).map((c) => c.rule),
+    ['dup.unresolved'],
+  );
+  assert.equal(d.rows('SELECT id FROM handoffs').length, 0);
   assert.equal(postings(x.x), 2);
   await d.stop();
 });

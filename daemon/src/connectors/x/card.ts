@@ -41,8 +41,8 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
     if (all.length === 0) return [];
     return [`This draws on what is private: ${all.join(', ')}. Everybody can read a post.`];
   }
-  function stateOf(r: Reader, actionId: string | undefined, isGoing: boolean): XPostState {
-    if (actionId === undefined || !isGoing) return 'waits';
+  function stateOf(r: Reader, actionId: string | undefined): XPostState {
+    if (actionId === undefined) return 'waits';
     const state = r.prepare('SELECT state FROM actions WHERE id = ?').get([actionId])?.['state'];
     return BECAME.get(String(state)) ?? 'waits';
   }
@@ -95,7 +95,8 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
         const id = ids[n];
         const postId = id === undefined ? null : p.claims.postOf(r, id);
         return {
-          ...{ ...one, state: stateOf(r, id, ids.length > 0) },
+          // Anything left to send has its own card. A reported series can stand even with expired actions.
+          ...{ ...one, state: d.state === 'sent' && parts.length > 1 ? 'stands' : stateOf(r, id) },
           ...(postId === null || handle === undefined ? {} : { url: postUrl(handle, postId) }),
         };
       }),
