@@ -32,7 +32,9 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:kept
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: pnpm check:released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm check:released --published
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -49,11 +51,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup
+      - name: List published builds before selecting predecessors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm --silent kept versions > "$RUNNER_TEMP/versions"
       - name: The oldest release and the two newest
         # Stops at a failure in front of a pipe too.
         shell: bash
         run: |
-          versions=$(pnpm --silent kept versions | { grep -vx "${GITHUB_REF_NAME#*/}" || true; })
+          versions=$(awk -v current="${GITHUB_REF_NAME#*/}" '$0 != current' "$RUNNER_TEMP/versions")
           for version in $({ head -2 <<< "$versions"; tail -1 <<< "$versions"; } | sort -u); do
             older="$RUNNER_TEMP/older-$version"
             way="$RUNNER_TEMP/way-$version"
@@ -76,11 +82,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup
+      - name: List published builds before selecting predecessors
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm --silent kept versions > "$RUNNER_TEMP/versions"
       - name: Each reads what the other says
         # Stops at a failure in front of a pipe too.
         shell: bash
         run: |
-          versions=$(pnpm --silent kept versions | { grep -vx "${GITHUB_REF_NAME#*/}" || true; } | head -2)
+          versions=$(awk -v current="${GITHUB_REF_NAME#*/}" '$0 != current && ++n <= 2' "$RUNNER_TEMP/versions")
           reads() {
             XINU_SAID="$2" swift test --package-path "$1/apps/shared/Packages/XinuProtocol" \
               --scratch-path "$3" --filter ReadsWhatIsSaid | tee "$RUNNER_TEMP/reads.txt"

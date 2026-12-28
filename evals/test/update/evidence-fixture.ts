@@ -6,7 +6,6 @@ import {
   APPS,
   type App,
   BUILDS,
-  LOGS,
   PERMISSIONS,
   PLACES,
   PROGRAMS,
@@ -50,6 +49,14 @@ export function stepsOf(workflow: string, job: string): string[] {
   const { jobs } = parsed(workflow) as { jobs: Record<string, { steps: Step[] }> };
   return (jobs[job]?.steps ?? []).map((s) => s.uses ?? s.run?.split('\n')[0] ?? '');
 }
+
+/**
+ * The jobs of `release-mac.yml` whose logs have to be clean. They stand here as words, so that a job that the check forgets
+ * is missing here only when somebody has taken it out by hand.
+ */
+export const LOGS = [
+  ...['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app', 'publish'],
+] as const;
 
 /** The evidence of a release in which all is right, by its id. The head of each piece is not in it. */
 export const evidenceOf = (o: About): Record<string, Body> => ({
