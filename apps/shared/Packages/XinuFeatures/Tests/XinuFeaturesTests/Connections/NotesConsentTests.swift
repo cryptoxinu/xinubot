@@ -1,4 +1,5 @@
 import Testing
+import XinuDemo
 import XinuProtocol
 import XinuSync
 

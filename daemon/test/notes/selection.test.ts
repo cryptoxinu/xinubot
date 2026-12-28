@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ConnectionChoice } from '@xinu/proto';
+import type { ConnectionChoice, PolicyPendingAnswer } from '@xinu/proto';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
   CLOUD,
@@ -9,6 +9,7 @@ import {
   PLAIN,
   WORK,
   type NotesDesk,
+  allow,
   look,
   notesDesk,
   works,
@@ -29,6 +30,10 @@ const scope = (x: NotesDesk) => ({
   accounts: [named(CLOUD)],
   folders: [named(HOUSE)],
 });
+const stage = async (x: NotesDesk, id: string, value: ReturnType<typeof scope>) => {
+  const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
+  return (await x.d.phone.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
+};
 
 test('notes.before_signing: the owner chooses among accounts and their folders before any proposal', async (t) => {
   const x = await notesDesk(t);
@@ -151,14 +156,90 @@ test('notes.repair_first: a folder that disappears under the first signature can
   const { id } = await x.phone.add('apple_notes', 'personal');
   await look(x, id);
   assert.ok((await choices(x, id)).some((c) => c.id === HOUSE.id));
+  const pending = await stage(x, id, scope(x));
+  assert.match(pending.diff, /Only this folder counts: "House"\./);
+  assert.equal(current(x, id), null);
   x.mac.folders = [PLAIN];
-  await signs(x, { kind: 'thing_setting', key: notesKey(id), value: scope(x) });
+  await allow(x, pending);
   await until(() => x.d.lines.some((l) => l.includes('notes.after_signature')), 'the proof failed');
+  assert.deepEqual(x.mac.asked.at(-1)?.folders, [HOUSE.id]);
+  assert.equal((await x.phone.view(id))?.reason, 'setup_incomplete');
   assert.equal((await look(x, id)).step?.n, 2);
   assert.equal((await x.phone.view(id))?.pendingId, undefined);
   assert.deepEqual(current(x, id), scope(x));
+  assert.deepEqual(
+    (await choices(x, id)).filter((c) => c.access === 'read').map((c) => c.id),
+    [CLOUD.id],
+  );
   const value = { ...scope(x), folders: [named(PLAIN)] };
-  await signs(x, { kind: 'thing_setting', key: notesKey(id), value });
+  await allow(x, await stage(x, id, value));
+  await works(x, id);
+  assert.deepEqual(x.mac.asked.at(-1)?.folders, [PLAIN.id]);
+  assert.deepEqual(current(x, id), value);
+});
+
+test('notes.same_name: the account travels with the chosen folder through the sheet and proof', async (t) => {
+  const x = await notesDesk(t);
+  x.mac.accounts.push(OFFICE);
+  x.mac.folders = [
+    { ...HOUSE, name: 'Receipts' },
+    { ...WORK, name: ' Receipts\n' },
+  ];
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  await look(x, id);
+  const rows = await choices(x, id);
+  const title = (folder: string) => rows.find((c) => c.id === folder)?.title ?? assert.fail();
+  assert.equal(title(HOUSE.id), 'Receipts (iCloud)');
+  assert.equal(title(WORK.id), 'Receipts (Exchange)');
+  const value = {
+    ...scope(x),
+    accounts: [named(OFFICE)],
+    folders: [{ id: WORK.id, name: title(WORK.id) }],
+  };
+  await assert.rejects(stage(x, id, { ...value, folders: [{ id: HOUSE.id, name: title(WORK.id) }] }), {
+    code: 'invalid_argument',
+  });
+  const pending = await stage(x, id, value);
+  assert.match(pending.diff, /Only this folder counts: "Receipts \(Exchange\)"\./);
+  assert.doesNotMatch(pending.diff, /iCloud/);
+  await allow(x, pending);
   await works(x, id);
   assert.deepEqual(current(x, id), value);
+  assert.deepEqual(x.mac.asked.at(-1)?.accounts, [OFFICE.id]);
+  assert.deepEqual(x.mac.asked.at(-1)?.folders, [WORK.id]);
+});
+
+test('notes.ambiguous: names that look alike on the sheet cannot grant either id', async (t) => {
+  const x = await notesDesk(t);
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  await look(x, id);
+  for (const [a, b] of [
+    ['Receipts', 'Receipts'],
+    ['June\t2025', 'June 2025'],
+    ['Cafe\u0301', 'Café'],
+    ['Sam"s', "Sam's"],
+    ['a'.repeat(120) + '1', 'a'.repeat(120) + '2'],
+    ['https://one.example/reset-password', 'https://two.example/reset-password'],
+  ] as const) {
+    x.mac.folders = [
+      { ...PLAIN, name: a },
+      { ...HOUSE, name: b },
+    ];
+    const rows = (await choices(x, id)).slice(2);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]?.title, rows[1]?.title);
+    for (const row of rows) {
+      assert.doesNotMatch(row.title, /x-coredata|https:|example/);
+      assert.equal(row.kind, `ambiguous_folder:${CLOUD.id}`);
+      const value = { ...scope(x), folders: [{ id: row.id, name: row.title }] };
+      await assert.rejects(stage(x, id, value), { code: 'invalid_argument' });
+    }
+  }
+  x.mac.folders = [PLAIN, HOUSE];
+  x.mac.accounts.push({ ...OFFICE, name: 'iCloud\n' });
+  const accounts = (await choices(x, id)).filter((c) => c.kind === 'ambiguous_account');
+  assert.deepEqual(accounts.map((a) => a.id), [CLOUD.id, OFFICE.id]);
+  await assert.rejects(stage(x, id, scope(x)), { code: 'invalid_argument' });
+  assert.equal(current(x, id), null);
+  assert.equal((await x.phone.view(id))?.pendingId, undefined);
 });

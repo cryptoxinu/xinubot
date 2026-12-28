@@ -320,3 +320,15 @@ test('notes.never_written: there is no way to make or change a note, and a text 
   for (const op of Object.values(tool?.operations ?? {}))
     assert.ok(op.effect === 'read' || op.effect === 'internal_write');
 });
+
+test('notes.choose_ambiguous: a card cannot single out one of two identical folders by id', async (t) => {
+  const x = await notesDesk(t);
+  await connectNotes(x);
+  x.mac.folders = [HOUSE, { ...PLAIN, name: HOUSE.name }];
+  const heard = await run(x, [
+    notes('choose', { folders: [HOUSE.id] }),
+    notes('choose', { folders: [HOUSE.name] }),
+  ]);
+  for (const said of heard) assert.match(said, /rename/i);
+  assert.deepEqual(x.d.rows("SELECT body FROM cards WHERE kind = 'proposal'"), []);
+});
