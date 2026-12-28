@@ -91,6 +91,8 @@ public struct CardStatus: Sendable, Equatable {
   public var action: ActionState?
   /// Why the daemon refused the last answer.
   public var refusal: ErrorCode?
+  /// The edit itself, so an editor can tell a refusal of its save from one of another tap.
+  public var refusedEdit: OutboxItem?
   /// The owner said no here, and the answer of another device was first.
   public var saidNo: Bool
   public var canApprove: Bool

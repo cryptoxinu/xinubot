@@ -384,7 +384,7 @@ private struct DraftEditor: View {
           }
         }
         files
-        if typing.needsXReview(model.draft) {
+        if typing.afterRefusal(context.status).needsXReview(model.draft) {
           NoteLine(symbol: "arrow.clockwise", text: Text("Save changes to review this post again."))
         } else if let x = model.draft.x {
           XSays(x: x)
@@ -402,11 +402,16 @@ private struct DraftEditor: View {
         Pill(
           "Save changes", actions.contains { $0.style == .main } ? .pale : .main,
           size: .large, id: "draft.save"
-        ) { save() }
-        .disabled(!isChanged)
+        ) {
+          if let edit = typing.edit(model, context.status) { context.perform(edit) }
+        }
+        .disabled(!typing.isChanged(model.draft))
         context.draftActions(actions).disabled(!hasRead)
       }
       .onChange(of: model.draft) { _, draft in typing.meet(draft) }
+      .onChange(of: hasRead ? context.status.refusedEdit : nil, initial: true) { _, _ in
+        typing = typing.afterRefusal(context.status)
+      }
       .onChange(of: typing.kept) { _, words in half.keep(words) }
       .task {
         if let before = await half.read() { typing.goOn(from: before) }
@@ -453,31 +458,32 @@ private struct DraftEditor: View {
     status.fillsInMessages = context.stage.host.fillsInMessages
     return typing.actions(model.card, status, catalog: context.stage.catalog)
   }
+}
 
-  private var newTarget: SendTarget { typing.target(of: model.draft) }
-
-  private var isChanged: Bool {
-    if case .x = model.draft.target {
-      return !typing.now.text.utf8.elementsEqual(model.draft.text.utf8)
-        || newTarget != model.draft.target
+extension DraftTyping {
+  func isChanged(_ draft: DraftCard) -> Bool {
+    if case .x = draft.target {
+      return !now.text.utf8.elementsEqual(draft.text.utf8) || target(of: draft) != draft.target
     }
-    return typing.now.text != model.draft.text || newTarget != model.draft.target
+    return now.text != draft.text || target(of: draft) != draft.target
   }
 
-  private func save() {
-    typing.submitting(rev: model.draft.rev)
-    if case .x = model.draft.target, !isChanged || typing.now.text.isEmpty { return }
+  mutating func edit(_ model: DraftModule.Model, _ status: CardStatus) -> ActionEffect? {
+    submitting(rev: model.draft.rev, after: status.refusedEdit?.id)
+    if case .x = model.draft.target, !isChanged(model.draft) || now.text.isEmpty { return nil }
     var fields: JSONObject = [
-      "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
+      "rev": .integer(Int64(model.draft.rev)), "text": .string(now.text),
     ]
-    let target = newTarget
-    if target != model.draft.target, let data = try? JSONEncoder().encode(target),
+    let changed = target(of: model.draft)
+    if changed != model.draft.target, let data = try? JSONEncoder().encode(changed),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     {
       fields["target"] = value
-      if let mail, mail.replyTo == nil { fields["subject"] = .string(typing.now.subject) }
+      if case .mail(let mail) = changed, mail.replyTo == nil {
+        fields["subject"] = .string(now.subject)
+      }
     }
-    context.perform(model.card.answer("edit", fields))
+    return model.card.answer("edit", fields)
   }
 }
 
