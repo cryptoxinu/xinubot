@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DigestCard, Json, JsonObject } from '@xinu/proto';
 import { setAccess } from '../../src/connectors/slack/access.ts';
 import { changeRow } from '../../src/connections/rows.ts';
+import type { GateInput } from '../../src/scheduler/registries.ts';
 import { stateOf } from '../../src/scheduler/occurrences.ts';
 import { threadOfRef } from '../../src/connectors/slack/digest.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
@@ -458,6 +459,52 @@ test('digest.uncertain: a refused membership check cannot settle or discard a ca
   );
 });
 
+function startGate(x: SlackTest, state: Json | undefined): GateInput {
+  const occurrenceId = x.newId('occ');
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, started_at, created_at)
+       VALUES (?, 'primary', 'missed', 'check', 0, 'due', 1, 0)`,
+    ).run([occurrenceId]);
+    tx.prepare(
+      "INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)",
+    ).run([JSON.stringify(state)]);
+  });
+  return {
+    ...{ v: 1, bot: 'primary', automation: 'missed', occurrenceId },
+    ...{ dueAt: x.clock.now(), now: x.clock.now(), state: state ?? null, events: [] },
+  };
+}
+
+for (const method of ['users.conversations', 'conversations.info']) {
+  test(`digest.cancel_gate: a late ${method} answer leaves access and the cursor unchanged`, async (t) => {
+    const { x, account } = await ready(t);
+    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+    x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
+    const config = x.account(account).config;
+    const channels = ['C0TEAM'];
+    const before = await unread(x, account, null, { channels });
+    const input = startGate(x, before.state);
+    const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+    room.members = [DANA];
+    if (method === 'conversations.info')
+      x.web.set('slack.com/api/users.conversations', {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, channels: [null] }),
+      });
+    x.there.before = (asked) => {
+      if (asked === method)
+        x.tx((tx) => tx.prepare("UPDATE occurrences SET state = 'skipped' WHERE id = ?").run([input.occurrenceId]));
+    };
+    const check = x.slackPort.unread.gate(input, { account, channels });
+    const [result] = await Promise.allSettled([x.soon(check)]);
+    assert.deepEqual(x.account(account).config, config);
+    assert.deepEqual(x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })), before.state);
+    assert.equal(result.status, 'rejected');
+    assert.equal((result.reason as { code: string }).code, 'superseded');
+  });
+}
+
 test('digest.rejoin: a previous reopening no longer counts after departure with read access', async (t) => {
   const { x, account } = await ready(t);
   x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
@@ -465,7 +512,9 @@ test('digest.rejoin: a previous reopening no longer counts after departure with 
   const before = await unread(x, account);
   const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
   room.members = [DANA];
-  const away = await unread(x, account, before.state ?? null);
+  const input = startGate(x, before.state);
+  const away = await x.soon(x.slackPort.unread.gate(input, { account }));
+  assert.deepEqual(x.account(account).config['reopened'], {});
   x.there.say('C0TEAM', DANA, 'While away');
   await x.clock.advance(MINUTE);
   room.members.push(OWNER);
@@ -624,7 +673,7 @@ for (const [answer, body] of Object.entries({
   incomplete: { ok: true, channel: { id: 'C0TEAM', is_channel: true } },
   malformed: { ok: true, channel: { id: 'C0TEAM', is_member: 'false' } },
 })) {
-  test(`digest.restart_uncertain: a ${answer} channel leaves the message unread for retry`, async (t) => {
+  test(`digest.restart_uncertain: ${answer} channel data leaves the message unread for retry`, async (t) => {
     const { x, account } = await ready(t);
     x.there.say('C0TEAM', DANA, '<@U0SAM> Still unread');
     const { state } = await unread(x, account, null, { channels: ['C0TEAM'] });
@@ -688,16 +737,7 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
   const other = x.there.rooms.get('C82002') ?? assert.fail();
   const channels = [room.id, other.id, 'C82001', 'D0DANA'];
   const before = await unread(x, account, null, { channels });
-  const occurrenceId = x.newId('occ');
-  x.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, started_at, created_at)
-       VALUES (?, 'primary', 'missed', 'check', 0, 'due', 1, 0)`,
-    ).run([occurrenceId]);
-    tx.prepare(
-      "INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)",
-    ).run([JSON.stringify(before.state)]);
-  });
+  const input = startGate(x, before.state);
   room.members = [DANA];
   other.members = [DANA];
   for (const id of channels) x.there.say(id, DANA, '<@U0SAM> Are you there?');
@@ -705,13 +745,7 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
     if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
       x.there.refuse({ error: 'unknown_error' });
   };
-  const check = x.slackPort.unread.gate(
-    {
-      ...{ v: 1, bot: 'primary', automation: 'missed', occurrenceId },
-      ...{ dueAt: x.clock.now(), now: x.clock.now(), state: before.state ?? null, events: [] },
-    },
-    { account, channels },
-  );
+  const check = x.slackPort.unread.gate(input, { account, channels });
   await assert.rejects(x.soon(check), { code: 'provider_error' });
   x.there.mends();
   room.members.push(OWNER);
