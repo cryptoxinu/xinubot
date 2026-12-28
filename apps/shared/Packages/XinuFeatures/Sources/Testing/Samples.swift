@@ -300,6 +300,32 @@
       return .draft(body)
     }
 
+    /// A post in a shared conversation in which nobody has posted from here before.
+    public static func post(
+      _ text: String = "@channel The key is at the front desk.", place: String = "#team"
+    ) -> CardRecord.Body {
+      let target = SlackTarget(
+        account: "acc_01JZ0000000000000000000002", conversation: "C0TEAM", audienceDigest: "",
+        attachments: [])
+      let calls = "@channel calls everyone in \(place)."
+      let company = "2 people from other companies read \(place)."
+      let first = "This is the first post from Xinu Bot in \(place)."
+      guard
+        case .draft(var body) = draft(
+          text, target: .slack(target), flags: [], warnings: [calls, company, first])
+      else { return draft() }
+      body.recipients = [RecipientName(handle: "C0TEAM", name: place)]
+      body.voiceReason = "as you write to colleagues"
+      body.withSignature = false
+      body.facts = [
+        DraftFact(kind: .callsEveryone, text: calls, place: place, words: ["@channel"]),
+        DraftFact(kind: .otherCompany, text: company, count: 2, place: place),
+        DraftFact(kind: .firstPost, text: first, place: place),
+        DraftFact(kind: .readers, text: "14 other people read \(place).", count: 14, place: place),
+      ]
+      return .draft(body)
+    }
+
     /// Code took the reader for a customer, and the address may be that of somebody known.
     public static var askingDraft: CardRecord.Body {
       guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
@@ -1112,6 +1138,7 @@
           Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
           Self.draft(
             state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+          Self.post(), Self.post(long, place: trick),
           Self.textMessage(canSend: .unsupported),
           Self.textMessage(
             state: .handedOff,

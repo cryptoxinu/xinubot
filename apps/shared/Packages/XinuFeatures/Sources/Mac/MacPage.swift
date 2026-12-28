@@ -138,8 +138,11 @@ struct MacPage: View {
         .padding(.horizontal, Space.page).frame(minHeight: Size.touch)
         if showsAll {
           ForEach(fine) { part in
-            StepRow(Text(verbatim: part.title), .done, bot: face)
-              .padding(.horizontal, Space.page).padding(.vertical, Space.tight)
+            StepRow(
+              Text(verbatim: part.title), .done, note: part.line.map { Text(verbatim: $0) },
+              bot: face
+            )
+            .padding(.horizontal, Space.page).padding(.vertical, Space.tight)
           }
         }
       }

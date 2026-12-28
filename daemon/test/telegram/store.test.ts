@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { expire } from '../../src/connectors/telegram/bot/age.ts';
 import type { BotMessage } from '../../src/connectors/telegram/bot/methods.ts';
+import { telegramPlace } from '../../src/connectors/telegram/bot/purge.ts';
 import {
+  chatRef,
   chatsIn,
   digestsOf,
   dropDeleted,
   dropMessages,
   editMessage,
-  expire,
+  hasWithheld,
   keepMessage,
   lastFromThem,
   messagesIn,
   messagesSince,
   newestSeq,
   searchIn,
-  shrink,
   withholdAll,
 } from '../../src/connectors/telegram/bot/store.ts';
 import { masker } from '../../src/connectors/shared/mask.ts';
@@ -46,8 +48,9 @@ function lab(t: TestContext) {
   });
   return {
     ...{ s, tx, message },
-    keep(m: BotMessage, isOwn = false): boolean {
-      return tx((x) => keepMessage(x, A, m, { isOwn, mask, now: s.clock.now() }));
+    keep(m: BotMessage, isOwn = false, most?: number): boolean {
+      const o = { isOwn, mask, now: s.clock.now(), ...(most === undefined ? {} : { most }) };
+      return tx((x) => keepMessage(x, A, m, o));
     },
     texts: (): unknown[] =>
       tx((x) => x.prepare('SELECT text FROM telegram_messages ORDER BY seq').all([])).map((r) => r['text']),
@@ -95,6 +98,11 @@ test('tg.store_withheld: what was set aside answers nothing until its own chat w
   assert.deepEqual(seen(), [[], 0, 0, 0, null]);
   x.keep(x.message('1', 'Again.'));
   assert.deepEqual(seen(), [['1'], 2, 1, 2, x.s.clock.now()]);
+  // Each chat says it of itself.
+  assert.deepEqual(
+    ['1', '2'].map((chat) => x.tx((r) => hasWithheld(r, A.id, chat))),
+    [false, true],
+  );
 });
 
 test('tg.retention: day 91 is gone; with no days the words go within the hour and the row within the day', async (t) => {
@@ -127,15 +135,111 @@ test('tg.retention: day 91 is gone; with no days the words go within the hour an
   assert.deepEqual(y.texts(), []);
 });
 
-test('tg.store_size: when there is too much the oldest go first', (t) => {
+test('tg.zero_days_firing: with no days the words go once all that they started is over, and not before', async (t) => {
   const x = lab(t);
-  for (const n of [1, 2, 3, 4]) x.keep(x.message('1', `${n}`.repeat(1000)));
-  x.tx((r) => {
-    shrink(r, 5000);
-  });
+  const [asked, both, nobodys] = ['Asked.', 'Asked twice.', 'Of nobody.'].map((s) => x.message('1', s));
+  for (const m of [asked, both, nobodys]) if (m !== undefined) x.keep(m);
+  const occ = (n: number): string => `occ_${String(n).padStart(26, '0')}`;
+  const put = (
+    id: number,
+    m: BotMessage | undefined,
+    state: string,
+    more: { by?: string; into?: number } = {},
+  ) =>
+    x.tx((r) =>
+      r
+        .prepare(
+          `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, created_at)
+           VALUES (?, 'primary', ?, ?, 1, ?, ?, ?)`,
+        )
+        .run([
+          ...[occ(id), more.by ?? 'one', `m1:telegram:${A.id}:1:${m?.id ?? ''}`, state],
+          ...[more.into === undefined ? null : occ(more.into), x.s.clock.now()],
+        ]),
+    );
+  const state = (id: number, to: string): void =>
+    x.tx((r) => void r.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([to, occ(id)]));
+  put(1, asked, 'running');
+  put(2, both, 'coalesced', { into: 1 });
+  put(3, both, 'done', { by: 'two' });
+  const after = async (ms: number): Promise<unknown[]> => {
+    await x.s.clock.advance(ms);
+    x.tx((r) => {
+      expire(r, { id: A.id, keepDays: 0 }, x.s.clock.now());
+    });
+    return x.texts();
+  };
+  assert.deepEqual(await after(2 * 60_000), ['Asked.', 'Asked twice.', 'Of nobody.']);
+  state(1, 'done');
+  assert.deepEqual(await after(0), ['', '', 'Of nobody.']);
+  // Whatever still runs, and without any firing: an hour at the latest, looked at each minute.
+  assert.deepEqual(await after(56 * 60_000 + 1), ['', '', '']);
+});
+
+test('tg.store_size: never more than the limit is kept, not even until the night, and the oldest go first', (t) => {
+  const x = lab(t);
+  const first = x.message('1', '1'.repeat(1000));
+  x.keep(first, false, 10_000);
+  for (const n of [2, 3, 4, 5]) {
+    x.keep(x.message('1', `${n}`.repeat(1000)), false, 10_000);
+    assert.ok(x.texts().length <= 2, 'more than the limit was kept');
+  }
   assert.deepEqual(
     x.texts().map((s) => String(s)[0]),
-    ['3', '4'],
+    ['4', '5'],
+  );
+  assert.equal(x.keep(first, false, 10_000), true, 'what went is not known any more');
+});
+
+test('tg.store_pages: what a message is counted for is no less than what the file grows by', (t) => {
+  const x = lab(t);
+  const pages = (): number =>
+    x.tx((r) => {
+      const [n, free, size] = ['page_count', 'freelist_count', 'page_size'].map((name) =>
+        Number(r.prepare(`SELECT * FROM pragma_${name}`).get([])?.[name] ?? 0),
+      );
+      return ((n ?? 0) - (free ?? 0)) * (size ?? 0);
+    });
+  const before = pages();
+  const words = Array.from({ length: 4000 }, (_, n) => `w${((n * 7919) % 104_729).toString(36)}`);
+  x.tx((r) => {
+    for (let n = 0; n < 4000; n += 1) {
+      const text = Array.from({ length: 1 + (n % 90) }, (_, k) => words[(n * 31 + k * 17) % 4000]).join(' ');
+      keepMessage(r, A, x.message(String(1 + (n % 9)), text), { isOwn: n % 3 === 0, mask, now: n });
+    }
+  });
+  const counted = Number(
+    x.tx((r) => r.prepare("SELECT value FROM meta WHERE key = 'telegram.size'").get([]))?.['value'],
+  );
+  const grown = pages() - before;
+  assert.ok(grown > 1_000_000 && counted >= grown, `counted ${counted} for ${grown}`);
+});
+
+test('tg.forget_chat_rows: a chat is forgotten with its rows and its name, by a ref that says neither', async (t) => {
+  const x = lab(t);
+  x.keep(x.message('1', 'Canary one.'));
+  x.keep(x.message('2', 'Stays.'));
+  x.tx((r) => {
+    withholdAll(r, A.id);
+  });
+  const place = telegramPlace(() => x.s.store);
+  const ref = x.tx((r) => chatRef(r, A.id, '1'));
+  assert.doesNotMatch(ref, /acc_|:1$/);
+  const { items } = (await place.derived?.([ref])) ?? { items: [] };
+  assert.deepEqual(
+    items.map((i) => [i.kind, i.title ?? i.preview]),
+    [
+      ['chat', 'The Telegram chat with Friend 1'],
+      ['message', 'Canary one.'],
+    ],
+  );
+  await place.remove([ref], 'tmb_1', []);
+  await place.remove([ref], 'tmb_1', []);
+  assert.deepEqual([x.texts(), x.found('canary')], [['Stays.'], []]);
+  const titles = x.tx((r) => r.prepare('SELECT chat_title FROM telegram_messages').all([]));
+  assert.deepEqual(
+    titles.map((r) => r['chat_title']),
+    ['Friend 2'],
   );
 });
 

@@ -39,13 +39,13 @@ import {
   BUILDS,
   BY_HAND,
   LOGS,
-  PERMISSIONS,
   PLACES,
   PROGRAMS,
   type Program,
-  RIGHTS,
   STAND_INS,
   TRIES,
+  rightsOf,
+  textsOf,
 } from './evidence-lists.ts';
 import {
   type About,
@@ -207,7 +207,7 @@ function entitlements(c: Case, id: string): void {
   const [team, prefix] = [teamOf(record['team']), prefixOf(c)];
   for (const [app, given] of ofApps(record))
     for (const [path, program, seen] of programsOf(app, given))
-      if (!isDeepStrictEqual({ ...seen }, { ...RIGHTS[program.rights](team, prefix) }))
+      if (!rightsOf(program.rights, team, prefix).some((all) => isDeepStrictEqual({ ...seen }, { ...all })))
         throw new Refused(`${path} of ${APP_NAMES[app]} has other rights than the fixed list`);
 }
 
@@ -215,7 +215,7 @@ function entitlements(c: Case, id: string): void {
 function permissions(c: Case, id: string): void {
   for (const [app, given] of ofApps(c.record(id))) {
     const texts = fieldsOf(given['texts']);
-    if (!same(Object.keys(texts), PERMISSIONS[app]))
+    if (!textsOf(app).some((all) => same(Object.keys(texts), all)))
       throw new Refused(`${APP_NAMES[app]} has a permission text too many or too few`);
     Object.values(texts).forEach(textOf);
   }

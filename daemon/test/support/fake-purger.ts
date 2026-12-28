@@ -57,7 +57,7 @@ export class FakePurger implements Pick<Purger, 'reapply'> {
     const id = e.kind === 'service_delete' ? e.id : e.tombstoneId;
     this.again.push(`${e.kind} ${id}`);
     this.#note(e);
-    await this.#ledger()?.append(e);
+    if (e.kind !== 'service_delete') await this.#ledger()?.append(e);
     this.#remove(e);
     return { tombstoneId: id, remaining: this.remaining, unresolved: this.unresolved };
   }

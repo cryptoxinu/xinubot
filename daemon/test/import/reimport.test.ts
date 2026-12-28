@@ -41,6 +41,46 @@ test('a changed journal updates the untouched copy and leaves the owner’s edit
   assert.equal(await home.read(path), edited);
 });
 
+test('import.same_source: a second assistant with a file of the same name takes no note of the first', async (t) => {
+  const x = await importStart(t);
+  const home = x.d.host.port('homeRepo');
+  const source = 'notes/boat.md';
+  const holding = (text: string): string => oldFolder(t, { [source]: `${text}\n` });
+  const look = async (root: string) => {
+    const { id, report } = await x.bring({ root });
+    const line = (await x.list(id)).known.find((k) => k.source === source);
+    const path = report.items.find((i) => i.source === source)?.target;
+    assert.ok(line !== undefined && path !== undefined);
+    return { path, notes: line.notes.join(), keep: () => x.keep(id, [line.proposalId]) };
+  };
+  const [first, second] = [holding('The boat is red.'), holding('The boat is green.')];
+  const red = await look(first);
+  await red.keep();
+  const green = await look(second);
+  assert.notEqual(green.path, red.path);
+  assert.doesNotMatch(green.notes, /takes the place/);
+  await green.keep();
+  assert.match((await home.read(red.path)) ?? '', /red/);
+  assert.match((await home.read(green.path)) ?? '', /green/);
+
+  // The same folder once more, and its line says what it does.
+  writeFileSync(join(first, source), 'The boat is blue.\n');
+  const blue = await look(first);
+  assert.equal(blue.path, red.path);
+  assert.match(blue.notes, /takes the place of the note that an earlier import of this file brought/);
+  // One that still waits goes only for a later state of its own file.
+  const third = await look(holding('The boat is white.'));
+  assert.ok(![red.path, green.path].includes(third.path));
+  assert.equal(x.waiting().filter((w) => w.endsWith(red.path)).length, 1, 'the line of the first is gone');
+  writeFileSync(join(first, source), 'The boat is black.\n');
+  const black = await look(first);
+  assert.equal(black.path, red.path);
+  assert.match(black.notes, /takes the place of an older line of this file that still waited/);
+  await black.keep();
+  assert.match((await home.read(red.path)) ?? '', /black/);
+  assert.match((await home.read(green.path)) ?? '', /green/);
+});
+
 const identity = { 'bots/harbour/SOUL.md': 'Name: Harbour\n\nReads the log.\n' };
 const work = {
   'bots/harbour/skills/weekly-report/SKILL.md':

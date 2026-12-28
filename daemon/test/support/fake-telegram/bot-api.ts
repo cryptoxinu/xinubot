@@ -9,6 +9,8 @@ export interface Somebody {
 }
 /** One question, without the token that stands in its address. */
 export interface Question {
+  /** Whose token it was, if it is one that is known. */
+  bot?: number;
   method: string;
   params: JsonObject;
 }
@@ -47,13 +49,24 @@ export class FakeBotApi {
   /** Runs when a question comes, before it is answered. */
   onAsked: (q: Question) => void = () => undefined;
   readonly files = new Map<string, Buffer>();
+  /** Nobody gets an answer of it. */
+  isDown = false;
+  /** So far the clock of the service is ahead of the one here. */
+  ahead = 0;
+  #held: { method: string; go: Promise<void>; letGo: () => void } | null = null;
   readonly #bots = new Map<string, FakeBot>();
   readonly #lines = new Map<string, Line>();
   #update = 900;
   #message = 100;
 
   constructor(web: FixtureWeb) {
-    web.set('api.telegram.org/*', (_n, asked) => this.#answer(asked));
+    web.set('api.telegram.org/*', async (_n, asked) => {
+      const answer = await this.#answer(asked);
+      if (this.#held !== null && asked.path.endsWith(`/${this.#held.method}`)) await this.#held.go;
+      if (this.ahead === 0) return answer;
+      const date = new Date(Date.now() + this.ahead).toUTCString();
+      return { ...answer, headers: { ...answer.headers, date } };
+    });
   }
 
   /** A bot as BotFather makes one, with all three settings of the guide in place. */
@@ -79,6 +92,18 @@ export class FakeBotApi {
 
   count(method: string): number {
     return this.asked.filter((q) => q.method === method).length;
+  }
+  countOf(bot: FakeBot, method: string): number {
+    return this.asked.filter((q) => q.method === method && q.bot === bot.id).length;
+  }
+  /** Answers to this method wait until `letGo`. */
+  holds(method: string): void {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    this.#held = { method, go: promise, letGo: () => resolve(undefined) };
+  }
+  letGo(): void {
+    this.#held?.letGo();
+    this.#held = null;
   }
   /** All that was pushed is dealt with, and the next question is open. */
   isQuiet(bot: FakeBot): boolean {
@@ -194,7 +219,8 @@ export class FakeBotApi {
     const [, token = '', method = ''] = /^\/bot([^/]+)\/(\w+)$/.exec(path) ?? [];
     const bot = this.#bots.get(token);
     const params = (body === '' ? {} : JSON.parse(body)) as JsonObject;
-    this.asked.push({ method, params });
+    this.asked.push({ ...(bot === undefined ? {} : { bot: bot.id }), method, params });
+    if (this.isDown) return { status: 502, type: 'text/html', body: 'Bad Gateway' };
     this.onAsked({ method, params });
     if (bot === undefined) return refuses(401, 'Unauthorized');
     if (verb !== 'POST') return refuses(405, 'Method Not Allowed');

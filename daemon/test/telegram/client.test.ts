@@ -11,26 +11,29 @@ import {
 } from '../../src/connectors/telegram/bot/client.ts';
 import { METHODS, WANTED, WANTED_AT_SETUP, updatesIn } from '../../src/connectors/telegram/bot/methods.ts';
 import type { Got } from '../../src/web/http.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { fake } from '../support/temp-store.ts';
 
 const TOKEN = `123456789:${fake('', 35)}`;
 const { signal } = new AbortController();
-const got = (body: unknown, status = 200): Got => ({
-  status,
-  headers: {},
-  body: Buffer.from(JSON.stringify(body)),
+const got = (body: unknown, status = 200, headers: Got['headers'] = {}): Got => ({
+  ...{ status, headers, body: Buffer.from(JSON.stringify(body)) },
 });
 /** A client whose questions are kept, and that is given these answers in turn. */
 function client(...answers: Got[]) {
   const urls: URL[] = [];
-  const c = new BotClient({
-    ask(a) {
-      urls.push(a.url);
-      const next = answers.shift();
-      return next === undefined ? Promise.reject(new Error('no answer is left')) : Promise.resolve(next);
+  const clock = new FakeClock();
+  const c = new BotClient(
+    {
+      ask(a) {
+        urls.push(a.url);
+        const next = answers.shift();
+        return next === undefined ? Promise.reject(new Error('no answer is left')) : Promise.resolve(next);
+      },
     },
-  });
-  return { c, urls };
+    clock,
+  );
+  return { c, urls, clock };
 }
 
 test('tg.methods_closed: the list is that of the rule, each question goes to one place, and what is asked for is no more than it needs', async () => {
@@ -84,8 +87,29 @@ test('tg.client_errors: what the service says is told apart, and no error holds 
     await assert.rejects(c.me(token, signal), ConnectionError);
   assert.deepEqual(urls, []);
   // A path from outside becomes a part of an address only when it is a plain one.
-  for (const file_path of ['../../bot1/getMe', '/etc', 'a b', 'a?b', 'https://example.com/x'])
-    await assert.rejects(client(got({ ok: true, result: { file_path } })).c.file(TOKEN, 'f', signal));
+  for (const file_path of ['../../bot1/getMe', '/etc', 'a b', 'a?b', 'https://example.com/x']) {
+    const x = client(got({ ok: true, result: { file_path } }), got('the file'));
+    await assert.rejects(x.c.file(TOKEN, 'f', signal));
+    assert.equal(x.urls.length, 1, `${file_path} was asked for`);
+  }
+});
+
+test('tg.service_time: what time it is at the service is what its last answer said, and is asked for again when that is old', async () => {
+  const at = Date.parse('2027-03-01T12:00:00Z');
+  const me = (ms: number | null): Got =>
+    got(
+      { ok: true, result: { id: 1, is_bot: true, username: 'a_bot' } },
+      ...[200, ms === null ? {} : { date: new Date(ms).toUTCString() }],
+    );
+  const { c, urls, clock } = client(me(at), me(at + 3_600_000), me(null));
+  assert.equal(await c.time(TOKEN, signal), at + 1000, 'the whole seconds of the header are rounded up');
+  await clock.advance(60_000);
+  assert.deepEqual([await c.time(TOKEN, signal), urls.length], [at + 61_000, 1]);
+  await clock.advance(11 * 60_000);
+  assert.deepEqual([await c.time(TOKEN, signal), urls.length], [at + 3_601_000, 2]);
+  // Somebody has set the clock of the Mac, so nobody knows how long ago that was, and this time the service does not say.
+  clock.set(-3_600_000);
+  assert.deepEqual([await c.time(TOKEN, signal), urls.length], [null, 3]);
 });
 
 test('tg.updates_read: one update in a form that nobody knows holds up no other', () => {

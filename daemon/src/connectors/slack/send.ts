@@ -1,4 +1,4 @@
-import { type CanSend, type JsonObject, type Receipt, type SendTarget, type SlackTarget } from '@xinu/proto';
+import type { CanSend, DraftFact, JsonObject, Receipt, SendTarget, SlackTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { findRow, mustBeSignIn, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
@@ -7,12 +7,14 @@ import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
+import { isStillSo } from '../../voices/stated.ts';
 import { objectIn, textIn } from '../shared/api-reader.ts';
 import { accessOf } from './access.ts';
 import { SlackRefused, isRefusal } from './api.ts';
 import { type RecordParts, noteAudience } from './audience-record.ts';
 import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
 import { digestOf, readersOf } from './members.ts';
+import { slackStated } from './stated.ts';
 import { outgoing } from './text.ts';
 import { isTs, tsAt } from './types.ts';
 
@@ -68,7 +70,9 @@ export class SlackSender implements Sender {
         async (c) => {
           const body = await before(() => this.#bodyOf(c, row, target, text));
           isHanded = true;
-          ts = await this.#post(c, row, body, markOf(key), () => this.#mayGo(row.id, target, signIn));
+          ts = await this.#post(c, row, body, markOf(key), () =>
+            this.#mayGo(row.id, target, signIn, { text, shown: a.facts.shown }),
+          );
         },
         ...([signal, signIn] as const),
       );
@@ -173,6 +177,8 @@ export class SlackSender implements Sender {
     if (text !== undefined && new TextDecoder().decode(text).length > MOST_CHARS) return 'too_large';
     try {
       const of = await this.#p.slack.at(row, (c) => this.#p.slack.conversation(c, row, target.conversation));
+      // Nothing is looked at after this refusal, so the owner is told here that it was archived since the draft.
+      if (of.isArchived) await this.liveTarget(target);
       return of.isMember && !of.isArchived ? 'ok' : 'no_right';
     } catch (e) {
       if (e instanceof XinuError && e.code === 'not_found') return 'no_right';
@@ -198,13 +204,21 @@ export class SlackSender implements Sender {
       return { row, slot: stateOf(root).inForce, binding: root.binding, signIn: signInOf(r, row) };
     });
   }
-  #mayGo(account: string, { conversation }: SlackTarget, signIn: string): void {
+  #mayGo(
+    account: string,
+    target: SlackTarget,
+    signIn: string,
+    { text, shown = [] }: { text: string; shown: DraftFact[] | undefined },
+  ): void {
+    const { conversation } = target;
     this.#p.store().readTx((r) => {
       const row = slackRow(r, account);
       mustBeSignIn(r, row, signIn);
       if (isStopped(r, account)) throw new XinuError('paused', 'the owner has paused this account');
       if (accessOf(r, row, conversation) === 'none')
         throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
+      if (!isStillSo(slackStated(r, target as unknown as JsonObject, text).facts, shown))
+        throw new XinuError('approval_mismatch', 'what the owner was told of this post is not so any more');
     });
   }
   stop(): Promise<void> {

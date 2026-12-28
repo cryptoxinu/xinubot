@@ -5,7 +5,16 @@ import XinuProtocol
 extension Workspace {
   /// Every connection as it is now, and every service that can be connected.
   public func connections() async throws -> AccountsAnswer {
-    let data = try await engine.read("/accounts")
+    try await accounts("/accounts")
+  }
+
+  /// The same with what can be chosen of one account, such as its conversations. The service itself is asked for them.
+  public func connections(choicesOf id: AccountId) async throws -> AccountsAnswer {
+    try await accounts("/accounts?choices=\(id)")
+  }
+
+  private func accounts(_ path: String) async throws -> AccountsAnswer {
+    let data = try await engine.read(path)
     guard let answer = try? JSONDecoder().decode(AccountsAnswer.self, from: data) else {
       throw DaemonError.unreadable
     }

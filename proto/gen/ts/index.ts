@@ -2804,6 +2804,17 @@ export interface DraftNote {
   text: string;
 }
 
+export type DraftFactKind = "calls_everyone" | "other_company" | "first_post" | "readers";
+
+/** One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go. */
+export interface DraftFact {
+  kind: DraftFactKind;
+  text: string;
+  count?: number;
+  place?: string;
+  words?: string[];
+}
+
 /** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
 export interface DraftAudience {
   handle: string;
@@ -2850,6 +2861,7 @@ export interface DraftCard {
   byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
+  facts?: DraftFact[];
   audience?: DraftAudience;
   samePerson?: SamePerson;
   earlier: EarlierCopy[];
@@ -4447,6 +4459,7 @@ export interface PrepareAnswer {
   notes?: DraftNote[];
   mayHaveGone?: string;
   warnings?: string[];
+  facts?: DraftFact[];
   grant?: GrantBody;
 }
 
@@ -6261,6 +6274,7 @@ export interface ConnectionView {
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
+  hasConversations?: boolean;
   parts?: ConnectionPart[];
   on?: string;
   note?: string;
@@ -6330,6 +6344,9 @@ export interface ConnectionChoice {
   id: string;
   title: string;
   kind: string;
+  access?: "none" | "read" | "write";
+  setting?: string;
+  external?: boolean;
 }
 
 export interface AccountsAnswer {
@@ -7646,10 +7663,11 @@ export interface ReleaseEntry {
   safety?: string;
 }
 
-/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
+/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. until: the end of the night that it was given for. From then on Xinu Host does not begin with it. None: the owner wants it now. */
 export interface UpdateOrderParams {
   authority: OwnerSigned;
   release: ReleaseEntry;
+  until?: Millis;
 }
 
 /** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */

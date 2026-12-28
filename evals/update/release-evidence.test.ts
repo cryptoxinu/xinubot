@@ -5,11 +5,24 @@ import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { because } from '../../daemon/src/update/release.ts';
 import { filled } from '../../tools/src/host-app.ts';
 import { ROOT } from '../../tools/src/lib.ts';
 import { type Body, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
-import { type App, LOGS, PERMISSIONS, PROGRAMS, RIGHTS, STAND_INS, TRIES } from './evidence-lists.ts';
+import {
+  type App,
+  FOR_NOTES,
+  LOGS,
+  PERMISSIONS,
+  PROGRAMS,
+  RIGHTS,
+  type RightsFile,
+  STAND_INS,
+  TRIES,
+  rightsOf,
+  textsOf,
+} from './evidence-lists.ts';
 import type { Tree } from './evidence-tree.ts';
 import { type Given, REQUIREMENTS, type Result, checkEvidence, lineOf, mayGoOn } from './release-evidence.ts';
 
@@ -221,6 +234,14 @@ const [RELEASE, OFFER, TESTFLIGHT] = ['release', 'offer', 'testflight'].map((r) 
   string[],
 ];
 
+/** Both rights that a bot needs for Notes, with the apps that the exception names. */
+const forNotes =
+  (programs: string[], program: string, names: string[]): Bend =>
+  (e) => {
+    for (const right of Object.keys(FOR_NOTES.rights))
+      put([...programs, program, right], right.includes('exception') ? names : true)(e);
+  };
+
 /** One thing that is wrong, in the evidence of the requirement. */
 const WRONG: Readonly<Record<string, Bend[]>> = {
   gates: [
@@ -253,9 +274,14 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put([...HOST, DAEMON, 'com.apple.security.get-task-allow'], true),
     put([...HOST, VM], {}),
     put(['team'], 'EXAMPLE123'),
+    // One of the two for Notes does nothing alone, and the exception is for no other app and for no other program.
+    ...Object.entries(FOR_NOTES.rights).map(([right, value]) => put([...CLIENT, BOT, right], value)),
+    forNotes(CLIENT, BOT, ['com.apple.Notes', 'com.apple.mail']),
+    forNotes(HOST, VM, ['com.apple.Notes']),
   ],
   'permission-texts': [
     put(['apps', 'client', 'texts', 'NSCameraUsageDescription'], 'Why.'),
+    cut('apps', 'client', 'texts', 'NSMicrophoneUsageDescription'),
     cut('apps', 'host', 'texts', 'NSContactsUsageDescription'),
   ],
   'stand-ins': [
@@ -523,6 +549,15 @@ test('release_evidence: a service that this build leaves out is not asked for, w
   await blocks(t, 'directory', 'FAIL', told('Another reason'));
 });
 
+test('release_evidence: the chat app may hold what a bot needs for Notes, and need not', async (t) => {
+  assert.deepEqual(openOf(await resultsOf(t)), {});
+  const bend = (lab: Lab): void => {
+    forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
+    put(['apps', 'client', 'texts', FOR_NOTES.text], 'Why.')(lab.files['permission-texts'] ?? {});
+  };
+  assert.deepEqual(openOf(await resultsOf(t, { bend })), {});
+});
+
 test('release_evidence: a line stays one line, whatever the evidence says', () => {
   const said = lineOf({ id: 'x', what: 'y', state: 'FAIL', why: 'a\n::error::b\u001b[2J' });
   assert.equal(said, 'FAIL        x: y (a?::error::b?[2J)');
@@ -542,11 +577,16 @@ test('release_evidence: the fixed lists are those that signing and the apps have
         yes !== undefined ? true : (text ?? [...list.matchAll(/<string>([^<]*)</g)].map((m) => m[1])),
       ]),
     );
-  for (const [file, rights] of Object.entries(RIGHTS)) {
+  const oneOf = (seen: unknown, all: unknown[], why: string): void =>
+    assert.ok(
+      all.some((one) => isDeepStrictEqual(seen, one)),
+      why,
+    );
+  for (const file of Object.keys(RIGHTS) as RightsFile[]) {
     if (file === 'none') continue;
     const folder = file === 'Release.entitlements' ? 'mac-client' : 'mac';
     const plist = filled(read(`apps/${folder}/Config/${file}`), us);
-    assert.deepEqual(valuesOf(plist), rights(TEAM, PREFIX), file);
+    oneOf(valuesOf(plist), rightsOf(file, TEAM, PREFIX), file);
   }
   const signed = [
     ...read('tools/src/host-app.ts').matchAll(
@@ -559,7 +599,12 @@ test('release_evidence: the fixed lists are those that signing and the apps have
 
   const keys = (text: string): string[] => [...text.matchAll(/NS\w+UsageDescription/g)].map((m) => m[0]);
   assert.deepEqual(keys(read('apps/mac/Config/Info.plist')).sort(), [...PERMISSIONS.host].sort());
-  assert.deepEqual(keys(read('apps/mac-client/project.yml')), PERMISSIONS.client);
+  const asked = keys(read('apps/mac-client/project.yml')).sort();
+  oneOf(
+    asked,
+    textsOf('client').map((all) => [...all].sort()),
+    asked.join(', '),
+  );
 
   // A word that nobody uses any more would never be found, and the search would say nothing.
   const sources = globSync('apps/{mac,mac-client,shared}/**/*.swift', { cwd: ROOT }).map(read);

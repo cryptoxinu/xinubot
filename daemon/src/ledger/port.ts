@@ -2,7 +2,7 @@ import type { Proof } from '@xinu/proto';
 import type { LedgerSide } from '../backup/service.ts';
 import type { Tx } from '../store/index.ts';
 import type { Reader } from '../engine/rows.ts';
-import type { PurgeEntry, RevocationLedger } from '../ports.ts';
+import type { PurgeEntry, RevocationLedger, ServiceDeleteEntry } from '../ports.ts';
 import type { StopAgain } from './trust.ts';
 
 /** What was forgotten, purged and revoked, in a file of its own that no older copy of the database can undo. */
@@ -12,6 +12,11 @@ export interface Revocations extends RevocationLedger {
    * the owner signs again later stands.
    */
   stopped(t: Tx, thing: string, id: string): void;
+  /**
+   * In the transaction that removes the rows: messages that were seen deleted at their service. The line is on the disk
+   * first, and after a kill between the two the start removes them.
+   */
+  serviceDeleted(t: Tx, e: Pick<ServiceDeleteEntry, 'id' | 'account' | 'digests'>): void;
   /** In `wire`, by the part whose thing it is. A line of a thing that nobody can stop again holds up the start. */
   onStopped(thing: string, again: StopAgain): void;
   /** In `wire`, by a part that purges what it keeps in a transaction of its own: things whose ids begin with `prefix`. */

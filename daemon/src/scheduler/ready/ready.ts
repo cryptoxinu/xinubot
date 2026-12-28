@@ -206,6 +206,11 @@ export class Ready {
       return {
         message: `Show me a table of receipts from my email over the last two days (${q.about?.trim() || 'all of them'}). Don’t save any rows.`,
       };
+    // The digest of a run comes from its check, which a talk has not.
+    if (id === 'slack-digest')
+      return {
+        message: 'What is new in Slack since yesterday? Start with what waits for an answer from me.',
+      };
     return { message: `Do this once now, so that I can see what “${name}” would be like. ${prompt ?? ''}` };
   }
 

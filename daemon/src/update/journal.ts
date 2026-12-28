@@ -47,6 +47,8 @@ export interface UpdateJournal {
   off: string[];
   /** What macOS allowed before, by namespace. */
   allowed: string[];
+  /** The end of the night that it was signed for. Without it the owner wanted it at once. */
+  until?: number;
   /** How often the new build was started. One that falls again and again has no more tries than that. */
   starts?: number;
   /** In `kept.json`: the way back costs data. Xinu Host reads it, and takes that way last (R-542). */
@@ -90,7 +92,7 @@ const isUpdate = (v: unknown): v is UpdateJournal =>
   isObject(v) &&
   v['v'] === 1 &&
   ['preparing', 'installing', 'trial'].some((s) => s === v['step']) &&
-  (v['starts'] === undefined || isCount(v['starts'])) &&
+  [v['starts'], v['until']].every((n) => n === undefined || isCount(n)) &&
   (v['newSchema'] === undefined || typeof v['newSchema'] === 'boolean') &&
   [v['from'], v['to'], v['digest']].every(isText) &&
   [v['startedAt'], v['migrations']].every(isCount) &&

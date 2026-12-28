@@ -26,6 +26,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   'daemon/test/backup-long/export-size.test.ts': { run: 'pnpm test:area backup-long' },
   'daemon/test/backup-long/size.test.ts': { run: 'pnpm test:area backup-long' },
   'daemon/test/house-long/rest.test.ts': { run: 'pnpm test:area house-long' },
+  'daemon/test/telegram-long/kills.test.ts': { run: 'pnpm test:area telegram-long' },
   'daemon/test/documents/second-program.test.ts': {
     run: 'SECOND_PROGRAM=$(sh daemon/test/documents/support/second-program.sh <folder>) pnpm test:area documents',
   },

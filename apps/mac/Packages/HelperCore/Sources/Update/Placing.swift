@@ -18,6 +18,8 @@ public enum PlaceFault: String, Error, Codable, Sendable {
   case byHand = "by_hand"
   case signatureLate = "signature_late"
   case noLoginItem = "no_login_item"
+  /// The night that it was signed for is over.
+  case noQuiet = "no_quiet"
   /// The app was taken from its place, and nobody has put one there since.
   case gone
 
@@ -39,6 +41,7 @@ public enum PlaceFault: String, Error, Codable, Sendable {
       case .byHand: (.conflict, "somebody has installed another build at the Mac")
       case .signatureLate: (.badSignature, "the signature came too late")
       case .noLoginItem: (.unsupported, "macOS does not start Xinu Host at login")
+      case .noQuiet: (.conflict, "the night that this was signed for is over")
       case .gone: (.notFound, "somebody has taken the app away")
       }
     return HelperFailure(code, text, details: ["reason": .string(rawValue)])
