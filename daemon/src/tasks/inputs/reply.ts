@@ -11,28 +11,44 @@ import { NOT_THIS, valueIn } from './values.ts';
 function clauses(answer: string, inputs: TaskInput[]) {
   const labelled = new Map<string, string>();
   const excluded = new Set<string>();
-  const parts = answer.split(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/iu);
-  const remaining = parts.filter((part) => {
+  const parts = answer
+    .split(/[.!?]\s+|[,;](?!\d)\s*|\n+/iu)
+    .flatMap((clause) => clause.split(/\s+(?:and|und)\s+/iu).map((part, n) => ({ part, afterAnd: n > 0 })));
+  const remaining: string[] = [];
+  let endsInRefusal = false;
+  for (const { part, afterAnd } of parts) {
     const words = ` ${wordsOnly(plain(part))} `;
+    const named = inputs.flatMap((input) => {
+      const label = wordsOnly(plain(input.name));
+      const [at] = placesOf(words, label);
+      return at === undefined ? [] : [{ input, at, end: at + label.length }];
+    });
+    if (named.length === 0) remaining.push(part);
     const wanted: TaskInput[] = [];
-    let named = false;
-    for (const input of inputs) {
-      const [at] = placesOf(words, wordsOnly(plain(input.name)));
-      if (at === undefined) continue;
-      named = true;
-      // Read the negation in the same words that matched the label. Keep the original amount intact.
-      if (NOT_THIS.test(words.slice(0, at))) excluded.add(input.name);
-      // A positive label must still be removable from the original text below.
-      else if (new RegExp(RegExp.escape(input.name), 'iu').test(part)) wanted.push(input);
+    // "Not for A or the B" excludes both, in either order. A new amount starts its own answer.
+    let refusedUntil: number | undefined;
+    for (const { input, at, end } of named.sort((a, b) => a.at - b.at)) {
+      const before = words.slice(0, at);
+      const afterOr =
+        refusedUntil !== undefined &&
+        /^ (?:or|nor|oder)(?: (?:for|the|a|an))* $/u.test(before.slice(refusedUntil));
+      const continued =
+        afterAnd && endsInRefusal && end === words.length - 1 && /^(?: (?:for|the|a|an))* $/u.test(before);
+      if (continued || afterOr || NOT_THIS.test(before)) {
+        excluded.add(input.name);
+        refusedUntil = end;
+      } else if (new RegExp(RegExp.escape(input.name), 'iu').test(part)) {
+        // A positive label must still be removable from the original text below.
+        wanted.push(input);
+      }
     }
-    if (!named) return true;
+    endsInRefusal = refusedUntil === words.length - 1;
     const [only] = wanted;
     if (wanted.length === 1 && only !== undefined) {
       const before = labelled.get(only.name);
       labelled.set(only.name, before === undefined ? part : `${before} ${part}`);
     }
-    return false;
-  });
+  }
   const rest = remaining.length === parts.length ? answer : remaining.join(' ').trim();
   return { labelled, excluded, remaining, rest };
 }
@@ -66,7 +82,10 @@ export async function replyInputs(
     const value = valueIn(i, labelled.get(i.name) ?? rest, today);
     if (value !== null) take(i.name, value);
   }
-  const left = eligible.filter((i) => !found.has(i.name));
+  // Only the owner's unambiguous choice counts. A writer can copy even a refused option verbatim.
+  const left = eligible.filter(
+    (i) => !found.has(i.name) && (i.type !== 'choice' || (i.choices?.length ?? 0) === 0),
+  );
   const [only] = left;
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
   // With one thing to say, the sentence is the answer to it.

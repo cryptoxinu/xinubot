@@ -1,4 +1,5 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
+import { bare } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
@@ -181,7 +182,7 @@ function choiceIn(choices: readonly string[], words: string): Read {
         found.push({ choice, at });
         return ' '.repeat(m.length);
       });
-    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(rest.slice(0, at)) }));
+    return found.map(({ choice, at }) => ({ choice, isWanted: !NOT_THIS.test(bare(rest.slice(0, at))) }));
   };
   const whole = namedAs((c) => `(?<![\\p{L}\\p{N}])${c}(?:e?s)?(?![\\p{L}\\p{N}])`);
   const named = whole.length > 0 ? whole : namedAs((c) => c);

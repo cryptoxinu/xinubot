@@ -245,7 +245,7 @@ for (const remembered of [true, false]) {
     '180 EUR, not for the flight budget and the hotel budget',
     '180 EUR instead of 220 EUR, not for the flight budget or the hotel budget',
   ]) {
-    test(`tasks.coordinated: ${remembered ? 'one remembered' : 'both missing'} with "${words}"`, async (t) => {
+    test(`tasks.coordinated: ${remembered ? 'one remembered' : 'both missing'} "${words}"`, async (t) => {
       const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', remembered);
       assert.deepEqual(plan.inputs, remembered ? [hotel] : []);
       assert.deepEqual(plan.missing, remembered ? ['flight budget'] : ['flight budget', 'hotel budget']);
