@@ -1,3 +1,4 @@
+import { MOST_STARTS } from '../../bots/import/registry.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Row, Tx } from '../../store/index.ts';
 import type { TrustReport } from './types.ts';
@@ -75,13 +76,14 @@ export function installPlugIn(t: Tx, p: Pick<PlugIn, 'id' | 'digest' | 'importId
   ).run([p.importId, p.id, p.digest]);
 }
 /**
- * Counts in the report of its import that the files are fetched once more for a plug-in that went off at this moment, where
- * a crash leaves the number. It gives how often that was begun and did not end.
+ * Counts unfinished fetches since the plug-in went off. A crash leaves the count in the import report.
+ * Refuse another start at the limit without counting an attempt that never began.
  */
-export function countFetch(t: Tx, { importId, changedAt }: PlugIn, by: 1 | -1): number {
+export function countFetch(t: Tx, { importId, changedAt }: PlugIn, by: 1 | -1): boolean {
   const row = t.prepare("SELECT report -> '$.fetches' AS f FROM imports WHERE id = ?").get([importId]);
   const f = JSON.parse(String(row?.['f'] ?? '{}')) as { of?: number; begun?: number };
   const before = f.of === changedAt ? (f.begun ?? 0) : 0;
+  if (by === 1 && before >= MOST_STARTS) return false;
   const begun = Math.max(0, before + by);
   if (begun === 0)
     t.prepare("UPDATE imports SET report = json_remove(report, '$.fetches') WHERE id = ?").run([importId]);
@@ -89,7 +91,7 @@ export function countFetch(t: Tx, { importId, changedAt }: PlugIn, by: 1 | -1): 
     t.prepare(
       "UPDATE imports SET report = json_set(report, '$.fetches', json_object('of', ?, 'begun', ?)) WHERE id = ?",
     ).run([changedAt, begun, importId]);
-  return begun;
+  return true;
 }
 
 /** False when it is no longer the one that is installed. */

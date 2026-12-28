@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import type { ExtensionOff, Json, JsonObject, Labels } from '@xinu/proto';
-import { type ImportJob, MOST_STARTS } from '../../bots/import/registry.ts';
+import type { ImportJob } from '../../bots/import/registry.ts';
 import type { Accepted, Proposal, Proposals } from '../../bots/proposals.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -595,15 +595,17 @@ export class PlugIns {
       });
     };
     const work = async (): Promise<void> => {
-      const begun = store().tx((t) => countFetch(t, p, 1));
-      try {
-        if (begun <= MOST_STARTS) return await fetchIt();
+      if (!store().tx((t) => countFetch(t, p, 1))) {
         // Xinu Bot would never come up again. The owner can still import it anew.
         log().info('plug_ins.not_fetched', { id: p.id, code: 'ended_twice' });
         this.#saw(p, 'unreachable');
+        return;
+      }
+      try {
+        await fetchIt();
       } finally {
         // It has ended, also by a stop in good order. A crash takes nothing back.
-        if (begun <= MOST_STARTS) store().tx((t) => countFetch(t, p, -1));
+        store().tx((t) => countFetch(t, p, -1));
       }
     };
     const done = this.#line
