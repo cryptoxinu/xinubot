@@ -148,6 +148,7 @@ test('chats.earlier: a hidden unchanged replacement survives an equal file count
   const missing = 'sessions/2025-12-01 quay.jsonl';
   const root = oldFolder(t, { ...original, [missing]: talkOf(2, 'the quay') });
   const list = await before.bring({ root });
+  const other = await before.bring({ root });
   rmSync(join(root, missing));
   rmSync(join(root, hidden));
   writeFileSync(join(root, replacement), inlet);
@@ -158,14 +159,32 @@ test('chats.earlier: a hidden unchanged replacement survives an equal file count
   assert.equal(group.notes[200], 'and 1 more');
   assert.ok(group.notes.slice(0, 200).every((name) => name.includes('pier')));
   earlier(before, keep.id);
+  // An earlier recovery may already have filled the last slot from the original count.
+  const linked = await before.keepChats(other.id);
+  before.d.store.tx((tx) => {
+    const stored = tx.prepare('SELECT report FROM imports WHERE id = ?');
+    const read = (id: string) => JSON.parse(String(stored.get([id])?.['report'])) as ImportReport;
+    const report = read(linked.id);
+    const target = report.items.find((i) => i.outcome === 'unchanged');
+    const prior = read(other.id).items.find((i) => i.outcome === 'unchanged');
+    assert.ok(target?.of && prior?.of?.[200]);
+    target.of[200] = prior.of[200];
+    report.earlierKeys = [];
+    tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?').run([
+      JSON.stringify(report),
+      linked.id,
+    ]);
+  });
   const x = await restart(t, before);
   const counted = chats(x, 'Line 0 of the inlet.');
   assert.equal(counted.length, 201);
   await purge(x, ...counted);
   assert.equal(chats(x).length, 1);
-  const after = (await ended(x.d, keep.id)).report.items.find((i) => i.outcome === 'unchanged');
-  assert.equal(after?.source, 'sessions/');
-  assert.deepEqual(after.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+  for (const { id } of [keep, linked]) {
+    const after = (await ended(x.d, id)).report.items.find((i) => i.outcome === 'unchanged');
+    assert.equal(after?.source, 'sessions/');
+    assert.deepEqual(after.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+  }
 });
 
 test('chats.earlier: unread siblings share hidden marks across restarts and successive purges', async (t) => {
@@ -185,6 +204,7 @@ test('chats.earlier: unread siblings share hidden marks across restarts and succ
     failed.report.items.map((i) => i.files),
     [201, 201],
   );
+  const linked = await before.keepChats(list.id);
   // The first recovery stored both hidden marks once, but added an empty slot to each group.
   before.d.store.tx((tx) => {
     const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
@@ -198,10 +218,11 @@ test('chats.earlier: unread siblings share hidden marks across restarts and succ
       assert.ok(item.of);
       item.of[200] = [];
     }
-    tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?').run([
-      JSON.stringify(report),
-      failed.id,
-    ]);
+    const put = tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?');
+    put.run([JSON.stringify(report), failed.id]);
+    // A later version already removed the slot on the sibling that holds the marks.
+    first.of?.pop();
+    put.run([JSON.stringify({ ...report, importId: linked.id }), linked.id]);
   });
   const x = await restart(t, before);
   const original = chats(x);
@@ -221,10 +242,14 @@ test('chats.earlier: unread siblings share hidden marks across restarts and succ
   const remaining = chats(y);
   assert.equal(remaining.length, 201);
   await purge(y, ...remaining);
-  const done = (await ended(y.d, failed.id)).report.items;
-  assert.deepEqual(
-    done.map((i) => i.source),
-    [removed, removed],
-  );
-  for (const item of done) assert.deepEqual(item.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+  for (const { id } of [failed, linked]) {
+    const done = (await ended(y.d, id)).report.items;
+    assert.deepEqual(
+      done.map((i) => i.source),
+      [removed, removed],
+    );
+    for (const item of done) {
+      assert.deepEqual(item.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+    }
+  }
 });
