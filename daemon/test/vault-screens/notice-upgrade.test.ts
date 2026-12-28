@@ -130,7 +130,8 @@ test('daemon.vault_notice_upgrade: both readers of an old shared reminder after 
   const move = survivor(own, 'Garden');
   const lost = survivor(shared, 'Porch');
   const after = old.store.head().seq;
-  const restore = notice(shared, [move, keep, lost], 'vault_were_always');
+  const earlier = { ...keep, title: 'Old name', hint: { user: 'Former label' } };
+  const restore = notice(shared, [move, earlier, lost], 'vault_were_always');
   const renewal = notice(shared, [move]);
   old.store.tx((tx) => {
     // The source of the third item is gone when the old installation is opened.
@@ -167,7 +168,9 @@ test('daemon.vault_notice_upgrade: both readers of an old shared reminder after 
   await check(other);
   await check(d.phone);
   await d.stop();
-  const next = await wholeDaemon(t, [], { again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) } });
+  const next = await wholeDaemon(t, [], {
+    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+  });
   for (const { id, sign, approve, epoch, daemonPub } of [d.phone, other])
     await check(Object.assign(next.device('phone'), { id, sign, approve, epoch, daemonPub }));
 });
