@@ -225,7 +225,7 @@ export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
 export function timesOf<T extends Trigger>(a: Pick<Automation, 'job'>, t: T): T {
   if (t.kind !== 'cron' || a.job === undefined) return t;
   const also = findJob(a.job.runner)?.hours?.(a.job.params) ?? [];
-  return also.length === 0 ? t : ({ ...t, also } as T);
+  return also.length === 0 ? t : { ...t, also };
 }
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
 const firedByOf = (t: Trigger): FiredBy[] =>

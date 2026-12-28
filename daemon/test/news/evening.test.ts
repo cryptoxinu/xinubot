@@ -48,6 +48,7 @@ async function lab(t: TestContext) {
           params: { subject: slug, reads: [FEED], ...(at === undefined ? {} : { at }) },
         },
       }),
+      { given: [{ url: FEED, from: 'owner' }] },
     );
   /** Which followers have told of it. */
   const told = (what: string): string[] =>
@@ -127,8 +128,11 @@ test('evening.pairs: no trigger and no hour miss each other, also when the clock
         assert.ok(trigger.kind === 'cron');
         let was = lastDayAt(expr, zone, at, start);
         const told: string[] = [];
-        for (let f = nextFiring(trigger, zone, start); f !== null && f.at < start + 9 * DAY;) {
-          const day = lastDayAt(expr, zone, at, f.at, trigger) ?? '';
+        // Two hours more, as the clock may have gone back meanwhile.
+        const end = start + 9 * DAY + 2 * HOUR;
+        let f: ReturnType<typeof nextFiring> = nextFiring(trigger, zone, start);
+        while (f !== null && f.at < end) {
+          const day: string = lastDayAt(expr, zone, at, f.at, trigger) ?? '';
           if (was === null || day > was) {
             const local = Temporal.Instant.fromEpochMilliseconds(f.at).toZonedDateTimeISO(zone);
             const isLeftOut = at === 2 && day === '2027-03-28';
