@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { sheetLinksModule } from '../../../src/sheet-links/module.ts';
+import { coreShellModule } from '../../../src/tools/shell/module.ts';
 import { trackersModule } from '../../../src/trackers/module.ts';
 import type { Template } from '../../../src/trackers/types.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
@@ -52,15 +54,24 @@ export async function trackerDay(
     swap: (m, folder) =>
       m.name === 'documents'
         ? documentsModule({ folder, sandbox: new PlainRunner() })
-        : m.name === 'trackers'
-          ? trackersModule({ templates: withShipped(templates) })
-          : m.name === 'sheet-links' && asksEveryMs !== undefined
-            ? sheetLinksModule({ everyMs: asksEveryMs })
-            : onOneDisk(m, folder),
+        : m.name === 'core-shell'
+          ? coreShellModule({ folder, canary: () => Promise.resolve([]) })
+          : m.name === 'trackers'
+            ? trackersModule({ templates: withShipped(templates) })
+            : m.name === 'sheet-links' && asksEveryMs !== undefined
+              ? sheetLinksModule({ everyMs: asksEveryMs })
+              : onOneDisk(m, folder),
   })) as TrackerDay;
   watch(d.script);
   // The first files of `home/` are those of the bots: a tracker before them would keep the first bot from being made.
   for (const part of ['bots', 'documents', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
+  // On a Mac the start clears the folders of the jobs before it. The sandbox stays shut until that is over, which a plain
+  // child does not heed: its folder went away under it.
+  if (process.platform === 'darwin') {
+    const available = (): Promise<boolean> => d.host.port('sandbox').available();
+    for (let i = 0; i < 300 && !(await available()); i++) await wait(100);
+    assert.ok(await available(), 'the look at the start is over');
+  }
   const rests = async (run: string): Promise<string> => {
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     return run;
