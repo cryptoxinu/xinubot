@@ -213,9 +213,16 @@ const NEXT = new RegExp(
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
 // Only a named field or the position of the body just after the address
 // (and optional subject) identifies dictation. A colon also introduces instructions.
-const DICTATED = /: *(?:"[^"“”«»]*"|“[^"“”«»]*”|«[^"“”«»]*»|'[^']*'(?!\p{L}))/gu;
+const QUOTED = /(?:"[^"“”«»]*"|“[^"“”«»]*”|«[^"“”«»]*»|'[^']*'(?!\p{L}))/u;
+const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
-const SUBJECT = / (?:with )?(?:the )?subject: (?!.*\b(?:but|then|however)\b)[^,:–—]+$/iu;
+// A marked subject ends at its closing quote. In an unmarked one, a conjunction
+// or preposition can introduce a separate instruction before the next colon.
+const PLAIN_TITLE = /(?!.*\b(?:and|or|but|then|however|with|under|if|unless)\b)[\p{L}\p{N} .’'-]+/u;
+const SUBJECT_FIELD = new RegExp(
+  ` (?:with )?(?:the )?subject: *(?:${QUOTED.source}|${PLAIN_TITLE.source})$`,
+  'iu',
+);
 const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
 function outsideFields(line: string): string {
   const request = REQUEST.exec(line);
@@ -223,7 +230,7 @@ function outsideFields(line: string): string {
   return line.replace(DICTATED, (quoted: string, at: number) => {
     const lead = line.slice(request[0].length, at).trim();
     if (/\bwith (?:the )?subject$/iu.test(lead)) return ': ""';
-    const address = lead.replace(FIELD, '').replace(SUBJECT, '');
+    const address = lead.replace(FIELD, '').replace(SUBJECT_FIELD, '');
     return ADDRESS.test(address) ? ': ""' : quoted;
   });
 }
