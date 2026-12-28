@@ -89,6 +89,8 @@ test('owner.permission: giving approval later is a condition, even before a hand
     'Email Mira only after I give my explicit approval.',
     'Email Mira only after I give it my explicit approval.',
     'Email Mira only after I give this one my explicit approval.',
+    'Email Mira only after I give her the confirmation number, the itinerary, and my explicit approval.',
+    'Send the message when I give my confirmation.',
     'Email Mira only after I give the revised draft my approval.',
     'Email Mira after I give the updated reply to the team my final sign-off.',
     'Email Mira once I’ve given the draft my final approval.',
@@ -106,6 +108,12 @@ test('owner.permission: giving approval later is a condition, even before a hand
   assert.ok(asks('Email Mira after I give the presentation.'));
   assert.ok(asks('Email Mira about the grant approval.'));
   assert.ok(asks('Email Mira after I give it a title.'));
+});
+
+test('owner.booking: a booking confirmation is an ordinary reference', () => {
+  assert.ok(asks('Email Mira after I give her the hotel booking confirmation.'));
+  assert.ok(asks('Email Mira after I give you the reservation confirmation.'));
+  assert.ok(!asks('Email Mira after I give you the reservation confirmation and my approval.'));
 });
 
 test('owner.reference: a confirmation number is a detail, not permission', () => {

@@ -75,6 +75,7 @@ for (const said of [
   'Email Dana only after I give my explicit approval.',
   'Email Dana only after I give it my explicit approval.',
   'Email Dana only after I give this one my explicit approval.',
+  'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
   'Email Dana only after I give the revised draft my approval.',
   'Email Dana once I’ve granted approval.',
 ])
