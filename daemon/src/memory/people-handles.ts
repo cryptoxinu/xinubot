@@ -16,6 +16,8 @@ export interface Entry extends Handle {
   had?: string[];
   /** It was known before any card named it, or the owner has said it. */
   said?: true;
+  /** It came when several records were one already, so it tells nothing of which of them had it. */
+  late?: true;
 }
 /** A card whose account was forgotten. That it had let go of the address holds on, and nobody has the address for that. */
 const NOBODYS = '-';
@@ -48,12 +50,16 @@ function entryIn(entry: Json): Entry | null {
   const { kind, accountId } = entry;
   const base = typeof kind === 'string' && KINDS.includes(kind) ? { kind, value } : handleFrom(value);
   return withFrom(
-    { ...(base as Handle), ...(typeof accountId === 'string' ? { accountId } : {}) },
+    {
+      ...(base as Handle),
+      ...(typeof accountId === 'string' ? { accountId } : {}),
+      ...(entry['late'] === true ? { late: true as const } : {}),
+    },
     { from: refsIn(entry['from']), had: refsIn(entry['had']), isSaid: entry['said'] === true },
   );
 }
 function withFrom(
-  { kind, value, accountId }: Handle,
+  { kind, value, accountId, late }: Entry,
   o: { from: readonly string[]; had: readonly string[]; isSaid: boolean },
 ): Entry {
   const from = [...new Set(o.from)];
@@ -65,7 +71,14 @@ function withFrom(
     ...(had.length === 0 ? {} : { had }),
     // Where no card is named there is nothing to tell it from.
     ...(o.isSaid && from.length + had.length > 0 ? { said: true as const } : {}),
+    ...(late === undefined ? {} : { late }),
   };
+}
+export function lateOf(e: Entry, isLate: boolean): Entry {
+  if (isLate) return { ...e, late: true };
+  const own = { ...e };
+  delete own.late;
+  return own;
 }
 const detailsOf = (e: Entry): { from: string[]; had: string[]; isSaid: boolean } => ({
   ...{ from: e.from ?? [], had: e.had ?? [] },
@@ -141,6 +154,13 @@ export function forgotten(all: readonly Entry[], accounts: readonly string[]): E
     return [withFrom(e, { ...d, from, had: others.length < d.had.length ? [...others, NOBODYS] : others })];
   });
 }
+/** The address books whose cards have one of these, or had it. */
+export const accountsOf = (all: readonly Entry[]): string[] => [
+  ...new Set(
+    all.flatMap((e) => [...(e.from ?? []), ...(e.had ?? [])].filter((ref) => ref !== NOBODYS).map(bookOf)),
+  ),
+];
+const bookOf = (ref: string): string => ref.slice(0, ref.indexOf('/'));
 /** Whether a card has it or had it. Without one it is the word of whoever made the row. */
 export const isOfCard = (e: Entry): boolean => (e.from ?? e.had) !== undefined;
 /** The cards of an account that some of these came from. */

@@ -1025,6 +1025,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "MediaPageParams": MediaPageParams.self,
   "MediaTextParams": MediaTextParams.self,
   "MediaCopy": MediaCopy.self,
+  "MediaSmall": MediaSmall.self,
   "MediaText": MediaText.self,
   "ReadinessResult": ReadinessResult.self,
   "HostPowerState": HostPowerState.self,

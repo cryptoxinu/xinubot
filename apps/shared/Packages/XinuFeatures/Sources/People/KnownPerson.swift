@@ -29,7 +29,9 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
 
   /// An address stands in the place of the name.
   fileprivate var addressAsName: Handle? { handles.first { $0.value == name } }
-  var isNameless: Bool { name.contains("@") || addressAsName != nil }
+  var isNameless: Bool { addressAsName != nil || nameFrom != .owner && name.contains("@") }
+  /// The owner gave each of the two a name, so they are asked which one stands.
+  var asksForName: Bool { joined?.because == .bothGiven }
 
   /// Only for display. A split still offers every address, including the one in the heading.
   var addressesBelowName: [Handle] {
@@ -81,6 +83,17 @@ enum PersonWords {
     kind(person.audience, isConfirmed: person.audienceConfirmed)
   }
 
+  /// Below the choice of their voice: when another one is used all the same (`daemon/src/voices/resolve.ts`).
+  static func voice(_ person: KnownPerson, defaultVoice: String?) -> String {
+    if person.voicePin != nil {
+      return
+        "One conversation can have a choice of its own. A message to several people takes the most formal of their voices."
+    }
+    if person.audience != nil { return "The usual voice goes with who they are to you." }
+    guard let defaultVoice else { return "It is known once you say who they are to you." }
+    return "That is “\(defaultVoice)”, until it is known who they are to you."
+  }
+
   private static func kind(_ audience: Slug?, isConfirmed: Bool) -> String {
     guard let audience else { return "You have not said who they are to you." }
     let one = AudienceWords.one(audience)
@@ -123,7 +136,7 @@ enum PersonWords {
 
   /// The daemon says which of the two names stands, by the rule that its merge follows.
   private static func nameAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
-    if into.name == from.name { return nil }
+    if into.name == from.name || from.asksForName { return nil }
     guard let joined = from.joined, [into.name, from.name].contains(joined.name) else {
       return "Which of the two names stays is not known."
     }
@@ -131,7 +144,7 @@ enum PersonWords {
     let (kept, other) = isTheirs ? (from, into) : (into, from)
     if kept.addressAsName != nil {
       let position = isTheirs ? "second" : "first"
-      let stays = "The address at the top of the \(position) record stays as the name."
+      let stays = "The address at the top of the \(position) entry stays as the name."
       return joined.because == .address ? stays : stays + " " + reason(joined.because, kept, other)
     }
     if joined.because == .source, kept.nameFrom == .owner, let source = noun(other.nameFrom) {
@@ -163,6 +176,8 @@ enum PersonWords {
         return "Where it comes from is not known, and the other one comes from \(theirs)."
       case (nil, nil): return "Where the two names come from is not known."
       }
+    // The page asks instead.
+    case .bothGiven: return "You gave both names."
     case .unknown: return "Why it is this one is not known."
     }
   }
@@ -179,7 +194,8 @@ enum PersonWords {
 
   private static func addressesAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
     let count = Set(into.handles + from.handles).count
-    return count > 1 ? "All \(count) addresses are theirs." : nil
+    if count == 2 { return "Both addresses are theirs." }
+    return count > 2 ? "All \(count) addresses are theirs." : nil
   }
 
   private static func kindAfter(
@@ -207,9 +223,9 @@ enum PersonWords {
         lines.append("Your voice choice, “\(voice(pin))”, will be cleared.")
       }
       if let defaultVoice {
-        lines.append("The default voice for this space is “\(voice(defaultVoice))”.")
+        lines.append("After that your bots usually write to them in “\(voice(defaultVoice))”.")
       } else {
-        lines.append("The fallback is the default voice for this space.")
+        lines.append("After that your bots usually write to them in the default voice.")
       }
       // The question names an address.
       if !(into.handles + from.handles).isEmpty {
@@ -223,12 +239,8 @@ enum PersonWords {
     } else if let one = into.audience ?? from.audience {
       lines.append("They seem to be \(AudienceWords.one(one)).")
     }
-    if let pin = pins.first { lines.append(savedVoice(voice(pin))) }
+    if let pin = pins.first { lines.append("The voice you chose, “\(voice(pin))”, stays.") }
     return lines
-  }
-
-  private static func savedVoice(_ name: String) -> String {
-    "The saved voice will be “\(name)”."
   }
 
   /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
@@ -250,9 +262,14 @@ enum PersonWords {
       ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
       : "\(name) has \(some(handles))."
     said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
-    if let pin = part.voicePin.value { said += " " + savedVoice(voice(pin)) }
-    return said
+    if let pin = part.voicePin.value {
+      said += " You chose the voice “\(voice(pin))” for them."
+    }
+    return part.isUnsure == true ? "\(said) \(unsure)" : said
   }
+
+  private static let unsure =
+    "What they were before the two became one was not written down and cannot be given back."
 
   private static func some(_ handles: [KnownPerson.Handle]) -> String {
     handles.count > 2

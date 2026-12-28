@@ -2746,13 +2746,13 @@
       "enum": ["owner", "address_book", "bot", "message"]
     },
     "EntityJoined": {
-      "description": "The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays.",
+      "description": "The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "because"],
       "properties": {
         "name": { "type": "string" },
-        "because": { "type": "string", "enum": ["address", "source", "first"] }
+        "because": { "type": "string", "enum": ["address", "source", "first", "both_given"] }
       }
     },
     "EntityPerson": {
@@ -2846,7 +2846,11 @@
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
-        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } }
+        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } },
+        "isUnsure": {
+          "description": "What one of them was before a join of long ago is written down nowhere, so this is what holds of all of them now. Nobody can give back more.",
+          "type": "boolean"
+        }
       }
     },
     "EntityParts": {
@@ -2866,7 +2870,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "from": { "$ref": "common.json#/$defs/EntityId" },
-        "seen": { "$ref": "#/$defs/EntitiesSeen" }
+        "seen": { "$ref": "#/$defs/EntitiesSeen" },
+        "name": {
+          "description": "Whose name stands, asked for where the owner gave both of them one (because is both_given). Without it such a request with seen is refused as invalid_argument with the field name.",
+          "type": "string",
+          "enum": ["into", "from"]
+        }
       }
     },
     "EntitySplitRequest": {

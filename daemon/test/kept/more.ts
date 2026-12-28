@@ -49,8 +49,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
-  'POST /entities/{id}/merge': NOT_DONE,
-  'POST /entities/{id}/split': NOT_DONE,
   'POST /entities/{id}/voice': NOT_DONE,
   'POST /wiki/{space}/pages': NOT_DONE,
   'POST /wiki/{space}/sources': NOT_DONE,

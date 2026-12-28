@@ -15,6 +15,7 @@ import { isBotSlug, isSpace } from '../../bots/names.ts';
 import { wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
+import { type SaidPictureParts, changeAsSaid } from '../../bots/said-picture.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
@@ -55,6 +56,8 @@ export interface BotAdminParts extends Makers {
   workspace: () => Pick<Workspace, 'write'>;
   /** What a draft of a bot here is held against. */
   draft: DraftParts;
+  /** Cuts a picture for a bot, on this Mac. */
+  draw: SaidPictureParts['draw'];
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -120,6 +123,18 @@ const READ = {
       ...text(400),
       description: 'In the folder of the bot, such as SOUL.md. Without it: which files there are',
     },
+  },
+  additionalProperties: false,
+};
+const PICTURE = {
+  type: 'object',
+  properties: {
+    bot: { ...text(64), description: 'Yourself, unless another one is named' },
+    which: {
+      ...{ type: 'integer', minimum: 1, maximum: 20 },
+      description: 'Of several pictures in the message: which one, from 1',
+    },
+    remove: { type: 'boolean', description: 'Take the picture away, so that the drawn face is back' },
   },
   additionalProperties: false,
 };
@@ -399,6 +414,19 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
+  /** The owner chooses, and the bot only passes it on: the picture is the one they sent, and code reads their words. */
+  async function setPicture(
+    args: { bot?: string; which?: number; remove?: boolean },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
+    const bot = o.store().readTx((r) => botHere(r, args.bot ?? ctx.bot, ctx));
+    const { commit } = await changeAsSaid(o, {
+      ...{ bot, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, isRemoval: args.remove === true },
+      ...(args.which === undefined ? {} : { which: args.which }),
+    });
+    return answer({ status: 'changed', bot: bot.slug, commit, note: 'The owner sees it, with Undo' });
+  }
+
   async function exported(
     args: { bot: string; includeNotes?: boolean },
     ctx: ToolContext,
@@ -435,13 +463,15 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
-    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, give a bot the picture that the owner has just sent for it, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature. set_picture takes the picture from the message of the owner, who has to say whose it is, and is in force at once.',
+    localSummary:
+      'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
     operations: {
       design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
       propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
+      set_picture: { schema: PICTURE, effect: 'internal_write', labels: NONE },
       export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
     },
     async facts(op, given, ctx) {
@@ -473,6 +503,8 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
+        if (op === 'set_picture')
+          return setPicture(args as { bot?: string; which?: number; remove?: boolean }, ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
     resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
@@ -489,6 +521,7 @@ const SUMMARY: Partial<Record<string, string>> = {
     create: 'Making a bot',
     read: 'Reading the texts of a bot',
     export: 'Saving a bot as a file',
+    set_picture: 'Changing the picture of a bot',
   },
 };
 /**

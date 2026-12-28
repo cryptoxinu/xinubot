@@ -19,6 +19,9 @@ const sha = (b: Uint8Array | string): string => createHash('sha256').update(b).d
 /** The copy of a picture as the test knows it again in a request. */
 export const copyOf = (blob: string, page = 0): Buffer =>
   Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.from(`the copy of ${blob}, page ${page}`)]);
+/** The same picture of a bot for the small places. */
+export const smallCopyOf = (blob: string): Buffer =>
+  Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.from(`the small copy of ${blob}`)]);
 export const copied = (blob: string, page = 0): string => copyOf(blob, page).toString('base64');
 
 /**
@@ -82,9 +85,14 @@ export class Eyes {
   #copy(method: string, params: Json): Promise<Json> {
     return this.#answer(method, params, ({ takenAt }, pages, { blob, page }) => {
       const bytes = copyOf(blob, page);
-      writeFileSync(join(this.folder, `.up-media-${sha(bytes)}`), bytes);
+      const isPhoto = (params as { photo?: boolean }).photo === true;
+      const small = isPhoto ? smallCopyOf(blob) : null;
+      for (const made of [bytes, ...(small === null ? [] : [small])])
+        writeFileSync(join(this.folder, `.up-media-${sha(made)}`), made);
       return {
-        ...{ blob: sha(bytes), size: bytes.length, width: 1568, height: 1176 },
+        ...{ blob: sha(bytes), size: bytes.length },
+        ...(isPhoto ? { width: 828, height: 828 } : { width: 1568, height: 1176 }),
+        ...(small === null ? {} : { small: { blob: sha(small), size: small.length } }),
         ...(takenAt === undefined ? {} : { takenAt }),
         ...(pages === null ? {} : { pages }),
       };

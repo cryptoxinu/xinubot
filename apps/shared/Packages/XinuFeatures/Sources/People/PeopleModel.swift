@@ -99,7 +99,16 @@ final class PeopleModel {
     _ asked: Asked, _ name: String, _ host: any StageHost
   ) async throws -> ListRead<PeopleAnswer> {
     try await host.readList(name, at: Date.now.millis) {
-      try PersonModel.decoded(await host.read(asked.path))
+      do {
+        return try PersonModel.decoded(await host.read(asked.path))
+      } catch DaemonError.refused(let body)
+        where body.code == .invalidArgument && asked.into != nil
+      {
+        // A Mac of before does not know the word `into`. Its people come without the name that would stand.
+        var plain = asked
+        plain.into = nil
+        return try PersonModel.decoded(await host.read(plain.path))
+      }
     }
   }
 
@@ -174,6 +183,8 @@ final class PersonModel {
   let space: Slug
   var step = Step.looking { didSet { if step != oldValue { notice = nil } } }
   private(set) var notice: Notice?
+  /// Whose name stands, of two that the owner gave.
+  private var kept: EntityId?
   private(set) var previewProblem: String?
   private var lastPreview: Preview?
   private var held: Held?
@@ -329,11 +340,29 @@ final class PersonModel {
     step = .splitting(picked.symmetricDifference([handle]))
   }
 
+  /// Whose name the owner has picked, of the two before them.
+  var keptName: EntityId? {
+    guard case .joining(let other) = step, let person else { return nil }
+    return [person.entityId, other.entityId].first { $0 == kept }
+  }
+
+  func keepName(of one: EntityId) { kept = one }
+
+  /// Not before the owner has said which of their two names stands.
+  var canJoin: Bool {
+    guard case .joining(let other) = step else { return false }
+    return !other.asksForName || keptName != nil
+  }
+
   func join() async throws {
-    guard case .joining(let other) = step, let person = fresh else { return }
+    guard canJoin, case .joining(let other) = step, let person = fresh else { return }
+    var fields: JSONObject = ["from": .string(other.entityId)]
+    if other.asksForName {
+      let name: EntityMergeRequest.Name = keptName == other.entityId ? .from : .into
+      fields["name"] = .string(name.rawValue)
+    }
     try await change {
-      let now = try await say(
-        "merge", ["from": .string(other.entityId)], of: [person, other])
+      let now = try await say("merge", fields, of: [person, other])
       take(now, purges)
       (step, done) = (.looking, .joined)
     }

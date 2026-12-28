@@ -124,6 +124,7 @@ const ON: OnRow[] = [
   op('skills.learn', 'skill_admin.learn', 'internal_write', 'L27b'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
+  op('bots.picture', 'bot_admin.set_picture', 'internal_write', 'W48'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
   op('bots.design', 'bot_admin.design', 'internal_write', 'L27b'),
   op('memory.search', 'memory.search', 'read', 'L12'),

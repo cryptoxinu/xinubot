@@ -21,6 +21,7 @@ public struct SharedFolder: Sendable {
   /// All of it goes when the pairing ends. What the system keeps in the container itself is not ours.
   public func clear() throws {
     for surface in Surface.allCases { try remove(surface) }
+    try keepOnly([])
     try outbox.clear()
   }
 }

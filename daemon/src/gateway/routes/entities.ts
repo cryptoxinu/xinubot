@@ -47,6 +47,7 @@ const shown = (r: Reader, people: People, all: readonly Person[], into?: string)
 const partFrom = (p: PersonPart): EntityPart => ({
   ...(p.entityId === null ? {} : { entityId: p.entityId }),
   ...fieldsOf(p),
+  ...(p.isUnsure === true ? { isUnsure: true } : {}),
 });
 
 /**
@@ -105,8 +106,12 @@ export function mountEntities(o: EntityRoutes): void {
     handle(t, q) {
       if (idOf(q) === q.body.from)
         throw new XinuError('invalid_argument', 'these are the same already', { field: 'from' });
-      asSeen(t, o.people(), [idOf(q), q.body.from], q.body.seen);
-      return ok(one(t, o.people().merge(t, idOf(q), q.body.from, 'owner')));
+      const { from, seen, name } = q.body;
+      asSeen(t, o.people(), [idOf(q), from], seen);
+      // An app of before CHANGES 1320 cannot say it, and is served as it was.
+      if (seen !== undefined && name === undefined && o.people().haveTwoNames(t, idOf(q), from))
+        throw new XinuError('invalid_argument', 'say which of the two names stands', { field: 'name' });
+      return ok(one(t, o.people().merge(t, idOf(q), from, 'owner', name)));
     },
   });
   mount<RouteInput<unknown, EntityPartsQuery>, EntityParts>('GET /entities/{id}/parts', {

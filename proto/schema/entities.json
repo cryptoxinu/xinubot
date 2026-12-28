@@ -437,7 +437,10 @@
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
         "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
         "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
-        "asleepUntil": { "description": "It sleeps, and comes back by itself at that time.", "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": {
+          "description": "It sleeps, and comes back by itself at that time.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
@@ -462,9 +465,18 @@
           "items": { "$ref": "#/$defs/VaultChip" }
         },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
-        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.", "$ref": "common.json#/$defs/Slug" },
-        "asked": { "description": "With guest: the message of the owner that called it, or that was asked beside the work.", "$ref": "common.json#/$defs/MessageId" },
-        "beside": { "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.", "type": "boolean" },
+        "guest": {
+          "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.",
+          "$ref": "common.json#/$defs/Slug"
+        },
+        "asked": {
+          "description": "With guest: the message of the owner that called it, or that was asked beside the work.",
+          "$ref": "common.json#/$defs/MessageId"
+        },
+        "beside": {
+          "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.",
+          "type": "boolean"
+        },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -714,7 +726,14 @@
       "properties": {
         "shape": { "type": "string" },
         "colour": { "type": "string" },
-        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "picture": {
+          "description": "A picture that the owner chose. It is square and is shown round. The drawn figure stands wherever it is missing or still loads.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "small": {
+          "description": "The same picture, at most 256 pixels wide, for places of up to 85 points. Without it `picture` is for all of them.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },

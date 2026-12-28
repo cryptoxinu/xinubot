@@ -111,7 +111,7 @@ test('people.confirmed: whoever the owner has spoken of gains no address before 
 
 test('people.confirmed: a row that the owner has not spoken of is not joined to one of whom they have', async (t) => {
   const lab = await peopleStart(t);
-  const [a, b] = [lab.make('Dana Reed', [mail('a')]), lab.make('Dana', [mail('b')])];
+  const [a, b] = [lab.make('Dana Reed', [mail('a')]), lab.make('Dana', [mail('b')], 'work', 'agent')];
   lab.says(a.entityId, 'investor');
   const { person, maybe } = reads(lab, card('c', 'Dana Reed', ['a', 'b']));
   assert.deepEqual([person?.entityId, maybe.map((x) => x.entityId)], [b.entityId, [a.entityId]]);

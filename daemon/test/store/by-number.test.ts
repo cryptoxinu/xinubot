@@ -32,6 +32,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
+  'daemon/src/bots/said-picture.ts': {
+    'm.created_at >': 'at most a day before; which one is the newest says the number',
+  },
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
   },

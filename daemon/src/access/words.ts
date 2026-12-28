@@ -58,7 +58,8 @@ const LOOKING_UP = 'looking something up on a site where you told it to look or 
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
-const BOTS = 'Read and export your bots, and suggest changes to them';
+const BOTS =
+  'Read and export your bots, suggest changes to them, and give one the picture that you sent for it';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
 const SYSTEMS =
   'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
@@ -165,6 +166,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
+  'bots.picture': BOTS,
   'bots.export': BOTS,
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,

@@ -38,6 +38,24 @@ struct FileProvider<Content: Codable & Sendable & Equatable>: TimelineProvider {
   }
 }
 
+/// The face of a bot in a widget: the owner's picture where the app laid it there, else the drawn one. On a Home Screen
+/// with one colour a photo would be a plain disc, and the drawn face still has its shape.
+struct ShownFace: View {
+  let bot: ShownBot
+  let state: AvatarState
+  @Environment(\.widgetRenderingMode) private var mode
+
+  var body: some View {
+    AvatarFigure(bot.face, state: state, picture: mode == .fullColor ? picture : nil)
+      .frame(width: Size.Avatar.header, height: Size.Avatar.header)
+  }
+
+  private var picture: Image? {
+    bot.face.smallest.flatMap { SharedFolder.standard?.picture($0) }.flatMap(UIImage.init(data:))
+      .map(Image.init(uiImage:))
+  }
+}
+
 /// The frame of each widget. Whatever is private in it gives way to one general line while the phone is locked.
 struct WidgetPage<Content: Codable & Sendable & Equatable, Page: View>: View {
   let shown: Shown<Content>

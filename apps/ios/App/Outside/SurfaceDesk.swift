@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import WidgetKit
 import XinuCards
 import XinuProtocol
@@ -55,22 +56,48 @@ final class SurfaceDesk {
 
   /// Also when the app was only woken for a moment. A file that cannot be written now, as while the phone is locked,
   /// stays as it was and says of when it is.
-  func write(from workspace: Workspace) async {
+  func write(from workspace: Workspace, roster given: RosterContent? = nil) async {
     guard let folder, let kinds = await placed() else { return }
     let wanted = Set(Surface.allCases.filter { !$0.kinds.isDisjoint(with: kinds) })
     for surface in folder.written.subtracting(wanted) { try? folder.remove(surface) }
-    guard !wanted.isEmpty, let roster = await Self.first(workspace.store.observeRoster()),
-      roster.isRead
-    else { return }
+    if wanted.isDisjoint(with: [.needsYou, .keptViews]) { try? folder.keepOnly([]) }
+    guard !wanted.isEmpty else { return }
+    var found = given
+    if found == nil { found = await Self.first(workspace.store.observeRoster()) }
+    guard let roster = found, roster.isRead else { return }
     // Read first, and then written without a pause: an unpairing in between would leave a file behind.
     let trips = wanted.contains(.nextTrip) ? (try? await workspace.store.trips()) : nil
     let views = wanted.contains(.keptViews) ? (try? await workspace.store.keptViews()) : nil
+    let needs = wanted.contains(.needsYou) ? Self.needs(roster) : nil
+    let shown = views.map { Self.shown($0, by: roster.bots) }
+    let waiting = needs?.entries.map(\.bot) ?? []
+    let keeping = shown?.views.map(\.bot) ?? []
+    let faces = Set((waiting + keeping).compactMap(\.face.smallest))
+    let pictures = await Self.read(faces.filter { !folder.holds($0) }, from: workspace)
     guard !Task.isCancelled, !workspace.isOver, isPaired else { return }
-    if wanted.contains(.needsYou) { put(Self.needs(roster), for: .needsYou, in: folder) }
+    // The pictures lie there before the file that names them.
+    try? folder.keepOnly(faces)
+    var new: Set<Sha256> = []
+    for (digest, bytes) in pictures {
+      if (try? folder.keep(bytes, as: digest)) != nil { new.insert(digest) }
+    }
+    func hasNew(_ bots: [ShownBot]) -> Bool {
+      bots.contains { $0.face.smallest.map(new.contains) ?? false }
+    }
+    if let needs { put(needs, for: .needsYou, in: folder, hasNewPicture: hasNew(waiting)) }
     if let trips {
       put(TripAhead(next: Self.next(of: trips, at: now())), for: .nextTrip, in: folder)
     }
-    if let views { put(Self.shown(views, by: roster.bots), for: .keptViews, in: folder) }
+    if let shown { put(shown, for: .keptViews, in: folder, hasNewPicture: hasNew(keeping)) }
+  }
+
+  /// One that cannot be had now is tried again the next time. Until then the widget shows the drawn face.
+  private static func read(
+    _ digests: Set<Sha256>, from workspace: Workspace
+  ) async -> [Sha256: Data] {
+    var found: [Sha256: Data] = [:]
+    for digest in digests { found[digest] = try? await workspace.botPicture(digest) }
+    return found
   }
 
   /// The pairing can be on its way out before the workspace is closed.
@@ -81,20 +108,20 @@ final class SurfaceDesk {
     }
   }
 
-  private static func first<Value: Sendable>(_ stream: AsyncStream<Value>) async -> Value? {
+  static func first<Value: Sendable>(_ stream: AsyncStream<Value>) async -> Value? {
     for await value in stream { return value }
     return nil
   }
 
   private func put<Content: Codable & Sendable & Equatable>(
-    _ content: Content, for surface: XinuShared.Surface, in folder: SharedFolder
+    _ content: Content, for surface: XinuShared.Surface, in folder: SharedFolder,
+    hasNewPicture: Bool = false
   ) {
     let before = folder.read(Content.self, of: surface)
     let isSame = before?.content == content
     // The same again only makes it younger, and a widget can be drawn anew only so many times a day.
-    if isSame, let before, now().timeIntervalSince(before.asOf) < Dated<Content>.fresh / 2 {
-      return
-    }
+    let isYoung = before.map { now().timeIntervalSince($0.asOf) < Dated<Content>.fresh / 2 }
+    if isSame, !hasNewPicture, isYoung == true { return }
     guard (try? folder.write(Dated(content, asOf: now()), for: surface)) != nil else { return }
     for kind in surface.kinds { reload(kind) }
   }

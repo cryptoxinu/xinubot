@@ -4968,7 +4968,7 @@ public enum EntityNameSource: OpenEnum {
   }
 }
 
-/// The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays.
+/// The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into.
 public struct EntityJoined: Codable, Sendable, Equatable {
   public var name: String
   public var because: Because
@@ -4982,15 +4982,17 @@ public struct EntityJoined: Codable, Sendable, Equatable {
     case address
     case source
     case first
+    case bothGiven
     case unknown(String)
 
-    public static let known: [Self] = [.address, .source, .first]
+    public static let known: [Self] = [.address, .source, .first, .bothGiven]
 
     public init(rawValue: String) {
       switch rawValue {
       case "address": self = .address
       case "source": self = .source
       case "first": self = .first
+      case "both_given": self = .bothGiven
       default: self = .unknown(rawValue)
       }
     }
@@ -5000,6 +5002,7 @@ public struct EntityJoined: Codable, Sendable, Equatable {
       case .address: "address"
       case .source: "source"
       case .first: "first"
+      case .bothGiven: "both_given"
       case .unknown(let value): value
       }
     }
@@ -5143,14 +5146,16 @@ public struct EntityPart: Codable, Sendable, Equatable {
   public var audienceConfirmed: Bool
   public var voicePin: Nullable<Slug>
   public var handles: [EntityHandle]
+  public var isUnsure: Bool?
 
-  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle]) {
+  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
     self.entityId = entityId
     self.name = name
     self.audience = audience
     self.audienceConfirmed = audienceConfirmed
     self.voicePin = voicePin
     self.handles = handles
+    self.isUnsure = isUnsure
   }
 }
 
@@ -5169,11 +5174,37 @@ public struct EntityMergeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var from: EntityId
   public var seen: EntitiesSeen?
+  public var name: Name?
 
-  public init(clientOpId: ClientOpId, from: EntityId, seen: EntitiesSeen? = nil) {
+  public init(clientOpId: ClientOpId, from: EntityId, seen: EntitiesSeen? = nil, name: Name? = nil) {
     self.clientOpId = clientOpId
     self.from = from
     self.seen = seen
+    self.name = name
+  }
+
+  public enum Name: OpenEnum {
+    case into
+    case from
+    case unknown(String)
+
+    public static let known: [Self] = [.into, .from]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "into": self = .into
+      case "from": self = .from
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .into: "into"
+      case .from: "from"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

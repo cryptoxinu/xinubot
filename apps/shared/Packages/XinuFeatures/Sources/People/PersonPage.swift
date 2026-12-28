@@ -58,7 +58,7 @@ struct PersonPage: View {
       case .picking: cancel
       case .joining:
         Pill("Make them one", size: .large, id: "person.join") { run { try await model.join() } }
-          .disabled(!isIdle)
+          .disabled(!isIdle || !model.canJoin)
         cancel
       case .splitting:
         Pill("Make them two", size: .large, id: "person.split") { run { try await model.split() } }
@@ -70,6 +70,7 @@ struct PersonPage: View {
     .onChange(of: workspace.purges) {
       model.letGo()
       others.letGo()
+      voices.letGo()
     }
     .rereads(workspace, stage, on: workspace.readings()) {
       await model.read()
@@ -90,6 +91,7 @@ struct PersonPage: View {
       if let done = model.done { said(done) }
       PersonRecord(
         person: person, voice: person.voicePin.map { voices.name(of: $0) },
+        defaultVoice: (voices.audiences?.defaults[model.space]).map { voices.name(of: $0) },
         offered: PersonModel.offered(
           voices.voices ?? [], voices.audiences, in: model.space, but: person.voicePin),
         isIdle: isIdle
@@ -107,9 +109,9 @@ struct PersonPage: View {
         without: person.entityId
       ) { turn(to: .joining($0)) }
     case .joining(let other):
-      JoinWords(into: person, from: other, defaultVoice: voices.audiences?.defaults[model.space]) {
-        voices.name(of: $0)
-      }
+      JoinWords(
+        into: person, from: other, defaultVoice: voices.audiences?.defaults[model.space],
+        voice: { voices.name(of: $0) }, kept: model.keptName, keep: { model.keepName(of: $0) })
     case .splitting(let picked):
       SplitWords(
         person: person, picked: picked,
@@ -202,6 +204,8 @@ struct PersonRecord: View {
   let person: KnownPerson
   /// The name of the voice that is theirs alone.
   let voice: String?
+  /// The name of the voice for people of whom nobody has said who they are.
+  let defaultVoice: String?
   let offered: [VoicesModel.Voice]
   let isIdle: Bool
   let act: (PersonAct) -> Void
@@ -218,20 +222,17 @@ struct PersonRecord: View {
       .padding(.horizontal, Space.page)
       VStack(alignment: .leading, spacing: 0) {
         Sentence {
-          Text("Voice for drafts")
-          InlinePill(voice ?? "Usual voice", id: "person.voice") {
+          Text("Your bots write to them in")
+          InlinePill(voice ?? "the usual voice", id: "person.voice") {
             if voice != nil { Button("Usual voice") { act(.voice(nil)) } }
             ForEach(offered) { voice in Button(voice.name) { act(.voice(voice.slug)) } }
           }
           .disabled(!isIdle)
         }
         .font(Letters.message).foregroundStyle(Tint.ink)
-        Text(
-          voice == nil
-            ? "The usual voice depends on who this person is to you."
-            : "A choice for a conversation takes priority. A group draft can use a different voice."
-        )
-        .font(Letters.small).foregroundStyle(Tint.text2)
+        Text(verbatim: PersonWords.voice(person, defaultVoice: defaultVoice))
+          .font(Letters.small).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
       }
       .padding(.horizontal, Space.page)
       VStack(alignment: .leading, spacing: 0) {
@@ -248,7 +249,7 @@ struct PersonRecord: View {
             .padding(.horizontal, Space.page).padding(.vertical, Space.s)
         }
         GroupLabel("Is this right?")
-        way("The same as somebody else", "Two records become one", id: "person.same") {
+        way("The same as somebody else", "Two entries become one", id: "person.same") {
           act(.join)
         }
         if person.handles.count > 1 {
@@ -284,6 +285,9 @@ struct JoinWords: View {
   let from: KnownPerson
   let defaultVoice: Slug?
   let voice: (Slug) -> String
+  /// Whose name the owner has picked, where they gave both of them one.
+  var kept: EntityId?
+  var keep: (EntityId) -> Void = { _ in }
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
@@ -298,6 +302,18 @@ struct JoinWords: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)
+      if from.asksForName {
+        VStack(alignment: .leading, spacing: 0) {
+          GroupLabel("Which name stays?")
+          ForEach([into, from]) { one in
+            AnswerRow(
+              Text(address: MarkedText.attributed(PersonWords.name(one))),
+              isPicked: kept == one.entityId, id: "person.name.\(one.entityId)"
+            ) { keep(one.entityId) }
+          }
+          .padding(.horizontal, Space.page)
+        }
+      }
       WhatChanges(
         lines: PersonWords.afterJoining(into, from, defaultVoice: defaultVoice, voice: voice))
     }
@@ -313,7 +329,7 @@ struct JoinWords: View {
       if person.handles.isEmpty { Text("No address yet") }
       Text(verbatim: PersonWords.source(person))
       Text(verbatim: PersonWords.kind(person))
-      if let pin = person.voicePin { Text(verbatim: "Voice: \(voice(pin))") }
+      if let pin = person.voicePin { Text(verbatim: "You chose the voice “\(voice(pin))”.") }
     }
     .font(Letters.second).foregroundStyle(Tint.text2)
     .multilineTextAlignment(.leading)
