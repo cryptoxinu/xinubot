@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { namesByKey } from '../../src/bots/import/chats/begins.ts';
+import { countedIn } from '../../src/bots/import/chats/counted.ts';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
+import { handedIn } from '../../src/bots/import/handed.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
 import {
@@ -161,6 +163,32 @@ test('chats.archives: replay of a missing message keeps opening aliases in the k
   assert.deepEqual(hasArchive(x, archive), [1, true]);
   assert.equal((await x.keepChats(personal.id)).report.chats?.kept, 1);
   assert.deepEqual(hasArchive(x, archive), [0, false]);
+});
+
+test('chats.archives: a restored key with no known space retires incomplete counts in both', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip({ [path]: file(safe), 'sessions/token-refresh.json': originalFile }));
+  const work = await x.bring({ archive });
+  const personal = await x.bring({ archive, space: 'personal' });
+  assert.equal(personal.report.bySkip.sensitive_path, 1);
+  await replay(x, 'och_01JZ0000000000000000000002', ['a'.repeat(24)], '0-');
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  for (const { id } of [work, personal]) await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+});
+
+test('chats.archives: a restored personal key matches an upload with only work rows left', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const [row] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', personal.id);
+  const handed = handedIn(x.d.host.port('blobs'), String(row?.['source_blob']));
+  const key = countedIn(handed?.more ?? {})?.get(path)?.chats[0]?.key;
+  assert.ok(key);
+  await replay(x, 'och_01JZ0000000000000000000002', [shortOf(answer(x, 0).slice(4)), shortOf(key)], '0-');
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
 });
 
 test('chats.archives: replay of a partly restored import finds the other transcript by key', async (t) => {
@@ -385,4 +413,35 @@ test('chats.archives: assigned keys do not cover an omitted branch in the same f
   await purge(x, answer(x, 0));
   assert.deepEqual(hasArchive(x, archive), [0, false]);
   assert.equal((await x.list(id)).conversations?.pickAgain, true);
+});
+
+test('chats.archives: a settled mixed file still identifies its shared upload', async (t) => {
+  const x = await importStart(t);
+  const branches = Array.from({ length: 24 }, (_, i) =>
+    conversation('main', `Answer ${i}.`, Array<string>(24).fill('More.')),
+  );
+  const earlier = conversation('earlier', 'Answer 24.');
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(...branches, earlier) }) });
+  await purge(x, answer(x, 23));
+  const pending = conversation('main', 'Later.', Array<string>(22).fill('Still later.'));
+  const archive = await x.upload(oldZip({ [other]: file(earlier, safe, pending) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const work = await x.bring({ archive });
+  assert.equal(work.report.chats?.leftOut, 1);
+  assert.match(work.report.items[0]!.notes.join(' '), /earlier deletions/);
+  const tap = await x.keepChats(work.id);
+  assert.equal(tap.report.chats?.kept, 1);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+
+  await purge(x, answer(x, 24));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+  const [row] = x.d.rows("SELECT chat FROM imported_chats WHERE text = 'Tomorrow.'");
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  for (const { id } of [work, tap]) {
+    const { report } = await ended(x.d, id);
+    assert.equal(report.items[0]?.source, other, 'the unresolved branch still needs its file name');
+  }
 });

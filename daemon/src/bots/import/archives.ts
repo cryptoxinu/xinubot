@@ -140,18 +140,39 @@ function conversationsOf(r: Reader, refs: readonly string[], tombstoneId: string
     )
     .all([JSON.stringify(refs), tombstoneId]);
   const keys = rows.map((x) => shortOf(String(x['chat'])));
-  const chats = new Set([...namesByKey(r, keys)].flat(2));
-  // Ledger aliases also match counts, but have no message rows of their own.
-  // Fall back to every space only if no row can place the purge at all.
   const spaces = new Set(rows.flatMap(({ space }) => (typeof space === 'string' ? [space] : [])));
-  return { chats, spaces };
+  return { keys, spaces };
+}
+
+/** The purge removes the rows that place it. Keep their scope on this local tombstone
+ * only. Replay on an older database gets its own first look. */
+function archiveScope(t: Tx, tombstoneId: string, spaces: ReadonlySet<string>): (space: unknown) => boolean {
+  const keyed = digests(t);
+  const mark = (space: string): string => keyed('archive space ' + sha256Hex(space));
+  const saved = t
+    .prepare("SELECT x.value FROM tombstones p, json_each(p.match, '$.archiveSpaces') x WHERE p.id = ?")
+    .all([tombstoneId]);
+  const scope = new Set(saved.map((row) => String(row['value'])));
+  for (const space of spaces) scope.add(mark(space));
+  if (scope.size > saved.length)
+    t.prepare("UPDATE tombstones SET match = json_set(match, '$.archiveSpaces', json(?)) WHERE id = ?").run([
+      JSON.stringify([...scope]),
+      tombstoneId,
+    ]);
+  // Ledger aliases have no message rows of their own. Only an entirely unknown scope covers every space.
+  return (space) => typeof space !== 'string' || scope.size === 0 || scope.has(mark(space));
 }
 
 /**
  * A matching key identifies the archive itself. An incomplete count only implicates the lists in
  * the affected space. Close every such list for those bytes, including a second count or a dry run.
  */
-function archivesHolding(r: Reader, blobs: Blobs, { chats, spaces }: ReturnType<typeof conversationsOf>) {
+function archivesHolding(
+  r: Reader,
+  blobs: Blobs,
+  chats: ReadonlySet<string>,
+  affected: (space: unknown) => boolean,
+) {
   const known = new Set<string>();
   const possible = new Set<string>();
   const local = new Map<string, string>();
@@ -172,8 +193,8 @@ function archivesHolding(r: Reader, blobs: Blobs, { chats, spaces }: ReturnType<
     const space = handed?.input['space'] ?? reported;
     const digest = String(archive);
     // A verified key is evidence even when only another key's space survived.
-    const affected = typeof space !== 'string' || spaces.size === 0 || spaces.has(space);
-    if (affected) local.set(String(id), digest);
+    const inScope = affected(space);
+    if (inScope) local.set(String(id), digest);
     const counted = countedIn(handed?.more ?? {});
     let incomplete = skipped === 1 || counted === null || handed?.input['dryRun'] === true;
     for (const file of counted?.values() ?? []) {
@@ -183,7 +204,7 @@ function archivesHolding(r: Reader, blobs: Blobs, { chats, spaces }: ReturnType<
         break;
       }
     }
-    if (incomplete && affected) possible.add(digest);
+    if (incomplete && inScope) possible.add(digest);
   }
   const ids = [...local].flatMap(([id, digest]) => (possible.has(digest) ? [id] : []));
   return { known, ids };
@@ -273,10 +294,12 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
     .prepare('SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL')
     .all()
     .map((x) => String(x['archive']));
+  const { keys, spaces } = conversationsOf(t, refs, tombstoneId);
+  const affected = archiveScope(t, tombstoneId, spaces);
   if (uploads.length === 0) return;
-  const conversations = conversationsOf(t, refs, tombstoneId);
-  const { known, ids } = archivesHolding(t, blobs, conversations);
-  const archives = [...archivesWith(t, refs, conversations.chats, uploads), ...known];
+  const chats = new Set([...namesByKey(t, keys)].flat(2));
+  const { known, ids } = archivesHolding(t, blobs, chats, affected);
+  const archives = [...archivesWith(t, refs, chats, uploads), ...known];
   const rows = t
     .prepare(
       `SELECT id, state, report FROM imports WHERE archive IN ${REFS} OR id IN (SELECT value FROM json_each(?2))`,

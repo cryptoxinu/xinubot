@@ -63,8 +63,11 @@ export interface ReportItem {
 /**
  * The conversations that a file holds, each by the short names under which a purge remembers it. Once all of them were
  * removed the report does not name the file any more. `many`: more than are written down here.
+ * An unresolved branch has no key. Its non-hex entry can never match a purge, even when every
+ * verified conversation in the same file is gone.
  */
 export type Talks = string[] | 'many';
+export const UNRESOLVED = 'unresolved';
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {
   /** Those that are there, without the ones that were left out. */
