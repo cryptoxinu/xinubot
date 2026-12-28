@@ -164,12 +164,25 @@ struct DraftTyping: Equatable {
   // card arrives first. Following that card in meet is not input from the text field.
   private var typedXText: String?
   private var beganTypingOn: Int?
+
+  // Only the first newer card can be the pending save. Until the read identifies it,
+  // keep its words only while the warning still depends on that comparison.
+  private enum RestoreConflict: Equatable {
+    case waiting
+    case unlessSaved(String)
+    case clear, behind
+    // Once the words match, follow the card until the owner types again.
+    case following
+  }
+  private var restoreConflict = RestoreConflict.waiting
+
   private var current: Fields
   var now: Fields {
     get { current }
     set {
       if isX, !sameText(current.text, newValue.text) {
         if typedXText == nil { beganTypingOn = revision }
+        if restoreConflict == .following { restoreConflict = .clear }
         typedXText = newValue.text
       }
       current = newValue
@@ -291,14 +304,21 @@ struct DraftTyping: Equatable {
     else { return }
     if let typedXText { current.text = typedXText }
     guard typedXText == nil, sameFields(now, card) else {
+      defer {
+        beganTypingOn = nil
+        restoreConflict = .waiting
+      }
       // New typing wins the read, but the previous save may still change this revision.
       guard isX, let sent = then.submitted, let pending = sent.xText else { return }
       if sent.rev == revision {
         submitted = sent
       } else if sent.rev == beganTypingOn, revision > sent.rev {
-        // The card arrived before we knew which words we had saved. Reconcile that change
-        // as if the read had finished first, without adopting the old editor contents.
-        isBehind = conflictsWithSave(pending, from: then.card.text, to: card.text)
+        switch restoreConflict {
+        case .unlessSaved(let words): isBehind = !sameText(words, pending)
+        case .behind: isBehind = true
+        case .clear, .following: isBehind = false
+        case .waiting: break
+        }
       }
       return
     }
@@ -313,8 +333,25 @@ struct DraftTyping: Equatable {
 
   mutating func meet(_ draft: DraftCard) {
     revision = draft.rev
+    if let beganTypingOn, revision > beganTypingOn, let typedXText {
+      meetDuringRestore(draft.text, typed: typedXText)
+    }
     meet(Addressed(draft.target).attachments)
     meet(Fields(draft))
+  }
+
+  private mutating func meetDuringRestore(_ next: String, typed: String) {
+    // Use the input at the time of this revision. A later keystroke cannot change its verdict.
+    if restoreConflict == .following { return }
+    if sameText(next, typed) {
+      restoreConflict = .following
+    } else if restoreConflict == .waiting {
+      restoreConflict = sameText(next, card.text) ? .clear : .unlessSaved(next)
+    } else if sameText(card.text, typed) {
+      restoreConflict = .following
+    } else if !sameText(next, card.text) {
+      restoreConflict = .behind
+    }
   }
 
   /// A file that the draft has no more needs no taking out, and one that comes back later is a new one. Of two that are the
