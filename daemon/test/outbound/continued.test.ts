@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DraftCard, JsonObject } from '@xinu/proto';
 import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import { signed } from '../support/engine-start.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
@@ -82,8 +82,10 @@ for (const [kind, request, expected = 'open'] of [
       t,
       (seen) => {
         const text = textOf(seen);
-        if (/^BRIEF /m.test(text))
-          return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
+        if (/^BRIEF /m.test(text)) {
+          const reply = 'The plan comes tomorrow, and I will send it to you then.';
+          return says(JSON.stringify({ text: reply, missing: [] }));
+        }
         if (seen.tools.length === 0) return says('Done.');
         if (!started) {
           started = true;
@@ -133,7 +135,8 @@ for (const [kind, request, expected = 'open'] of [
       }
       if (request === null) openedFor(tx, parent, ref(), d.host.clock.now());
     });
-    await mayAnswerDana(d, account, 't-1', false, kind === 'handoff' ? 'ada' : 'primary');
+    if (kind === 'handoff') await mayAnswerDana(d, account, 't-1', true, 'ada');
+    else await mayAnswerDana(d, account, 't-1');
     const answer = await d.ask(parent, request ?? 'Get help with this draft.');
     assert.equal(answer, 'succeeded', d.lines.slice(-6).join(''));
     const child = () => d.rows('SELECT thread_id, state FROM runs WHERE link = ?', kind)[0];
@@ -143,13 +146,17 @@ for (const [kind, request, expected = 'open'] of [
     const id = String(child()?.['thread_id']);
     assert.notEqual(id, parent);
     assert.equal(written, true);
+    const [row] = d.rows("SELECT body FROM cards WHERE thread_id = ? AND kind = 'draft'", id);
+    assert.ok(row, d.lines.slice(-6).join(''));
+    const card = JSON.parse(String(row['body'])) as DraftCard;
+    assert.ok(card.grantMaySend, JSON.stringify([card.noGrant, card.flags, card.notes]));
     const states = d.rows('SELECT state FROM drafts WHERE thread_id = ?', id).map((r) => r['state']);
     const actions = d.rows('SELECT id FROM actions');
     const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
     assert.deepEqual(
       [states, mails.taken.length, actions.length, uses],
       expected === 'sent' ? [['sent'], 1, 1, 1] : [['open'], 0, 0, 0],
-      d.lines.slice(-6).join(''),
+      card.notSent,
     );
     assert.deepEqual(
       d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),
