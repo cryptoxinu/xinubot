@@ -152,3 +152,19 @@ test('asked.after_break: whether to go on is asked for as long as that work is t
   await other.end();
   assert.deepEqual(q.upkeep(), ['resolved', 'superseded']);
 });
+
+for (const stop of ['declined', 'cancelled'])
+  test(`asked.late: a tap on a ${stop} question before upkeep changes nothing`, (t) => {
+    const x = boxes(t, { inTalk: true });
+    const thread = x.s.chat();
+    const { runId } = x.s.sent(thread, 'Put it away');
+    x.ask('the lamp', thread, runId);
+    if (stop === 'declined') x.s.sent(thread, 'Never mind');
+    else
+      x.s.store.tx((tx) => {
+        tx.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([runId]);
+      });
+    x.answer('A');
+    assert.deepEqual(x.done, []);
+    assert.match(x.said(), /nothing was changed/);
+  });

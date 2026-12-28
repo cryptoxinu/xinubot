@@ -60,3 +60,14 @@ test('taught.question: it ends with its task, and a tap before that says that th
   await until('the tap is answered', () => /gone already/.test(late.d.said(late.thread).text));
   assert.equal(late.d.said(late.thread).text, 'This task is gone already, and its rules with it.');
 });
+
+test('taught.question: a tap after a plain no cannot remove a rule before upkeep', async (t) => {
+  const x = await asked(t);
+  const before = x.rules();
+  assert.equal(await x.d.ask(x.thread, 'Never mind'), 'succeeded');
+  assert.equal(x.state(), 'open');
+  await x.d.phone.answer(x.card.id, { option: x.card.options[0] ?? '' });
+  await until('the answer was handled', () => x.d.rows('SELECT 1 FROM taught WHERE card_id = ?', x.card.id).length === 0);
+  assert.deepEqual(x.rules(), before);
+  assert.equal(x.state(), 'superseded');
+});

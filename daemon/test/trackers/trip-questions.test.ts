@@ -69,3 +69,13 @@ test('trips.question: an answer that comes too late says what is not there any m
   assert.equal(trip.said(), 'That trip is not there any more, so the booking stays where it is.');
   assert.equal(trip.x.segment('car').trip, 'Lisbon, May 2027');
 });
+
+test('trips.question: a tap before upkeep leaves a manual assignment in place', async (t) => {
+  const { x, said } = await asked(t);
+  const { id, rev } = x.segment('car');
+  await x.edit({ type: 'upsert', recordId: id, rev, values: { trip: 'With Mia' } }, 'personal/trips');
+  x.answers('All of it is one trip');
+  assert.equal(x.segment('car').trip, 'With Mia');
+  assert.ok(x.segments().some((s) => s.trip === 'The fair'));
+  assert.equal(said(), 'That booking has its trip by now.');
+});

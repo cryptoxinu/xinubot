@@ -144,3 +144,45 @@ test('questions.form: what was put away or asked anew is asked again, on one ope
     ['superseded', 'open'],
   );
 });
+
+test('questions.which: a repeat replaces a question kept before the upgrade', async (t) => {
+  const x = await start(t);
+  await x.tell(...TWO, 'forget the call reminder');
+  x.d.store.tx((tx) => {
+    tx.prepare(
+      `UPDATE cursors SET position = json_remove(position, '$.asks', '$.said', '$.firings', '$.acts')
+       WHERE account_id = 'question:reminder_which'`,
+    ).run([]);
+  });
+  await x.tell('forget the call reminder');
+  assert.deepEqual(
+    x.questions().map((q) => q.state),
+    ['superseded', 'open'],
+  );
+});
+
+test('questions.form: confirming one time keeps the other time asked for together with it', async (t) => {
+  const x = await start(t);
+  const [zone] = x.d.rows('SELECT time_zone FROM devices WHERE time_zone IS NOT NULL ORDER BY id LIMIT 1');
+  const day = Temporal.Instant.fromEpochMilliseconds(x.d.host.clock.now() + 48 * HOUR)
+    .toZonedDateTimeISO((zone?.['time_zone'] as string | undefined) ?? 'UTC')
+    .toPlainDate();
+  const next = day.add({ days: 1 }).toString();
+  const when = (hour: number) => `am ${day.toLocaleString('de-DE', { weekday: 'long' })} um ${hour}`;
+  for (const hour of [9, 11])
+    x.d.script.add(remind({ text: 'Zahnarzt anrufen', said: { hour, bare: true, day: next, words: when(hour) } }));
+  x.d.script.add(says('Die Karten fragen.'));
+  await x.tell(`Erinnere mich ${when(9)} und ${when(11)} an Zahnarzt anrufen`);
+  const [first, second] = x.questions();
+  assert.ok(first && second);
+  assert.notEqual(first.prompt, second.prompt);
+  x.d.setClock(MINUTE);
+  await x.d.phone.answer(first.id, { option: 'Yes' });
+  await upkept(x.d, 11 * MINUTE);
+  assert.equal(x.questions()[1]?.state, 'open');
+  await x.d.phone.answer(second.id, { option: 'Yes' });
+  assert.deepEqual(
+    (await x.app.upcoming()).map(({ local }) => local).sort(),
+    [`${next}T09:00`, `${next}T11:00`],
+  );
+});

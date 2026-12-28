@@ -137,3 +137,25 @@ test('what the model reads as a job in such a chat is learnt after a tap, with t
   assert.match(d.said(thread).text, /^Learnt as \*\*Meal plan\*\*/);
   assert.ok(d.writers().some((w) => JSON.stringify(w).includes('meal plan')));
 });
+
+test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  const start =
+    'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
+  const ask = async (end: string) => {
+    obeys({ as: 'task' });
+    await tell(`${start} ${end}, would you.`);
+    return d.question(thread) ?? assert.fail('no question');
+  };
+  const first = await ask('the cheapest three');
+  const second = await ask('the fastest two');
+  assert.deepEqual([first.prompt, first.options], [second.prompt, second.options]);
+  assert.notEqual(first.id, second.id);
+  await d.phone.answer(second.id, { option: 'Leave it as it is' });
+  assert.equal(d.question(thread)?.id, first.id);
+  await d.phone.answer(first.id, { option: 'Learn it' });
+  await until('the first instruction was sent to the writer', () =>
+    d.writers().some((w) => JSON.stringify(w).includes('the cheapest three')),
+  );
+  assert.ok(!d.writers().some((w) => JSON.stringify(w).includes('the fastest two')));
+});
