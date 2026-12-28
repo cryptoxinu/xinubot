@@ -115,15 +115,13 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
         return 'That time is over by now, so nothing was set. Say when it should come.';
       const id = { bot: asked.bot, slug: a.slug };
       const isSetAnew = (): boolean =>
-        p.reminders
-          .list(r, asked.bot, [a.delivery.space])
-          .some((x) => {
-            if (x.text !== textOf(a)) return false;
-            const made = findAutomation(r, { ...id, slug: x.slug });
-            if (made === null || made.createdAt <= askedAt) return false;
-            if (a.trigger.kind === 'once' && a.trigger.at === x.nextAt) return true;
-            return !madeTogether(r, runId, asked.bot, x.slug);
-          });
+        p.reminders.list(r, asked.bot, [a.delivery.space]).some((x) => {
+          if (x.text !== textOf(a)) return false;
+          const made = findAutomation(r, { ...id, slug: x.slug });
+          if (made === null || made.createdAt <= askedAt) return false;
+          if (a.trigger.kind === 'once' && a.trigger.at === x.nextAt) return true;
+          return !madeTogether(r, runId, asked.bot, x.slug);
+        });
       return findAutomation(r, id) !== null || isSetAnew() || isAskedAnew(r, { cardId, a })
         ? 'You have said that anew since, so I set no second one.'
         : null;

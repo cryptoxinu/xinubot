@@ -209,7 +209,7 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
   const on = when === null ? '' : ` on ${dayWords(dayOfWhen(when))}`;
   putQuestion(t, {
     ...{ kind: WHICH, asks: id, threadId: w.threadId, runId: w.runId, labels: w.item.labels },
-    legacyAsks: (k) => String(k['row']),
+    legacyAsks: (k) => (typeof k['row'] === 'string' ? k['row'] : ''),
     prompt: `Which trip does ${nameOf(part)}${on} belong to?`,
     options: [...asked, ALL, OWN],
     // The rows and not their words, so that nothing of a mail is kept beside the card.

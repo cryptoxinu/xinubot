@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { type TeachDay, calls, proposal, says, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, calls, proposal, says, teachDay, toWriter } from '../support/teach-day.ts';
 import { fakeTool } from '../support/tool-start.ts';
 
 const place = (label: string): JsonObject => ({ label, name: null, site: null });
@@ -151,11 +151,12 @@ test('taught.question: identical previews of different instructions each keep th
   const second = await ask('the fastest two');
   assert.deepEqual([first.prompt, first.options], [second.prompt, second.options]);
   assert.notEqual(first.id, second.id);
+  const before = d.writers().length;
   await d.phone.answer(second.id, { option: 'Leave it as it is' });
   assert.equal(d.question(thread)?.id, first.id);
   await d.phone.answer(first.id, { option: 'Learn it' });
-  await until('the first instruction was sent to the writer', () =>
-    d.writers().some((w) => JSON.stringify(w).includes('the cheapest three')),
-  );
-  assert.ok(!d.writers().some((w) => JSON.stringify(w).includes('the fastest two')));
+  await until('it is learnt', () => d.task('meal-plan') !== null);
+  const tapped = d.writers().slice(before).map(toWriter);
+  assert.ok(tapped.some((words) => words?.includes('the cheapest three')));
+  assert.ok(!tapped.some((words) => words?.includes('the fastest two')));
 });

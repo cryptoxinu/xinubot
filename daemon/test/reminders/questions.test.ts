@@ -175,8 +175,8 @@ test('questions.form: confirming one time keeps the other time asked for togethe
   await upkept(x.d, 11 * MINUTE);
   assert.equal(x.questions()[1]?.state, 'open');
   await x.d.phone.answer(second.id, { option: 'Yes' });
-  assert.deepEqual(
-    (await x.app.upcoming()).map(({ local }) => local).sort(),
-    [`${x.next}T09:00`, `${x.next}T11:00`],
-  );
+  assert.deepEqual((await x.app.upcoming()).map(({ local }) => local).sort(), [
+    `${x.next}T09:00`,
+    `${x.next}T11:00`,
+  ]);
 });
