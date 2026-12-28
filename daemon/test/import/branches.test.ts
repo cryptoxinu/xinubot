@@ -870,7 +870,10 @@ for (const evidence of ['count', 'note', 'both']) {
     assert.deepEqual((await ended(x.d, tap.id)).report, {});
     const { report } = await ended(x.d, id);
     assert.equal(report.chats?.leftOut, 1);
-    assert.ok(report.items.some((item) => item.source === path), 'keep the unresolved file name');
+    assert.ok(
+      report.items.some((item) => item.source === path),
+      'keep the unresolved file name',
+    );
     assert.deepEqual(isKept(x, 'safe.json'), []);
     assert.doesNotMatch(JSON.stringify(report), /Tomorrow\.|"other"/);
   });
