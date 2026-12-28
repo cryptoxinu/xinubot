@@ -70,14 +70,14 @@ test('ways.choose: where nothing is known it asks once, and only in what such a 
   assert.equal(block(s, 'Summarize this text').text, '');
 });
 
-test('ways.why: the reason is what the run before was given, and never one from another chat', (t) => {
+test('ways.why: the reason is what the run before was given, and never one from another chat', async (t) => {
   const s = waysLab(t);
   early(s);
   const { threadId, runId } = s.chat();
   s.store.tx((tx) => {
     keepUsed(tx, runId, 'work', block(s, 'Set up a meeting').used, s.clock.now());
   });
-  void s.clock.advance(1000);
+  await s.clock.advance(1000);
   const next = s.newId('run');
   const other = s.chat();
   s.put('runs', {

@@ -2,6 +2,7 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { NONE_VALUE } from '../memory/ledger.ts';
 import type { NewFact } from '../memory/types.ts';
 import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
 import { putQuestion } from '../gateway/asked.ts';
 import type { CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
@@ -103,19 +104,35 @@ const wordIn = (kept: JsonObject, name: string): string => {
   return typeof word === 'string' ? word : '';
 };
 
+/** A question about two ways is over: its area is off, the way removed, or they have said since how they do it. */
+function isSplitOver(
+  r: Reader,
+  said: readonly Said[],
+  q: { space: string; key: Key; askedAt: number },
+): boolean {
+  const key = keyText(q.key);
+  return (
+    marksOf(r, q.space, 'off').has(areaOf(q.key)) ||
+    marksOf(r, q.space, 'removed').has(key) ||
+    said.some((s) => keyText(s.key) === key && s.at > q.askedAt)
+  );
+}
+
 export function onSplit(
   t: Tx,
   write: WriteFact,
   said: (t: Tx, space: string) => Said[],
-  a: { answer: string; kept: JsonObject; cardId: string },
+  a: { answer: string; kept: JsonObject; cardId: string; askedAt: number },
   c: CallContext,
   now: number,
 ): void {
   const space = wordIn(a.kept, 'space');
   const key = keyIn(wordIn(a.kept, 'key'));
   if (key === null || a.answer === DEPENDS || a.answer === HOLDS) return;
+  const before = said(t, space);
+  if (isSplitOver(t, before, { space, key, askedAt: a.askedAt })) return;
   const text = a.answer === OVER ? NONE_VALUE : a.answer;
-  say(t, write, said(t, space), { space, key, text, source: sourceOf(c, a.cardId), now });
+  say(t, write, before, { space, key, text, source: sourceOf(c, a.cardId), now });
 }
 
 // -- The first talk
@@ -261,6 +278,8 @@ export function onTalk(
   now: number,
 ): void {
   const space = wordIn(a.kept, 'space');
+  // They said in the meantime that it is enough.
+  if (!marksOf(t, space, 'talking').has(a.threadId)) return;
   const at = Number(a.kept['step']);
   const step = STEPS[at];
   if (step === undefined || a.answer === ENOUGH) return endTalk(t, space, now);

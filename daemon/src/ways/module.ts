@@ -68,7 +68,8 @@ export function waysModule(): DaemonModule {
         ).run([p.ref, p.kind, p.deviceId, h.clock.now()]);
       });
       onQuestion(SPLIT, (t, card, a, c) => {
-        onSplit(t, write, (x, s) => known(x, s).said, { ...a, cardId: card.id }, c, h.clock.now());
+        const asked = { ...a, cardId: card.id, askedAt: card.createdAt };
+        onSplit(t, write, (x, s) => known(x, s).said, asked, c, h.clock.now());
       });
       onQuestion(TALK, (t, card, a, c) => {
         onTalk(t, write, known, { ...a, cardId: card.id, threadId: card.threadId }, c, h.clock.now());

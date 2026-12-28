@@ -4,7 +4,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { cardRecord } from '../../src/store/index.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { STEPS, askOne, nextStep, onSplit, onTalk, say } from '../../src/ways/asking.ts';
-import { type Known, knownIn, mark, marksOf } from '../../src/ways/known.ts';
+import { type Known, knownIn, mark, marksOf, unmark } from '../../src/ways/known.ts';
 import { keyIn } from '../../src/ways/types.ts';
 import { fake } from '../support/temp-store.ts';
 import { DAY, PHONE, type WaysLab, waysLab } from './support/lab.ts';
@@ -45,8 +45,9 @@ const answer = (s: WaysLab, act: 'split' | 'talk', said: string): void => {
         t.prepare('SELECT position FROM cursors WHERE stream = ?').get([`card:${card.id}`])?.['position'],
       ),
     ) as JsonObject;
-    const a = { answer: said, kept, cardId: card.id, threadId: card.threadId };
     const now = s.clock.now();
+    const { createdAt } = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([card.id]) ?? {});
+    const a = { answer: said, kept, cardId: card.id, threadId: card.threadId, askedAt: createdAt };
     if (act === 'talk') onTalk(t, write(s), known(s), a, C, now);
     else onSplit(t, write(s), (x, space) => known(s)(x, space).said, a, C, now);
     const { body } = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([card.id]) ?? {});
@@ -67,7 +68,7 @@ const twoWays = (s: WaysLab, n = 8): void => {
     });
 };
 
-test('ways.question: acts that go two ways are asked about once, and the answer is what the owner says', (t) => {
+test('ways.question: acts that go two ways are asked about once, and the answer is what the owner says', async (t) => {
   const s = waysLab(t);
   twoWays(s);
   assert.notEqual(ask(s), null);
@@ -81,7 +82,7 @@ test('ways.question: acts that go two ways are asked about once, and the answer 
   answer(s, 'split', q.options[1] ?? '');
   assert.deepEqual(said(s), ['I take the dearest when there are several prices.']);
   assert.ok(!s.known().ways.some((w) => w.key.name === 'price'), 'their word stands in its place');
-  void s.clock.advance(30 * DAY);
+  await s.clock.advance(30 * DAY);
   assert.equal(ask(s), null, 'never twice for one key');
 });
 
@@ -158,7 +159,7 @@ test('ways.talk: an area that is off is not asked about', (t) => {
   assert.equal(open(s)[0]?.prompt, STEPS.find((x) => x.key.name === 'always')?.prompt);
 });
 
-test('ways.question: a correction takes the place of the one before, and stays in its space and with its bots', (t) => {
+test('ways.question: a correction takes the place of the one before, and stays in its space and with its bots', async (t) => {
   const s = waysLab(t);
   const put = (text: string, space = 'work'): boolean =>
     s.store.tx((tx) =>
@@ -167,7 +168,7 @@ test('ways.question: a correction takes the place of the one before, and stays i
       }),
     );
   assert.ok(put('I take no meetings before 10:00'));
-  void s.clock.advance(1000);
+  await s.clock.advance(1000);
   assert.ok(put('I take no meetings before 11:00'));
   assert.deepEqual(said(s), ['I take no meetings before 11:00']);
   assert.deepEqual(s.known('personal').said, []);
@@ -180,4 +181,43 @@ test('ways.question: a correction takes the place of the one before, and stays i
   assert.equal(s.known('work', 'other').said.length, 2);
   const nothing: Json[] = s.facts("predicate LIKE 'way/%'").map((f) => f.space);
   assert.ok(nothing.every((x) => x === 'work'));
+});
+
+test('ways.question: a late answer changes nothing once the area is off, the way removed, their word given or the talk over', async (t) => {
+  const s = waysLab(t);
+  twoWays(s);
+  assert.notEqual(ask(s), null);
+  const [card] = open(s);
+  const askedAt = s.clock.now();
+  const late = (answered: string, threadId = ''): void =>
+    s.store.tx((tx) => {
+      const a = { answer: answered, cardId: card?.id ?? '', threadId, askedAt };
+      if (threadId === '')
+        onSplit(
+          tx,
+          write(s),
+          (x, space) => known(s)(x, space).said,
+          { ...a, kept: { space: 'work', key: 'price' } },
+          C,
+          s.clock.now(),
+        );
+      else onTalk(tx, write(s), known(s), { ...a, kept: { space: 'work', step: 0 } }, C, s.clock.now());
+    });
+  const taken = (state: 'off' | 'removed', key: string): void => {
+    s.store.tx((tx) => mark(tx, { space: 'work', key, state }, 1));
+    late('I take the dearest when there are several prices.');
+    assert.deepEqual(said(s), [], state);
+    s.store.tx((tx) => unmark(tx, { space: 'work', key, state }));
+  };
+  taken('off', 'spending');
+  taken('removed', 'price');
+  late('I take no meetings before 09:00', s.chat().threadId);
+  assert.deepEqual(said(s), [], 'a talk that is over');
+  await s.clock.advance(1000);
+  s.store.tx((tx) => {
+    const words = { text: 'I take the cheapest', source: 'op:x:1', now: s.clock.now() };
+    say(tx, write(s), [], { space: 'work', key: { name: 'price' }, ...words });
+  });
+  late('I take the dearest when there are several prices.');
+  assert.deepEqual(said(s), ['I take the cheapest']);
 });
