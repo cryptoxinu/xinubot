@@ -241,7 +241,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         word === '' ||
         cueOf(word) !== undefined ||
         !/^[\p{L}\d'’-]+\??$/u.test(trim(t.text));
-      if (cue.want === 'phrase' && linked && !soft) {
+      if (cue.want === 'phrase' && linked && !soft && word !== 'from') {
         const last = clauseRun(list, i);
         if (last - i >= 2) return span(list, i, last);
       }

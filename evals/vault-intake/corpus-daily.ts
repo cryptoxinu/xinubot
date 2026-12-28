@@ -4,6 +4,9 @@ import { fake } from './corpus.ts';
  * A day of messages: 100 that hold no secret and 40 that do. They were written before the rules of December 28 and have a
  * commit of their own, by the one who then changed the rules, so they measure the change and are no unseen set. All of it
  * is made up. `values`: the secret parts, word for word.
+ *
+ * `DAILY_LATER` was unseen when it was first read, and three rules were changed after that. `DAILY_LAST` was written after
+ * the last of these rules, and none was changed for it: its numbers are those of messages that nobody made rules on.
  */
 export interface Daily {
   text: string;
@@ -275,6 +278,128 @@ the pin of the sim is «9917»
 the recovery key of the disk is «T4XK-9QLM-2WPD-7HVB»
 Change the password for the shop to «Saffron#Gull40» please`;
 
+const ORDINARY_LAST = `The boiler man comes at 8, let him in
+Two tickets for the late show, row F if they have it
+My passport runs out in June, remind me in March
+Ask the bank how long a transfer to Norway takes
+The router is behind the sofa, the cable is too short
+Dad lost his card again, what does a new one cost?
+Our gate squeaks, buy some oil
+Flight BA283 leaves from gate 41
+Whats the best way to remember a long password?
+The wifi in the kitchen is slow since Tuesday
+Put 250 g of flour and 3 eggs on the list
+Rename the folder to autumn-2026
+The locker room at the pool was closed
+Our alarm went off at 4 and nobody woke up
+The code review is on Thursday at 2
+Send the invoice 2026-0417 to the accountant
+The parcel is at the neighbours, number 14
+My phone is 38% charged, is that enough for the day?
+The safe word game was fun, 12 people played
+She has the key, I have the car
+Is 2130 too late to call Lisbon?
+The pin on my jacket fell off
+Buy 4 AA batteries and a lamp for the hall
+Tracking says it left Leipzig, 1Z999AA10123456784
+The bike lock froze, I had to walk
+Draft a letter to the landlord about the damp wall
+The model is EX-4410, does it fit under the shelf?
+We scored 88 to 72, best game this year
+Log what I eat this week
+The key change in the second verse is lovely
+My account of the trip is in the notes
+Did the login page change? It looks different
+Order 114-2210034-7718201 never came
+The door is green now, looks good
+Read me the news about the election
+The combination of basil and lemon works
+What was the name of that hotel in Porto?
+I need 12 chairs for the 19th
+The secret of good rice is rest
+Tell Priya the meeting moved to room 3B
+The bank opens at 9
+My score in the reading test was 7.5
+Unlock the office door at 8 when the cleaner rings
+The token ring network, what was that?
+Cancel the gym from January
+The recovery took six weeks, she runs again
+How many digits has a card number?
+The garage wants 480 for the brakes
+Table 7 ordered the fish
+Our vet moved to 22 Mill Road
+Sign me up for the pottery course on Mondays
+My seat is 17C, can you get an aisle?
+The passport office was shut
+Remind me to change my password on Sunday
+The licence for the boat costs 90 a year
+He said the word is out
+The dog is chipped, the vet has the number
+Call the hotline, 0800 5550147
+Keep the receipt, it was 59.90
+The login took forever this morning
+Room 1408 has the better view
+The phone says no service
+Our wedding is on 14 August 2027
+The alarm clock is broken, any tips?
+Set the oven to 220 and wake me in 20 minutes
+The code of conduct needs a new page
+I read 40 pages, up to page 212
+The bank said no
+Which keys are on the big ring?
+The vault at the museum is worth a visit
+Print 3 copies of the plan
+The meter shows 48213 this month
+His member card is in the drawer
+Reference LX-20931, that is the claim for the car
+The code is broken, the tests fail on main
+What does error 0x80070057 mean?
+The wifi man was here, it was the cable
+My sister is 1.74, will the bed fit?
+Pay the plumber 180 when the sink works
+The account is overdrawn by 32
+The gate at the farm was open
+Her birthday is 3 May 1988
+The key to a good soup is time
+Two factor sounds hard, explain it
+Case 7714 was closed yesterday
+Can you turn the photo by 90 degrees?
+The password rules at work are silly
+The train at 6:52 was full
+Give the cat the pills at 7
+The pin board needs 30 pins
+Look up how old the bridge is
+The card from grandma was sweet
+Version 4.18.2 is out, should I update?
+The door man is called Felix
+Our street number is 1120
+The seed packets came, sow them in April
+The phrase of the day was funny
+Ticket 88213 is still open, ask them again
+I like the word marmalade
+The lock on the shed is rusty`;
+
+const SECRET_LAST = `The code for the shed is «7719»
+hulu password is «GreenOtter?41»
+the gate at the farm opens with «4406#»
+My amex is «3782 822463 10005», expires 09/28
+wifi at the studio: «tidal-lamp-88»
+Log into the forum as kim with «Walnut!Boat3»
+alarm pin is «9034», turn it off when you leave
+the password of the laptop is «harbour kettle nine»
+my api key is «${fake('sk-' + 'ant-api03-', 95, 71)}»
+bike lock is «3-8-1-5»
+the bank pin changed to «6620»
+new netflix password: «Plum.Tractor7»
+the safe in the office is «31-07-19»
+passphrase for the backup disk: «seven quiet foxes at noon»
+my social security number is «987-65-4329»
+the tablet unlocks with «2580»
+the garage code is «5519», the side door is «8840»
+dropbox is sam@example.org / «Copper#Finch2»
+the key for the photo app is «QK7MX-3HTRB-9PLDN-V4CJY-8GBFZ»
+door code tonight «1187», bring wine`;
+
 const setOf = (ordinary: string, secret: string): readonly Daily[] => [
   ...ordinary.split('\n').map((text): Daily => ({ text, values: [] })),
   ...secret.split('\n').map((line): Daily => ({
@@ -284,3 +409,4 @@ const setOf = (ordinary: string, secret: string): readonly Daily[] => [
 ];
 export const DAILY = setOf(ORDINARY, SECRET);
 export const DAILY_LATER = setOf(ORDINARY_LATER, SECRET_LATER);
+export const DAILY_LAST = setOf(ORDINARY_LAST, SECRET_LAST);

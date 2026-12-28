@@ -266,7 +266,8 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     !isNumberOfAParcel(said, f, list) && !isListed(text, f) && !opensNothing(text, f);
   const listed = isMarked ? [] : inList(list, signed);
   const byWords = [...signed, ...listed, ...pairs(list, isMarked)].filter(isOwn);
-  const first = [...byForm, ...byWords, ...cards, ...byNet];
+  // "No sorry, 55019977": the number of a member that is none must not stand before what the last message says of it.
+  const first = withoutMembers(text, [...byForm, ...byWords, ...cards, ...byNet]);
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
   let found = merge([...first, ...company(list, first, isMarked)]).map((f) => withoutMark(text, f));
   const codes = signInCodes(text);
@@ -287,7 +288,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
  * gift card is money, and a green card a paper of a person.
  */
 const IS_FOR_USE =
-  /(?<!\p{L})(?:(?:use|using|enter|type|gift ?cards?|vouchers?|green card)(?!\p{L})[^.!?\n]{0,60}|(?:company|corporate|corp|discount) (?:rate )?(?:code|id)(?!\p{L})[^.!?\n]{0,40})$/iu;
+  /(?<!\p{L})(?:(?:use|using|enter|type|gift ?cards?|vouchers?|green card|carta d['’]identit[àa])(?!\p{L})[^.!?\n]{0,60}|(?:company|corporate|corp|discount) (?:rate )?(?:code|id)(?!\p{L})[^.!?\n]{0,40})$/iu;
 /**
  * The number of a member or of a programme is printed on letters and cards and opens nothing by itself. Beside the PIN or
  * the password that goes with it, it is the name in a login, and the two are kept together.

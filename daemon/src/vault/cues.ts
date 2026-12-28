@@ -110,6 +110,8 @@ export const OTHER_AFTER = wordSet(
   'plate review sale renewal reset manager page field base drop fee price cost charge clock width height size house',
   'menu meal deal company guy man technician bill installer opener appointment service hotline policy policies rule rules requirement requirements generator hint field screen prompt strength length protection managers',
   'photo photos renewals office control hotline line search richtlinie regeln manager-app',
+  // "The garage said", "my maiden aunt"
+  'said told asked wrote aunt aunts voyage flight speech',
   'deadline form limit distance model brand battery batteries promo promocional postal fiscal fiscale sconto descuento barre barras',
 );
 /** "Código de error", "code for the discount": a word between the name and its number that makes it another thing. */

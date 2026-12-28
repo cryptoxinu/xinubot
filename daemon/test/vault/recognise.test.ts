@@ -75,7 +75,7 @@ test('intake.sets: numbers and codes of a company or a programme (R-377)', () =>
   assert.deepEqual(read('use my frequent flyer number 88213344'), ['membership.number=88213344']);
   assert.deepEqual(read('library card number is 2 1130 0044 7120, pin 4471'), [
     'membership.number=2 1130 0044 7120',
-    'code.code=4471',
+    'card.pin=4471',
   ]);
   assert.deepEqual(read('discount code: STAFF20'), ['membership.number=STAFF20']);
   for (const clean of [
