@@ -1,5 +1,7 @@
 import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
+import { Pieces } from '../reminders/pieces.ts';
+import { tokensOf } from '../reminders/words.ts';
 import { type Language, isHow, words } from './ordered-lists.ts';
 
 // How far the thing itself reaches in an order (R-023). A model has quoted it, and whatever it takes in is no word for the
@@ -43,7 +45,7 @@ const goesOn = (raw: string): boolean =>
   );
 /** "at 7" and "um sieben Uhr" can both say when the bot is to do it. */
 const HOURS = [
-  /at\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midnight)/,
+  /at\s+(?:half|quarter|noon|midnight)/,
   /um\s+(?:eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|viertel|mittag|mitternacht)/,
   /um\s+(?:dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|(?:ein|zwei|drei)undzwanzig)/,
   /à\s+(?:une\s+heure|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|midi|minuit)/,
@@ -64,6 +66,21 @@ const AT_A_TIME = new RegExp(
   String.raw`(?<!\p{L})(?:(?:at|um|à|às|alle|om|las)\s+\d|(?:${HOURS.map((h) => h.source).join('|')})(?!\p{L}))`,
   'iu',
 );
+const COUNT_UNIT = /^\s+(?:points?|percent|degrees?|metres?|meters?|feet|miles?)\b/iu;
+/** The reminder grammar also reads "twenty past seven" and "a quarter to six". A unit of
+ * measure right after a number makes it a count instead. Keep looking for another clock. */
+function hasTime(raw: string): boolean {
+  if (AT_A_TIME.test(raw)) return true;
+  if (!/(?<!\p{L})at\s/iu.test(raw)) return false;
+  const all = tokensOf(raw.replaceAll(/[-.:]/gu, ' '));
+  const pieces = new Pieces(all, all.length);
+  return all.some(({ word }, i) => {
+    if (word !== 'at') return false;
+    const number = all[i + 1];
+    if (number === undefined || COUNT_UNIT.test(raw.slice(number.to))) return false;
+    return pieces.beginsAt(i);
+  });
+}
 /** Stronger than "as" or "or": these can put a condition on the act even within the first clause. */
 const CONDITIONS = words(`
   if when once unless until till provided assuming after before
@@ -72,6 +89,10 @@ const CONDITIONS = words(`
   se quando appena finché dopo prima até após depois
   als zodra totdat tot na nadat voor voordat tenzij
 `);
+/** A connective can last several words. "As" or "assim" alone need not introduce a condition. */
+const CONDITIONAL_PHRASE =
+  /(?<!\p{L})(?:as\s+(?:soon|long)\s+as|(?:assim|logo)\s+que|(?:una|uma)\s+vez\s+que|en\s+cuanto|une\s+fois\s+que|una\s+volta\s+che)(?!\p{L})/iu;
+const qualifies = (raw: string): boolean => hasTime(raw) || CONDITIONAL_PHRASE.test(raw);
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
@@ -87,7 +108,9 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
   return (
     !isReserved(tail) &&
     !holdsBack(tail, receivers) &&
-    !AT_A_TIME.test(raw) &&
+    !qualifies(raw) &&
+    // A second sending instruction can specify how to do it without a comma.
+    !(all.some((w) => l.sends.has(w) || l.sendings.has(w)) && all.some((w) => isHow(w, l))) &&
     !all.some((w) => l.depends.has(w) && CONDITIONS.has(w)) &&
     // "Reply to Ann: tomorrow" could be either.
     !all.every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&
@@ -107,7 +130,7 @@ function isPhrase(raw: string, receivers: readonly string[], l: Language): boole
     all.length <= MOST.inside &&
     !isReserved(raw) &&
     !holdsBack(raw, receivers) &&
-    !AT_A_TIME.test(raw) &&
+    !qualifies(raw) &&
     (isReminder || !isTurn(first, l) || (l.stops.has(first) && rest.length > 0)) &&
     !rest.some((w) => isTurn(w, l) || l.detail.has(w))
   );
@@ -118,7 +141,7 @@ function isItem(raw: string, l: Language): boolean {
   return (
     /^[\p{L}\p{N}\p{M}' -]+$/u.test(raw) &&
     all.length <= MOST.item &&
-    !AT_A_TIME.test(raw) &&
+    !qualifies(raw) &&
     !l.adds.has(all[0] ?? '') &&
     !l.sends.has(all[0] ?? '') &&
     !all.some((w) => isTurn(w, l) || l.detail.has(w) || l.who.has(w))

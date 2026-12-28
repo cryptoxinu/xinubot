@@ -1,6 +1,5 @@
-import { isReserved, isUnsaid } from '../bots/delegation/conditions.ts';
+import { isReserved } from '../bots/delegation/conditions.ts';
 import { holdsBack } from '../bots/delegation/order-words.ts';
-import { sentencesOf } from '../bots/delegation/sent-on.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { meaning } from '../reminders/meaning.ts';
@@ -12,7 +11,16 @@ import { isKnown } from './correspondents.ts';
 import { type Span, isWholeThing } from './ordered-content.ts';
 import { EN, words } from './ordered-lists.ts';
 import { type OwnersWords, calledIn, isUsed, saidByOwner } from './ordered-share.ts';
-import { folded, keepsWording, placeOf, placeOfAct, plain, saysNoMore, withMarks } from './ordered-words.ts';
+import {
+  folded,
+  isKept,
+  keepsWording,
+  placeOf,
+  placeOfAct,
+  plain,
+  saysNoMore,
+  withMarks,
+} from './ordered-words.ts';
 import type { OrderAsked } from './order-reader.ts';
 import { type Invited, invitedRule, partsOfDay } from './registries.ts';
 import type { OrderRead } from './types.ts';
@@ -76,19 +84,15 @@ export function invitationOf(c: Case): OrderRead | null {
   const newest = found?.said.at(-1);
   if (found === null || newest === undefined || newest.id !== order.message) return null;
   const { said, event } = found;
+  const people = peopleOf(c.t, c.run.space);
   const isOrdered =
-    isUnreserved(said, order.receivers) &&
+    !said.slice(0, -1).some(({ text }) => isReserved(text) || holdsBack(text, order.receivers)) &&
     saysWhatIsMade(order, event) &&
-    areTheGuests(c, order.receivers, event.guests) &&
+    areTheGuests(c, people, order.receivers, event.guests) &&
     beginsAsSaid(c.t, order.begins ?? [], newest, { start: event.start, space: c.run.space }) &&
-    accountsFor(newest.text, order, event, calledIn(c)) &&
+    accountsFor(newest.text, order, event, calledIn(c), people) &&
     !isUsed(c, newest);
   return isOrdered ? order : null;
-}
-/** Anything earlier in the run that keeps something back, or the last word to the owner, still holds. */
-function isUnreserved(said: readonly OwnersWords[], names: readonly string[]): boolean {
-  if (said.some(({ text }) => isReserved(text) || holdsBack(text, names))) return false;
-  return !sentencesOf(said.at(-1)?.text ?? '').some(isUnsaid);
 }
 
 // -- The event against the quotations
@@ -104,10 +108,15 @@ function saysWhatIsMade({ content }: OrderRead, event: Invited): boolean {
 }
 
 /** Each name means one of them, and each of them is named. */
-function areTheGuests(c: Case, named: readonly string[], guests: readonly string[]): boolean {
+function areTheGuests(
+  c: Case,
+  people: readonly Person[],
+  named: readonly string[],
+  guests: readonly string[],
+): boolean {
   if (named.length === 0 || named.length !== guests.length) return false;
-  const people = peopleOf(c.t, c.run.space).filter((p) => p.isKnown);
-  const meant = named.map((name) => addressOf(c, people, name));
+  const known = people.filter((p) => p.isKnown);
+  const meant = named.map((name) => addressOf(c, known, name));
   return (
     meant.every((h) => h !== null && isAmong(guests, h)) &&
     guests.every((g) => meant.some((h) => h !== null && sameHandle(h, g)))
@@ -186,7 +195,13 @@ interface Title extends Span {
 }
 
 /** Whether the message is these quotations and nothing more that matters. */
-function accountsFor(message: string, order: OrderRead, event: Invited, bot: readonly string[]): boolean {
+function accountsFor(
+  message: string,
+  order: OrderRead,
+  event: Invited,
+  bot: readonly string[],
+  people: readonly Person[],
+): boolean {
   const text = plain(message);
   const quoted = (x: string): string => plain(x).trim();
   const [invites, begins] = [quoted(order.invites ?? ''), (order.begins ?? []).map(quoted)];
@@ -197,6 +212,8 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
 
   const spans: Span[] = [invite];
   const texts: Span[] = [];
+  const marked: Span[] = [];
+  let clearDetails = true;
   const placed = new Map<string, Span>();
   const fields = new Set(order.content.map(quoted));
   if (begins.some((x) => fields.has(x))) return false;
@@ -210,12 +227,14 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
       // A title takes in no word that says when, how or whether.
       const kind = { isMarked: span.from !== at.from, isPoint: false, isLed: false };
       const thing = { ...span, ...kind, value: folded(quote), raw: quote };
-      if (thing.isMarked && !keepsWording(message, at, eventTexts(event))) return false;
+      if (!keepsWording(message, at, thing.isMarked, eventTexts(event))) return false;
       if (!isWholeThing(text, thing, order.receivers, EN)) return false;
       if (!thing.isMarked && ANOTHER_FIELD.test(quote)) return false;
+      if (thing.isMarked) marked.push(span);
       if (thing.value === folded(event.title)) title = { ...span, contentEnd: at.to };
       else {
         const label = thing.value === folded(event.location) ? LOCATION : NOTES;
+        if (label === LOCATION || !thing.isMarked || !isSupplyList(quote, people)) clearDetails = false;
         const lead = label.exec(text.slice(0, span.from));
         if (lead === null || spans.some((s) => s.to > lead.index && s.from < span.from)) return false;
         span = { from: lead.index, to: span.to };
@@ -241,8 +260,24 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
   );
   if (!isAtEvent) return false;
 
-  const names = guestsIn(text, order, { invite, who, title, spans });
+  // An instruction within a verified literal is for the guests. Earlier messages and
+  // everything outside the marks still count, including the words after a note.
+  if (isKept(text, marked, order.receivers)) return false;
+  const names = guestsIn(text, order, { invite, who, title, spans, clearDetails });
   return names !== null && saysNoMore(text, [...spans, ...names], EN, { bot, isKnown: (w) => EMPTY.has(w) });
+}
+
+/** For a pronoun the other fields must be free of possible guests. Accept a closed
+ * list of things to bring. An unknown word could be a name, even in lower case. */
+const SUPPLIES = words(`
+  cake dessert fruit snacks food bread drinks coffee tea water ice lunch plates cups napkins
+  tickets keys documents papers slides notes pens pencils
+`);
+function isSupplyList(notes: string, people: readonly Person[]): boolean {
+  const items = /^(?:please )?(?:bring|pack|buy|prepare) (.+?)[.!]?$/iu.exec(notes)?.[1];
+  if (items === undefined) return false;
+  const list = items.split(/,? and |, /u);
+  return list.every((item) => SUPPLIES.has(item) && namedLike(people, item).length === 0);
 }
 
 /**
@@ -252,7 +287,7 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
 function guestsIn(
   text: string,
   order: OrderRead,
-  o: { invite: Span; who: string; title: Title; spans: readonly Span[] },
+  o: { invite: Span; who: string; title: Title; spans: readonly Span[]; clearDetails: boolean },
 ): Span[] | null {
   const isPronoun = (order.receivers.length === 1 ? ONE : SEVERAL).has(o.who.toLowerCase());
   const [from, to] = isPronoun ? [0, o.invite.from] : [o.invite.from, o.invite.to];
@@ -272,7 +307,7 @@ function guestsIn(
 
   // Only the guest phrase in or immediately after the title can supply a pronoun. A later note or place
   // can name somebody else, and two such phrases leave it unclear which one the owner meant.
-  if (order.content.length !== 1) return null;
+  if (!o.clearDetails) return null;
   const { title } = o;
   const before = text.slice(title.from, first.from);
   const lead = WITH.exec(before);

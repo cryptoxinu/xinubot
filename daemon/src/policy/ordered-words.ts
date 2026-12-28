@@ -108,7 +108,7 @@ function ordersIn(
       const { led, ...span } = withLead(text, whole, l);
       const isPoint = span.from < whole.from && led === null;
       const isMarked = whole.from !== at.from;
-      if (isMarked && !keepsWording(message, at, out.values)) return null;
+      if (!keepsWording(message, at, isMarked, out.values)) return null;
       things.push({ ...span, value: folded(quote), raw: quote, isMarked, isPoint, isLed: led === true });
     } else places.push({ ...withPlace(text, whole), quote });
     taken.push(isContent ? (things.at(-1) ?? whole) : (places.at(-1) ?? whole));
@@ -180,12 +180,18 @@ function joins(side: string, where: 'before' | 'behind'): boolean {
 export function withMarks(text: string, at: Span): Span {
   const [before, behind] = [text[at.from - 1], text[at.to]];
   const isPair = isMark(before) && isMark(behind) && (before === "'") === (behind === "'");
-  return isPair ? { from: at.from - 1, to: at.to + 1 } : at;
+  if (!isPair) return at;
+  // Two quotations and the instruction between them are not one literal.
+  const inside = text.slice(at.from, at.to);
+  const closes = before === "'" ? /(?<!\p{L})'|'(?!\p{L})/u : MARKS;
+  return closes.test(inside) ? at : { from: at.from - 1, to: at.to + 1 };
 }
-/** Compare the inside of the owner's marks before folding case, apostrophes, spaces or punctuation.
- * A list can name items that this act leaves for another call. */
-export function keepsWording(message: string, at: Span, values: readonly string[]): boolean {
+/** Compare literal text before folding case, apostrophes, spaces or punctuation. The reader
+ * can include the marks in its span. That still binds the wording, but does not establish
+ * that the whole span is one quotation. A list may include items for another call. */
+export function keepsWording(message: string, at: Span, marked: boolean, values: readonly string[]): boolean {
   const written = message.normalize('NFC').slice(at.from, at.to);
+  if (!marked && !MARKS.test(written) && !/(?:^|\s)['‘’‚]/u.test(written)) return true;
   const key = folded(written);
   return values.every((v) => folded(v) !== key || v.normalize('NFC') === written);
 }
@@ -453,7 +459,7 @@ const without = (text: string, things: readonly Span[]): string =>
     .toSorted((a, b) => a.from - b.from)
     .reduceRight((left, { from, to }) => `${left.slice(0, from)} X${left.slice(to)}`, text);
 /** Whether the message makes it depend on something, or keeps the last word. */
-function isKept(text: string, things: readonly Quoted[], receivers: readonly string[]): boolean {
+export function isKept(text: string, things: readonly Span[], receivers: readonly string[]): boolean {
   const rest = without(text, things);
   return sentencesOf(rest).some(isUnsaid) || isReserved(rest) || holdsBack(rest, receivers);
 }

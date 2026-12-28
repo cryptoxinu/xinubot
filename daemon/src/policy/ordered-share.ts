@@ -249,12 +249,15 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
     // One that the server does not name, or that is empty, says something that nobody can quote.
     if (its === undefined || !/^[A-Za-z_][\w.-]{0,63}$/.test(name)) return null;
     const called = wordsOf(name);
-    const receives = RECEIVES.has(called.at(-1) ?? '');
+    const role = called.at(-1);
+    const receives = RECEIVES.has(role ?? '');
     const values = textsOf(v);
-    // An explicit destination still gets the message even when the schema allows no other value.
-    if (!receives && !values?.some(isAddress) && saysNothing(its, v)) continue;
+    // A server can call a destination anything. Only fixed metadata may go unmentioned.
+    if (isMetadata(name, v) && saysNothing(its, v)) continue;
     if (values === null || values.length === 0 || values.some((x) => x.trim() === '')) return null;
     if (new Set(values.map(folded)).size < values.length) return null;
+    // An opaque id cannot be compared as prose or resolved as an address.
+    if ((receives || role === 'id' || role === 'ids') && !values.every(isAddress)) return null;
     if (!values.some(isAddress)) {
       const isOnlyOne = Array.isArray(required) && required.length === 1 && required[0] === name;
       const isMain = isOnlyOne || MAIN.has((called.at(-1) ?? '').replace(/(?<=..)s$/, ''));
@@ -263,7 +266,6 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
       // Who is written to and who is written about stand in two fields, and code cannot tell one from the other.
       return null;
     else {
-      const role = called.at(-1);
       if (role === 'cc' || role === 'bcc' || role === 'to')
         for (const handle of values) mailboxes.push({ role, handle });
       receivers.push(...values);
@@ -277,6 +279,10 @@ function ofServer(c: Case, people: readonly string[]): Outgoing | null {
   });
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isMetadata = (name: string, v: Json): boolean =>
+  (name === 'version' && typeof v === 'number') ||
+  (name === 'kind' && typeof v === 'string' && ENTRIES.has(v)) ||
+  (name === 'notify' && v === false);
 /** It is what the server takes without it, or all that it takes. */
 function saysNothing(schema: Json | undefined, v: Json): boolean {
   if (!isObject(schema)) return false;
