@@ -183,7 +183,8 @@ for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 
     const writes = kitchen.asked.slice(before).filter((a) => a.startsWith('SetVolume'));
     if (change === 'none') {
       assert.deepEqual(writes, ['SetVolume 40'], line);
-      assert.equal(line, 'Set back as it was.');
+      assert.deepEqual([kitchen.lead, kitchen.volume], [study.ref, 40]);
+      assert.match(line, /^Set back as (it was|last heard)\./);
     } else {
       assert.deepEqual(writes, [], line);
       assert.equal(kitchen.volume, 25);
