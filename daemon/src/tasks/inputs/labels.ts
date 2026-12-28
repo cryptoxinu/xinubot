@@ -1,6 +1,6 @@
 import { wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { COUNT, amountsIn } from '../teach/checks.ts';
+import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 
 type Field = Pick<TaskInput, 'name' | 'type'>;
@@ -24,6 +24,12 @@ export function qualifiesAmount(words: string): boolean {
   return MODIFIER.test(words) && !/[:;.!?？\r\n]/u.test(words);
 }
 
+/** "For 2 flights" qualifies a price. "For the flight budget 900 EUR" gives another price. */
+export function modifierCount(before: string, amount: Amount, after: string): boolean {
+  const prefix = before.trimStart();
+  return !amount.currency && MODIFIER.exec(prefix)?.[0] === prefix && COUNTS.test(after);
+}
+
 /** A comma before a trailing subject belongs to the price unless another value follows. */
 function afterAmount(words: string): string {
   const end = CLAUSE_END.exec(words);
@@ -34,7 +40,11 @@ function afterAmount(words: string): string {
     .slice(end.index + 1)
     .trimStart()
     .split(CLAUSE_END, 1)[0]!;
-  return MODIFIER.exec(tail)?.index === 0 && !amountsIn(tail).length ? `${first} ${tail}` : first;
+  if (MODIFIER.exec(tail)?.index !== 0) return first;
+  for (const amount of amountsIn(tail)) {
+    if (!modifierCount(tail.slice(0, amount.start), amount, tail.slice(amount.end))) return first;
+  }
+  return `${first} ${tail}`;
 }
 
 /** A contrast ends an exclusion. Keep the positive subject on either side of it. */

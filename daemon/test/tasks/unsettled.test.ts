@@ -1283,11 +1283,13 @@ test('tasks.qualifiers: keep the independent flight amount after a qualified cho
 });
 
 for (const subject of ['flights', '2 flights']) {
+  const label = subject === 'flights' ? 'flight' : subject;
   const evidence = `Correction: 900 EUR instead of 800 EUR, for ${subject} only.`;
+  const words = `Hotel budget:\n${evidence}`;
   for (const remembered of [false, true]) {
     for (const offer of ['900 EUR', '800 EUR', '900']) {
-      test(`tasks.qualifiers: ${subject} correction offers ${offer} (memory ${remembered})`, async (t) => {
-        const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, remembered);
+      test(`tasks.qualifiers: ${label} correction offers ${offer} (memory ${remembered})`, async (t) => {
+        const plan = await answer(t, 'flight budget', 'money', words, offer, remembered);
         assert.equal(plan.requests.length, 1);
         const request = plan.requests[0] ?? '';
         assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');

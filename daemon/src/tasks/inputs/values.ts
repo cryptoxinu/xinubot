@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { anotherField, numericText, qualifiesAmount } from './labels.ts';
+import { anotherField, modifierCount, numericText, qualifiesAmount } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -149,20 +149,31 @@ function amountGroups(
   }
   // Read back from "or 4 passengers". Only then do we know that earlier commas belong to a list.
   const groups: { amounts: Amount[]; correction: boolean; noun: string; signed: boolean }[] = [];
-  for (const a of amounts.sort((x, y) => y.start - x.start)) {
+  amounts.sort((x, y) => x.start - y.start);
+  while (amounts.length) {
+    const a = amounts.pop()!;
     if (a.currency === undefined && isPart(text, a)) continue;
     const group = groups.at(-1);
     const next = group?.amounts.at(-1);
     // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
-    const gap = next ? original.slice(a.end, next.start).replace(/\s+/gu, ' ') : '';
-    const price = a.currency !== undefined || BOUNDED.test(text.slice(0, a.start));
+    const gap = next ? original.slice(a.end, next.start) : '';
+    // In "180 EUR for 2 passengers or 220 EUR", test the link between the prices.
+    // Leave the count alone unless the entire phrase connects them.
+    const prior = amounts.at(-1);
+    const prefix = prior?.currency && group?.signed ? original.slice(prior.end, a.start) : '';
+    const qualified = prior && modifierCount(prefix, a, gap) ? prior : undefined;
+    const candidate = qualified ?? a;
+    const before = text.slice(0, candidate.start);
+    const price = candidate.currency !== undefined || BOUNDED.test(before);
     const after = group ? text.slice(group.amounts[0]!.end) : '';
     const counts = group && !group.signed && (group.noun !== '' || COUNTS.test(after));
-    const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
-    const link = linkBetween(gap, differentUnits, fields, text.slice(0, a.start), after);
+    const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(candidate.start)));
+    const between = (qualified ? prefix + gap : gap).replace(/\s+/gu, ' ');
+    const link = linkBetween(between, differentUnits, fields, before, after);
     if (group && link) {
-      group.amounts.push(a);
-      group.signed ||= a.currency !== undefined;
+      if (qualified) amounts.pop();
+      group.amounts.push(candidate);
+      group.signed ||= candidate.currency !== undefined;
       group.correction = link.correction;
       if (link.noun) group.noun = link.noun;
       continue;
