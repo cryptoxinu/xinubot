@@ -528,16 +528,27 @@ test('daemon.slack_confirm_left: a rejoin before inventory requires a new signat
   );
 });
 
-for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found']) {
+for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found', 'empty page']) {
   test(`daemon.slack_reply_access: ${error} after membership`, async (t) => {
-    const { d, account, there, rights } = await signedRoom(t);
+    const { d, account, there, web, rights } = await signedRoom(t);
     const before = rights();
     const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
-    there.refuse({ error }, { when: /^conversations\.replies$/ });
+    if (error === 'empty page') {
+      web.set('slack.com/api/conversations.replies', {
+        type: 'application/json',
+        body: JSON.stringify({ ok: true, messages: [], response_metadata: { next_cursor: '' } }),
+      });
+    } else there.refuse({ error }, { when: /^conversations\.replies$/ });
     await d.waited(MINUTE + 1000);
     const states = () => d.rows("SELECT state FROM occurrences WHERE automation = 'watch'");
     await until('the reply check', () => states().some((o) => o['state'] === 'gated_out'));
-    assert.ok(there.asked.some((a) => a.method === 'conversations.replies' && a.args['ts'] === post.ts));
+    assert.ok(
+      web.asked.some(
+        (a) =>
+          a.path.startsWith('/api/conversations.replies?') &&
+          new URL(a.path, 'https://slack.com').searchParams.get('ts') === post.ts,
+      ),
+    );
     const path = `/accounts?choices=${account}&conversation=C0TEAM`;
     const picked = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
     assert.deepEqual(
@@ -549,11 +560,45 @@ for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found'])
   });
 }
 
+test('daemon.slack_reply_grant: a departure ends write access signed during the reply check', async (t) => {
+  const { d, there, web, account, sign } = await watchingMentions(t);
+  const key = slackConversationKey(account, 'C0TEAM');
+  const signed = () =>
+    d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key).length;
+  const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
+  const reply = Promise.withResolvers<void>();
+  let asked: string | null = null;
+  web.set('slack.com/api/conversations.replies', async (_, request) => {
+    asked = new URL(request.path, 'https://slack.com').searchParams.get('ts');
+    await reply.promise;
+    return { type: 'application/json', body: JSON.stringify({ ok: false, error: 'not_in_channel' }) };
+  });
+  try {
+    await d.waited(MINUTE + 1000);
+    await until('the reply lookup', () => asked === post.ts);
+    assert.equal(signed(), 0);
+    await sign({ in: 'C0TEAM' }, 'write');
+    assert.equal(signed(), 1);
+  } finally {
+    reply.resolve();
+  }
+  const states = () => d.rows("SELECT state FROM occurrences WHERE automation = 'watch'");
+  await until('the departure', () => states().some((o) => o['state'] === 'gated_out'));
+  const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+  const picked = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+  assert.deepEqual([signed(), picked.choices?.[0]?.access], [0, 'read']);
+});
+
 for (const [name, bad] of Object.entries({
   missing: {},
   malformed: { messages: {} },
   unreadable: { messages: [null] },
   unidentified: { messages: [{ text: 'Question' }] },
+  more: { messages: [], has_more: true },
+  cursor: { messages: [{ ts: '1700000000.000001' }], response_metadata: { next_cursor: 'next' } },
+  metadata: { messages: [], response_metadata: null },
+  invalidCursor: { messages: [], response_metadata: { next_cursor: 1 } },
+  invalidMore: { messages: [], has_more: 'false' },
 })) {
   test(`daemon.slack_reply_retry: ${name} messages wait and recover once`, async (t) => {
     const { d, there, web, next, place } = await watchingMentions(t);
@@ -561,7 +606,8 @@ for (const [name, bad] of Object.entries({
     const asked: string[] = [];
     web.set('slack.com/api/conversations.replies', (_, request) => {
       asked.push(new URL(request.path, 'https://slack.com').searchParams.get('ts') ?? '');
-      const page = asked.length === 1 ? bad : { messages: [post] };
+      // A matching timestamp is enough even when Slack also offers another page.
+      const page = asked.length === 1 ? bad : { messages: [post], has_more: true };
       return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
     });
     const rows = () =>
