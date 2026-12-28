@@ -204,6 +204,8 @@ import XinuSync
     refuses(.policyBlocked, ["why": .string("x_must_look")])
     await tapOnX()
     #expect(stage.problem == Stage.lookFirst && host.browsed.isEmpty)
+    #expect(stage.problem?.contains("Review your recent posts on X") == true)
+    #expect(stage.problem?.contains("Other pauses still apply") == true)
   }
 
   @Test func theCardIsFreeWhileMessagesIsOpen() async {

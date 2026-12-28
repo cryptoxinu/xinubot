@@ -45,7 +45,8 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   const writes = x.x.writes().length;
   for (const s of [plain, correction]) {
     const e = await refused(x.prepare(x.card(s)), 'policy_blocked');
-    assert.match(e.message, /Look at them once, and it posts again/);
+    assert.match(e.message, /Review your recent posts on X/);
+    assert.match(e.message, /Other pauses still apply/);
     assert.equal((e.answer.body['details'] as JsonObject | undefined)?.['why'], 'x_must_look');
   }
   await refused(x.open(x.card(plain)), 'policy_blocked');
@@ -97,6 +98,7 @@ test('x.restored: a backup made before a post whose answer was lost: on the new 
     JSON.parse(String(d.rows('SELECT body FROM cards WHERE id = ?', s.cardId)[0]?.['body'])) as DraftCard;
   const notice = d.rows("SELECT body FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'x_must_look'");
   assert.equal(notice.length, 1, 'nobody is told');
+  assert.match(String(notice[0]?.['body']), /Review your recent posts on X.*Other pauses still apply/);
   assert.throws(() => d.store.readTx((r) => mustBeLooked(r, x.account)), { code: 'policy_blocked' });
   assert.throws(() => new Website({ d }).press(TEXT), { code: 'policy_blocked' });
 
