@@ -83,6 +83,9 @@ export function holdsOnlyAsked(aim: Aim, made: CalendarEvent, isBefore: boolean)
     made.calendarId === aim.calendarId &&
     (asked.start === undefined || isSameClock(made.start, asked.start)) &&
     (asked.end === undefined || isSameClock(made.end, asked.end)) &&
+    // The local clock only records minutes. The instant returned to the chat can also contain seconds.
+    (asked.start?.kind !== 'timed' || utcOf(asked.start, 'UTC') === made.startUtc) &&
+    (asked.end?.kind !== 'timed' || utcOf(asked.end, 'UTC') === made.endUtc) &&
     (act !== 'create' || (!made.isFree && !made.isOnline && made.myResponse === undefined)) &&
     (made.seriesId === null) === !made.recurrence &&
     made.isMine &&
