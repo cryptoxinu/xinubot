@@ -23,55 +23,97 @@ final class FollowedAddresses {
     let isThere: Bool
   }
 
+  /// The device is assigned afresh when pairing. The stamp also distinguishes queues across a wipe in this process.
+  struct Pairing: Equatable, Sendable {
+    let device: DeviceId?
+    private let stamp = UUID()
+
+    init(device: DeviceId?) { self.device = device }
+  }
+
+  /// Keep the activity id from the tap, even before Apple gives it a token. Neither a run nor its token proves ownership.
+  private struct Book: Codable {
+    let device: DeviceId?
+    var activities: Set<String> = []
+    var given: [Given] = []
+  }
+
   private nonisolated static let key = "followedAddresses"
   /// The vault can clear the defaults off the main actor. Check the pairing and write under the same lock.
-  private nonisolated static let pairings = Mutex<[ObjectIdentifier: UUID]>([:])
+  private nonisolated static let pairings = Mutex<[ObjectIdentifier: Pairing]>([:])
   private let defaults: UserDefaults
-  private var last: (pairing: UUID, task: Task<Void, Never>)?
+  private var last: (pairing: Pairing, task: Task<Void, Never>)?
 
   init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-  /// The pairing has ended. The Mac forgets the addresses of a phone together with it.
-  nonisolated static func forget(_ defaults: UserDefaults = .standard) {
+  private nonisolated static func read(_ defaults: UserDefaults) -> Book? {
+    defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Book.self, from: $0) }
+  }
+
+  /// The Mac forgets the addresses with the pairing. Capture exactly what to dismiss before another follow is possible.
+  @discardableResult
+  nonisolated static func forget(_ defaults: UserDefaults = .standard) -> Set<String> {
     pairings.withLock {
+      let activities = read(defaults)?.activities ?? []
       $0[ObjectIdentifier(defaults)] = nil
       defaults.removeObject(forKey: key)
+      return activities
     }
   }
 
-  private func isCurrent(_ pairing: UUID) -> Bool {
+  func pairing(for device: DeviceId?) -> Pairing {
+    Self.pairings.withLock { pairings in
+      let id = ObjectIdentifier(defaults)
+      if let current = pairings[id], current.device == device { return current }
+      let current = Pairing(device: device)
+      pairings[id] = current
+      return current
+    }
+  }
+
+  func isCurrent(_ pairing: Pairing) -> Bool {
     Self.pairings.withLock { $0[ObjectIdentifier(defaults)] == pairing }
   }
 
-  private var given: [Given] {
-    defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Given].self, from: $0) }
-      ?? []
+  private func book(_ pairing: Pairing) -> Book {
+    guard let kept = Self.read(defaults), kept.device == pairing.device else {
+      return Book(device: pairing.device)
+    }
+    return kept
   }
 
-  private func save(_ addresses: [Given], for pairing: UUID) -> Bool {
+  func activities(for pairing: Pairing) -> Set<String> { book(pairing).activities }
+
+  private func update(_ pairing: Pairing, _ change: (inout Book) -> Void) -> Bool {
     Self.pairings.withLock {
       guard $0[ObjectIdentifier(defaults)] == pairing else { return false }
-      if addresses.isEmpty {
+      var kept = book(pairing)
+      change(&kept)
+      if kept.activities.isEmpty && kept.given.isEmpty {
         defaults.removeObject(forKey: Self.key)
       } else {
-        guard let data = try? JSONEncoder().encode(addresses) else { return false }
+        guard let data = try? JSONEncoder().encode(kept) else { return false }
         defaults.set(data, forKey: Self.key)
       }
       return true
     }
   }
 
+  @discardableResult
+  func keep(_ ids: Set<String>, for pairing: Pairing) -> Bool {
+    update(pairing) { $0.activities = ids }
+  }
+
+  private func save(_ addresses: [Given], for pairing: Pairing) -> Bool {
+    update(pairing) { $0.given = addresses }
+  }
+
   /// Makes the Mac know the addresses of these and no others. One call after the other, so that no address arrives
   /// behind the word that takes it back.
-  func settle(_ live: @escaping @MainActor () -> [Live], with mac: Mac) async {
-    // Take the pairing before joining the queue. A later pairing starts a queue of its own.
-    let pairing = Self.pairings.withLock { pairings in
-      let id = ObjectIdentifier(defaults)
-      if let current = pairings[id] { return current }
-      let current = UUID()
-      pairings[id] = current
-      return current
-    }
+  func settle(
+    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil
+  ) async {
+    let pairing = owner ?? self.pairing(for: nil)
     let work = Task { [last] in
       if let last, last.pairing == pairing { await last.task.value }
       guard isCurrent(pairing) else { return }
@@ -81,21 +123,24 @@ final class FollowedAddresses {
     await work.value
   }
 
-  private func work(_ live: [Live], _ mac: Mac, _ pairing: UUID) async {
-    for old in given {
+  private func work(_ live: [Live], _ mac: Mac, _ pairing: Pairing) async {
+    for old in book(pairing).given {
       let isLive = live.contains { $0.run == old.run && ($0.token ?? old.token) == old.token }
       guard isCurrent(pairing) else { return }
       guard !isLive, (try? await mac.unfollow(old.token)) != nil else { continue }
-      guard save(given.filter { $0.token != old.token }, for: pairing) else { return }
+      guard save(book(pairing).given.filter { $0.token != old.token }, for: pairing) else { return }
     }
     for one in live {
-      guard let token = one.token, !given.contains(where: { $0.token == token && $0.isThere })
+      guard let token = one.token,
+        !book(pairing).given.contains(where: { $0.token == token && $0.isThere })
       else { continue }
       // Written down before it is said: the answer can get lost.
       let pending = Given(token: token, run: one.run, isThere: false)
-      guard save(given.filter { $0.token != token } + [pending], for: pairing) else { return }
+      guard save(book(pairing).given.filter { $0.token != token } + [pending], for: pairing) else {
+        return
+      }
       guard (try? await mac.follow(one.run, token)) != nil else { continue }
-      let confirmed = given.map {
+      let confirmed = book(pairing).given.map {
         $0 == pending ? Given(token: token, run: one.run, isThere: true) : $0
       }
       guard save(confirmed, for: pairing) else { return }

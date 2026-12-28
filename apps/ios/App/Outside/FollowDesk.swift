@@ -51,7 +51,9 @@ final class FollowDesk {
 
   private let screen: Screen
   private let open: @MainActor () -> (DeviceId, FollowedAddresses.Mac)?
-  @ObservationIgnored private var watches: [String: Task<Void, Never>] = [:]
+  private typealias Pairing = FollowedAddresses.Pairing
+  private var owner: Pairing?
+  @ObservationIgnored private var watches: [String: (run: RunId, task: Task<Void, Never>)] = [:]
   @ObservationIgnored private let addresses: FollowedAddresses
 
   init(
@@ -88,25 +90,62 @@ final class FollowDesk {
   var follower: RunFollower? {
     guard Self.isPossible, let (device, _) = open() else { return nil }
     return RunFollower(
-      isFollowing: { [weak self] in self?.followed.contains($0) == true },
+      isFollowing: { [weak self] run in
+        guard let self, self.owner?.device == device else { return false }
+        return self.followed.contains(run)
+      },
       follow: { [weak self] one in
         self?.follow(one.run, on: device) { Self.request(one) }
       },
       stop: { [weak self] in await self?.stop($0, on: device) })
   }
 
-  /// The app has begun: goes on with those that are still on the lock screen, and takes back what is not.
+  /// The delegate outlives a pairing. Even a tap can reach it before the first look at a new workspace.
+  private func begin(_ device: DeviceId) -> Pairing {
+    let pairing = addresses.pairing(for: device)
+    if owner != pairing {
+      for watch in watches.values { watch.task.cancel() }
+      watches.removeAll()
+      followed.removeAll()
+      owner = pairing
+    }
+    return pairing
+  }
+
+  /// The app may have ended before the system dismissed an earlier pairing's activities. Only resume our own taps.
   @discardableResult
   func look() -> Task<Void, Never> {
-    for activity in screen.shown() where watches[activity.id] == nil {
-      watch(activity.id, activity.run)
+    guard let (device, _) = open() else { return Task {} }
+    let pairing = begin(device)
+    let shown = screen.shown()
+    let ids = Set(shown.map(\.id))
+    let ours = addresses.activities(for: pairing).intersection(ids)
+    addresses.keep(ours, for: pairing)
+    for id in watches.keys where !ours.contains(id) {
+      watches.removeValue(forKey: id)?.task.cancel()
     }
-    return Task { await send() }
+    followed = Set(watches.values.map { $0.run })
+    for activity in shown where ours.contains(activity.id) && watches[activity.id] == nil {
+      watch(activity.id, activity.run, pairing)
+    }
+    let stale = ids.subtracting(ours)
+    return Task {
+      async let sending: Void = send(pairing)
+      if !stale.isEmpty { await screen.remove(stale) }
+      await sending
+    }
   }
 
   func follow(_ run: RunId, on device: DeviceId, start: () -> String?) {
+    guard open()?.0 == device else { return }
+    let pairing = begin(device)
     guard !followed.contains(run), let id = start() else { return }
-    watch(id, run)
+    let ids = addresses.activities(for: pairing).union([id])
+    guard addresses.keep(ids, for: pairing) else {
+      Task { await screen.remove([id]) }
+      return
+    }
+    watch(id, run, pairing)
   }
 
   private static func request(_ one: FollowedRun) -> String? {
@@ -122,11 +161,12 @@ final class FollowDesk {
   }
 
   /// Its address comes from Apple, and can become another one.
-  private func watch(_ id: String, _ run: RunId) {
+  private func watch(_ id: String, _ run: RunId, _ pairing: Pairing) {
     followed.insert(run)
-    watches[id] = screen.watch(
-      id, { [weak self] in await self?.send() },
-      { [weak self] in await self?.ended(id, run) })
+    let task = screen.watch(
+      id, { [weak self] in await self?.send(pairing) },
+      { [weak self] in await self?.ended(id, pairing) })
+    watches[id] = (run, task)
   }
 
   // An activity of the system belongs to no actor and must not go from one to another, so each of these looks for its own.
@@ -154,42 +194,53 @@ final class FollowDesk {
     }
   }
 
-  private func ended(_ id: String, _ run: RunId) async {
-    watches[id] = nil
-    followed.remove(run)
-    await send()
+  private func ended(_ id: String, _ pairing: Pairing) async {
+    guard addresses.isCurrent(pairing), watches.removeValue(forKey: id) != nil else { return }
+    followed = Set(watches.values.map { $0.run })
+    addresses.keep(addresses.activities(for: pairing).subtracting([id]), for: pairing)
+    await send(pairing)
   }
 
-  /// Without a connection a new address waits for the next time the app is open. One that is taken back goes by itself as
-  /// soon as there is a connection.
-  private func send() async {
-    guard let (_, mac) = open() else { return }
+  /// Read ownership again when the queued call runs. A token can change while dismissal is still in progress.
+  private func send(_ pairing: Pairing) async {
+    guard addresses.isCurrent(pairing), let (device, mac) = open(), device == pairing.device
+    else { return }
     await addresses.settle(
-      { [screen] in
-        screen.shown().map { FollowedAddresses.Live(run: $0.run, token: $0.token) }
-      }, with: mac)
+      { [addresses, screen] in
+        let ours = addresses.activities(for: pairing)
+        return screen.shown().filter { ours.contains($0.id) }.map {
+          FollowedAddresses.Live(run: $0.run, token: $0.token)
+        }
+      }, with: mac, for: pairing)
   }
 
-  /// "Stop following". The Mac is told here and at once, whatever Apple does with it.
+  /// "Stop following". A later tap can start another activity for the same run before the system has answered.
   private func stop(_ run: RunId, on device: DeviceId) async {
+    guard open()?.0 == device else { return }
+    let pairing = begin(device)
+    let ids = Set(watches.filter { $0.value.run == run }.keys)
+    for id in ids { watches.removeValue(forKey: id)?.task.cancel() }
     followed.remove(run)
-    await screen.remove(Set(screen.shown().filter { $0.run == run }.map(\.id)))
-    await send()
+    addresses.keep(addresses.activities(for: pairing).subtracting(ids), for: pairing)
+    await screen.remove(ids)
+    await send(pairing)
   }
 }
 
 /// What the system shows of the app after its files are gone.
 enum OutsideApp {
   static func clear() {
-    clear(defaults: .standard, screen: .system)
+    // Include activities from earlier builds that did not save their ids. Never enumerate new ones in the removal task.
+    let visible = Set(Activity<TaskActivityAttributes>.activities.map(\.id))
+    clear(defaults: .standard, screen: .system, visible: visible)
     WidgetCenter.shared.reloadAllTimelines()
   }
 
   @discardableResult
-  static func clear(defaults: UserDefaults, screen: FollowDesk.Screen) -> Task<Void, Never> {
-    FollowedAddresses.forget(defaults)
-    return Task { @MainActor in
-      await screen.remove(Set(screen.shown().map(\.id)))
-    }
+  static func clear(
+    defaults: UserDefaults, screen: FollowDesk.Screen, visible: Set<String> = []
+  ) -> Task<Void, Never> {
+    let ids = FollowedAddresses.forget(defaults).union(visible)
+    return Task { await screen.remove(ids) }
   }
 }
