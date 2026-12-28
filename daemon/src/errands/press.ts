@@ -60,6 +60,7 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
     },
     // While it is sent, what stands in it leaves for nobody else, wherever the page or the site leads it.
     ...{ to: e.record?.receives ?? [], sends: true, signal: ctx.signal },
+    ...(was.map.wants === 'account' ? { makesAccount: true } : {}),
   });
 }
 /**

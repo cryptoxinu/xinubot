@@ -33,6 +33,11 @@ export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): 
       const isIt = last?.digest === l.value && isAttached(map, f, l.source.name, last.is);
       return { field: f.id, now: isIt ? 'matches' : isEmptyValue(f.kind, f.value) ? 'empty' : 'differs' };
     }
+    // Nobody can read it, so it counts when it was typed here and something stands there.
+    if (l?.source.kind === 'new_password' && f.isNew === true) {
+      const isEmpty = isEmptyValue(f.kind, f.value);
+      return { field: f.id, now: isEmpty ? 'empty' : given(f.id) === undefined ? 'differs' : 'matches' };
+    }
     if (l !== undefined) return { field: f.id, now: compare(f.kind, shownIn(f, l), baseName(f)) };
     return { field: f.id, now: isEmptyValue(f.kind, f.value) ? 'matches' : 'differs' };
   });
@@ -80,7 +85,7 @@ const choiceIn = (f: KeptField, value: string): string | undefined =>
 /** The words by which the owner knew this field, and what stands in it, are those of the page that they signed for. */
 function requireSameWords(f: Field, was: KeptField): void {
   const words = (x: KeptField): unknown[] => [
-    ...[x.label, x.kind, x.consent, x.link, x.mark, choiceIn(x, f.value)],
+    ...[x.label, x.kind, x.isNew, x.consent, x.link, x.mark, choiceIn(x, f.value)],
   ];
   const then = words(was);
   // Its help is left out, for a page counts there how many letters are left.

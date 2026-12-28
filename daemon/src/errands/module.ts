@@ -26,7 +26,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
     name: 'errands',
     core: false,
     requires: ['toolRegistry', 'mandates', 'grants', 'signals', 'blobs', 'secretSource', 'secretCarrier'],
-    wants: ['browser', 'trackers', 'answers', 'addressRecord'],
+    wants: ['browser', 'trackers', 'answers', 'addressRecord', 'newLogins'],
     wire(h) {
       const { clock } = h;
       const p: ErrandParts = {
@@ -35,6 +35,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         ...{ mandates: () => h.port('mandates'), grants: () => h.port('grants') },
         ...{ answers: () => h.port('answers'), trackers: () => h.port('trackers') },
         signals: () => h.port('signals'),
+        logins: () => h.optional('newLogins'),
         key: new FormsKey({
           ...{ clock, store: () => h.store },
           secrets: () => ({

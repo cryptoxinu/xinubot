@@ -1141,6 +1141,16 @@
         "field": { "type": "string", "maxLength": 40 }
       }
     },
+    "ErrandFromNewPassword": {
+      "description": "The password of the new account that this form makes. It is made on the Mac when the form is filled in, and the vault has it before the page does. No line, row or release says what it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "new_password" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
     "ErrandFromOption": {
       "description": "value: of the option, not its text. bot: a bot chose it.",
       "type": "object",
@@ -1189,6 +1199,7 @@
         { "$ref": "#/$defs/ErrandFromOwner" },
         { "$ref": "#/$defs/ErrandFromDraft" },
         { "$ref": "#/$defs/ErrandFromTerms" },
+        { "$ref": "#/$defs/ErrandFromNewPassword" },
         { "$ref": "#/$defs/ErrandFromOption" },
         { "$ref": "#/$defs/ErrandFromDefault" },
         { "$ref": "#/$defs/ErrandFromBlank" },

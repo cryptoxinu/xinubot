@@ -464,6 +464,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ErrandFromOwner": ErrandFromOwner.self,
   "ErrandFromDraft": ErrandFromDraft.self,
   "ErrandFromTerms": ErrandFromTerms.self,
+  "ErrandFromNewPassword": ErrandFromNewPassword.self,
   "ErrandFromOption": ErrandFromOption.self,
   "ErrandFromDefault": ErrandFromDefault.self,
   "ErrandFromBlank": ErrandFromBlank.self,

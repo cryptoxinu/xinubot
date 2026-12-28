@@ -1,7 +1,7 @@
 import type { ErrandFieldKind } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
-import { plainWords } from '../browser/write-words.ts';
+import { isNewAccount, isPasswordChange, plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
 import { isOneTime, keptAlong, sealed, shownAlong } from './along.ts';
 import { digestOfWords } from './app-key.ts';
@@ -26,7 +26,11 @@ const PATTERNS: Readonly<Record<string, string>> = {
 const MB = 1024 ** 2;
 /** Nobody but the owner puts one of these in, wherever it is asked for. */
 const CARD = /^cc-/;
-const isCode = (f: FormField): boolean => (f.token ?? '').split(/\s+/).includes('one-time-code');
+const hasToken = (f: { token?: string }, token: string): boolean =>
+  (f.token ?? '').toLowerCase().split(/\s+/).includes(token);
+const isCode = (f: FormField): boolean => hasToken(f, 'one-time-code');
+/** What stands in a field for a secret is told to nobody, and that something does is told so. */
+const FILLED = '•';
 
 function kindOf(f: FormField): ErrandFieldKind {
   if (isCode(f)) return 'code';
@@ -115,7 +119,8 @@ function fieldOf({ field: f, group }: Asked, o: { formDigest: string; page: numb
   const error = group.map((g) => g.error).find((e) => e !== undefined);
   const refused = refusalOf(group, options ?? []);
   const invalid = group.map((g) => g.invalid).find((e) => e !== undefined);
-  const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : f.value;
+  const now = f.isFilled === true ? FILLED : f.value;
+  const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : now;
   // "Please choose" on a list that the page draws is no choice, and stands there as its text.
   const isOpen = kind === 'unknown' && f.tag !== 'input' && isNoChoice(value);
   const isConsent = kind === 'check' && (isTermsLabel(label) || isOptInLabel(label));
@@ -211,13 +216,18 @@ export function mapOf(
   const seen = open.filter((f) => f.visible);
   const step = stepIn(facts.stepText ?? '') ?? stepSaid(facts.text);
   const page = step?.at ?? o.page;
-  const obligation = obligationOf(facts.payment, facts.controls, {
-    ...{ isDue: facts.money.isDue, makesAccount: wantsAccount(facts.text) },
-  });
   const questions = questionsOf(seen);
-  const fields = withoutTwins(
+  const read = withoutTwins(
     questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page })),
   );
+  const wants = wantsOf(facts, read, step);
+  const makesAccount = wants === 'account';
+  const fields = read.map((f) =>
+    makesAccount && f.kind === 'password' ? { ...f, isNew: true as const } : f,
+  );
+  const obligation = obligationOf(facts.payment, facts.controls, {
+    ...{ isDue: facts.money.isDue, makesAccount },
+  });
   // What the owner said holds while the fields that stood beside the control are still there.
   const said = o.classed.filter(
     (c) => c.page === page && c.fields.every((id) => fields.some((f) => f.id === id)),
@@ -233,7 +243,7 @@ export function mapOf(
       const what = canonicalJson([page, plainLabel(c.name), to, sends?.name ?? '', value]);
       return {
         ...{ ref: c.ref, id: `b${digestOfWords(o.key, what).slice(0, 16)}`, label: cut(c.name, 500) },
-        ...{ ...classOf(c, { obligation, step, known }), submits: c.submits },
+        ...{ ...classOf(c, { obligation, step, known, makesAccount }), submits: c.submits },
         ...(c.to === undefined ? {} : { to: c.to }),
         ...(sends === undefined ? {} : { sends: shownAlong(sends) }),
       };
@@ -245,7 +255,6 @@ export function mapOf(
     to: [...facts.sendsAt].sort(),
     receives: [...new Set([...own, ...facts.sendsTo])].sort(),
   };
-  const wants = wantsOf(facts, fields, step);
   return {
     page,
     ...(step === null ? {} : { pagesKnown: step.of }),
@@ -277,10 +286,25 @@ export function mapOf(
  */
 function wantsOf(facts: FormFacts, fields: readonly Field[], step: About['step']): PageMap['wants'] {
   if (fields.some((f) => f.kind === 'code')) return 'code';
-  const secrets = fields.filter((f) => f.kind === 'password').length;
-  if (secrets > 0) return secrets > 1 || wantsAccount(facts.text) ? 'account' : 'sign_in';
+  const secrets = fields.filter((f) => f.kind === 'password');
+  if (secrets.length > 0) return forSecrets(facts, fields, secrets);
   const isOfForm = step !== null && (step.at > 1 || step.of > 2);
   return facts.signIn === 'form' && !isOfForm ? 'sign_in' : undefined;
+}
+
+/**
+ * What a page with fields for a password is there for. Two of them, or one that calls itself new, make an account where the
+ * page says so or asks who somebody is. With the old one beside them, or a word for it on the button, they change one.
+ */
+function forSecrets(facts: FormFacts, fields: readonly Field[], secrets: readonly Field[]): PageMap['wants'] {
+  const buttons = facts.controls.filter((c) => c.submits).map((c) => plainWords(c.name) ?? []);
+  const joins = buttons.length > 0 && buttons.every(isNewAccount);
+  const isNew = secrets.length > 1 || secrets.some((f) => hasToken(f, 'new-password'));
+  if (!isNew) return joins && !secrets.some((f) => hasToken(f, 'current-password')) ? 'account' : 'sign_in';
+  if (secrets.length > 2 || buttons.some(isPasswordChange)) return 'password';
+  if (secrets.some((f) => hasToken(f, 'current-password'))) return 'password';
+  const asksWho = fields.some((f) => f.kind === 'email' || hasToken(f, 'username'));
+  return joins || asksWho || wantsAccount(facts.text) ? 'account' : 'password';
 }
 
 const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>

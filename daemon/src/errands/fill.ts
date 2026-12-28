@@ -6,6 +6,7 @@ import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
+import { passwordFor } from './password.ts';
 import type { ErrandTabs, FileGiven, Look } from './tab.ts';
 import { click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
@@ -63,6 +64,14 @@ function actFor(look: Look, f: Field, l: LineRow): BrowserAct | null {
       return { kind: 'type', ref, text: l.value, replace: true };
   }
 }
+async function newPassword(
+  p: ErrandParts,
+  tabs: ErrandTabs,
+  { e, lines, look, f }: { e: Errand; lines: readonly LineRow[]; look: Look; f: Field },
+): Promise<BrowserAct> {
+  const text = await passwordFor(p, tabs, { e, lines, map: look.map });
+  return { kind: 'type', ref: f.ref, text, replace: true };
+}
 async function bytesOf(ctx: ToolContext, l: LineRow): Promise<{ name: string; data: Uint8Array }> {
   const parts: Uint8Array[] = [];
   for await (const piece of ctx.blobs.open(l.value)) parts.push(piece);
@@ -112,14 +121,17 @@ export async function fillPage(
         problems.set(f.id, 'the site has this file already and does not show it: it is not sent once more');
         continue;
       }
-      const act = actFor(look, f, l);
-      if (act === null) {
+      const isNew = f.isNew === true && l.source.kind === 'new_password';
+      const known = isNew ? undefined : actFor(look, f, l);
+      if (known === null) {
         problems.set(f.id, 'the page draws this field itself: use `operate`');
         continue;
       }
       try {
+        const act = known ?? (await newPassword(p, tabs, { e, lines, look, f }));
         const sent = await put(p, tabs, { ...o, look, act, f, l });
         touched = true;
+        if (isNew) tabs.gave(e, f.id, { digest: '', is: 'stands' });
         if (f.kind === 'file') {
           look = await tabs.look(e);
           const { file, why } = afterFile(sent, look, l.value);
@@ -258,6 +270,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | und
         return Promise.resolve();
       },
       to: e.record?.receives ?? [],
+      ...(f.isNew === true ? { makesAccount: true } : {}),
       signal: ctx.signal,
     }));
   } catch (error) {

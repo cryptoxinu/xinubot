@@ -48,6 +48,8 @@ export interface Field {
   pattern?: string;
   accept?: string[];
   consent?: 'terms' | 'opt_in';
+  /** It takes the password of a new account, which is made here and which only the vault shows. */
+  isNew?: true;
   /** What a box sends when it is ticked. */
   mark?: string;
   /** Why no line can be said truly of it. It is never filled in, and one that holds something or has to stops the form. */
@@ -55,7 +57,7 @@ export interface Field {
   link?: string;
   /** The page's own word for a detail of a person (`autocomplete`). */
   token?: string;
-  /** What stands in it now. Of a box `true` or `false`, of a file field its name. */
+  /** What stands in it now. Of a box `true` or `false`, of a file field its name, of a secret only that something does. */
   value: string;
   error?: string;
   /** Why Chrome would not let the form go with what stands in it. */
@@ -116,7 +118,8 @@ export interface PageMap {
   puzzle: 'none' | 'embedded' | 'wall';
   errors: { field?: string; text: string }[];
   obligation: ErrandObligation;
-  wants?: 'account' | 'sign_in' | 'code' | 'link';
+  /** `account`: a new one is made here. `password`: one that is there is changed. */
+  wants?: 'account' | 'password' | 'sign_in' | 'code' | 'link';
   /** Pages of the same form that a link leads to. */
   steps: string[];
 }

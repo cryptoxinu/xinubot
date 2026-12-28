@@ -41,11 +41,18 @@ interface Open {
 }
 
 const MOST_PIECES = 6;
+/** The password that was made for the new account of a form, and by which name the vault has it. */
+export interface Made {
+  password: string;
+  user?: string;
+}
 
 /** The tabs that errands hold, and the last look at each. A restart loses them with their pages. */
 export class ErrandTabs {
   readonly #p: ErrandParts;
   readonly #open = new Map<string, Open>();
+  /** By the form. It outlives its page, for the vault has it and the page is opened anew. */
+  readonly #made = new Map<string, Made>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
@@ -95,13 +102,31 @@ export class ErrandTabs {
   /** Nothing more is asked of its page, so nothing that stood on it is kept. */
   forget(id: string): void {
     this.#open.delete(id);
+    this.#made.delete(id);
+  }
+  made(id: string): Made | undefined {
+    return this.#made.get(id);
+  }
+  keepMade(id: string, made: Made): void {
+    this.#made.set(id, made);
+  }
+  /** The page is the owner's from here on, and the vault has it. */
+  dropMade(id: string): void {
+    this.#made.delete(id);
+  }
+  /** What a page shows of the password that was typed into it goes no further than here. */
+  #without<T extends string | FormFacts>(id: string, seen: T): T {
+    const word = this.#made.get(id)?.password;
+    if (word === undefined) return seen;
+    return JSON.parse(JSON.stringify(seen).replaceAll(word, '•••')) as T;
   }
   /** The same for each one that was purged meanwhile. */
   sweep(): void {
-    if (this.#open.size === 0) return;
+    const mine = new Set([...this.#open.keys(), ...this.#made.keys()]);
+    if (mine.size === 0) return;
     const gone = this.#p
       .store()
-      .readTx((r) => [...this.#open.keys()].filter((id) => (findErrand(r, id)?.address ?? '') === ''));
+      .readTx((r) => [...mine].filter((id) => (findErrand(r, id)?.address ?? '') === ''));
     for (const id of gone) this.forget(id);
   }
   isChoice(e: Errand, ref: string): boolean {
@@ -118,8 +143,7 @@ export class ErrandTabs {
       parts.push(page.outline);
     }
     const { snapshotId } = page;
-    const all = parts
-      .join('\n')
+    const all = this.#without(e.id, parts.join('\n'))
       .split('\n')
       .flatMap((row) => {
         // An outline as it is shown has no sign before each line.
@@ -152,6 +176,7 @@ export class ErrandTabs {
     let facts = await this.#p.browser().form(lease);
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
+    facts = this.#without(e.id, facts);
     const look = { facts, map: this.#mapOf(e, facts, page) };
     const { before = [], files = new Map<string, FilesOf>() } = this.#open.get(e.id) ?? {};
     this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
@@ -159,7 +184,7 @@ export class ErrandTabs {
   }
   /** The same page a moment before something goes out, under the references of the last look. */
   async again(e: Errand, now: PageNow): Promise<PageMap> {
-    return this.#mapOf(e, await now.form(), e.plan.at);
+    return this.#mapOf(e, this.#without(e.id, await now.form()), e.plan.at);
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
     const { plan } = this.#p.store().readTx((r) => readErrand(r, e.id));

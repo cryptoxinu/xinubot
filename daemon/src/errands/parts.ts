@@ -1,6 +1,7 @@
 import type { BrowserService } from '../browser/types.ts';
 import type { EngineSignals } from '../engine/types.ts';
 import type { idMaker } from '../ids.ts';
+import type { NewLogins } from '../gateway/new-logins.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Mandates } from '../policy/mandates/index.ts';
@@ -24,6 +25,8 @@ export interface ErrandParts {
   grants: () => Pick<Grants, 'revoke'>;
   answers: () => Answers;
   trackers: () => Pick<Trackers, 'writeRecord'>;
+  /** Where the password of a new account is kept. Null: this build has no vault for it, and the owner makes the account. */
+  logins: () => Pick<NewLogins, 'keep'> | null;
   /** The key of their digests. */
   key: FormsKey;
   signals: () => Pick<EngineSignals, 'reviewEnded'>;
