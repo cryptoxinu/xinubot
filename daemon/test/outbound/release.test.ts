@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { ActivityRow, DraftCard, Json } from '@xinu/proto';
 import { morningLine } from '../../src/outbound/activity.ts';
+import type { Case } from '../../src/policy/case.ts';
+import { isWithinReplies } from '../../src/policy/reply-limits.ts';
 import { REPLIES_PER_DAY } from '../../src/policy/signed-items.ts';
+import { isBegunByOwner } from '../../src/policy/steps.ts';
 import { routes } from '../../src/routes.ts';
 import type { Draft } from '../../src/voices/types.ts';
-import { rest } from '../support/engine-start.ts';
+import { queueRun, rest } from '../support/engine-start.ts';
 import {
   HOUR,
   IF_ALLOWED,
@@ -170,9 +174,18 @@ const NEWS = [
   'Nobody has found the second key yet, so we look for it again today.',
   'Please leave the garden gate open, because the wood comes early.',
 ];
-const says = async (x: OutboundTest, n: number): Promise<Draft> => {
+/** What asks for the message is no word of the owner: a tap on a view, or whatever else begins work by a program. */
+const byItself = (x: OutboundTest, text: string): void =>
+  x.writes(() => {
+    const db = new DatabaseSync(x.f.dir.database);
+    db.exec("UPDATE messages SET source = 'system' WHERE role = 'owner'");
+    db.close();
+    return text;
+  });
+const says = async (x: OutboundTest, n: number, by: 'bot' | 'owner' = 'bot'): Promise<Draft> => {
   const text = NEWS[n] ?? assert.fail('there are no more');
-  x.writes(text);
+  if (by === 'bot') byItself(x, text);
+  else x.writes(text);
   return x.now(await x.draft({ ...IF_ALLOWED, brief: text }));
 };
 const putAway = async (x: OutboundTest, d: Draft): Promise<void> => {
@@ -197,9 +210,47 @@ test('reply.count: by the rules alone so many go in a day and the next one says 
   const third = await says(x, 2);
   assert.equal(third.state, 'sent', JSON.stringify(x.card(third).body));
 });
+test('reply.owners: what the owner orders goes at any number, and takes nothing of what a bot may send by itself', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 1);
+  assert.equal((await says(x, 0, 'owner')).state, 'sent');
+  assert.equal((await says(x, 1, 'owner')).state, 'sent');
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 0);
+  assert.equal((await says(x, 2, 'owner')).state, 'sent', 'also when a bot may send nothing by itself');
+});
+test('reply.schedules: a schedule that the owner set up is held to no number, and one that a bot made for itself is', async (t) => {
+  const x = await outboundStart(t);
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 0);
+  const may = (provenance: string, authority: string | null): boolean => {
+    const slug = `s-${provenance}-${authority ?? 'none'}`.replaceAll('_', '-');
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO automations (bot, slug, file_sha, version, approved_version, authority, enabled, priority, provenance,
+             unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+           VALUES ('primary', ?, 'sha', 1, 1, ?, 1, 'normal', ?, 0, 0, 0, '[]', 'work', 0, 0, 1)`,
+        )
+        .run([slug, authority === null ? null : JSON.stringify({ by: authority }), provenance]),
+    );
+    const id = queueRun(x, { thread: x.thread(), automation: slug });
+    const a = { tool: 'draft_message', operation: 'send', actionId: 'act_new' };
+    return x.tx((tx) => {
+      const c = { t: tx, a, now: x.clock.now(), run: x.run(id) } as unknown as Case;
+      return isWithinReplies(c, isBegunByOwner);
+    });
+  };
+  assert.deepEqual(
+    [may('user', 'free'), may('template', 'free'), may('bot', 'signed'), may('bot', 'mandate')],
+    [true, true, true, true],
+  );
+  assert.deepEqual([may('bot', 'free'), may('bot', 'full_access')], [false, false]);
+});
 test('reply.changed: a number that the owner lowers in the undo time counts for what waits', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
+  byItself(x, WORDS);
   everything(x);
   const w = await waits(x, () => x.mail(IF_ALLOWED));
   signed(x, 'thing_setting', REPLIES_PER_DAY, 0);

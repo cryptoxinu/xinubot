@@ -10520,8 +10520,9 @@ until the desk has seen it work with a real account.
 2. **After the wait everything is asked again:** the rules, the permission, the pause, the audience and the text. What
    changed meanwhile wins.
 3. **Undo is a no to this message.** It is a draft again, and from then on only the owner sends it.
-4. **The number of a day counts what goes by rules alone.** A signed permission has limits of its own and is not counted
-   against it. Lowering the number needs no signature, raising it does.
+4. **The number of a day counts what a bot starts by itself.** It never touches what the owner orders in a run of their own
+   (R-547, R-699), nor a schedule that the owner set up, by hand, by a signature or by telling a bot to (R-707). A signed
+   permission has limits of its own and is not counted against it. Lowering the number needs no signature, raising it does.
 5. **"Done for you" shows what happened, not what was planned,** with the reason in words, and says so when nobody knows
    whether a message went.
 

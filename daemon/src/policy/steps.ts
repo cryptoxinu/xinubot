@@ -209,7 +209,7 @@ export function startOf(
   if (access?.goes !== 'show' && (access !== null || run.mode === 'run_everything') && !isWithinDay(c))
     return { answer: 'ask', rules: [fired(5, MANY)] };
   const goesByRules = access === null ? run.mode === 'run_everything' : access.goes === 'send';
-  if (goesByRules && !isWithinReplies(c)) return { answer: 'ask', rules: [fired(5, UNSEEN)] };
+  if (goesByRules && !isWithinReplies(c, isBegunByOwner)) return { answer: 'ask', rules: [fired(5, UNSEEN)] };
   if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
     if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };
