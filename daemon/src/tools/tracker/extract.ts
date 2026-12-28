@@ -23,6 +23,7 @@ import { refuse } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
 import { putTrip, tripOf } from '../../trackers/trip-card.ts';
 import { writeBooked } from '../../trackers/trip-rows.ts';
+import { threadBehind } from '../cards/digest.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 
 export interface ExtractParts extends ItemParts {
@@ -291,6 +292,11 @@ const sourceOf = ({ kind, ref, sender, link }: SourceItem) => ({
 
 const actionsOf = ({ link }: SourceItem): DigestItem['actions'] =>
   link === '' ? ['dismiss'] : ['open', 'dismiss'];
+/** A mail that asks something can be answered from its card. A meeting has nobody to write to. */
+const answersOf = (item: SourceItem): DigestItem['actions'] => {
+  const isAnswerable = threadBehind({ kind: item.kind, ref: item.ref }) !== null;
+  return [...(isAnswerable ? (['draft_reply'] as const) : []), ...actionsOf(item)];
+};
 
 /** What an investor asks for, in their words, without a link that a stranger chose. */
 const asked = (item: SourceItem, name: string, line: string): Card => ({
@@ -299,7 +305,7 @@ const asked = (item: SourceItem, name: string, line: string): Card => ({
     {
       ...{ id: randomUUID(), title: `${name} asks: “${line.replaceAll(LINK, '').trim()}”` },
       ...{ summary: from(item), ...sourceOf(item), asksOwner: true },
-      actions: actionsOf(item),
+      actions: answersOf(item),
     },
   ],
 });

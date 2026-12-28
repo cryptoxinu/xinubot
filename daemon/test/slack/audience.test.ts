@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { SlackTarget } from '@xinu/proto';
 import { setAccess } from '../../src/connectors/slack/access.ts';
+import { accountRow } from '../../src/outbound/effect.ts';
 import { factsOf } from '../../src/outbound/facts.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -43,7 +44,9 @@ async function at(t: TestContext): Promise<At> {
     async asks(w, target, text) {
       const payload = new TextEncoder().encode(text);
       const draft = { context: { untouched: false }, lint: { rough: false } } as unknown as Draft;
-      const facts = await factsOf(draft, { id: account, kind: 'slack' }, target, payload);
+      const sending = x.tx((tx) => accountRow(tx, account));
+      const facts = await factsOf(draft, sending, target, payload);
+      assert.equal(facts.sendSignIn, sending.signIn);
       const judged = await x.judge(w.ctx, { ...facts, payload });
       return { answer: judged.answer, rules: JSON.stringify(judged) };
     },

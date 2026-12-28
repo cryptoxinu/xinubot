@@ -273,8 +273,8 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
 
 test('migrate.drafts_know_more: a filled database keeps its drafts, and what is new begins empty', (t) => {
   const shipped = shippedMigrations();
-  const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
-  const s = tempStore(t, { migrations: shipped.filter((_, i) => i !== at) });
+  // 0035 adds drafts.context. The index and backfill of 0177 need that column too.
+  const s = tempStore(t, { migrations: shipped.filter((m) => m.version !== 35 && m.version !== 177) });
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];
@@ -310,6 +310,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   assert.equal(before.drafts.length, 3);
   const now = tempStore(t, { dir: s.dir });
   now.raw((db) => {
+    const index = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'drafts_by_act'");
+    assert.ok(index.get());
     assert.deepEqual(
       rows(db, 'drafts'),
       before.drafts.map((r) => ({ ...r, step_id: null, context: '{}' })),

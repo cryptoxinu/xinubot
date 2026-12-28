@@ -1,0 +1,153 @@
+import { namesHandle } from './addresses.ts';
+import { plain, wordsOf } from './normalise.ts';
+import { TITLE } from './prompt.ts';
+import { aboutStyle } from './remarks.ts';
+
+/*
+ * What the owner wants sent, and what they want to see first, read by code in their own words. A permission sends nothing
+ * against a "no" of theirs until such words are there (rule 32), so whatever is not understood here asks for nothing: it
+ * costs the owner one tap. The words are English. In another language only an address is understood beside a name.
+ */
+
+/** Somebody who gets a message, by all that the owner may call them. */
+export interface Called {
+  handle: string;
+  names: readonly string[];
+}
+/** What the owner's words come to, the last of them last. */
+export interface Wish {
+  /** They want to look at it first, or that nothing goes. */
+  isHeld: boolean;
+  /** "Send it": whatever the talk is about. */
+  isAll: boolean;
+  /** Those to whom they told the bot to write, by the handle that was given here. */
+  who: ReadonlySet<string>;
+}
+
+const VERB = '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|reply|respond|send)';
+const CHANGE =
+  '(?:draft|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|add|remove|drop|cut|include|mention|say|try)';
+const FILLER =
+  '(?:please|and|then|now|ok|okay|yes|yeah|sure|also|so|just|well|hey|hi|do|still|again|but|first|go ahead)';
+/** How somebody asks for something: the verb comes first, or right after "can you" or "I want you to". */
+const ASKING =
+  `^(?:${FILLER}[\\s,]+)*(?:(?:can|could|would|will) you\\s+|you (?:can|may|should|must)\\s+` +
+  `|i(?: would|'d)? (?:want|need|like) you to\\s+|let's\\s+)?(?:${FILLER}\\s+)*`;
+const REQUEST = new RegExp(`${ASKING}${VERB}\\b`, 'iu');
+
+const NOT = "(?:don't|do not|never|not|won't|no need to|stop|without)";
+const REFUSAL = new RegExp(`\\b${NOT}\\s+(?:[\\p{L}']+\\s+){0,2}?${VERB}(?:ing|ting)?\\b`, 'iu');
+const NO = /^(?:no|nope|stop|wait|hold on|cancel(?: (?:it|that))?|forget (?:it|that)|leave it)$/i;
+/** "Send it", "answer her again", "send the mail now": nothing in it says who or what else. */
+const NO_MORE = new RegExp(
+  `${ASKING}${VERB}(?:\\s+(?:it|this|that|them|her|him|back|again|now|then|please|anyway|off|out|today|right|away|after|all|the|a|an|another|one|new|instead|to|as|is|mail|e-?mail|message|reply|answer|text|draft))*$`,
+  'iu',
+);
+
+const TEXT =
+  '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
+const LOOKS = [
+  `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
+  `\\bshow ${TEXT} to me\\b`,
+  '\\blet me (?:first )?(?:see|look|check|read|review|approve)\\b',
+  `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
+  '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
+  '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
+  '\\b(?:only )?(?:after|once|when|if) i (?:approve|confirm|review|check|read|see|agree)\\b',
+  '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
+].map((form) => new RegExp(form, 'iu'));
+
+const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const straight = (s: string): string => s.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/[^\S\n]+/g, ' ');
+const sentencesOf = (said: string): string[] =>
+  straight(said)
+    .split(/[.!?;]+(?=\s|$)|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+const NEXT = new RegExp(
+  `(?:,|\\s-+)\\s*(?=(?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)|\\s+(?=(?:and|but|then|so|or) (?:${FILLER} )*(?:${VERB}|${CHANGE}|${NOT})\\b)`,
+  'iu',
+);
+const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
+
+/** "Write to Ann, Ben and Nora": right behind the verb, or in the list that begins there. */
+function isTold(clause: string, { handle, names }: Called): boolean {
+  // Do not read the content of a message as an instruction to write to somebody mentioned in it.
+  const request = clause.replace(REQUEST, '');
+  if (request === clause)
+    return (
+      namesHandle(clause, handle) || names.some((n) => plain(clause).includes(plain(n).split(' ')[0] ?? ''))
+    );
+  const address = request.replace(/^(?:\s+(?:it|back|again|to)(?=\s))*/iu, '').trimStart();
+  if (namesHandle(address.split(/\s/u)[0] ?? '', handle)) return true;
+  const between =
+    "(?:\\s+(?i:it|back|again|to|a|an|the|another|one|more|new|short|quick|second|mail|e-?mail|message|text|reply|answer|note|line))*\\s+(?:\\p{Lu}[\\p{L}'-]*(?:\\s\\p{Lu}[\\p{L}'-]*)?(?:,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*))*";
+  return names
+    .map((n) => plain(n.replace(TITLE, '')))
+    .flatMap((n) => [n, n.split(' ')[0] ?? ''].map((form) => [form, n] as const))
+    .filter(([form]) => form.length > 1)
+    .some(([form, whole]) => {
+      const found = new RegExp(`^${between}(?i:${literal(form)})(?!['-]?\\p{L}|@)`, 'u').exec(
+        request.normalize('NFKC'),
+      );
+      if (found === null) return false;
+      // "Nora Falk" is not Nora Lind.
+      const next = /^\s(\p{Lu}[\p{L}'-]+)/u.exec(
+        request.normalize('NFKC').slice(found.index + found[0].length),
+      );
+      return next?.[1] === undefined || wordsOf(whole).includes(plain(next[1]));
+    });
+}
+
+/**
+ * What these words of the owner come to for a message to `readers`. What they say later counts before what they said first.
+ * `isHere`: the talk is about it, so that "send it" means this one.
+ */
+export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
+  let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
+  for (const sentence of sentencesOf(said)) {
+    if (LOOKS.some((form) => form.test(sentence))) {
+      wish = { isHeld: true, isAll: false, who: new Set() };
+      continue;
+    }
+    for (const clause of clausesOf(sentence)) {
+      const told = readers.filter((p) => isTold(clause, p)).map((p) => p.handle);
+      if (REQUEST.test(clause)) {
+        const isAll = isHere && NO_MORE.test(clause);
+        if (isAll || told.length > 0)
+          wish = { isHeld: false, isAll: wish.isAll || isAll, who: new Set([...wish.who, ...told]) };
+      } else if (NO.test(clause) || (REFUSAL.test(clause) && (told.length > 0 || !namesSomebody(clause))))
+        wish = { isHeld: true, isAll: false, who: new Set() };
+    }
+  }
+  return wish;
+}
+/** "Don't answer Ben" says nothing of a message to Nora. */
+const namesSomebody = (clause: string): boolean =>
+  new RegExp(`\\b(?i:${VERB}(?:ing|ting)?)\\s+(?:(?i:to)\\s+)?\\p{Lu}`, 'u').test(clause) ||
+  /\S@\S/.test(clause);
+
+/** Whether they told the bot to write to all of these, or to send what the talk is about. */
+export const isAsked = ({ isHeld, isAll, who }: Wish, needed: readonly string[]): boolean =>
+  !isHeld && (isAll || (needed.length === 0 ? who.size > 0 : needed.every((h) => who.has(h))));
+
+// A request to write something else, or a remark about style, cannot give away an edit.
+const REWORD = '(?:write|rewrite|redo|rephrase|reword|change|correct|fix|replace|shorten|say)';
+const WHAT = '(?:it|this|that|the (?:draft|reply|message|wording|text|answer))';
+const REWRITE = new RegExp(`${ASKING}(?:try again|write to .+ instead|${REWORD} ${WHAT})\\b`, 'iu');
+const MAKE = new RegExp(`${ASKING}make ${WHAT} (.+)$`, 'iu');
+const KEEP = new RegExp(`\\b${NOT}\\b`, 'iu');
+
+/** Whether the owner wants another text in place of this one. A later cancellation counts too. */
+export function asksForAnother(said: string): boolean {
+  let asked = false;
+  for (const clause of sentencesOf(said).flatMap(clausesOf)) {
+    if (NO.test(clause) || KEEP.test(clause)) asked = false;
+    else if (REWRITE.test(clause)) asked = true;
+    else {
+      const how = MAKE.exec(clause)?.[1];
+      if (how !== undefined && aboutStyle(how) === how) asked = true;
+    }
+  }
+  return asked;
+}

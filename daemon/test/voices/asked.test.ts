@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { asksForAnother, isAsked, wishOf } from '../../src/voices/asked.ts';
+
+const mira = { names: ['Mira Holt'], handle: 'mira@holt.example' };
+const asks = (text: string, here = true): boolean => isAsked(wishOf(text, [mira], here), [mira.handle]);
+
+test('owner.words: a fresh request has to be about this reader or this draft', () => {
+  for (const text of ['Write to Mira Holt.', 'Now send it to Mira.', 'Please reply to mira@holt.example.'])
+    assert.ok(asks(text, false), text);
+  assert.ok(asks('Send it.'));
+  assert.ok(!asks('Send it.', false));
+  for (const text of [
+    'Write to Mira Lee.',
+    'What did Mira write?',
+    'Tell Ben to email Mira.',
+    'Tell Ben that mira@holt.example is away.',
+    'Do not write to Mira.',
+    'Answer Mira. Wait.',
+    'Answer Mira, but show me first.',
+    'Send it. Do not send it.',
+    'Send it to Mira only after I approve it.',
+    'Do not rewrite it.',
+  ])
+    assert.ok(!asks(text), text);
+});
+
+test('owner.reword: sending an edit and rewriting it are different requests', () => {
+  for (const text of [
+    'Rewrite it more briefly.',
+    'Try again.',
+    'Say it differently.',
+    'Write to Mira instead.',
+  ])
+    assert.ok(asksForAnother(text), text);
+  for (const text of [
+    'How is the weather?',
+    'Send it.',
+    'Send it as is.',
+    'Do not rewrite it.',
+    'Tell Ben the time.',
+  ])
+    assert.ok(!asksForAnother(text), text);
+});
+
+test('owner.address: a word at the start of a handle stays with it', () => {
+  const text = 'Write to tom@holt.example.';
+  const tom = { names: [], handle: 'tom@holt.example' };
+  const other = { names: [], handle: 'm@holt.example' };
+  const wish = wishOf(text, [tom, other], false);
+  assert.ok(!isAsked(wish, [other.handle]));
+  assert.ok(isAsked(wish, [tom.handle]));
+});
+
+const keepTheEdit = [
+  'Do not change the wording.',
+  'Write a poem.',
+  'Change the lights.',
+  'Rewrite it. Wait.',
+];
+for (const text of keepTheEdit) test(`owner.keep: ${text}`, () => assert.ok(!asksForAnother(text)));
+
+test('owner.priority: urgency says nothing about changing the text', () => {
+  assert.ok(!asksForAnother('Make it a priority.'));
+  assert.ok(asksForAnother('Make it shorter.'));
+});
+
+test('owner.confirm: a conditional instruction leaves the decision with the owner', () => {
+  for (const text of ['Email Mira only if I confirm.', 'Send it if I approve.', 'Reply once I confirm.'])
+    assert.ok(wishOf(text, [mira], true).isHeld, text);
+});

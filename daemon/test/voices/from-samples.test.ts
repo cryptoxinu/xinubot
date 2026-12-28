@@ -101,3 +101,34 @@ test('own_voice.kept: a draft that ever quoted a sample keeps that, whatever tak
   for (const old of doubtful)
     assert.deepEqual(samplesIn({ isFree: true, voice }, old), { freeOf: 'work-partner', quoted: true });
 });
+
+test('own_voice.short: a telling word or short clause from a sample needs a look', () => {
+  for (const [sample, text, language] of [
+    [
+      'My mother has cancer, so I am away for the week.',
+      'The plan comes tomorrow, because my mother has cancer.',
+      'en',
+    ],
+    ['I am pregnant.', 'I am pregnant.', 'en'],
+    ['We talked about the divorce last week.', 'It is about the divorce.', 'en'],
+    ['Yesterday my sister called.', 'It was my sister.', 'en'],
+    ['We need to discuss the mortgage.', 'It is the mortgage.', 'en'],
+    ['We meet on Thursday.', 'I can come Thursday.', 'en'],
+    ['We meet in Lisbon.', 'I went to Lisbon.', 'en'],
+    ['I left it at the embassy yesterday.', 'Ask at the embassy.', 'en'],
+    ['Please wait, blue envelope, no stamp.', 'Blue envelope.', 'en'],
+    ['Sie ist schwanger.', 'Ich bin schwanger.', 'de'],
+    ['Mi madre está enferma.', 'Es mi madre.', 'es'],
+  ] as const) {
+    assert.equal(has(text, { language, samples: [sample], said: ['the plan comes tomorrow'] }), true, text);
+    assert.equal(has(text, { language, samples: [sample], said: [text] }), false, text);
+  }
+});
+
+test('own_voice.year: a request for the same day in a different year does not supply a sample date', () => {
+  const text = 'It is due on 2028-03-03.';
+  const samples = ['We meet on 2028-03-03.'];
+  assert.ok(has(text, { samples, said: ['due 2027-03-03'] }));
+  assert.ok(has(text, { samples, said: ['due March 3'] }));
+  assert.ok(!has(text, { samples, said: ['due 2028-03-03'] }));
+});

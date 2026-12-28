@@ -11,6 +11,7 @@ import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
+import { lastEvent } from '../voices/owner-acts.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
@@ -79,7 +80,10 @@ export class DraftStates {
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
     const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
-    const context = why === null ? d.context : { ...d.context, notSent: why };
+    const said = why === null ? d.context : { ...d.context, notSent: why };
+    // A send that the owner refused, took back or let lie is a no to it, and what they said before that asks for nothing.
+    const isBots = a.authorisedBy !== undefined && !byOwner(a);
+    const context = isBots ? said : { ...said, acted: lastEvent(t) };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
   }
 
