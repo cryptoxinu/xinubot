@@ -109,6 +109,8 @@ export interface Evidence {
   /** The mailbox that returned this message id, when known. */
   account?: string;
   senderDomain?: string;
+  /** Of a mail with a receipt: when it was sent. */
+  sentAt?: number;
   /** Of what stood there. */
   digest: string;
   observedAt: number;

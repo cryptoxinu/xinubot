@@ -8,7 +8,7 @@ import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
-import { isReceipts, receiptAccount } from './receipts.ts';
+import { isReceipts, receiptAccount, receiptSentAt } from './receipts.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
 import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
@@ -36,6 +36,8 @@ const NO_SOURCE = new Set([
 interface Source {
   kind: Evidence['kind'];
   account?: string;
+  /** Of a mail with a receipt. */
+  sentAt?: number;
   text: string;
   at: number;
 }
@@ -58,6 +60,7 @@ function resultWith(
     if (!text.includes(ref)) continue;
     if (receipt?.digest !== undefined && (tool !== 'mail' || sha256Hex(text) !== receipt.digest)) continue;
     let account: string | undefined;
+    let sentAt: number | undefined;
     if (tool === 'mail' && receipt !== undefined) {
       const first = result.content[0];
       if (first?.type !== 'text') continue;
@@ -67,9 +70,11 @@ function resultWith(
       const matched = receiptAccount(facts, ref, receipt.digest !== undefined);
       if (matched === null) continue;
       account = matched;
+      sentAt = receiptSentAt(facts, ref);
     }
     return {
       ...(account === undefined ? {} : { account }),
+      ...(sentAt === undefined ? {} : { sentAt }),
       ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
       at,
     };
@@ -233,6 +238,7 @@ export function evidenceFor(
     const of: Evidence = {
       ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
       ...(found.account === undefined ? {} : { account: found.account }),
+      ...(found.sentAt === undefined ? {} : { sentAt: found.sentAt }),
       observedAt: found.at === 0 ? now : found.at,
     };
     const unsaid = fields.flatMap(({ f, v }) => (says(found.text, f, v) ? [] : [f.name]));

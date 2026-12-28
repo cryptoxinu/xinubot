@@ -46,12 +46,15 @@ import { askOwner } from '../../trackers/proposals.ts';
 import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
+import { isReceipts } from '../../trackers/receipts.ts';
+import { doublesIn, extrasIn } from '../../trackers/same-purchase.ts';
 import { sumsOf } from '../../trackers/sums.ts';
 import {
   collectionsIn,
   countRows,
   findCollection,
   findRow,
+  liveRows,
   maySee,
   originIn,
   titleOf,
@@ -66,6 +69,7 @@ import {
   type Collection,
   type FieldDef,
   type Pattern,
+  type RowOf,
   type Schema,
   type Values,
   isEmpty,
@@ -165,6 +169,22 @@ const CAPTURE: Json = {
 /** What the model reads beside a line that code has shown. */
 const SHOWN =
   'The owner has read this line, with Undo. Do not repeat it, and say only what they asked beside it.';
+/** So many of them are named beside a new receipt. */
+const MOST_TWINS = 5;
+const NO_TWIN: readonly RowOf[] = [];
+const PERHAPS_SAME =
+  'Both rows stay, and both count in sums. Tell the owner once, in one sentence, that this may be the same purchase. Remove one only when they say that it is';
+/** Receipts that may be the one just written, as the invoice of an order, or a photo of what came by mail. */
+function perhapsThere(r: Reader, c: Collection, id: string): readonly RowOf[] {
+  if (!isReceipts(c)) return NO_TWIN;
+  const rows = liveRows(r, c);
+  const others = doublesIn(rows).get(id) ?? [];
+  return rows.filter((x) => others.includes(x.id)).slice(0, MOST_TWINS);
+}
+const perhapsTwice = (r: Reader, c: Collection): JsonObject => {
+  const { length } = extrasIn(liveRows(r, c));
+  return length === 0 ? {} : { mayBeDouble: length };
+};
 const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
@@ -277,6 +297,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const period = periodName(named('period'), figures.today);
         throw new NoFigure(figureNamed(named('metric') || ANY_FIGURE, period));
       }
+      const doubles = isReceipts(c) ? doublesIn(liveRows(r, c)) : null;
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
       // A sum tells something of every row in it, and not only of those on this page.
@@ -297,6 +318,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
               ...(quote === null ? {} : { quote }),
               ...(age === null ? {} : { old: age }),
               ...(doubt === null ? {} : { twice: doubt }),
+              ...(doubles?.has(id) === true ? { perhapsSameAs: doubles.get(id) ?? [] } : {}),
             };
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
@@ -453,6 +475,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     // It may be for few eyes since this row.
     const kept = findCollection(t, c.space, c.slug) ?? c;
     const nothing = [...empty, ...from.unsaid];
+    const twice = record.change === 'added' ? perhapsThere(t, kept, record.id) : NO_TWIN;
     const isTold =
       record.change === 'added' && (isTheirs || (isEntry && ctx.attended && source === undefined));
     const line = isTold
@@ -472,8 +495,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ? { note: `Left empty: ${from.unsaid.join(', ')}. A number ${NEEDS_SOURCE}.` }
             : {}),
           ...(line === null ? {} : { shown: line, note: SHOWN }),
+          ...(twice.length === 0
+            ? {}
+            : { perhapsSame: twice.map(({ id, data }) => ({ id, data })), say: PERHAPS_SAME }),
         },
-        unionLabels(labelsOfRows(t, c, []), labels),
+        unionLabels(labelsOfRows(t, c, twice), labels),
       ),
       ...(line !== null && isTheirs && nothing.length + proposals.length === 0
         ? { ends: true as const }
@@ -720,6 +746,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             undo: notice ?? (isDone ? changeId : ''),
             ...(unmapped.length === 0 ? {} : { unmapped }),
             says: text,
+            ...(isReceipts(c) ? perhapsTwice(t, c) : {}),
           },
           unionLabels(labels, labelsOfRows(t, c, [])),
         );

@@ -25,7 +25,17 @@ import { TRIPS } from './domains.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import { originalAccount } from './evidence.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
-import { type OriginalAccount, keyFieldsOf, mailOf, receiptMail, receiptMails } from './receipts.ts';
+import {
+  type OriginalAccount,
+  type ReceiptSources,
+  isPictureKey,
+  isReceipts,
+  keyFieldsOf,
+  mailOf,
+  receiptSource,
+  receiptSources,
+} from './receipts.ts';
+import { broughtUpToDate, likenessOf, numberKey } from './same-purchase.ts';
 import { lapseFigures, offerFigure, restoreFigure } from './metric-review.ts';
 import { askOwner } from './proposals.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -42,7 +52,7 @@ import {
   isEmpty,
   textOf,
 } from './types.ts';
-import { keyText, same } from './values.ts';
+import { keyText, same, sameKey } from './values.ts';
 
 FAULT: defineFaultPoints('trackers', ['tracker_after_row', 'tracker_after_history', 'tracker_after_event']);
 
@@ -96,36 +106,63 @@ export function requireRight(r: Reader, c: Collection, bot: string): void {
 export class Keys {
   readonly #by = new Map<string, string>();
   readonly #fields: readonly string[];
-  readonly #mails: Map<string, string> | null;
+  readonly #sources: ReceiptSources | null;
+  /** Of receipts: what each row holds, and which rows a shop has given one number. */
+  readonly #held = new Map<string, Values>();
+  readonly #numbers = new Map<string, string[]>();
   constructor(r: Reader, c: Collection, original?: OriginalAccount) {
     this.#fields = keyFieldsOf(c);
-    this.#mails = receiptMails(r, c, original);
+    this.#sources = receiptSources(r, c, original);
     for (const row of liveRows(r, c)) this.add(row.id, row.data);
   }
-  of(data: Values, mail?: string): string {
-    if (mail !== undefined) return `mail:${mail}`;
+  of(data: Values, source?: string): string {
+    if (source !== undefined) return `source:${source}`;
     return JSON.stringify(this.#fields.map((k) => keyText(data[k])));
   }
   find(data: Values, id?: string): string | null {
-    const mail = id === undefined ? undefined : this.#mails?.get(id);
-    return this.#by.get(this.of(data, mail)) ?? null;
+    const source = id === undefined ? undefined : this.#sources?.own.get(id);
+    return this.#by.get(this.of(data, source)) ?? null;
   }
-  forWrite(key: Values, values: Values, evidence: readonly Evidence[]): string | null {
-    if (this.#mails === null) return this.find(key);
+  /** `isList`: a list of the owner, of which each line is a row of its own. */
+  forWrite(
+    key: Values,
+    values: Values,
+    evidence: readonly Evidence[],
+    { isList = false }: { isList?: boolean } = {},
+  ): string | null {
+    if (this.#sources === null) return this.find(key);
     // Callers using the original key can still give the receipt number in values.
-    return this.#by.get(this.of({ ...values, ...key }, receiptMail(evidence))) ?? null;
+    const all = { ...values, ...key };
+    const source = receiptSource(evidence);
+    const own = this.#by.get(this.of(all, source));
+    if (own !== undefined || isList) return own ?? null;
+    const later = source === undefined ? undefined : this.#sources.later.get(source);
+    return later ?? this.#sameNumber(all);
+  }
+  /** The row of the purchase to which the shop gave this number, whatever its mail or its day is. */
+  #sameNumber(all: Values): string | null {
+    const ids = this.#numbers.get(numberKey(all) ?? '') ?? [];
+    return ids.find((id) => likenessOf(this.#held.get(id) ?? {}, all) === 'same') ?? null;
   }
   /** The first keeps the key: two rows of one key come from a tracker whose key was changed. */
   add(id: string, data: Values, evidence?: readonly Evidence[]): void {
-    if (this.#mails !== null && evidence !== undefined) {
-      const mail = receiptMail(evidence);
-      if (mail !== undefined) this.#mails.set(id, mail);
+    if (this.#sources !== null) {
+      const source = evidence === undefined ? undefined : receiptSource(evidence);
+      if (source !== undefined) this.#sources.own.set(id, source);
+      this.#held.set(id, data);
+      const number = numberKey(data);
+      const same = number === null ? undefined : (this.#numbers.get(number) ?? []);
+      if (number !== null && same?.includes(id) === false) this.#numbers.set(number, [...same, id]);
     }
-    const key = this.of(data, this.#mails?.get(id));
+    const own = this.#sources?.own.get(id);
+    const key = this.of(data, own);
     if (!this.#by.has(key)) this.#by.set(key, id);
+    // Of a picture the owner speaks by its shop, its day and its total.
+    const name = this.of(data);
+    if (own !== undefined && isPictureKey(own) && !this.#by.has(name)) this.#by.set(name, id);
   }
   move(id: string, from: Values, to: Values): void {
-    if (this.#mails?.has(id)) return;
+    if (this.#sources?.own.has(id) === true) return this.add(id, to);
     if (this.#by.get(this.of(from)) === id) this.#by.delete(this.of(from));
     this.add(id, to);
   }
@@ -316,7 +353,14 @@ export class RecordStore {
         record: { id: row.id, rev: row.rev, change: 'unchanged' },
         ...{ proposals: [], empty: [], older: true },
       };
-    const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
+    // A second source of one purchase, as the reminder of an invoice, tells more of the same row.
+    const more = row === null || named !== null ? null : this.#moreOf(t, c, row, { ...w, key, values });
+    const wanted =
+      row === null
+        ? { ...cleaned(t, key, thread), ...values }
+        : more === null
+          ? values
+          : cleaned(t, more, thread);
     if (row === null && keyFields.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
@@ -380,7 +424,17 @@ export class RecordStore {
     const directChange = way.directEdit === true && Object.keys(take).length > 0;
     if (figure && row !== null && directChange && (!isApproved(was) || isApproved(wanted)))
       requireNoPendingFigure(t, row);
-    const record = this.#put(t, c, { ...w, take, evidence, row }, way);
+    let record = this.#put(t, c, { ...w, take, evidence, row }, way);
+    // It changes nothing, and is kept as one more place that the row is from. The next time it is known.
+    if (
+      row !== null &&
+      more !== null &&
+      record.change === 'unchanged' &&
+      receiptSource(evidence) !== undefined
+    ) {
+      const { rev } = this.revise(t, { ...w, id: row.id, data: row.data, before: {}, after: {}, evidence });
+      record = { ...record, rev };
+    }
     // What the owner says changes a row of it, so they go on with it. A new row says so whoever writes it.
     if (record.change === 'changed' && w.said !== undefined) bringBack(t, c, this.#p.clock.now());
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
@@ -552,8 +606,43 @@ export class RecordStore {
     return row;
   }
   #byKey(t: Tx, c: Collection, w: Pick<WriteRequest, 'key' | 'values' | 'evidence'>, way: Way): RowOf | null {
-    const id = (way.keys ?? this.keys(t, c, w.evidence)).forWrite(w.key, w.values, w.evidence);
+    const isList = way.isTheirSheet === true || way.isList === true;
+    const keys = way.keys ?? this.keys(t, c, w.evidence);
+    const id = keys.forWrite(w.key, w.values, w.evidence, { isList });
     return id === null ? null : findRow(t, id);
+  }
+  /**
+   * What a write gives to the row of a purchase that is there already, when it comes from another place than those that the
+   * row is from. Null: it is from one of them, or names the row as every other write does.
+   */
+  #moreOf(
+    t: Tx,
+    c: Collection,
+    row: RowOf,
+    { key, values, evidence }: Pick<WriteRequest, 'key' | 'values' | 'evidence'>,
+  ): Values | null {
+    if (!isReceipts(c)) return null;
+    const source = receiptSource(evidence);
+    const given = { ...values, ...key };
+    const isNamed = keyFieldsOf(c).every((k) => isEmpty(given[k]) || sameKey(given[k], row.data[k]));
+    if (source === undefined && isNamed) return null;
+    const from = revisionsOf(t, row.id).flatMap((x) =>
+      x.undoneBy === null || x.rev === 1 ? x.evidence : [],
+    );
+    if (source !== undefined && from.some((e) => receiptSource([e]) === source)) return null;
+    // What the owner says themselves is the newest word, also of the day.
+    if (source === undefined)
+      return Object.fromEntries(
+        Object.entries(given).filter(
+          ([f, v]) => f in values || (f !== 'shop' && f !== 'number' && !isEmpty(v)),
+        ),
+      );
+    const sent = (all: readonly Evidence[]): number | null =>
+      all.reduce<number | null>(
+        (n, e) => (e.sentAt === undefined ? n : Math.max(n ?? e.sentAt, e.sentAt)),
+        null,
+      );
+    return broughtUpToDate({ data: row.data, sentAt: sent(from) }, { data: given, sentAt: sent(evidence) });
   }
   /** A person is one of the same space. */
   #requirePeople(t: Tx, c: Collection, values: Values): void {

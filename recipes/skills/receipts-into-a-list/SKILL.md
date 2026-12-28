@@ -25,10 +25,10 @@ that does not settle it, mark the row.
 
 ## 2. Doubles and gaps
 
-- **Double:** same shop, same day, same total. Often it is the slip of the card beside the receipt. Keep one, and name the
-  other in the note. Never drop one without a word: two coffees on a day are possible.
+- **Double:** the same shop and number are one purchase: the order, the invoice and its reminder are one row. Alike in
+  shop, total and day only: keep both, and say once that they may be the same. Two coffees on a day are possible.
 - **Gap:** pages that are numbered and not all there, a number of the invoice that is left out, a refund without its
-  purchase.
+  purchase. A refund is a row of its own, below zero.
 - **Odd:** a total that is not the sum of its lines. Note both.
 
 ## 3. The table
