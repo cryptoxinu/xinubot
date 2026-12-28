@@ -34,18 +34,24 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       for (const line of match[0].matchAll(/\n/gu)) wrapped.add(match.index + line.index);
       const end = match.index + match[0].length;
       const after = answer.slice(end);
-      const separator = /^[ \t]*[:–—-][ \t]*\r?\n+/u.exec(after)?.[0];
-      if (separator && amountsIn(after.slice(separator.length).trimStart())[0]?.start === 0) {
-        wrapped.add(end + separator.indexOf('\n'));
-      }
+      const prefix = /^[ \t]*[:–—-]\s*\n\s*/u.exec(after)?.[0];
+      if (!prefix) continue;
+      // A refusal or correction may introduce the amount on the next line.
+      const following = after.slice(prefix.length);
+      const first = amountsIn(following)[0];
+      if (!first) continue;
+      const lead = following.slice(0, first.start);
+      if (lead !== '' && !NOT_THIS.test(lead) && !/^(?:now|actually|instead|rather)\s+$/iu.test(lead))
+        continue;
+      for (const line of prefix.matchAll(/\n/gu)) wrapped.add(end + line.index);
     }
   }
   // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
   const parts: string[] = [];
   let start = 0;
-  for (const m of answer.matchAll(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/giu)) {
+  for (const m of text.matchAll(/[.!?？]\s+|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)) {
     if (wrapped.has(m.index)) continue;
-    parts.push(answer.slice(start, m.index), m[0]);
+    parts.push(answer.slice(start, m.index), answer.slice(m.index, m.index + m[0].length));
     start = m.index + m[0].length;
   }
   return [...parts, answer.slice(start)];
@@ -64,6 +70,8 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
   for (let n = 0; n < parts.length; n += 2) {
     const part = parts[n] ?? '';
     const separator = parts[n - 1] ?? '';
+    // Check before plain() drops punctuation. A question cannot confirm a remembered value.
+    const tentative = /[?？]\s*$/u.test(part) || /^[?？]/u.test(parts[n + 1] ?? '');
     const words = ` ${wordsOnly(plain(part))} `;
     // A line ending in "not for" still needs its object, even if the next line starts with "the".
     const lead = unfinished;
@@ -75,9 +83,9 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
       const [at] = placesOf(words, label);
       return at === undefined ? [] : [{ input, at, end: at + label.length }];
     });
-    if (named.length === 0) remaining.push(part);
+    if (named.length === 0 && !tentative) remaining.push(part);
     else {
-      choices[n] = besideBudget(part, named);
+      choices[n] = tentative ? '' : besideBudget(part, named);
       // Remove the labelled clause without joining two separate answers across it.
       rest[n] = '';
       if (n + 1 < parts.length) rest[n + 1] = '';
@@ -90,7 +98,7 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
       const before = words.slice(0, at);
       const afterOr = refusedUntil !== undefined && continuesRefusal(before.slice(refusedUntil));
       const continued = endsInRefusal && end === words.length - 1 && continuesRefusal(separator + before);
-      if (continued || afterOr || NOT_THIS.test(lead + before)) {
+      if (tentative || continued || afterOr || NOT_THIS.test(lead + before)) {
         excluded.add(input.name);
         refusedUntil = end;
       } else if (labelOf(input).test(part)) {

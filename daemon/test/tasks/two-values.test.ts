@@ -144,3 +144,16 @@ for (const [name, type, words, value, isDoubtful] of [
     assert.deepEqual(readIn(input(name, type), words, today), { value, isDoubtful });
   });
 }
+
+for (const [name, type, words] of [
+  ['passengers', 'number', 'Passengers: 2 or maybe 3'],
+  ['passengers', 'number', 'Passengers:two, or possibly three'],
+  ['hotel budget', 'money', 'Hotel budget: 180 EUR or maybe 220 EUR'],
+  ['hotel budget', 'money', 'Hotel budget:180 or perhaps 220 EUR'],
+  ['hotel budget', 'money', 'Hotel budget: 180 EUR, 200 or maybe 220'],
+] as const) {
+  test(`tasks.uncertain: alternatives before preference in "${words}"`, () => {
+    const today = '2026-12-24' as Parameters<typeof readIn>[2];
+    assert.deepEqual(readIn(input(name, type), words, today), { value: null, isDoubtful: true });
+  });
+}
