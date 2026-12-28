@@ -51,12 +51,14 @@ function wordsOf(keyed: Keyed, space: string, said: readonly OldMessage[]): (cou
 
 /**
  * One entry per step. Before the colon are the marks a purge writes, including the dated form for older lists.
- * After it is a lookup only: never discard an id or a time we actually know when recording a purge.
+ * The second field is for lookup only. On the first step a third field identifies the label used
+ * by four-field counts. It is never a match on its own, even when an import stops at this step.
  */
 export function beginsOf(
   r: Reader,
   space: string,
   { id, said }: OldChat,
+  name: string,
   lengths: readonly number[],
   day?: string,
 ): string[] {
@@ -81,7 +83,8 @@ export function beginsOf(
       aliases.push(shorter(keyed, words(said.length)));
       if (n < said.length) aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
     }
-    return marks.join('.') + ':' + aliases.join('.');
+    const label = index === 0 ? ':' + labelOf(keyed, space, name) : '';
+    return marks.join('.') + ':' + aliases.join('.') + label;
   });
 }
 
@@ -104,8 +107,8 @@ function namesOfGone(keyed: Keyed, begins: readonly string[]): string[] {
 export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
   const keyed = digests(r);
   return begins.flatMap((b, n) =>
-    b
-      .split(/[.:]/)
+    b.split(':', 2)
+      .flatMap((field) => field.split('.'))
       .flatMap((mark) =>
         n === begins.length - 1 ? [ended(keyed, mark), wentOn(keyed, mark)] : [ended(keyed, mark)],
       ),
@@ -113,9 +116,11 @@ export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
 }
 /** Only an earlier count without openings asks for this exact match. A later export with its own
  * id and time must not inherit a purge just because another conversation had the same words. */
-const counted = (keyed: Keyed, space: string, digest: string): string =>
-  shortOf(keyed(`counted ${space} ${digest}`));
-type Named = { key: string; begins?: readonly string[]; digest?: string };
+const labelOf = (keyed: Keyed, space: string, name: string): string =>
+  shortOf(keyed(JSON.stringify(['counted label', space, name])));
+const counted = (keyed: Keyed, label: string, digest: string): string =>
+  shortOf(keyed(`counted ${label} ${digest}`));
+type Named = { key: string; begins?: readonly string[]; digest?: string; name?: string };
 
 /** Before 0176 the key could change with the path, but the digest covered the whole transcript. */
 export function namesOf(r: Reader, c: Named, space?: unknown): string[] {
@@ -123,7 +128,8 @@ export function namesOf(r: Reader, c: Named, space?: unknown): string[] {
   if (c.begins !== undefined) return [key, ...namesToAsk(r, c.begins)];
   if (c.digest === undefined || typeof space !== 'string') return [key];
   const keyed = digests(r);
-  return [key, ended(keyed, original(keyed, space, c.digest)), counted(keyed, space, c.digest)];
+  const label = labelOf(keyed, space, c.name ?? '');
+  return [key, ended(keyed, original(keyed, space, c.digest)), counted(keyed, label, c.digest)];
 }
 /** A report must also match a shorter version that was kept and later purged. */
 export const talkOf = (r: Reader, c: Named, space?: unknown): string => namesOf(r, c, space).join('.');
@@ -184,8 +190,10 @@ export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]
         names.push(
           ...survivingNames(r, keyed, String(item['key']), item['said_digest'], item['said_count'], lengths),
         );
-      else if (typeof item?.['space'] === 'string' && typeof item['said_digest'] === 'string')
-        names.push(counted(keyed, item['space'], item['said_digest']));
+      else if (typeof item?.['said_digest'] === 'string') {
+        const label = marks[0]?.split(':')[2];
+        if (label !== undefined) names.push(counted(keyed, label, item['said_digest']));
+      }
       return [chat, names];
     }),
   );

@@ -274,7 +274,7 @@ export class OldChats {
     ];
     // Missing conversations need their own aliases: they no longer stand in the file that was just read.
     const names = store().readTx((r) =>
-      [...now.named, ...shownOf(clashed)].map((c): NamedChat => [talkOf(r, c), c.name]),
+      [...now.named, ...shownOf(clashed)].map((c): NamedChat => [talkOf(r, c, this.#p.space), c.name]),
     );
     const withNames = (item: ReportItem): ReportItem =>
       names.length === 0 ? item : { ...item, chats: names };
@@ -336,7 +336,7 @@ export class OldChats {
   }
   #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[]): Talks {
     if (all.length > LIMITS.chatCount) return 'many';
-    return this.#p.store().readTx((r) => all.map((c) => talkOf(r, c)));
+    return this.#p.store().readTx((r) => all.map((c) => talkOf(r, c, this.#p.space)));
   }
 
   async #each(files: readonly Sorted[], take: (f: Sorted) => Promise<ReportItem>): Promise<void> {
@@ -488,7 +488,7 @@ export class OldChats {
       };
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
-      const keyed = all.map((c) => {
+      const keyed = all.map((c, index) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
         const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
@@ -500,7 +500,8 @@ export class OldChats {
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
           if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
         }
-        return { byPath, byId, opening: begins, said: c.said, begins: beginsOf(r, space, c, lengths, day) };
+        const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
+        return { byPath, byId, opening: begins, said: c.said, begins: marks };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
       matchBranches(r, keyed);
