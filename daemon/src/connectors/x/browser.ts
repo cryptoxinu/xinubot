@@ -2,6 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { PressGate } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
 import { readRun } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import { type Claims, UNKNOWN_TEXT, digestOfPost } from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
@@ -64,7 +65,11 @@ export function xPressGate(p: {
       if (!compose && /^(?:follow|unfollow|like|unlike)$/i.test(control ?? '')) return;
       const visible = fields.filter((f) => f.trim() !== '');
       // With several populated fields we cannot identify the editor. Earlier typing may have changed.
-      const text = visible.length > 1 ? '' : (visible[0] ?? previous?.text ?? initial);
+      if (visible.length > 1) {
+        written.delete(tab);
+        throw new XinuError('ambiguous_target', 'Show just the post editor and review its text before posting');
+      }
+      const text = visible[0] ?? previous?.text ?? initial;
       if (!compose && text.trim() === '' && visible.length === 0) return;
       p.store().tx((t) => {
         try {

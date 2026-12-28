@@ -5,7 +5,6 @@ import { keysUnder } from '../../engine/send-keys.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Row, Tx } from '../../store/index.ts';
-import { SeenPosts } from './seen.ts';
 
 // One row for each post that may go out on X, whichever way it goes (`x_holds`). The interface, the browser and the hand-off
 // all come through `claim`, which looks and writes in one transaction before anything leaves.
@@ -73,12 +72,33 @@ function alike(h: Hold, isOnItsWay: boolean): never {
 
 export class Claims {
   readonly #clock: Clock;
-  readonly #seen: SeenPosts;
   /** What this very process has claimed. Any other claim that still stands was cut off with the one before it. */
   readonly #own = new Set<string>();
-  constructor(clock: Clock, seen = new SeenPosts(clock)) {
+  constructor(clock: Clock) {
     this.#clock = clock;
-    this.#seen = seen;
+  }
+
+  /** Every read can reveal an edit, even when no draft or claim exists yet. X ids are global. */
+  remember(t: Tx, histories: readonly string[][]): void {
+    const put = t.prepare(
+      'INSERT OR IGNORE INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, ?, ?)',
+    );
+    const now = this.#clock.now();
+    for (const ids of histories) {
+      const first = ids[0];
+      if (first === undefined) continue;
+      for (const [revision, id] of ids.entries()) put.run([id, first, revision, now]);
+    }
+  }
+  /** Oldest first. A shorter history read later cannot hide a newer id. */
+  versionsOf(r: Reader, id: string): string[] {
+    const rows = r
+      .prepare(
+        `SELECT post_id FROM x_post_versions
+         WHERE original_id = (SELECT original_id FROM x_post_versions WHERE post_id = ?) ORDER BY revision`,
+      )
+      .all([id]);
+    return rows.length === 0 ? [id] : rows.map((row) => String(row['post_id']));
   }
 
   of(r: Reader, { from, ref }: Ref): Hold | null {
@@ -87,7 +107,7 @@ export class Claims {
   }
   /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
   mustBeFree(r: Reader, like: Like, self: Ref | null): void {
-    const versions = like.answers === undefined ? [] : this.#seen.versionsOf(like.answers);
+    const versions = like.answers === undefined ? [] : this.versionsOf(r, like.answers);
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
@@ -110,9 +130,10 @@ export class Claims {
   hasAnswered(r: Reader, postId: string): boolean {
     const row = r
       .prepare(
-        `SELECT 1 AS n FROM x_holds WHERE answers = ? AND "from" = 'action' AND ended IN ('posted', 'there') LIMIT 1`,
+        `SELECT 1 AS n FROM x_holds WHERE answers IN (SELECT value FROM json_each(?))
+         AND "from" = 'action' AND ended IN ('posted', 'there') LIMIT 1`,
       )
-      .get([postId]);
+      .get([JSON.stringify(this.versionsOf(r, postId))]);
     return row !== undefined;
   }
   /** What X calls the post that came of an action. */

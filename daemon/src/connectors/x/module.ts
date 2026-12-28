@@ -76,7 +76,12 @@ export function xModule(o: {
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
       const meter = new Meter({ prices: () => h.port('prices'), budget: () => h.port('budget') });
-      const api = new XApi({ http, clock, meter });
+      const book = new Claims(clock);
+      claims = book;
+      const api = new XApi({
+        ...{ http, clock, meter },
+        remember: (histories) => store().tx((t) => book.remember(t, histories)),
+      });
       const connections = () => h.port('connections');
       const connector = new XConnector({ clock, store, connections, api });
       registerGuide(xGuide);
@@ -84,8 +89,6 @@ export function xModule(o: {
 
       const mask = (text: string) => masker(h.port('redactor'))(text);
       const seen = new SeenPosts(clock);
-      const book = new Claims(clock, seen);
-      claims = book;
       const about = { clock, store, x: connector, seen, claims: book, mask };
       const drafting = new XDrafting(about);
       const sender = new XSender({ ...about, drafting, meter, log, blobs: () => h.port('blobs') });

@@ -87,7 +87,14 @@ export class XApi {
   readonly #http: Pick<Http, 'ask'>;
   readonly #clock: Clock;
   readonly #meter: Meter;
-  constructor(o: { http: Pick<Http, 'ask'>; clock: Clock; meter: Meter }) {
+  readonly #remember: (versions: string[][]) => void;
+  constructor(o: {
+    http: Pick<Http, 'ask'>;
+    clock: Clock;
+    meter: Meter;
+    remember: (versions: string[][]) => void;
+  }) {
+    this.#remember = o.remember;
     [this.#http, this.#clock, this.#meter] = [o.http, o.clock, o.meter];
   }
 
@@ -105,6 +112,13 @@ export class XApi {
     return me;
   }
 
+  #posts(got: JsonObject): XPost[] {
+    const posts = postsIn(got);
+    const histories = posts.map((p) => p.versions).filter((ids) => ids.length > 1);
+    if (histories.length > 0) this.#remember(histories);
+    return posts;
+  }
+
   /** The newest posts of the account itself. */
   async mine(c: Credentials, me: string, limit: number, own: boolean, g: Going): Promise<XPost[]> {
     const most = Math.max(LEAST.mine, limit);
@@ -114,7 +128,7 @@ export class XApi {
       q: { op: 'mine', limit: most, ownApp: own },
       counted: (b) => ({ [own ? 'x_own_read' : 'x_read']: listIn(b, 'data').length }),
     });
-    return postsIn(got).slice(0, limit);
+    return this.#posts(got).slice(0, limit);
   }
   /** The newest posts that name the account, as X lists them. */
   async naming(
@@ -134,7 +148,7 @@ export class XApi {
         ...namesCounted(b),
       }),
     });
-    return postsIn(got).slice(0, limit);
+    return this.#posts(got).slice(0, limit);
   }
   /** What was said under one post in the last seven days, which is as far back as this search of X reaches. */
   async conversation(
@@ -154,7 +168,7 @@ export class XApi {
       q: { op: 'conversation', limit: most, names: o.names },
       counted: (b) => ({ x_read: listIn(b, 'data').length, ...namesCounted(b) }),
     });
-    return postsIn(got).slice(0, limit);
+    return this.#posts(got).slice(0, limit);
   }
   /** One post as it stands now. `correction`: it is the account's, read before a correction. */
   async one(c: Credentials, id: string, o: { names?: boolean; correction?: true }, g: Going): Promise<XPost> {
@@ -165,7 +179,7 @@ export class XApi {
       q: o.correction === true ? { op: 'look' } : { op: 'conversation', limit: 1, names },
       counted: (b) => ({ x_read: isObject(b['data']) ? 1 : 0, ...namesCounted(b) }),
     });
-    const [post] = postsIn(got);
+    const [post] = this.#posts(got);
     // X says 200 with an error in it for a post that is gone or hidden.
     if (post === undefined) throw new XinuError('not_found', 'there is no such post on X');
     return post;
@@ -352,7 +366,15 @@ function postOf(o: JsonObject, people: ReadonlyMap<string, string>): XPost | nul
     return /^[0-9]{1,20}$/.test(found) ? found : undefined;
   };
   const [answers, quotes, author] = [referred('replied_to'), referred('quoted'), people.get(authorId)];
-  const versions = o['edit_history_tweet_ids'];
+  const history = o['edit_history_tweet_ids'];
+  // One original and at most five edits. Never retain arbitrary response text as an id.
+  const versions =
+    Array.isArray(history) &&
+    history.length <= 6 &&
+    history.includes(id) &&
+    history.every((v): v is string => typeof v === 'string' && /^[0-9]{1,20}$/.test(v))
+      ? history
+      : [id];
   return {
     ...{ id, authorId, at: Number.isNaN(at) ? null : at },
     text: textIn(objectIn(o, 'note_tweet'), 'text') || textIn(o, 'text'),
@@ -365,7 +387,7 @@ function postOf(o: JsonObject, people: ReadonlyMap<string, string>): XPost | nul
       const [who, handle] = [textIn(m, 'id'), textIn(m, 'username')];
       return HANDLE.test(handle) ? [{ id: who, handle }] : [];
     }),
-    versions: Array.isArray(versions) ? versions.filter((v) => typeof v === 'string') : [id],
+    versions,
     edits: editsOf(objectIn(o, 'edit_controls')),
   };
 }

@@ -70,7 +70,7 @@ export function xHandoff(p: HandoffParts): HandoffWay {
         const { postId, author } = answer;
         const target = { ...(now.target as JsonObject), replyTo: { postId, author } };
         const thread = { channel: X, account: now.accountId, postId };
-        const shown = questionShown(answer, p.seen.versionsOf(postId));
+        const shown = questionShown(answer, p.claims.versionsOf(t, postId));
         drafts.save(t, {
           ...now,
           target,
