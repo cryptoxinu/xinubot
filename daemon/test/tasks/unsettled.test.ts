@@ -122,7 +122,7 @@ test('tasks.settled: once the owner has said that the first is over, the task ta
   assert.doesNotMatch(rule, /not settled/);
 });
 
-/** The phone answers the question that code asked. Only a requested fallback contributes a model value. */
+/** The phone answers the question that code asked. The writer picks the first company if given the chance. */
 async function answer(
   t: TestContext,
   name: string,
@@ -132,13 +132,15 @@ async function answer(
   remembered = true,
 ) {
   const requests: string[] = [];
+  const choices = type === 'choice' ? ['Hertz', 'Sixt'] : [];
+  const field = choices.length === 0 ? name : `${name} (${choices.join(' or ')})`;
   const d = await teachDay(t, {
     writes: () =>
       proposal({
         ...{ title: 'Flight search', when: 'Whenever I ask for a flight' },
         sources: [{ label: 'Wayline', name: null, site: null }],
         inputs: [
-          { name, type, required: true, choices: [], assume: null },
+          { name, type, required: true, choices, assume: null },
           { name: 'hotel budget', type: 'money', required: true, choices: [], assume: null },
         ],
       }),
@@ -146,7 +148,8 @@ async function answer(
       const names = /<names>\n([^]*?)\n<\/names>/.exec(request)?.[1];
       if (names !== undefined) {
         requests.push(request);
-        return Object.fromEntries(names.split('\n').map((field) => [field, fallback ?? null]));
+        const value = (key: string) => (key === name ? choices[0] : undefined) ?? fallback ?? null;
+        return Object.fromEntries(names.split('\n').map((key) => [key, value(key)]));
       }
       const over = settledIn(request, NOT_SAID);
       if (over instanceof Error) throw over;
@@ -175,7 +178,7 @@ async function answer(
     ),
   });
   for (const said of [
-    `Whenever I ask for a flight, look at Wayline, with a ${name} and hotel budget.`,
+    `Whenever I ask for a flight, look at Wayline, with a ${field} and hotel budget.`,
     ...(remembered ? ['My hotel budget is 120 euros.', 'My hotel budget is 150 euros.'] : []),
   ]) {
     assert.equal(await d.ask(await d.thread(), said), 'succeeded', tail(d));
@@ -189,10 +192,6 @@ async function answer(
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
   await d.phone.answer(card.id, { text });
   assert.equal(await d.settled(String(run?.['run_id']), 'needs_owner'), 'succeeded', tail(d));
-  if (fallback !== undefined) {
-    assert.equal(requests.length, 1);
-    if (remembered) assert.doesNotMatch(requests[0] ?? '', /hotel budget/i);
-  }
   const [plan] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
   const result = () => {
     const [step] = d.rows(
@@ -212,6 +211,55 @@ async function answer(
 }
 
 const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
+
+for (const words of ['not for Hertz', 'not for “Hertz”', 'Hertz or Sixt']) {
+  test(`tasks.choice: neither code nor the writer settles "${words}"`, async (t) => {
+    const plan = await answer(t, 'company', 'choice', words);
+    assert.deepEqual(plan.inputs, [hotel]);
+    assert.deepEqual(plan.missing, ['company']);
+    assert.deepEqual(plan.result().task['leftOpen'], ['company']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.choice: the writer can still read a separate budget beside a refusal', async (t) => {
+  const words = 'not for Hertz, 180 EUR instead of 220 EUR';
+  const plan = await answer(t, 'company', 'choice', words, '180 EUR', false);
+  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+  assert.deepEqual(plan.missing, ['company']);
+  assert.equal(plan.requests.length, 1);
+  assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+});
+
+test('tasks.choice: a positive alternative after a quoted refusal counts', async (t) => {
+  const plan = await answer(t, 'company', 'choice', 'Not for “Hertz”, Sixt please.');
+  assert.deepEqual(plan.inputs, [{ name: 'company', value: 'Sixt', from: 'answer' }, hotel]);
+  assert.deepEqual(plan.missing, []);
+  assert.deepEqual(plan.requests, []);
+});
+
+for (const remembered of [true, false]) {
+  for (const words of [
+    '180 EUR (not for the flight budget or the hotel budget)',
+    '180 EUR (not for the “hotel-budget” or the flight  budget)',
+    '180 EUR, not for the flight budget and the hotel budget',
+    '180 EUR instead of 220 EUR, not for the flight budget or the hotel budget',
+  ]) {
+    test(`tasks.coordinated: ${remembered ? 'one remembered' : 'both missing'} with "${words}"`, async (t) => {
+      const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', remembered);
+      assert.deepEqual(plan.inputs, remembered ? [hotel] : []);
+      assert.deepEqual(plan.missing, remembered ? ['flight budget'] : ['flight budget', 'hotel budget']);
+      assert.deepEqual(plan.requests, []);
+    });
+  }
+}
+
+test('tasks.coordinated: a separate positive label keeps its amount', async (t) => {
+  const words = 'Not for the flight budget or the hotel budget. Hotel budget: 1.200,50 EUR.';
+  const plan = await answer(t, 'flight budget', 'money', words);
+  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '1200.50 EUR', from: 'answer' }]);
+  assert.deepEqual(plan.missing, ['flight budget']);
+});
 
 test('tasks.budget: a single amount answers the missing budget alone', async (t) => {
   const plan = await answer(t, 'flight budget', 'money', '900 euros');
@@ -259,6 +307,8 @@ for (const [words, flight, room] of [
 test('tasks.fallback: a separate flight amount can equal the hotel amount', async (t) => {
   const words = 'Flight budget now 180 EUR instead of 220 EUR. Hotel budget: 180 EUR.';
   const plan = await answer(t, 'flight budget', 'money', words, '180 EUR');
+  assert.equal(plan.requests.length, 1);
+  assert.doesNotMatch(plan.requests[0] ?? '', /hotel budget/i);
   assert.deepEqual(plan.inputs, [
     { name: 'flight budget', value: '180 EUR', from: 'answer' },
     { name: 'hotel budget', value: '180 EUR', from: 'answer' },
@@ -291,6 +341,7 @@ for (const except of [
   test(`tasks.excluded: the writer cannot assign an amount with "${except}"`, async (t) => {
     const words = `180 EUR instead of 220 EUR, ${except}`;
     const plan = await answer(t, 'flight budget', 'money', words, '180 EUR', false);
+    assert.equal(plan.requests.length, 1);
     assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
     assert.deepEqual(plan.missing, ['flight budget']);
     assert.doesNotMatch(plan.requests[0] ?? '', /flight budget/i);
