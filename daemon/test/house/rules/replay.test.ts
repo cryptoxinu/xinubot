@@ -124,7 +124,22 @@ test('house.presence: the first word starts nothing, and the last leaves only wh
   ];
   const found = replay(
     { when: { presence: 'last_leaves' }, do: ON },
-    past({ presence, phones: new Map([['a', 'home']]) }),
+    past({ presence, phones: new Map([['a', { id: 0, device: 'a', state: 'home', at: MONDAY - 1 }]]) }),
   );
   assert.deepEqual(found.runs, [at(1, '09:00')]);
+});
+
+test('house.replay: a phone expires between events and a repeated report renews it', () => {
+  const deadline = MONDAY + 30 * DAY;
+  const renewed = deadline + DAY;
+  const history = past({
+    now: renewed + DAY,
+    presence: [
+      { id: 1, device: 'a', state: 'away', at: MONDAY },
+      { id: 2, device: 'a', state: 'away', at: renewed },
+    ],
+    times: [deadline, deadline + 1, renewed + 1],
+  });
+  const rule: HouseRule = { when: null, onlyIf: [{ home: 'nobody' }], do: ON };
+  assert.deepEqual(replay(rule, history).runs, [deadline, renewed + 1]);
 });

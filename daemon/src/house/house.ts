@@ -151,6 +151,7 @@ export class House {
   /** What the rules of the house want to hear of (L92b). */
   #scene: (t: Tx, group: string, cause: Cause) => void = () => undefined;
   #placed: () => void = () => undefined;
+  #silence: (t: Tx, parts: readonly string[]) => void = () => undefined;
   #held: (r: Reader, deviceId?: string) => HouseHeld | null = () => null;
   /** By this number the server came into the home for which everything here is. Null: into none yet. */
   #cameAt: number | null = null;
@@ -256,6 +257,10 @@ export class House {
   onPlaced(fn: () => void): void {
     this.#placed = fn;
   }
+  /** In the transaction that loses contact, before a cached reading can finish a rule's wait. */
+  onSilence(fn: (t: Tx, parts: readonly string[]) => void): void {
+    this.#silence = fn;
+  }
   /** Who says how many rules stand still, and why. Without a device: of those that are for all. */
   heldBy(fn: (r: Reader, deviceId?: string) => HouseHeld | null): void {
     this.#held = fn;
@@ -263,7 +268,12 @@ export class House {
 
   async begin(): Promise<void> {
     this.#o.store().tx((t) => {
-      this.acts.begins(readParts(t));
+      const parts = readParts(t);
+      this.acts.begins(parts);
+      this.#silence(
+        t,
+        parts.map((p) => p.id),
+      );
       mendCards(t, this.acts.recover(t));
       knowOldRooms(t);
       askOldThings(t);
@@ -327,7 +337,7 @@ export class House {
       setReach(t, device, state, since);
       const parts = partsOf(t, device);
       this.acts.awaits(parts, isAwaited === true);
-      this.#listens(parts, reach);
+      this.#listens(t, parts, reach);
     }
     // What the program does not hold cannot be reached: its part of the keys is gone, or could not be read yet.
     const now = this.#o.clock.now();
@@ -390,7 +400,7 @@ export class House {
       const { device, state, since, isAwaited } = e.reach;
       const parts = partsOf(t, device);
       const isOther = this.acts.awaits(parts, isAwaited === true);
-      this.#listens(parts, e.reach);
+      this.#listens(t, parts, e.reach);
       if (setReach(t, device, state, since) || isOther) {
         this.#say(...parts);
         this.#placed();
@@ -409,10 +419,11 @@ export class House {
   }
 
   /** Whether the program listens to these now. Their silence began when they were last heard, and not when it was noticed. */
-  #listens(parts: readonly string[], { state, since, isAwaited, heardAt }: Reach): void {
-    if (heardAt !== undefined || isAwaited === true || state === 'no_answer' || state === 'away')
+  #listens(t: Tx, parts: readonly string[], { state, since, isAwaited, heardAt }: Reach): void {
+    if (heardAt !== undefined || isAwaited === true || state === 'no_answer' || state === 'away') {
       this.acts.fallSilent(parts, heardAt ?? since);
-    else this.acts.areBack(parts);
+      this.#silence(t, parts);
+    } else this.acts.areBack(parts);
   }
   /** A danger that is found when a thing is heard again goes on, so the owner hears of it, whatever the rules do. */
   #heardAgain(t: Tx, { part, value, since }: HeardAgain): void {
@@ -461,12 +472,11 @@ export class House {
   #down(t: Tx, why: 'away' | 'lost'): void {
     this.#damaged = undefined;
     this.acts.dropHome(t, why);
-    this.acts.fallSilent(
-      readParts(t)
-        .filter(isHome)
-        .map((p) => p.id),
-      this.#o.clock.now(),
-    );
+    const parts = readParts(t)
+      .filter(isHome)
+      .map((p) => p.id);
+    this.acts.fallSilent(parts, this.#o.clock.now());
+    this.#silence(t, parts);
     this.#say(null);
     if (why === 'lost') return;
     void this.#near?.leaveAll();

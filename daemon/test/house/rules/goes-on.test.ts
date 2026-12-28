@@ -217,3 +217,41 @@ test('house.rules.goes_on: an unfinished wait starts over at renewed observation
   await l.passes(2 * MINUTE, MINUTE);
   assert.deepEqual(l.acts(), ['act power "on"']);
 });
+
+test('house.rules.goes_on: reconnecting without a reading cannot finish an interrupted wait', async (t) => {
+  const { l, left } = await lab(t);
+  const slug = await l.on('Forgotten', FORGOTTEN);
+  await l.tells(HEATER, 'power', 'on', 'switch');
+  await l.passes(4 * MINUTE, MINUTE);
+  l.driver.isNow(HEATER, 'no_answer');
+  await l.passes(5 * MINUTE, MINUTE);
+  assert.deepEqual(left(slug), [['skipped', 'changed']]);
+  l.driver.isNow(HEATER, 'ok');
+  await l.passes(2 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), [], 'only the connection came back');
+  await l.tells(HEATER, 'power', 'on');
+  await l.passes(9 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), [], 'the first reading begins a full wait');
+  await l.passes(2 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "on"']);
+});
+
+test('house.rules.goes_on: a six-minute hold keeps the later step of a completed start', async (t) => {
+  const { l } = await lab(t);
+  const slug = await l.on('Forgotten', {
+    ...FORGOTTEN,
+    then: { after: 3600, do: [{ part: prt(HALL), ability: 'power', value: 'off' }] },
+  });
+  await l.tells(HEATER, 'power', 'on', 'switch');
+  await l.passes(11 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "on"']);
+  await l.moves('elsewhere');
+  await l.passes(6 * MINUTE, MINUTE);
+  assert.deepEqual(l.holds(slug), ['house_away']);
+  await l.moves('home');
+  await l.passes(50 * MINUTE, MINUTE);
+  assert.deepEqual(l.holds(slug), []);
+  assert.deepEqual(l.acts(), ['act power "on"'], 'the same start does not run again');
+  await l.passes(5 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "on"', 'act power "off"']);
+});

@@ -2,12 +2,12 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import type { Ability, Value } from '../model.ts';
 import {
-  type Phones,
   type PresenceRow,
   isSomebodyHome,
+  knownAt,
   meansOf,
-  phonesAt,
   presenceSince,
+  reportsBefore,
 } from './presence.ts';
 import { nextSun } from './sun.ts';
 import type { HouseRule, Place, Press } from './types.ts';
@@ -35,7 +35,7 @@ export interface Past {
   changes: readonly Change[];
   presence: readonly PresenceRow[];
   /** What each phone had said when the days begin. */
-  phones: Phones;
+  phones: ReadonlyMap<string, PresenceRow>;
   /** What each part is now, for one that has not changed in all this time. */
   current(part: string, ability: Ability): Value | undefined;
   place: Place | null;
@@ -84,16 +84,18 @@ export function replay(rule: HouseRule, past: Past): Replayed {
 
   const values = new Map<string, Value | undefined>();
   for (const c of [...changes].reverse()) values.set(key(c.part, c.ability), c.from ?? undefined);
-  let phones = past.phones;
+  const reports = new Map(past.phones);
+  const phonesAt = (at: number) => knownAt(reports.values(), at);
   let armed: Armed | undefined;
   /** When it has been so for the time that the rule says. */
   let since: number | null = null;
   const runs: number[] = [];
   const run = (at: number): void => {
     if (at < from || at > now) return;
+    const isHome = asksWho ? isSomebodyHome(phonesAt(at)) : null;
     const isFit = onlyIf.every((c) =>
       holds(c, {
-        ...{ at, place: past.place, zone: past.zone, isHome: isSomebodyHome(phones) },
+        ...{ at, place: past.place, zone: past.zone, isHome },
         valueOf: (part, ability) => {
           const k = key(part, ability);
           return values.has(k) ? values.get(k) : past.current(part, ability);
@@ -116,8 +118,8 @@ export function replay(rule: HouseRule, past: Past): Replayed {
     ...past.presence.map((p) => ({
       at: p.at,
       do: () => {
-        const means = meansOf(phones, p.device, p.state);
-        phones = new Map([...phones, [p.device, p.state]]);
+        const means = meansOf(phonesAt(p.at), p.device, p.state);
+        reports.set(p.device, p);
         if (when !== null && 'presence' in when && means.includes(when.presence)) run(p.at);
       },
     })),
@@ -174,7 +176,7 @@ export function pastOf(
       ...{ ability: String(row['ability']) as Ability, from: parsed(row['value_from']) },
       to: parsed(row['value_to']),
     })),
-    ...{ presence: presenceSince(r, start), phones: phonesAt(r, start) },
+    ...{ presence: presenceSince(r, start), phones: reportsBefore(r, start) },
     current: (part, ability) => parsed(state.get([part, ability])?.['value']) ?? undefined,
     ...{ place: o.place, zone: ownerZone(r) },
     ...(o.times === undefined ? {} : { times: o.times }),

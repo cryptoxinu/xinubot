@@ -72,6 +72,9 @@ export function houseRulesModule(): DaemonModule {
         house.onScene((t, group, cause) => {
           if (areKept()) starts.sceneRan(t, group, cause);
         });
+        house.onSilence((t, parts) => {
+          if (areKept()) starts.silent(t, parts);
+        });
         house.onPlaced(() => {
           if (areKept()) holds.look();
         });
