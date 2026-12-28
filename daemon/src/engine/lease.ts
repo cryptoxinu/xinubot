@@ -16,6 +16,7 @@ import {
   hold,
   isOverdue,
   limitReason,
+  lookAgain,
   takeOrder,
   takeSaid,
   tellLeg,
@@ -234,6 +235,15 @@ export class Workers {
     }
     this.#start(next.run, lowDisk, next.resumed);
     return true;
+  }
+
+  /** Of a waiting run that finds no place: what the owner reads of it stays true. */
+  lookAgain(runId: string): void {
+    const e = this.#e;
+    e.store.tx((t) => {
+      const waiting = readRun(t, runId);
+      if (waiting.state === 'needs_owner' && !isPaused(t)) lookAgain(e, t, waiting);
+    });
   }
 
   /** A plan goes on by itself only after a short break (R-584). To give a computer back is a tap of the owner's. */

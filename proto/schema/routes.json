@@ -19,6 +19,17 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "LimitRaise": {
+      "description": "A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "authority"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "card": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
     "LinkChoiceRequest": {
       "description": "rev is the one that the owner saw.",
       "type": "object",
@@ -6373,7 +6384,7 @@
       "auth": "device",
       "mutation": true,
       "approvalKey": ["limit"],
-      "request": { "$ref": "#/$defs/SignedOperation" },
+      "request": { "$ref": "#/$defs/LimitRaise" },
       "response": { "x-json": true }
     },
     "GET /audit": {

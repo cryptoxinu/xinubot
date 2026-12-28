@@ -21,6 +21,19 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again.
+public struct LimitRaise: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var authority: OwnerSigned
+  public var card: CardId?
+
+  public init(clientOpId: ClientOpId, authority: OwnerSigned, card: CardId? = nil) {
+    self.clientOpId = clientOpId
+    self.authority = authority
+    self.card = card
+  }
+}
+
 /// rev is the one that the owner saw.
 public struct LinkChoiceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId

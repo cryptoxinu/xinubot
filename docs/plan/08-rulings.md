@@ -2323,7 +2323,8 @@ system's viewer; nothing with a script is drawn.
 and no second request is made for it. From then on the history holds the note, so tool steps and later turns send
 no pixels, any model can go on, and the prefix does not change. A model gets a copy of at most 1,568 pixels, never
 the original, and only at a provider the space allows for those labels; a space set to "this Mac only" sends no
-picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100.
+picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100. The change of a picture by
+a model (L48 rules 30 to 37) is a request of its own, with that same copy and by the same rules of the space.
 
 ## 19. Ninth round: files and documents, the owner's logins, everything on, and the view of a bot's computer
 

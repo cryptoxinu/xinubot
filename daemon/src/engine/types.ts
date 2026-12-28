@@ -369,6 +369,8 @@ export interface EngineSignals {
   nextLeg(t: Tx, runId: string): number;
   /** In the transaction in which the owner answers the card with which long work waits. `by`: their device. */
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
+  /** In the transaction of the signature that the button `raise` of this card gave. `limitChanged` comes after it. */
+  raiseTapped(t: Tx, card: CardRecord): void;
   /** In the transaction that changes what a stored message says: long work is named by its first words. */
   reworded(t: Tx, messageId: string): void;
   /**
