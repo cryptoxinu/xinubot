@@ -18,6 +18,8 @@ export interface Fields {
   who?: string;
   /** Their address. */
   handle?: string;
+  /** All to whom it was said, where that is more than one. */
+  handles?: string[];
   /** Of a mail: the ids by which its service knows it, for a draft in the same thread. */
   threadId?: string;
   messageId?: string;
@@ -37,6 +39,10 @@ export interface Fields {
   checkedAt?: number;
   /** Code saw that it is done: by what. */
   closedBy?: string;
+  /** Something came since that may have settled it. It makes no sound any more, and says so. */
+  perhaps?: boolean;
+  /** Up to this moment it was looked at, and what was written until then has not settled it. */
+  openAt?: number;
   yearly?: boolean;
   /** An identity paper or a payment card runs out, and not any other thing. */
   paper?: 'identity' | 'card';
@@ -49,8 +55,6 @@ export interface Fields {
   lines?: string[];
   /** The events that it is about. */
   events?: string[];
-  /** Of a reminder that comes again and again. */
-  rule?: { bot: string; text: string; at: string; every: string };
 }
 
 /** One thing that a finder saw. `key` and `alike` stay here: what is stored are digests of them. */
@@ -73,6 +77,8 @@ export interface Candidate {
   from: NoticedSource[];
   accountId?: string;
   labels: Labels;
+  /** It says itself that it was told before: a reminder of a bill, or a bill whose day was moved. */
+  isAgain?: true;
 }
 
 export interface Prepared extends NoticedPrepared {

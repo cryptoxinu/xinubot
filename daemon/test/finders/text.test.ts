@@ -3,12 +3,15 @@ import { test } from 'node:test';
 import { daysIn, oneDay } from '../../src/finders/days.ts';
 import {
   amountsIn,
+  dayBeside,
   isEnglish,
   isQuestion,
   oneAmount,
   ownPart,
   parcelsIn,
   referenceIn,
+  trackingIn,
+  withoutAsides,
 } from '../../src/finders/text.ts';
 
 /** A Monday. */
@@ -27,6 +30,9 @@ test('finders.days: a day in digits or by a name, and none that could be two', (
     ['tomorrow', '2027-01-19'],
     ['next Monday', '2027-01-25'],
     ['in 2 weeks', '2027-02-01'],
+    ['within 14 days', '2027-02-01'],
+    ['by the end of the week', '2027-01-22'],
+    ['by the end of the month', '2027-01-31'],
     ['5 February, that is Friday, 5 February', '2027-02-05'],
     // The third of April, or the fourth of March.
     ['by 03/04/2027', null],
@@ -64,6 +70,17 @@ test('finders.numbers: a reference has a digit, and a parcel a check digit that 
     'RB123456785GB',
   ]);
   assert.deepEqual(parcelsIn('1Z999AA10123456785 and RB123456784GB'), []);
+});
+
+test('finders.numbers: the number of an account or a customer names no bill, and a day beside its word is the one meant', () => {
+  for (const text of ['Account no. 40012345', 'Customer number: 40012345', 'Policy number 7781203'])
+    assert.equal(referenceIn(text, TODAY), null, text);
+  assert.equal(trackingIn('Tracking number: ZX81200447123'), 'ZX81200447123');
+  assert.equal(trackingIn('Your parcel is on its way'), undefined);
+  const beside = (text: string): string | null => dayBeside(text, ['due'], TODAY);
+  assert.equal(beside('Written on 10 January 2027, due on 5 February 2027'), '2027-02-05');
+  assert.equal(beside('Due on 5 February or 9 February 2027'), null, 'a choice of two');
+  assert.equal(withoutAsides('Pay now. If you have already paid, please ignore this.').trim(), 'Pay now.');
 });
 
 test('finders.lang_detect: long texts of other languages are not given to the word lists', () => {

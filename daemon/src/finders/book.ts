@@ -1,4 +1,4 @@
-import type { FindStateRequest, NoticedAct } from '@xinu/proto';
+import type { DigestCard, FindStateRequest, NoticedAct } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -6,6 +6,7 @@ import { openThread } from '../gateway/open-thread.ts';
 import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { primaryOf, spacesOf } from '../policy/settings.ts';
+import { MORNING as MORNING_CARD } from '../scheduler/brief.ts';
 import type { Tx } from '../store/index.ts';
 import { without } from '../voices/without.ts';
 import { takeBackDraft } from './drafts.ts';
@@ -25,8 +26,9 @@ import {
 } from './rows.ts';
 import { type Able, cardOf } from './shown.ts';
 import type { Candidate, Find, NoticedState, Prepared } from './types.ts';
-import { MORNING, clockAt, plusDays } from './words.ts';
-import { NOTIFY, learned, weigh } from './worth.ts';
+import { FIND, MORNING, clockAt, daysApart, plusDays } from './words.ts';
+import { putTogether } from './together.ts';
+import { NOTIFY, type Weighed, toldWorth, weigh } from './worth.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -46,6 +48,9 @@ const HAS_A_DAY: ReadonlySet<Find['kind']> = new Set([
   'expiry',
   'meeting',
 ]);
+/** Of which one matter is told of by several mails. */
+const ONE_THING: ReadonlySet<Find['kind']> = new Set(['bill', 'delivery']);
+const PERHAPS = 'You have written to them since, so it may be done.';
 /** So many holds at once, and so long one is kept that nobody asked about again. */
 export const MOST_HOLDS = 6;
 const HOLD_MS = 5 * DAY;
@@ -78,7 +83,17 @@ export class Finds {
   offer(t: Tx, c: Candidate): 'made' | 'same' | 'over' {
     const now = this.#h.clock.now();
     if (c.endsAt <= now) return 'over';
-    if (findsWhere(t, 'space = ? AND subject = ?', [c.space, subjectOf(c)]).length > 0) return 'same';
+    const [same] = findsWhere(t, 'space = ? AND subject = ?', [c.space, subjectOf(c)]);
+    const before = same ?? sameMatter(t, c);
+    if (before !== null) {
+      // A reminder of the bill, or the parcel comes on another day: the card says the newest.
+      const isNewer =
+        (c.fields.askedAt ?? 0) > (before.fields.askedAt ?? 0) &&
+        c.clock !== undefined &&
+        (c.kind !== 'bill' || c.fields.amount !== undefined);
+      if (!over(before.state) && isNewer && ONE_THING.has(c.kind)) this.renew(t, before, c);
+      return 'same';
+    }
     const f = insertFind(t, c, { id: idMaker(this.#h.clock)('fnd'), now });
     this.#say(t, f, 'found');
     return 'made';
@@ -88,7 +103,8 @@ export class Finds {
     const next: Change = {
       title: c.title,
       why: c.why,
-      fields: { ...f.fields, ...c.fields },
+      // Whether they are a stranger is known anew each time.
+      fields: { ...without(f.fields, 'isStranger'), ...c.fields },
       endsAt: c.endsAt,
     };
     if (c.clock !== undefined) next.clock = c.clock;
@@ -102,9 +118,22 @@ export class Finds {
     if (over(f.state)) return;
     this.#end(t, { ...f, fields: { ...f.fields, ...more, closedBy: why } }, 'closed', { who: 'code' });
   }
+  /** Something came since that may have settled it: it stays, it says so, and it is not heard any more. */
+  doubt(t: Tx, f: Find): void {
+    if (f.fields.perhaps === true) return;
+    this.#change(t, f, { why: `${f.why} ${PERHAPS}`, fields: { ...f.fields, perhaps: true } });
+  }
   /** It is of no use any more, and nobody needs to hear of that. */
   drop(t: Tx, f: Find): void {
     if (!over(f.state)) this.#end(t, f, 'ended', { who: 'code' });
+  }
+
+  /**
+   * The owner wants none of it any more. What is open leaves, but for that to which they have said yes: its reminder or
+   * its draft is theirs.
+   */
+  stop(t: Tx): void {
+    for (const f of findsWhere(t, "state IN ('found', 'told')", [])) this.drop(t, f);
   }
 
   /** Tells what is due to be told, ends what is past, and forgets what is long over. */
@@ -113,25 +142,61 @@ export class Finds {
     for (const f of findsWhere(t, `${IS_OPEN} AND ends_at <= ?`, [now])) this.drop(t, f);
     const open = findsWhere(t, "state IN ('found', 'told') AND shows_at <= ? ORDER BY ends_at, id", [now]);
     // Until the first look at an account is over nothing of it is told one by one.
-    for (const f of open) if (isReady(f) && !isBeingLookedThrough(t, f.accountId)) this.#maybeTell(t, f, now);
-    t.prepare('DELETE FROM finds WHERE over_at < ?').run([now - KEPT_MS]);
+    const news = open.flatMap((f) => {
+      const w = isReady(f) && !isBeingLookedThrough(t, f.accountId) ? this.#newsOf(t, f, now) : null;
+      return w === null ? [] : [{ f, w }];
+    });
+    // The morning card names all that has this day, so nothing of it comes a second time beside it.
+    const morning = this.#h.optional('brief')?.isNear(t) === true ? 'near' : inMorningCard(t, now);
+    const rest = news.filter(({ f }) => {
+      if (AT_ITS_TIME.has(f.kind) || morning === null) return true;
+      if (morning === 'near') return false;
+      if (!morning.has(f.id)) return true;
+      this.toldTogether(t, f);
+      return false;
+    });
+    // What comes at the same moment, as all that has this day does in the morning, is one message.
+    for (const space of new Set(rest.map(({ f }) => f.space))) {
+      const here = rest.filter(({ f }) => f.space === space);
+      const [only, ...more] = here;
+      if (only !== undefined && more.length === 0) this.#tell(t, only.f, only.w, now);
+      else
+        this.#tellAll(
+          t,
+          here.map(({ f }) => f),
+          now,
+        );
+    }
+    t.prepare("DELETE FROM finds WHERE over_at < ? AND state <> 'not_right'").run([now - KEPT_MS]);
+    // That this was not right holds for good, so of these the matter is kept, and nothing that anybody wrote.
+    t.prepare(
+      `UPDATE finds SET title = '', why = '', quote = NULL, evidence = '[]', prepared = '[]', 
+         fields = json_patch('{}', json_object('threadId', fields ->> 'threadId', 'domain', fields ->> 'domain',
+           'reference', fields ->> 'reference', 'day', fields ->> 'day', 'handle', fields ->> 'handle'))
+       WHERE state = 'not_right' AND over_at < ? AND title <> ''`,
+    ).run([now - KEPT_MS]);
   }
-  #maybeTell(t: Tx, f: Find, now: number): void {
-    const { stage, worth, channel } = weigh(t, f, now);
+  /** Whether there is something to tell of it now, and how much it is worth. */
+  #newsOf(t: Tx, f: Find, now: number): Weighed | null {
+    const w = weigh(t, f, now);
+    const { stage, worth, channel } = w;
     if (channel === 'row') {
       if (stage !== f.stage) changeFind(t, f.id, { stage, worth });
-      return;
+      return null;
     }
     const isLouder = channel === 'notify' && f.worth < NOTIFY;
     const isItsDay = stage === 'due' && f.stage !== 'due' && HAS_A_DAY.has(f.kind);
     if (f.toldAt !== null && !isLouder && !isItsDay) {
       if (stage !== f.stage) changeFind(t, f.id, { stage });
-      return;
+      return null;
     }
+    return w;
+  }
+  #tell(t: Tx, f: Find, { stage, worth }: Weighed, now: number): void {
     const threadId = this.#talk(t, f.space);
     if (threadId === null) return;
     // Counted with what was learned only where that makes it louder: what makes it quieter is said where it is held back.
-    const told = { ...f, stage, worth: Math.round(Math.max(worth, worth * learned(t, f, now).factor)) };
+    const told = { ...f, stage, worth: toldWorth(t, f, worth, now) };
     this.#settleCard(t, f, 'superseded');
     const cardId = t.putCard({
       ...{ kind: 'find', threadId, createdBy: 'engine', labels: f.labels },
@@ -142,24 +207,37 @@ export class Finds {
     changeFind(t, f.id, change);
     this.#say(t, { ...told, state: 'told' }, 'told');
   }
-  /** All that a first look has found is told by one card, and by one of its own only when more becomes of it. */
+  /** Several at once are one card, with a line for each. What can be done with them stands in Today. */
+  #tellAll(t: Tx, all: readonly Find[], now: number): void {
+    const [first] = all;
+    const threadId = first === undefined ? null : this.#talk(t, first.space);
+    if (threadId === null) return;
+    for (const f of all) this.toldTogether(t, f);
+    const told = all.map((f) => readFind(t, f.id) ?? f);
+    putTogether(t, { threadId, all: told, now });
+  }
+  /** Told by a card that is of several, and by one of its own only when more becomes of it. */
   toldTogether(t: Tx, f: Find): void {
     const now = this.#h.clock.now();
     const { stage, worth } = weigh(t, f, now);
+    this.#settleCard(t, f, 'superseded');
+    const change = { stage, worth: toldWorth(t, f, worth, now), toldAt: now, cardId: null };
     if (f.state === 'found') note(t, f, 'told', { who: 'code' }, now);
-    this.#say(t, this.#change(t, f, { state: 'told', stage, worth, toldAt: now }), 'told');
+    const state = f.state === 'found' ? ('told' as const) : f.state;
+    this.#say(t, this.#change(t, f, { ...change, state }), state);
   }
   /** What a look has learned of it that nobody has to hear. */
   mark = (t: Tx, f: Find, fields: Partial<Find['fields']>): void =>
     changeFind(t, f.id, { fields: { ...f.fields, ...fields } });
   /** Null: no bot has that space, or the owner put that talk away. The rows of Today are there all the same. */
-  #talk(t: Tx, space: string): string | null {
+  #talk(t: Tx, space: string, isAnyway = false): string | null {
     const known = t
       .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
       .get([TALK, space]);
     if (known !== undefined) {
       const row = t.prepare('SELECT archived_at FROM threads WHERE id = ?').get([String(known['position'])]);
-      if (row !== undefined) return row['archived_at'] === null ? String(known['position']) : null;
+      if (row !== undefined)
+        return isAnyway || row['archived_at'] === null ? String(known['position']) : null;
     }
     const bot = primaryOf(t);
     if (!spacesOf(t, bot).includes(space)) return null;
@@ -172,6 +250,8 @@ export class Finds {
   }
   /** For a card of its own that stands in that talk, as what the first look found. */
   talkOf = (t: Tx, space: string): string | null => this.#talk(t, space);
+  /** For work that shows nothing there: that the owner put the talk away does not stand in its way. */
+  anchorOf = (t: Tx, space: string): string | null => this.#talk(t, space, true);
 
   /** What the owner taps, or says to a bot. */
   act(
@@ -216,7 +296,7 @@ export class Finds {
         ...{ bot: primaryOf(t), space, deviceId: by.deviceId, from },
         item: { channel: 'mail', account: f.accountId, threadId: thread, messageId },
       });
-      return { kind: 'draft', text: 'A draft, in a talk of its own', threadId };
+      return { kind: 'draft', text: 'A draft is being written, in a talk of its own', threadId };
     }
     if (act === 'hold') {
       if (!this.able(space).hold) throw new XinuError('unsupported', 'no calendar can be written to now');
@@ -231,14 +311,10 @@ export class Finds {
       };
     }
     const reminders = this.#h.port('reminders');
-    const { rule } = fields;
-    if (act === 'repeat' && rule === undefined) throw new XinuError('unsupported', 'this does not repeat');
-    const bot = act === 'repeat' && rule !== undefined ? rule.bot : primaryOf(t);
+    const bot = primaryOf(t);
     const made = reminders.make(
       t,
-      act === 'repeat' && rule !== undefined
-        ? { space, text: rule.text, when: { at: rule.at, every: rule.every } }
-        : { space, text: f.title, when: { at: new Date(remindAt(f, now, ownerZone(t))).toISOString() } },
+      { space, text: f.title, when: { at: new Date(remindAt(f, now, ownerZone(t))).toISOString() } },
       {
         ...{ bot, by: by.who === 'bot' ? 'bot' : 'owner', labels: f.labels, given: [] },
         ...(by.deviceId === undefined ? {} : { deviceId: by.deviceId }),
@@ -393,6 +469,47 @@ export class Finds {
     return true;
   }
 }
+/** These are about an hour, and wait for no morning. */
+const AT_ITS_TIME: ReadonlySet<Find['kind']> = new Set(['conflict', 'meeting']);
+/** What the morning card of this day has told. Null: there was none. */
+function inMorningCard(r: Reader, now: number): ReadonlySet<string> | null {
+  const row = r
+    .prepare(
+      `SELECT c.body FROM deliveries d JOIN cards c ON c.id = d.card_id
+       WHERE d.delivered_at >= ? AND substr(d.dedupe_key, -length(?2)) = ?2 ORDER BY d.delivered_at DESC LIMIT 1`,
+    )
+    .get([dayOf(now, ownerZone(r)).from, MORNING_CARD]);
+  if (row === undefined) return null;
+  const { items = [] } = JSON.parse(String(row['body'])) as Partial<DigestCard>;
+  return new Set(items.flatMap(({ source }) => (source.kind === FIND ? [source.ref] : [])));
+}
+
+const NEAR_DAYS = 20;
+const OF_PEOPLE: ReadonlySet<Find['kind']> = new Set(['promise', 'waits_for_you', 'no_answer']);
+/**
+ * The same matter under another subject: a bill whose reminder names another day, a parcel that is put off. And what was
+ * called wrong is not told again by the next mail of that conversation.
+ */
+function sameMatter(r: Reader, c: Candidate): Find | null {
+  const { domain, reference, day, threadId } = c.fields;
+  const all = findsWhere(r, 'space = ? AND kind = ? ORDER BY created_at DESC, id DESC', [c.space, c.kind]);
+  const isSameTalk = (f: Find): boolean =>
+    threadId !== undefined && f.fields.threadId === threadId && f.accountId === (c.accountId ?? null);
+  const isNear = (f: Find): boolean =>
+    // The bill of the next month has the same number at many, and is another one.
+    day === undefined || f.fields.day === undefined || Math.abs(daysApart(f.fields.day, day)) <= NEAR_DAYS;
+  const isSameThing = (f: Find): boolean =>
+    domain !== undefined && f.fields.domain === domain && f.fields.reference === reference && isNear(f);
+  if (c.kind === 'delivery')
+    return all.find((f) => (reference === undefined ? isSameTalk(f) : isSameThing(f))) ?? null;
+  // Another day under the same number is another bill, unless it says itself that it is not, or the owner has.
+  if (c.kind === 'bill')
+    return reference === undefined
+      ? null
+      : (all.find((f) => (c.isAgain === true || f.state === 'not_right') && isSameThing(f)) ?? null);
+  return OF_PEOPLE.has(c.kind) ? (all.find((f) => f.state === 'not_right' && isSameTalk(f)) ?? null) : null;
+}
+
 const isKept = ({ hold }: Prepared): boolean => hold?.state === 'wanted' || hold?.state === 'held';
 
 /** When to remind of it: a little before its day, and never in the past. */
@@ -412,6 +529,6 @@ function nextMoment(now: number, zone: string): number {
   const evening = clockAt(today, 18, zone);
   return evening - now > 3 * HOUR ? evening : clockAt(plusDays(today, 1), MORNING, zone);
 }
-/** Whether somebody answered elsewhere was looked for, where that would make it wrong. */
+/** Whether it was looked for an answer elsewhere, or for the thing that was promised, where that would make it wrong. */
 export const isReady = (f: Pick<Find, 'kind' | 'fields'>): boolean =>
-  (f.kind !== 'waits_for_you' && f.kind !== 'no_answer') || f.fields.checkedAt !== undefined;
+  !OF_PEOPLE.has(f.kind) || f.fields.checkedAt !== undefined;

@@ -37,7 +37,9 @@ const WORDS = new RegExp(
   `(?<!\\p{L})(?:(?<near>${oneOf(NEAR)})|(?<next>next )?(?<week>${WEEKDAY}))(?!\\p{L})`,
   'giu',
 );
-const IN = /(?<!\p{L})in (?<n>\d{1,3}) (?<unit>days?|weeks?)(?!\p{L})/giu;
+const IN = /(?<!\p{L})(?:in|within)(?: the next)? (?<n>\d{1,3}) (?<unit>days?|weeks?)(?!\p{L})/giu;
+/** Its last day of work, and of a month its last day. */
+const END = /(?<!\p{L})(?:(?:the )?end of (?:the |this )?(?<of>week|month)|(?<next>next week))(?!\p{L})/giu;
 
 const FURTHEST_DAYS = 2 * 365;
 const made = (year: number, month: number, day: number): Temporal.PlainDate | null => {
@@ -88,6 +90,11 @@ export function daysIn(text: string, today: string): DayAt[] {
       const ahead = ((WEEKDAYS[(g['week'] ?? '').toLowerCase()] ?? 0) - now.dayOfWeek + 7) % 7;
       add(now.add({ days: g['next'] === undefined ? ahead : ahead || 7 }), m);
     }
+  }
+  for (const m of text.matchAll(END)) {
+    const friday = now.add({ days: (5 - now.dayOfWeek + 7) % 7 });
+    if (m.groups?.['next'] !== undefined) add(now.add({ days: 8 - now.dayOfWeek }).add({ days: 4 }), m);
+    else add(/^m/i.test(m.groups?.['of'] ?? '') ? now.with({ day: now.daysInMonth }) : friday, m);
   }
   for (const m of text.matchAll(IN)) {
     const isWeeks = /^w/i.test(m.groups?.['unit'] ?? '');

@@ -24,7 +24,6 @@ const WORTH: Readonly<Record<NoticedKind, readonly [found: number, soon: number,
   conflict: [45, 70, 85],
   // The sheet lies there from the morning on. A quarter of an hour before, it is a card.
   meeting: [20, 45, 45],
-  repeat: [30, 30, 30],
 };
 const CLOSE_BIRTHDAY = 60;
 const FIRST_MEETING = 60;
@@ -53,7 +52,7 @@ export function stageOf(f: Pick<Find, 'kind' | 'clock' | 'showsAt'>, now: number
   if (clock === null) return 'found';
   const [soon, due] = {
     ...{ promise: [DAY, 0], bill: [3 * DAY, 0], renewal: [DAY, DAY], delivery: [0, 0], birthday: [0, 0] },
-    ...{ expiry: [7 * DAY, 0], conflict: [DAY, 2 * HOUR], meeting: [HOUR / 4, 0], repeat: [0, 0] },
+    ...{ expiry: [7 * DAY, 0], conflict: [DAY, 2 * HOUR], meeting: [HOUR / 4, 0] },
   }[kind] as [number, number];
   return now >= clock - due ? 'due' : now >= clock - soon ? 'soon' : 'found';
 }
@@ -90,6 +89,17 @@ export function learned(
   return { factor, isRowsOnly: wrong >= MOST_NOT_RIGHT };
 }
 
+/** What a card of it is worth, with what was learned where that makes it louder. What may be done already is never heard. */
+export function toldWorth(
+  r: Reader,
+  f: Pick<Find, 'space' | 'class' | 'fields'>,
+  worth: number,
+  now: number,
+): number {
+  const most = f.fields.perhaps === true ? NOTIFY - 1 : Infinity;
+  return Math.min(most, Math.round(Math.max(worth, worth * learned(r, f, now).factor)));
+}
+
 export interface Weighed {
   stage: Stage;
   /** Before anything that was learned. */
@@ -104,9 +114,10 @@ export function weigh(r: Reader, f: Find, now: number): Weighed {
   const { factor, isRowsOnly } = learned(r, f, now);
   const isTold = f.fields.isStranger !== true || acted(r, f);
   const isNever = wordOf(r, { space: f.space, kind: 'find', class: f.class }) === 'never';
-  const weight = worth * factor;
+  const isDoubted = f.fields.perhaps === true;
+  const weight = isDoubted ? Math.min(NOTIFY - 1, worth * factor) : worth * factor;
   if (isRowsOnly || !isTold || isNever || weight < CARD) return { stage, worth, channel: 'row' };
-  return { stage, worth, channel: Math.max(worth, weight) >= NOTIFY ? 'notify' : 'card' };
+  return { stage, worth, channel: !isDoubted && Math.max(worth, weight) >= NOTIFY ? 'notify' : 'card' };
 }
 /** The owner has acted on one of those alike, so whoever it is of is no stranger any more. */
 const acted = (r: Reader, f: Pick<Find, 'space' | 'class'>): boolean =>

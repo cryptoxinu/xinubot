@@ -1,6 +1,6 @@
 import { SPACES } from '../bots/names.ts';
 import type { Account } from '../connections/types.ts';
-import type { CalendarConnector } from '../connectors/calendar/index.ts';
+import type { CalendarConnector, CalendarEvent } from '../connectors/calendar/index.ts';
 import { freeIn, localIn, timedAt } from '../connectors/calendar/time.ts';
 import { type MailConnector, WasStopped, needsOwner, ownOf } from '../connectors/mail/index.ts';
 import { isKnown, sourceRef } from '../connectors/shared/handles.ts';
@@ -17,10 +17,12 @@ import {
   domainOf,
   eventKey,
   isConflictLeft,
+  isOpenInvitation,
   isToPrepare,
   meetingOf,
   othersIn,
 } from './kinds/calendar.ts';
+import { ownDomain, shownAs } from './kinds/read.ts';
 import { IS_OPEN, findsWhere, openOf, subjectOf } from './rows.ts';
 import type { Candidate, Find, Prepared } from './types.ts';
 import { dayWords } from './words.ts';
@@ -63,7 +65,7 @@ export class CalendarLook {
       try {
         const look = await calendar.list(a, { start: now, end: now + AHEAD }, { whose: 'mine' });
         isWhole &&= look.isWhole && look.failed.length === 0 && look.partly.length === 0;
-        all.push(...look.events.map((e) => ({ e, space })));
+        all.push(...look.events.map((e) => ({ e, space, isStrange: this.#isStrange(space, a, e) })));
       } catch (e) {
         isWhole = false;
         this.#failed(e, a);
@@ -79,7 +81,7 @@ export class CalendarLook {
       for (const c of found) {
         const [there] = findsWhere(t, `space = ? AND subject = ? AND ${IS_OPEN}`, [c.space, subjectOf(c)]);
         if (there === undefined) finds.offer(t, c);
-        else if (c.kind === 'meeting') finds.renew(t, there, c);
+        else if (c.kind !== 'birthday') finds.renew(t, there, c);
       }
       // Whether something is gone only a whole look can say.
       if (isWhole)
@@ -99,6 +101,14 @@ export class CalendarLook {
       this.#p.log().error('finders.calendar', e, { account: a.id });
   };
 
+  /** Nobody hears of what a stranger puts into a calendar. It is a row until the owner has answered them. */
+  #isStrange(space: string, a: Account, e: CalendarEvent): boolean {
+    if (!isOpenInvitation(e)) return false;
+    const host = e.organiser;
+    if (host === undefined) return true;
+    if (ownOf(a).some((own) => ownDomain(domainOf(own)) === domainOf(host))) return false;
+    return !this.#p.store().readTx((r) => isKnown(r, space, host));
+  }
   async #meetings(all: readonly Placed[], o: { now: number; zone: string }): Promise<Candidate[]> {
     const { store } = this.#p;
     const mail = this.#p.mail();
@@ -123,9 +133,7 @@ export class CalendarLook {
   ): Promise<{ lines: string[]; sources: string[] }> {
     const others = othersIn(e);
     const today = dayOf(o.now, o.zone).name;
-    const names = others
-      .slice(0, 6)
-      .map((x) => (x.name === undefined ? x.address : `${x.name} (${x.address})`));
+    const names = others.slice(0, 6).map((x) => shownAs({ handle: x.address, name: x.name ?? null }));
     const lines = [
       `With ${names.join(', ')}${others.length > 6 ? ` and ${others.length - 6} more` : ''}`,
       ...(e.location === undefined ? [] : [`Where: ${e.location}`]),
@@ -140,7 +148,7 @@ export class CalendarLook {
             if (h === null) continue;
             const { subject } = mail.summary(a, h);
             lines.push(
-              `Last mail from ${name ?? address}, ${dayWords(dayOf(h.date, o.zone).name, today)}: ${subject}`,
+              `Last mail from ${shownAs({ handle: address, name: name ?? null })}, ${dayWords(dayOf(h.date, o.zone).name, today)}: ${subject}`,
             );
             sources.push(sourceRef(a.id, h.threadId));
           } catch (error) {

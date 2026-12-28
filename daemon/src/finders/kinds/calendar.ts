@@ -5,6 +5,7 @@ import { registrable } from '../../trackers/domains.ts';
 import { says } from '../text.ts';
 import type { Candidate, Find } from '../types.ts';
 import { MORNING, clockAt, dayWords, plusDays } from '../words.ts';
+import { shownAs } from './read.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -13,6 +14,8 @@ const LEAST_OVERLAP = 5 * MINUTE;
 export interface Placed {
   e: CalendarEvent;
   space: string;
+  /** Somebody whom the owner never wrote to has put it there, and the owner has not answered them. */
+  isStrange?: boolean;
 }
 export interface Clock {
   now: number;
@@ -24,6 +27,11 @@ const labelsOf = (space: string, all: readonly CalendarEvent[]): Candidate['labe
   ...{ spaces: [space], private: true, untrusted: true },
   privateSources: all.map((e) => sourceRef(e.accountId, e.id)),
 });
+/** An invitation that waits for an answer. Anybody who knows an address can put one into a calendar. */
+export const isOpenInvitation = (e: CalendarEvent): boolean =>
+  !e.isMine && (e.myResponse === undefined ? othersIn(e).length > 0 : e.myResponse === 'none');
+const hostOf = ({ e }: Placed): string =>
+  shownAs({ handle: e.organiser ?? 'nobody who is named', name: null });
 export const takesTime = (e: CalendarEvent): boolean =>
   !e.isFree && e.start.kind === 'timed' && e.status !== 'cancelled' && e.myResponse !== 'declined';
 
@@ -52,13 +60,21 @@ function conflict(a: Placed, b: Placed, o: { from: number; zone: string; now: nu
   const other = a.space === space ? `“${nameOf(a.e)}”` : 'something in your other space';
   const day = dayOf(o.from, o.zone).name;
   const seen = [b, ...(a.space === space ? [a] : [])].map((x) => x.e);
+  const [strange] = [b, a].filter((x) => x.isStrange === true && x.space === space);
+  const whose =
+    strange === undefined
+      ? ''
+      : ` “${nameOf(strange.e).slice(0, 80)}” is an invitation from ${hostOf(strange)} that you have not answered.`;
   return {
     ...{ kind: 'conflict', space, key: [seriesOf(a.e), seriesOf(b.e)].sort().join('|') },
     alike: [seriesOf(a.e), seriesOf(b.e)].sort().join('|'),
     title: `“${nameOf(b.e)}” is at the same time as ${other}`.slice(0, 200),
-    why: `Both take your time on ${dayWords(day, dayOf(o.now, o.zone).name)} at ${clockTime(o.from, o.zone)}. I change neither.`,
+    why: `Both take your time on ${dayWords(day, dayOf(o.now, o.zone).name)} at ${clockTime(o.from, o.zone)}. I change neither.${whose}`,
     ...{ clock: o.from, showsAt: o.now, endsAt: o.from },
-    fields: { day, events: [eventKey(a), eventKey(b)] },
+    fields: {
+      ...{ day, events: [eventKey(a), eventKey(b)] },
+      ...(a.isStrange === true || b.isStrange === true ? { isStranger: true } : {}),
+    },
     from: seen.map((e) => ({ kind: 'event', label: nameOf(e).slice(0, 200), accountId: e.accountId })),
     ...{ accountId: b.e.accountId, labels: labelsOf(space, seen) },
   };
@@ -92,10 +108,10 @@ export const domainOf = (address: string): string => {
   return registrable(host) ?? host;
 };
 export function meetingOf(
-  { e, space }: Placed,
+  { e, space, isStrange }: Placed,
   { lines, isFirst, now, zone, sources }: Clock & { lines: string[]; isFirst: boolean; sources: string[] },
 ): Candidate {
-  const others = othersIn(e).map((x) => x.name ?? x.address);
+  const others = othersIn(e).map((x) => shownAs({ handle: x.address, name: x.name ?? null }));
   const day = dayOf(e.startUtc, zone);
   const labels = labelsOf(space, [e]);
   return {
@@ -110,6 +126,7 @@ export function meetingOf(
       lines: lines.slice(0, 12).map((l) => l.slice(0, 300)),
       events: [eventKey({ e })],
       ...(isFirst ? { isFirst } : {}),
+      ...(isStrange === true ? { isStranger: true } : {}),
     },
     from: [{ kind: 'event', label: nameOf(e).slice(0, 200), accountId: e.accountId }],
     ...{

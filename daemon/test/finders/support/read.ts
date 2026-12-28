@@ -21,6 +21,10 @@ export interface Said {
   before?: boolean;
   proof?: Proof;
   at?: number;
+  /** Names of files that hang on it. */
+  files?: string[];
+  account?: string;
+  thread?: string;
 }
 const named = (line: string): Named => {
   const [, name, address] = /^(.*?) ?<(.+)>$/.exec(line) ?? [null, '', line];
@@ -30,27 +34,51 @@ const named = (line: string): Named => {
   };
 };
 
+const fileOf = (name: string, n: number): Whole['attachments'][number] => ({
+  ...{ id: `f-${n}`, name, mediaType: 'application/pdf', size: 10 },
+});
+
 /** One mail as the look has read it: from Dana to the owner, or the other way. */
 export function readOf(o: Said): Read {
   const { sent = false, at = NOW } = o;
+  const account = o.account ?? 'acc_1';
   const [dana, owner] = ['Dana Reed <dana@firm.example>', `Sam <${OWNER}>`];
   const w: Whole = {
-    ...{ id: 'm-1', threadId: 't-1', date: at, from: named(o.from ?? (sent ? owner : dana)), fromText: '' },
+    ...{
+      id: `m-${at}`,
+      threadId: o.thread ?? 't-1',
+      date: at,
+      from: named(o.from ?? (sent ? owner : dana)),
+      fromText: '',
+    },
     ...{
       to: (o.to ?? [sent ? dana : owner]).map(named),
       cc: [],
       replyTo: [],
       subject: o.subject ?? 'The house',
     },
-    ...{ snippet: '', hasAttachment: false, sent, draft: false, away: false, spam: false, labels: [] },
-    ...{ automatic: o.automatic ?? false, authenticated: o.proof ?? 'pass', attachments: [] },
+    ...{
+      snippet: '',
+      hasAttachment: (o.files ?? []).length > 0,
+      sent,
+      draft: false,
+      away: false,
+      spam: false,
+      labels: [],
+    },
+    ...{
+      automatic: o.automatic ?? false,
+      authenticated: o.proof ?? 'pass',
+      attachments: (o.files ?? []).map(fileOf),
+    },
     body: { html: o.html ?? null, text: o.html === undefined ? (o.text ?? '') : null, cut: false },
   };
   return {
-    ...{ w, m: messageOf(w, { account: 'acc_1', mask: (text) => ({ text, all: 0 }) as never }) },
-    ...{ space: 'personal', accountId: 'acc_1', own: [OWNER], now: NOW, zone: ZONE },
+    ...{ w, m: messageOf(w, { account, mask: (text) => ({ text, all: 0 }) as never }) },
+    ...{ space: 'personal', accountId: account, own: [OWNER], now: NOW, zone: ZONE },
     ...{ day: new Date(at).toISOString().slice(0, 10), today: '2027-01-18' },
     labels: { spaces: ['personal'], private: true, untrusted: true, privateSources: ['acc_1/t-1'] },
+    link: 'https://mail.example/m-1',
     ...{ isKnown: () => o.known ?? false, wasBefore: o.before ?? false },
   };
 }

@@ -20,9 +20,14 @@ const NAMES: Readonly<Record<NoticedKind, readonly [one: string, more: string]>>
   expiry: ['thing that runs out', 'things that run out'],
   conflict: ['two things at the same time', 'pairs of things at the same time'],
   meeting: ['meeting to prepare', 'meetings to prepare'],
-  repeat: ['thing you do again and again', 'things you do again and again'],
 };
 export const countOf = (kind: NoticedKind, n: number): string => `${n} ${NAMES[kind][n === 1 ? 0 : 1]}`;
+/** "2 bills, 1 birthday". */
+export function countsOf(all: readonly Find[]): string {
+  const counts = new Map<NoticedKind, number>();
+  for (const f of all) counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
+  return [...counts].map(([kind, n]) => countOf(kind, n)).join(', ');
+}
 export const itemOf = (f: Find, section?: string): DigestItem => ({
   ...{ id: f.id, title: f.title, summary: f.why, source: { kind: FIND, ref: f.id } },
   ...(section === undefined ? {} : { section }),
@@ -30,15 +35,17 @@ export const itemOf = (f: Find, section?: string): DigestItem => ({
 });
 
 /** What the first look at a mailbox has found, in one card, and nothing when that is nothing. */
-export function putFirstCard(t: Tx, finds: Finds, o: { a: Account; read: number; now: number }): void {
+export function putFirstCard(
+  t: Tx,
+  finds: Finds,
+  o: { a: Account; read: number; now: number; isPart: boolean },
+): void {
   const all = findsWhere(t, `account_id = ? AND ${IS_OPEN} ORDER BY ifnull(clock, ends_at), id`, [o.a.id]);
   // Those that wait for an answer are looked at first, and the rest of them waits until its day.
   const ready = all.filter((f) => f.showsAt <= o.now && f.state === 'found');
   if (ready.length === 0) return;
   const threadId = finds.talkOf(t, o.a.space);
   if (threadId === null) return;
-  const counts = new Map<NoticedKind, number>();
-  for (const f of ready) counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
   const from = Math.min(o.now, ...ready.map((f) => f.fields.askedAt ?? o.now));
   t.putCard({
     ...{ kind: 'digest', threadId, createdBy: 'engine' },
@@ -49,8 +56,8 @@ export function putFirstCard(t: Tx, finds: Finds, o: { a: Account; read: number;
       leftOut: Math.max(0, ready.length - NEAREST),
       items: [
         {
-          ...{ id: 'counts', title: [...counts].map(([kind, n]) => countOf(kind, n)).join(', ') },
-          summary: `I looked through ${o.read} mails, once. All of it stands in Today. From now on I tell you only what is new.`,
+          ...{ id: 'counts', title: `${o.isPart ? 'At least ' : ''}${countsOf(ready)}` },
+          summary: `I looked through ${o.read} mails, once${o.isPart ? ', and could not check all of them' : ''}. What I found stands in Today. From now on I tell you only what is new.`,
           ...{ source: { kind: FIND, ref: 'counts' }, asksOwner: false, actions: [] },
         },
         ...ready.slice(0, NEAREST).map((f) => itemOf(f)),

@@ -1,7 +1,7 @@
 import { currenciesOf } from '../capture/numbers.ts';
 import { FORWARDED, sentencesOf } from '../memory/pass/own-words.ts';
 import EN from './words/en.json' with { type: 'json' };
-import { daysIn } from './days.ts';
+import { daysIn, oneDay } from './days.ts';
 import type { Amount } from './types.ts';
 
 // What code reads in a mail: whole words of reviewed lists, amounts, days and numbers. Where that does not settle it there is
@@ -26,6 +26,32 @@ const LISTS = Object.fromEntries(
     .map(([name, all]) => [name, listed(all)]),
 ) as Readonly<Record<Exclude<keyof typeof EN, 'common'>, RegExp>>;
 export const says = (list: keyof typeof LISTS, text: string): boolean => LISTS[list].test(text);
+
+const escapedAll = (list: keyof typeof LISTS): RegExp => new RegExp(LISTS[list].source, 'giu');
+/** So close behind a day a second one is a choice between them. */
+const A_CHOICE = 6;
+/**
+ * The day that a sentence names for one of these words: the first one behind it, or the only one that stands there. Null
+ * where it gives a choice of two.
+ */
+export function dayBeside(
+  line: string,
+  lists: readonly (keyof typeof LISTS)[],
+  today: string,
+): string | null {
+  const all = daysIn(line, today);
+  const ends = lists.flatMap((l) => [...line.matchAll(escapedAll(l))].map((m) => m.index + m[0].length));
+  const [nearest] = ends
+    .flatMap((end) => {
+      const n = all.findIndex((d) => d.from >= end);
+      return n === -1 ? [] : [{ n, far: (all[n]?.from ?? 0) - end }];
+    })
+    .sort((a, b) => a.far - b.far);
+  if (nearest === undefined) return oneDay(line, today);
+  const [day, next] = all.slice(nearest.n);
+  if (day === undefined) return null;
+  return next !== undefined && next.day !== day.day && next.from - day.to <= A_CHOICE ? null : day.day;
+}
 
 const COMMON: ReadonlySet<string> = new Set(EN.common);
 const LEAST_WORDS = 8;
@@ -105,6 +131,12 @@ export function referenceIn(text: string, today: string): string | null {
 export const holdsReference = (text: string, reference: string): boolean =>
   new RegExp(`(?<![A-Z0-9])${escaped(reference)}(?![A-Z0-9])`, 'i').test(text);
 
+const TRACKING =
+  /(?<!\p{L})(?:tracking|shipment|consignment|parcel)(?:\s?(?:no|nr|number|id|code))?[.:#\s]{1,4}(?<ref>(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{6,34})(?![\p{L}\d])/iu;
+/** What a sender calls the number of a parcel, whatever its form. */
+export const trackingIn = (text: string): string | undefined =>
+  TRACKING.exec(text)?.groups?.['ref']?.toUpperCase();
+
 /** Numbers of parcels in the two forms that nothing else has, whose check digit holds. */
 export function parcelsIn(text: string): string[] {
   const ups = [...text.matchAll(/(?<![A-Z0-9])1Z[A-Z0-9]{16}(?![A-Z0-9])/g)].map((m) => m[0]);
@@ -130,4 +162,21 @@ export const isQuestion = (sentence: string): boolean => {
   const bare = sentence.replace(/https?:\S+/g, '');
   return /\p{L}/u.test(bare) && /\?\s*["”')\]]*$/u.test(bare);
 };
-export const LINK = /https?:\/\/\S+/i;
+export const LINKS = /(?:https?:\/\/|www\.)\S+/gi;
+export const wordsIn = (text: string): number => text.match(/[\p{L}'’]+/gu)?.length ?? 0;
+
+/** Words that have another meaning than they seem to: "due to the weather", "payable on receipt". */
+const OTHER_MEANING =
+  /(?<!\p{L})(?:due (?:to(?! (?:us|pay|be)(?!\p{L}))|diligence)|(?:up)?on receipt|bill of rights|billing address|no bill)(?!\p{L})/giu;
+/** What a text says to everybody who gets it, without what it says to those for whom it is over: "if you have paid already". */
+export const withoutAsides = (text: string): string =>
+  text
+    .split(/\r?\n/)
+    .map((line) =>
+      sentencesOf(line)
+        .filter((s) => !says('aside', s.text))
+        .map((s) => s.text)
+        .join(' '),
+    )
+    .join('\n')
+    .replace(OTHER_MEANING, ' ');
