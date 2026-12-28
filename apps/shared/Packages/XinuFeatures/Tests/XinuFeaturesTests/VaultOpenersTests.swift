@@ -75,6 +75,24 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       VaultCall.all(content { $0.isSetUp = false }, devices, canApprove: true).isEmpty)
   }
 
+  @Test func onlyAReadyKeyIsOfferedForRecovery() throws {
+    for known in [devices, []] {
+      let ready = content { $0.opens = false }
+      let calls = VaultCall.all(ready, known, canApprove: true)
+      let available = try #require(calls.first)
+      #expect(available.words.line.contains("recovery key"))
+      for locked in [
+        content { ($0.opens, $0.paper) = (false, .waits) },
+        content { ($0.opens, $0.paper) = (false, nil) },
+      ] {
+        let waiting = VaultCall.all(locked, known, canApprove: true)
+        #expect(waiting == [.waits(byDevice: !known.isEmpty, byPaper: false)])
+        let call = try #require(waiting.first)
+        #expect(!call.words.line.contains("recovery key"))
+      }
+    }
+  }
+
   /// Set up, and nothing opens it: that is neither a vault before its beginning nor one that another device opens.
   @Test func aVaultThatNothingOpensHasAWayOnOfItsOwn() throws {
     let lost = content { ($0.opens, $0.isClosed, $0.paper) = (false, true, nil) }
