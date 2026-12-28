@@ -44,6 +44,9 @@ final class PlugInUITests: DemoCase {
     goDown(to: "plug_in.remove")
     picture("plug-in-end-dark")
     tap("plug_in.remove")
+    seeText("Water the beds")
+    XCTAssertTrue(app.buttons["Remove it and disconnect Seeds"].firstMatch.exists)
+    picture("plug-in-remove-dark")
     app.buttons["Remove it"].firstMatch.tap()
     seeText("No plug-ins yet")
   }

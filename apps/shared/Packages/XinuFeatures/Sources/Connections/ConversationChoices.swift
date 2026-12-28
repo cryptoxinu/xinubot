@@ -97,6 +97,9 @@ struct ConversationChoices: Equatable {
 
   /// Under what counts now, so that no row moves away under the finger that has just changed it.
   func places(now access: Access, named words: String) -> [Place] {
+    if let id = Self.linked(words) {
+      return places.filter { $0.given == access && $0.id == id }
+    }
     let wanted = Self.wanted(words)
     let id = wanted.uppercased()
     var matches = places.filter { place in
@@ -129,8 +132,11 @@ struct ConversationChoices: Equatable {
   /// The longest name of a channel.
   private static let longestName = 80
 
+  /// People are often typed with an "@", which stands in no name here.
   private static func wanted(_ words: String) -> String {
-    linked(words) ?? words.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let id = linked(words) { return id }
+    let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    return typed.hasPrefix("@") ? String(typed.dropFirst()) : typed
   }
   /// The conversation that a link of Slack leads to, as "Copy link" gives it or as it stands in the browser.
   static func linked(_ words: String) -> String? {
@@ -188,7 +194,10 @@ extension ConnectionWords {
   static let conversationsCount = "What you change here counts once you have signed it."
   static let noConversations = "You are in no conversation there yet."
   static let noSuchConversation = "No conversation has this name."
-  static let noConversationThere = "This link leads to no conversation that you are in."
+  static let noConversationThere =
+    "This link leads to no conversation that you are in. It may be from another Slack workspace."
+  static let notAllSearched =
+    "You are in more than can be searched. If yours is missing, paste its link from Slack."
   static let notAllConversations =
     "You are in more than fit here. Type a name, or paste a link from Slack."
   static let searching = "Searching Slack…"

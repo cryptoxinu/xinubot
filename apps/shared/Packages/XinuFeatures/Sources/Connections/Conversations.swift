@@ -89,6 +89,9 @@ struct ConversationsView: View {
       WordButton("Search again", id: "conversations.search_again") {
         Task { await flow.search(words, after: .zero) }
       }
+    } else if flow.isSearchCut {
+      Say(ConnectionWords.notAllSearched, font: Letters.second)
+        .accessibilityIdentifier("conversations.not_all_searched")
     } else if isEmpty, choices.isAnswered(words, by: flow.searched) {
       Say(
         ConversationChoices.linked(words) == nil

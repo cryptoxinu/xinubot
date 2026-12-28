@@ -15,6 +15,10 @@ struct PlugInParts: View {
   var body: some View {
     if !skills.isEmpty {
       GroupLabel("Your bots can")
+      if skills.contains(where: { !$0.description.isEmpty }) {
+        Text(verbatim: PlugInWords.makersWords).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Space.page)
+      }
       ForEach(skills, id: \.id) { skill in
         SkillRow(
           skill: skill,
@@ -112,6 +116,8 @@ struct PlugInUpdateView: View {
           Text(MarkedText.attributed(line)).exactly().foregroundStyle(Tint.ink)
         }
         Text("All else stays as you have it.").foregroundStyle(Tint.text2)
+        Text(MarkedText.attributed(PlugInWords.cameFrom(update.source, update.git))).exactly()
+          .foregroundStyle(Tint.text2)
       }
       .font(Letters.message).fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)

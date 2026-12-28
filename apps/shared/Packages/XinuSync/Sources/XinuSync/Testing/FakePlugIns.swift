@@ -22,6 +22,8 @@
     /// The names of the imports that were ended, and whether the last one was.
     private var stops: Set<String> = []
     public var stopped: Bool { stops.contains("imp_plug_\(asked.count)") }
+    /// The Mac refuses to end a connection.
+    public var keepsConnections = false
     /// Those that were signed, removed or refused, in order.
     public private(set) var ended: [String] = []
 
@@ -70,6 +72,13 @@
         {"what":"changed","path":"skills/sowing/SKILL.md"},{"what":"new","path":"skills/weeding/SKILL.md"},
         {"what":"gone","path":"skills/slugs/SKILL.md"},{"what":"gone","path":"hooks/hooks.json"}]}
         """)
+      return one
+    }
+    /// The same one, which a routine has used and whose server is connected.
+    public static var leanedOn: ExtensionShown {
+      var one = withUpdate
+      one.routines = ["Water the beds"]
+      one.connections = [ExtensionConnection(id: "acc_seeds", name: "Seeds")]
       return one
     }
     /// Its files on the Mac are other ones now.
@@ -240,6 +249,15 @@
       )
       (all[at].source, all[at].git, all[at].files) = (update.source, update.git, update.files)
     }
+    /// Nil: no plug-in names a server of this account.
+    fileprivate mutating func disconnect(_ id: AccountId) -> Bool? {
+      guard let at = all.firstIndex(where: { $0.connections?.contains { $0.id == id } == true })
+      else { return nil }
+      guard !keepsConnections else { return false }
+      all[at].connections?.removeAll { $0.id == id }
+      ended.append("disconnect \(id)")
+      return true
+    }
     fileprivate mutating func remove(_ id: String) -> Bool {
       guard all.contains(where: { $0.id == id }) else { return false }
       all.removeAll { $0.id == id }
@@ -256,6 +274,10 @@
         return try json(ExtensionsAnswer(extensions: plugIns.all.map(shown)))
       case ("DELETE", "extensions", 2):
         guard plugIns.remove(words[1]) else { throw refusal(.notFound) }
+        return try json(["id": words[1]])
+      case ("DELETE", "accounts", 2):
+        guard let isGone = plugIns.disconnect(words[1]) else { return nil }
+        guard isGone else { throw refusal(.providerError) }
         return try json(["id": words[1]])
       case ("POST", "imports", 1) where fields["kind"] == .string("extension"):
         guard case .object(let input)? = fields["input"], let source = input["source"] else {

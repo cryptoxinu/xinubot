@@ -114,6 +114,8 @@ final class ConnectionFlow {
   /// The words that Slack has answered, and why it did not answer the last ones.
   private(set) var searched: String?
   private(set) var searchProblem: String?
+  /// There are more than the Mac goes through, so the one that is looked for may be missing.
+  private(set) var isSearchCut = false
   @ObservationIgnored private var searches = 0
   var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
@@ -385,13 +387,14 @@ final class ConnectionFlow {
       guard isWanted() else { return }
       conversations?.add(ConversationChoices(found.choices ?? []).places)
       searched = wanted
+      isSearchCut = found.choicesIncomplete == true && ConversationChoices.linked(words) == nil
     } catch is CancellationError {} catch {
       if isWanted(), !Task.isCancelled { searchProblem = Words.problem(error) }
     }
   }
   private func endSearch() {
     searches += 1
-    (isSearching, searched, searchProblem) = (false, nil, nil)
+    (isSearching, searched, searchProblem, isSearchCut) = (false, nil, nil, false)
   }
 
   private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {

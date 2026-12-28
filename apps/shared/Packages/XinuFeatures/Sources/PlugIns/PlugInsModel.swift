@@ -95,8 +95,12 @@ final class PlugInsModel {
 
   // MARK: What needs no signature
 
-  func remove(_ id: String) async {
+  /// The connections go first, so that one that does not leaves the plug-in here, with the word why.
+  func remove(_ id: String, disconnecting connections: [ExtensionConnection] = []) async {
     await attempt {
+      for one in connections {
+        try await self.workspace.now(Mutation(kind: .other, route: "DELETE /accounts/\(one.id)"))
+      }
       try await self.workspace.now(Mutation(kind: .other, route: "DELETE /extensions/\(id)"))
     }
   }

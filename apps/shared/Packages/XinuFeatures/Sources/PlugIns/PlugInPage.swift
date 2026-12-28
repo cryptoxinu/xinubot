@@ -58,10 +58,17 @@ struct PlugInPage: View {
     .task(id: model.isLooking) { await model.follow() }
     .onDisappear { model.leave() }
     .confirmationDialog("Remove this plug-in?", isPresented: $removes, titleVisibility: .visible) {
-      Button("Remove it", role: .destructive) { Task { await leave { await model.remove(id) } } }
+      Button("Remove it", role: .destructive) { remove() }
+      if let connections = one?.connections, !connections.isEmpty {
+        Button(PlugInWords.removalToo(connections), role: .destructive) { remove(connections) }
+      }
     } message: {
-      Text("Its files and all that you turned on of it go. No bot can use it any more.")
+      if let one { Text(MarkedText.attributed(PlugInWords.removal(one))) }
     }
+  }
+
+  private func remove(_ connections: [ExtensionConnection] = []) {
+    Task { await leave { await model.remove(id, disconnecting: connections) } }
   }
 
   /// A new one that nobody wants is gone with the no, as one that is removed.
@@ -161,6 +168,10 @@ struct PlugInView: View {
           line: Text(MarkedText.attributed(PlugInWords.sentence(one))).exactly())
         Text(verbatim: PlugInWords.state(one)).font(Letters.second).foregroundStyle(Tint.text2)
           .accessibilityIdentifier("plug_in.state")
+        Text(MarkedText.attributed(PlugInWords.cameFrom(one.source, one.git))).exactly()
+          .font(Letters.second).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("plug_in.from")
       }
       .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
       if let off = one.off { note(PlugInWords.off(off, one.source), id: "plug_in.off") }

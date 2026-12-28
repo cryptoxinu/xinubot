@@ -14,17 +14,22 @@ enum PlugInWords {
   static func asks(for link: String) -> String {
     link.isEmpty ? "Find me a plug-in that can " : "Add this plug-in for me: \(link)"
   }
+  /// Over what each skill of it says of itself.
+  static let makersWords = "In the words of its maker."
   static let answered = "This was answered already, or it is no longer asked."
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
 
   // MARK: How one is
 
-  /// What the bots can do with it, in one sentence: the first of its author's, or else what it brings by name.
+  /// What the bots can do with it, in one sentence: the first of its maker's, marked as such, or else what it brings by
+  /// name.
   static func sentence(_ one: ExtensionShown) -> String {
-    if let said = first(of: one.description) { return said }
     let skills = skills(one.items)
-    let said = skills.compactMap { first(of: $0.description) }
-    if skills.count == 1, let only = said.first { return only }
+    if let said = first(of: one.description)
+      ?? (skills.count == 1 ? first(of: skills[0].description) : nil)
+    {
+      return "Its maker says: \(said)"
+    }
     guard !skills.isEmpty else { return "It says nothing about itself." }
     return "For \(skills.map { named($0.name).lowercased() }.formatted(.list(type: .and)))"
   }
@@ -210,12 +215,58 @@ enum PlugInWords {
     }
   }
 
+  // MARK: Its end
+
+  /// What goes with it, which routines relied on it, and what stays. The owner reads it before they remove it.
+  static func removal(_ one: ExtensionShown) -> String {
+    var all = ["Its files and all that you turned on of it go. No bot can use it any more."]
+    if let routines = one.routines, !routines.isEmpty {
+      let names = counted(routines.map { "\"\($0)\"" })
+      all.append(
+        routines.count == 1
+          ? "Your routine \(names) has used it and goes on without it."
+          : "Your routines \(names) have used it and go on without it.")
+    }
+    if let connections = one.connections, !connections.isEmpty {
+      let names = counted(connections.map(\.name))
+      all.append(
+        connections.count == 1
+          ? "\(names) stays in Connections with its sign-in, unless you disconnect it too."
+          : "\(names) stay in Connections with their sign-ins, unless you disconnect them too."
+      )
+    }
+    return all.joined(separator: "\n\n")
+  }
+  static func removalToo(_ connections: [ExtensionConnection]) -> String {
+    "Remove it and disconnect \(counted(connections.map(\.name)))"
+  }
+  /// So many are named. The others are counted.
+  private static let mostNamed = 4
+  private static func counted(_ names: [String]) -> String {
+    let more = names.count - mostNamed
+    let all = more > 1 ? names.prefix(mostNamed) + ["\(more) more"] : names[...]
+    return all.formatted(.list(type: .and))
+  }
+
   // MARK: Where it came from
+
+  /// The same in a sentence on the page itself. The version stands in the technical details.
+  static func cameFrom(_ source: ExtensionSource?, _ git: ExtensionCommit?) -> String {
+    if let git { return "Came from \(place(git))" }
+    return switch source {
+    case .folder: "Came from a folder on your Mac"
+    case .archive: "Came from a file that you chose"
+    case .catalogue: "Came from a list that you chose"
+    default: "Nobody knows any more where it came from"
+    }
+  }
+  private static func place(_ git: ExtensionCommit) -> String {
+    git.url.hasPrefix("https://") ? String(git.url.dropFirst(8)) : git.url
+  }
 
   static func from(_ source: ExtensionSource?, _ git: ExtensionCommit?) -> String {
     if let git {
-      let place = git.url.hasPrefix("https://") ? String(git.url.dropFirst(8)) : git.url
-      return git.version.map { "\(place), \($0)" } ?? place
+      return git.version.map { "\(place(git)), \($0)" } ?? place(git)
     }
     return switch source {
     case .folder: "A folder on your Mac"

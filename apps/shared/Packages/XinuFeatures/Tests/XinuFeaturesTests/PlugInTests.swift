@@ -325,6 +325,37 @@ import XinuSync
     #expect(scene.stage.signing == nil)
   }
 
+  @Test func whoRemovesOneHearsWhatReliedOnItAndWhatStays() {
+    var one = FakePlugIns.leanedOn
+    #expect(
+      PlugInWords.removal(one).components(separatedBy: "\n\n").dropFirst() == [
+        "Your routine \"Water the beds\" has used it and goes on without it.",
+        "Seeds stays in Connections with its sign-in, unless you disconnect it too.",
+      ])
+    #expect(PlugInWords.removalToo(one.connections ?? []) == "Remove it and disconnect Seeds")
+    one.routines = (1...6).map { "R\($0)" }
+    #expect(PlugInWords.removal(one).contains("and 2 more have used it"))
+    (one.routines, one.connections) = ([], nil)
+    #expect(!PlugInWords.removal(one).contains("\n"))
+  }
+
+  @Test func aConnectionGoesWithItOnlyWhereTheOwnerSaysSo() async throws {
+    let staying = try await opened([FakePlugIns.leanedOn])
+    await staying.model.remove("garden-helper")
+    #expect(await staying.fake.ended == ["remove garden-helper"])
+
+    let going = try await opened([FakePlugIns.leanedOn])
+    await going.demo.daemon.turn { $0.plugIns.keepsConnections = true }
+    let connections = try #require(going.model.plugIn("garden-helper")?.connections)
+    await going.model.remove("garden-helper", disconnecting: connections)
+    #expect(going.model.problem != nil && going.model.plugIn("garden-helper") != nil)
+    #expect(await going.fake.ended.isEmpty, "the plug-in stays while its connection does")
+    await going.demo.daemon.turn { $0.plugIns.keepsConnections = false }
+    await going.model.remove("garden-helper", disconnecting: connections)
+    #expect(await going.fake.ended == ["disconnect acc_seeds", "remove garden-helper"])
+    #expect(going.model.problem == nil && going.model.all?.isEmpty == true)
+  }
+
   // MARK: What the owner reads
 
   @Test func anUpdateNamesWhatItBringsAndTakes() async throws {
@@ -388,15 +419,27 @@ import XinuSync
 
   @Test func eachSaysInOneSentenceWhatTheBotsCanDo() {
     var one = FakePlugIns.garden
-    #expect(PlugInWords.sentence(one) == "What to sow, when to water, and what to do about slugs.")
+    let theirs = "Its maker says: "
+    #expect(
+      PlugInWords.sentence(one)
+        == theirs + "What to sow, when to water, and what to do about slugs.")
     one.description = "Plans the beds. Written over ten years."
-    #expect(PlugInWords.sentence(one) == "Plans the beds.")
+    #expect(PlugInWords.sentence(one) == theirs + "Plans the beds.")
     one.description = nil
     #expect(PlugInWords.sentence(one).hasPrefix("For sowing, watering"))
     one.items = Array(one.items.prefix(1))
-    #expect(PlugInWords.sentence(one) == "When each seed goes into the ground")
+    #expect(PlugInWords.sentence(one) == theirs + "When each seed goes into the ground")
     one.items = []
     #expect(PlugInWords.sentence(one) == "It says nothing about itself.")
+  }
+
+  @Test func whereItCameFromStandsOnThePageItself() {
+    let one = FakePlugIns.garden
+    #expect(
+      PlugInWords.cameFrom(one.source, one.git) == "Came from github.com/example/garden",
+      "its version stands in the technical details")
+    #expect(PlugInWords.from(one.source, one.git) == "github.com/example/garden, v1.0.0")
+    #expect(PlugInWords.cameFrom(nil, nil) == "Nobody knows any more where it came from")
   }
 
   @Test func whatItMayTouchIsSaidInPlainWords() {
@@ -416,6 +459,7 @@ import XinuSync
     for one in [FakePlugIns.garden, FakePlugIns.withUpdate, FakePlugIns.off("same_files")] {
       var words = [
         PlugInWords.card, PlugInWords.promise, PlugInWords.state(one), PlugInWords.short(one),
+        PlugInWords.removal(FakePlugIns.leanedOn), PlugInWords.cameFrom(one.source, one.git),
       ]
       words += PlugInWords.touches(one)
       words += PlugInWords.servers(one.items).map(PlugInWords.reaches)

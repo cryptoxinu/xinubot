@@ -89,10 +89,33 @@ import XinuSync
     let whole = Choices([room])
     #expect(whole.search(for: "garden") == nil)
     #expect(whole.places(now: .read, named: "garden.slack.com/archives/C1/p1").map(\.id) == ["C1"])
+    // A link means one conversation, and not another whose name holds its id.
+    #expect(whole.places(now: .read, named: "garden.slack.com/archives/C42").isEmpty)
 
     #expect(whole.isAnswered("garden", by: nil))
     #expect(!choices.isAnswered("garden", by: nil) && !choices.isAnswered("garden", by: "gar"))
     #expect(choices.isAnswered(" garden", by: "garden"))
+  }
+
+  @Test func aPersonIsFoundWithAnAtBeforeTheName() {
+    let dana = DemoConnections.conversation("D7", "Dana Reyes", "dm")
+    let choices = Choices([dana, DemoConnections.conversation("C1", "#garden")], incomplete: true)
+    for words in ["@dana", " @Dana Reyes ", "dana"] {
+      #expect(choices.places(now: .read, named: words).map(\.id) == ["D7"], "\(words)")
+    }
+    #expect(choices.search(for: "@dana") == "dana" && choices.search(for: "@d") == nil)
+    #expect(choices.isAnswered("@dana", by: "dana"))
+  }
+
+  /// "No conversation has this name" would be untrue where the Mac has not gone through all of them.
+  @Test func aSearchThatIsCutOffSaysSo() async throws {
+    let scene = try await partialScene(isCut: true)
+    let flow = scene.flow(.detail, id: DemoConnections.chat)
+    await flow.lookAtConversations()
+    await flow.search("zoo garden", after: .zero)
+    #expect(flow.searched == "zoo garden" && flow.isSearchCut)
+    await flow.search("z", after: .zero)
+    #expect(!flow.isSearchCut)
   }
 
   @Test func theOneThatIsMeantStaysAboveTheRowLimitWithoutLosingTitleMatches() {
@@ -109,13 +132,13 @@ import XinuSync
   private let list = "/accounts?choices=\(DemoConnections.chat)"
   private let lookup = "/accounts?choices=\(DemoConnections.chat)&conversation=zoo%20garden"
 
-  private func partialScene() async throws -> ConnectionsScene {
+  private func partialScene(isCut: Bool = false) async throws -> ConnectionsScene {
     let scene = try await ConnectionsScene(in: .scene("connections_chat"))
     var answer = try #require(scene.model.answer)
     answer.choicesIncomplete = true
     answer.choices = [DemoConnections.conversation("C1", "#team-c42")]
     let partial = try JSONEncoder().encode(answer)
-    answer.choicesIncomplete = nil
+    answer.choicesIncomplete = isCut ? true : nil
     answer.choices = [DemoConnections.conversation("C42", "#zoo garden")]
     let exact = try JSONEncoder().encode(answer)
     await scene.demo.daemon.turn { [list, lookup] daemon in
