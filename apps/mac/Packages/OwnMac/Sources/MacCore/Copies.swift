@@ -25,10 +25,14 @@ public struct GuestFolder: Sendable {
   private static let unfinished = ".new-"
   private static let gone = ".deleting-"
 
-  public enum State: Equatable, Sendable { case absent, unfinished, damaged, complete }
+  /// `unpublished`: the guest was made whole and only its last steps are missing. `sweep` does them.
+  public enum State: Equatable, Sendable {
+    case absent, unfinished, unpublished, damaged, complete
+  }
 
   public var state: State {
     if isMade { return .complete }
+    if isUnpublished { return .unpublished }
     var info = stat()
     guard lstat(path(root), &info) == 0 else { return errno == ENOENT ? .absent : .damaged }
     guard info.st_mode & S_IFMT == S_IFDIR,
@@ -36,6 +40,14 @@ public struct GuestFolder: Sendable {
       names.allSatisfy({ $0 == fresh.lastPathComponent || $0 == image.lastPathComponent })
     else { return .damaged }
     return .unfinished
+  }
+
+  /// `finish` alone makes the folder of the copies before there is a live set, and only of a guest that is whole and off.
+  private var isUnpublished: Bool {
+    let ours = [fresh, image, copies].map(\.lastPathComponent)
+    let setup = CopyName.setup.rawValue
+    return !exists(live) && isWhole(fresh) && isFolder(copies)
+      && holdsOnly(ours, root) && holdsOnly([setup, Self.unfinished + setup], copies)
   }
 
   public let root: URL
@@ -140,7 +152,8 @@ public struct GuestFolder: Sendable {
     try makeFolder(fresh)
   }
 
-  /// The guest is made and off. Its copy `setup` comes first, so a guest that stands always has one.
+  /// The guest is made and off. Its copy `setup` comes first, so a guest that stands always has one. Cut short, it can be
+  /// called once more.
   public func finish() throws {
     guard isWhole(fresh), !exists(live) else { throw CopyFault.notWhole }
     if exists(image) { try FileManager.default.removeItem(at: image) }
@@ -182,7 +195,8 @@ public struct GuestFolder: Sendable {
   }
 
   /// What was cut short in the folder of the guests: a delete, a copy, or the making of a guest that never stood. Gives the
-  /// names of those guests. One that stands, or that somebody has damaged, is left alone.
+  /// names of those guests. One that was made whole gets its last steps. One that stands, or that somebody has damaged, is
+  /// left alone.
   @discardableResult
   public static func sweep(
     _ vm: URL, removeLogin: (String) throws -> Void = { _ in }
@@ -209,6 +223,7 @@ public struct GuestFolder: Sendable {
         case .unfinished:
           try guest.delete(removeLogin: removeLogin)
           spaces.append(name)
+        case .unpublished: try guest.finish()
         case .complete: try guest.clean()
         case .absent, .damaged: break
         }
@@ -268,6 +283,16 @@ public struct GuestFolder: Sendable {
       return lstat(path(folder.appending(path: part)), &info) == 0
         && info.st_mode & S_IFMT == S_IFREG
     }
+  }
+
+  private func isFolder(_ url: URL) -> Bool {
+    var info = stat()
+    return lstat(path(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+  }
+
+  private func holdsOnly(_ names: [String], _ folder: URL) -> Bool {
+    let there = try? FileManager.default.contentsOfDirectory(atPath: path(folder))
+    return there?.allSatisfy(names.contains) ?? false
   }
 
   private func exists(_ url: URL) -> Bool {

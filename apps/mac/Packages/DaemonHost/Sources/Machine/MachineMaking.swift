@@ -173,10 +173,16 @@ extension MachineKeeper {
     return .not(.closed)
   }
 
-  /// Nothing of it stays, no file and no password. What cannot be removed now is looked for again.
+  /// Nothing of it stays, no file and no password, unless it was whole already and only its last steps are missing. What
+  /// cannot be done now is looked for again.
   private func forget(_ files: GuestFolder) {
-    guard files.state == .unfinished else { return }
-    do { try files.delete(removeLogin: removeLogin) } catch {
+    do {
+      switch files.state {
+      case .unfinished: try files.delete(removeLogin: removeLogin)
+      case .unpublished: try files.finish()
+      case .absent, .damaged, .complete: return
+      }
+    } catch {
       cleared = nil
       cleanupPending = true
     }

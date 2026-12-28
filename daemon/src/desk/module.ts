@@ -43,7 +43,9 @@ const FAILURES_KEY = 'own_mac_failures';
 const MEASURED_MB: readonly number[] = [];
 /**
  * Whether this version makes a guest, whatever was signed. It stays off until the second audit has read how one is made,
- * stopped and cleaned away (CHANGES 1218).
+ * stopped and cleaned away (CHANGES 1218), and until the shipping programs have done it on the Mac that Xinu Host lives on:
+ * a guest was made and started there, and it came back whole after each of three kills, of the daemon, of `xinu-vm` and of
+ * the keeper (CHANGES 1819).
  */
 const MAKING_IS_OPEN = false;
 /** How the card of a purge calls it. */

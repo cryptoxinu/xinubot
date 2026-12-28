@@ -229,19 +229,18 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
+        unrecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
         // The daemon may have ended because its volume went away.
         beforeStart: { mac.closedVolume?.sentence ?? restore.beforeStart() }, run: parts.run,
         table: parts.table, clock: parts.clock))
   }
 
-  /// This process, so that Stop finds it.
-  private static func writeDown(_ parts: Parts) -> Bool {
-    let pid = getpid()
-    guard case .there(let facts) = parts.table.look(pid) else { return false }
-    let record = ProcessRecord(
-      pid: pid, facts, role: "host", group: false, boot: parts.table.boot())
-    return (try? parts.run.add(record)) != nil
+  /// This process, so that Stop finds it. Why that failed, or nil.
+  private static func writeDown(_ parts: Parts) -> Unrecorded? {
+    do throws(Unrecorded) {
+      _ = try parts.run.add(pid: getpid(), role: "host", group: false, parts.table)
+      return nil
+    } catch { return error }
   }
 
   /// Writes itself down for Stop, looks at the Mac once, and starts the daemon unless the owner stopped it.
