@@ -776,6 +776,36 @@ test('executor.found: the card says what alone was compared, for what was not is
   }
 });
 
+for (const [compared, wordsOf, card] of [
+  ['text', /of its text alone/, /compared the text alone/],
+  ['cells', /of its cells alone/, /compared the cells alone/],
+  ['own', /of its own places alone/, /something beside them/],
+] as const) {
+  test(`executor.unseen: partial answers keep the comparison of ${compared} now and later`, async (t) => {
+    const does = (): ToolResult =>
+      words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
+    const found = (): Promise<LookedUp> => Promise.resolve({ state: 'applied', ref: { part: true, compared } });
+    const { x, result, w } = await approved(t, 'external_effect', does, found);
+    const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+    const later = x.store.readTx((r) => standing(r, x.action(id)));
+    for (const told of [result ?? words(''), later]) {
+      assert.match(textIn(told), /only a part of it is there/);
+      assert.match(textIn(told), wordsOf);
+    }
+    await w.end();
+  });
+
+  test(`executor.found: a partial card keeps the comparison of ${compared}`, async (t) => {
+    const { x, w, ends, codes } = await lookedUp<LookedUp>(t);
+    await w.end();
+    await ends({ state: 'applied', ref: { part: true, compared } });
+    assert.deepEqual(codes(), ['outcome_not_done']);
+    const text = String(x.cards('notice')[0]?.body['text']);
+    assert.match(text, /was done only in part/);
+    assert.match(text, card);
+  });
+}
+
 test('executor.found: another run at work in the thread hears it as well, and the owner has one card', async (t) => {
   const { x, w, ends, codes, newsOf } = await lookedUp<'not_applied'>(t);
   await w.end();
