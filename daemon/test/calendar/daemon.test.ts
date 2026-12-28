@@ -141,11 +141,11 @@ test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done a
     const event = { begins: [`on ${day} at 7`], invites: 'invite him' };
     return says(JSON.stringify({ ordered: true, message, ...quoted, ...event }));
   };
-  const create = (title: string, notes?: string) => (): Turn =>
-    use('calendar', 'create', {
-      ...{ title, start: { at: `${date.toString()}T19:00` }, attendees: ['Sam Reed'] },
-      ...(notes === undefined ? {} : { notes }),
-    });
+  function create(title: string, notes?: string): () => Turn {
+    const start = { at: `${date.toString()}T19:00` };
+    const fields = { title, start, attendees: ['Sam Reed'], ...(notes === undefined ? {} : { notes }) };
+    return () => use('calendar', 'create', fields);
+  }
   next.push(create('Dinner with Sam'), reads, () => says('It is in, and Sam is invited.'));
   const words = `Put dinner with Sam on ${day} at 7 and invite him`;
   assert.equal(
@@ -164,7 +164,8 @@ test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done a
   assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
 
   const notes = 'Bring cake';
-  next.push(create('dinner with Sam', notes), () => reads(notes), () => says('Sam is invited.'));
+  const readNote = (): Turn => reads(notes);
+  next.push(create('dinner with Sam', notes), readNote, () => says('Sam is invited.'));
   const detailed = marked.replace('and invite', `with notes: “${notes}” and invite`);
   assert.equal(await d.ask(await d.thread(), detailed), 'succeeded');
   assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
