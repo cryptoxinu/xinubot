@@ -6,8 +6,10 @@ public protocol SpeechInput: Sendable {
   func availability(for locale: Locale) async -> SpeechAvailability
   /// From 0 to 1. It ends when the model is there.
   func installAssets(for locale: Locale) -> AsyncThrowingStream<Double, any Error>
-  func start(locale: Locale) async throws -> AsyncThrowingStream<TranscriptUpdate, any Error>
-  /// Lets go of the microphone at once and gives the final text.
+  /// Opens the microphone only if the owner still wants it by then, and throws if not.
+  func start(locale: Locale, for wish: TalkWish) async throws
+    -> AsyncThrowingStream<TranscriptUpdate, any Error>
+  /// Lets go of the microphone at once and gives the final text. It throws when some of the words never became final.
   func finish() async throws -> String
   /// Lets go of the microphone and forgets what was said.
   func cancel() async
@@ -78,19 +80,42 @@ public protocol AudioSessionController: Sendable {
   /// Other sound becomes quieter for as long as a reply is read.
   func beginSpeaking() async
   func endSpeaking() async
-  /// Only the owner hears it. False whenever the system cannot tell.
-  var privateRoute: Bool { get }
+  /// Where sound comes out now.
+  var way: SoundWay { get }
+  /// The device and its socket, by a name that is another one after each change.
+  var route: String { get }
+  /// The app is locked or behind another one, or the owner's data cannot be read now.
+  var isAway: Bool { get }
   /// The microphone belongs to a call.
   var isInCall: Bool { get }
   /// Another stream for each that asks.
   var events: AsyncStream<AudioEvent> { get }
 }
 
+/// Where sound comes out, as far as the system can say.
+public enum SoundWay: Sendable, Equatable {
+  /// Only the owner hears it.
+  case headphones
+  /// The system says the same of headphones and of a loudspeaker of this kind. Whether it is worn only the owner knows.
+  case unsure(SoundDevice)
+  /// Others may hear it. So it is also whenever nothing is known.
+  case open
+}
+
+public struct SoundDevice: Sendable, Equatable {
+  /// The same each time it connects.
+  public let id: String
+  /// As the owner knows it. It is shown and written down nowhere.
+  public let name: String
+
+  public init(id: String, name: String) { (self.id, self.name) = (id, name) }
+}
+
 public enum AudioEvent: Sendable, Equatable {
   /// A call, an alarm or another app took the sound.
   case interrupted
-  /// Another app is in front. Nobody listens on, and a reply is read to its end.
-  case leftFront
+  /// The app went away: a lock, another app in front, sleep. It is quiet at once, and nothing is read later.
+  case away
   /// It comes out somewhere else now.
   case routeChanged
   /// Another microphone, and it may go on.
@@ -121,4 +146,23 @@ public final class AudioEvents: Sendable {
     }
     return stream
   }
+}
+
+/// Why the app is away. Several reasons can hold at once, and each ends by itself.
+public final class Away: Sendable {
+  public enum Reason: Sendable { case behind, locked, asleep, otherAccount }
+  private let reasons = Mutex<Set<Reason>>([])
+  private let events: AudioEvents
+
+  public init(_ events: AudioEvents) { self.events = events }
+
+  public var isAway: Bool { reasons.withLock { !$0.isEmpty } }
+
+  public func begins(_ reason: Reason) {
+    _ = reasons.withLock { $0.insert(reason) }
+    events.tell(.away)
+  }
+  public func ends(_ reason: Reason) { _ = reasons.withLock { $0.remove(reason) } }
+  /// The app is in front again, which the system lets nobody be who is locked out or asleep.
+  public func returns() { reasons.withLock { $0 = [] } }
 }

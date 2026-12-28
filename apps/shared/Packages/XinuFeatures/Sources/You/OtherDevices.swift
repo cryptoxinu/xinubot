@@ -131,6 +131,8 @@ struct RemoveDeviceContent: View {
     }
     .disabled(model.isBusy)
     left.disabled(model.isBusy)
+    if let count = model.onlyThere, count > 0 { hidden(count) }
+    if model.isNotCounted { notCounted }
     if let problem = model.problem {
       NoteLine(
         symbol: "exclamationmark.triangle", text: Text(verbatim: problem), tint: Tint.danger
@@ -166,6 +168,28 @@ struct RemoveDeviceContent: View {
         ) { model.toggleWork() }
       }
     }
+  }
+
+  /// Said before it goes: afterwards nobody could know what is missing.
+  private func hidden(_ count: Int) -> some View {
+    card {
+      CardHead(
+        Text(verbatim: VaultWords.onlyThere(count)),
+        line: Text(verbatim: VaultWords.afterRemoval(count)))
+    }
+    .accessibilityElement(children: .combine).accessibilityIdentifier("remove.vault")
+  }
+
+  /// It may go all the same: a lost device does not wait for a number.
+  private var notCounted: some View {
+    card {
+      CardHead(
+        Text("What only it can see"),
+        line: Text(verbatim: VaultWords.notCounted(on: "that device")))
+      WordButton("Look again", .ink, id: "remove.vault.again") { Task { await model.load() } }
+        .frame(minHeight: Size.touch)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("remove.vault.unknown")
   }
 
   private func row(_ one: DeviceWork) -> some View {

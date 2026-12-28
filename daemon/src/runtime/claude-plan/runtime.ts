@@ -46,6 +46,7 @@ import {
   textPart,
   withVolatile,
 } from '../history.ts';
+import { PLAN_BUSY, PLAN_BUSY_WAIT_MS } from '../../engine/plan-busy.ts';
 import { NONE } from '../../tools/labels.ts';
 import { refOf } from '../../tools/outcome.ts';
 import type { Resumed } from '../../tools/types.ts';
@@ -68,7 +69,7 @@ import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
 import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
 import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
-import { closeSignInCards, openSignInCards } from './sign-in-cards.ts';
+import { closeSignInCards, signInCardReaches } from './sign-in-cards.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
@@ -561,6 +562,35 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
   }
 
+  /**
+   * The owner-first wait (R-637 point 5). A run the owner did not start, whose work a leave would otherwise cover on this
+   * plan sign-in, must NOT draw on it while the owner himself is working or waiting on that very sign-in. Before the turn
+   * is begun — so the owner's message is not consumed and no approved call is marked delivered (the same care as a call
+   * that still waits, EN-31) — it parks as a real `needs_owner`, needs `limit`, ref `plan_busy`: no card, no push, nothing
+   * that says the owner must act. It goes on when the sign-in comes free (oldest waiter first, the engine decides) or when
+   * the owner writes in its thread. A total deadline counted from its FIRST wait, never renewed across the running
+   * interludes between waits, sends it down its chain this turn instead (never `out_of_budget`). Null: go on as usual.
+   */
+  #planBusyWait(ctx: RunContext): RuntimeEvent | null {
+    const leaves = this.#deps.planLeaves;
+    // A turn already holding its reservation proceeds; an exempt owner turn and a foreign-origin run never wait on a leave.
+    if (leaves === undefined || this.#planTurn !== null || isOwnersTurn(ctx.run)) return null;
+    if (ctx.run.origin !== 'owner') return null;
+    const account = this.#here().plan.profile;
+    // Only a run a leave would actually carry waits; one with no leave falls to its chain the ordinary way (no_leave).
+    if (!leaves.probe({ id: ctx.run.id, attended: ctx.run.attended }, account)) return null;
+    if (!leaves.ownerBusy(account, ctx.run.id)) return null;
+    const until = leaves.beginWait(ctx.run.id, account) + PLAN_BUSY_WAIT_MS;
+    if (this.#deps.clock.now() >= until) {
+      // The wait has run its whole span and the owner is STILL on the sign-in. The run does not take the plan out from
+      // under him: it drops the mark and falls to its chain this turn — the next model, or an end with the reason on an
+      // empty chain (`provider_not_allowed`, never `out_of_budget`), not a reservation beside the owner.
+      leaves.dropWait(ctx.run.id);
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal('waits')) };
+    }
+    return { type: 'waiting', needs: 'limit', stepId: ctx.run.id, ref: PLAN_BUSY, expiresAt: until };
+  }
+
   #policy(ctx: RunContext): ContextPolicy {
     const { labels } = this.#deps.labels.read(ctx.run.threadId);
     return contextPolicy(labels, ctx.run.space);
@@ -654,6 +684,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
         yield { type: 'done', reason: 'end' };
         return;
       }
+    }
+
+    // A run the owner did not start waits here, before anything is consumed, while the owner is on its plan sign-in
+    // (R-637 point 5): it takes neither the owner's message nor the resumed results, so its follow-up is never lost.
+    const busy = this.#planBusyWait(ctx);
+    if (busy !== null) {
+      yield busy;
+      return;
     }
 
     // Before a child is opened, which would only wait, and before the step is kept, so that its tools stand right behind it.
@@ -1090,7 +1128,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // signed plan-only: with the lapse first, a crash leaves the OLD identity and the lapse, so the next turn sees the
     // swap again and the plan stays held until the owner signs afresh; with the remember first, a crash would store the
     // new login with the old signed yes still in force and run it without a fresh choice.
-    if (swapped) this.#lapseBilling(plan.profile, 'the signed-in account changed');
+    if (swapped) this.#lapseBilling(plan.profile, 'the signed-in account changed', 'sign_in');
     // Remember the new identity even on a swap, so a later swap back is seen as a change too.
     if (account !== null) {
       this.#account = account;
@@ -1201,10 +1239,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary });
   }
 
-  /** Lapse the signed plan-only billing for this sign-in, so the next turn uses the owner's next model (LN-4). */
-  #lapseBilling(profile: string, why: string): void {
+  /**
+   * Lapse the signed plan-only billing for this sign-in, so the next turn uses the owner's next model (LN-4), and take
+   * back any leave that ran unattended work on this plan: the vendor refusing the plan, or the account having been
+   * swapped under it, ends the leave with one notice (R-637 point 14). `by` is what the leave records; `cause` is what
+   * the owner is told.
+   */
+  #lapseBilling(profile: string, why: string, by: 'vendor' | 'sign_in' = 'vendor'): void {
     const lapse = this.#deps.reportBillingLapsed;
     if (lapse !== undefined) lapse({ provider: this.#deps.admit.subscriptionProvider, profile }, why);
+    // The vendor refusing the plan is a stop the owner is not present for, so `end` tells him once; a swap (by 'sign_in')
+    // is the owner's own act in the app, which the thrown answer already reports, so `end` leaves it silent.
+    this.#deps.planLeaves?.end(profile, by);
   }
 
   #onToolFinished(report: ToolReport): void {
@@ -1257,13 +1303,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   /**
-   * Show or clear the owner's sign-in card for this sign-in (LN-7). On a lost sign-in a single `sign_in` card goes up
-   * for the account — the same error on every message does not pile up a second, and a second talk on the same sign-in
-   * does not either, since a sign-in is lost for the account, not for one thread: the dedup is by the account's open
-   * card across every thread. On the next good answer every open card for the account is superseded, wherever it sits,
-   * and the breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon
-   * made this card for a model before (audit N17, "on any lane"); the card is created in the thread that first met the
-   * lost sign-in.
+   * Show or clear the owner's sign-in card for this sign-in (LN-7, A1). On a lost sign-in a single `sign_in` card goes up
+   * for the account — the same error on every message does not pile up a second, and a second talk of the SAME audience
+   * does not either, since a sign-in is lost for the account, not for one thread. But the dedup is by audience, not
+   * across every thread: a card raised in a talk private to one device is never seen in a shared space, so a talk of
+   * another audience that meets the same lost sign-in still gets its own prompt (`signInCardReaches`), telling it nothing
+   * of the private talk. On the next good answer every open card for the account is superseded, wherever it sits, and the
+   * breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon made this
+   * card for a model before (audit N17, "on any lane"); the card is created in the thread that met the lost sign-in.
    */
   #settleSignIn(turn: Turn, lost: boolean): void {
     const { spec, plan } = this.#here();
@@ -1280,12 +1327,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
         true);
     turn.ctx.commit((t) => {
       if (lost) {
-        if (openSignInCards(t, accountId).length === 0)
+        if (!signInCardReaches(t, accountId, spec.threadId))
           t.putCard({
             ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
             ...{
               labels: NONE,
-              body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' },
+              body: {
+                ...{ accountId, of: 'model_plan' as const },
+                reason: this.#signInError ?? 'the sign-in is no longer good',
+              },
             },
           });
       } else if (mayClearCard) closeSignInCards(t, accountId);

@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// After a restore or a new value, the owner can keep asking for one item or renew “Always” for the checked ones.
+/// After a restore, a new value or the end of the device that approved it, the owner can keep asking for one item or renew “Always” for the checked ones.
 public enum VaultTurnOn: Surface {
   public static let id = "vault.turn_on"
   public static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View
@@ -27,7 +27,9 @@ private struct TurnOnSheet: View {
 
   private func review(for desk: VaultDesk?) -> TurnOnView {
     let items = desk.map { desk in desk.content.wereAlways.compactMap(desk.item) } ?? []
-    let why = VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
+    let why = VaultCall.Why(
+      items.map(\.id), renewed: desk?.content.renewed ?? [],
+      deviceGone: desk?.content.deviceGone ?? [])
     return TurnOnView(
       items: items, left: left, unticked: unticked, why: why, problem: problem,
       name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking,
