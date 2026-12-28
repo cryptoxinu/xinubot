@@ -9,6 +9,8 @@ import type {
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { isSafer } from './classes.ts';
+import { homeName } from './far/where.ts';
+import { inHouse } from './far/words.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
@@ -85,13 +87,20 @@ export interface CardParts {
   /** What the run had read from outside when its bot asked for this, as on the card of an approval. */
   taintSource?: string;
 }
+/** The name of the house elsewhere that all of it is in, unless the sentence says it already. */
+function whereOf(r: Reader, parts: readonly PartRow[], line: string): string {
+  const home = parts[0]?.home;
+  if (home === undefined || parts.some((p) => p.home !== home)) return '';
+  const name = inHouse(homeName(r, home));
+  return line.includes(name.slice(0, -2)) ? '' : name;
+}
 /** The card and what it is made of: names of devices are in it, so it carries their labels. */
 export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels; fallback: string } {
   const all = readParts(r);
   const parts = c.parts.flatMap((id) => all.find((p) => p.id === id) ?? []);
   const rooms = readRoomRows(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
-  const line = c.line.slice(0, LONGEST);
+  const line = `${whereOf(r, parts, c.line)}${c.line}`.slice(0, LONGEST);
   return {
     // For an app that does not know the kind yet.
     fallback: line,

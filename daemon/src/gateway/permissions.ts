@@ -263,6 +263,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /computers': 'read',
   'POST /computers/{id}/start': 'write',
   'POST /computers/{id}/stop': 'write',
+  'GET /nodes': 'read',
   'GET /house': 'read',
   'POST /house/act': 'write',
   'POST /house/read': 'write',

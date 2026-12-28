@@ -148,6 +148,12 @@ export interface ActsOptions {
   moved: (part: string) => void;
   /** When the server was last away. */
   up: () => Pick<UpRecord, 'known'> | null;
+  /** Of a house elsewhere: whether its things are reached now, and else why not, in one sentence. */
+  far?: (home: string) => Far;
+}
+export interface Far {
+  reach: Keeper['reach'];
+  words: string;
 }
 
 /** Switches things, and keeps what they are: each value with its age, who said it, and who made it so. */
@@ -293,7 +299,9 @@ export class Acts {
     if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
     // The account of a maker is reached from anywhere, and one thing at home by a program that starts when it is asked for.
     const isCut = part.via === undefined || (part.via.isNear === true && o.reach !== 'lost');
-    if (o.reach !== 'here' && isCut) return { result: 'away', words: AWAY[o.reach] };
+    const far = part.home === undefined ? undefined : this.#o.far?.(part.home);
+    const reach = part.home === undefined ? o.reach : (far?.reach ?? 'lost');
+    if (reach !== 'here' && isCut) return { result: 'away', words: far?.words ?? AWAY[reach] };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 
@@ -678,10 +686,13 @@ export class Acts {
   /**
    * The program alone is gone: what goes through the account of a maker goes on. `away`: the server is in no home now, so
    * what a connector reaches there goes with it. `moved`: it is in another home, whose own program starts by itself.
+   * `home`: all of that is said of a house elsewhere, and touches no other one.
    */
-  dropHome(t: Tx, why: 'lost' | 'away' | 'moved'): void {
+  dropHome(t: Tx, why: 'lost' | 'away' | 'moved', home?: string): void {
     const isHome = ({ part }: Pending): boolean => {
-      const via = readPart(t, part)?.via;
+      const row = readPart(t, part);
+      if (row?.home !== home) return false;
+      const via = row?.via;
       return via === undefined ? why !== 'moved' : via.isNear === true && why !== 'lost';
     };
     for (const p of [...this.#pending.values()]) if (isHome(p)) this.#settleIn(t, p, 'no_answer');

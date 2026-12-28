@@ -45,6 +45,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { nodesModule } from './nodes/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
@@ -123,6 +124,8 @@ export const modules = (o: {
   browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: whether a further Mac may help, in the place of the switch in `nodes/open.ts`. */
+  helpers?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
@@ -173,6 +176,15 @@ export const modules = (o: {
     { module: taskRulesModule() },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
+    // The further Macs of the owner (L30), before the house, which one of them can be in.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: nodesModule(o.helpers === undefined ? {} : { isOpen: o.helpers }),
+            whenPaused: true as const,
+          },
+        ]
+      : []),
     // A switch on the wall and its tile stay in step while the bots are paused.
     ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: skillsModule({ folder: o.dir.root }) },

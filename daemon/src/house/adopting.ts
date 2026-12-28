@@ -1,5 +1,6 @@
 import type { DeviceId, HouseKind, HouseLimits, HouseLink, HouseReach, PartId } from '@xinu/proto';
 import type { Paired, PairedDevice, PairedPart } from '@xinu/proto/house';
+import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
 import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
@@ -16,13 +17,21 @@ export interface Adopted {
   gone: string[];
 }
 
-/** Makes the rows what the program says is ours. What the owner has set himself stays: a name, a room, an order. */
-export function adopt(t: Tx, { link, devices, isPart }: Paired, o: { now: number; newId: NewId }): Adopted {
-  const { now } = o;
+/**
+ * Makes the rows what the program says is ours. What the owner has set himself stays: a name, a room, an order. `home`: the
+ * program is that of a house elsewhere, and speaks of the things of that house alone.
+ */
+export function adopt(
+  t: Tx,
+  { link, devices, isPart }: Paired,
+  o: { now: number; newId: NewId; home?: string },
+): Adopted {
+  const { now, home } = o;
+  if (home !== undefined) mustBeThere(t, { link, devices }, home);
   t.prepare(
-    `INSERT INTO house_links (id, driver, kind, name, reach, reach_since, added_at, created_at)
-     VALUES (?1, ?2, ?3, ?4, 'ok', ?5, ?5, ?5) ON CONFLICT (id) DO UPDATE SET name = excluded.name`,
-  ).run([link.id, link.driver, link.kind, shownText(link.name), now]);
+    `INSERT INTO house_links (id, driver, kind, name, reach, reach_since, added_at, created_at, home)
+     VALUES (?1, ?2, ?3, ?4, 'ok', ?5, ?5, ?5, ?6) ON CONFLICT (id) DO UPDATE SET name = excluded.name`,
+  ).run([link.id, link.driver, link.kind, shownText(link.name), now, home ?? null]);
   const before = new Set(readParts(t).map((p) => p.id));
   for (const d of devices) putDevice(t, d, { link: link.id, driver: link.driver }, o);
   const parts = readParts(t);
@@ -48,9 +57,28 @@ export function adopt(t: Tx, { link, devices, isPart }: Paired, o: { now: number
     for (const row of t.prepare('SELECT id FROM house_devices WHERE link_id = ?').all([link.id]))
       if (!own.has(String(row['id'])))
         t.prepare('DELETE FROM house_devices WHERE id = ?').run([row['id'] as string]);
-  noteFirst(t, now);
+  if (home === undefined) noteFirst(t, now);
   const added = parts.filter((p) => !before.has(p.id));
   return { link, added, gone: gone.map((p) => p.id) };
+}
+
+/**
+ * Another Mac says which things it has, and that is no word on a thing of any other house: one that names the id of such a
+ * one is refused as a whole, before anything is written.
+ */
+function mustBeThere(t: Tx, { link, devices }: Pick<Paired, 'link' | 'devices'>, home: string): void {
+  const isOther = (sql: string, id: string, own: string): boolean => {
+    const row = t.prepare(sql).get([id]);
+    return row !== undefined && row['own'] !== own;
+  };
+  const isForeign =
+    isOther("SELECT ifnull(home, '') AS own FROM house_links WHERE id = ?", link.id, home) ||
+    devices.some(
+      (d) =>
+        isOther("SELECT ifnull(link_id, '') AS own FROM house_devices WHERE id = ?", d.id, link.id) ||
+        d.parts.some((p) => isOther('SELECT device_id AS own FROM house_parts WHERE id = ?', p.id, d.id)),
+    );
+  if (isForeign) throw new XinuError('conflict', 'a program named a thing of another house');
 }
 
 const noteFirst = (t: Tx, now: number): void =>
@@ -180,7 +208,12 @@ const isLongSilent = (p: PartRow, now: number): boolean =>
 
 /** Where a device hangs: on a link of the home, or on the account of its maker. */
 type From = { link: HouseLink['id']; driver: string } | { account: string; driver: string; ref: string };
-function putDevice(t: Tx, d: PairedDevice, from: From, o: { now: number; newId: NewId }): void {
+function putDevice(
+  t: Tx,
+  d: PairedDevice,
+  from: From,
+  o: { now: number; newId: NewId; home?: string },
+): void {
   const there = t.prepare('SELECT 1 AS n FROM house_devices WHERE id = ?').get([d.id]) !== undefined;
   const text = (s: string | undefined): string | null => (s === undefined ? null : shownText(s));
   if (there)
@@ -228,7 +261,9 @@ function roomFor(t: Tx, d: PairedDevice, o: Naming): string | null {
   const said = shownText(d.room ?? '');
   if (said !== '') return roomNamed(t, said, o).id;
   const names = d.parts.map((p) => ` ${asWords(p.name)} `);
-  const fits = readRooms(t).filter((r) => names.some((n) => n.includes(` ${asWords(r.name)} `)));
+  const fits = readRooms(t).filter(
+    (r) => r.home === o.home && names.some((n) => n.includes(` ${asWords(r.name)} `)),
+  );
   return fits.sort((a, b) => b.name.length - a.name.length)[0]?.id ?? null;
 }
 /** `by`: the owner, or the account or the link whose word it is. */
@@ -236,20 +271,25 @@ interface Naming {
   now: number;
   newId: NewId;
   by: string;
+  /** The house elsewhere in which the room is. Two houses can each have a kitchen. */
+  home?: string;
 }
-export function roomNamed(t: Tx, name: string, { by, newId, now }: Naming): RoomRow {
+export function roomNamed(t: Tx, name: string, { by, newId, now, home }: Naming): RoomRow {
   const rooms = readRoomRows(t);
-  const there = rooms.find((r) => asWords(r.name) === asWords(name));
+  const there = rooms.find((r) => r.home === home && asWords(r.name) === asWords(name));
   if (there !== undefined && (by !== OWNER || there.by === OWNER)) return there;
   if (there !== undefined) {
     // Once they have said the name it is theirs, as they write it.
     nameRoom(t, there.id, name);
     return { ...there, name, by };
   }
-  const room = { id: newId('rm'), name, order: Math.max(0, ...rooms.map((r) => r.order)) + 1, by };
-  t.prepare('INSERT INTO house_rooms (id, name, ord, created_at, name_by) VALUES (?, ?, ?, ?, ?)').run([
-    ...[room.id, room.name, room.order, now, by],
-  ]);
+  const room = {
+    ...{ id: newId('rm'), name, order: Math.max(0, ...rooms.map((r) => r.order)) + 1, by },
+    ...(home === undefined ? {} : { home }),
+  };
+  t.prepare(
+    'INSERT INTO house_rooms (id, name, ord, created_at, name_by, home) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run([...[room.id, room.name, room.order, now, by, home ?? null]]);
   return room;
 }
 export const nameRoom = (t: Tx, id: string, name: string): void =>

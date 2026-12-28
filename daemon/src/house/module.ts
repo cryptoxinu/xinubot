@@ -18,6 +18,7 @@ import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
 import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
 import { Describing } from './describing.ts';
+import { homeName } from './far/where.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide, NearSide } from './ports.ts';
@@ -95,7 +96,7 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
     name: 'house',
     core: false,
     requires: ['toolRegistry', 'labels'],
-    wants: ['connections'],
+    wants: ['connections', 'nodes'],
     wire(h) {
       let host = given ?? xinuHost(h);
       let isSimulated = false;
@@ -151,6 +152,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     live: (key, make) => h.optional('deltas')?.house(key, make),
     connections: () => h.port('connections'),
     up: () => h.optional('upRecord'),
+    nodes: () => h.optional('nodes'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
     onDropped: (t, slug) => copy(h, t, connectorFile(slug), null),
@@ -184,7 +186,11 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
       for (const ref of refs) await goesAgain(house, store(), ref);
     }),
   );
-  h.extend('devices', (d) => d.onDisowned(namedOfHouse));
+  h.extend('devices', (d) => {
+    d.onDisowned(namedOfHouse);
+    d.onRevoked((t, id, { approvalOnly }) => (approvalOnly ? undefined : house.homes.revoked(t, id)));
+  });
+  h.extend('nodes', (n) => n.onChange((id) => house.homes.changed(id)));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
   registerTurnHandler(
@@ -217,6 +223,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
       store().tx((t) => {
         keepHouseSmall(t, clock.now());
         helped.endOld(t);
+        house.homes.sweep(t);
         house.accounts?.dropUnused(t, clock.now() - UNUSED_MS);
         connectorFiles(h, t);
       }),
@@ -241,7 +248,11 @@ function rooms(h: Host, t: Tx): void {
   const home = h.optional('homeRepo');
   if (home === null) return;
   if (home.view(t) === null) return void afterFirstFiles(h);
-  const all = readRooms(t).map(({ name, order }) => ({ name, order }));
+  // Of a house elsewhere its name stands beside the room: each can have a kitchen.
+  const all = readRooms(t).map(({ name, order, home }) => ({
+    ...{ name, order },
+    ...(home === undefined ? {} : { house: homeName(t, home) }),
+  }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
   copy(h, t, ROOMS, text);
 }

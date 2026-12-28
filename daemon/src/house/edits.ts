@@ -98,9 +98,12 @@ export class Edits {
     changedPart(t, id);
   }
   #move(t: Tx, device: string, { room, newRoom }: Pick<HousePartPatch, 'room' | 'newRoom'>): string[] {
-    const o = { now: this.#o.clock.now(), newId: this.#o.newId, by: OWNER };
+    const home = homeOfDevice(t, device);
+    const at = home === null ? {} : { home };
+    const o = { now: this.#o.clock.now(), newId: this.#o.newId, by: OWNER, ...at };
     const id = newRoom === undefined ? (room ?? null) : roomNamed(t, nameOf(newRoom), o).id;
-    if (id !== null && !readRooms(t).some((r) => r.id === id))
+    // A thing at the lake stands in no room of another house.
+    if (id !== null && !readRooms(t).some((r) => r.id === id && (r.home ?? null) === home))
       throw new XinuError('invalid_argument', 'no such room in the house');
     t.prepare('UPDATE house_devices SET room_id = ? WHERE id = ?').run([id, device]);
     const parts = readParts(t).flatMap((p) => (p.device === device ? [p.id] : []));
@@ -112,11 +115,12 @@ export class Edits {
 
   patchRoom(t: Tx, id: string, p: Omit<HouseRoomPatch, 'clientOpId'>): Edited {
     const rooms = readRooms(t);
-    if (!rooms.some((r) => r.id === id)) throw new XinuError('not_found', 'no such room in the house');
+    const own = rooms.find((r) => r.id === id);
+    if (own === undefined) throw new XinuError('not_found', 'no such room in the house');
     const said: string[] = [];
     if (p.name !== undefined) {
       const name = nameOf(p.name);
-      if (rooms.some((r) => r.id !== id && asWords(r.name) === asWords(name)))
+      if (rooms.some((r) => r.id !== id && r.home === own.home && asWords(r.name) === asWords(name)))
         throw new XinuError('conflict', 'another room has this name');
       nameRoom(t, id, name);
       said.push(...this.#freed(t, name, {}));
@@ -274,3 +278,10 @@ function nameOf(given: string): string {
   if (name === '') throw new XinuError('invalid_argument', 'a name has at least one letter');
   return name;
 }
+/** The house elsewhere in which a device stands. Null: that of the server, or one of a maker's account. */
+const homeOfDevice = (r: Reader, device: string): string | null => {
+  const row = r
+    .prepare('SELECT l.home FROM house_devices d JOIN house_links l ON l.id = d.link_id WHERE d.id = ?')
+    .get([device]);
+  return typeof row?.['home'] === 'string' ? row['home'] : null;
+};

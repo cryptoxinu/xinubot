@@ -3,6 +3,9 @@ import { XinuError } from '../../errors.ts';
 import { worksByMode } from '../../policy/access.ts';
 import type { Clock } from '../../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { OWN } from '../far/where.ts';
+import { type OneHouse, chosen, housesIn, readIn } from '../far/which.ts';
 import type { House } from '../house.ts';
 import { type Value, isOfNow, stateOf } from '../model.ts';
 import { groupOf } from '../plays-with.ts';
@@ -46,21 +49,21 @@ export class MediaTalk {
 
   async handle(m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> {
     const { house, talk, clock } = this.#p;
-    const speakers = ctx.read((r) => readParts(r).filter(isSpeaker));
-    if (speakers.length === 0) return 'pass';
-    const said = ctx.read((r) => mediaSaid(m.words, house.view(r), new Set(speakers.map((p) => p.id))));
+    const all = ctx.read((r) => readParts(r).filter(isSpeaker));
+    if (all.length === 0) return 'pass';
+    const one = ctx.read((r) => this.#inOneHouse(r, m, all));
+    const [said, speakers] = one === null ? [null, []] : [one.means, one.speakers];
     const last = this.#lastIn(m.threadId);
     // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
     const isAlone = said?.isLoose === true && last === null;
     if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
     await this.#look(speakers);
+    const ids = new Set(speakers.map((p) => p.id));
+    const speakersNow = (r: Reader): PartRow[] => readParts(r).filter((p) => isSpeaker(p) && ids.has(p.id));
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
       return {
-        plan:
-          isAlone && !readParts(r).some((p) => isSpeaker(p) && isPlaying(p))
-            ? null
-            : planOf(said, readParts(r).filter(isSpeaker), last),
+        plan: isAlone && !speakersNow(r).some(isPlaying) ? null : planOf(said, speakersNow(r), last),
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
         isFree: worksByMode(r, { bot: m.bot }),
@@ -74,9 +77,32 @@ export class MediaTalk {
         if ('line' in plan) return talk.say(t, at, plan.line);
         if ('ask' in plan) return talk.which(t, at, plan.ask, { ability: 'media', value: plan.value });
         this.#remember(m.threadId, { ...plan.last, at: clock.now() });
+        if (one !== null) talk.last.keep(m.threadId, one.home);
         return talk.carry(t, at, plan.targets, { ...found, also: plan.also });
       },
     };
+  }
+
+  /** What is said, and the speakers of the one house of which it is said. Null: nobody can tell which house that is. */
+  #inOneHouse(
+    r: Reader,
+    m: FirstMessage,
+    all: readonly PartRow[],
+  ): { means: MediaSaid; speakers: PartRow[]; home: string } | null {
+    const { house, talk } = this.#p;
+    const speakersOf = ({ id }: OneHouse): PartRow[] => all.filter((p) => (p.home ?? OWN) === id);
+    const among = housesIn(house.view(r));
+    const { readings } = readIn(m.words, among, (said, h) => {
+      const there = speakersOf(h);
+      return there.length === 0 ? null : mediaSaid(said, h.view, new Set(there.map((p) => p.id)));
+    });
+    const row = r.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id]);
+    const one = chosen(r, readings, {
+      device: String(row?.['device_id']),
+      last: talk.last.in(m.threadId),
+    });
+    if (one === null) return null;
+    return { means: one.means, speakers: speakersOf(one.house), home: one.house.id };
   }
 
   #lastIn(thread: string): Last | null {

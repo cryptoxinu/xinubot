@@ -10,6 +10,18 @@ import type { Cause, Started, Target } from './acts.ts';
 import { type CardParts, type Happened, houseCard, setBackLine } from './cards.ts';
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { Doings, type Group, setBack, spaceOf } from './doing.ts';
+import { OWN } from './far/where.ts';
+import {
+  LastHouse,
+  type OneHouse,
+  type Reading,
+  chosen,
+  housesIn,
+  nameOfHouse,
+  readIn,
+  saidBefore,
+} from './far/which.ts';
+import { NOT_THERE_ANY_MORE, WHICH_HOUSE, notInIt } from './far/words.ts';
 import type { House } from './house.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import { WHICH, askFor, leftOut, saveLate, stillDo, together, wouldDo } from './words.ts';
@@ -25,7 +37,8 @@ export interface TalkParts {
   log: () => Logger;
   store: () => Store;
 }
-type Place = { threadId: string; runId?: string };
+/** `card`: the card that asked, which then says what came of it. */
+type Place = { threadId: string; runId?: string; card?: string };
 /** What a bot asks for by itself. `taintSource`: what its run had read from outside. */
 interface Asked extends Place {
   taintSource?: string;
@@ -35,37 +48,79 @@ interface Asked extends Place {
 export class HouseTalk {
   readonly #p: TalkParts;
   readonly #doings: Doings;
+  /** Which house each talk was last about. */
+  readonly last: LastHouse;
 
   constructor(p: TalkParts) {
     this.#p = p;
     this.#doings = new Doings(p);
+    this.last = new LastHouse(() => p.clock.now());
   }
 
   // The words of the owner.
 
   /** Order 20 of the turn handlers: a sentence that is read in full is carried out with no model (rule 26). */
   handle(m: FirstMessage, ctx: HandlerContext): HandlerAnswer {
-    const { house, clock } = this.#p;
+    const { clock } = this.#p;
     const found = ctx.read((r) => {
-      const view = house.view(r);
-      const command = view.parts.length === 0 ? null : houseCommands.read(m.words, view, 'en');
-      if (command === null) return null;
+      const readings = this.#readings(r, m.words);
+      const [first] = readings;
+      if (first === undefined) return null;
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
+      const device = String(row?.['device_id']);
       return {
-        command,
-        cause: `you:${String(row?.['device_id'])}` as const,
+        readings,
+        one: isSame(readings) ? first : chosen(r, readings, { device, last: this.last.in(m.threadId) }),
+        cause: `you:${device}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
         isFree: worksByMode(r, { bot: m.bot }),
       };
     });
     if (found === null) return 'pass';
     const at = { threadId: m.threadId, runId: m.runId };
-    return { handled: (t) => void this.#carryOut(t, found.command, at, found) };
+    const { one } = found;
+    if (one === null)
+      return { handled: (t) => void this.#askWhere(t, at, { message: m.id, among: found.readings }) };
+    return {
+      handled: (t) => {
+        this.last.keep(m.threadId, one.house.id);
+        this.#carryOut(t, one, at, found);
+      },
+    };
+  }
+
+  /** What the words mean in each house in which they mean something. Mostly there is one house. */
+  #readings = (r: Reader, words: string): Reading<Command>[] =>
+    readIn(words, housesIn(this.#p.house.view(r)), (said, { view }) =>
+      view.parts.length === 0 ? null : houseCommands.read(said, view, 'en'),
+    ).readings;
+
+  /** One short question, and only when neither his words nor where he is tell it (R-683, point 6). */
+  #askWhere(t: Tx, at: Place, { message, among }: { message: string; among: readonly Reading<Command>[] }) {
+    const homes = among.map(({ house: { id, name } }) => ({ ...(id === OWN ? {} : { home: id }), name }));
+    this.#put(t, at, {
+      line: WHICH_HOUSE,
+      parts: [],
+      ask: { kind: 'house', message, homes, parts: [], set: [] },
+    });
+  }
+  /** He has said which house: his own words count again, for that one, and the same card says what came of it. */
+  #inHouse(t: Tx, card: CardRecord, message: string, { home, cause }: { home: string; cause: Cause }) {
+    const end = (line: string): { final: HouseCard } => ({ final: { line, parts: [] } });
+    const words = saidBefore(t, message);
+    if (words === null) return end(NOT_THERE_ANY_MORE);
+    const one = this.#readings(t, words).find((x) => x.house.id === home);
+    if (one === undefined) return end(notInIt(nameOfHouse(t, home)));
+    const row = t.prepare('SELECT bot FROM threads WHERE id = ?').get([card.threadId]);
+    this.last.keep(card.threadId, home);
+    const at = { threadId: card.threadId, card: card.id };
+    this.#carryOut(t, one, at, { cause, age: 0, isFree: worksByMode(t, { bot: String(row?.['bot']) }) });
+    return 'stays' as const;
   }
 
   #carryOut(
     t: Tx,
-    c: Command,
+    { means: c, house }: Reading<Command>,
     at: Place,
     { cause, age, isFree }: { cause: Cause; age: number; isFree: boolean },
   ): void {
@@ -77,7 +132,8 @@ export class HouseTalk {
     }
     const isLate = age > FRESH_MS;
     if (c.do === 'save') {
-      const line = isLate ? saveLate(c.name, age) : this.#p.house.edits.saveScene(t, c.name).words;
+      const only = lightsOf(house);
+      const line = isLate ? saveLate(c.name, age) : this.#p.house.edits.saveScene(t, c.name, only).words;
       this.#put(t, at, { line, parts: [] });
       return;
     }
@@ -189,9 +245,13 @@ export class HouseTalk {
   #do(t: Tx, at: Place, d: Parameters<Doings['begin']>[1]): Started {
     return this.#doings.begin(t, d, (c) => this.#put(t, at, c)).started;
   }
-  #put(t: Tx, { threadId, runId }: Place, c: CardParts): string {
+  #put(t: Tx, { threadId, runId, card: cardId }: Place, c: CardParts): string {
     const space = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
     const card = houseCard(t, { ...c, space });
+    if (cardId !== undefined) {
+      t.updateCard(cardId, card);
+      return cardId;
+    }
     const at = { threadId, ...(runId === undefined ? {} : { runId }) };
     return t.putCard({ kind: 'house', createdBy: 'engine', ...at, ...card });
   }
@@ -225,6 +285,12 @@ export class HouseTalk {
         if (ask.words !== undefined) this.#p.house.edits.alias(t, ask.words, part);
         this.#goOn(t, card.id, body, [{ parts: [part], set: ask.set }], cause);
         return 'stays';
+      }
+      case 'house': {
+        const home = typeof said['home'] === 'string' ? said['home'] : undefined;
+        if (ask?.kind !== 'house' || ask.message === undefined) break;
+        if (ask.homes?.some((h) => h.home === home) !== true) break;
+        return this.#inHouse(t, card, ask.message, { home: home ?? OWN, cause });
       }
       default:
     }
@@ -265,6 +331,12 @@ export class HouseTalk {
   }
 }
 
+/** A scene over two houses is one wish, whichever of them is asked. What is saved is another thing in each. */
+const isSame = (all: readonly Reading<Command>[]): boolean =>
+  all.every((x) => x.means.do !== 'save') && new Set(all.map((x) => JSON.stringify(x.means))).size === 1;
+/** Of one house beside others, what a scene of it keeps. Undefined: there is one house, and all of it counts. */
+const lightsOf = ({ view }: OneHouse): string[] | undefined =>
+  view.homes === undefined ? undefined : view.parts.filter((p) => !p.leaveAlone).map((p) => p.id);
 const ids = (parts: readonly string[]): PartId[] => [...parts];
 const taint = ({ taintSource }: { taintSource?: string }): { taintSource?: string } =>
   taintSource === undefined ? {} : { taintSource };

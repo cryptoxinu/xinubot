@@ -172,8 +172,14 @@ export function whyHandler(p: WhyParts) {
     const q = questionIn(m.words);
     if (q === null) return 'pass';
     const found = ctx.read((r) => {
-      const meant = new Names(p.house.view(r), languageOf('en')).resolve(q.thing);
-      const parts = meant === null || 'ask' in meant ? [] : meant.parts;
+      const { readings } = readIn(q.thing.join(' '), housesIn(p.house.view(r)), (said, { view }) => {
+        const meant = new Names(view, languageOf('en')).resolve(wordsOf(said));
+        return meant === null || 'ask' in meant ? null : meant.parts;
+      });
+      const device = String(
+        r.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id])?.['device_id'],
+      );
+      const parts = chosen(r, readings, { device, last: p.talk().last.in(m.threadId) })?.means ?? [];
       const part = parts.length === 1 ? readPart(r, parts[0] ?? '') : null;
       const look = part === null ? null : lookFor(part, q.state);
       if (part === null || look === null) return null;

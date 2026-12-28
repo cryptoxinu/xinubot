@@ -1,4 +1,4 @@
-import type { HouseCandidate, HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { HouseCandidate, HousePart, HouseView, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { orderRun } from '../engine/again.ts';
 import { type Audience, audienceOfRun } from '../engine/automation-visibility.ts';
@@ -20,6 +20,8 @@ import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
+import { OWN, houseOfOwner } from './far/where.ts';
+import { chosen, housesIn, readIn } from './far/which.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
 import { calledOf } from './describe/own.ts';
@@ -129,7 +131,10 @@ export function houseTool(p: HouseToolParts): Tool {
   function asksFirst(r: Reader, op: string, targets: readonly Target[], ctx: ToolContext): boolean {
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
     if (targets.length > MOST_AT_ONCE) return true;
-    const named = namedIn(house, r, ownWords(r, ctx.runId));
+    const named = namedIn(house, r, {
+      ...{ said: ownWords(r, ctx.runId), device: deviceOf(r, ctx.runId) },
+      last: talk.last.in(ctx.threadId),
+    });
     return targets.some((x) => !named.has(x.part));
   }
 
@@ -211,21 +216,23 @@ export function houseTool(p: HouseToolParts): Tool {
     return why === null ? { origin: originOf(key) } : { noConnector: why };
   }
 
-  async function find(ctx: ToolContext): Promise<ToolResult> {
+  async function find({ home }: { home?: string }, ctx: ToolContext): Promise<ToolResult> {
     // The first one makes macOS ask the owner something. So each begins with his tap or his own words (R-626, point 5).
     if (!ctx.attended)
       throw new XinuError(
         'policy_blocked',
         'only the owner opens a search of the home; read the house instead',
       );
-    const until = await house.find();
+    const until = await house.find(home);
     await new Promise<void>((resolve) => {
       const timer = ctx.clock.setTimer(LISTEN_MS, resolve);
       ctx.signal.addEventListener('abort', () => (timer.cancel(), resolve()), { once: true });
     });
     const { candidates, counts } = read((r) => house.view(r));
     // The key is for the app, which can hide one. A model needs that of a thing for which it may write a connector.
-    const heard = candidates.map((c) => ({
+    const there = candidates.filter((c) => home === undefined || c.home === home);
+    const heard = there.map((c) => ({
+      ...(c.home === undefined ? {} : { home: c.home }),
       ...{ shown: c.shown, says: c.says, way: c.way, isNew: c.isNew },
       ...(c.maker === undefined ? {} : { maker: c.maker }),
       ...connectorFor(c),
@@ -257,7 +264,11 @@ export function houseTool(p: HouseToolParts): Tool {
         {
           ...{ place: view.place, line: view.line },
           ...(isHome === null ? {} : { home: isHome ? 'Somebody is home now.' : 'Nobody is home now.' }),
-          rooms: view.rooms.map((x) => ({ id: x.id, name: x.name })),
+          ...housesOf(r, view, ctx),
+          rooms: view.rooms.map((x) => ({
+            ...{ id: x.id, name: x.name },
+            ...(x.home === undefined ? {} : { home: x.home }),
+          })),
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
           parts: house.shown(rows).map((x) => brief(x, view.asOf)),
         },
@@ -265,6 +276,17 @@ export function houseTool(p: HouseToolParts): Tool {
         labelsOf(all, false, { rooms: readRoomRows(r) }),
       );
     });
+  }
+
+  /** The other houses, and in which one the owner is: for a run that they watch, and as no more than that (R-485). */
+  function housesOf(r: Reader, { homes = [] }: HouseView, ctx: ToolContext): JsonObject {
+    if (homes.length === 0) return {};
+    const at = ctx.attended ? houseOfOwner(r, deviceOf(r, ctx.runId)) : null;
+    return {
+      homes: homes.map(({ id, name, place, line }) => ({ id, name, place, line })),
+      note: 'What has no home is in the house of the server. When the owner names no house, act in the one where the owner is; when that is not known, ask in one short question.',
+      ...(at === null ? {} : { ownerIsIn: at === OWN ? 'the house of the server' : at }),
+    };
   }
 
   function explain({ part, around }: { part: string; around?: number }, ctx: ToolContext): ToolResult {
@@ -440,10 +462,10 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
+      'The things of the home, and of another house of the owner where a Mac of theirs is: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. It cannot unlock, open or disarm.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
-      find: { ...look(form({})), timeoutMs: 30_000 },
+      find: { ...look(form({ home: id('dev') })), timeoutMs: 30_000 },
       read: look(form({ room: id('rm'), part: id('prt'), group: id('grp') })),
       explain: look(form({ part: id('prt'), around: { type: 'integer', minimum: 0 } }, ['part'])),
       act: outside(ACT),
@@ -496,7 +518,7 @@ export function houseTool(p: HouseToolParts): Tool {
     run(op, args, ctx) {
       if (op === 'act' || op === 'scene') return act(op, args, ctx);
       if (op === 'describe') return describe(ctx);
-      if (op === 'find') return find(ctx);
+      if (op === 'find') return find(args as { home?: string }, ctx);
       if (op === 'read') return show(args as { room?: string; part?: string; group?: string }, ctx);
       return Promise.try(() => {
         if (op === 'explain') return explain(args as { part: string; around?: number }, ctx);
@@ -533,6 +555,7 @@ function brief(p: HousePart, now: number): JsonObject {
     // What it was when it was last heard is no word of now, and a bot must not pass it on as one.
     ...(isOfNow(p.reach) ? {} : { isOld: true }),
     ...(p.room === undefined ? {} : { room: p.room }),
+    ...(p.home === undefined ? {} : { home: p.home }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),
     ...(p.limits.plays === undefined ? {} : { plays: p.limits.plays, loudest: loudestOf(p.limits) }),
@@ -567,9 +590,33 @@ export function ownWords(r: Reader, runId: string): string {
     .join('\n');
 }
 
-/** The parts that a text of his names: by their name, by a room with a kind, by a group, or as "all the lights". */
-export function namedIn(house: House, r: Reader, said: string): Set<string> {
-  const names = new Names(house.view(r), languageOf('en'));
+const deviceOf = (r: Reader, runId: string): string =>
+  String(
+    r
+      .prepare(
+        `SELECT device_id FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n DESC LIMIT 1`,
+      )
+      .get([runId])?.['device_id'],
+  );
+
+/**
+ * The parts that a text of his names, in the one house of which it speaks. Where nobody can tell which house that is, it
+ * names none, and a card lists what would be done.
+ */
+export function namedIn(
+  house: House,
+  r: Reader,
+  { said, device, last }: { said: string; device: string; last: string | null },
+): Set<string> {
+  const { readings } = readIn(said, housesIn(house.view(r)), (words, { view }) => {
+    const found = namesIn(view, words);
+    return found.size === 0 ? null : [...found];
+  });
+  return new Set(chosen(r, readings, { device, last })?.means);
+}
+/** By their name, by a room with a kind, by a group, or as "all the lights". */
+function namesIn(view: HouseView, said: string): Set<string> {
+  const names = new Names(view, languageOf('en'));
   const words = wordsOf(said).slice(0, MOST_WORDS);
   const found = new Set<string>();
   for (let from = 0; from < words.length; from++)
