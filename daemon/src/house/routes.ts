@@ -61,7 +61,7 @@ const whyOf = (status: string): WhyFailed | undefined => {
 /** What an act left in the database: what was known at once, and the rows of the log that say the rest. */
 interface ActStored {
   outcomes: HouseActOutcome[];
-  rows: { id: number; part: string }[];
+  rows: { id: number; part: string; media?: boolean }[];
 }
 
 /** The house for the apps: Rooms draws `GET /house`, and every act names the value that is wanted. */
@@ -90,14 +90,19 @@ export function mountHouse(o: {
         throw new XinuError('invalid_argument', 'an act names a part or a group');
       const targets =
         part === undefined ? house().targetsOf(t, group ?? '', ability, value) : [{ part, ability, value }];
-      const { outcomes, rows } = house().start(t, targets, `you:${c.deviceId}`, tTap);
+      const { outcomes, steps } = house().start(t, targets, `you:${c.deviceId}`, tTap);
+      const rows = steps.flatMap(({ row, target }) =>
+        row === null ? [] : [{ id: row, part: target.part, media: target.ability === 'media' }],
+      );
       if (group !== undefined) house().sceneRan(t, group, `you:${c.deviceId}`);
       return ok({ outcomes, rows });
     },
-    // The answer comes when the device has confirmed, or when its time is over (rule 17). For a lock or a blind, which
-    // need longer than he looks at an answer, it says after the same time that it is under way.
+    // Rooms cannot tell from a title or a volume whether Next or a step succeeded. Wait for the speaker's
+    // own end (at most six seconds, within Rooms' eight). A lock or blind still reports progress after three.
     async after({ rows }) {
-      await Promise.all(rows.map(({ id }) => house().acts.ended(id, CONFIRM_MS + ENDS_MS)));
+      const { acts } = house();
+      const wait = CONFIRM_MS + ENDS_MS;
+      await Promise.all(rows.map(({ id, media }) => acts.ended(id, media ? undefined : wait)));
     },
     present: (_, { outcomes, rows }) => {
       const { acts } = house();

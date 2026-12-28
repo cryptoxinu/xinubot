@@ -92,6 +92,10 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
   assert.equal((await pair(d, lamps[1].code)).state, 'added');
   const { parts } = await view(d);
   assert.deepEqual(parts.map((p) => p.name).sort(), ['Desk lamp', 'Floor lamp']);
+  assert.ok(
+    parts.every((p) => p.ofAccount === undefined),
+    'they came with no account',
+  );
   assert.equal(lamps[0].controllers, 1);
 
   // Named, put into rooms and in order.

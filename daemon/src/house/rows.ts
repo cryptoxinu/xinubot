@@ -84,7 +84,7 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
-    ...(via === undefined ? {} : { via }),
+    ...(via === undefined ? {} : { via, ofAccount: true }),
     ...(via === undefined && abilities.includes('camera') ? { look: lookOf(row) } : {}),
     ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
       ? { untried: true }

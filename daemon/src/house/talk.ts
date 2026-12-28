@@ -255,9 +255,10 @@ export class HouseTalk {
       sent: 'Setting it back.',
       done: (all: readonly Happened[]) => setBackLine(all.filter((h) => old.has(h.part.id))),
     };
-    const groups = [{ targets: setBack(t, undo.before), says }];
+    const { targets, volumes } = setBack(t, undo.before);
+    const groups = [{ targets, says }];
     let final: HouseCard | null = null;
-    this.#doings.begin(t, { groups, cause, isUndo: true }, (c) => {
+    this.#doings.begin(t, { groups, cause, undo: { volumes } }, (c) => {
       final = houseCard(t, { ...c, space: spaceOf(t, cardId) ?? 'personal' }).body;
       return cardId;
     });

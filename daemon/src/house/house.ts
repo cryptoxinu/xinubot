@@ -43,11 +43,11 @@ import { isNearOrigin, nearOf, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
 import { Edits } from './edits.ts';
-import { HeardThings } from './heard.ts';
+import { HeardThings, isNotMine } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
 import { Looks, type LooksOptions } from './looks.ts';
-import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched } from './model.ts';
+import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched, loudestOf } from './model.ts';
 import { isSpoken, makerNamed } from './makers/index.ts';
 import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
 import { ByNear } from './near-way.ts';
@@ -87,8 +87,6 @@ const FORGET_MS = 30_000;
 const WHERE_MS = 5_000;
 /** Speakers announce themselves one after the other. They are asked together. */
 const SPEAKERS_MS = 2_000;
-/** A speaker that is not there any more is one that somebody gave away, after this. */
-const GONE_MS = 30 * 24 * 60 * 60_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
@@ -155,6 +153,8 @@ export class House {
   #held: (r: Reader, deviceId?: string) => HouseHeld | null = () => null;
   /** By this number the server came into the home for which everything here is. Null: into none yet. */
   #cameAt: number | null = null;
+  /** The speakers are being added, by a tap on this one. */
+  #adding: { ref: string; end: Promise<PairEnd> } | null = null;
   /** A speaker was heard anew, and all of them are asked a moment later. */
   #soon: { cancel(): void } | null = null;
 
@@ -201,9 +201,11 @@ export class House {
             gone: (t, account) => void this.forget(t, account),
             dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
+            // However long one is silent, it stays: it is in a drawer, or in the other house.
             speakers: (r) => ({
-              heard: this.#heard.speakers,
-              known: readParts(r).flatMap((p) => (isLongGone(p, clock.now()) ? [] : speakerOf(p))),
+              ...this.#heard.speakers(r),
+              known: readParts(r).flatMap(speakerOf),
+              tapped: this.#adding?.ref,
             }),
             ...(this.#near === null ? {} : { near: this.#near }),
           });
@@ -504,7 +506,8 @@ export class House {
     if (value === null) throw new XinuError('house_refused', 'these two cannot play together');
     const done = await this.#ofMakers.act(via, { ...m, value });
     const parts = all();
-    const was = parts.find((p) => p.id === m.part);
+    // A group shown while it is being changed is the wish itself, not evidence of its outcome.
+    const was = this.acts.isGrouping(m.part) ? undefined : parts.find((p) => p.id === m.part);
     return { ...done, also: done.also.map((s) => ({ ...s, value: inParts(s.value, parts, was) })) };
   }
   /** One that is new, or that was away: nobody has to say so, and its tile is right again. */
@@ -512,13 +515,13 @@ export class House {
     const account = key.startsWith(HEARD_AS) ? speakersAccount(r) : null;
     if (account === null || account.paused || this.#soon !== null) return;
     const isThere = readParts(r).some((p) => `${HEARD_AS}${p.via?.ref}` === key && p.reach === 'ok');
-    if (isThere) return;
+    if (isThere || isNotMine(r, key)) return;
     this.#soon = this.#o.clock.setTimer(SPEAKERS_MS, () => {
       this.#soon = null;
       this.accounts?.lookAnew([account.id]);
     });
   }
-  #took(t: Tx, a: Account, d: Description, things: readonly Thing[], began: number): void {
+  #took(t: Tx, a: Account, d: Description, answer: readonly Thing[], began: number): void {
     const now = this.#o.clock.now();
     const rooms = readRooms(t).length;
     const tellsOnly = (Object.keys(d.abilities) as Ability[]).filter(
@@ -533,6 +536,10 @@ export class House {
       isNear: nearOf(d) !== null,
       ...this.#wordOf(d),
     };
+    // A mark made while the other rooms were answering takes precedence over the earlier answer.
+    const things = isSpoken(d)
+      ? answer.filter((x) => !x.answers || !isNotMine(t, `${HEARD_AS}${x.ref}`))
+      : answer;
     const { parts, added, gone } = adoptFrom(t, from, things, { now, newId: this.#o.newId });
     this.acts.forget(t, gone);
     const byRef = new Map(parts.map((p) => [p.via?.ref, p]));
@@ -604,7 +611,10 @@ export class House {
   view(r: Reader, deviceId?: string): HouseView {
     const rows = readParts(r);
     const parts = this.shown(rows);
-    const candidates = this.#heard.list(r, speakersAccount(r) !== null);
+    const candidates = this.#heard.list(
+      r,
+      rows.some((p) => speakerOf(p).length > 0),
+    );
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
     const held = this.#held(r, deviceId);
@@ -660,7 +670,7 @@ export class House {
       if (bare > 0) return words.saysNothingYet(bare);
       if (isAway) return words.NEVER_HOME;
       if (this.keeper.isUnsure) return words.NOT_KNOWN_YET;
-      const candidates = this.#heard.list(r, speakersAccount(r) !== null).length;
+      const candidates = this.#heard.list(r).length;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
     }
     const stopped = [...new Set(rows.flatMap((p) => whyStopped(p) ?? []))];
@@ -719,9 +729,9 @@ export class House {
 
   // What is done.
 
-  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number): Started {
+  start(t: Tx, targets: readonly Target[], cause: Cause, tTap?: number, request?: object): Started {
     const { reach } = this.keeper;
-    return this.acts.start(t, targets, { cause, reach, ...(tTap === undefined ? {} : { tTap }) });
+    return this.acts.start(t, targets, { cause, reach, request, ...(tTap === undefined ? {} : { tTap }) });
   }
   /** Waits until each is confirmed or given up, or for `ms`: what is under way then is `sent`. */
   async ended(s: Started, ms?: number): Promise<HouseActOutcome[]> {
@@ -786,7 +796,8 @@ export class House {
   /** The code goes to the program and stands nowhere else (rule 10). */
   async pair(proof: PairProof, candidate?: string, by?: By): Promise<PairEnd> {
     this.keeper.needHome();
-    if (candidate?.startsWith(HEARD_AS) === true && by !== undefined) return this.#addSpeakers(by);
+    if (candidate?.startsWith(HEARD_AS) === true && by !== undefined)
+      return this.#addSpeakers(by, candidate.slice(HEARD_AS.length));
     if (this.#removingAll) return { state: 'failed', words: words.PAIRING.failed };
     this.#pairing += 1;
     let asked: number | undefined;
@@ -834,8 +845,22 @@ export class House {
     }
   }
 
-  /** One tap adds them all: each of them names the others. It is an account like those of other makers, with no key. */
-  async #addSpeakers(by: By): Promise<PairEnd> {
+  /** One tap adds them all: each of them names the others. A second tap meanwhile gets the end of the first one. */
+  async #addSpeakers(by: By, ref: string): Promise<PairEnd> {
+    if (this.#o.store().readTx((r) => isNotMine(r, `${HEARD_AS}${ref}`))) return NOTHING_ADDED;
+    const isIn = (r: Reader): boolean => readParts(r).some((p) => speakerOf(p).some((s) => s.ref === ref));
+    for (let first = this.#adding; first !== null; first = this.#adding) {
+      const end = await first.end;
+      // One of another household did not come with it.
+      if (first.ref === ref || end.state !== 'added' || this.#o.store().readTx(isIn)) return end;
+    }
+    // Set before anything is asked: who is asked goes by the one that was tapped.
+    const adding = { ref, end: Promise.resolve().then(() => this.#addAll(by)) };
+    this.#adding = adding;
+    return adding.end.finally(() => (this.#adding = null));
+  }
+  /** It is an account like those of other makers, with no key. */
+  async #addAll(by: By): Promise<PairEnd> {
     const { store, connections } = this.#o;
     if (this.accounts === null || connections === undefined || !this.isNearOpen) return NOTHING_ADDED;
     const there = store().readTx(speakersAccount);
@@ -844,20 +869,25 @@ export class House {
       there !== null
         ? [there.id]
         : store().tx((t) => connections().create(t, { ...by, service, space: HOME_SPACE }));
-    const known = (r: Reader): number => readParts(r).flatMap(speakerOf).length;
+    const known = (r: Reader): number => readParts(r).filter((p) => p.via?.account === id).length;
     const before = store().readTx(known);
+    const none = (t: Tx): PairEnd => {
+      if (there === null && known(t) === 0) connections().remove(t, id);
+      return { state: 'no_answer', words: words.SPEAKERS_SILENT };
+    };
     try {
       if (there === null) await connections().check(id, by);
       await this.accounts.look(id);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       this.#o.log().info('house.no_speakers', { error: e.code });
-      if (there === null) store().tx((t) => connections().remove(t, id));
-      return { state: 'no_answer', words: words.SPEAKERS_SILENT };
+      return store().tx(none);
     }
     return store().tx((t) => {
+      const after = known(t);
+      if (after === 0) return none(t);
       this.#o.onAdded?.(t);
-      return { state: 'added', words: words.speakersIn(Math.max(0, known(t) - before)) };
+      return { state: 'added', words: words.speakersIn(Math.max(0, after - before)) };
     });
   }
 
@@ -1070,6 +1100,7 @@ export class House {
 
   patchCandidate(t: Tx, key: string, { notMine }: Omit<HouseCandidatePatch, 'clientOpId'>): void {
     this.#heard.notMine(t, key, notMine);
+    if (notMine && key.startsWith(HEARD_AS)) void this.#near?.stop(key);
     changed(t, { candidates: [key] });
   }
 }
@@ -1080,9 +1111,10 @@ const speakersAccount = (r: Reader): Account | null =>
   allRows(r).find(
     (a) => a.connection?.service === serviceOf(SONOS) && a.state !== 'removing' && !isUnfinished(a),
   ) ?? null;
-const speakerOf = (p: PartRow): { ref: string; name: string }[] =>
-  p.via !== undefined && p.driver === driverOf(SONOS) ? [{ ref: p.via.ref, name: p.name }] : [];
-const isLongGone = (p: PartRow, now: number): boolean => p.reach === 'no_answer' && now - p.since >= GONE_MS;
+const speakerOf = (p: PartRow): { ref: string; name: string; loudest: number }[] =>
+  p.via !== undefined && p.driver === driverOf(SONOS)
+    ? [{ ref: p.via.ref, name: p.name, loudest: loudestOf(p.limits) }]
+    : [];
 /** Reached by the program in the home, and not through the account of its maker. */
 const isHome = (p: PartRow): boolean => p.via === undefined;
 /** The same, and what a connector of a bot speaks to there. */

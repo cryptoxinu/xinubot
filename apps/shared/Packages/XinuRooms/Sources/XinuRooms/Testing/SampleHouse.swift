@@ -89,6 +89,7 @@
         house.room(name) {
           $0.part("\(name) speaker", .speaker, [(.media, .object(["play": .string("paused")]))])
           $0.change("\(name) speaker") {
+            $0.ofAccount = true
             $0.limits.plays = [.next, .radio, .together, .step]
             $0.state[0].value = .object([
               "play": .string("paused"), "volume": .integer(18), "with": .array([]),
@@ -106,6 +107,45 @@
           ])
         }
       }
+      return house
+    }
+
+    /// The same with names and titles as long as they come, a station, and a speaker that is off.
+    public static func speakersWithLongNames(now: Millis = evening) -> SampleHouse {
+      var house = speakers(now: now)
+      for name in ["Children’s room", "Terrace and winter garden", "Workshop"] {
+        house.room(name) {
+          $0.part("\(name) speaker", .speaker, [(.media, .object(["play": .string("paused")]))])
+          $0.change("\(name) speaker") {
+            $0.ofAccount = true
+            $0.limits.plays = [.next, .radio, .together, .step]
+            $0.state[0].value = .object([
+              "play": .string("paused"), "volume": .integer(18), "with": .array([]),
+            ])
+          }
+        }
+      }
+      let both: [(name: String, volume: Int64)] = [
+        ("Children’s room speaker", 50), ("Terrace and winter garden speaker", 18),
+      ]
+      for (speaker, other) in zip(both, both.reversed()) {
+        let with = house.id(other.name)
+        house.change(speaker.name) {
+          $0.state[0].value = .object([
+            "play": .string("playing"), "volume": .integer(speaker.volume),
+            "with": .array([.string(with)]),
+            "title": .string("Suite for Strings and a Very Small Orchestra, Second Movement"),
+            "by": .string("The Samples with the Choir of the Old Town and Many Friends"),
+          ])
+        }
+      }
+      house.change("Workshop speaker") {
+        $0.state[0].value = .object([
+          "play": .string("playing"), "volume": .integer(0), "with": .array([]),
+          "radio": .bool(true), "title": .string("Sample Radio"),
+        ])
+      }
+      house.change("Bedroom speaker") { ($0.reach, $0.since) = (.noAnswer, now - 5 * 3_600_000) }
       return house
     }
 

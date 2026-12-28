@@ -20,7 +20,7 @@ import {
   sayMoved,
 } from './near-places.ts';
 import { type Answer, type Why, toNear } from './near/wire.ts';
-import { type Asked, type Home, type Last, type Nears, givenUp } from './nears.ts';
+import { type Aim, type Asked, type Home, type Last, type Nears, givenUp } from './nears.ts';
 import * as words from './words.ts';
 
 /** What was heard longer ago than this is no word on where a thing is. Then it is looked for once more. */
@@ -181,39 +181,28 @@ export class ByNear implements NearWay {
 
   /** It is looked for once more whenever its program was not ready in time, as long as whoever asked has any left. */
   async #send(one: One, spot: Spot): Promise<Answer> {
+    let retried = false;
     for (let at = spot; ; at = await this.#find(one)) {
       const a = await this.#sendTo(one, at);
       if (a !== 'again') return a;
+      // If the read itself outlasts a fresh address twice, give up without writing.
+      if (one.q.checks !== undefined && retried) {
+        await one.q.checks[0]?.accept(null);
+        throw givenUp();
+      }
+      retried = true;
     }
   }
   async #sendTo(one: One, { address, port, place, at, interface: on }: Spot): Promise<Answer | 'again'> {
     const { thing, q, home, until, what } = one;
     const { clock, nears, tx } = this.#o;
-    const text = q.soap?.body ?? (q.json === undefined ? undefined : JSON.stringify(q.json));
-    const said = text === undefined ? null : Buffer.from(text);
-    const url = new URL(q.url);
-    const headers = Object.entries(q.headers ?? {});
-    const asked: Asked = {
-      ...{ address, interface: on ?? 'simulated' },
-      ...{ method: q.method ?? 'GET', path: `${url.pathname}${url.search}` },
-      headers:
-        q.soap !== undefined
-          ? [
-              ['content-type', 'text/xml; charset="utf-8"'],
-              ['soapaction', q.soap.action],
-            ]
-          : said === null
-            ? headers
-            : [...headers, ['content-type', 'application/json']],
-      body: said?.toString('base64') ?? null,
-      ...(what === 'question' ? { ms: QUESTION_MS } : q.soap?.ms === undefined ? {} : { ms: q.soap.ms }),
-    };
-    needTaken(asked);
+    const asked = request(q, what, address, on);
     const of = { thing, mark: home.mark, place };
     let takeBack: (t: Tx) => void = () => undefined;
     // Another request may have gone out since this one was judged, and its program may have taken its time to start.
     const last = (): Last => {
       if (clock.elapsed() - at > FRESH_MS) return 'again';
+      q.beforeSend?.();
       if (!hasKey(one)) return 'go';
       return tx((t) => {
         if (needsYes(t, of, place)) return 'again';
@@ -221,7 +210,16 @@ export class ByNear implements NearWay {
         return 'go';
       });
     };
-    const a = await nears.ask(thing, { port, home, until, last, signal: q.signal }, asked);
+    const aim: Aim = { port, home, until, last, signal: q.signal };
+    if (q.checks !== undefined) {
+      if (hasKey(one) || q.soap === undefined || q.checks.some((c) => c.question.soap === undefined))
+        throw new ConnectionError('not_supported');
+      aim.checks = q.checks.map((check) => ({
+        question: request(check.question, 'question', address, on),
+        accept: (a) => check.accept('failed' in a ? null : { status: a.status, body: jsonOf(a.body) }),
+      }));
+    }
+    const a = await nears.ask(thing, aim, asked);
     // After a removal nothing of the thing is written any more.
     if (a === 'again' || q.signal?.aborted === true) return a;
     if ('failed' in a && REFUSED.has(a.failed)) tx(takeBack);
@@ -269,6 +267,30 @@ export class ByNear implements NearWay {
     this.#told.set(thing, told.set(line, now));
     return true;
   }
+}
+
+function request(q: NearQuestion, what: NearAsk, address: string, on: Spot['interface']): Asked {
+  const text = q.soap?.body ?? (q.json === undefined ? undefined : JSON.stringify(q.json));
+  const said = text === undefined ? null : Buffer.from(text);
+  const url = new URL(q.url);
+  const headers = Object.entries(q.headers ?? {});
+  const asked: Asked = {
+    ...{ address, interface: on ?? 'simulated' },
+    ...{ method: q.method ?? 'GET', path: `${url.pathname}${url.search}` },
+    headers:
+      q.soap !== undefined
+        ? [
+            ['content-type', 'text/xml; charset="utf-8"'],
+            ['soapaction', q.soap.action],
+          ]
+        : said === null
+          ? headers
+          : [...headers, ['content-type', 'application/json']],
+    body: said?.toString('base64') ?? null,
+    ...(what === 'question' ? { ms: QUESTION_MS } : q.soap?.ms === undefined ? {} : { ms: q.soap.ms }),
+  };
+  needTaken(asked);
+  return asked;
 }
 
 /** The key begins with the type of its announcement. */

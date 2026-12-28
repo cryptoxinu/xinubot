@@ -13,6 +13,7 @@ public final class RoomsModel {
   struct Asked: Equatable {
     let id: Int
     let setting: HouseSetting
+    let volumeBefore: Int?
     /// The server has given it on and waits for the thing, as for a lock.
     var isSent = false
   }
@@ -32,6 +33,11 @@ public final class RoomsModel {
     case refused(String?)
   }
 
+  /// Which later speaker reports can belong to the same unsuccessful act.
+  private enum MediaNote: Equatable {
+    case failed, refusedVolume
+  }
+
   public struct Room: Identifiable, Equatable, Sendable {
     public let id: RoomId
     public let name: String
@@ -49,7 +55,9 @@ public final class RoomsModel {
   private(set) var asked: [PartId: Asked] = [:]
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
-  private(set) var notes: [PartId: Note] = [:]
+  /// A refused assumption can outlive the note, until the house takes it back or replaces it.
+  private var refusedVolumes: [PartId: HouseSetting] = [:]
+  private var notes: [PartId: (note: Note, media: MediaNote?)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
   /// It has not said so for longer than a moment. All things are shown as they were, with the time.
@@ -58,7 +66,13 @@ public final class RoomsModel {
   public private(set) var asOf: Millis = 0
 
   /// The thing whose sheet is open.
-  public var opened: PartId?
+  public var opened: PartId? {
+    didSet {
+      if let oldValue, oldValue != opened, notes[oldValue]?.media == .refusedVolume {
+        say(nil, of: oldValue)
+      }
+    }
+  }
   /// The card whose tile opened it, or nil for the page. In the window of the Mac it opens under that tile.
   private(set) var openedOn: String?
   public var isAdding = false
@@ -144,7 +158,9 @@ public final class RoomsModel {
   }
 
   /// What is on its way to a part: the owner's own act first.
-  func doing(_ id: PartId) -> HouseSetting? { asked[id]?.setting ?? assumed[id] }
+  func doing(_ id: PartId) -> HouseSetting? {
+    asked[id]?.setting ?? (refusedVolumes[id] == nil ? assumed[id] : nil)
+  }
 
   /// What stands beside the rooms: devices that have not said yet what they are.
   var bare: [HouseDevice] { view?.bare ?? [] }
@@ -233,7 +249,9 @@ public final class RoomsModel {
     age()
     show()
     if isLive {
-      for (id, note) in notes where note == .notSent || note == .noWord { say(nil, of: id) }
+      for (id, entry) in notes where entry.note == .notSent || entry.note == .noWord {
+        say(nil, of: id)
+      }
       read()
       tellWaiting(hasWay: true)
     }
@@ -336,7 +354,15 @@ public final class RoomsModel {
     case .taken(let before):
       show()
       guard let part = told.part(new.id) else { return }
-      if part.state.map(\.value) != before.state.map(\.value) || part.reach != before.reach {
+      // Next can report a new title with the old volume after the refusal. Keep both.
+      if notes[new.id]?.media == .refusedVolume { return }
+      // The lower volume can arrive after the answer saying that play failed.
+      let lowered =
+        notes[new.id]?.media == .failed
+        && (part.volume ?? .max) < (before.volume ?? .min)
+        && part.sound["play"] == before.sound["play"]
+      let changed = part.state.map(\.value) != before.state.map(\.value)
+      if part.reach != before.reach || (changed && !lowered) {
         say(nil, of: new.id)
       }
       if let was = before.asked, part.asked == nil, asked[new.id]?.isSent != false {
@@ -348,6 +374,9 @@ public final class RoomsModel {
 
   /// Draws what is known now, as sure as it is.
   private func show() {
+    for (id, setting) in refusedVolumes where told.assumed[id] != setting {
+      refusedVolumes[id] = nil
+    }
     let shown = told.shown(isLong: isStale)
     if shown != view { view = shown }
     let underWay = told.underWay(isLong: isStale)
@@ -356,16 +385,28 @@ public final class RoomsModel {
     if told.isWhole == isOld { isOld = !told.isWhole }
   }
 
+  private func confirms(_ part: HousePart, _ setting: HouseSetting) -> Bool {
+    guard part.has(setting) else { return false }
+    guard setting.ability == .media else { return true }
+    if told.assumed[part.id]?.ability == .media { return false }
+    // A changed volume can be rounded by one step. The original level can also be a rollback.
+    guard let target = setting.value.fields["volume"]?.whole else { return true }
+    return part.volume == target || part.volume != asked[part.id]?.volumeBefore
+  }
+
   /// The device has said what was asked of it.
   private func settle(_ part: HousePart) {
-    guard let setting = asked[part.id]?.setting, part.answers, part.has(setting) else { return }
+    guard part.answers, let setting = asked[part.id]?.setting, confirms(part, setting) else {
+      return
+    }
     end(part.id)
   }
 
   /// The server asks it nothing any more: it is there, it is stuck, or it ended without a word, and that is said.
   private func ended(_ part: HousePart, _ setting: HouseSetting) {
+    let confirmed = confirms(part, setting)
     end(part.id)
-    guard part.answers, !part.has(setting), part.told(.lock)?.word != "jammed" else { return }
+    guard part.answers, !confirmed, part.told(.lock)?.word != "jammed" else { return }
     say(.didNotConfirm, of: part.id)
   }
 
@@ -404,7 +445,8 @@ public final class RoomsModel {
   public func act(_ id: PartId, _ setting: HouseSetting) {
     guard canAct else { return say(.notSent, of: id) }
     count += 1
-    let ask = Asked(id: count, setting: setting)
+    let volumeBefore = setting.ability == .media ? told.part(id)?.volume : nil
+    let ask = Asked(id: count, setting: setting, volumeBefore: volumeBefore)
     say(nil, of: id)
     asked[id] = ask
     end(id, ask, after: Self.answerEnd, note: .noWord)
@@ -445,6 +487,10 @@ public final class RoomsModel {
       ask.isSent = true
       asked[id] = ask
       end(id, ask, after: Self.moveEnd, note: .didNotConfirm)
+    // A speaker can have turned down the volume without starting to play.
+    case "failed" where ask.setting.ability == .media && words?.isEmpty == false:
+      end(id)
+      say(.refused(words), of: id, media: .failed)
     // Of a thing that is stuck its own word says so.
     case "failed": stop(id, ask, nil)
     // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
@@ -456,12 +502,21 @@ public final class RoomsModel {
   private func stop(_ id: PartId, _ ask: Asked, _ note: Note?) {
     guard asked[id] == ask else { return }
     end(id)
-    say(note, of: id)
+    if case .refused? = note, ask.setting.ability == .media,
+      let volume = ask.setting.value.fields["volume"]
+    {
+      if let setting = told.assumed[id], setting.value.fields["volume"] == volume {
+        refusedVolumes[id] = setting
+      }
+      say(note, of: id, media: .refusedVolume)
+    } else {
+      say(note, of: id)
+    }
   }
 
-  private func say(_ note: Note?, of id: PartId) {
+  private func say(_ note: Note?, of id: PartId, media: MediaNote? = nil) {
     fading.removeValue(forKey: id)?.cancel()
-    notes[id] = note
+    notes[id] = note.map { ($0, media) }
     guard note != nil else { return }
     fading[id] = Task { [clock] in
       guard (try? await clock.sleep(for: Self.noteEnd)) != nil else { return }
@@ -566,7 +621,7 @@ extension RoomsModel {
   func look(of part: HousePart) -> TileLook {
     TileLook(
       part, room: roomName(of: part), with: together(with: part).map(shortName),
-      doing: doing(part.id), note: notes[part.id], time: time)
+      doing: doing(part.id), note: notes[part.id]?.note, time: time)
   }
 
   /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.

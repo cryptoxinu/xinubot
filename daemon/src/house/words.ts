@@ -236,6 +236,32 @@ export const NO_STATION =
 export const NOTHING_LINED_UP =
   'Nothing is lined up there. Start something in the Sonos app, or ask me for the radio.';
 
+/** One that plays along and that the house has no name for. */
+export const ANOTHER_SPEAKER = 'Another speaker';
+/** Speakers that play along and may be too loud for what was asked. It says what was not done, and why. */
+export function notTurnedDown(tooLoud: readonly string[], unheard: readonly string[]): string {
+  // Both the outcome and the whole answer allow 300 UTF-16 units. Keep each reason and count whole.
+  const message = (name: (group: readonly string[]) => string): string => {
+    const why: string[] = [];
+    if (tooLoud.length > 0)
+      why.push(`${name(tooLoud)} ${tooLoud.length === 1 ? 'is' : 'are'} too loud and did not get quieter`);
+    if (unheard.length > 0) {
+      const one = unheard.length === 1;
+      why.push(
+        `${name(unheard)} ${one ? 'plays' : 'play'} along and did not say how loud ${one ? 'it is' : 'they are'}`,
+      );
+    }
+    return `${why.join(', and ')}. So I started nothing.`;
+  };
+  const all = message(listed);
+  if (all.length <= 300) return all;
+  const first = message((group) =>
+    group.length === 1 ? listed(group) : `${group[0]} and ${group.length - 1} more`,
+  );
+  if (first.length <= 300) return first;
+  return message((group) => (group.length === 1 ? 'One speaker' : `${group.length} speakers`));
+}
+
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 

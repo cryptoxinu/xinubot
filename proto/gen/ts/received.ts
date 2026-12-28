@@ -1493,6 +1493,7 @@ export interface HousePart {
   runs?: string;
   asked?: HouseSetting;
   untried?: boolean;
+  ofAccount?: boolean;
   look?: HouseLookable;
 }
 

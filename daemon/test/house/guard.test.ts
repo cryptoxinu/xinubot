@@ -21,7 +21,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   await h.clock.advance(2_000);
   assert.equal(h.last().body.line, 'Locking the front door ...');
   assert.deepEqual(h.last().body.parts[0]?.state, { ability: 'lock', value: 'unlocked' });
-  assert.match(h.view().line, /Locking the front door \.\.\.$/);
+  assert.match(h.view().line, /Locking “Front door” \.\.\.$/);
   assert.deepEqual(h.part(1)?.asked, { ability: 'lock', value: 'locked' });
   assert.equal(h.part(1)?.state[0]?.value, 'unlocked', 'its own last word');
   assert.deepEqual(h.live.last.get(prt(1))?.parts[0]?.asked, { ability: 'lock', value: 'locked' });
@@ -64,7 +64,7 @@ test('house.guard: what a bot is told of a lock is the word of the lock', async 
   const read = await h.calls('read', { part: prt(1) });
   const [part] = read.json['parts'] as { state: { lock: { value: string } }; asked: unknown }[];
   assert.deepEqual([part?.state.lock.value, part?.asked], ['unlocked', { ability: 'lock', value: 'locked' }]);
-  assert.match(String(read.json['line']), /Locking the front door/);
+  assert.match(String(read.json['line']), /Locking “Front door”/);
   await h.clock.advance(30_000);
   const why = await h.calls('explain', { part: prt(1) });
   const [last] = why.json['changes'] as Record<string, unknown>[];
@@ -149,7 +149,7 @@ test('house.guard: of two things under way the line names the one that is wrong 
   await h.clock.advance(10);
   assert.match(
     h.view().line,
-    /^“Back door” is jammed\. “Garage door” is open\. Locking the front door \.\.\.$/,
+    /^“Back door” is jammed\. “Garage door” is open\. Locking “Front door” \.\.\.$/,
   );
   h.act(3, 'cover', 0);
   for (const position of [70, 30]) {

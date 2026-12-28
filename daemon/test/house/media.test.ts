@@ -101,6 +101,32 @@ test('house.media.value: what it tells settles what it was asked, but for "next"
   );
 });
 
+test('house.media.unknown: a speaker that cannot say what plays has not been set by anybody', async (t) => {
+  const h = await musicHouse(t);
+  const told = (): number =>
+    h.log_().filter((r) => r['ability'] === 'media' && r['result'] === 'told').length;
+  h.is(1, { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  const before = told();
+  h.driver.tells(1, 'media', { volume: 20, muted: false });
+  await h.clock.advance(20);
+  assert.deepEqual(h.media(1), { volume: 20, muted: false }, 'the tile no longer claims that it plays');
+  h.is(1, { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(h.media(1)['play'], 'playing');
+  assert.equal(told(), before, 'nobody has turned it, so a rule may try it again');
+  h.driver.tells(1, 'media', { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(told(), before, 'nor when it only cannot say who plays along');
+  h.is(1, { play: 'paused', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(told(), before + 1, 'a pause is somebody');
+  await h.clock.advance(60_000);
+  h.driver.tells(1, 'media', { volume: 35 });
+  await h.clock.advance(20);
+  assert.equal(told(), before + 2, 'and so is another volume, whatever else is not known');
+});
+
 test('house.media.undo: only what an act has moved is set back, and what nobody can set back is not offered', () => {
   const now = { play: 'paused', title: 'A song', volume: 20, with: ['b', 'c'] };
   assert.deepEqual(asActs('media', mediaBefore({ volume: 40 }, now)), [{ volume: 20 }]);
@@ -110,6 +136,61 @@ test('house.media.undo: only what an act has moved is set back, and what nobody 
   assert.deepEqual(asActs('media', mediaBefore({ with: 'd' }, { ...now, with: [] })), ['alone']);
   assert.equal(mediaBefore('next', now), null);
   assert.equal(mediaBefore('radio', { ...now, play: 'playing' }), null);
+  // What was brought down before it began to sound gets its volume back, once it is still or by itself.
+  const loud = { ...now, volume: 40, with: [] };
+  assert.deepEqual(asActs('media', mediaBefore({ with: 'd' }, loud, 25)), ['alone', { volume: 40 }]);
+  assert.deepEqual(asActs('media', mediaBefore('playing', loud, 25)), ['paused', { volume: 40 }]);
+  assert.deepEqual(asActs('media', mediaBefore({ with: 'd' }, loud, 40)), ['alone']);
+});
+
+test('house.media.beside: the next title twice is two titles, a step goes on from where the one before it ends, and a volume does not replace a pause', async (t) => {
+  const h = await musicHouse(t);
+  h.is(1, { play: 'playing' });
+  await h.clock.advance(20);
+  const answers: ((r: 'confirmed' | 'refused') => void)[] = [];
+  h.driver.answers.set(prt(1), () => new Promise((resolve) => void answers.push(resolve)));
+  /** Both are asked before the first of them has an answer. */
+  async function twice(values: [Value, Value], results: ['confirmed' | 'refused', 'confirmed' | 'refused']) {
+    const started: ReturnType<typeof h.act>[] = [];
+    for (const value of values) {
+      started.push(h.act(1, 'media', value));
+      // Until this one has gone out, another one does not meet it.
+      await h.clock.advance(20);
+    }
+    const ids = started.flatMap((s) => s.rows.map((r) => r.id));
+    const volume = h.media(1)['volume'];
+    for (const r of results) {
+      answers.shift()?.(r);
+      await h.clock.advance(20);
+    }
+    const ended = await Promise.all(started.map((s) => h.house.ended(s)));
+    assert.equal(new Set(ids).size, 2, 'each has a row of its own');
+    return { volume, results: ended.flat().map((o) => o.result), did: h.did.splice(0).map(([, v]) => v) };
+  }
+  const next = await twice(['next', 'next'], ['confirmed', 'refused']);
+  assert.deepEqual(
+    [next.did, next.results],
+    [
+      ['next', 'next'],
+      ['confirmed', 'refused'],
+    ],
+  );
+  const step = { step: 2 };
+  const steps = await twice([step, step], ['confirmed', 'refused']);
+  assert.deepEqual(
+    [steps.did, steps.results],
+    [
+      [step, step],
+      ['confirmed', 'refused'],
+    ],
+  );
+  assert.equal(steps.volume, 34, 'the tile shows both of them at once');
+  assert.equal(h.media(1)['volume'], 26, 'and what is left when the second one was not done');
+  const both = await twice([{ volume: 30 }, 'paused'], ['confirmed', 'confirmed']);
+  assert.deepEqual(both.results, ['confirmed', 'confirmed']);
+  assert.deepEqual([h.media(1)['volume'], h.media(1)['play']], [30, 'paused']);
+  const undone = await twice(['playing', 'paused'], ['confirmed', 'confirmed']);
+  assert.deepEqual(undone.results, ['replaced', 'confirmed']);
 });
 
 test('house.media.said: every word of a sentence about music is accounted for, and any other sentence is left alone', async (t) => {
@@ -198,6 +279,18 @@ test('house.media.talk: a word that can mean anything is about music only where 
   assert.equal(await h.hears('next'), false, 'and after half an hour it is not');
 });
 
+test('house.media.talk: once something else was said, "next one" and "continue" are about that', async (t) => {
+  const h = await musicHouse(t);
+  for (const words of ['next one', 'skip it', 'continue']) {
+    assert.equal(await h.hears('play some music in the kitchen'), true);
+    assert.equal(await h.hears(words), true, `${words}: right after it`);
+    assert.equal(await h.hears('what is on my list today?'), false);
+    h.did.length = 0;
+    assert.equal(await h.hears(words), false, words);
+    assert.deepEqual(h.did, []);
+  }
+});
+
 test('house.media.talk: with nothing playing it says so, and where any can be meant it asks which', async (t) => {
   const h = await musicHouse(t);
   assert.equal(await h.hears('pause everywhere'), true);
@@ -240,6 +333,26 @@ test('house.media.loud: nothing goes above what the owner allows, and by night a
     () => h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { loudest: 80 })),
     codeIs('invalid_argument'),
   );
+});
+
+test('house.media.undo: "Undo" of a room that a bot joined by night parts it again and gives it its volume back', async (t) => {
+  const h = await musicHouse(t);
+  h.is(1, { volume: 40 });
+  await h.clock.advance(20);
+  const isNight = (): boolean => h.store.readTx((r) => quietUntil(r, h.clock.now())) !== null;
+  for (let i = 0; i < 24 && !isNight(); i++) h.clock.set(60 * 60_000);
+  const { runId } = h.wrote('the same in the kitchen');
+  const targets = [{ part: prt(1), ability: 'media' as const, value: { with: LIVING ?? '' } }];
+  h.store.tx((x) => h.talk.do(x, { threadId: h.thread, runId }, targets, `bot:${runId}`));
+  await h.clock.advance(20);
+  h.taps(h.last().id, { action: 'undo' });
+  await h.clock.advance(20);
+  assert.deepEqual(h.did, [
+    [KITCHEN, { with: LIVING }],
+    [KITCHEN, 'alone'],
+    [KITCHEN, { volume: 40 }],
+  ]);
+  assert.equal(h.last().body.line, 'Set back as it was.');
 });
 
 test('house.media.undo: "Undo" of a volume leaves what plays, and that of a pause leaves the volume', async (t) => {

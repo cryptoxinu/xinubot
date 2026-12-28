@@ -1,7 +1,7 @@
 import type { HousePart, JsonObject } from '@xinu/proto';
 import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
-import { isAct, isTold } from '../model.ts';
+import { isAct, isPassing, isTold } from '../model.ts';
 import { refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
@@ -105,7 +105,7 @@ function stands(s: Stands, field: string, h: RuleHouse): Fault[] {
   const isIt =
     (s.ability === 'cover' && s.is === 'open') ||
     (s.is !== null && isTold(s.ability, s.is)) ||
-    isAct(s.ability, s.is, p.limits);
+    (isAct(s.ability, s.is, p.limits) && !isPassing(s.ability, s.is));
   return isIt ? [] : [fault(`${field}.is`, `${p.name} is never that for ${s.ability}`)];
 }
 

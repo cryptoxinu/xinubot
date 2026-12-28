@@ -1121,6 +1121,10 @@
           "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
           "type": "boolean"
         },
+        "ofAccount": {
+          "description": "It came with an account of its maker and leaves with it, in Connections. DELETE /house/devices/{id} is refused for it.",
+          "type": "boolean"
+        },
         "look": { "$ref": "#/$defs/HouseLookable" }
       }
     },

@@ -23,7 +23,7 @@ import { knownNames } from './known.ts';
 import type { HostSide, NearSide } from './ports.ts';
 import { MediaTalk } from './media/talk.ts';
 import { mountHouse } from './routes.ts';
-import { readRooms } from './rows.ts';
+import { OWNER, readRoomRows, readRooms } from './rows.ts';
 import { simulatedHost, simulatedNear } from './simulated-host.ts';
 import { HouseTalk } from './talk.ts';
 import { houseTool } from './tool.ts';
@@ -242,9 +242,11 @@ function rooms(h: Host, t: Tx): void {
   const home = h.optional('homeRepo');
   if (home === null) return;
   if (home.view(t) === null) return void afterFirstFiles(h);
-  const all = readRooms(t).map(({ name, order }) => ({ name, order }));
+  const rows = readRoomRows(t);
+  const all = rows.map(({ name, order }) => ({ name, order }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
-  copy(h, t, ROOMS, text);
+  // A room that a device or a maker has named is a text from outside, also for whoever reads the file.
+  copy(h, t, ROOMS, text, rows.some((r) => r.by !== OWNER) ? 'untrusted' : 'system');
 }
 /**
  * A copy that could not be written or taken away at its time is made right here. A file that somebody else has put beside
@@ -263,13 +265,19 @@ function connectorFiles(h: Host, t: Tx): void {
   }
 }
 /** What counts is in the database, and `home/` has a copy to read. With a full disk, say, it waits for the next change. */
-function copy(h: Host, t: Tx, path: string, text: string | null): void {
+function copy(
+  h: Host,
+  t: Tx,
+  path: string,
+  text: string | null,
+  origin: 'system' | 'untrusted' = 'system',
+): void {
   const home = h.optional('homeRepo');
   if (home === null || home.view(t) === null) return;
   try {
     t.savepoint(() =>
       home.commitIn(t, {
-        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path, text }], origin: 'system' },
+        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path, text }], origin },
         actor: { kind: 'system', job: 'house' },
       }),
     );

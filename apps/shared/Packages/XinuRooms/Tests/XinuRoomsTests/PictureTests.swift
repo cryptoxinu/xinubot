@@ -20,10 +20,11 @@ import XinuSync
   }
 
   private func check(
-    _ view: some View, _ name: String, _ size: DynamicTypeSize = .large, width: CGFloat = Self.page
+    _ view: some View, _ name: String, _ size: DynamicTypeSize = .large, width: CGFloat = Self.page,
+    hasMenu: Bool = false
   ) {
     let largest = size == .large ? "" : "-largest"
-    expectAlike(LookPicture.check(view, name + largest, width: width, size: size))
+    expectAlike(LookPicture.check(view, name + largest, width: width, size: size, hasMenu: hasMenu))
   }
 
   /// A house that has been read once and is followed by nobody.
@@ -175,6 +176,36 @@ import XinuSync
     check(list(model(.speakers())), "rooms-speakers", size)
   }
 
+  /// At the largest size Radio and Bedroom each stand on a second line. Removing either
+  /// must take away the space between lines as well as the height of the button.
+  @Test(.enabled(if: Size.target == Size.touch, "the phone's largest text size"))
+  func wrappedSpeakerButtonsStandApart() {
+    func height(_ view: some View) -> CGFloat {
+      let renderer = ImageRenderer(
+        content: view.frame(width: 393 - 2 * Space.page).dynamicTypeSize(.accessibility5))
+      var height: CGFloat = 0
+      renderer.render { size, _ in height = size.height }
+      return height
+    }
+
+    func controls(_ house: SampleHouse) -> CGFloat {
+      let model = model(house)
+      let part = model.part(house.id("Kitchen speaker"))!
+      return height(SpeakerControls(model: model, part: part))
+    }
+
+    let house = SampleHouse.speakers()
+    let full = controls(house)
+    var noRadio = house
+    noRadio.change("Kitchen speaker") { $0.limits.plays = [.next, .together, .step] }
+    var noBedroom = house
+    noBedroom.change("Bedroom speaker") { $0.reach = .noAnswer }
+    let radio = height(Pill("Radio", .pale, id: "radio") {})
+    let bedroom = height(Pill("Bedroom", .pale, size: .small, id: "bedroom") {})
+    #expect(full - controls(noRadio) >= radio + Space.m - 1)
+    #expect(full - controls(noBedroom) >= bedroom + Space.m - 1)
+  }
+
   @Test(arguments: Self.sizes) func aSpeakerHeld(size: DynamicTypeSize) {
     let house = SampleHouse.speakers()
     let model = model(house)
@@ -184,7 +215,22 @@ import XinuSync
         Hairline()
       }
     }
-    check(sheets.padding(Space.page), "held-speaker", size, width: 393)
+    check(sheets.padding(Space.page), "held-speaker", size, width: 393, hasMenu: true)
+  }
+
+  /// Long names and titles, a radio, a room that did not follow and one that is silent.
+  @Test(arguments: Self.sizes) func speakersWithLongNames(size: DynamicTypeSize) {
+    let house = SampleHouse.speakersWithLongNames()
+    let model = model(house)
+    let sheets = VStack(spacing: Space.xxl) {
+      RoomsList(model: model)
+      Hairline()
+      ForEach(["Children’s room speaker", "Workshop speaker"], id: \.self) { name in
+        PartView(model: model, part: model.part(house.id(name))!).padding(.horizontal, Space.page)
+        Hairline()
+      }
+    }
+    check(sheets.padding(.bottom, Space.page), "speakers-long", size, width: 393, hasMenu: true)
   }
 
   // MARK: Adding
@@ -214,7 +260,7 @@ import XinuSync
     host.view = house.view
     adding.add(nil, code: "34970112332")
     try await eventually("added") { if case .added = adding.step { true } else { false } }
-    check(step(rooms, adding), "add-added", width: 393)
+    check(step(rooms, adding), "add-added", width: 393, hasMenu: true)
 
     host.pairing = HousePairAnswer(
       state: .wrongCode,

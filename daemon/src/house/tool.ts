@@ -15,7 +15,7 @@ import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
-import { labelsOf } from './cards.ts';
+import { calledIn, hasTitle, labelsOf } from './cards.ts';
 import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
 import { type Describing, descriptionForm } from './describing.ts';
@@ -185,23 +185,26 @@ export function houseTool(p: HouseToolParts): Tool {
       return done;
     });
     const outcomes = await house.ended(started, ANSWER_MS);
-    const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));
-    const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
-    const done = outcomes.filter((o) => o.result === 'confirmed').length;
-    // Refused or out of reach: it never left, and that is proved.
-    if (done === 0 && outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
+    // Why it was not done can name others: those that play along.
+    const said = outcomes.map((o) => o.words ?? '').join(' ');
+    const rows = read((r) => {
+      const all = readParts(r);
+      return [...all.filter((p) => targets.some((x) => x.part === p.id)), ...calledIn(said, all)];
+    });
+    if (outcomes.length === 0) throw new EffectNotApplied();
+    // A failed start can already have turned down other rooms. Only definite refusals and absences did nothing.
+    if (outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
       const { code = 'house_refused', words = '' } = house.answerOf(outcomes);
       return { ...answer({ error: code, words }, labelsOf(rows)), isError: true, applied: false };
     }
-    if (outcomes.length === 0) throw new EffectNotApplied();
-    const receipt = {
-      level: 'read_back' as const,
-      at: ctx.clock.now(),
-      ref: { confirmed: done, of: outcomes.length },
-    };
+    const done = outcomes.filter((o) => o.result === 'confirmed').length;
     return {
-      ...result,
-      receipt: { ...receipt, level: done === outcomes.length ? 'read_back' : 'submitted' },
+      ...answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows)),
+      receipt: {
+        level: done === outcomes.length ? 'read_back' : 'submitted',
+        at: ctx.clock.now(),
+        ref: { confirmed: done, of: outcomes.length },
+      },
     };
   }
 
@@ -281,15 +284,24 @@ export function houseTool(p: HouseToolParts): Tool {
            WHERE part_id = ? AND at BETWEEN ? AND ? ORDER BY at DESC, id DESC LIMIT ?`,
         )
         .all([part, from, to, MOST_LOG]);
-      const changes = log.map((l) => ({
+      const who = log.map((l) => byOf(r, String(l['cause']), there));
+      const changes = log.map((l, i) => ({
         ...{ at: Number(l['at']), ability: String(l['ability']), result: String(l['result']) },
-        ...{ from: parsed(l['value_from']), ...byOf(r, String(l['cause']), there) },
+        ...{ from: parsed(l['value_from']), ...who[i] },
         // What was only asked for is no state that it had.
         ...{ [SO.has(String(l['result'])) ? 'to' : 'asked']: parsed(l['value_to']) },
         ...(l['left_out'] === null ? {} : { turnsBeforeItLeftOut: Number(l['left_out']) }),
       }));
       const [{ reach } = row] = house.shown([row]);
-      return answer({ part: row.name, reach, changes }, labelsOf([row]));
+      // It plays another title by now or none, and what stands in the log is still what a station wrote.
+      const isText = log.some((l) => [l['value_from'], l['value_to']].some((v) => hasTitle(parsed(v))));
+      // Why a rule ran names other things and rooms.
+      const ran = who.map(({ ran: how }) => (typeof how === 'string' ? how : '')).join(' ');
+      const rooms = readRoomRows(r).filter((x) => ran.includes(x.name));
+      return answer(
+        { part: row.name, reach, changes },
+        labelsOf([row, ...calledIn(ran, readParts(r))], isText, { rooms }),
+      );
     });
   }
 
