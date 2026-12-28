@@ -277,6 +277,12 @@ for (const change of ['remove', 'add', 'create'] as const)
     assert.equal(run, 'outcome_unknown');
     assert.deepEqual(state(), [['unconfirmed', null]]);
     const [row] = d.rows('SELECT id FROM actions');
+    const writes = mails.writes();
+    const modify = `/messages/${m.id}/modify`;
+    assert.deepEqual(
+      writes.map((w) => w.path),
+      change === 'create' ? ['/labels', modify] : [modify],
+    );
     await d.stop();
     mails.before = () => Promise.resolve();
     // The fake numbers labels by position. Old's original id stays on the message under a new name.
@@ -293,12 +299,65 @@ for (const change of ['remove', 'add', 'create'] as const)
     assert.equal(await next.host.need('mail'), 'ready');
     const reconcile = () => next.host.port('effects').reconcile(String(row?.['id']));
     assert.equal((await reconcile()).state, 'unconfirmed');
+    assert.deepEqual(mails.writes(), writes);
     box.labels.pop();
     box.labels[index] = name;
     if (change === 'remove') m.labels = ['Work'];
     assert.equal((await reconcile()).state, 'confirmed');
-    assert.equal(mails.writes().filter((w) => w.path.endsWith('/modify')).length, 1);
+    assert.deepEqual(mails.writes(), writes);
   });
+
+for (const provider of ['google', 'microsoft'] as const)
+  test(`daemon.mail_label: Later appears while adding New at ${provider}`, async (t) => {
+    const x = await played(t);
+    const { d, mails, next } = x;
+    const box = mails.box(sam);
+    const m = box.put();
+    const { mail: account } = await x.connect(provider, sam);
+    await signIn(d, x.auth[provider], sam, account, { use: 'read_write' });
+    const ref = { account, threadId: m.thread, messageId: m.id };
+    const path = `/messages/${m.id}`;
+    mails.before = (one) => {
+      if (one.path === `${path}/modify`) {
+        // Another client creates and attaches Later after Gmail assigned New its id.
+        box.labels.push('Later');
+        m.labels.push('Later');
+      } else if (one.method === 'PATCH') {
+        m.labels = ['Later', 'New'];
+        mails.refuse(json({ id: m.id, categories: m.labels }));
+      } else if (one.path === path && mails.writes().length > 0) d.later(31_000);
+      return Promise.resolve();
+    };
+    next.push(
+      () => mail('label', { ref, add: ['New'], remove: ['Later'] }),
+      () => says('I checked the labels.'),
+    );
+    const run = await d.ask(await d.thread(), 'Add New and remove Later.');
+    assert.deepEqual(m.labels, ['Later', 'New']);
+    assert.equal(run, 'outcome_unknown');
+    const [row] = d.rows('SELECT id, state, receipt_level FROM actions');
+    assert.deepEqual([row?.['state'], row?.['receipt_level']], ['unconfirmed', null]);
+    const writes = mails.writes();
+    assert.deepEqual(
+      writes.map((w) => w.path),
+      provider === 'google' ? ['/labels', `${path}/modify`] : [path],
+    );
+    mails.before = () => Promise.resolve();
+    const reconcile = () => d.host.port('effects').reconcile(String(row?.['id']));
+    assert.equal((await reconcile()).state, 'unconfirmed');
+    m.labels = ['New'];
+    if (provider === 'google') box.labels.pop();
+    assert.equal((await reconcile()).state, 'confirmed');
+    assert.deepEqual(mails.writes(), writes);
+  });
+
+test('daemon.mail_label: Gmail checks that a missing label stayed absent after a write', async (t) => {
+  const { d, mails, ask, state } = await gmailLabels(t);
+  assert.equal(await ask(['New'], ['Never']), 'succeeded');
+  assert.deepEqual(state(), [['confirmed', 'read_back']]);
+  assert.equal(d.rows('SELECT state_reason FROM actions')[0]?.['state_reason'], 'lookup');
+  assert.equal(mails.writes().length, 2);
+});
 
 test('daemon.mail_label: Gmail needs both Work and New in the modify reply', async (t) => {
   const { d, mails, ask, state, m } = await gmailLabels(t);
@@ -333,7 +392,7 @@ test('daemon.mail_label: Gmail leaves an older name-only action open', async (t)
 
 test('daemon.mail_label: Gmail confirms a known no-op without writing', async (t) => {
   const { mails, m, ask, state } = await gmailLabels(t);
-  assert.equal(await ask(['work'], ['Later']), 'succeeded');
+  assert.equal(await ask(['work'], ['Later', 'Never']), 'succeeded');
   assert.deepEqual(state(), [['confirmed', 'read_back']]);
   assert.deepEqual(mails.writes(), []);
   assert.deepEqual(m.labels, ['Work', 'Old']);
