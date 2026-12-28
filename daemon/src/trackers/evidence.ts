@@ -5,7 +5,7 @@ import { numberText } from '../documents/numbers.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { BlobStore } from '../store/index.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
-import type { StoredCall } from '../tools/stored.ts';
+import type { StoredCall, StoredResult } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { isReceipts, receiptAccount } from './receipts.ts';
@@ -19,13 +19,19 @@ const KINDS: readonly [RegExp, Evidence['kind']][] = [
   [/^mail$/, 'mail'],
   [/^calendar$/, 'event'],
   [/^slack$/, 'slack'],
-  [/^(?:web_search|web_fetch|browser)$/, 'web'],
+  [/^(?:web_search|web_fetch|browser|feeds)$/, 'web'],
   [/^(?:files|sheet|doc)$/, 'file'],
   [/^look$/, 'picture'],
   [/^(?:mcp:|contacts$|reminders$|notes$)/, 'connection'],
 ];
-/** What a bot wrote itself, or has read out of a tracker, is no place that a value is from. */
-const NO_SOURCE = new Set(['tracker', 'tool_search', 'send_card', 'draft_message', 'files_write', 'skill']);
+/**
+ * What a bot wrote itself, or has read out of a tracker, is no place that a value is from. `web_check` repeats the claim
+ * that it could not prove, and `schedule` the words of an automation.
+ */
+const NO_SOURCE = new Set([
+  ...['tracker', 'tool_search', 'send_card', 'draft_message', 'files_write', 'skill'],
+  ...['web_check', 'schedule'],
+]);
 
 interface Source {
   kind: Evidence['kind'];
@@ -42,19 +48,7 @@ function resultWith(
   figure: boolean,
   receipt?: { digest?: string },
 ): Source | null {
-  const steps = r
-    .prepare(
-      `SELECT tool, result_blob, ended_at FROM steps
-       WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY n DESC`,
-    )
-    .all([runId]);
-  for (const s of steps) {
-    const bytes = blobs.readNow(String(s['result_blob']));
-    if (bytes === null) continue;
-    const { call, result } = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
-    // `tool_call` calls others by their names, and those stand in what was stored.
-    const tool = call.name === '' ? String(s['tool']) : call.name;
-    if (result === undefined || result.isError || NO_SOURCE.has(tool)) continue;
+  for (const { tool, result, at } of resultsOf(r, blobs, runId)) {
     if (figure && tool === 'mail') {
       const mail = metricMail(result, ref);
       if (mail !== null) return { kind: 'mail', ...mail };
@@ -77,10 +71,39 @@ function resultWith(
     return {
       ...(account === undefined ? {} : { account }),
       ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
-      at: Number(s['ended_at'] ?? 0),
+      at,
     };
   }
   return null;
+}
+interface Read {
+  tool: string;
+  result: StoredResult;
+  at: number;
+}
+/** What this run was told that can be the place of a value, the newest first. */
+function* resultsOf(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string): Generator<Read> {
+  const steps = r
+    .prepare(
+      `SELECT tool, result_blob, ended_at FROM steps
+       WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY n DESC`,
+    )
+    .all([runId]);
+  for (const s of steps) {
+    const bytes = blobs.readNow(String(s['result_blob']));
+    if (bytes === null) continue;
+    const { call, result } = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
+    // `tool_call` calls others by their names, and those stand in what was stored.
+    const tool = call.name === '' ? String(s['tool']) : call.name;
+    if (result === undefined || result.isError || NO_SOURCE.has(tool)) continue;
+    yield { tool, result, at: Number(s['ended_at'] ?? 0) };
+  }
+}
+/** Whether this run has read something from outside, out of which a value can be. */
+function hasReadOutside(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string): boolean {
+  for (const { result } of resultsOf(r, blobs, runId))
+    if (result.origin === 'untrusted' || result.labels.untrusted) return true;
+  return false;
 }
 
 // A legacy row can only be attributed by the exact result that its first revision cited.
@@ -154,7 +177,8 @@ export interface Found {
  * The evidence of what a bot writes (rule 10). With `source` it is the result of this run in which that reference stands,
  * or a picture that the owner gave with what the run answers. `photo`: all that was read in that one, else null.
  * Without one it is the message of the owner that the run answers. In a talk that has read something from outside nobody
- * can tell whose value it is, so a protected one then needs a source, or to stand in the words of the owner.
+ * can tell whose value it is, so a protected one then needs a source, or to stand in the words of the owner. A number of
+ * a run that has read something from outside needs one of the two in every field: else nobody could look it up.
  */
 export function evidenceFor(
   r: Reader,
@@ -224,11 +248,13 @@ export function evidenceFor(
   }
   const asked = askedBy(r, runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);
-  if (last === undefined) {
-    const of: Evidence = { kind: 'text', ref: runId, digest: '', observedAt: now };
-    return { origin, evidence: [of], unsaid: [] };
-  }
   const words = asked.map((m) => m.words).join('\n');
+  const strange = labels.untrusted
+    ? fields.filter(({ f, v }) => (f.type === 'number' || f.type === 'money') && !says(words, f, v))
+    : [];
+  const unsaid = strange.length > 0 && hasReadOutside(r, blobs, runId) ? strange.map(({ f }) => f.name) : [];
+  const ofRun: Evidence = { kind: 'text', ref: runId, digest: '', observedAt: now };
+  if (last === undefined) return { origin, evidence: [ofRun], unsaid };
   const of: Evidence = { kind: 'owner', ref: last.id, digest: sha256Hex(last.words), observedAt: now };
   const isTheirWord = (f: FieldDef, v: Json): boolean =>
     f.type === 'text' || f.type === 'select'
@@ -236,9 +262,13 @@ export function evidenceFor(
       : f.type === 'number' || f.type === 'money' || f.type === 'url'
         ? says(words, f, v)
         : false;
+  // It came up earlier in the talk, so it is not said to be the word of the owner.
+  const notTheirs = strange.flatMap(({ f }) =>
+    collection.schema.protected.includes(f.name) ? [] : [{ ...ofRun, field: f.name }],
+  );
   return {
     origin,
-    evidence: [of, ...protectedOnes(of, labels.untrusted ? isTheirWord : () => true)],
-    unsaid: [],
+    evidence: [of, ...protectedOnes(of, labels.untrusted ? isTheirWord : () => true), ...notTheirs],
+    unsaid,
   };
 }

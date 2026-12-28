@@ -102,6 +102,8 @@ const EXTRACT_MS = 150_000;
 const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
+const NEEDS_SOURCE =
+  'needs the source in which it stands: give source, the id or address from a result, or ask the owner';
 const LEAVE_OUT = 'Leave the figure out.';
 /** `what`: a figure and its period, of which nothing is approved. */
 class NoFigure extends AskFirst {
@@ -405,7 +407,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
       ...{ collection: c, values: all, source, photo, runId: ctx.runId, labels, now },
     });
     const odd = from.unsaid.find((f) => c.schema.key.includes(f));
-    if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
+    // A row that is there already is found by its number, and nothing is made up by that.
+    if (odd !== undefined && (source !== undefined || new Keys(t, c).find(key) === null))
+      refuse(odd, source === undefined ? NEEDS_SOURCE : 'is a value that the source does not hold');
     const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
     const mail = c.slug === FIGURES && from.evidence[0]?.kind === 'mail';
     const keys = mail ? new Keys(t, c) : undefined;
@@ -464,6 +468,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
         {
           ...{ records: [{ ...record }], proposals, empty: nothing },
           ...(older === true ? { older: 'What stands there is newer, so nothing was written.' } : {}),
+          ...(source === undefined && from.unsaid.length > 0
+            ? { note: `Left empty: ${from.unsaid.join(', ')}. A number ${NEEDS_SOURCE}.` }
+            : {}),
           ...(line === null ? {} : { shown: line, note: SHOWN }),
         },
         unionLabels(labelsOfRows(t, c, []), labels),
