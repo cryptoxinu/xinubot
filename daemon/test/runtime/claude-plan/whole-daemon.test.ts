@@ -1105,3 +1105,42 @@ test('kill.idle_day: a leave with no request in a whole day reserves and counts 
   );
   assert.equal(d.probe.sessions.flatMap((s) => s.pushed).length, 0, 'the plan was never asked');
 });
+
+test('kill.two_runs: a crash keeps the day’s one spent turn spent, so a second ask gets no turn (no double count)', async (t) => {
+  const stall = heldTurn(t);
+  const d = await planDaemon(t, [stall.step]);
+  await d.host.need('scheduler');
+  const account = planSignIn(d);
+  // One turn for the whole day: the first routine to send spends it, and nobody else may.
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({ account, work: 'all', turnsPerDay: 1 });
+  const app = automationApp(d.phone);
+  await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
+  await app.run('shop');
+  await until('the routine has a run', () => routineRun(d) !== undefined);
+  const shop = routineRun(d) as string;
+  await inFlight(d); // the day’s one turn is marked as sent
+  assert.deepEqual(planTurns(d, shop), [{ state: 'held', marked: true }], 'the one turn is held and marked at the crash');
+
+  const d2 = await restart(t, d, [answers('too late')], { afterSnapshot: stall.release });
+  assert.equal(await d2.settled(shop), 'failed', d2.lines.slice(-12).join(''));
+  assert.deepEqual(
+    planTurns(d2, shop),
+    [{ state: 'used', marked: true }],
+    'the marked turn counts used, exactly once, across the crash',
+  );
+
+  // The day’s single turn, spent before the crash, is still spent after it. A fresh ask on the account -- a second step,
+  // as a second run competing for the last turn would make -- is refused `share_used`, so it would send nothing.
+  const second = new PlanLeaves({ store: () => d2.store, clock: d2.host.clock }).reserve({
+    runId: shop,
+    stepId: 'stp_2',
+    attempt: 0,
+    account,
+    attended: false,
+  });
+  assert.ok(
+    'refused' in second && second.refused === 'share_used',
+    `a second ask gets no turn; got ${JSON.stringify(second)}`,
+  );
+  assert.equal(d2.probe.sessions.flatMap((s) => s.pushed).length, 0, 'the recovered daemon asks the plan for nothing');
+});
