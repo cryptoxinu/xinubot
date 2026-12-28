@@ -23,7 +23,7 @@
     public init() {}
 
     public static let question = "prp_plug_in"
-    public static let garden = made(
+    public static let garden: ExtensionShown = made(
       """
       {"id":"garden-helper","digest":"\(digit("a"))","state":"offered","importId":"imp_plug_1",
       "since":1766800000000,"name":"Garden Helper","version":"1.0.0","author":"Example Gardens",
