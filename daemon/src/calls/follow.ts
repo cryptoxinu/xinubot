@@ -114,7 +114,11 @@ function counter(
 }
 
 /** After a start: what was said while nobody here listened. The one who talked is gone, so nothing answers it. */
-export async function catchUp(p: CallParts, o: { phone: Phone; id: string; callId: string; after: number }, signal: AbortSignal): Promise<void> {
+export async function catchUp(
+  p: CallParts,
+  o: { phone: Phone; id: string; callId: string; after: number },
+  signal: AbortSignal,
+): Promise<void> {
   const all = await asked(p.clock, (s) => o.phone.line.news(o.id, o.after, s), { signal, ms: ASK_MS }).catch(
     (): LineNews[] => [],
   );

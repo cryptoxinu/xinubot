@@ -6,23 +6,21 @@ import { Visibility } from '../gateway/private.ts';
 import { sameJson } from '../policy/case.ts';
 import type { CallContext } from '../ports.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { askCode, askedCallback, forgetAsked, proveCode } from './callback.ts';
+import { forgetAsked } from './callback.ts';
 import { AFTER_MS, canTryAgain, drawCard, isShownWhole } from './card.ts';
-import { Dialler } from './dial.ts';
+import { Dialler, type Wanted } from './dial.ts';
 import { closesAt } from './hours.ts';
-import { asked, connected } from './look.ts';
+import { connected, requireMonth } from './look.ts';
 import { closeOpen, goOn, make, whyOf } from './make.ts';
-import { hold, paid } from './money.ts';
-import { forbidden, plainNumber } from './numbers.ts';
+import { hold } from './money.ts';
 import type { CallParts } from './parts.ts';
+import { beginReach, endReach, sendReach } from './reach.ts';
 import { releaseOrphans, settleCall, stepIdOf } from './settle.ts';
-import { isName } from './sheet.ts';
 import { stopNumber } from './stops.ts';
 import { callsIn, findCall, move, readCall } from './store.ts';
+import type { Live } from './talk/live.ts';
+import type { Talk } from './talk/talk.ts';
 import { type Call, OVER, wishOf } from './types.ts';
-
-/** So long between two codes, as each is a message that is paid for. */
-const CODE_EVERY_MS = 30_000;
 
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
@@ -31,16 +29,47 @@ const late = (why: string): never => {
   throw new XinuError('conflict', why);
 };
 
-/** Calls to businesses, up to one dialling for one signature (R-643). What is said on the line comes with L26. */
+/** The calls that the bot has answered, as the cards know them. */
+export interface AnsweredCalls {
+  talk(id: string): Talk | null;
+  answered(t: Tx, id: string, a: CallAnswer, by: CallContext): void;
+}
+
+/** What the owner does in a call that goes on, once it is written. */
+export function inTalk(
+  t: Tx,
+  talk: Talk | null,
+  a: Extract<CallAnswer, { kind: 'whisper' | 'take' | 'hand_back' }>,
+): void {
+  if (talk === null) return late('there is no call now');
+  const after = (fn: () => void): void => void openOf(t).afterCommit.push(fn);
+  if (a.kind === 'whisper') {
+    const text = t.clean(a.text.replace(/\s+/gu, ' ').trim(), null);
+    if (text === '') return wrong('there is nothing in it');
+    after(() => talk.whisper(text));
+  } else if (a.kind === 'take') after(() => talk.ringOwner());
+  else after(() => talk.handBack());
+}
+
+/** Calls to businesses, up to one dialling for one signature (R-643), and what the owner does while one goes on. */
 export class Calls {
   readonly #p: CallParts;
   readonly #dialler: Dialler;
   /** What was begun behind an answer of the owner. */
   readonly #begun = new Set<Promise<void>>();
 
-  constructor(p: CallParts) {
+  /** Calls to the owner, which have cards of the same kind. */
+  readonly #answered: AnsweredCalls;
+
+  constructor(p: CallParts, o: { lines: Live; wanted: Wanted; answered: AnsweredCalls }) {
     this.#p = p;
-    this.#dialler = new Dialler(p);
+    this.#dialler = new Dialler(p, o);
+    this.#answered = o.answered;
+  }
+
+  /** The talk of a call that this process follows, whoever has called whom. */
+  talk(id: string): Talk | null {
+    return this.#dialler.talk(id) ?? this.#answered.talk(id);
   }
 
   // -- The signature
@@ -53,6 +82,11 @@ export class Calls {
     const p = this.#p;
     const call = p.store().readTx((r) => this.#requireOffered(r, id, c));
     const { rates } = await connected(p).catch((e: unknown) => late(whyOf(e)));
+    try {
+      p.store().readTx((r) => requireMonth(r, call.sheet.mostMicro, p.clock.now()));
+    } catch (e) {
+      return late(whyOf(e));
+    }
     return hold(p.budget().beside(), {
       ...{ runId: call.runId, stepId: stepIdOf(id), amountMicro: call.sheet.mostMicro, rates },
     });
@@ -99,8 +133,12 @@ export class Calls {
 
   answered(t: Tx, card: CardRecord, answer: Json, by: CallContext): 'stays' {
     if (card.kind !== 'call' || !validateCallAnswer(answer)) return wrong('the answer does not fit the card');
-    const c = readCall(t, card.body.callId);
     const a: CallAnswer = answer;
+    if (card.body.way === 'in') {
+      this.#answered.answered(t, card.body.callId, a, by);
+      return 'stays';
+    }
+    const c = readCall(t, card.body.callId);
     if (this.#p.phone === null && a.kind !== 'close' && a.kind !== 'never')
       return late('no phone service is connected: this one can only be closed');
     switch (a.kind) {
@@ -121,6 +159,13 @@ export class Calls {
           return late('there is no call');
         this.#after(t, () => this.#dialler.hangUp(c.id));
         break;
+      case 'whisper':
+      case 'take':
+      case 'hand_back':
+        inTalk(t, this.#dialler.talk(c.id), a);
+        break;
+      case 'undo':
+        return late('nothing was promised in this call');
       case 'never':
         this.#never(t, c, by.deviceId);
         break;
@@ -133,30 +178,17 @@ export class Calls {
 
   #number(t: Tx, c: Call, a: { name: string; number: string }): void {
     if (c.state !== 'preparing') return late('this call does not ask for a number now');
-    const name = a.name.normalize('NFC').replace(/\s+/gu, ' ').trim();
-    if (!isName(name)) return wrong('give the name that is said at the start of the call');
-    const why = forbidden(a.number);
-    const number = plainNumber(a.number);
-    if (why !== null || number === null) return wrong(why ?? 'this is no whole number');
-    const now = this.#p.clock.now();
-    const before = askedCallback(t, now);
-    if (before !== null && now - before.at < CODE_EVERY_MS)
-      return late('a code is on its way already: wait for half a minute');
-    const callback = { name, number, at: now };
-    const code = askCode(t, callback);
+    const begun = beginReach(t, a, this.#p.clock.now());
+    if ('why' in begun) return begun.isLate ? late(begun.why) : wrong(begun.why);
+    const { callback, code } = begun;
     this.#redraw(t, c, null);
-    this.#later(t, () => this.#sendCode(c, number, code));
+    this.#later(t, () => this.#sendCode(c, callback.number, code));
   }
   async #sendCode(c: Call, number: string, code: string): Promise<void> {
     const p = this.#p;
     try {
       const { phone, rates } = await connected(p);
-      const stepId = `call_code:${c.id}:${String(p.clock.now())}`;
-      await paid(
-        p.budget().beside(),
-        { runId: c.runId, stepId, unit: 'call_minute', micro: rates.line(60), rates },
-        () => asked(p.clock, () => phone.line.sendCode({ number, code })),
-      );
+      await sendReach(p, { phone, rates, runId: c.runId, of: c.id, number, code });
     } catch (e) {
       p.store().tx((t) => {
         forgetAsked(t);
@@ -167,13 +199,9 @@ export class Calls {
   }
   #code(t: Tx, c: Call, code: string): void {
     if (c.state !== 'preparing') return late('this call does not ask for a code now');
-    const is = proveCode(t, code, this.#p.clock.now());
-    if (is !== 'proved') {
-      this.#redraw(t, c, is === 'wrong' ? 'That is not the code.' : 'This code is over. Ask for a new one.');
-      return;
-    }
-    this.#redraw(t, c, null);
-    this.#later(t, () => goOn(this.#p));
+    const problem = endReach(t, code, this.#p.clock.now());
+    this.#redraw(t, c, problem);
+    if (problem === null) this.#later(t, () => goOn(this.#p));
   }
   /** What was offered with the number of before is no longer there to be signed. */
   #otherNumber(t: Tx, c: Call): void {

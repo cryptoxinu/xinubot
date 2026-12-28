@@ -30,7 +30,9 @@ export function opensFor(about: CallSheet['about'], asks: string): string {
   const text = ended(asks.trim());
   if (about === 'opening_hours') return "I'd like to know when you're open.";
   if (about === 'question') return text.endsWith('?') ? text : `I have a question. ${text}`;
-  return /^(?:an?|the|one|two|three|four|five|six) /iu.test(text) ? `I'd like ${lower(text)}` : `This is about ${lower(text)}`;
+  return /^(?:an?|the|one|two|three|four|five|six) /iu.test(text)
+    ? `I'd like ${lower(text)}`
+    : `This is about ${lower(text)}`;
 }
 
 /**
@@ -43,7 +45,7 @@ export function openingFor(
   says: 'plain' | 'says_it' = 'plain',
 ): string {
   const first = says === 'says_it' ? `Hi, automated call for ${name}.` : 'Hi,';
-  return `${first} ${ended(opens.trim())} The name is ${name}, my number is ${inWriting(number)}. ${NOTES_SAID}`;
+  return `${first} ${ended(opens.trim())} The name is ${name}, my number is ${number.startsWith('+') ? inWriting(number) : number}. ${NOTES_SAID}`;
 }
 /** The same for a call that is answered (R-698). */
 export const greetingFor = (name: string, says: 'plain' | 'says_it' = 'plain'): string =>

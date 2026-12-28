@@ -142,7 +142,8 @@ export class Activities {
       if (row === undefined || isHeld(r, f.deviceId)) return null;
       // A call is followed by a run of its own, which has no worker: how the call stands is read in its place (R-697).
       const call = this.#h().optional('followedCall')?.(r, f.runId) ?? null;
-      const run = call === null ? row : { ...row, state: call.state, needs: call.needs, ended_at: call.endedAt };
+      const run =
+        call === null ? row : { ...row, state: call.state, needs: call.needs, ended_at: call.endedAt };
       // The engine keeps the end across a restart. Never retry an expired address, even if Apple is back.
       const ended = run['ended_at'];
       if (typeof ended === 'number' && this.#h().clock.now() - ended >= FAREWELL_MS) return null;

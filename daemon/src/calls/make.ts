@@ -7,7 +7,7 @@ import { provedCallback } from './callback.ts';
 import { chosenOf } from './choice.ts';
 import { drawCard, isShownWhole } from './card.ts';
 import { closesAt, faultIn, opensNext } from './hours.ts';
-import { type Connected, connected, factsOf, lookAtPage, lookUpLine } from './look.ts';
+import { type Connected, connected, factsOf, lookAtPage, lookUpLine, requireMonth } from './look.ts';
 import { paid } from './money.ts';
 import { forbidden } from './numbers.ts';
 import { type CallParts, NotCallable } from './parts.ts';
@@ -58,7 +58,10 @@ function putUp(p: CallParts, t: Tx, c: Call, conn: Connected): Call {
   const now = p.clock.now();
   const callback = provedCallback(t);
   if (c.request === null || callback === null) return drawCard(p, t, c);
-  const sheet = sheetFor({ id: c.id, request: c.request, looked: c.looked }, { ...conn, callback, now, says: chosenOf(t).opening });
+  const sheet = sheetFor(
+    { id: c.id, request: c.request, looked: c.looked },
+    { ...conn, callback, now, says: chosenOf(t).opening },
+  );
   const offered = move(t, c.id, { from: ['preparing'], to: 'offered', now }, { sheet, note: null });
   if (offered === null) return c;
   const drawn = drawCard(p, t, offered);
@@ -79,7 +82,8 @@ export async function make(p: CallParts, o: Order, signal?: AbortSignal): Promis
   store.readTx((r) => requireAllowed(r, wish, { space: of.space, now: p.clock.now() }));
   const conn = await connected(p, signal);
   // Before anything is paid: without a price for each step there is no step.
-  conn.rates.most(wish.minutes * 60);
+  const most = conn.rates.most(wish.minutes * 60);
+  store.readTx((r) => requireMonth(r, conn.rates.lookUp + most, p.clock.now()));
   const id = p.newId('act');
   const page = await lookAtPage(p, { space: of.space, wish }, signal);
   const line = await paid(

@@ -15,7 +15,11 @@ export const stepIdOf = (callId: string): string => `call:${callId}`;
  * Puts what a call has cost in the place of the sum that is held for it. After a crash the engine has counted that sum in
  * full. Once it is known what became of the call, only this is counted.
  */
-export function settleCall(p: CallParts, c: Call, spent: Spent): void {
+export function settleCall(
+  p: CallParts,
+  c: Pick<Call, 'id' | 'runId' | 'reservationId'>,
+  spent: Spent,
+): void {
   if (c.reservationId === undefined) return;
   const id = c.reservationId;
   const read = () =>
@@ -55,7 +59,8 @@ export function releaseOrphans(p: CallParts): void {
     r
       .prepare(
         `SELECT r.id FROM reservations r WHERE r.step_id GLOB 'call:act_*' AND r.step_id NOT GLOB '*:after'
-           AND r.state <> 'released' AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.reservation_id = r.id)`,
+           AND r.state <> 'released' AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.reservation_id = r.id)
+           AND NOT EXISTS (SELECT 1 FROM call_ins i WHERE i.reservation_id = r.id)`,
       )
       .all([])
       .map((x) => String(x['id'])),

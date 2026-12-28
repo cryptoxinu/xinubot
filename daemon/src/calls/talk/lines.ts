@@ -30,7 +30,10 @@ const talkOf = (r: Row): TalkRow => ({
   ...{ since: nullable<number>(r['since']), needs: nullable<CallNeed>(r['needs']) },
   ...{ needsUntil: nullable<number>(r['needs_until']), owner: nullable<'called' | 'on'>(r['owner']) },
   ...{ by: nullable<'app' | 'phone'>(r['owner_by']), waits: r['waits'] === 1, isKept: r['is_kept'] === 1 },
-  ...{ agreed: JSON.parse(String(r['agreed'])) as CallAgreed[], left: JSON.parse(String(r['left_open'])) as string[] },
+  ...{
+    agreed: JSON.parse(String(r['agreed'])) as CallAgreed[],
+    left: JSON.parse(String(r['left_open'])) as string[],
+  },
   costs: r['costs'] === null ? null : (JSON.parse(String(r['costs'])) as CallCosts),
   endedAt: nullable<number>(r['ended_at']),
 });
@@ -56,6 +59,18 @@ export function beginTalk(
 ): TalkRow {
   const there = findTalk(t, o.callId);
   if (there !== null) return there;
+  const runId = quietRun(t, o);
+  t.prepare(
+    'INSERT INTO call_talks (call_id, way, run_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run([...[o.callId, o.way, runId, o.threadId, o.now]]);
+  return findTalk(t, o.callId) as TalkRow;
+}
+
+/** A run that no worker has. What is paid for stands under it, and a phone can follow it. */
+export function quietRun(
+  t: Tx,
+  o: { threadId: string; newId: (kind: 'run') => string; now: number },
+): string {
   const runId = o.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
@@ -63,10 +78,7 @@ export function beginTalk(
      SELECT ?1, ?1, id, bot, space, 'automation', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?2, ?2
      FROM threads WHERE id = ?3`,
   ).run([runId, o.now, o.threadId]);
-  t.prepare('INSERT INTO call_talks (call_id, way, run_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?)').run([
-    ...[o.callId, o.way, runId, o.threadId, o.now],
-  ]);
-  return findTalk(t, o.callId) as TalkRow;
+  return runId;
 }
 
 type Change = Partial<
@@ -77,7 +89,11 @@ const COLUMN: Readonly<Record<keyof Change, string>> = {
   ...{ by: 'owner_by', waits: 'waits', agreed: 'agreed', left: 'left_open' },
 };
 const valueOf = (v: unknown): string | number | null =>
-  typeof v === 'object' && v !== null ? JSON.stringify(v) : typeof v === 'boolean' ? Number(v) : (v as string | number | null);
+  typeof v === 'object' && v !== null
+    ? JSON.stringify(v)
+    : typeof v === 'boolean'
+      ? Number(v)
+      : (v as string | number | null);
 export function setTalk(t: Tx, callId: string, change: Change): void {
   const all = Object.entries(change) as [keyof Change, unknown][];
   if (all.length === 0) return;
@@ -120,9 +136,9 @@ export function putLine(t: Tx, callId: string, s: Said, now: number): void {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([callId, n, rev, s.key, s.who, text, s.state, s.at, now]);
   } else
-    t.prepare('UPDATE call_lines_now SET rev = ?, text = ?, state = ? WHERE call_id = ? AND line_key = ?').run([
-      ...[rev, text, s.state, callId, s.key],
-    ]);
+    t.prepare(
+      'UPDATE call_lines_now SET rev = ?, text = ?, state = ? WHERE call_id = ? AND line_key = ?',
+    ).run([...[rev, text, s.state, callId, s.key]]);
   t.prepare('UPDATE call_talks SET rev = ? WHERE call_id = ?').run([rev, callId]);
 }
 
@@ -140,7 +156,11 @@ export function linesAfter(r: Reader, talk: TalkRow, after: number): CallLine[] 
 }
 
 /** Ends the talk. Its lines go, and are kept only where the owner wants that. */
-export function endTalk(t: Tx, callId: string, o: { keeps: boolean; costs: CallCosts | null; now: number }): void {
+export function endTalk(
+  t: Tx,
+  callId: string,
+  o: { keeps: boolean; costs: CallCosts | null; now: number },
+): void {
   const talk = findTalk(t, callId);
   if (talk === null || talk.endedAt !== null) return;
   if (o.keeps)

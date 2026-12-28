@@ -99,6 +99,8 @@ export class Talk {
   #owesNotes = false;
   #ownerFrom: number | null = null;
   #app: LineSound | null = null;
+  /** Tells that app that it is not the one who speaks any more. */
+  #lost: (() => void) | null = null;
   readonly #end: TalkEnd = { wantsNoCalls: false, isSpam: false, isMachine: false, ownerSeconds: 0 };
 
   constructor(p: CallParts, o: { order: TalkOrder; phone: Phone; live: Live }) {
@@ -154,7 +156,8 @@ export class Talk {
   whisper(text: string): void {
     this.#do(() => {
       this.#whispers.push(text);
-      if (this.#mode === 'bot' && this.#speaking === null && this.#needs === null && !this.#waits) this.#think();
+      if (this.#mode === 'bot' && this.#speaking === null && this.#needs === null && !this.#waits)
+        this.#think();
     });
   }
   /** Rings the telephone of the owner. The bot goes on until they are there. */
@@ -162,23 +165,37 @@ export class Talk {
     this.#do(() => {
       if (this.#mode === 'owner' || this.#row()?.owner === 'called') return;
       this.#set({ owner: 'called', by: 'phone' });
-      this.#send(() => this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback), () => {
-        // Nobody rings, so the bot goes on as if nothing had been asked.
-        this.#do(() => this.#set({ owner: null, by: null }));
-      });
+      this.#send(
+        () => this.#phone.line.ringOwner(this.#o.serviceId, this.#o.callback),
+        () => {
+          // Nobody rings, so the bot goes on as if nothing had been asked.
+          this.#do(() => this.#set({ owner: null, by: null }));
+        },
+      );
     });
   }
   /**
    * The owner speaks in an app. The line lets them in first, and only then the bot falls silent: when it cannot, nothing
    * has changed for the other side.
    */
-  async takeInApp(sound: LineSound): Promise<void> {
+  async takeInApp(sound: LineSound, lost: () => void = () => undefined): Promise<void> {
+    if (this.#stop.signal.aborted) throw new Error('the call is over');
     await sound.speaks(true);
     this.#do(() => {
       this.#clear('app');
+      const before = this.#app;
       this.#app = sound;
+      this.#lost?.();
+      this.#lost = lost;
+      // One voice at a time: another app of the owner gives way.
+      if (before !== null && before !== sound) this.#send(() => before.speaks(false));
+      if (this.#row()?.by === 'phone') this.#send(() => this.#phone.line.letOwnerGo(this.#o.serviceId));
       this.#ownerIsOn('app');
     });
+  }
+  /** For one app, to listen. */
+  sound(): Promise<LineSound> {
+    return this.#phone.line.sound(this.#o.serviceId);
   }
   /** `gone`: the connection of the app was lost, and it may come back in a moment. */
   leftApp(sound: LineSound, how: 'gives' | 'gone'): void {
@@ -288,8 +305,9 @@ export class Talk {
         this.#voicemail = this.#voicemail === 'left' ? 'left' : 'greets';
         return this.#leaveMessage();
       case 'owner':
-        if (x.on) this.#ownerIsOn('phone');
-        else if (this.#mode === 'owner' && this.#app === null) this.#botGoesOn(true);
+        if (x.on) return this.#ownerIsOn('phone');
+        this.#phoneLeft();
+        if (this.#mode === 'owner' && this.#app === null) this.#botGoesOn(true);
         else if (this.#mode === 'bot') this.#set({ owner: null, by: null });
         return;
     }
@@ -421,7 +439,8 @@ export class Talk {
   /** What the model wants to do, once code has read it. A second answer that may not be said ends the call in good order. */
   async #answer(reply: Reply | null, isSecond: boolean): Promise<void> {
     if (this.#mode === 'owner' || this.#isEnding) return;
-    if (reply === null) return isSecond ? this.#giveUp() : this.#think('Your answer had not the form that is needed.');
+    if (reply === null)
+      return isSecond ? this.#giveUp() : this.#think('Your answer had not the form that is needed.');
     if (reply.flag === 'stop') {
       this.#end.wantsNoCalls = true;
       return this.#say(words.NO_MORE_CALLS, { ends: true });
@@ -443,7 +462,9 @@ export class Talk {
     }
     if (reply.promise !== undefined && this.#o.keep !== undefined) {
       const mode = this.#n;
-      const not = await this.#o.keep(reply.promise).catch(() => 'It could not be done. Say that you will get back to them.');
+      const not = await this.#o
+        .keep(reply.promise)
+        .catch(() => 'It could not be done. Say that you will get back to them.');
       // They have said something meanwhile, or the owner has come: these words are out of date.
       if (mode !== this.#n || this.#stop.signal.aborted) return;
       if (not !== null) return isSecond ? this.#giveUp(reply) : this.#think(not);
@@ -553,20 +574,30 @@ export class Talk {
     this.#set({ owner: 'on', by, needs: null, needsUntil: null });
     if (isNew) this.#write(this.#key(), 'note', 'You took over', 'said');
   }
+  /** From here on the second line costs nothing any more. */
+  #phoneLeft(): void {
+    if (this.#ownerFrom === null) return;
+    this.#end.ownerSeconds += Math.ceil((this.#p.clock.now() - this.#ownerFrom) / 1000);
+    this.#ownerFrom = null;
+  }
   #botGoesOn(isLost: boolean): void {
     if (this.#mode !== 'owner') return;
     this.#mode = 'bot';
     this.#clear('app');
-    if (this.#ownerFrom !== null) {
-      this.#end.ownerSeconds += Math.ceil((this.#p.clock.now() - this.#ownerFrom) / 1000);
-      this.#ownerFrom = null;
-    }
+    this.#phoneLeft();
     // Before the bot says a word, nobody else is heard in its place.
     const app = this.#app;
     this.#app = null;
+    this.#lost?.();
+    this.#lost = null;
     if (app !== null) this.#send(() => app.speaks(false));
     this.#set({ owner: null, by: null });
-    this.#write(this.#key(), 'note', isLost ? 'Your line was lost, and Xinu Bot went on' : 'You gave it back', 'said');
+    this.#write(
+      this.#key(),
+      'note',
+      isLost ? 'Your line was lost, and Xinu Bot went on' : 'You gave it back',
+      'said',
+    );
     this.#whispers.push(
       isLost
         ? 'The owner has spoken with them, and their line was lost. Go on at once, with a short sentence that fits what was said last.'
@@ -577,7 +608,8 @@ export class Talk {
 
   #isLast(): void {
     if (this.#isEnding) return;
-    if (this.#mode === 'owner') return this.#write(this.#key(), 'note', 'The call ends in half a minute', 'said');
+    if (this.#mode === 'owner')
+      return this.#write(this.#key(), 'note', 'The call ends in half a minute', 'said');
     if (this.#needs !== null || this.#waits) return this.#say(words.PASSES, { ends: true });
     this.#whispers.push('The time is nearly over. End the call now with one short sentence, and set "ends".');
     if (this.#speaking === null) this.#think();
@@ -596,11 +628,22 @@ export function writeNews(p: CallParts, callId: string, all: readonly LineNews[]
         putLine(
           t,
           callId,
-          { key: `${x.who}:${x.key}`, who: x.who, text: x.text, state: x.whole ? 'said' : 'hearing', at: x.at },
+          {
+            key: `${x.who}:${x.key}`,
+            who: x.who,
+            text: x.text,
+            state: x.whole ? 'said' : 'hearing',
+            at: x.at,
+          },
           now,
         );
       if (x.is === 'spoken')
-        putLine(t, callId, { key: x.key, who: 'bot', text: x.text, state: x.cut ? 'cut' : 'said', at: x.at }, now);
+        putLine(
+          t,
+          callId,
+          { key: x.key, who: 'bot', text: x.text, state: x.cut ? 'cut' : 'said', at: x.at },
+          now,
+        );
       talk.cursor = x.n;
     }
     setTalk(t, callId, { cursor: talk.cursor });

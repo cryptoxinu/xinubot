@@ -7,12 +7,22 @@ import { provedCallback } from './callback.ts';
 import { drawCard } from './card.ts';
 import { chosenOf } from './choice.ts';
 import { type Followed, type Over, type Running, catchUp, follow } from './follow.ts';
-import { NotTaken, type Phone } from './line.ts';
-import { type Connected, FRESH_MS, asked, connected, factsOf, lookAtPage, lookUpLine } from './look.ts';
+import { LineClosed, NotTaken, type Phone } from './line.ts';
+import {
+  type Connected,
+  FRESH_MS,
+  asked,
+  closed,
+  connected,
+  factsOf,
+  lookAtPage,
+  lookUpLine,
+} from './look.ts';
 import { make, requireAllowed, whyOf } from './make.ts';
-import { type Rates, minutesUsed } from './money.ts';
+import type { Rates } from './money.ts';
 import { type CallParts, NotCallable } from './parts.ts';
 import { type Spent, settleCall } from './settle.ts';
+import { spentOn } from './spent.ts';
 import { stopNumber } from './stops.ts';
 import { findCall, move } from './store.ts';
 import { briefOut } from './talk/brief.ts';
@@ -20,7 +30,8 @@ import { beginTalk, endTalk, findTalk, setTalk } from './talk/lines.ts';
 import { Live } from './talk/live.ts';
 import { Talk, type TalkEnd } from './talk/talk.ts';
 import { type Call, type CallState, type Looked, UNDER_WAY, wishOf } from './types.ts';
-import { openingOf } from './sheet.ts';
+import { inTime, openingOf } from './sheet.ts';
+import { endWanted } from './wanted.ts';
 
 FAULT: defineFaultPoints('calls', [
   ...['call_signed', 'call_looked', 'before_call_mark', 'after_call_mark'],
@@ -223,7 +234,8 @@ export class Dialler {
       if ([page, line].some((x) => now - x.at > FRESH_MS))
         throw new NotCallable('the look-ups took too long, so they may be out of date');
       const dialling = move(t, c.id, { from: ['checked'], to: 'dialling', now }, { diallingAt: now });
-      if (dialling !== null) beginTalk(t, { callId: c.id, way: 'out', threadId: c.threadId, newId: p.newId, now });
+      if (dialling !== null)
+        beginTalk(t, { callId: c.id, way: 'out', threadId: c.threadId, newId: p.newId, now });
       return dialling;
     });
     if (marked === null) throw new NotCallable('it was ended before anything was dialled');
@@ -285,7 +297,8 @@ export class Dialler {
       FAULT: await faultAt('after_call_dial');
       return { id };
     } catch (e) {
-      if (e instanceof NotTaken) return 'not_taken';
+      if (e instanceof LineClosed) closed(this.#p, e);
+      if (e instanceof NotTaken || e instanceof LineClosed) return 'not_taken';
       return { id: await this.#find(phone, s.actionId) };
     }
   }
@@ -378,46 +391,27 @@ export class Dialler {
     const p = this.#p;
     const seconds = Math.max(0, Math.ceil(news.seconds));
     const isTalk = news.how === 'done';
-    const { costs, ...spent } = await this.#spent(
-      c,
-      { phone, rates },
-      { ...news, seconds, ownerSeconds: end?.ownerSeconds ?? 0 },
-    );
+    const took = {
+      ...{ callId: c.id, mostMicro: c.sheet?.mostMicro ?? 0, lookUpMicro: rates?.lookUp ?? 0, seconds },
+      ...(news.costMicro === undefined ? {} : { costMicro: news.costMicro }),
+      ownerSeconds: end?.ownerSeconds ?? 0,
+    };
+    const { costs, ...spent } = await spentOn({ phone, rates }, took, (work) => this.#ask(work));
     const heard = isTalk ? await this.#ask(() => phone.voice.note(c.id)).catch(() => null) : null;
     FAULT: await faultAt('before_call_end');
     if (this.#stop.signal.aborted) return;
     settleCall(p, c, spent);
     this.#over(c, DIALLED, isTalk ? 'done' : 'failed', {
-      ...{ outcome: news.how, seconds, costMicro: spent.micro, note: noteOf(news.how, seconds, end?.isMachine === true ? MACHINE : heard) },
+      ...{
+        outcome: news.how,
+        seconds,
+        costMicro: spent.micro,
+        note: noteOf(news.how, seconds, end?.isMachine === true ? MACHINE : heard),
+      },
       ...(costs === undefined ? {} : { costs }),
       ...(news.wantsNoCalls === true || end?.wantsNoCalls === true ? { wantsNoCalls: true as const } : {}),
     });
     FAULT: await faultAt('after_call_end');
-  }
-
-  async #spent(
-    c: Call,
-    { phone, rates }: { phone: Phone; rates: Rates | null },
-    o: { seconds: number; costMicro?: number; ownerSeconds: number },
-  ): Promise<Spent & { costs?: CallCosts }> {
-    const { seconds, ownerSeconds } = o;
-    const most = c.sheet?.mostMicro ?? 0;
-    // What nobody can count was as much as it could be.
-    if (rates === null) return { micro: most, units: minutesUsed(seconds), estimated: true };
-    const line = o.costMicro ?? rates.line(seconds) + rates.line(ownerSeconds);
-    const minutes = (minutesUsed(seconds).call_minute ?? 0) + (minutesUsed(ownerSeconds).call_minute ?? 0);
-    const units = { number_lookup: 1, ...(minutes === 0 ? {} : { call_minute: minutes }) };
-    if (seconds === 0) return { micro: rates.lookUp + line, units };
-    try {
-      const used = await this.#ask(() => phone.voice.used(c.id));
-      const voice = rates.voiceUsed(used);
-      return {
-        ...{ micro: rates.lookUp + line + voice, units: { ...units, ...used.units } },
-        costs: { lookUpMicro: rates.lookUp, lineMicro: line, voiceMicro: voice },
-      };
-    } catch {
-      return { micro: Math.max(most, rates.lookUp + line), units, estimated: true };
-    }
   }
 
   #unknown(c: Call): void {
@@ -454,6 +448,7 @@ export class Dialler {
       const over = move(t, c.id, { from, to, now }, isThere(t, c.id) ? { ...patch, note } : patch);
       if (over === null) return null;
       endTalk(t, c.id, { keeps: isThere(t, c.id) && chosenOf(t).keepText, costs: costs ?? null, now });
+      endWanted(t, c.id);
       return drawCard(p, t, over);
     });
     this.#lines.tell(c.id);
@@ -487,12 +482,6 @@ function requireFacts(c: Call, sheet: CallSheet, now: readonly Looked[]): void {
   }
 }
 
-const inTime = (seconds: number): string => {
-  const [m, s] = [Math.floor(seconds / 60), seconds % 60];
-  const part = (n: number, word: string): string[] =>
-    n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
-  return [...part(m, 'minute'), ...part(s, 'second')].join(' ') || 'less than a second';
-};
 function noteOf(
   how: 'done' | 'busy' | 'no_answer' | 'failed',
   seconds: number,

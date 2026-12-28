@@ -35,7 +35,10 @@ export function talkOnCard(r: Reader, callId: string): Fields {
  * How a call stands, in the place of the run that a phone follows it by. Null: this run is no call. It is read from the
  * rows each time, so a start in between changes nothing.
  */
-export function followedCall(r: Reader, runId: string): { state: string; needs: string | null; endedAt: number | null } | null {
+export function followedCall(
+  r: Reader,
+  runId: string,
+): { state: string; needs: string | null; endedAt: number | null } | null {
   const row = r
     .prepare(
       `SELECT t.needs, t.owner, t.ended_at, coalesce(c.state, i.state) AS state FROM call_talks t

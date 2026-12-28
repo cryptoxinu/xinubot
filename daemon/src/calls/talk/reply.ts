@@ -81,7 +81,7 @@ export const REPLY = `Answer with one JSON object and nothing else:
  "agrees": [{"line": number of the line under "You may agree to", "what": what was agreed, in a few words}],
  "left": [what came up that you may not settle],
  "caller": {"name": how they call themselves, "wants": what they want},
- "promise": {"kind": "message" | "call_back" | "appointment" | "move", "what": in a few words, "slot": number of the free time, "from": when it is now},
+ "promise": {"kind": "message" | "call_back" | "appointment" | "move", "what": in a few words, "slot": number of the free time, "from": for a move, when it is now, as 2027-01-05T10:30},
  "flag": "who" when they ask who or what is speaking and mean a person or a machine, "urgent" for an emergency or somebody who is upset, "asked" when they want the owner on the line, "stop" when they do not want such calls, "spam" for somebody who sells or deceives,
  "ends": true when everything is said and these are your last words}
 Leave out what you do not need. To say nothing and wait, answer {}.`;

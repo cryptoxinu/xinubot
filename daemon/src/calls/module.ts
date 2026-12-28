@@ -1,18 +1,39 @@
 import { registerSystemJob } from '../engine/registry.ts';
-import { onCardAnswer } from '../gateway/mount.ts';
-import type { DaemonModule } from '../host.ts';
+import { mountSocket, onCardAnswer } from '../gateway/mount.ts';
+import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import type { Reader } from '../engine/rows.ts';
 import { TOOL, callTool } from '../tools/call/call-tool.ts';
+import { Answers } from './answer/answers.ts';
+import { Keeper } from './answer/keeper.ts';
+import { chosenOf } from './choice.ts';
 import type { Phone } from './line.ts';
+import { CallsPage } from './page.ts';
 import type { CallParts } from './parts.ts';
 import { mountCalls } from './routes.ts';
 import { Calls } from './service.ts';
+import { callSocket } from './sound.ts';
 import { CALL_STOP, stopAgain } from './stops.ts';
+import { followedCall } from './talk/face.ts';
+import { findTalk } from './talk/lines.ts';
+import { Live } from './talk/live.ts';
+import { tellWanted } from './wanted.ts';
+
+/** The calendars of the owner in which an appointment can be made. */
+const calendarsOf = (r: Reader): { accountId: string; label: string }[] =>
+  r
+    .prepare("SELECT id, label FROM accounts WHERE kind = 'calendar' AND state = 'ok' ORDER BY id LIMIT 50")
+    .all([])
+    .map((a) => ({ accountId: String(a['id']), label: String(a['label']).slice(0, 300) }));
+/** Who has this number in the address book. */
+const personAt = (h: Host, r: Reader, space: string, number: string): string | null =>
+  h.optional('people')?.byHandle(r, { space }, { kind: 'phone', value: number })?.name ?? null;
 
 /**
- * Calls to businesses, up to one dialling for one signed sheet (L97, first half). `phone`: only a test gives one. Without it
- * no bot has the tool and nothing can be signed, while what is kept is still moved, purged, put back and closed.
+ * Calls to businesses, up to one dialling for one signed sheet, and the owner's telephone (L97). `phone`: a test gives one,
+ * and the adapters once `open.ts` lets them. Without it no bot has the tool and nothing can be signed, while what is kept is
+ * still moved, purged, put back and closed.
  */
 export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
   let begin = (): void => undefined;
@@ -27,24 +48,54 @@ export function callsModule({ phone }: { phone?: Phone } = {}): DaemonModule {
         ...{ clock, newId: idMaker(clock), phone: phone ?? null, log: () => h.log, store: () => h.store },
         ...{ budget: () => h.port('budget'), prices: () => h.port('prices') },
         ...{ ledger: () => h.port('revocationLedger'), fetchPage: () => h.optional('fetchPage') },
+        ...{ deltas: () => h.optional('deltas'), followed: () => h.optional('pushStatus')?.look() },
       };
-      const calls = new Calls(p);
+      const lines = new Live(p);
+      const wanted = (callId: string, need: Parameters<typeof tellWanted>[1]['need']): void => {
+        const takes = h.store.tx((t) => {
+          const threadId = findTalk(t, callId)?.threadId;
+          if (threadId !== undefined) tellWanted(t, { callId, threadId, need });
+          return chosenOf(t).takes;
+        });
+        p.followed();
+        if (takes === 'phone') calls.talk(callId)?.ringOwner();
+      };
+      const keeper = new Keeper(p, {
+        calendar: () => h.optional('calendar')?.connector ?? null,
+        changed: (callId) => answers.redraw(callId),
+      });
+      const answers: Answers = new Answers(p, {
+        ...{ lines, wanted, keeper },
+        personAt: (r, space, number) => personAt(h, r, space, number),
+      });
+      const calls: Calls = new Calls(p, { lines, wanted, answered: answers });
+      const page = new CallsPage(p, calendarsOf);
       if (phone !== undefined)
         h.extend('toolRegistry', (r) =>
           r.register(callTool({ parts: p, addresses: () => h.port('addressRecord') })),
         );
       registerFacts(TOOL, '*', []);
       onCardAnswer('call', (t, card, answer, c) => calls.answered(t, card, answer, c));
-      registerSystemJob('calls.upkeep', 'every@5m', () => Promise.try(() => calls.upkeep()));
-      mountCalls(calls);
+      registerSystemJob('calls.upkeep', 'every@5m', () =>
+        Promise.try(() => {
+          calls.upkeep();
+          h.store.tx((t) => answers.upkeep(t, clock.now()));
+        }),
+      );
+      mountCalls({ calls, page, answers });
+      mountSocket('/calls/{id}/sound', callSocket({ p, talk: (id) => calls.talk(id) }));
+      h.provide('followedCall', followedCall);
       begin = () => {
         calls.start();
+        answers.start();
         const off = h.store.onCommit((events) => {
-          if (events.some((e) => e.type === 'system.paused')) calls.hangUpAll();
+          if (!events.some((e) => e.type === 'system.paused')) return;
+          calls.hangUpAll();
+          answers.hangUpAll();
         });
         end = async () => {
           off();
-          await calls.stop();
+          await Promise.all([calls.stop(), answers.stop(), page.stop()]);
         };
       };
     },

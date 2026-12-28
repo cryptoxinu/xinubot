@@ -1,3 +1,5 @@
+import type { CallVoice } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { Prices, TokenUsage } from '../models/types.ts';
 
 /** The connected phone service, as it says of itself. All of it is asked again right before a number is dialled. */
@@ -39,7 +41,7 @@ export interface DialOrder {
   /** Our own id. The service keeps it with the call. */
   actionId: string;
   number: string;
-  /** What the called side sees and can call back. */
+  /** Where the owner is called back, as the opening says it. What the called side sees is the number of the service. */
   callback: string;
   /** Spoken by code before anything else, as it stands. */
   opening: string;
@@ -124,7 +126,10 @@ export class NotTaken extends Error {}
  * connects it with a sheet of its own (R-697).
  */
 export interface PhoneLine {
-  service(signal: AbortSignal): Promise<LineService>;
+  /** Its accounts that are connected here. One of them can be put on a sheet. */
+  accounts(r: Reader): { accountId: string; label: string }[];
+  /** Of the account that is signed for, or of this one, before anybody signs. */
+  service(signal: AbortSignal, accountId?: string): Promise<LineService>;
   lookUp(number: string, signal: AbortSignal): Promise<NumberFacts>;
   /** Asked once for a signature. Resolves with the service's own id as soon as it has taken the order. */
   dial(order: DialOrder): Promise<{ id: string }>;
@@ -177,6 +182,8 @@ export interface Thought {
  * the service or of the system, and never made after that of a person. It keeps no word of a call.
  */
 export interface PhoneVoice {
+  /** The voices that have a key. */
+  ready(r: Reader): CallVoice[];
   service(
     signal: AbortSignal,
   ): Promise<{ provider: string; model: string; recording: 'off' | 'on' | 'unknown' }>;

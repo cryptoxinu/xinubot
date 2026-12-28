@@ -125,7 +125,7 @@
           "items": { "$ref": "#/$defs/CallCalendar" },
           "maxItems": 50
         },
-        "spentMicro": { "description": "For answered calls in this month.", "type": "integer", "minimum": 0 }
+        "spentMicro": { "description": "For all calls of this month. One that still runs counts with its most.", "type": "integer", "minimum": 0 }
       }
     },
     "CallVoice": {

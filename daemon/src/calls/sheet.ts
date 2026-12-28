@@ -23,7 +23,10 @@ export const isName = (name: string): boolean => NAME.test(name) && name.split('
 /** The whole of one call, for one signature. Throws where the business is closed or a price is not known. */
 export function sheetFor(
   o: { id: string; request: Request; looked: readonly Looked[] },
-  by: { callback: Callback; now: number; says: CallsChosen['opening'] } & Pick<Connected, 'service' | 'rates'>,
+  by: { callback: Callback; now: number; says: CallsChosen['opening'] } & Pick<
+    Connected,
+    'service' | 'rates'
+  >,
 ): CallSheet {
   const { request: q, id } = o;
   const { service, rates, callback, now } = by;
@@ -72,3 +75,11 @@ export function changesBetween(before: CallSheet, now: CallSheet): string[] {
     .map(([, words]) => words.slice(0, 300))
     .slice(0, 10);
 }
+
+/** So long, as it is written for the owner. */
+export const inTime = (seconds: number): string => {
+  const [m, s] = [Math.floor(seconds / 60), seconds % 60];
+  const part = (n: number, word: string): string[] =>
+    n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
+  return [...part(m, 'minute'), ...part(s, 'second')].join(' ') || 'less than a second';
+};

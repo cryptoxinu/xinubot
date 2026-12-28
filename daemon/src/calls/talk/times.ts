@@ -4,7 +4,16 @@ const SMALL: Readonly<Record<string, number>> = Object.fromEntries(
   'one two three four five six seven eight nine ten eleven twelve'.split(' ').map((w, i) => [w, i + 1]),
 );
 const MINUTES: Readonly<Record<string, number>> = {
-  ...{ fifteen: 15, thirty: 30, 'forty-five': 45, 'forty five': 45, twenty: 20, ten: 10, forty: 40, fifty: 50 },
+  ...{
+    fifteen: 15,
+    thirty: 30,
+    'forty-five': 45,
+    'forty five': 45,
+    twenty: 20,
+    ten: 10,
+    forty: 40,
+    fifty: 50,
+  },
 };
 const HOUR = `(?:1[0-2]|0?[1-9]|${Object.keys(SMALL).join('|')})`;
 const MINUTE = `(?::[0-5]\\d| (?:${Object.keys(MINUTES).join('|')}))`;
@@ -35,7 +44,8 @@ function clockOf(text: string, index: number): Clock12 | null {
   if (word === undefined) return null;
   const hour = hourOf(word) % 12;
   const said = new RegExp(`${HOUR}(:[0-5]\\d| (?:${Object.keys(MINUTES).join('|')}))`, 'u').exec(t)?.[1];
-  let minutes = said === undefined ? 0 : said.startsWith(':') ? Number(said.slice(1)) : (MINUTES[said.trim()] ?? 0);
+  let minutes =
+    said === undefined ? 0 : said.startsWith(':') ? Number(said.slice(1)) : (MINUTES[said.trim()] ?? 0);
   if (t.includes('half past')) minutes = 30;
   if (t.includes('quarter past')) minutes = 15;
   const at = hour * 60 + minutes - (t.includes('quarter to') ? 15 : 0);
@@ -67,7 +77,8 @@ export function spansIn(text: string): Span[] {
   }
   return spans;
 }
-const isSameHalf = (a: Clock12, b: Clock12): boolean => a.half === null || b.half === null || a.half === b.half;
+const isSameHalf = (a: Clock12, b: Clock12): boolean =>
+  a.half === null || b.half === null || a.half === b.half;
 /** Whether this time stands in what was signed, alone or inside a span. */
 export const isWithin = (t: Clock12, spans: readonly Span[]): boolean =>
   spans.some(({ from, to }) => {

@@ -15,7 +15,10 @@ export interface CallsChosen {
 }
 const FIRST: CallsChosen = { keepText: false, takes: 'app', opening: 'plain', voice: 'gemini' };
 
-export const chosenOf = (r: Reader): CallsChosen => ({ ...FIRST, ...readMeta<object>(r, 'calls_choice', {}) });
+export const chosenOf = (r: Reader): CallsChosen => ({
+  ...FIRST,
+  ...readMeta<object>(r, 'calls_choice', {}),
+});
 export function choose(t: Tx, change: Partial<CallsChosen>, now: number): void {
   writeMeta(t, 'calls_choice', { ...chosenOf(t), ...change } as never, now);
 }
