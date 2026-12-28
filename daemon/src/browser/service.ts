@@ -185,6 +185,7 @@ export class Browser implements BrowserService {
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
+      chromeOf: (o) => this.tabs.line.held.find((h) => h.id === o.id)?.chrome ?? o.chrome,
       adopt: (from, make) => this.tabs.adopt(from, make),
       putAbove: (from, view) => {
         const stays = this.tabs.putAbove(from, view);
@@ -978,9 +979,11 @@ export class Browser implements BrowserService {
   }
   /** Nothing is left of who was signed in there. No other account is touched. */
   async forgetAccount(account: string, space: string): Promise<void> {
+    const profile = this.sites.profileOf({ space, account });
     await this.endAccount(account);
+    this.tabs.line.vacate(profile);
     await this.#profiles.ready();
-    await this.running.clear(this.sites.profileOf({ space, account }));
+    await this.running.clear(profile);
   }
 
   /** The owner may have forbidden a site that is connected by its name alone. After the transaction of the message. */

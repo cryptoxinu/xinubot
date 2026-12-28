@@ -32,6 +32,7 @@ function lab(most = 3) {
     note: () => undefined,
     release: (id) => void leases.delete(id),
   };
+  const chromes = new WeakMap<PageView, string>();
   const pages: Pages = {
     make: async (o) => {
       await settle();
@@ -46,7 +47,9 @@ function lab(most = 3) {
       const page = { page: { isClosed: () => !open.has(page) }, url: 'about:blank' } as unknown as PageView;
       open.set(page, o);
       if (open.size > s.most) faults.push(`${open.size} pages are open`);
-      if (new Set([...open.values()].map((x) => x.chrome)).size > 1) faults.push('two Chromes are open');
+      // The one in which its place is, which for a page without an account can be that of an account.
+      chromes.set(page, tabs.line.held.find((h) => h.id === o.id)?.chrome ?? o.chrome);
+      if (new Set([...open.keys()].map((x) => chromes.get(x))).size > 1) faults.push('two Chromes are open');
       return page;
     },
     close: async (page) => {

@@ -161,6 +161,13 @@ test('lifecycle.restart_unrested: by size and by age, and only when nobody holds
   assert.equal(x.running.state('work'), 'active', 'somebody holds a tab');
   x.s.inUse = false;
   await x.running.emptied();
+  // The processes of the last page end after it, and whoever is signed in there may be so only for as long as this Chrome is.
+  x.s.memory = 0.4 * GB;
+  await x.clock.advance(10_000);
+  assert.equal(x.running.state('work'), 'grace');
+  x.s.memory = 0.6 * GB;
+  await x.running.emptied();
+  await x.clock.advance(10_000);
   assert.equal(x.running.state('work'), 'stopped');
   x.s.memory = 0.1 * GB;
   x.s.inUse = true;

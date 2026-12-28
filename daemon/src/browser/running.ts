@@ -13,6 +13,8 @@ export const MEMORY_LIMIT = 1.2 * GB;
 const REST_MS = 2 * 60_000;
 /** A browser that never rests is started anew when it holds so much without a tab, or after so long (R-062). */
 const EMPTY_LIMIT = 0.5 * GB;
+/** The processes of the last pages end after them. What Chrome holds without a tab is known only then. */
+const EBB_MS = 10_000;
 const OLD_MS = 12 * 3_600_000;
 const WATCH_MS = 30_000;
 const HOUR = 3_600_000;
@@ -99,6 +101,7 @@ export class Running {
   #off: Off | null = null;
   #rest: { cancel(): void } | null = null;
   #watch: { cancel(): void } | null = null;
+  #ebb: { cancel(): void } | null = null;
   #calm: { cancel(): void } | null = null;
   #stops: number[] = [];
   /** The version that this process has tried out. */
@@ -433,9 +436,14 @@ export class Running {
     this.used();
     const { chrome } = this;
     if (chrome === null || this.#p.inUse()) return;
-    const isOld = this.#p.clock.elapsed() - chrome.startedAt >= OLD_MS;
-    const isLarge = !isOld && (await chrome.memory().catch(() => 0)) > EMPTY_LIMIT;
-    if ((isOld || isLarge) && this.chrome === chrome && !this.#p.inUse()) await this.close();
+    if (this.#p.clock.elapsed() - chrome.startedAt >= OLD_MS) return this.close();
+    this.#ebb?.cancel();
+    this.#ebb = this.#p.clock.setTimer(EBB_MS, () => void this.#shrink(chrome).catch(() => undefined));
+  }
+  /** A sign-in can last only as long as this Chrome, so it is not closed for what a page that is ending still holds. */
+  async #shrink(chrome: Chrome): Promise<void> {
+    const isFree = (): boolean => this.chrome === chrome && !this.#p.inUse();
+    if (isFree() && (await chrome.memory().catch(() => 0)) > EMPTY_LIMIT && isFree()) await this.close();
   }
 
   async #look(): Promise<void> {
@@ -465,7 +473,8 @@ export class Running {
     this.#now = null;
     this.#rest?.cancel();
     this.#watch?.cancel();
-    [this.#rest, this.#watch] = [null, null];
+    this.#ebb?.cancel();
+    [this.#rest, this.#watch, this.#ebb] = [null, null, null];
   }
   /** Closes it, also one that is only starting, and waits until nothing of it is left. Its profile stays. */
   async close(o: { atOnce?: true } = {}): Promise<void> {
