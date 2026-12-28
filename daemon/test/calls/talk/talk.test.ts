@@ -71,6 +71,11 @@ test('talk.journey: it speaks as the owner would, agrees to what was signed, and
   ]);
   for (const said of x.line.now().said) assert.doesNotMatch(said, NEVER);
   dialled(x, 1);
+  // Asked in the chat the bot knows it too.
+  assert.match(
+    await x.hears(String(x.row(x.callId)['thread_id'])),
+    /"agreed":\["A table for two at seven\."\]/,
+  );
 });
 
 test('talk.unsigned: what is not on the sheet is not said, and after a second try the bot passes it on', async (t) => {

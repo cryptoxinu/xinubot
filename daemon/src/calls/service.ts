@@ -19,7 +19,7 @@ import type { CallParts } from './parts.ts';
 import { beginReach, endReach, sendReach } from './reach.ts';
 import { releaseOrphans, settleCall, stepIdOf } from './settle.ts';
 import { stopNumber } from './stops.ts';
-import { callsIn, findCall, move, readCall } from './store.ts';
+import { callsIn, move, readCall } from './store.ts';
 import type { Live } from './talk/live.ts';
 import type { Talk } from './talk/talk.ts';
 import { type Call, OVER, wishOf } from './types.ts';

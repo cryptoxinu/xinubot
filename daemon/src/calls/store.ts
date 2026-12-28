@@ -1,4 +1,4 @@
-import type { CallOutcome, CallSheet, Labels, OwnerSigned } from '@xinu/proto';
+import type { CallOutcome, CallSheet, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';

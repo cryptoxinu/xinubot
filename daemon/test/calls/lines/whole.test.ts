@@ -250,3 +250,60 @@ test('lines.closed: the service closes the account, so nothing is called and the
   );
   assert.equal(told.length, 1);
 });
+
+/** The owner lets the bot answer, without appointments. */
+async function answers(d: WholeDaemon): Promise<void> {
+  const { sheet } = await d.phone.change('POST', '/calls/answering/offer', {
+    ...{ minutes: 5, monthMicro: 100_000_000 },
+  });
+  const authority = d.phone.own({ kind: 'answering', sheet: sheet as Json }) as unknown as JsonObject;
+  await d.phone.change('POST', '/calls/answering', { authority });
+}
+const CALLER = '+12125550199';
+
+test('lines.answered: somebody calls the number of the bot, and it speaks, hears them and writes down what they want', async (t) => {
+  const x = await real(t);
+  const { telnyx, voices, d } = x;
+  await answers(d);
+  voices.hears.push('Hi, this is Vale. Please have them call me back.');
+  voices.answers = (asked) =>
+    asked.startsWith('A telephone call is over')
+      ? { say: 'Vale wants to be called back.' }
+      : { say: "I'll pass that on. Goodbye.", notes: { ends: true } };
+  const c = await telnyx.rings(CALLER);
+  await until('it is answered', () => c.actions.includes('answer'));
+  // Nothing of it is recorded, by the service neither.
+  assert.equal(c.order['record'], undefined);
+  await isPlayed(() => c);
+  assert.match(voices.read.at(-1) ?? '', /^Hi, Robin Lark's phone, how can I help\?/);
+  telnyx.speaks(c);
+  await until(`it is over, after ${d.lines.slice(-5).join('')}`, () => x.body()['step'] === 'over');
+  assert.ok(c.actions.includes('hangup'), 'the line does not stay open behind it');
+  assert.equal(x.body()['number'], CALLER);
+  assert.doesNotMatch(d.lines.join('\n'), /Vale|5550199/);
+});
+
+test('lines.answering_closed: the service closes the account while the bot answers, so nobody is answered any more and the owner is told once', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  await answers(d);
+  telnyx.isClosed = true;
+  const c = await telnyx.rings(CALLER);
+  const told = (): number =>
+    d.rows("SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'phone_line_closed'").length;
+  await until('the owner is told', () => told() === 1);
+  await telnyx.rings(CALLER);
+  const view = (await d.phone.call('GET', '/calls')) as { answers: boolean; line: { state: string } };
+  assert.deepEqual([view.answers, view.line.state, told()], [false, 'closed', 1]);
+  assert.ok(!c.actions.includes('answer'));
+});
+
+test('lines.stop: at an orderly end of the daemon nobody is left on the line', async (t) => {
+  const x = await real(t);
+  const { telnyx, d } = x;
+  await answers(d);
+  const c = await telnyx.rings(CALLER);
+  await isPlayed(() => c);
+  await d.stop();
+  assert.ok(c.actions.includes('hangup'));
+});
