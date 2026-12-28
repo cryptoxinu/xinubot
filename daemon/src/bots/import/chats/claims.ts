@@ -175,7 +175,10 @@ function matchKept(
       if (!byDigest.has(digest)) continue;
       originals.set(digest, said);
       if (count === said.length) claim(branch, digest);
-      else if (!barred && count >= unknownThrough) choices.push(digest);
+      // An ending before the blank could belong to either branch. Without
+      // stronger evidence this continuation must not take the orphan either.
+      else if (count < unknownThrough) overlaps.set(branch, count);
+      else if (!barred) choices.push(digest);
     }
     if (choices.length && !assigned.has(branch)) extensions.set(branch, choices);
   }
