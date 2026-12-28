@@ -173,6 +173,11 @@ export function chosenSince(t: Tx, item: string, by: string | null): void {
   );
   for (const c of openCards(t)) {
     if (!itemsOn(c).includes(item)) continue;
-    updateReminder(t, c, (c.body.chips ?? []).filter((x) => x.item !== item), by);
+    updateReminder(
+      t,
+      c,
+      (c.body.chips ?? []).filter((x) => x.item !== item),
+      by,
+    );
   }
 }
