@@ -9,6 +9,7 @@ import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import { retireQueued } from '../../scheduler/triggers/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import {
@@ -439,10 +440,16 @@ export class SlackSource implements TriggerSource<ByMessage> {
             throw new XinuError('superseded', 'The Slack check is no longer current');
         };
         const onLeft = (ids: readonly string[]): void => {
-          store().readTx(beforeEnd);
-          for (const key of keys) {
+          const left = (key: string): boolean => {
             const n = namedIn(key);
-            if (n?.account !== a.id || !ids.includes(n.channel)) continue;
+            return n?.account === a.id && ids.includes(n.channel);
+          };
+          store().tx((t) => {
+            beforeEnd(t);
+            retireQueued(t, 'message:slack', a.id, left, this.#p.clock.now());
+          });
+          for (const key of keys) {
+            if (!left(key)) continue;
             gone.add(key);
             onGone?.(key);
           }

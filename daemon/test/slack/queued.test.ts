@@ -59,7 +59,7 @@ const membership = (id: string, member: boolean) => ({
 });
 
 for (const pause of ['account', 'global']) {
-  test(`daemon.slack_queue: a ${pause} pause keeps just the unresolved room`, async (t) => {
+  test(`daemon.slack_queue: ${pause} pause keeps just the unresolved room`, async (t) => {
     const { account, d, there, web, rows, replies, ranOnce } = await mentions(t);
     const at = d.host.clock.now() + 5000;
     const left = there.say('C0PLAN', DANA, '<@U0SAM> Old request', { at });
@@ -125,7 +125,10 @@ for (const group of [false, true]) {
         rows().map((r) => r['trigger_key']),
         [0, 1].map((i) => `m${i}:slack:${account}:C0TEAM:${old[0]?.ts}`),
       );
-    assert.deepEqual(rows().map((r) => r['state']), Array<string>(count).fill('gated_out'));
+    assert.deepEqual(
+      rows().map((r) => r['state']),
+      Array<string>(count).fill('gated_out'),
+    );
     assert.equal(checks, 1);
     const fresh = there.say('C0TEAM', DANA, group ? 'New question' : '<@U0SAM> New question', {
       at: d.host.clock.now() + 1000,

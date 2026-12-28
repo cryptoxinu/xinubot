@@ -26,6 +26,7 @@ import {
   setNext,
   splitOff,
   staleIn,
+  stillTogether,
   takeBack,
   triggerKeys,
 } from './occurrences.ts';
@@ -610,7 +611,10 @@ export class Scheduler {
       }
     }
     const store = this.#p.store();
-    if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
+    // A source may have settled part of the batch while another request was in flight. The old
+    // answer cannot settle the survivors, even when a hold or a pause interrupted that request.
+    if (signal.aborted || !store.readTx((r) => stillTogether(r, f.all)))
+      return void store.tx((t) => this.#giveBack(t, occurrence));
     if (found?.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
