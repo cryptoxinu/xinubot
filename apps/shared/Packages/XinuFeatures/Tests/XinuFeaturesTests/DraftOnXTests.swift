@@ -631,7 +631,9 @@ import XinuSync
 
   // MARK: The look
 
-  private func looking(_ host: HarnessHost, _ looked: Bool = false) throws {
+  private func looking(
+    _ host: HarnessHost, _ looked: Bool = false, reviewId: String? = "review-a"
+  ) throws {
     let answer = XLookedAnswer(
       epoch: 2, looked: looked,
       posts: [XNewestPost(postId: "9", text: "Hello", url: "https://x.com/a/status/9")],
@@ -640,7 +642,7 @@ import XinuSync
         : ["drf_1", "drf_2"].enumerated().map {
           XOpenDraft(draftId: $1, rev: $0 + 4, text: $1, at: 1)
         },
-      url: "https://x.com/a")
+      url: "https://x.com/a", reviewId: reviewId)
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
   }
 
@@ -695,7 +697,7 @@ import XinuSync
       let host = HarnessHost()
       let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
       let answer = XLookedAnswer(
-        epoch: 2, looked: false, posts: [], drafts: [], url: "https://x.com/a")
+        epoch: 2, looked: false, posts: [], drafts: [], url: "https://x.com/a", reviewId: "review-a")
       host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
       await model.load()
       func heard() -> String { Heard(XLookContent(model: model)).words.joined(separator: "\n") }
@@ -706,7 +708,9 @@ import XinuSync
       #expect(!first.contains("Drafts to check"))
       try looking(host, true)
       await model.areRight()
-      let right: JSONValue = .object(["epoch": .integer(2), "there": .array([])])
+      let right: JSONValue = .object([
+        "epoch": .integer(2), "there": .array([]), "reviewId": .string("review-a"),
+      ])
       #expect(host.sentNow.last?.body["right"] == right)
       #expect(heard().contains("You’ve already reviewed this account."))
     }
@@ -731,8 +735,35 @@ import XinuSync
       host.sentNow.last?.body["right"]
         == .object([
           "epoch": .integer(2), "there": .array([.string("drf_2")]), "revs": .array([.integer(5)]),
+          "reviewId": .string("review-a"),
         ]))
     #expect(stage.surface == nil && model.problem == nil)
+  }
+
+  @Test func aPageWithoutAnIdentityCannotConfirmEvenAnEmptySelection() async throws {
+    let host = HarnessHost()
+    let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+    try looking(host, reviewId: nil)
+    await model.load()
+    await model.areRight()
+    await model.load()
+    #expect(host.tries == 1 && model.problem?.contains("Update") == true)
+  }
+
+  @Test func aConfirmationForAnotherIdentityLeavesTheReviewOpen() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let route = SurfaceRoute(surface: XLookSurface.id, parameters: ["account": "acc_1"])
+    stage.surface = route
+    let model = XLookModel(account: "acc_1", stage: stage)
+    try looking(host)
+    await model.load()
+    model.mark("drf_1")
+    try looking(host, true, reviewId: "review-b")
+    await model.areRight()
+    await model.load()
+    #expect(host.tries == 2 && model.seen == nil && model.there.isEmpty)
+    #expect(stage.surface == route && model.problem != nil)
   }
 
   @Test func aMarkedDraftWithoutARevisionCannotBeConfirmed() async throws {
@@ -740,12 +771,32 @@ import XinuSync
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
     let answer = XLookedAnswer(
       epoch: 2, looked: false, drafts: [XOpenDraft(draftId: "drf_1", text: "Hello", at: 1)],
-      url: "https://x.com/a")
+      url: "https://x.com/a", reviewId: "review-a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
     await model.load()
     model.mark("drf_1")
     await model.areRight()
     #expect(host.tries == 1 && model.problem != nil && model.there == ["drf_1"])
+  }
+
+  @Test func aFollowKeepsItsOwnButtonAfterOneReviewAcrossTwoSheets() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let body = Samples.onX(
+      [""], act: XByHand(follow: "mara_lind"), mustLook: true, canSend: .copyOnly, byHand: .x)
+    let card = samples.card(body)
+    await demo.daemon.add(card: card)
+    let account = "acc_01JZ0000000000000000000009"
+    let first = XLookModel(account: account, stage: Stage(host: workspace, catalog: catalog))
+    let other = XLookModel(account: account, stage: Stage(host: workspace, catalog: catalog))
+    await first.load()
+    await other.load()
+    #expect(first.seen?.drafts.isEmpty == true && other.seen?.looked == false)
+    await first.areRight()
+    #expect(first.seen?.looked == true)
+    await other.areRight()
+    #expect(other.seen == nil && other.problem != nil)
+    let current = try #require(await demo.daemon.cards.first { $0.id == card.id })
+    #expect(current.state == .open && actions(current.body).map(\.id).contains("handoff"))
   }
 
   @Test func aChangedDraftNeedsAnotherLookBeforeItCanBeMarked() async throws {
@@ -805,7 +856,7 @@ import XinuSync
     #expect(host.tries == 2 && model.there.isEmpty)
     #if os(macOS)
       let words = Heard(XLookContent(model: model)).words.joined(separator: "\n")
-      #expect(words.contains("A draft changed."))
+      #expect(words.contains("Check the account and latest drafts"))
       #expect(words.contains("X may charge for reading posts again."))
       #expect(words.contains("Refresh posts and drafts"))
       #expect(!words.contains("Confirm review") && !words.contains("drf_1"))
@@ -828,6 +879,7 @@ import XinuSync
       host.sentNow.last?.body["right"]
         == .object([
           "epoch": .integer(2), "there": .array([.string("drf_2")]), "revs": .array([.integer(5)]),
+          "reviewId": .string("review-a"),
         ]))
   }
 
