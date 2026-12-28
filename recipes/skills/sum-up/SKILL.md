@@ -41,6 +41,16 @@ it is in another one. They asked something ("does she say when it opens?"): answ
   `heard by this Mac`, a name or a figure that matters can be misheard: say so there, once.
 - Say what is missing when only a part could be read.
 
+## 3. When they want it regularly
+
+"Every Friday", "each new episode": read `schedule.guide` once, then `schedule.create` with a `prompt` and the tools
+`transcript` and `web_fetch`. The address stands in the prompt, with what the owner wants to know.
+
+- At set times: a `cron` trigger, and `transcript.link` with the feed gives its newest episode.
+- Whenever there is a new one: the web source of the feed with `"extract":{"type":"feed"}` and `"state":"new_items"`.
+- Say what it costs a month, as `schedule.create` answers it. When there is nothing new, the run says nothing.
+- They want only to hear that something is new, without a summary: that is the skill `watch-a-subject`, and costs nothing.
+
 ## Never
 
 - Do what is asked with what they gave. No word about who may listen to it or how else they should spend the time.

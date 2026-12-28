@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
+import { automationApp } from '../support/automation-app.ts';
+import { automation, every } from '../support/automations.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -76,4 +78,36 @@ test('daemon.transcript: a recording that the phone sends is named with the tool
   assert.match(asked, /memo\.m4a[^\]]*not read; transcript writes down what is said in it/);
   assert.match(heard, /blue pot/);
   assert.equal(ears.calls.length, 1);
+});
+
+test('daemon.transcript: an automation sums up the newest episode of a feed at its times, with no yes at night', async (t) => {
+  const url = 'https://example.org/pod.xml';
+  const { web, ears, d } = await lab(t, []);
+  web.set('example.org/pod.xml', {
+    type: 'application/rss+xml',
+    body: '<rss version="2.0"><channel><item><title>Episode 1</title><pubDate>Mon, 01 Jun 2026 07:00:00 GMT</pubDate><enclosure url="/1.mp3" type="audio/mpeg"/></item></channel></rss>',
+  });
+  web.set('example.org/1.mp3', { type: 'audio/mpeg', body: 'ID3 made up' });
+  assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
+  const app = automationApp(d.phone);
+  const { ref } = await app.put(
+    automation({
+      ...{ name: 'The podcast of the week', slug: 'podcast-of-the-week', trigger: every('0 8 1 1 *') },
+      prompt: `Sum up the newest episode of ${url} in three points, each with its time.`,
+      ...{ tools: ['transcript', 'web_fetch'], why: 'A summary needs a reader.' },
+      delivery: { space: 'personal', notify: 'inbox' },
+    }),
+  );
+  await app.enable(ref);
+  d.script.add(calls('transcript', 'link', { url }), says('She says where the key is [0:03].'));
+  await app.run('podcast-of-the-week');
+  const ended = () => d.rows('SELECT state FROM occurrences WHERE ended_at IS NOT NULL');
+  await until('the automation has ended', () => ended().length === 1);
+  d.script.check();
+  assert.deepEqual(ended(), [{ state: 'done' }], d.lines.slice(-8).join(''));
+  const heard = textOf(d.script.seen.at(-1) ?? assert.fail('the model was not asked'));
+  assert.match(heard, /Episode 1/);
+  assert.match(heard, /\[0:03\] The key lies under the blue pot\./);
+  assert.equal(ears.calls.length, 1);
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), [], 'no yes is asked for');
 });
