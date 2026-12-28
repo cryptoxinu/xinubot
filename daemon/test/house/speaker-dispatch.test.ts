@@ -8,14 +8,15 @@ import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-async function rooms(t: TestContext, grouped = true) {
+async function rooms(t: TestContext, original: 'alone' | 'study' | 'hall' = 'hall') {
   const { d, home } = await withHouse(t, [], nearHere());
   const speakers = new FakeHousehold();
   t.after(speakers.close);
   const kitchen = speakers.speaker('Kitchen');
   const hall = speakers.speaker('Hall');
   const study = speakers.speaker('Study');
-  if (grouped) speakers.joins(hall, kitchen);
+  if (original === 'hall') speakers.joins(hall, kitchen);
+  if (original === 'study') speakers.joins(kitchen, study);
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
   await d.host.port('house').find();
   const candidate = `sonos:${kitchen.ref}`;
@@ -105,8 +106,9 @@ test('daemon.speaker_dispatch: a limit cut after SetVolume leaves the speaker mu
   assert.equal(answer?.result, 'failed');
 });
 
-async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
-  const { d, speakers, kitchen, hall, gate, id, tap } = await rooms(t, false);
+async function nightJoin(t: TestContext, original: 'alone' | 'study') {
+  const h = await rooms(t, original);
+  const { d, kitchen, hall, id, tap } = h;
   const own = kitchen.uri;
   const play = { part: id(hall), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
   assert.equal((await act<HouseActAnswer>(d, play)).outcomes[0]?.result, 'confirmed');
@@ -121,6 +123,25 @@ async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
   assert.equal(join?.result, 'confirmed', join?.words);
   assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
   const before = kitchen.asked.length;
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
+  const cardId = String(card?.['id']);
+  const line = () => {
+    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
+    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
+  };
+  const undo = async () => {
+    await d.phone.change('POST', `/cards/${cardId}/answer`, {
+      answer: { action: 'undo' },
+      until: d.host.clock.now() + 60_000,
+    });
+    await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
+    return line();
+  };
+  return { ...h, own, before, undo };
+}
+
+async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
+  const { speakers, kitchen, hall, gate, own, before, undo } = await nightJoin(t, 'alone');
   let restores = 0;
   gate.before = (name) => {
     if (name !== 'SetVolume') return;
@@ -128,22 +149,12 @@ async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
     speakers.joins(kitchen, hall);
     if (staleSource) kitchen.uri = own;
   };
-  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
-  const cardId = String(card?.['id']);
-  const line = () => {
-    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
-    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
-  };
-  await d.phone.change('POST', `/cards/${cardId}/answer`, {
-    answer: { action: 'undo' },
-    until: d.host.clock.now() + 60_000,
-  });
-  await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
+  const line = await undo();
   assert.equal(restores, 1);
-  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25], line());
+  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25], line);
   const writes = kitchen.asked.slice(before).filter((a) => a.startsWith('SetVolume'));
   assert.deepEqual(writes, []);
-  assert.doesNotMatch(line(), /Set back/);
+  assert.doesNotMatch(line, /Set back/);
 }
 
 test('daemon.speaker_dispatch: Kitchen rejoins playing Hall during the queued Undo restore', async (t) => {
@@ -152,6 +163,45 @@ test('daemon.speaker_dispatch: Kitchen rejoins playing Hall during the queued Un
 
 test('daemon.speaker_dispatch: group contradicts a standalone source during Undo restore', async (t) => {
   await rejoinDuringUndo(t, true);
+});
+
+for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 'none'])
+  test(`daemon.speaker_dispatch: Undo rejoins Study before restoring volume, ${change}`, async (t) => {
+    const { d, speakers, kitchen, hall, study, id, gate, before, undo } = await nightJoin(t, 'study');
+    const queued: string[] = [];
+    gate.before = async (action) => {
+      if (action !== 'SetVolume') return;
+      queued.push(kitchen.lead);
+      if (change === 'regroup') speakers.joins(kitchen, hall);
+      if (change === 'source only') kitchen.uri = `x-rincon:${hall.ref}`;
+      if (change === 'topology only') kitchen.lead = hall.ref;
+      if (change === 'lower limit')
+        await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
+    };
+    const line = await undo();
+    assert.deepEqual(queued, [study.ref], line);
+    const writes = kitchen.asked.slice(before).filter((a) => a.startsWith('SetVolume'));
+    if (change === 'none') {
+      assert.deepEqual(writes, ['SetVolume 40'], line);
+      assert.equal(line, 'Set back as it was.');
+    } else {
+      assert.deepEqual(writes, [], line);
+      assert.equal(kitchen.volume, 25);
+      assert.doesNotMatch(line, /Set back/);
+    }
+  });
+
+test('daemon.speaker_dispatch: Undo rejoins Study but regroups before unmuting', async (t) => {
+  const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+  kitchen.muted = true;
+  gate.before = (action) => {
+    if (action === 'SetMute') speakers.joins(kitchen, hall);
+  };
+  const line = await undo();
+  assert.ok(kitchen.asked.slice(before).includes(`SetAVTransportURI x-rincon:${study.ref}`));
+  assert.deepEqual([kitchen.lead, kitchen.volume, kitchen.muted], [hall.ref, 40, true], line);
+  assert.equal(kitchen.asked.slice(before).includes('SetMute 0'), false);
+  assert.doesNotMatch(line, /Set back/);
 });
 
 for (const [value, action] of [
