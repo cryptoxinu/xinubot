@@ -7,13 +7,23 @@ export interface LabelChange {
   add: readonly string[];
   remove: readonly string[];
 }
+/** Only the difference goes out, but the answer must account for the whole request. */
+export interface LabelPlan extends LabelChange {
+  wanted: LabelChange;
+  rememberCreated(ids: ReadonlyMap<string, string>): void;
+}
+
+/** In request order, including names which did not exist. Never keep the rest of the directory. */
+export const requestedIds = ({ add, remove }: LabelChange, ids: ReadonlyMap<string, string>) =>
+  [...add, ...remove].map((name) => ids.get(name.toLowerCase()) ?? null);
+
 /**
  * What changes one mail at a provider, each asked once, under the signal of the credentials. Whoever calls it has just read
  * how the mail stands. It throws `EffectNotApplied` only when the service has clearly refused, or was never asked.
  */
 export interface Changer {
   /** Null for a provider that knows folders alone. It gives whether the answer shows the mail as it was to become. */
-  label: ((c: Credentials, id: string, was: WithLabels, change: LabelChange) => Promise<boolean>) | null;
+  label: ((c: Credentials, id: string, was: WithLabels, change: LabelPlan) => Promise<boolean>) | null;
   /** Whether a name is one of the provider's own, which does something else than to label: `Trash` deletes. */
   isTaken(name: string): boolean;
   move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved>;

@@ -6,7 +6,7 @@ import { type MailConnector, type Under, configOf, reasonIn } from '../index.ts'
 import type { Imap } from '../imap/index.ts';
 import { maySend } from '../send.ts';
 import type { MailBackend, MailRef, Standing } from '../types.ts';
-import { type Changer, type LabelChange, type Moved, holds, isSame } from './types.ts';
+import { type Changer, type LabelChange, type LabelPlan, type Moved, holds, isSame } from './types.ts';
 
 export type { LabelChange } from './types.ts';
 
@@ -78,7 +78,14 @@ export class MailChanges {
 
   /** What it has really changed. A label that is there is not set again. `isSeen`: the labels are known to be so now. */
   async label(
-    ...[a, id, was, wanted, o]: [Account, string, Standing, LabelChange, Under?]
+    ...[a, id, was, wanted, rememberCreated, o]: [
+      Account,
+      string,
+      Standing,
+      LabelChange,
+      LabelPlan['rememberCreated'],
+      Under?,
+    ]
   ): Promise<LabelChange & { isSeen: boolean }> {
     const once = (all: readonly string[]): string[] =>
       all.filter((x, i) => all.findIndex((y) => isSame(x, y)) === i);
@@ -91,7 +98,8 @@ export class MailChanges {
     const { label } = this.#changer(a);
     if (label === null) throw new EffectNotApplied('this mailbox has no labels');
     if (change.add.length + change.remove.length === 0) return { ...change, isSeen: true };
-    return { ...change, isSeen: await this.#change(a, (c) => label(c, id, { ...was, labels }, change), o) };
+    const plan = { ...change, wanted, rememberCreated };
+    return { ...change, isSeen: await this.#change(a, (c) => label(c, id, { ...was, labels }, plan), o) };
   }
   /** Only out of the inbox: what the owner has put into another folder, or thrown away, stays where it is. */
   async archive(a: Account, id: string, was: Standing, o?: Under): Promise<Archived> {

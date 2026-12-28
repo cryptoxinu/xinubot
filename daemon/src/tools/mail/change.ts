@@ -1,10 +1,10 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { Unlogged, XinuError } from '../../errors.ts';
-import type { Action, LookedUp } from '../../engine/types.ts';
+import { type Action, EffectNotApplied, type LookedUp } from '../../engine/types.ts';
 import type { LabelChange } from '../../connectors/mail/change/index.ts';
-import { holds } from '../../connectors/mail/change/types.ts';
-import { type MailRef, type Standing, mailRow } from '../../connectors/mail/index.ts';
+import { holds, requestedIds } from '../../connectors/mail/change/types.ts';
+import { type MailRef, type Standing, configOf, mailRow } from '../../connectors/mail/index.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import { CannotDo } from '../outcome.ts';
 import { argsText } from '../schema.ts';
@@ -24,6 +24,26 @@ export interface ChangeArgs {
 }
 const wantedIn = ({ add = [], remove = [] }: ChangeArgs): LabelChange => ({ add, remove });
 
+function sameIds(kept: unknown, wanted: LabelChange, now: Standing): boolean {
+  if (!Array.isArray(kept) || now.labelIds === undefined) return false;
+  const ids = requestedIds(wanted, now.labelIds);
+  return kept.length === ids.length && ids.every((id, i) => id === kept[i]);
+}
+
+/** The signed target cannot change. Save ids assigned after approval beside it before modifying the mail. */
+function rememberCreated(p: MailToolParts, key: string, ids: (string | null)[]): void {
+  p.store().tx((t) => {
+    const { changes } = t
+      .prepare(
+        `UPDATE actions SET facts = json_set(facts, '$.gmailLabelIds', json(?))
+         WHERE id = ? AND state = 'dispatched' AND tool = 'mail' AND operation = 'label'
+           AND facts -> '$.gmailLabelIds' IS NULL`,
+      )
+      .run([JSON.stringify(ids), key]);
+    if (changes !== 1) throw new EffectNotApplied('the new label ids could not be recorded');
+  });
+}
+
 /** Whatever stands in the way is found here, before the owner is asked anything. */
 export async function changeFacts(
   p: MailToolParts,
@@ -42,7 +62,7 @@ export async function changeFacts(
       `more_access_needed: ${account.label} may only be read so far. The owner has been asked to allow labels and archiving. Go on without it, and say so`,
       { reason: 'more_access_needed' },
     );
-  const { from, subject } = await standingOf(p, account, a.ref, ctx);
+  const { from, subject, labelIds } = await standingOf(p, account, a.ref, ctx);
   const { threadId, messageId } = a.ref;
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
@@ -52,6 +72,9 @@ export async function changeFacts(
       ...{ account: account.id, threadId, messageId },
       ...{ from: from?.handle.value ?? '', subject: visible(p.mask(subject).text) },
       ...(op === 'label' ? { add: [...(a.add ?? [])], remove: [...(a.remove ?? [])] } : {}),
+      ...(op === 'label' && labelIds !== undefined
+        ? { gmailLabelIds: requestedIds(wantedIn(a), labelIds) }
+        : {}),
     },
     payload: new TextEncoder().encode(argsText(a as unknown as JsonObject)),
   };
@@ -101,7 +124,14 @@ export async function change(
     },
   });
   if (op === 'label') {
-    const { add, remove, isSeen } = await p.changes.label(account, messageId, was, wantedIn(a), under);
+    const wanted = wantedIn(a);
+    if (configOf(account).backend === 'gmail' && !sameIds(ctx.approved?.target['gmailLabelIds'], wanted, was))
+      throw new EffectNotApplied('the mail service did not confirm the requested label ids');
+    const remember = (ids: ReadonlyMap<string, string>): void => {
+      if (ctx.key === undefined) throw new EffectNotApplied('there is no action for the labels');
+      rememberCreated(p, ctx.key, requestedIds(wanted, ids));
+    };
+    const { add, remove, isSeen } = await p.changes.label(account, messageId, was, wanted, remember, under);
     const facts = { added: [...add], removed: [...remove] };
     const isChanged = add.length + remove.length > 0;
     return done(
@@ -144,14 +174,17 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
     if (e instanceof XinuError && (e.code === 'not_found' || e.code === 'outcome_unknown')) return 'unknown';
     throw e;
   }
-  const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  if (op === 'archive') return now.place === 'archive' ? 'applied' : 'unknown';
+  const names = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+  if (!names(add) || !names(remove) || add.length + remove.length === 0) return 'unknown';
+  if (configOf(row).backend === 'gmail') {
+    // Older actions with names alone cannot distinguish a removal from a rename.
+    const ids = 'gmailLabelIds' in a.facts ? a.facts.gmailLabelIds : a.target['gmailLabelIds'];
+    if (!sameIds(ids, { add, remove }, now)) return 'unknown';
+  }
   const { labels } = now;
   const isSo =
-    op === 'archive'
-      ? now.place === 'archive'
-      : labels !== null &&
-        names(add).every((l) => holds(labels, l)) &&
-        !names(remove).some((l) => holds(labels, l));
+    labels !== null && add.every((l) => holds(labels, l)) && !remove.some((l) => holds(labels, l));
   // A refusal is settled at dispatch. After an interrupted write the old state can still be visible.
   return isSo ? 'applied' : 'unknown';
 }

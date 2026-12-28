@@ -7,7 +7,15 @@ import type { Gmail } from '../gmail.ts';
 import { GRAPH } from '../graph.ts';
 import { askOnce } from '../post/once.ts';
 import { beforeIt } from '../post/types.ts';
-import { type Changer, type LabelChange, type Moved, type WithLabels, holds } from './types.ts';
+import {
+  type Changer,
+  type LabelChange,
+  type LabelPlan,
+  type Moved,
+  type WithLabels,
+  holds,
+  isSame,
+} from './types.ts';
 
 const JSON_TYPE = 'application/json';
 /** Whether the labels in an answer are what they were to become. A missing list shows nothing. */
@@ -33,51 +41,70 @@ export class GmailChanger implements Changer {
     return GOOGLES.test(name.trim());
   }
   readonly label = async (
-    ...[c, id, was, { add, remove }]: [Credentials, string, WithLabels, LabelChange]
+    ...[c, id, was, plan]: [Credentials, string, WithLabels, LabelPlan]
   ): Promise<boolean> => {
+    const { add, remove, wanted } = plan;
     const { ids } = await beforeIt(() => this.#gmail.labels(c));
     const observed = was.labelIds;
     if (ids === null || observed === undefined)
       throw new EffectNotApplied('the mail service did not identify the labels');
-    // Resolve every name before creating anything. Only a name absent both times can be made.
-    const idOf = (name: string): string | undefined => {
+    // Even a label already on the mail must still mean the same thing before any write.
+    for (const name of [...wanted.add, ...wanted.remove]) {
       const key = name.toLowerCase();
-      const labelId = ids.get(key);
-      if (labelId !== observed.get(key)) throw new EffectNotApplied('the mail service changed a label id');
+      if (ids.get(key) !== observed.get(key))
+        throw new EffectNotApplied('the mail service changed a label id');
+    }
+    const idOf = (name: string): string => {
+      const labelId = ids.get(name.toLowerCase());
+      if (labelId === undefined) throw new EffectNotApplied('the mail service did not identify a label');
       return labelId;
     };
-    const removeLabelIds = remove.map((name) => {
-      const labelId = idOf(name);
-      if (labelId === undefined)
-        throw new EffectNotApplied('the mail service did not identify a label to remove');
-      return labelId;
-    });
-    const additions = add.map((name) => ({ name, labelId: idOf(name) }));
-    const addLabelIds: string[] = [];
+    const removeLabelIds = remove.map(idOf);
+    const taken = new Set([...observed.values(), ...ids.values()]);
+    const missing = add.filter((name) => !ids.has(name.toLowerCase()));
     // One that the owner does not have yet is made. When the change itself then fails, an empty label is all that stays.
-    for (const { name, labelId } of additions) addLabelIds.push(labelId ?? (await this.#make(c, name)));
-    return this.#modify(c, id, { add: addLabelIds, remove: removeLabelIds });
+    for (const name of missing) {
+      const made = await this.#make(c, name, taken);
+      taken.add(made);
+      ids.set(name.toLowerCase(), made);
+    }
+    if (missing.length > 0) await beforeIt(() => plan.rememberCreated(ids));
+    const expected = {
+      add: wanted.add.map(idOf),
+      remove: wanted.remove.flatMap((name) => ids.get(name.toLowerCase()) ?? []),
+    };
+    return this.#modify(c, id, { add: add.map(idOf), remove: removeLabelIds }, expected);
   };
   async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
     const [add, remove] = to === 'inbox' ? [['INBOX'], []] : [[], ['INBOX']];
     return { id, isSeen: await this.#modify(c, id, { add, remove }) };
   }
-  async #make(c: Credentials, name: string): Promise<string> {
+  async #make(c: Credentials, name: string, taken: ReadonlySet<string>): Promise<string> {
     const made = await this.#post(c, '/labels', { name });
     const id = textIn(made, 'id');
     // It is not known whether it was made, and nothing has happened to the mail yet.
     return beforeIt(() => {
-      if (id === '') throw new Error('the new label has no id');
+      if (
+        !isSame(textIn(made, 'name'), name) ||
+        (made['type'] !== undefined && made['type'] !== 'user') ||
+        !/^Label_\S+$/.test(id) ||
+        taken.has(id)
+      )
+        throw new Error('the service did not identify a new label of that name');
       return id;
     });
   }
   /** Google answers with the mail and all its labels as they are then. */
-  async #modify(c: Credentials, id: string, change: LabelChange): Promise<boolean> {
+  async #modify(c: Credentials, id: string, change: LabelChange, expected = change): Promise<boolean> {
     const at = await beforeIt(() => idIn(id));
     const body = { addLabelIds: [...change.add], removeLabelIds: [...change.remove] };
     const labels = namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds');
     if (labels !== null && (holds(labels, 'TRASH') || holds(labels, 'SPAM'))) return false;
-    return shows(labels, change);
+    return (
+      labels !== null &&
+      expected.add.every((l) => labels.includes(l)) &&
+      !expected.remove.some((l) => labels.includes(l))
+    );
   }
   #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
     const url = `${GMAIL_ME}${path}`;
