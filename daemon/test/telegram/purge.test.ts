@@ -74,7 +74,8 @@ test('tg.purge_edit: a purged message that its writer changes afterwards stays p
   assert.doesNotMatch(await given(x, 'search', { query: 'canary' }), /station|harbor/);
 
   // This is asked before the work that a message starts, and again before its result goes out.
-  const trigger = { kind: 'message', account, filter: [] } as const;
+  const filter = [{ field: 'direct', op: 'equals', value: 'true' }];
+  const trigger = { kind: 'message', account, filter };
   const watch = { bot: 'primary', slug: 'lee', space: 'personal', member: 0, trigger } as unknown as Watch;
   const keys = [`telegram:${account}:${idOf(LEE)}:${lee}`, `telegram:${account}:${idOf(KIM)}:${kim}`];
   const still = d.store.readTx((r) => findSource('message:telegram')?.recheck?.(r, watch, keys, 'start'));
