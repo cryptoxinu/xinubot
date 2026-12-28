@@ -1,5 +1,4 @@
 import Foundation
-import Look
 import SwiftUI
 import Testing
 import XinuCardsTesting
@@ -8,6 +7,7 @@ import XinuProtocol
 import XinuRooms
 import XinuSync
 
+@testable import Look
 @testable import XinuCards
 @testable import XinuFeatures
 
@@ -44,7 +44,7 @@ import XinuSync
 
     func end() { for task in following { task.cancel() } }
 
-    func page(_ place: Place) -> some View {
+    func page(_ place: XinuFeatures.Place) -> some View {
       around(
         PlaceView(
           place: place, workspace: workspace, stage: stage, roster: roster, rooms: rooms,
@@ -126,7 +126,7 @@ import XinuSync
     try await at {
       let scene = try await Scene(.scene("connections"))
       defer { scene.end() }
-      let place = Place.surface(SurfaceRoute(surface: ConnectionsSurface.id))
+      let place = XinuFeatures.Place.surface(SurfaceRoute(surface: ConnectionsSurface.id))
       await expectAlike("connections", size, height: 1500, scene.page(place))
     }
   }

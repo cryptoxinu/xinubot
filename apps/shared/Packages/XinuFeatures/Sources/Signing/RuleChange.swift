@@ -1,4 +1,5 @@
 import Foundation
+import XinuCards
 
 /// A change of the rules as a question that anybody understands: what it does and where, and how to take it back. All of it
 /// comes out of the lines that get signed, never out of what is said beside them.

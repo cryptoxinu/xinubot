@@ -1,4 +1,5 @@
 import Foundation
+import XinuCards
 import XinuCompat
 import XinuProtocol
 
