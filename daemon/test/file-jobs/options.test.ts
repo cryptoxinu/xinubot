@@ -1,16 +1,27 @@
 import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import type { JsonObject } from '@xinu/proto';
 import { helperMethods } from '@xinu/proto/validators';
 import { align, changedLines, likeness } from '../../src/file-jobs/checks/compare.ts';
 import { plainName } from '../../src/file-jobs/folder.ts';
 import { KINDS, optionsOf } from '../../src/file-jobs/options.ts';
 import { type Drawn, isBlackedOut, isSame, pngSize } from '../../src/file-jobs/picture.ts';
-import { APPS, NOT_YET, ROUTES, type RouteRow, choose } from '../../src/file-jobs/routes.ts';
+import {
+  APPS,
+  type HostState,
+  NOT_YET,
+  ROUTES,
+  type RouteRow,
+  choose,
+  stateOf,
+} from '../../src/file-jobs/routes.ts';
 import { png } from './support/pdfs.ts';
 
+const ROOT = join(import.meta.dirname, '../../..');
 const GOOD: Record<string, [JsonObject, number]> = {
   'pdf.pages': [{ kind: 'pdf.pages', take: [{ input: 1, pages: '1-3, 7' }] }, 1],
   'pdf.ocr': [{ kind: 'pdf.ocr', languages: ['de-DE'] }, 1],
@@ -128,6 +139,36 @@ test('a job of the same Mac is asked for the one thing that the owner has to do 
   assert.deepEqual(choose(row.kind, { version: '27.0', state: 'locked' }, rows), { notYet: 'unlock' });
   const both: RouteRow[] = [{ ...row, states: ['unlocked', 'locked'] }];
   assert.ok('row' in choose(row.kind, { version: '27.0', state: 'locked' }, both));
+  assert.deepEqual(choose(row.kind, { version: '27.0', state: 'away' }, both), { notYet: 'unlock' });
+});
+
+test('locked.measured: behind the lock are the kinds that E10 has measured on the host, and no other', () => {
+  const open = (state: HostState): string[] =>
+    ROUTES.filter((r) => r.on && r.states.includes(state)).map((r) => r.kind);
+  assert.deepEqual(open('locked'), ['pdf.pages', 'pdf.ocr', 'pdf.to_images', 'pdf.compare']);
+  assert.deepEqual(open('away'), []);
+  const said = readFileSync(join(ROOT, 'docs/plan/spike-results/E10.md'), 'utf8');
+  const table = said.slice(said.indexOf('## What the locked run opens')).split('\n## ')[0] ?? '';
+  const opens = table.split('\n').filter((l) => l.trimEnd().endsWith('| opens |'));
+  assert.deepEqual(
+    opens.map((l) => /^\| `([^`]+)`/.exec(l)?.[1]),
+    open('locked'),
+  );
+});
+
+test('locked.state: only this account at its own locked screen is the lock that was measured', () => {
+  const of = (loggedIn: boolean, onConsole: boolean, locked: boolean): HostState =>
+    stateOf({ loggedIn, onConsole, locked, displayOn: !locked });
+  assert.equal(of(true, true, true), 'locked');
+  assert.equal(of(true, true, false), 'unlocked');
+  assert.equal(of(true, false, true), 'away', 'another account is at the locked screen');
+  for (const [onConsole, locked] of [
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ] as const)
+    assert.equal(of(false, onConsole, locked), 'away', 'nobody is signed in');
 });
 
 test('two pictures are equal up to a thousandth of their dots, and only a named place may differ', async () => {

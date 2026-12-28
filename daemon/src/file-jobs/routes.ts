@@ -1,9 +1,11 @@
 import { XinuError } from '../errors.ts';
+import type { HelperResults } from '@xinu/proto';
 import type { Unsupported } from '../tools/types.ts';
 import { REDACT_CHECKS } from './checks/redact.ts';
 import type { JobKind } from './types.ts';
 
-export type HostState = 'unlocked' | 'locked';
+/** `away`: nobody is signed in, or the screen is locked and another account is at it. No job was ever tried then. */
+export type HostState = 'unlocked' | 'locked' | 'away';
 export type AppName = 'acrobat' | 'office';
 interface Way {
   /** The versions of macOS on which the row did its fixture jobs ten times in ten (E10), by their first number. */
@@ -25,31 +27,31 @@ export interface AppRow {
   nearest: string;
 }
 
+/** What holds for a kind that says nothing else. Behind the lock it is closed. */
+const EVERY = { versions: ['27'], states: ['unlocked'] as HostState[], maxPages: 500 };
 /**
- * Whether the fixture jobs passed on the host itself while its screen was locked (`spikes/E10/locked.sh`). Until then
- * a job asks for the Mac to be unlocked. This is the one line to turn after the run.
+ * For a kind whose own fixture jobs passed ten times in ten on the host itself while its screen was locked
+ * (`spike-results/E10.md`, "What the locked run opens"). One that is not in that table does not get this.
  */
-const LOCKED_IS_PROVEN = false;
-const STATES: HostState[] = LOCKED_IS_PROVEN ? ['unlocked', 'locked'] : ['unlocked'];
-const EVERY = { versions: ['27'], states: STATES, maxPages: 500 };
+const LOCKED_IS_PROVEN = { states: ['unlocked', 'locked'] as HostState[] };
 
 /** The checks that the frame itself makes of every result. */
 export const SAME_BYTES = 'the checked bytes';
 export const ROUTES: readonly RouteRow[] = [
   {
-    ...{ kind: 'pdf.pages', route: 'library', on: true, ...EVERY, maxSeconds: 600 },
+    ...{ kind: 'pdf.pages', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 600 },
     checks: ['only these pages', 'page count', 'words', 'pictures'],
   },
   {
-    ...{ kind: 'pdf.ocr', route: 'library', on: true, ...EVERY, maxSeconds: 900 },
+    ...{ kind: 'pdf.ocr', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 900 },
     checks: ['only words added', 'page count', 'words that were there', 'pictures', 'every page has words'],
   },
   {
-    ...{ kind: 'pdf.to_images', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    ...{ kind: 'pdf.to_images', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 180 },
     checks: ['count', 'size'],
   },
   {
-    ...{ kind: 'pdf.compare', route: 'library', on: true, ...EVERY, maxSeconds: 600 },
+    ...{ kind: 'pdf.compare', route: 'library', on: true, ...EVERY, ...LOCKED_IS_PROVEN, maxSeconds: 600 },
     checks: ['every page read', 'every page drawn'],
   },
   {
@@ -93,7 +95,7 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
   ),
   [UNLOCK]: {
     kind: 'needs_you',
-    what: 'Unlock the Mac that Xinu Bot runs on, and ask again. Work on files has not been tried with its screen locked yet, so it is not done then.',
+    what: 'Unlock the Mac that Xinu Bot runs on, and ask again. This work on files has not been tried in the state that the Mac is in now, so it is not done then.',
     nearest: 'It can read the file and tell you what is in it.',
   },
   [ONCE_UNLOCKED]: {
@@ -101,6 +103,13 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
     what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself once it is unlocked, for up to 24 hours, and what comes of it is shown here. Nobody has to ask again.',
   },
 };
+
+/** The state of the Mac as the table knows it. What nobody has measured is never taken for the lock. */
+export function stateOf(s: HelperResults['system.session_state']): HostState {
+  if (!s.loggedIn) return 'away';
+  if (!s.locked) return 'unlocked';
+  return s.onConsole ? 'locked' : 'away';
+}
 
 export type Chosen = { row: RouteRow } | { notYet: string };
 /** Which row does a job, by the table alone (rule 1). No word of a model has a part in it. */

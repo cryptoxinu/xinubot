@@ -1,7 +1,7 @@
 import { release } from 'node:os';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
-import { type Chosen, type HostState, NOT_YET, ROUTES, type RouteRow, UNLOCK, choose } from './routes.ts';
+import { type Chosen, NOT_YET, ROUTES, type RouteRow, UNLOCK, choose, stateOf } from './routes.ts';
 import type { JobFault, JobKind, JobRow } from './types.ts';
 
 /** Kinds whose returned file the readers of the Mac look at. Every other one is looked at without them, or by nobody. */
@@ -22,8 +22,7 @@ export class Ways {
   }
 
   async chosenFor(kind: JobKind): Promise<Chosen> {
-    const { locked, loggedIn } = await this.#helper().call('system.session_state', {});
-    const state: HostState = locked || !loggedIn ? 'locked' : 'unlocked';
+    const state = stateOf(await this.#helper().call('system.session_state', {}));
     return choose(kind, { version: this.#version, state });
   }
 
