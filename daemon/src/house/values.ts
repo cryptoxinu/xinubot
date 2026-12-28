@@ -6,9 +6,10 @@ import { type Ability, type Kind, type Value, isTold } from './model.ts';
 /**
  * What a change of a value is. `turn`: on or off, open or closed, locked, somebody there, an alarm; it is an event.
  * `word`: another word of a thing, for the log. `number`: a reading or a position, which moves all the time: only the
- * present one is kept, and the log takes one now and then.
+ * present one is kept, and the log takes one now and then. `reading`: we only know more or less of it than before, so
+ * the present one is kept, but nobody did anything.
  */
-export type News = 'turn' | 'word' | 'number';
+export type News = 'turn' | 'word' | 'number' | 'reading';
 
 /** What is less than this is noise and is kept back for a while (R-471, point 6). */
 const WATTS = { least: 2, most: 10, share: 0.05 } as const;
@@ -44,6 +45,7 @@ export function newsOf(
   if (ability === 'vacuum' || ability === 'camera') return 'word';
   const [a, b] = [isObject(was) ? was : {}, isObject(next) ? next : {}];
   if (ability === 'cover') return isShut(a) === isShut(b) ? 'number' : 'turn';
+  if (ability === 'media' && isObject(was) && isObject(next) && isSameButUnsaid(a, b)) return 'reading';
   if (ability === 'media') return a['play'] === b['play'] ? 'number' : 'word';
   if (ability === 'sensor' && TURNS.some((n) => a[n] !== b[n])) return 'turn';
   // That it is not known any more is no noise.
@@ -62,6 +64,22 @@ export function newsOf(
     return step(x, Math.abs(y - x));
   });
   return isMoved ? 'number' : null;
+}
+/**
+ * Whether two words of a speaker differ only in that one of them leaves out what plays, or who plays along. Nobody turned
+ * a speaker that could not say it for a moment, nor when it can again.
+ */
+function isSameButUnsaid(a: JsonObject, b: JsonObject): boolean {
+  const isLeftOut = (n: string): boolean => (a[n] === undefined) !== (b[n] === undefined);
+  // Without what plays there is only how loud it is.
+  const said = isLeftOut('play')
+    ? ['volume']
+    : isLeftOut('with')
+      ? ['play', 'title', 'by', 'radio', 'volume']
+      : [];
+  return (
+    said.length > 0 && said.every((n) => a[n] === b[n]) && (a['muted'] ?? false) === (b['muted'] ?? false)
+  );
 }
 /** What nobody may miss one change of, however often it comes: a way in, an alarm, and what warns of fire, gas or water. */
 export function isNeverLeftOut(kind: Kind, ability: Ability, was: Value | undefined, next: Value): boolean {

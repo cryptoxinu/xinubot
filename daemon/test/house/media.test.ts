@@ -101,6 +101,32 @@ test('house.media.value: what it tells settles what it was asked, but for "next"
   );
 });
 
+test('house.media.unknown: a speaker that cannot say what plays has not been set by anybody', async (t) => {
+  const h = await musicHouse(t);
+  const told = (): number =>
+    h.log_().filter((r) => r['ability'] === 'media' && r['result'] === 'told').length;
+  h.is(1, { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  const before = told();
+  h.driver.tells(1, 'media', { volume: 20, muted: false });
+  await h.clock.advance(20);
+  assert.deepEqual(h.media(1), { volume: 20, muted: false }, 'the tile no longer claims that it plays');
+  h.is(1, { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(h.media(1)['play'], 'playing');
+  assert.equal(told(), before, 'nobody has turned it, so a rule may try it again');
+  h.driver.tells(1, 'media', { play: 'playing', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(told(), before, 'nor when it only cannot say who plays along');
+  h.is(1, { play: 'paused', volume: 20 });
+  await h.clock.advance(20);
+  assert.equal(told(), before + 1, 'a pause is somebody');
+  await h.clock.advance(60_000);
+  h.driver.tells(1, 'media', { volume: 35 });
+  await h.clock.advance(20);
+  assert.equal(told(), before + 2, 'and so is another volume, whatever else is not known');
+});
+
 test('house.media.undo: only what an act has moved is set back, and what nobody can set back is not offered', () => {
   const now = { play: 'paused', title: 'A song', volume: 20, with: ['b', 'c'] };
   assert.deepEqual(asActs('media', mediaBefore({ volume: 40 }, now)), [{ volume: 20 }]);

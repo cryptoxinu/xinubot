@@ -682,6 +682,7 @@ export class Acts {
     this.#o.moved(s.part);
     // It has never said another word of this, so nothing has turned.
     if (value === null && before === undefined) return;
+    if (news === 'reading') return;
     this.#onNews(t, {
       ...{ part: s.part, ability, before: before?.value, value, cause, at, row: null },
       ...pressOf(s),
