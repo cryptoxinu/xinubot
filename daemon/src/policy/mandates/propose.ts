@@ -4,6 +4,7 @@ import { inQuestion } from '../../engine/in-question.ts';
 import { findRun } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { omit, sameJson } from '../case.ts';
+import { forDraft, forRun } from './audience.ts';
 import { type Draft, draftsWhere } from './drafts.ts';
 import type { Want } from './draw.ts';
 import type { MandateParts } from './parts.ts';
@@ -23,7 +24,8 @@ const REFUSED_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * A wish of a bot: a sheet on a card in the talk where it came up, and nothing more until the owner signs it. The same wish
- * is there once, whatever end it names, and after a "Not now" the bot asks for nothing here for a while (rule 18).
+ * is there once for each audience, whatever end it names, and after a "Not now" the bot asks for nothing here for a while
+ * (rule 18).
  */
 export function propose(
   p: MandateParts,
@@ -37,7 +39,10 @@ export function propose(
   const mine = draftsWhere(t, "bot = ? AND space = ? AND why IN ('new', 'more') AND run_id IS NOT NULL", [
     ...[draft.bot, draft.space],
   ]);
-  const open = mine.find((d) => d.state === 'open' && d.cardId !== undefined && isSame(d.want, want));
+  const whose = forRun(t, from.runId);
+  const open = mine.find(
+    (d) => d.state === 'open' && d.cardId !== undefined && isSame(d.want, want) && forDraft(t, d) === whose,
+  );
   if (open?.cardId !== undefined) return { pendingId: open.id, cardId: open.cardId };
   if (isRefused(p, t, mine, from.runId))
     throw new XinuError('conflict', 'the owner did not want this', { reason: 'rejected_before' });

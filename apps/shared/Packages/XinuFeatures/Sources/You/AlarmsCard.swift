@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// The reminders that sound as a real alarm on one phone: whether they may, on which phone, and what stands there.

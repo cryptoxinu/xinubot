@@ -34,6 +34,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   cards: { in: 'the space of its chat, and its own labels' },
   blobs: { in: 'the messages and cards that name it, and its own labels' },
   facts: { in: 'its own space or that of its source chat or import, and its labels' },
+  fact_rivals: { in: 'the space of both facts' },
   entities: { in: 'its own space, and its labels' },
   collections: { in: 'its own space' },
   records: { in: 'its own space, and its labels' },
@@ -117,8 +118,15 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
+  ),
+  ...all(
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    out(
+      'working_copies',
+      'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',
+    ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
   open_invitations: out(null, 'invitations seen before the owner answered'),

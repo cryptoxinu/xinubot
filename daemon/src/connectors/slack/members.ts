@@ -3,13 +3,12 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Account, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import { objectIn } from '../shared/api-reader.ts';
-import { type SlackConnector, configOf, personIn } from './index.ts';
+import type { SlackConnector } from './index.ts';
 import type { Audience, Conversation, Person } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // Who reads a conversation at this moment. A post is approved for exactly these people (rule 20).
 
-/** Asked one by one up to here. In a larger conversation the list of the whole workspace says it with fewer questions. */
-const MOST_ASKED = 50;
 const MOST_MEMBERS = 10_000;
 
 const unread = (): XinuError =>
@@ -35,10 +34,7 @@ export async function readersOf(
   if (!isWhole || items.length === 0) throw unread();
   const members = [...new Set(items)].sort();
   // Whether somebody is a guest can change, so nothing older than a minute counts. Who is there at all is asked each time.
-  const people =
-    members.length <= MOST_ASKED
-      ? await slack.people(c, a, members, { fresh: true })
-      : await everybody(slack, c, a);
+  const people = await slack.people(c, a, members, { fresh: true });
   const is = (test: (p: Person) => boolean): string[] =>
     members.filter((m) => {
       const p = people.get(m);
@@ -80,20 +76,6 @@ async function memberIds(
     cursor = next;
   }
 }
-async function everybody(slack: SlackConnector, c: Credentials, a: Account): Promise<Map<string, Person>> {
-  const { items, isWhole } = await slack.api.all(
-    c,
-    a.id,
-    'users.list',
-    'members',
-    {},
-    { most: MOST_MEMBERS },
-  );
-  if (!isWhole) throw unread();
-  const own = configOf(a).workspaceId ?? '';
-  return new Map(items.map((u) => personIn(u, own)).map((p) => [p.id, p]));
-}
-
 /** What the target of a post is bound to. The same people under the same name give the same. */
 export const digestOf = (x: Audience): string => sha256Hex(canonicalJson(x as unknown as Json));
 
@@ -121,7 +103,9 @@ export function changesIn(before: Audience, now: Audience, nameOf: (id: string) 
   return {
     ...{ joined, left, strangers },
     lines: [
-      ...(before.name === now.name ? [] : [`It is called “${now.name}” now, and was “${before.name}”.`]),
+      ...(before.name === now.name
+        ? []
+        : [`It is called “${insideQuotes(now.name)}” now, and was “${insideQuotes(before.name)}”.`]),
       ...(strangers.length === 0 ? [] : [`${names(strangers)} joined, as a guest or from another company.`]),
       ...(joined.length === strangers.length ? [] : [`${names(without(joined, strangers))} joined.`]),
       ...(left.length === 0 ? [] : [`${names(left)} left.`]),

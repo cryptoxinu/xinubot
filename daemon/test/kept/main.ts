@@ -7,7 +7,7 @@ import {
   filesOfRelease,
   releasesIn,
 } from '../../../tools/src/released/folder.ts';
-import { buildable } from '../../../tools/src/released/versions.ts';
+import { buildable, publishedTags } from '../../../tools/src/released/versions.ts';
 import { asTest } from './as-test.ts';
 import { makeInstallation, openInstallation } from './installation.ts';
 import { openKilled, startsAsRelease } from './killed.ts';
@@ -23,7 +23,7 @@ import { leaves, returns, uses } from './way-back.ts';
  * `pnpm kept prove [<version>]`: the same after a restore of its backup and after kills in the middle, and a release starts on it.
  * `pnpm kept leave <version> <folder>`, `use <folder>`, `return <folder>`: the way back. The first and the last are run from
  * the tag of that release, so their names and what they take never change.
- * `pnpm kept versions`: every release that is kept and that can be built from its tag, the newest first.
+ * `pnpm kept versions`: every published release that is kept and can be built from its tag, the newest first.
  * `pnpm kept say <version> <folder>`: what the daemon of today says on it, for the reader of an app of another release.
  */
 const USAGE =
@@ -119,13 +119,13 @@ async function speak(version: string, folder: string): Promise<void> {
   });
 }
 
-/** One without a tag is named beside the list, so that nobody takes it for tried. */
+/** Ask only for the programs. The upgrade and restore trials above still use every kept installation. */
 function versions(): void {
-  const its = buildable(ROOT);
+  const its = buildable(ROOT, publishedTags(ROOT));
   const others = releasesIn(ROOT).filter((v) => !its.includes(v));
   for (const v of others)
     process.stderr.write(
-      `::warning::${v} has no tag, as it was let go before it was built. Its program is not tried here\n`,
+      `::warning::${v} has no tag or was never published. Its program is not tried here\n`,
     );
   say(its.join('\n'));
 }

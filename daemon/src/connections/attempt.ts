@@ -1,13 +1,15 @@
+import { putNotice } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import { choicesFor, type Claim } from './choice.ts';
 import { type Client, newState } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { besideDraft } from './programs.ts';
+import { besideDraft, programWith } from './programs.ts';
 import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import { draftOf } from './renewal.ts';
 import { allRows, changeRow, findRow, holderOf, isRoot, type Stamp, stateOf } from './rows.ts';
+import type { Sharing } from './sharing.ts';
 import type {
   Account,
   Allowed,
@@ -21,6 +23,7 @@ import type {
   Slot,
   Use,
 } from './types.ts';
+import { forgotten, nameOf, removeByOf } from './words.ts';
 
 /** Where access is given. All servers that were added by an address are one service, and each has its own issuer. */
 function placeOf(a: Account): string {
@@ -91,7 +94,16 @@ export interface Passed {
   lasts: SignInLasts | undefined;
   /** The names of the entries that are no secret. */
   open: string[];
+  /** The service has said that this access holds no more, so nothing of it is left to be ended. */
+  hasEnded?: boolean;
 }
+
+/**
+ * What became of access that nobody has put in force. `told`: it stays, for a connection works with it or could end
+ * with it, and the page of that one says so. `later`: once it is known what becomes of the others of the same program.
+ * `left`: it is still at the service, and only the owner can end it there.
+ */
+export type GivenBack = 'ended' | 'told' | 'later' | 'left';
 
 /** The newest try of a row. `waits`: what comes once it is over. */
 interface Newest {
@@ -103,6 +115,7 @@ interface Newest {
 /** The sign-ins under way, at most one for each connection, and what the apps show of them (rules 5, 26 to 28 and 47). */
 export class Attempts {
   readonly #p: Parts;
+  readonly sharing: Sharing;
   readonly #attempts = new Map<string, Attempt>();
   /** Also of one that was taken out of the list and goes on, so that an older one never comes in its place (rule 5). */
   readonly #newest = new Map<string, Newest>();
@@ -110,9 +123,10 @@ export class Attempts {
   readonly #finished = new Map<string, { deviceId: string; until: number }>();
   /** Registrations of other accounts that a service did not take for this one. */
   readonly #refused = new Map<string, Set<string>>();
+  readonly #giving = new Set<Promise<GivenBack>>();
 
-  constructor(p: Parts) {
-    this.#p = p;
+  constructor(p: Parts, sharing: Sharing) {
+    [this.#p, this.sharing] = [p, sharing];
   }
 
   of(rootId: string): Attempt | undefined {
@@ -143,18 +157,11 @@ export class Attempts {
     const all = [...this.#attempts.values()];
     for (const a of all) a.timer.cancel();
     this.#attempts.clear();
-    await Promise.all(
-      all.map(async ({ root, staged }) => {
-        // Of a key nothing is at the service that could be ended.
-        if (staged?.slot.tokens === undefined || !(await this.giveBack(root, staged))) return;
-        const { store, clock } = this.#p;
-        store().tx((t) => {
-          const { staged: known } = stateOf(findRow(t, root.id) ?? root);
-          if (known !== undefined && findRow(t, root.id) !== null)
-            changeRow(t, clock, root.id, { connection: { staged: { ...known, ended: true } } });
-        });
-      }),
-    );
+    // Nothing comes of any of them, and only then is it known what each may end.
+    for (const a of all) if (a.phase !== 'exchange') this.sharing.leave(a);
+    // Of a key nothing is at the service that could be ended.
+    for (const a of all) if (a.staged?.slot.tokens !== undefined) this.#giveUp(a, a.staged);
+    while (this.#giving.size > 0) await Promise.all(this.#giving);
   }
 
   /** What the apps show of a sign-in under way. */
@@ -189,7 +196,13 @@ export class Attempts {
       }),
     };
     this.#attempts.set(rootId, attempt);
+    if (o.phase === 'exchange') this.sharing.enter(attempt);
     return attempt;
+  }
+  /** Its one answer has come. From here on it may have access. */
+  answered(attempt: Attempt): void {
+    Object.assign(attempt, { secret: null, phase: 'exchange' });
+    this.sharing.enter(attempt);
   }
   /** Ends a sign-in. What it had been given is taken back at the service, unless it is that of a working one. */
   end(rootId: string): void {
@@ -197,27 +210,59 @@ export class Attempts {
     if (a === undefined) return;
     a.timer.cancel();
     this.#attempts.delete(rootId);
+    if (a.phase !== 'exchange') this.sharing.leave(a);
     if (a.choice !== null) void this.giveBack(a.root, a.choice);
     if (a.staged !== null) {
-      void this.giveBack(a.root, a.staged);
-      this.#unstaged(rootId);
+      this.#unstaged(rootId, a.staged);
+      this.#giveUp(a, a.staged);
     }
     // One in its exchange goes on, and says itself when it is over.
     if (a.phase !== 'exchange') this.over(a);
   }
-  /** Its access is gone, so there is nothing to sign for any more. */
-  #unstaged(rootId: string): void {
+  /**
+   * Its access is given up, so there is nothing to sign for any more. Until the service has ended it the row says so,
+   * for this process could end before that. A row that is going says it with what it has.
+   */
+  #unstaged(rootId: string, x: Staged): void {
     const { store, clock } = this.#p;
     store().tx((t) => {
       const root = findRow(t, rootId);
-      if (root === null || root.state === 'removing' || stateOf(root).staged === undefined) return;
-      changeRow(t, clock, rootId, { connection: { staged: undefined, shown: undefined } });
+      if (root === null || root.state === 'removing') return;
+      const { staged, ending = 0 } = stateOf(root);
+      if (staged === undefined) return;
+      const more = x.slot.tokens === undefined ? {} : { ending: ending + 1 };
+      changeRow(t, clock, rootId, { connection: { staged: undefined, shown: undefined, ...more } });
+    });
+  }
+  /** Gives back what waited for a signature, and writes down what became of it. */
+  #giveUp({ rootId, root }: Attempt, x: Staged): void {
+    const work = this.giveBack(root, x, (met) => this.#known(root, x, met));
+    this.sharing.givesUp(rootId, work);
+  }
+  /** Whoever has signed in is told when their access stays at the service, together with the note that it was there. */
+  #known(root: Account, x: Staged, met: GivenBack): void {
+    const { store, clock } = this.#p;
+    if (x.slot.tokens === undefined) return;
+    store().tx((t) => {
+      const now = findRow(t, root.id);
+      const { staged, ending = 0 } = now === null ? {} : stateOf(now);
+      if (staged?.at === x.at)
+        changeRow(t, clock, root.id, { connection: { staged: { ...staged, ended: true } } });
+      else if (ending > 0)
+        changeRow(t, clock, root.id, { connection: { ending: ending === 1 ? undefined : ending - 1 } });
+      if (met !== 'left') return;
+      putNotice(t, {
+        ...{ code: 'connection_forgotten', actions: ['ack'] },
+        text: forgotten(nameOf(root), removeByOf(root)),
+      });
     });
   }
   /** Whatever came of it. Nothing happens when a newer one is under way, or when it waits for the owner to choose. */
   over(attempt: Attempt): void {
+    if (this.#attempts.get(attempt.rootId) === attempt) return;
+    this.sharing.leave(attempt);
     const newest = this.#newest.get(attempt.rootId);
-    if (newest?.n !== attempt.n || this.#attempts.get(attempt.rootId) === attempt) return;
+    if (newest?.n !== attempt.n) return;
     newest.isOver = true;
     for (const go of newest.waits.splice(0)) go();
   }
@@ -230,10 +275,17 @@ export class Attempts {
    * newer try is about to get. So it waits for the end of that one, when it is known who holds what.
    */
   async cameToNothing(attempt: Attempt, x: Parameters<Attempts['giveBack']>[1]): Promise<void> {
+    this.sharing.leave(attempt);
     const newest = this.#newest.get(attempt.rootId);
     if (newest === undefined || newest.n === attempt.n || newest.isOver)
       return void (await this.giveBack(attempt.root, x));
     newest.waits.push(() => void this.giveBack(attempt.root, x));
+  }
+  /** The same of one that was signed and could not be stored. */
+  async wasNotStored(attempt: Attempt, x: Staged): Promise<void> {
+    this.sharing.leave(attempt);
+    const known = (met: GivenBack): void => this.#known(attempt.root, x, met);
+    if ((await this.giveBack(attempt.root, x, known)) === 'later') known('later');
   }
   /** This one is over. Another may have begun after it, and that one goes on. */
   drop(attempt: Attempt): void {
@@ -246,21 +298,44 @@ export class Attempts {
   }
 
   /**
-   * `key`: whose access it is; null when the service names nobody, undefined when it was not found out. True: nothing of it
-   * is left at the service.
+   * `key`: whose access it is; null when the service names nobody, undefined when it was not found out. `known` hears
+   * what became of it, which can be long after the answer `later`.
    */
-  async giveBack(
+  giveBack(
     root: Account,
-    x: Pick<Passed, 'slot' | 'registration'> & { key?: string | null | undefined },
-  ): Promise<boolean> {
-    if (x.slot.tokens === undefined) return true;
+    x: Pick<Passed, 'slot' | 'registration' | 'hasEnded'> & { key?: string | null | undefined },
+    known: (met: GivenBack) => void = () => undefined,
+  ): Promise<GivenBack> {
+    const work: Promise<GivenBack> = this.#toEnd(root, x, () => void this.giveBack(root, x, known))
+      .then((met) => {
+        if (met !== 'later') known(met);
+        return met;
+      })
+      .catch((e: unknown): GivenBack => {
+        this.#p.log().error('connections.give_back', e, { account: root.id });
+        return 'left';
+      })
+      .finally(() => this.#giving.delete(work));
+    this.#giving.add(work);
+    return work;
+  }
+  async #toEnd(root: Account, x: Parameters<Attempts['giveBack']>[1], again: () => void): Promise<GivenBack> {
+    const { sharing } = this;
+    if (x.slot.tokens === undefined || x.hasEnded === true) return 'ended';
     try {
       const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
-      if (by?.revoke === undefined) return false;
+      if (by?.revoke === undefined) return 'left';
+      const program = await programWith(root, x.registration);
+      const waits = (): boolean => {
+        if (program === null || !sharing.isShared(program, root.id)) return false;
+        sharing.after(program, root.id, again);
+        return true;
+      };
+      if (waits()) return 'later';
       // To end it at the service would end the access of the connection that holds this identity (rule 47).
       if (typeof x.key === 'string') {
-        if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return false;
-      } else if (this.#leftWith(root)) return false;
+        if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return 'told';
+      } else if (this.#leftWith(root)) return 'told';
       const rows = this.#p.store().readTx(allRows);
       const isNamed = typeof x.key === 'string';
       const beside = await besideDraft(this.#p.bundles, rows, {
@@ -271,13 +346,17 @@ export class Attempts {
       // At another server of the same issuer a connection works as the same program, and could end with it.
       if (beside.length > 0) {
         this.#leave(stateOf(root).service, beside);
-        return false;
+        return 'told';
       }
-      await by.revoke(root, draftOf(x.slot), x.registration);
-      return true;
+      // Somebody may have signed in while the key store was asked.
+      if (waits()) return 'later';
+      await sharing.ending(program, async () => {
+        await by.revoke?.(root, draftOf(x.slot), x.registration);
+      });
+      return 'ended';
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: root.id });
-      return false;
+      return 'left';
     }
   }
 
@@ -339,8 +418,12 @@ export class Attempts {
     this.#finished.set(rootId, { deviceId: by.deviceId, until: this.#p.clock.elapsed() + ATTEMPT_MS });
     return { status: 'connected', proof: x.proof };
   }
-  isStaged(rootId: string): boolean {
-    return this.#attempts.get(rootId)?.phase === 'signature';
+  /** What waits for the signature. */
+  stagedOf(rootId: string): { attempt: Attempt; staged: Staged } | null {
+    const attempt = this.#attempts.get(rootId);
+    return attempt?.staged === undefined || attempt.staged === null
+      ? null
+      : { attempt, staged: attempt.staged };
   }
   /** What waited for the signature, for the one who puts it in force. It is taken once, whatever follows. */
   signed(rootId: string): { attempt: Attempt; staged: Staged } {
@@ -366,8 +449,10 @@ export class Attempts {
   presentFinish(rootId: string, deviceId: string): SignInAnswer {
     const a = this.#attempts.get(rootId);
     if (a?.choice !== undefined && a.choice !== null && a.by.deviceId === deviceId) return a.choice.answer;
-    if (a?.staged !== undefined && a.staged !== null && a.by.deviceId === deviceId)
+    if (a?.staged !== undefined && a.staged !== null && a.by.deviceId === deviceId) {
+      if (this.sharing.isDoubted(a)) throw new XinuError('conflict', 'this access has to be tried again');
       return { status: 'connected', proof: a.staged.proof };
+    }
     const root = this.#p.store().readTx((r) => findRow(r, rootId));
     if (a === undefined && root?.state === 'ok') return { status: 'connected' };
     throw new XinuError('conflict', 'this sign-in is over');

@@ -153,6 +153,25 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
   }
 
+  /// What is kept here can be older than what the Mac has, and nobody may take it for the present one.
+  @Test func anEarlierValueNamesItsDay() {
+    let day = Self.now.formatted(.dateTime.day().month(.wide).year())
+    #expect(
+      VaultWords.earlier(ShownItem.Earlier(since: Self.now))
+        == "This is an earlier one, from \(day). The present one needs a connection to your Mac.")
+    #expect(
+      VaultWords.earlier(ShownItem.Earlier(since: nil)).hasPrefix("This is an earlier one. "))
+  }
+
+  @Test func thePromptForANewValueSaysWhatIsSigned() {
+    var item = DemoVault.items(now: Self.now)[0]
+    item.places.append(site("other.example"))
+    #expect(
+      VaultWords.again(item, name: name)
+        == "Northern Market has a new value. Poppy can sign in at market.example and other.example without asking."
+    )
+  }
+
   /// `show.pictures`: where the system can still take a picture of a value, the screen says so.
   @Test func thePageSaysWherePicturesShowIt() {
     #expect(VaultWords.pictures([]) == nil)
@@ -196,6 +215,24 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     typed.forget()
     #expect(typed.isEmpty)
   }
+
+  /// A password can begin or end with a space, and without it the site says that it is wrong.
+  @Test func aSecretGoesExactlyAsItWasTyped() {
+    let fields = VaultWords.fields(.login)
+    var typed = Typed()
+    func password() -> String? { typed.given(fields).first { $0.name == "password" }?.value }
+    for exact in [" Heron#Mast77", "Heron#Mast77 ", "\tHeron \u{a0}", "Heron\nMast"] {
+      typed["password"] = exact
+      #expect(password() == exact)
+    }
+    // The end of a line that was copied whole is no part of it.
+    for end in ["\n", "\r\n", "\r"] {
+      typed["password"] = "Heron#Mast77 " + end
+      #expect(password() == "Heron#Mast77 ")
+    }
+    typed["password"] = " \n"
+    #expect(password() == nil && !typed.hasSecret(fields))
+  }
 }
 
 /// The control from the first tap until the choice holds, on a whole app with the invented daemon.
@@ -218,6 +255,125 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
   }
 
   private func prompts(_ demo: Demo) -> [String] { demo.vault.state.withLock { $0.prompts } }
+
+  private func withRenewal() async throws -> (Demo, VaultDesk) {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    try await desk.save(
+      VaultGivenItem(
+        kind: .login, site: "https://market.example",
+        fields: [
+          VaultGivenField(name: "user", value: "sam@example.com"),
+          VaultGivenField(name: "password", value: "otter-cabin-79"),
+        ], space: "personal"))
+    try await eventually { desk.content.renewed == [DemoVault.id(1)] }
+    return (demo, desk)
+  }
+
+  private func reminder(_ desk: VaultDesk) -> VaultCall? {
+    VaultCall.all(desk.content, [], canApprove: true).first { $0.id == "turn_on" }
+  }
+
+  @Test func keepingAskMeSignsOnlyForTheItemThatWaits() async throws {
+    let (demo, desk) = try await withRenewal()
+    let (market, visa) = (DemoVault.id(1), DemoVault.id(3))
+    await demo.daemon.restoreVault()
+    desk.refresh()
+    try await eventually { reminder(desk) == .turnOn(2, .both) }
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    let other = try #require(desk.item(visa))
+    #expect(before.choice == .ask && before.version == 2)
+
+    let cinema = Chooser(DemoVault.id(2), desk: desk, name: name)
+    cinema.pick(.ask)
+    #expect(!cinema.isBusy)
+    chooser.pick(.always)
+    chooser.pick(.ask)
+    #expect(!chooser.asks && !chooser.isBusy && prompts(demo).isEmpty)
+    #expect(reminder(desk) == .turnOn(2, .both))
+
+    chooser.pick(.ask)
+    try #require(chooser.isBusy)
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == .turnOn(1, .restore) }
+    #expect(desk.content.wereAlways == [visa] && desk.content.renewed.isEmpty)
+    #expect(desk.item(visa) == other)
+    let after = try #require(chooser.item)
+    #expect(VaultWish(of: after) == VaultWish(of: before))
+    #expect(after.count == before.count + 1 && after.version == before.version)
+    #expect(await demo.daemon.openToTheMac.isEmpty)
+    let choices = await demo.daemon.seen.filter { $0.path.hasSuffix("/choice") }
+    #expect(choices.map(\.path) == ["/vault/items/\(market)/choice"])
+    let post = try #require(choices.first)
+    let request = try JSONDecoder().decode(VaultChoiceRequest.self, from: post.body)
+    #expect(request.authority != nil)
+    chooser.pick(.ask)
+    #expect(!chooser.isBusy && prompts(demo).count == 1)
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeCanBeCancelledAndTriedAgain() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    demo.vault.state.withLock { $0.nextPrompt = .cancel }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    try #require(prompts(demo).count == 1 && chooser.problem == nil)
+    #expect(chooser.item == before && reminder(desk) == .turnOn(1, .newValue))
+    #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
+
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == nil }
+    #expect(chooser.shown.choice == .ask && desk.content.renewed.isEmpty)
+    #expect(prompts(demo).count == 2)
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeWaitsForTheMacToAcceptTheSignature() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    await demo.daemon.turn {
+      $0.refusals["/vault/items/\(market)/choice"] = ErrorBody(
+        code: .conflict, message: "", retryable: false)
+    }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    #expect(prompts(demo).count == 1 && chooser.problem != nil)
+    #expect(chooser.item == before && reminder(desk) == .turnOn(1, .newValue))
+    #expect(await demo.daemon.room.renewed == [market])
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeNeedsASignatureEvenWhenTheOldOneIsMissing() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    await demo.daemon.turn { daemon in
+      for i in daemon.room.kept.indices where daemon.room.kept[i].item.id == market {
+        daemon.room.kept[i].item.lastSigned = nil
+      }
+    }
+    desk.refresh()
+    let chooser = Chooser(market, desk: desk, name: name)
+    try await eventually { chooser.item?.lastSigned == nil }
+    let before = try #require(chooser.item)
+    demo.vault.state.withLock { $0.isResting = true }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    try #require(chooser.problem != nil && chooser.item == before)
+    #expect(reminder(desk) == .turnOn(1, .newValue))
+    #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
+    demo.vault.state.withLock { $0.isResting = false }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy && reminder(desk) == nil }
+    #expect(chooser.problem == nil && chooser.shown.choice == .ask)
+    #expect(await !demo.daemon.openToTheMac.contains(market))
+    await demo.client.wipe()
+  }
 
   @Test func moreForBotsWaitsForTheOwner() async throws {
     let (demo, workspace) = try await open()
@@ -317,6 +473,66 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(card.asks)
     await demo.client.wipe()
   }
+
+  /// R-323: the shops are the third limit of a card. They start with those where it has paid, and each can be cleared.
+  @Test func theShopsOfACardCanBeSeenAndChanged() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let visa = DemoVault.id(3)
+    let (market, rail) = ("https://market.example", "https://rail.example")
+    let card = Chooser(visa, desk: desk, bots: ["poppy"], name: name)
+    #expect(card.shown.limit?.shops == nil && card.shops == [market, rail])
+    // One shop is less than any, so it holds at once and the sentence names that one.
+    card.tick(shop: rail)
+    try await eventually { desk.item(visa)?.limit?.shops == [rail] }
+    try await eventually { !card.isBusy }
+    #expect(prompts(demo).isEmpty)
+    #expect(VaultWords.plain(card.parts).contains("at rail.example without asking."))
+    // One more is signed for, and stands there by name.
+    card.tick(shop: market)
+    #expect(card.asks && card.canAllow)
+    card.back()
+    card.anyShop()
+    #expect(card.asks && card.shown.limit?.shops == nil)
+    card.back()
+    // The last one that goes means "Ask me".
+    card.tick(shop: rail)
+    try await eventually { desk.item(visa)?.choice == .ask }
+    await demo.client.wipe()
+  }
+
+  @Test func aCardStartsWithTheShopsWhereItHasPaid() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    await demo.daemon.turn { daemon in
+      guard let index = daemon.room.kept.firstIndex(where: { $0.item.kind == .card }) else {
+        return
+      }
+      daemon.room.kept[index].item.choice = .ask
+      daemon.room.kept[index].item.limit = nil
+      daemon.room.kept[index].item.places = []
+    }
+    desk.refresh()
+    try await eventually { desk.item(DemoVault.id(3))?.choice == .ask }
+    let card = Chooser(DemoVault.id(3), desk: desk, bots: ["poppy"], name: name)
+    func use(_ place: String, _ end: VaultUseEnd) -> VaultUse {
+      VaultUse(at: 1, bot: "poppy", place: place, end: end)
+    }
+    card.used([
+      use("rail.example", .done), use("rail.example", .pending), use("bad.example", .notPaid),
+    ])
+    card.pick(.always)
+    #expect(card.shown.limit?.shops == ["https://rail.example"])
+    #expect(card.canAllow && card.asks)
+    // A place that is added counts, and without the last one it could pay nowhere.
+    card.add(site: "https://market.example")
+    #expect(card.shown.limit?.shops == ["https://rail.example", "https://market.example"])
+    card.remove(place: 0)
+    #expect(VaultWords.spots(card.shown).map(VaultWords.name) == ["market.example"])
+    card.remove(place: 0)
+    #expect(card.asks && !card.canAllow)
+    await demo.client.wipe()
+  }
 }
 
 /// What stands under the name of an item, and what a field asks for.
@@ -363,6 +579,12 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(
       whole
         == "Mara and Post can sign in at shop.example and shop.example:8443 without asking.")
+    // Shops that are not just the places are named beside them.
+    wish.limit = CardLimit(currency: "EUR", shops: ["https://shop.example"])
+    #expect(
+      VaultWords.signs(wish, since: last, name: name)?.shops.map(\.name) == ["shop.example"])
+    wish.limit?.shops = ["https://shop.example:8443", "https://shop.example"]
+    #expect(VaultWords.signs(wish, since: last, name: name)?.shops.isEmpty == true)
     wish = VaultWish(choice: .always, places: [http])
     #expect(VaultWords.signs(wish, since: last, name: name)?.bots.first?.isNew == true)
   }

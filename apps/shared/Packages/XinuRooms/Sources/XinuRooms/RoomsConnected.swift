@@ -49,7 +49,9 @@ public struct RoomsConnected: View {
           ListRow(Text(verbatim: thing.name), line: Text(verbatim: thing.line)) {
             Tile(thing.symbol)
           } end: {
-            WordButton("Remove", .danger, id: "connected.remove") { asks = thing }
+            if !thing.isOfAccount {
+              WordButton("Remove", .danger, id: "connected.remove") { asks = thing }
+            }
           }
         }
       }
@@ -84,6 +86,8 @@ struct Connected: Identifiable, Equatable {
   let line: String
   let symbol: String
   let warning: String
+  /// Its account would bring it back. It leaves with that, in Connections.
+  var isOfAccount = false
 }
 
 extension RoomsModel {
@@ -102,10 +106,11 @@ extension RoomsModel {
     }
       + rooms.flatMap(\.parts).compactMap { part in
         guard let parts = own[part.device], parts.map(\.id).min() == part.id else { return nil }
+        let room = roomName(of: part) ?? "No room yet"
         return Connected(
-          id: part.device, name: part.name, line: roomName(of: part) ?? "No room yet",
-          symbol: HouseIcon.symbol(part),
-          warning: Self.leaves)
+          id: part.device, name: part.name,
+          line: part.isSpeaker ? "\(room) · remove it in Connections" : room,
+          symbol: HouseIcon.symbol(part), warning: Self.leaves, isOfAccount: part.isSpeaker)
       }
       // They have not said what they are, so they have no tile.
       + bare.map { device in

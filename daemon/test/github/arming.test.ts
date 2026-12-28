@@ -9,8 +9,8 @@ import { githubSource } from '../../src/connectors/github/source.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
 import { automation } from '../support/automations.ts';
-import { MINUTE, tells } from '../support/scheduler-lab.ts';
-import { triggersLab } from '../support/triggers-lab.ts';
+import { MINUTE } from '../support/scheduler-lab.ts';
+import { speaks, triggersLab } from '../support/triggers-lab.ts';
 
 const account = 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ4';
 const repos = { 'sample/project': { id: 11, defaultBranch: 'main' } };
@@ -42,6 +42,7 @@ async function setup(t: TestContext) {
   const pulls = new Map<number, boolean>();
   const row = (id: number) => ({
     ...{ id, number: id + 10, state: 'open', author_association: 'MEMBER' },
+    ...{ base: { repo: { id: 11 } }, head: { repo: { id: 11 } } },
     requested_reviewers: [{ id: pulls.get(id) === true ? 7 : 9 }],
   });
   const http = {
@@ -58,13 +59,16 @@ async function setup(t: TestContext) {
     {
       wire(h) {
         const { clock } = h;
+        const withClient = (all: readonly (readonly [string, (typeof more)['example/other']])[]) => {
+          const repos = Object.fromEntries(all);
+          return { repos, client: new GitHubClient({ http, clock, repos }) };
+        };
         const source = githubSource({
           ...{ clock, store: () => h.store, confirm: githubConfirm },
           account: (params, _w, _signal, use) =>
             use({
               ...{ credentials, owner: { id: 7 } },
-              client: new GitHubClient({ http, clock, repos: params.repos }),
-              repos: Object.fromEntries(params.repos.map((name) => [name, more[name as keyof typeof more]])),
+              ...withClient(params.repos.map((name) => [name, more[name as keyof typeof more]] as const)),
             }),
         });
         registerTriggerSource('registered:github', source);
@@ -72,6 +76,7 @@ async function setup(t: TestContext) {
     },
   );
   const { b } = lab;
+  b.worker.usual = speaks(lab, 'Look at the first file.');
   b.tx((tx) =>
     insertRow(tx, b.clock, {
       ...{ id: account, space: 'personal', kind: GITHUB_NOTICES, label: 'Notices', state: 'ok' },
@@ -90,7 +95,7 @@ async function setup(t: TestContext) {
     const gate = Promise.withResolvers<undefined>();
     lab.b.worker.next.push(async (ctx) => {
       await gate.promise;
-      return tells()(ctx);
+      return speaks(lab, 'Look at the first file.')(ctx);
     });
     return () => gate.resolve(undefined);
   };
@@ -101,7 +106,13 @@ async function setup(t: TestContext) {
       return [Number(id), Number(request), state, reason];
     });
   await lab.make(watching(repos));
-  return { lab, says, holdNext, firings };
+  return {
+    lab,
+    says,
+    quietly: (id: number, isAsked: boolean) => void pulls.set(id, isAsked),
+    holdNext,
+    firings,
+  };
 }
 
 test('github.review: a new version keeps the second request that runs and the one that waits', async (t) => {
@@ -116,21 +127,20 @@ test('github.review: a new version keeps the second request that runs and the on
   await lab.pass(MINUTE);
   await says(6, true);
   assert.deepEqual(firings(), [
-    [5, 1, 'nothing_to_do', undefined],
+    [5, 1, 'done', undefined],
     [5, 2, 'running', undefined],
     [6, 1, 'due', undefined],
   ]);
   await lab.make(watching(more));
   await lab.pass(MINUTE);
-  lab.b.worker.next.push(tells());
   release();
   await lab.pass(3 * MINUTE, MINUTE);
   assert.deepEqual(firings(), [
-    [5, 1, 'nothing_to_do', undefined],
+    [5, 1, 'done', undefined],
     [5, 2, 'done', undefined],
     [6, 1, 'done', undefined],
   ]);
-  assert.equal(lab.told('text').length, 2);
+  assert.equal(lab.told('text').length, 3);
   assert.deepEqual(lab.notices('automation_failed'), []);
 });
 
@@ -150,8 +160,27 @@ test('github.review: a withdrawal seen before the new version ends what waits, a
     [5, 1, 'done', undefined],
     [6, 1, 'gated_out', 'changed'],
   ]);
-  lab.b.worker.next.push(tells());
   await says(6, true);
   await lab.pass(MINUTE);
   assert.deepEqual(firings().at(-1), [6, 2, 'done', undefined]);
+});
+
+test('github.review: a request that is taken back before its run and made again starts work, with no look between', async (t) => {
+  const { lab, says, quietly, holdNext, firings } = await setup(t);
+  await says(5, false);
+  await says(6, false);
+  const release = holdNext();
+  await says(6, true);
+  await lab.pass(MINUTE);
+  await says(5, true);
+  quietly(5, false);
+  release();
+  await lab.pass(MINUTE);
+  assert.deepEqual(firings(), [
+    [6, 1, 'done', undefined],
+    [5, 1, 'gated_out', 'changed'],
+  ]);
+  await says(5, true);
+  await lab.pass(MINUTE);
+  assert.deepEqual(firings().at(-1), [5, 2, 'done', undefined]);
 });

@@ -63,7 +63,7 @@ export function threadsOf(of: Conversation, account: string, all: readonly News[
         : [{ ...shownOf(first), text: cutText(first.text, MOST_SEEN) }];
     return [
       {
-        ref: refOfMessage(account, of.id, newest.ts),
+        ref: refOfMessage(account, newest),
         rank: rankOf(of, thread, unread),
         ...{ channelId: of.id, channelName: of.name, permalink: newest.permalink, seen },
         unread: unread.map(shownOf),

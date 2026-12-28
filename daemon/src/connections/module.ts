@@ -4,6 +4,7 @@ import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import type { Store } from '../store/index.ts';
+import { owedAccountHolds } from '../scheduler/holds-owed.ts';
 import { Http } from '../web/http.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
@@ -54,7 +55,8 @@ export function connectionsModule(o: {
   return {
     name: 'connections',
     core: false,
-    requires: ['helper', 'policy', 'guardedDialer', 'toolRegistry', 'labels'],
+    requires: ['helper', 'policy', 'toolRegistry', 'labels'],
+    wants: ['guardedDialer'],
     wire(h) {
       const store = (): Store => h.store;
       const { clock } = h;
@@ -67,7 +69,10 @@ export function connectionsModule(o: {
         ...{ clock, store, ask, log: () => h.log, newId: idMaker(clock) },
         ...{ tokens: new TokenAddress({ ask, clock }), bundles: new Bundles(() => h.port('helper')) },
         ...{ signals: () => h.optional('signals'), grants: () => h.optional('grants') },
-        ...{ audit: () => h.optional('audit'), holds: () => h.optional('accountHolds') },
+        ...{
+          audit: () => h.optional('audit'),
+          holds: () => h.optional('accountHolds') ?? owedAccountHolds(h.clock),
+        },
         document: new ClientDocument(http, o.document),
       };
       const calls = new Calls(parts.log);

@@ -17,10 +17,13 @@ struct Typed: Equatable {
 
   mutating func forget() { values = [:] }
 
+  /// What is secret goes exactly as it was typed: a space at its end can belong to it.
   func given(_ fields: [VaultWords.FieldRow]) -> [VaultGivenField] {
     fields.compactMap { field in
-      let value = self[field.name].trimmingCharacters(in: .whitespacesAndNewlines)
-      return value.isEmpty ? nil : VaultGivenField(name: field.name, value: value)
+      let typed = self[field.name]
+      let bare = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !bare.isEmpty else { return nil }
+      return VaultGivenField(name: field.name, value: field.isSecret ? typed.asSecret : bare)
     }
   }
 
@@ -31,6 +34,11 @@ struct Typed: Equatable {
 
   /// So long typed words wait for "Save" (rule 25).
   static let patience = Duration.seconds(120)
+}
+
+extension String {
+  /// As it was typed. Only the end of the line goes that comes along when a whole line is copied.
+  var asSecret: String { last?.isNewline == true ? String(dropLast()) : self }
 }
 
 /// Why nothing real belongs in the vault yet.

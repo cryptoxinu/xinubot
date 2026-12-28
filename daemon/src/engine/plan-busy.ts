@@ -79,14 +79,16 @@ export function queuedOwnerOn(
  * so the deadline is never renewed. Returns the first-wait time the deadline counts from. */
 export function beginPlanWait(t: Tx, runId: string, account: string, now: number): number {
   t.prepare(
-    'INSERT INTO plan_waits (run_id, account_id, since) VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING',
+    'INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, ?) ON CONFLICT (run_id) DO NOTHING',
   ).run([runId, account, now]);
-  return Number(t.prepare('SELECT since FROM plan_waits WHERE run_id = ?').get([runId])?.['since'] ?? now);
+  return Number(
+    t.prepare('SELECT created_at AS since FROM plan_waits WHERE run_id = ?').get([runId])?.['since'] ?? now,
+  );
 }
 
 /** When a run first waited on its sign-in, or null if it never did. */
 export function planWaitSince(r: Pick<Tx, 'prepare'>, runId: string): number | null {
-  const row = r.prepare('SELECT since FROM plan_waits WHERE run_id = ?').get([runId]);
+  const row = r.prepare('SELECT created_at AS since FROM plan_waits WHERE run_id = ?').get([runId]);
   return row === undefined ? null : Number(row['since']);
 }
 

@@ -1,0 +1,63 @@
+import { XinuError } from '../../errors.ts';
+import type { NoticeAct } from '../../gateway/ports.ts';
+import type { Host } from '../../host.ts';
+import { registerFacts } from '../../policy/index.ts';
+import type { By } from '../../systems/systems.ts';
+import { findVersion } from '../../systems/rows.ts';
+import { registerLinks } from '../../web/address-record.ts';
+import { SYSTEM_TOOL, type SystemToolParts, systemTool } from './index.ts';
+import { behind, didOf } from './notices.ts';
+
+export { KEEP, MADE } from './notices.ts';
+
+const noButton = (): XinuError => new XinuError('unsupported', 'this notice has no such button');
+
+/** In `wire`: the tool, and what the buttons of its notices do. */
+export function wireSystemTool(
+  h: Host,
+  o: Pick<SystemToolParts, 'systems' | 'runner' | 'start'>,
+): { onKeep: NoticeAct; onUndo: NoticeAct } {
+  const { systems } = o;
+  const p: SystemToolParts = {
+    ...{ ...o, labels: () => h.port('labels'), policy: () => h.port('policy') },
+    ...{ addresses: () => h.optional('addressRecord'), robots: () => h.optional('robots') },
+    fetchPage: () => h.optional('fetchPage'),
+  };
+  h.extend('toolRegistry', (r) => r.register(systemTool(p)));
+  registerFacts(SYSTEM_TOOL, '*', []);
+  registerLinks(SYSTEM_TOOL, () => [], { opens: false });
+  return {
+    onKeep(t, card, action, c) {
+      if (action !== 'other') throw noButton();
+      const id = behind(t, card.id);
+      const v = id === null ? null : findVersion(t, id, id.kept);
+      if (v === null)
+        throw new XinuError('conflict', 'this draft is not kept any more: ask for it once more', {
+          reason: 'too_late',
+        });
+      const right = systems.rightOf(t, v);
+      if (right === null)
+        throw new XinuError('conflict', 'this needs your signature now: ask your bot to put it in force', {
+          reason: 'needs_signature',
+        });
+      systems.install(t, v, right, { by: 'owner', deviceId: c.deviceId });
+      return 'final';
+    },
+    onUndo(t, card, action, c) {
+      if (action !== 'undo') throw noButton();
+      const id = behind(t, card.id);
+      if (id === null) throw new XinuError('conflict', 'this is too old to be taken back');
+      const { did, digest } = didOf(id.kept);
+      const s = systems.read(t, id);
+      const by: By = { by: 'owner', deviceId: c.deviceId };
+      if (s.digest !== digest)
+        throw new XinuError('conflict', 'it has changed since, so this cannot be taken back', {
+          reason: 'changed_since',
+        });
+      if (did === 'removed') systems.restore(t, s, by);
+      else if (did === 'paused') systems.resume(t, s, by);
+      else if (did === 'rolled_back' || s.previousDigest !== null) systems.rollBack(t, s, by);
+      else systems.remove(t, s, by);
+    },
+  };
+}

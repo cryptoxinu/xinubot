@@ -7,9 +7,9 @@ import XinuStore
 
 @testable import XinuSync
 
-@MainActor @Suite struct BotPictureCacheTests {
+@MainActor @Suite(.closesFirst) struct BotPictureCacheTests {
   private let daemon = FakeDaemon()
-  private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  private let folder = Opened.folder()
   private let damaged = Data("damaged copy".utf8)
 
   private func damage(_ digest: Sha256, in store: Store) throws {
@@ -22,7 +22,6 @@ import XinuStore
   }
 
   @Test func aDamagedPictureIsFetchedOnceAndWorksOfflineAfterRestart() async throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
       .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
     let jpeg = try #require(
@@ -49,7 +48,6 @@ import XinuStore
   }
 
   @Test func aWrongAnswerCannotReplaceTheCachedPictureOrServeOffline() async throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let digest = sha256Hex("wanted picture")
     await daemon.keep(Data("different picture".utf8), as: digest)
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
@@ -65,7 +63,6 @@ import XinuStore
   }
 
   @Test func replacingAPictureStillObservesTheLimitForAutomaticDownloads() async throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let large = Data(count: SyncEngine.largestUnaskedCostly + 1)
     let digest = sha256Hex(large)
     await daemon.keep(large)

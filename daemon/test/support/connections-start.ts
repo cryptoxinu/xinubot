@@ -26,6 +26,7 @@ import { bare } from '../../src/gateway/errors.ts';
 import { transients } from '../../src/gateway/ports.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import { Tools } from '../../src/tools/registry.ts';
 import { Dialer } from '../../src/web/egress/dialer.ts';
@@ -161,6 +162,8 @@ export async function connectionsStart(
     calendar?: 'made_up' | 'ships';
     /** The same of Slack. */
     slack?: 'made_up' | 'ships';
+    /** Plays the model that reads an order of the owner. */
+    readOrder?: ReadOrder;
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -216,6 +219,7 @@ export async function connectionsStart(
         o.more?.(h, ask);
       },
       more: [{ module, whenPaused: true }],
+      ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
       ...(beside === undefined ? {} : { tools: (dir: DataDir) => beside(dir, web) }),
     }),
   );

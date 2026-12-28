@@ -241,13 +241,12 @@ private struct HeardList: View {
   }
 
   private func new(_ thing: HouseCandidate) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
+    let all = model.together(thing)
+    return VStack(alignment: .leading, spacing: Space.m) {
       TileRow(
         HouseIcon.symbol(heard: thing),
-        title: Text(
-          verbatim: thing.kind.map { "A new \(HouseWords.kind($0)) is here. Add it?" }
-            ?? "Something new is here. Add it?"),
-        line: Text(verbatim: HouseWords.ownWords(thing)))
+        title: Text(verbatim: HouseWords.isHere(all)),
+        line: Text(verbatim: HouseWords.ownWords(all)))
       Acts {
         // A plain word and what acts beside or below it stand 20 apart.
         WordButton("Do not offer again", id: "add.not_mine") { model.putAway(thing) }

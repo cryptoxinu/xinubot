@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { openBytes } from '../../src/backup/seal.ts';
+import { openedFor } from '../../src/voices/reply-to.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
@@ -34,7 +35,15 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
       seeded = String(d.rows('SELECT id FROM threads')[0]?.['id']);
       seedWork(d.store, seeded);
       const about = JSON.stringify({ recipients: [], flags: [], accepted: 0 });
-      d.store.tx((tx) => tx.prepare('UPDATE drafts SET context = ?').run([about]));
+      d.store.tx((tx) => {
+        tx.prepare('UPDATE drafts SET context = ?').run([about]);
+        for (const [thread, account] of [
+          ['thr_stays', ACCOUNT.mail],
+          ['thr_going', ACCOUNT.going],
+          ['thr_gone', 'acc_gone'],
+        ] as const)
+          openedFor(tx, thread, { channel: 'mail', account, threadId: 't', messageId: 'm' }, 0);
+      });
       insert(d.store, 'push_tokens', [
         {
           ...{ device_id: d.phone.id, kind: 'alert', token: 'a-token', environment: 'sandbox', topic: 'x' },
@@ -87,6 +96,9 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     for (const table of ['breakers', 'cache', 'leases', 'push_tokens'])
       assert.deepEqual(rows(d, `SELECT * FROM ${table}`), [], table);
     assert.deepEqual(rows(d, "SELECT id FROM reservations WHERE state = 'held'"), []);
+    // A chat opened for something of an account that is not there answers nothing any more, and its drafts stay the owner's.
+    assert.deepEqual(rows(d, "SELECT key FROM meta WHERE key GLOB 'reply_to:*'"), ['reply_to:thr_stays']);
+    assert.equal(rows(d, "SELECT key FROM meta WHERE key GLOB 'see_first:*'").length, 3);
     assert.equal(post.ran.length, 0);
   };
   check();

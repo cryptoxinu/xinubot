@@ -58,10 +58,11 @@ export const traceOf = (o: Parts, c: Case, j: Judged): Trace => ({
   },
 });
 
-/** The name of a place is content, and the decision of an action is not (R-139): it is kept in the facts. */
+/** The name of a place is content, as the words of the owner are, and the decision of an action is not (R-139): the facts keep them. */
 export function withoutStore(d: Decision): Decision {
   const kept = { ...d };
   delete kept.store;
+  delete kept.order;
   return kept;
 }
 

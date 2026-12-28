@@ -33,7 +33,7 @@ const putSignIn = (s: TempStore, threadId: string, account: string): string =>
 
 test('sign_in_cards.audience: a private talk’s card does not suppress a shared talk’s prompt', (t) => {
   const s = tempStore(t);
-  const account = accountId('plan');
+  const account = accountId('A');
   const privateTalk = privateThread(s, DEVICE);
   const shared = s.thread({ space: 'work' });
 
@@ -53,8 +53,8 @@ test('sign_in_cards.audience: a private talk’s card does not suppress a shared
 
 test('sign_in_cards.audience: two talks of the same audience share one card, and another account is its own', (t) => {
   const s = tempStore(t);
-  const account = accountId('plan');
-  const other = accountId('two');
+  const account = accountId('A');
+  const other = accountId('B');
   const shared = s.thread({ space: 'work' });
   const sameSpace = s.thread({ space: 'work' });
 

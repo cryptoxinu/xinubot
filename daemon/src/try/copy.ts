@@ -77,7 +77,7 @@ async function copied(o: CopyParts): Promise<{ epoch: number; forgotten: number 
     if (!o.goesOn()) throw ended();
   };
   await go();
-  const data = o.folder.begin(o.id);
+  const data = await o.folder.begin(o.id);
   const to = dataDir(data);
   try {
     await o.store.snapshotInto(to.database, o.goesOn);

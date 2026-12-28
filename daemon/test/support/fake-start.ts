@@ -17,6 +17,7 @@ import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
+import { hearsLeftOut } from './left-out.ts';
 import { onEnd } from './on-end.ts';
 import { tempRoot } from './temp-store.ts';
 import { withoutHost } from '../../src/policy/host-view.ts';
@@ -46,7 +47,13 @@ export interface FakeStart {
   stop(): Promise<void>;
   start(
     modules: readonly (DaemonModule | ModuleEntry)[],
-    o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
+    o?: {
+      steps?: Partial<Steps>;
+      buildKind?: StartOptions['buildKind'];
+      clock?: Clock;
+      /** Parts may be left out of this start. Without it a test hears at once which one was, and why. */
+      mayBeShort?: true;
+    },
   ): Promise<Running>;
 }
 
@@ -64,7 +71,7 @@ export function fakeStart(
   const clock = new FakeClock();
   const redactor = new PatternRedactor();
   const lines: string[] = [];
-  const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
+  const { log, requireWhole } = hearsLeftOut(createLogger({ write: (l) => lines.push(l), clock, redactor }));
   const running: Running[] = [];
   let unlock = (): void => undefined;
   const f: FakeStart = {
@@ -122,6 +129,7 @@ export function fakeStart(
         ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
       });
       running.push(daemon);
+      if (o.mayBeShort !== true) requireWhole();
       return daemon;
     },
   };

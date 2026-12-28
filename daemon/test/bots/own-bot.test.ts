@@ -47,6 +47,7 @@ test('own_bot.make: nothing is there before the signature, and after it all that
   );
   assert.match(proposal.diff, /^A new bot: pantry\nIts name: Pantry\n/);
   assert.match(proposal.diff, /bot_permission pantry\.tools\.allow: not set -> \[.*"mail".*\] \(loosens\)/);
+  assert.match(proposal.diff, /tools\.allow: not set -> \[.*"system".*\]/, 'it may ask to put code to work');
   assert.ok(proposal.diff.includes('+Keep the shopping list.'));
   assert.equal(b.commits(), 1);
   await assert.rejects(b.accept(proposal.id, { plain: true }), codeIs('needs_approval'));

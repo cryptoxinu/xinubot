@@ -90,12 +90,12 @@ test('second.whole: another company answers the same question without seeing the
   d.script.check();
 });
 
-test('second.inside: a question that asks for it is answered first, and the bot knows that code asks the other one', async (t) => {
+test('second.named: a request that names its question is answered first, and the bot knows that code asks the other one', async (t) => {
   const d = await threeModels(t, [
     ...[by('main', FIRST), by('plain-1', SECOND), compares(), by('main', 'Good.'), by('main', 'Bye.')],
   ]);
   const id = await d.thread();
-  await d.ask(id, `${QUESTION} Get a second opinion.`);
+  await d.ask(id, 'Get a second opinion on whether I should buy the flat');
   assert.match(saidTo(d, 0), /code of Xinu Bot asks a model of another company/);
   const [answer] = d.rows("SELECT id FROM messages WHERE role = 'bot'");
   assert.ok(answer !== undefined, 'the first answer stands before the second is asked for');

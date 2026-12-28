@@ -32,6 +32,27 @@ export const namedIn = (request: string, items: JsonObject[]): JsonObject[] =>
     return { ...i, updates: shown.find((x) => x[2] === value)?.[1] ?? null };
   });
 
+/** What the model says when it is asked whether the owner's words end a row; without a word of it: "not_said". */
+export type Settles = (
+  note: { subject: string; value: string; line: string },
+  words: string,
+) => JsonObject | Error;
+export const isOver = (quote: string): JsonObject => ({ answer: 'settled', from: null, quote });
+/** Its whole answer to such a request, or null for any other request. */
+export function settledIn(request: string, settles: Settles): JsonObject | Error | null {
+  const words = /<new_words>\n([\s\S]*)\n<\/new_words>/.exec(request)?.[1];
+  if (words === undefined) return null;
+  const notes = [...request.matchAll(/^(\d+)\. (.*?) \| .*? \| (.*) \| said on .*$/gm)];
+  const rows: JsonObject[] = [];
+  for (const [line, n, subject = '', value = ''] of notes) {
+    const said = settles({ subject, value, line }, words);
+    if (said instanceof Error) return said;
+    rows.push({ n: Number(n), from: null, ...said });
+  }
+  return { rows };
+}
+export const NOT_SAID: Settles = (_, words) => ({ answer: 'not_said', quote: words.slice(0, 20) });
+
 /** The owner asks that something be forgotten: `what` stands in their words. */
 export const forget = (what: string, updates: string | null = null): JsonObject =>
   item({ stance: 'forget', value: '', updates, span: what });
@@ -48,6 +69,9 @@ export interface CaptureLab extends RecallLab {
   requests: string[];
   /** What it answers: items, words that are no items, or an error. */
   writer: (said: string, request: string) => JsonObject[] | string | Error;
+  /** What it answers when it is asked whether something known is over, and those requests. */
+  settles: Settles;
+  overs: string[];
   /** The model that is asked for; an empty list when no provider may see it. */
   chain: ModelRef[];
   why: (string | null)[];
@@ -76,7 +100,14 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
   const redactor = new PatternRedactor();
   let sent = 0;
   Object.assign(s, {
-    ...{ requests: [], writer: () => [], chain: [{ provider: 'fake', model: 'background' }], why: [] },
+    ...{
+      overs: [],
+      settles: NOT_SAID,
+      requests: [],
+      writer: () => [],
+      chain: [{ provider: 'fake', model: 'background' }],
+      why: [],
+    },
     ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set(), taken: new Map() },
   });
   const client = {
@@ -90,6 +121,18 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       const text = req.messages
         .flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')))
         .join();
+      const over = settledIn(text, s.settles);
+      if (over instanceof Error) throw over;
+      if (over !== null) {
+        s.overs.push(text);
+        yield { type: 'text' as const, index: 0, text: JSON.stringify(over), done: true };
+        yield {
+          type: 'stop' as const,
+          ref: s.chain[0] ?? { provider: '', model: '' },
+          reason: 'end' as const,
+        };
+        return;
+      }
       s.requests.push(text);
       const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
       const answer = s.writer(said, text);

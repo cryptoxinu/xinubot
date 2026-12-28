@@ -188,7 +188,7 @@ type SourceState = 'waiting' | 'signing_in' | 'searching' | 'read' | 'needs_you'
 type NotChecked = 'blocked' | 'sign_in' | 'by_hand' | 'timed_out' | 'page_changed' | 'nothing_found' | 'busy'
   | 'budget' | 'no_answer';
 interface PlanRow { runId: string; task: string; version: string; rev: number;
-  inputs: { name: string; value: string; from: 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer' }[];
+  inputs: { name: string; value: string; from: 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer'; isOpen?: true }[];
   sources: { id: string; state: SourceState; why?: NotChecked; rows: number }[];
   step: number; rules: { id: string; state: 'kept' | 'broken' | 'not_checked'; by?: string }[]; end?: RunEnd }
 interface TaskRuns { start(bot: string, task: string, threadId: string): Promise<PlanRow>;
@@ -267,7 +267,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 |---|---|
 | 19 | A task's line in the skill index is `when`, cut to 100 characters. The model loads it with `skill.load`. A message that holds the task's name or `/name` loads it by code before the first request. |
 | 20 | Loading a task starts a row of `task_runs`, and the line under the bot's name and the head of the run card name it with its inputs ("Trip search · Lisbon · 12 to 19 March"). "Not this" stops the run and appends the wording to `notFor`, at most 20, oldest dropped. |
-| 21 | Inputs are resolved by code in the order of R-375, point 3. A value from memory must be a row of origin `owner`. From the calendar or the trips tracker only when the event's title or place matches the input by code. |
+| 21 | Inputs are resolved by code in the order of R-375, point 3. A value from memory must be a row of origin `owner`. Of two that may not both hold it is the newest, with `isOpen` (`standingOf`; R-644, point 7): the note and the head say that it is not settled, and an act of the run that reaches outside waits for one yes on a card that names the doubt. From the calendar or the trips tracker only when the event's title or place matches the input by code. |
 | 22 | The model may propose a value only as a chip of the question card. It is never used without his tap or sentence. |
 | 23 | One `question` card for a run, holding every missing required input. A second question in the run is refused by code: the input stays open and is named in the result. |
 | 24 | His answer in a sentence is parsed by code for typed inputs (dates, airports by the code list, money) and by one model call without tools for the rest; a value the call returns must stand in his sentence. |

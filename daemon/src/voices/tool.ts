@@ -1,16 +1,17 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { forAnswer } from '../tools/cards/ask-owner.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
+import { isOwners } from './drafts.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import { Ambiguous } from './who.ts';
 
-const ANSWER_MS = 24 * 60 * 60_000;
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
 const READ_MS = 30_000;
@@ -82,6 +83,9 @@ function checkedArgs(args: unknown): DraftArgs {
 }
 const ON_CARD =
   'It is on a card that the owner can change, copy from or put away; nothing here sends it. Ask them for what is missing.';
+/** Whatever stands there by now is the owner's, and no bot is told of it. */
+const THEIRS =
+  'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -110,8 +114,10 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
         const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
-        if (args.intent !== 'send_if_allowed') return told(made);
-        const came = (await sendIfAllowed()?.(made.draft.id, { runId, stepId, signal })) ?? {
+        // What the owner asked to see is only shown, whatever the call says.
+        if (args.intent !== 'send_if_allowed' || made.draft.context.seeFirst === true) return told(made);
+        const { id, rev } = made.draft;
+        const came = (await sendIfAllowed()?.(id, { runId, stepId, rev, signal })) ?? {
           notSent: { code: 'needs_approval' },
         };
         return afterSend(o.pipeline().asItIs(made), came, ctx);
@@ -143,9 +149,9 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   async function conversation({ runId, threadId }: ToolContext): Promise<ToolResult> {
     try {
       const { ref, excerpt } = await o.pipeline().conversation({ runId, threadId });
-      const { subject, text, origin, labels } = excerpt;
+      const { subject, people = [], text, origin, labels } = excerpt;
       return {
-        content: facts({ thread: ref, ...(subject === undefined ? {} : { subject }) }, text),
+        content: facts({ thread: ref, people, ...(subject === undefined ? {} : { subject }) }, text),
         ...{ origin, labels },
       };
     } catch (e) {
@@ -161,7 +167,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     const cardId = ctx.cards.create('question', body as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      wait: forAnswer(ctx),
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
@@ -179,6 +185,11 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     };
   }
   function told({ draft: d, text, labels }: Made, came?: SentOrNot, note = ON_CARD): ToolResult {
+    if (isOwners(d)) {
+      const status = { draftId: d.id, cardId: d.cardId, status: d.state };
+      const theirs = came !== undefined && 'sent' in came ? note : THEIRS;
+      return { origin: 'system', content: facts({ ...status, ...came, note: theirs }) };
+    }
     const { passed, failures } = d.lint;
     return {
       content: facts(

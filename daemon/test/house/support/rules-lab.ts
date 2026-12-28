@@ -1,0 +1,192 @@
+import type { TestContext } from 'node:test';
+import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
+import type { DaemonModule, Host } from '../../../src/host.ts';
+import type { UpRecord } from '../../../src/host/up.ts';
+import { HouseProgram } from '../../../src/house/local/program.ts';
+import type { Ability, Value } from '../../../src/house/model.ts';
+import { houseModule } from '../../../src/house/module.ts';
+import { houseRulesModule } from '../../../src/house/rules/module.ts';
+import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { whyHandler } from '../../../src/house/rules/why.ts';
+import type { Automation } from '../../../src/scheduler/automation.ts';
+import type { FakeClock } from '../../support/fake-clock.ts';
+import { rest } from '../../support/engine-start.ts';
+import { enrol, newSigner } from '../../support/signer.ts';
+import { NO_LABELS } from '../../support/temp-store.ts';
+import { triggersLab } from '../../support/triggers-lab.ts';
+import { FakeDriver, FakeHost, prt } from './fake-house.ts';
+import { lines } from './program.ts';
+
+/** Berlin, rounded to a tenth of a degree. */
+export const BERLIN = { label: 'Berlin', lat: 525, lon: 134, tz: 'Europe/Berlin' };
+
+/** The real store, engine, policy, bots, scheduler and house, over things that a test moves. No model is there. */
+export async function rulesLab(
+  t: TestContext,
+  has: (d: FakeDriver) => void,
+  /** What the record of being up says. Without it nobody knows how long the server was away. */
+  up?: Pick<UpRecord, 'known'>,
+  /** What a test registers beside. */
+  wire?: (h: Host) => void,
+) {
+  let driver = null as FakeDriver | null;
+  let host = null as FakeHost | null;
+  /** The things and where the server is outlive the daemon. */
+  let mark = 'home' as string | null;
+  const log = lines();
+  const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
+  const house = (dir: Parameters<typeof houseModule>[0]['dir']): DaemonModule => {
+    let own: DaemonModule | null = null;
+    return {
+      ...{ name: 'house', core: false, requires: ['toolRegistry', 'labels', 'connections'] },
+      wire(h) {
+        const clock = h.clock as FakeClock;
+        if (driver === null) has((driver = new FakeDriver(clock)));
+        const drivers = [driver];
+        host = new FakeHost(mark, ({ stream }) => new HouseProgram({ stream, signs, drivers, clock, log }));
+        own = houseModule({ dir, host });
+        own.wire(h);
+      },
+      work: (h, attempt) => own?.work?.(h, attempt) ?? Promise.resolve(),
+      stop: (ms) => own?.stop?.(ms) ?? Promise.resolve(),
+    };
+  };
+  const lab = await triggersLab(
+    t,
+    {},
+    {
+      modules: (dir) => [house(dir), houseRulesModule()],
+      // Nothing here has an account of a maker.
+      wire(h) {
+        h.provide('connections', { inSpace: () => [] } as never);
+        if (up !== undefined) h.provide('upRecord', up);
+        wire?.(h);
+      },
+    },
+  );
+  const { b } = lab;
+  const the = <T>(x: T | null): T => {
+    if (x === null) throw new Error('the house has not begun');
+    return x;
+  };
+  const ready = async (): Promise<void> => {
+    // A daemon begins its modules over a minute, and until this one has begun nobody looks at the clock for a rule.
+    for (const name of ['house', 'houseRules', 'triggers'])
+      if ((await b.f.host?.need(name)) !== 'ready') throw new Error(b.f.lines.join(''));
+    await b.clock.advance(1_000);
+    await rest();
+  };
+  await ready();
+  b.tx((x) => b.port('house').confirm(x, 'home'));
+  the(host).moves(mark);
+  await ready();
+  await b.port('house').find();
+  await b.clock.advance(31_000);
+  b.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
+  const enrolled = (name: string): string => {
+    const phone = newSigner(b.newId('dev'));
+    b.tx((x) => {
+      enrol(x, phone, { at: b.clock.now() });
+      x.prepare("UPDATE devices SET kind = 'phone', name = ? WHERE id = ?").run([name, phone.deviceId]);
+    });
+    return phone.deviceId;
+  };
+  const thread = b.thread('personal');
+  const view = (): HouseView => b.read((r) => b.port('house').view(r));
+  const cards = <T>(kind: string): (T & { id: string; state: string })[] =>
+    b.cards(kind).map((c) => ({ ...(c.body as unknown as T), id: c.id, state: c.state }));
+  const houseCards = () => cards<HouseCard>('house');
+  return {
+    ...{ lab, b, thread, view, enrolled, houseCards },
+    /** A talk that this device alone sees. */
+    privateTalk(device: string): string {
+      const id = b.thread('personal');
+      b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, id]));
+      return id;
+    },
+    /** The owner asks why something is as it is. Null: it is no such question. */
+    asks(words: string, threadId = thread): HouseCard | null {
+      const why = whyHandler({
+        ...{ house: b.port('house'), talk: () => b.port('houseTalk'), now: () => b.clock.now() },
+        ranBy: (r, id, there) => b.port('houseRules').ranBy(r, id, there),
+      });
+      const runId = b.say(threadId, words);
+      const answer = why(
+        { ...{ id: 'msg', words, threadId, runId }, ...{ bot: 'primary', space: 'personal' } },
+        { signal: new AbortController().signal, read: (fn) => b.read(fn) },
+      );
+      if (answer === 'pass' || !('handled' in answer)) return null;
+      b.tx((x) => answer.handled(x));
+      return houseCards().at(-1) ?? null;
+    },
+    get driver() {
+      return the(driver);
+    },
+    get host() {
+      return the(host);
+    },
+    /** What the things were asked, but for what they are asked when somebody looks. */
+    acts: () => the(driver).asked.filter((a) => a.startsWith('act ')),
+    is: (n: number, ability: Ability) =>
+      view()
+        .parts.find((p) => p.id === prt(n))
+        ?.state.find((s) => s.ability === ability)?.value,
+    log: () => b.read((r) => r.prepare('SELECT * FROM house_log ORDER BY id').all([])),
+    lives: (): void => b.tx((x) => b.port('houseRules').place(x, BERLIN)),
+    /** A bot has typed it. Nothing is on. */
+    wishes(name: string, rule: HouseRule, trigger?: Automation['trigger'], threadId = thread) {
+      const made = b.tx((x) =>
+        b.port('houseRules').make(
+          x,
+          { name, rule, ...(trigger === undefined ? {} : { trigger }) },
+          {
+            ...{ bot: 'primary', space: 'personal', threadId, labels: NO_LABELS, provenance: 'bot' },
+          },
+        ),
+      );
+      if ('faults' in made) throw new Error(JSON.stringify(made.faults));
+      const card = b.proposals('automation').at(-1);
+      const shown = b.cards('proposal').at(-1)?.body['rule'] as unknown as ProposedRule;
+      if (card === undefined) throw new Error('nothing waits for the owner');
+      return { ...made, id: card.id, shown };
+    },
+    /** And the owner taps "Turn it on", without a signature. */
+    async on(
+      name: string,
+      rule: HouseRule,
+      trigger?: Automation['trigger'],
+      threadId = thread,
+    ): Promise<string> {
+      const { id, slug } = this.wishes(name, rule, trigger, threadId);
+      await b.accept(id, { plain: true });
+      await rest();
+      return slug;
+    },
+    /** A thing says it by itself, and what comes of it is done. */
+    async tells(n: number, ability: Ability, value: Value, by?: 'switch' | 'maker'): Promise<void> {
+      the(driver).tells(n, ability, value, by);
+      await b.clock.advance(100);
+      await rest();
+      await b.clock.advance(100);
+      await rest();
+    },
+    async passes(ms: number, step = ms): Promise<void> {
+      await lab.pass(ms, step);
+      await b.clock.advance(100);
+      await rest();
+    },
+    async moves(to: string | null): Promise<void> {
+      mark = to;
+      the(host).moves(to);
+      await b.clock.advance(1_000);
+      await rest();
+    },
+    async dies(meanwhile = 0): Promise<void> {
+      await b.crashWith(async () => b.clock.jump(meanwhile));
+      await ready();
+    },
+    notices: () => cards<{ code: string; text: string }>('notice'),
+    holds: (slug: string) => lab.stored(slug).holds.map((h) => h.cause),
+  };
+}
+export type RulesLab = Awaited<ReturnType<typeof rulesLab>>;

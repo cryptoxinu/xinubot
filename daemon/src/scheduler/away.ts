@@ -44,18 +44,19 @@ function lineOf(p: Parts, r: Reader, from: number, to: number): Line | null {
        FROM usage u JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id ${ORIGIN}
        WHERE u.created_at > ? AND u.created_at < ? GROUP BY 1, 2, 3, 4 ORDER BY cost DESC, runs DESC`,
     )
-    .all([null, null, from, to]);
+    .all([null, null, from, to])
+    // Every device reads the line. What a private talk had asked for is not in it, by name, by number or by cost.
+    .filter((x) => x['audience'] !== 'private' && x['audience'] !== 'current_private');
   if (rows.length === 0) return null;
   let labels = NONE;
   const named = rows.slice(0, CAUSES).map((x) => {
     const id = { bot: String(x['bot']), slug: String(x['slug'] ?? '') };
     let name = 'what you had asked for';
-    if (x['audience'] === 'current' || x['audience'] === 'current_private') {
+    if (x['audience'] === 'current') {
       const s = findAutomation(r, id);
       if (s !== null) labels = unionLabels(labels, s.labels);
-      name = x['audience'] === 'current' ? `“${inForce(p, r, id)?.name ?? id.slug}”` : 'a private automation';
+      name = `“${inForce(p, r, id)?.name ?? id.slug}”`;
     } else if (x['audience'] === 'removed') name = `“${id.slug}”`;
-    else if (x['audience'] === 'private') name = 'a private automation';
     return `${name} (${dollars(Number(x['cost']))})`;
   });
   const total = (key: string): number => rows.reduce((sum, x) => sum + Number(x[key]), 0);

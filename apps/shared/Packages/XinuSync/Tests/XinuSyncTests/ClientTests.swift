@@ -16,13 +16,15 @@ private func newClient(
   identities: MemoryIdentityStore = MemoryIdentityStore(), session: TestSession = TestSession(),
   mirror: any MirrorVault = MemoryVault(), now: @escaping @Sendable () -> Date = { Date() }
 ) -> Client {
-  Client(
-    platform: Platform(
-      keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(), session: session),
-    identities: identities, transport: { _, _ in daemon.transport }, clock: QuickClock(), now: now)
+  Opened.note(
+    Client(
+      platform: Platform(
+        keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(), session: session),
+      identities: identities, transport: { _, _ in daemon.transport }, clock: QuickClock(), now: now
+    ))
 }
 
-@MainActor @Suite struct PairingTests {
+@MainActor @Suite(.closesFirst) struct PairingTests {
   let daemon = FakeDaemon()
   let vault = SoftwareVault()
   let identities = MemoryIdentityStore()
@@ -103,8 +105,7 @@ private func newClient(
   }
 
   @Test func newKeysKeepTheOutbox() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let first = try await device.open()
     await first.pauseSync()
@@ -143,7 +144,7 @@ private func newClient(
   }
 }
 
-@MainActor @Suite struct LockTests {
+@MainActor @Suite(.closesFirst) struct LockTests {
   /// Without a network that lets Apple through, or before its first answer, nobody says where this phone is found.
   @Test func nothingWaitsForThePushService() async throws {
     let device = try await Device(FakeDaemon(), id: "dev_1")
@@ -226,8 +227,7 @@ private func newClient(
 
   /// On an unlocked Mac the first touch opens the app again, with what was half written. An iPhone asks each time.
   @Test(arguments: [true, false]) func comingBackToAMacAsksForNothing(isMac: Bool) async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let device = try await Device(
@@ -284,8 +284,7 @@ private func newClient(
 
   /// What the owner sent without a way to the daemon arrives once, also where the store is in memory only.
   @Test(arguments: [true, false]) func theLockLosesNothingThatWasSent(isOnDisk: Bool) async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let mirror: any MirrorVault =
@@ -317,8 +316,7 @@ private func newClient(
 
   /// Words that the owner has begun on a card are no less theirs, also where the store is in memory only.
   @Test(arguments: [true, false]) func theLockKeepsWhatIsBegunOnACard(isOnDisk: Bool) async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     await daemon.add(
@@ -450,7 +448,7 @@ private func newClient(
   }
 }
 
-@MainActor @Suite struct Approvals {
+@MainActor @Suite(.closesFirst) struct Approvals {
   let daemon = FakeDaemon()
 
   /// With a run it offers "for this task" and "always" too.
@@ -674,8 +672,7 @@ private func newClient(
 
   @Test func filesGoBeforeTheMessageAndHaveALimit() async throws {
     await daemon.add(thread: plainThread())
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     await #expect(throws: WorkspaceError.tooLarge) {
@@ -696,14 +693,23 @@ private func newClient(
   /// Nobody touched it for a while, so another device may be told what happens.
   @Test func withoutATouchTheOwnerIsAway() async throws {
     let daemon = FakeDaemon()
-    let device = try await Device(daemon, id: "dev_1")
+    let clock = HoldingClock()
+    let device = try await Device(daemon, id: "dev_1", clock: clock)
     let workspace = try await device.open()
     try await eventually("away") { await daemon.presence.last?.presence == .idle }
     #expect(await daemon.presence.allSatisfy { $0.kit == 1 })
+    // The next time without a touch is over when the daemon has heard of this one, and not before.
+    clock.holdsNext(Workspace.idleAfter)
     await device.client.take(.input)
-    try await eventually("there, and away again") {
-      await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]
+    try await eventually("there") { await daemon.presence.last?.presence == .active }
+    try await eventually("the time runs") { clock.isHolding }
+    clock.letGo()
+    try await eventually("away again") { await daemon.presence.last?.presence == .idle }
+    // A new connection says once more what holds.
+    let changes = await daemon.presence.map(\.presence).reduce(into: [StreamPresence.Presence]()) {
+      if $0.last != $1 { $0.append($1) }
     }
+    #expect(changes.suffix(3) == [.idle, .active, .idle])
     await workspace.close()
   }
 

@@ -6,7 +6,11 @@ import { Files } from '../../gateway/files.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
-import { forgetInput, settleArchives, withPickAgain } from './archives.ts';
+import { settleArchives, withPickAgain } from './archives.ts';
+import { type Counted, asCounted, countedIn, keysIn } from './chats/counted.ts';
+import { wasRemovedSince } from './chats/gone.ts';
+import { forgetNames, withoutGone } from './chats/names.ts';
+import { forgetInput } from './handed.ts';
 import { PASTED, type PastedLine, asMore, linesIn, takeApart } from './pasted.ts';
 import {
   CLOSING,
@@ -23,7 +27,7 @@ import { Run, type RunMade, type RunParts } from './run.ts';
 import { rootOf, scanFolder } from './scan.ts';
 import { Sealing } from './sealing.ts';
 import { Told } from './told.ts';
-import { type ImportReport, type ReportItem, type Source, asJson } from './types.ts';
+import { Ended, type ImportReport, type ReportItem, type Source, asJson, whyEnded } from './types.ts';
 
 /** One thing that the owner has pointed at, and the space of the chat in which they did. */
 interface FolderInput {
@@ -89,7 +93,8 @@ export interface FolderParts extends RunParts {
 }
 
 /** What came of one import, before it is counted. */
-type Made = RunMade & Pick<ImportReport, 'error' | 'message'>;
+type Made = RunMade & Pick<ImportReport, 'error' | 'message'> & { hasFailed?: true };
+const NONE: Counted = new Map();
 const hasAsked = (items: readonly ReportItem[]): boolean => items.some((i) => i.proposalId !== undefined);
 
 /** The list whose conversations this import has kept, or that were purged, has no more use for the name of the folder. */
@@ -137,6 +142,11 @@ export const folderImporter = (o: FolderParts): Importer => ({
   archiveOf: (body) => inputOf(body).archive ?? null,
   async prepare(body) {
     const input = inputOf(body);
+    // Only the list of an import begins one, with what the owner has looked at in it.
+    if (input.conversations)
+      throw new XinuError('invalid_argument', 'the list of an import keeps its conversations', {
+        field: 'conversations',
+      });
     if (input.text === undefined) return null;
     const made = await apart(o, input, input.text);
     const { write, undo } = made;
@@ -177,11 +187,14 @@ export const folderImporter = (o: FolderParts): Importer => ({
     }
     const { wasPurged, wasCutOff, hasNoArchive } = o.store().readTx((r) => ({
       ...{ wasPurged: isPurged(r, importId), wasCutOff: isCutOff(r, importId) },
-      hasNoArchive: archive !== undefined && isArchiveGone(r, importId),
+      // Of a conversation that was removed while this one read, nobody knew yet that it stands in this archive too.
+      hasNoArchive:
+        archive !== undefined &&
+        (isArchiveGone(r, importId) || wasRemovedSince(r, keysIn(made.counted ?? NONE), importId)),
     }));
     // A value that was taken back has ended it. What is written holds that no more, and what this run remembers may.
     if (wasCutOff) made = { items: told.written(), partial: true };
-    const { items: all, counted, ...rest } = made;
+    const { items: all, counted = NONE, hasFailed, ...rest } = made;
     // The list says what became of the conversations. They are no news for a chat.
     const isTold = !dryRun && !conversations;
     const items = isTold && hasNoArchive ? withPickAgain(all) : all;
@@ -189,12 +202,14 @@ export const folderImporter = (o: FolderParts): Importer => ({
     // The tap that keeps the conversations begins with the same folder once more.
     const comesAgain = isTold && rest.chats !== undefined && !hasNoArchive;
     if (!wasPurged && (!wasCutOff || hasAsked(items)))
-      job.report(asJson(report), 'ready', {
+      job.report(asJson(report), hasFailed === true ? 'failed' : 'ready', {
         also(t) {
           if (isTold) putReport(t, o.blobs(), report);
           if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
+          // One of them may have been removed while this was read.
+          if (conversations) forgetNames(t, o.blobs());
         },
-        ...(comesAgain ? { keepsInput: asCounted(counted) } : {}),
+        ...(comesAgain ? { keepsInput: (t: Tx) => asCounted(withoutGone(t, counted)) } : {}),
       });
     else
       o.store().tx((t) => {
@@ -204,40 +219,63 @@ export const folderImporter = (o: FolderParts): Importer => ({
   },
 });
 
-/** Which files the conversations were counted in, for the import after the tap. */
-const asCounted = (counted: RunMade['counted']): JsonObject =>
-  counted === undefined ? {} : { counted: Object.fromEntries(counted) };
-const countedIn = ({ counted }: JsonObject): ReadonlyMap<string, number> | null =>
-  counted === undefined ? null : new Map(Object.entries(counted as Record<string, number>));
-
 async function madeOf(o: FolderParts, input: FolderInput, job: ImportJob, told: Told): Promise<Made> {
-  const { space, text, targetBot, dryRun, defaultZone, conversations } = input;
-  const { importId, signal, more } = job;
-  const run = new Run(
+  const { text, conversations } = input;
+  if (conversations) return await chatsOf(o, input, job, told);
+  const run = runOf(o, input, job, told, await sourceOf(o, input));
+  return text === undefined ? await run.all() : await run.pasted(await linesOf(o, input, job, text));
+}
+/** What was counted is kept. When nobody can or may open the folder any more, the report still says how far it came. */
+async function chatsOf(o: FolderParts, input: FolderInput, job: ImportJob, told: Told): Promise<Made> {
+  const { signal, more } = job;
+  const counted: Counted | null = countedIn(more);
+  if (counted === null) throw folderGone();
+  const none = (why: string): RunMade => runOf(o, input, job, told, NOTHING).unread(counted, why);
+  // The owner had stopped it before the program ended.
+  if (signal.aborted && signal.reason !== CLOSING) return none(whyEnded(new Ended()));
+  let source: Source;
+  try {
+    source = await sourceOf(o, input);
+  } catch (e) {
+    if (!(e instanceof XinuError)) throw e;
+    const { error, message } = faultOf(e);
+    return { ...none('the folder could not be opened'), error, message, hasFailed: true };
+  }
+  return await runOf(o, input, job, told, source).conversations(counted);
+}
+function runOf(o: FolderParts, input: FolderInput, job: ImportJob, told: Told, source: Source): Run {
+  const { space, targetBot, dryRun, defaultZone } = input;
+  const { importId, signal } = job;
+  return new Run(
     o,
     {
       ...{ importId, space, isDry: dryRun, zone: defaultZone ?? 'owner' },
       ownerZone: o.store().readTx((r) => ownerZone(r)),
       ...(targetBot === undefined ? {} : { targetBot }),
     },
-    await sourceOf(o, input),
+    source,
     signal,
     told,
   );
-  if (text !== undefined) return await run.pasted(await linesOf(o, input, job, text));
-  return conversations ? await run.conversations(countedIn(more)) : await run.all();
 }
+const NOTHING: Source = {
+  ...{ name: PASTED, entries: [] },
+  read: () => Promise.reject(new Error('nothing to read')),
+};
 
 async function sourceOf(o: FolderParts, { root, archive }: FolderInput): Promise<Source> {
-  if (root !== undefined) return await scanFolder(await rootOf(root, o.own), o.own);
+  if (root !== undefined) {
+    const at = await rootOf(root, o.own);
+    return { ...(await scanFolder(at, o.own)), at };
+  }
   if (archive !== undefined) {
     const isThere = o
       .store()
       .readTx((r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined);
     if (!isThere) throw folderGone();
-    return openArchive(await bytesOf(o.blobs(), archive), 'archive');
+    return { ...openArchive(await bytesOf(o.blobs(), archive), 'archive'), at: archive };
   }
-  return { name: PASTED, entries: [], read: () => Promise.reject(new Error('nothing to read')) };
+  return NOTHING;
 }
 async function bytesOf(blobs: BlobStore, sha256: string): Promise<Buffer> {
   const parts: Uint8Array[] = [];

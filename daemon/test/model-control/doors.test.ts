@@ -663,6 +663,15 @@ test('doors.only_public: a key confirmed for one space alone names the other one
   assert.equal((await at(d, ITS_ID)).trainsNot, undefined, 'it is not said for each of them');
   await allow({ spaces: ['work'], every: true, trainsNot: true });
   await held(['personal', 'work'], undefined);
+  // One signature that says it of one space and takes it back in the other.
+  await allow({ spaces: ['personal', 'work'], every: true, trainsNotIn: ['work'] });
+  await held(['personal', 'work'], ['personal']);
+  for (const wrong of [
+    { spaces: ['personal'], trainsNotIn: ['work'] },
+    { spaces: ['personal'], trainsNotIn: ['personal'], trainsNot: true },
+  ])
+    await assert.rejects(allow(wrong), /what is said of training/);
+  await held(['personal', 'work'], ['personal']);
 });
 
 test('doors.without: a space that is turned off may not use the sign-in any more, once that is signed', async (t) => {

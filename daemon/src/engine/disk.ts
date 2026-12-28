@@ -1,5 +1,6 @@
 import type { HealthComponent } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import type { PortMap } from '../host.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
@@ -14,6 +15,8 @@ const SPARE = GB;
 /** What a large part leaves where the data lies, so that its files alone never make the disk low. */
 export const DISK_KEEPS = DISK_FLOOR + SPARE;
 const EVERY_MS = 60_000;
+/** While there is too little room, what can go is looked for again after so long. */
+const CLEARS_AGAIN_MS = 60 * 60_000;
 /** While something large is up, others may need its memory at any moment. */
 const HURRY_MS = 10_000;
 /** The owner's question does not wait longer than this for what the host has free. */
@@ -32,9 +35,13 @@ export class HostRoom {
   #room: Room = 'enough';
   #load = 0;
   #late = false;
-  /** The owner has heard that nothing is answered now. Once is enough until there is room again. */
-  #saidNone = false;
+  /** The worst that the owner has heard of since there was enough. Once for each is enough until there is room again. */
+  #told: Room = 'enough';
+  /** When was cleared last, and how it stood then. */
+  #cleared: { at: number; room: Room } | null = null;
   #isClearing = false;
+  /** What took the most room after the last clearing, a line each. */
+  #largest: readonly string[] = [];
 
   constructor(e: Engine) {
     this.#e = e;
@@ -98,51 +105,72 @@ export class HostRoom {
     const before = this.#room;
     const floor = before === 'enough' ? DISK_FLOOR : DISK_KEEPS;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
-    if (this.#room !== before) this.#tell(before);
+    if (this.#room !== before) this.#report();
+    this.#act();
   }
 
-  #tell(before: Room): void {
+  #report(): void {
     const e = this.#e;
-    if (this.#room === 'enough') this.#saidNone = false;
-    // What can go goes first. The owner hears of a disk that is nearly full only when that was not enough.
-    const clears = before === 'enough' && e.h.optional('makesRoom') !== null;
-    // The first notice says that questions are answered, so a disk that fills up further needs one more.
-    const isNews =
-      (before === 'enough' && !(clears && this.#room === 'low')) ||
-      (this.#room === 'none' && !this.#saidNone);
     try {
-      e.store.tx((t) => {
-        e.health.report(t, 'disk', STATES[this.#room], WORDS[this.#room]);
-        if (isNews) putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
-      });
-      this.#saidNone ||= this.#room === 'none';
+      e.store.tx((t) => e.health.report(t, 'disk', STATES[this.#room], WORDS[this.#room]));
     } catch (error) {
       e.log.error('engine.disk', error);
     }
-    if (clears) void this.#clear();
+  }
+
+  /** What can go goes first, and the owner hears of it only when that was not enough: under the last mark too. */
+  #act(): void {
+    const e = this.#e;
+    if (this.#room === 'enough') {
+      this.#told = 'enough';
+      this.#cleared = null;
+      this.#largest = [];
+      return;
+    }
+    // The clearing under way looks once more when it is over, and then says it.
+    if (this.#isClearing) return;
+    const space = e.h.optional('makesRoom');
+    const last = this.#cleared;
+    const isDue =
+      last === null || isWorse(this.#room, last.room) || e.clock.now() - last.at >= CLEARS_AGAIN_MS;
+    if (space !== null && isDue) void this.#clear(space);
+    else this.#tell();
+  }
+
+  /** Once for each step down. One that could not be written, as the disk is full, is tried again at the next look. */
+  #tell(): void {
+    const e = this.#e;
+    const room = this.#room;
+    if (!isWorse(room, this.#told)) return;
+    const text = [WORDS[room], ...(this.#largest.length > 0 ? [MOST, ...this.#largest] : [])].join('\n');
+    try {
+      e.store.tx((t) => putNotice(t, { code: 'disk_low', text }));
+      this.#told = room;
+    } catch (error) {
+      e.log.error('engine.disk', error);
+    }
   }
 
   /** Beside everything else: no run waits for it. */
-  async #clear(): Promise<void> {
+  async #clear(space: PortMap['makesRoom']): Promise<void> {
     const e = this.#e;
-    const room = e.h.optional('makesRoom');
-    if (room === null || this.#isClearing) return;
     this.#isClearing = true;
+    this.#cleared = { at: e.clock.now(), room: this.#room };
     try {
-      await room.clear();
+      await space.clear();
       await this.look();
-      if (this.#room !== 'low') return;
-      const largest = await room.largest();
-      const text = [WORDS.low, ...(largest.length > 0 ? [MOST, ...largest] : [])].join('\n');
-      e.store.tx((t) => putNotice(t, { code: 'disk_low', text }));
+      this.#largest = this.#room === 'enough' ? [] : await space.largest();
     } catch (error) {
       e.log.error('engine.disk', error);
     } finally {
       this.#isClearing = false;
     }
+    if (!e.stopping) this.#tell();
   }
 }
 
+const STEPS: readonly Room[] = ['enough', 'low', 'none'];
+const isWorse = (a: Room, b: Room): boolean => STEPS.indexOf(a) > STEPS.indexOf(b);
 const STATES = { enough: 'ok', low: 'degraded', none: 'critical' } as const;
 const WORDS: Readonly<Record<Room, string>> = {
   enough: 'There is enough room on the disk again.',

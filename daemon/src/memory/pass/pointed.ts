@@ -182,6 +182,9 @@ function thingOf(f: Fact): string {
     return `${own}${second[0]?.toUpperCase() ?? ''}${second.slice(1)}'s ${f.value}`;
   const name = (isSum && second !== '' ? second : nameOf(f.value)).slice(0, 60);
   if (kind === 'allergic_to') return `${own === '' ? 'the ' : own}allergy to ${name}`;
+  // "The therapist Ines Okoro".
+  if (kind === 'doctor')
+    return `${own === '' ? 'the ' : own}${second === '' ? 'doctor' : second} ${f.value.slice(0, 60)}`;
   if (kind === 'medication' || kind === 'condition')
     return amountsIn(name).length > 0 ? `${own}${spoken(f.predicate)}, ${name}` : `${own}${name}`;
   return `${own}${spoken(f.predicate)}, ${f.value.slice(0, 60)}`;

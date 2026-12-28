@@ -2,9 +2,10 @@ import type { JsonObject, SlackTarget, Subject } from '@xinu/proto';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
 import { slackGuide } from '../../connections/guides/slack.ts';
 import { findRow } from '../../connections/rows.ts';
+import { byOwner, onActionState } from '../../engine/registry.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerSendFacts } from '../../outbound/facts.ts';
-import { onSent, registerSender } from '../../outbound/senders.ts';
+import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerFloor,
@@ -19,6 +20,7 @@ import type { Store } from '../../store/index.ts';
 import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
 import { SLACK_TOOL, slackTool } from '../../tools/slack/index.ts';
 import { registerSampleSource, registerTargetBuilder, registerThreadSource } from '../../voices/ports.ts';
+import { registerStated } from '../../voices/stated.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -30,8 +32,10 @@ import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
 import { SlackUnread, UNREAD_GATE, threadOfRef } from './digest.ts';
 import { SlackConnector, slackRow } from './index.ts';
 import { linksIn } from './links.ts';
+import { readingHealth } from './oldest.ts';
 import { SlackSender } from './send.ts';
 import { SlackSource } from './source.ts';
+import { slackStated } from './stated.ts';
 import { broadcastsIn } from './text.ts';
 import { slackSamples, slackTargets, slackThreads } from './voices.ts';
 
@@ -69,10 +73,8 @@ export function slackModule(o: {
   return {
     name: 'slack',
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['refusedSearches', 'grants'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'grants'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -91,16 +93,21 @@ export function slackModule(o: {
       });
       const waited = (): void => h.optional('sourceChanged')?.('message:slack');
 
+      const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
       registerGuide(slackGuide([...READ_SCOPES, ...WRITE_SCOPES]));
-      registerConnection(slackDescriptor({ clock, slack, mask, waited, ask: () => connections().ask }));
+      registerConnection(
+        slackDescriptor({ clock, slack, mask, waited, forget: unread.forget, ask: () => connections().ask }),
+      );
       registerSlackSettings({ clock, waited });
 
-      const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
-      registerGate(UNREAD_GATE, unread.gate);
+      registerGate(UNREAD_GATE, unread.gate, { isTold: unread.isTold });
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
       registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+      h.extend('healthParts', (parts) =>
+        parts.also(() => store().readTx((r) => readingHealth(r, clock.now())), ['reading']),
+      );
 
       const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
       h.extend('toolRegistry', (r) => r.register(tool));
@@ -112,13 +119,16 @@ export function slackModule(o: {
       const record = { clock, store, grants: () => h.port('grants') };
       sender = new SlackSender({ ...record, slack, connections });
       registerSender('slack', sender);
-      registerSendFacts('slack', (target) => {
+      registerStated('slack', slackStated);
+      registerSendFacts('slack', (target, text) => {
         if (target.channel !== 'slack') return Promise.resolve({});
         const { account, conversation } = target;
+        const place = target as unknown as JsonObject;
         return Promise.resolve({
           recipients: [{ account, handle: conversation }],
           // Whoever is in a conversation can have joined to be written to, so nobody counts as having asked first.
           ...{ repliedTo: [], destination: sourceRef(account, conversation), ownRecords: [] },
+          shown: store().readTx((r) => slackStated(r, place, text).facts),
         });
       });
       registerRepliedTo('slack', () => Promise.resolve([]));
@@ -132,11 +142,12 @@ export function slackModule(o: {
           ...(broadcastsIn(textOf(payload)).length > 0 ? [term('several_people')] : []),
         ];
       });
-      onSent((t, d, how) => {
-        if (d.channel !== 'slack' || how !== 'confirmed') return;
-        const { account, conversation } = d.target as unknown as SlackTarget;
-        const row = findRow(t, account);
-        // Whoever has closed it since, or has removed the account, has the last word.
+      // The yes itself opens the conversation, in its own transaction, whatever becomes of the post (rule 18, R-123).
+      onActionState('draft_message', 'send', (t, a, from) => {
+        if (from !== 'proposed' || a.state !== 'approved' || !byOwner(a)) return;
+        const { channel, account, conversation } = a.target as unknown as SlackTarget;
+        const row = channel === 'slack' ? findRow(t, account) : null;
+        // Whoever has closed it before has the last word.
         if (row !== null && accessOf(t, row, conversation) === 'read')
           setAccess(t, clock, account, conversation, 'write');
       });

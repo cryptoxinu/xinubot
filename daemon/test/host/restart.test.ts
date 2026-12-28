@@ -1,18 +1,25 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { HostAnswer, JsonObject, OwnerSigned } from '@xinu/proto';
-import { PAUSED_BY, isPaused, meta } from '../../src/engine/rows.ts';
+import type { HostAnswer } from '@xinu/proto';
 import { RESTART_STEPS } from '../../src/host/restart.ts';
-import { HostMemory } from '../support/host-memory.ts';
 import { until } from '../support/model-lab.ts';
-import { samePhone } from '../support/same-phone.ts';
+import {
+  BOOTED,
+  HOUR,
+  MINUTE,
+  ends,
+  goOn,
+  notices,
+  pausedBy,
+  prepare,
+  returns,
+  signedRestart,
+  tail,
+} from '../support/restart-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type FakeTool, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { calls, says } from '../vault/catch-lab.ts';
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 
 /** A bot that posts when it is asked to, looks when it is asked to, and then says what it did. */
 const bot = (seen: Seen): Turn => {
@@ -63,31 +70,10 @@ function work(t: TestContext): Work {
   return w;
 }
 
-const signedRestart = (d: WholeDaemon, expectedBackAt: number, key = d.phone.approve): OwnerSigned =>
-  d.phone.own({ kind: 'restart', expectedBackAt }, key);
-const prepare = async (d: WholeDaemon, authority: unknown, by = d.phone): Promise<HostAnswer> =>
-  (await by.change('POST', '/host/restart/prepare', {
-    authority: authority as JsonObject,
-  })) as unknown as HostAnswer;
-const pausedBy = (d: WholeDaemon): string | null =>
-  d.host.store.readTx((r) => (isPaused(r) ? meta(r, PAUSED_BY) : null));
-interface Told {
-  code: string;
-  text: string;
-  opens?: JsonObject;
-}
-const notices = (d: WholeDaemon, code: string): { state: string; text: string; body: Told }[] =>
-  d
-    .rows("SELECT state, body FROM cards WHERE kind = 'notice' ORDER BY id")
-    .map((c) => ({ state: String(c['state']), body: JSON.parse(String(c['body'])) as Told }))
-    .filter((c) => c.body.code === code)
-    .map((c) => ({ ...c, text: c.body.text }));
 const heard = async (d: WholeDaemon, after = 0) => {
   await d.phone.sync();
   return d.phone.applied().filter((e) => e.seq > after);
 };
-const tail = (d: WholeDaemon): string => d.lines.slice(-10).join('');
-
 /** One run at a look, and one whose post is on its way. */
 async function busy(d: WholeDaemon, w: Work): Promise<{ looks: string; posts: string; thread: string }> {
   const [first, second] = [await d.thread(), await d.thread()];
@@ -97,15 +83,6 @@ async function busy(d: WholeDaemon, w: Work): Promise<{ looks: string; posts: st
   const posts = await d.approve();
   await until('it posts', () => w.post.ran.length === 1);
   return { looks, posts, thread: first };
-}
-/** Time goes on until the answer is there. */
-async function ends<T>(d: WholeDaemon, what: Promise<T>): Promise<T> {
-  let isOver = false;
-  const over = what.finally(() => (isOver = true));
-  over.catch(() => undefined);
-  await until('everything is stopped', () => pausedBy(d) !== null || isOver);
-  await d.waited(31_000);
-  return over;
 }
 
 test('restart.prepare: only the signature of the owner stops everything, and no bot and no other device does', async (t) => {
@@ -178,8 +155,11 @@ test('restart.prepare: signed, it waits for what is on its way, says when the Ma
   for (const step of RESTART_STEPS) assert.ok(card?.text.includes(step), step);
 
   // Not restarted after all: each run goes on where it was put down.
-  const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
-  await d.phone.change('POST', '/resume', { authority });
+  assert.deepEqual(await goOn(d), {
+    paused: true,
+    held: 'The Mac is about to be restarted. “Do not restart it” lets everything go on now.',
+  });
+  assert.deepEqual(await goOn(d, 'restart'), { paused: false });
   assert.equal(await d.settled(looks), 'succeeded', tail(d));
   assert.equal(await d.settled(posts), 'succeeded', tail(d));
   assert.deepEqual([w.post.ran.length, pausedBy(d)], [1, null]);
@@ -205,37 +185,14 @@ test('restart.prepare: when nobody restarts the Mac, everything goes on by itsel
 test('restart.prepare: a pause of the owner stays theirs, before the restart and after it', async (t) => {
   const d = await wholeDaemon(t, bot);
   await d.phone.change('POST', '/pause', {});
-  const before = pausedBy(d);
-  assert.notEqual(before, null);
+  assert.equal(pausedBy(d), 'owner');
   await ends(d, prepare(d, signedRestart(d, Date.now() + 10 * MINUTE)));
-  assert.equal(pausedBy(d), before);
+  assert.equal(pausedBy(d), 'owner+restart');
   await d.waited(HOUR);
-  assert.equal(pausedBy(d), before);
+  await until('nobody waits for the restart any more', () => pausedBy(d) === 'owner');
+  assert.deepEqual(await goOn(d), { paused: false });
 });
 
-/** The Mac was off, and Xinu Bot starts again on it `awayMs` later. The phone is the same one. */
-async function returns(
-  t: TestContext,
-  old: WholeDaemon,
-  o: { awayMs: number; restarted: boolean; tools?: FakeTool[] },
-): Promise<WholeDaemon> {
-  await old.phone.sync();
-  await old.stop();
-  // What it still said while it ended is of before.
-  old.phone.cursor = Number(old.rows('SELECT max(seq) AS n FROM events')[0]?.['n']);
-  const memory = HostMemory.from(old.mac.memory.kept());
-  const d = await wholeDaemon(t, bot, {
-    again: {
-      ...{ root: old.root, secrets: Object.fromEntries(old.mac.secrets) },
-      mac: { memory, vault: old.mac.vault },
-    },
-    clockOff: o.awayMs,
-    ...(o.restarted ? { bootTime: Date.now() + o.awayMs - MINUTE } : {}),
-    ...(o.tools === undefined ? {} : { tools: o.tools }),
-  });
-  samePhone(old.phone, d.phone);
-  return d;
-}
 /** The parts begin one after the other in the first minute, and a moment later the card says what was missed. */
 async function tells(d: WholeDaemon, isSaid: () => boolean): Promise<void> {
   await d.waited(MINUTE);
@@ -245,8 +202,6 @@ async function tells(d: WholeDaemon, isSaid: () => boolean): Promise<void> {
     await d.waited(1000);
   }
 }
-const BOOTED = { bootTime: Date.now() - 24 * HOUR };
-
 test('daemon.host_returns: after a restart that was signed, the gap is told first, what was put down goes on once, and nothing is sent twice', async (t) => {
   const w = work(t);
   const tools = [w.post, w.page];
@@ -264,7 +219,7 @@ test('daemon.host_returns: after a restart that was signed, the gap is told firs
   assert.equal(old.rows('SELECT state FROM actions')[0]?.['state'], 'unconfirmed');
   const from = old.phone.cursor;
 
-  const d = await returns(t, old, { awayMs: 8 * MINUTE, restarted: true, tools });
+  const d = await returns(t, old, bot, { awayMs: 8 * MINUTE, restarted: true, tools });
   const after = old.phone.cursor;
   assert.ok(after >= from);
   const [first] = await heard(d, after);
@@ -294,7 +249,7 @@ test('daemon.host_returns: after a restart that was signed, the gap is told firs
 test('daemon.host_returns: without a word before it, the card says that the Mac restarted by itself', async (t) => {
   const old = await wholeDaemon(t, bot, BOOTED);
   await old.thread();
-  const d = await returns(t, old, { awayMs: 20 * MINUTE, restarted: true });
+  const d = await returns(t, old, bot, { awayMs: 20 * MINUTE, restarted: true });
   const [first] = await heard(d, old.phone.cursor);
   assert.equal(first?.type, 'host.returned');
   assert.equal(first.payload.isPlanned, false);
@@ -305,7 +260,7 @@ test('daemon.host_returns: without a word before it, the card says that the Mac 
   );
 
   // Only the daemon ended here, and the Mac did not.
-  const next = await returns(t, d, { awayMs: 40 * MINUTE, restarted: false });
+  const next = await returns(t, d, bot, { awayMs: 40 * MINUTE, restarted: false });
   await next.waited(MINUTE);
   assert.deepEqual(
     (await heard(next, d.phone.cursor)).filter((e) => e.type === 'host.returned'),

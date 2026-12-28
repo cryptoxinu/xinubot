@@ -268,7 +268,7 @@ test('import.ends: each write adds what is new alone, and its report takes the p
   const { id, report } = await x.bring({ root: oldFolder(t, { 'cron/jobs.json': jobs(301) }) });
   assert.equal(report.totals.proposed, 301);
   const [half] = seen;
-  assert.equal(half?.report, '{"items":[]}');
+  assert.equal(half?.report, '{"starts":1,"items":[]}', 'no line of the list stands in the row itself');
   assert.equal(half.parts, 300, 'one write for each job');
   const said = JSON.stringify(report.items).length;
   assert.ok(half.bytes < 2 * said, `${half.bytes} bytes were written for a list of ${said}`);
@@ -349,6 +349,8 @@ test('chats.ends: the name of the folder goes once its conversations are kept, o
   x.d.later(DAY + 1_000);
   importers.tidy('folder');
   assert.equal(inputs(x, other), 0);
+  const { state, pickAgain } = (await chatsOf(x, other)) ?? assert.fail('its line is gone');
+  assert.deepEqual([state, pickAgain], ['open', true], 'the list offers what no tap can bring');
   await assert.rejects(x.keepChats(other), conflict('folder_gone'));
 });
 

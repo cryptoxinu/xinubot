@@ -1,7 +1,10 @@
-import type { CardRecord, Json, JsonObject } from '@xinu/proto';
+import type { CardRecord, Json, JsonObject, MessageBlock, MessageRecord } from '@xinu/proto';
+import { showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
+import { chip, visibleBlocks } from '../vault/chip.ts';
+import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,6 +62,36 @@ export class Visibility {
     return this.thread(c.threadId) && !this.#isKept(c as unknown as Json);
   }
 
+  /** Project the stored copy for this reader only. Undo still needs the original ranges on disk. */
+  cardForDevice(card: CardRecord): CardRecord {
+    if (
+      card.kind === 'notice' &&
+      (card.body.code === 'vault_were_always' || card.body.code === 'vault_new_value') &&
+      card.body.chips !== undefined
+    ) {
+      // Reminder events name items, not versions. A shared version today cannot vouch for an old label.
+      const chips = card.body.chips.flatMap(({ item }) => {
+        if (!this.vault(item)) return [];
+        return chip(this.#r, item) ?? [];
+      });
+      return { ...card, body: { ...card.body, chips } };
+    }
+    if (card.kind === 'secret_form' && card.body.saved !== undefined) {
+      if (this.standIn(card.body.saved.item, card.id)) return card;
+      const body = { ...card.body };
+      delete body.saved;
+      return { ...card, body };
+    }
+    if (card.kind !== 'question') return card;
+    const { answer, answerRanges } = card.body;
+    if (answer === undefined || answerRanges === undefined) return card;
+    const [block] = visibleBlocks([{ type: 'text', text: answer, ranges: answerRanges }], (item) =>
+      this.standIn(item, card.id),
+    );
+    if (block?.type !== 'text' || block.ranges === undefined) return card;
+    return { ...card, body: { ...card.body, answer: block.text, answerRanges: block.ranges } };
+  }
+
   /** A notice about a device that was let in is for those that were there before it, and for no other (R-333). */
   #isKept(card: Json | undefined): boolean {
     const body = isObject(card) ? card['body'] : undefined;
@@ -103,11 +136,35 @@ export class Visibility {
     return run !== undefined && this.thread(String(run['thread_id'])) ? String(run['id']) : null;
   }
 
+  /** A mandate that a private talk asked for is told of on its device alone. */
+  mandate(id: string): boolean {
+    const row = this.#r
+      .prepare('SELECT 1 FROM mandates WHERE id = ? AND private_to IS NOT NULL AND private_to <> ?')
+      .get([id, this.#deviceId]);
+    return row === undefined;
+  }
+
+  /** The version in force for a snapshot, or the version named by a save. */
+  vault(item: string, version?: number): boolean {
+    return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
+  }
+
+  standIn(item: string, source: string): boolean {
+    return this.vault(item) && showsStandIn(this.#r, source, item, (id) => this.thread(id));
+  }
+
+  /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
+  file(path: string, o: { before?: boolean } = {}): boolean {
+    return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
   object(o: Json): boolean {
     if (this.all || !isObject(o)) return true;
     const thread = idIn(o, 'threadId');
     if (thread !== null && !this.thread(thread)) return false;
+    const mandate = idIn(o, 'mandateId');
+    if (mandate !== null && !this.mandate(mandate)) return false;
     if (REFS.some((ref) => idIn(o, ref) !== null && !this.shows(ref, idIn(o, ref) ?? ''))) return false;
     return ROWS.every((name) => {
       const row = o[name];
@@ -127,6 +184,16 @@ export class Visibility {
     )
       return false;
     if (isObject(e.payload) && this.#isKept(e.payload['card'])) return false;
+    // The source, the saved version and the chip in force must all be visible to this device.
+    if (e.type === 'vault.changed' || e.type === 'vault.saved') {
+      if (!isObject(e.payload)) return false;
+      const item = idIn(e.payload['chip'], 'item');
+      const version = e.payload['version'];
+      if (item === null || typeof version !== 'number' || !this.vault(item, version)) return false;
+      if (!showsVaultEvent(this.#r, e.seq, item, version, e.payload['how'], (id) => this.thread(id)))
+        return false;
+    }
+    if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
 
@@ -144,19 +211,41 @@ export const hidden = (what: string): never => {
 /** An event as this device gets it: whole, or `withheld` under the same `seq`. */
 export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: string): Json {
   if (!v.event(e)) return { seq: e.seq, type: 'withheld', payload: {}, at: e.at };
+  if (
+    (e.type === 'card.created' || e.type === 'card.updated' || e.type === 'card.seen') &&
+    isObject(e.payload)
+  ) {
+    const stored = e.payload['card'];
+    if (isObject(stored) && isObject(stored['body'])) {
+      const card = v.cardForDevice(stored as unknown as CardRecord);
+      return { ...e, payload: { ...e.payload, card: card as unknown as Json } };
+    }
+  }
   // On disk an owner event with a run id means Stop. Add the side run id only on the way to the apps,
   // for both live delivery and replay. Its original blocks stay in order with later edits.
   if (e.type === 'message.created' && e.threadId !== undefined && isObject(e.payload)) {
-    const message = e.payload['message'];
-    if (
-      isObject(message) &&
-      typeof message['id'] === 'string' &&
-      message['beside'] === true &&
-      message['runId'] === undefined
-    ) {
-      const runId = v.besideRun(message['id'], e.threadId);
-      if (runId !== null) return { ...e, payload: { ...e.payload, message: { ...message, runId } } };
+    const stored = e.payload['message'];
+    if (isObject(stored) && Array.isArray(stored['blocks'])) {
+      const message = stored as unknown as MessageRecord;
+      const runId =
+        message.beside === true && message.runId === undefined ? v.besideRun(message.id, e.threadId) : null;
+      const { chips, blocks, ...rest } = message;
+      const shows = (item: string, source = message.id) => v.standIn(item, source);
+      const shown = chips?.filter((chip) => shows(chip.item)) ?? [];
+      const record = {
+        ...rest,
+        blocks: visibleBlocks(blocks, shows),
+        ...(shown.length === 0 ? {} : { chips: shown }),
+        ...(runId === null ? {} : { runId }),
+      };
+      return { ...e, payload: { ...e.payload, message: record as unknown as Json } };
     }
+  }
+  if (e.type === 'message.block' && isObject(e.payload) && isObject(e.payload['block'])) {
+    const block = e.payload['block'] as unknown as MessageBlock;
+    const id = idIn(e.payload, 'messageId') ?? '';
+    const [shown] = visibleBlocks([block], (item, source = id) => v.standIn(item, source));
+    return { ...e, payload: { ...e.payload, block: shown as unknown as Json } };
   }
   // The stored counts are those of all threads. The present ones of this device stand in for them.
   if (e.type === 'inbox.changed' && (!v.all || v.missesCards))

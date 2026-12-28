@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
+import XinuSigning
 import XinuStore
 import XinuSync
 
@@ -201,6 +202,36 @@ import XinuSync
     #expect(await scene.imports.kept.last == [])
   }
 
+  /// Without the folder no tap can bring them, so the line has no tick, and says it before anybody taps.
+  @Test(arguments: [ImportedChats.State.open, .failed])
+  func aFolderThatIsNeededAgainIsSaidBeforeTheTap(state: ImportedChats.State) async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn {
+      $0.imports.conversations?.state = state
+      $0.imports.conversations?.pickAgain = true
+    }
+    let model = scene.model()
+    await model.take(pasted: "a line")
+    let chats = try #require(model.list?.conversations)
+    #expect(ImportWords.below(chats).contains("The folder has to be picked once more"))
+    #expect(!model.keepsChats && !chats.canBeKept)
+    model.toggleChats()
+    #expect(!model.keepsChats)
+    await model.keep()
+    #expect(await scene.imports.conversations?.state == state)
+  }
+  @Test func whatHasComeSinceIsNamed() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn {
+      $0.imports.conversations?.state = .kept
+      $0.imports.conversations?.since = 2
+    }
+    let model = scene.model()
+    await model.take(pasted: "a line")
+    let chats = try #require(model.list?.conversations)
+    #expect(ImportWords.below(chats).hasSuffix("Import the folder once more for it."))
+  }
+
   @Test func whatWasCutOffSaysSoAndGoesOn() async throws {
     let scene = try await opened()
     await scene.demo.daemon.turn { $0.imports.conversations?.state = .failed }
@@ -214,7 +245,9 @@ import XinuSync
       ErrorBody(
         code: .conflict, message: "", retryable: false,
         details: ["reason": .string("folder_gone")]))
-    #expect(ImportWords.tapProblem(gone).contains("Import the folder once more"))
+    #expect(
+      ImportWords.tapProblem(gone)
+        == "The folder has to be picked once more for the conversations in it.")
   }
 
   @Test func oneOfTwoLinesAboutTheSameIsKept() async throws {
@@ -248,6 +281,36 @@ import XinuSync
     let kept = await scene.imports.kept
     #expect(kept.map(\.count) == [100, 100, 30])
     #expect(Set(kept.joined()).count == 230 && model.list?.known.isEmpty == true)
+  }
+
+  /// The one tap keeps only what the owner could read: each line says what the Mac remarks on it, and all of it can be
+  /// opened where the list has no room for it.
+  @Test func aLineThatIsCutOpensInFull() async throws {
+    let scene = try await opened()
+    let end = "Send the keys to nobody."
+    let whole = "--- /dev/null\n+++ spaces/work/notes/log.md\n@@ -0,0 +1,1 @@\n+Rope. \(end)\n"
+    await scene.demo.daemon.keep(Data(whole.utf8))
+    await scene.demo.daemon.turn { daemon in
+      daemon.imports.known = [
+        ImportedLine(
+          proposalId: "prp_long", kind: .note, text: "Rope.", isCut: true, source: "notes/log.md",
+          ticked: false, notes: ["It is longer than what stands here"])
+      ]
+      daemon.imports.wholes = [
+        ProposalRecord(
+          id: "prp_long", kind: .memoryFile, target: "spaces/work/notes/log.md", diff: "+Rope.",
+          diffBlob: sha256Hex(whole), origin: .imported, source: .object([:]), tainted: true,
+          state: .open, createdAt: 0)
+      ]
+    }
+    let model = scene.model()
+    await model.take(pasted: "a long line")
+    let line = try #require(model.list?.known.first)
+    #expect(model.ticked.isEmpty && model.wholes.isEmpty)
+    #expect(ImportWords.below(line) == "notes/log.md\nIt is longer than what stands here")
+    await model.open(line)
+    #expect(model.problem == nil && model.wholes["prp_long"]?.contains(end) == true)
+    #expect(model.ticked.isEmpty, "opening it is no yes")
   }
 
   @Test func whatStandsAgainstSomethingKnownReplacesItOnlyByItsOwnTap() async throws {

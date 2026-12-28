@@ -52,14 +52,17 @@ export interface ReserveInput {
   attended: boolean;
 }
 
-/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
-interface OriginRun {
-  id: string;
-  rootId: string;
-  origin: 'owner' | 'job_fired' | 'other';
+/** What a leave can be bound to. */
+export interface Work {
   bot: string;
   automation: string | null;
   mandate: string | null;
+}
+/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
+interface OriginRun extends Work {
+  id: string;
+  rootId: string;
+  origin: 'owner' | 'job_fired' | 'other';
 }
 /** One scope a turn could draw on, narrowest first. `work` is its stored key; the rest finds its leave. */
 interface Candidate {
@@ -248,6 +251,18 @@ export class PlanLeaves {
   /** The run goes on or falls to its chain, so it will not wait again: its wait mark is dropped (R-637 point 5). */
   dropWait(runId: string): void {
     this.#store().tx((t) => dropPlanWait(t, runId));
+  }
+
+  /**
+   * Whether the owner's signed work may draw on this sign-in at all, for work that has no run yet, as the sheet of a
+   * routine names it before the owner signs: whatever today has used. The caller vouches that the work is the owner's own.
+   */
+  coversWork(r: Reader, work: Work, account?: string): boolean {
+    for (const cand of this.#candidates(work)) {
+      const leaves = this.#leavesFor(r, cand, account);
+      if (leaves.length > 0) return leaves.some((l) => l.turnsADay > 0);
+    }
+    return false;
   }
 
   look(r: Reader, run: { id: string; attended: boolean }, account?: string): boolean {
@@ -491,7 +506,7 @@ export class PlanLeaves {
   }
 
   /** The scopes this run could draw on, narrowest first: one automation, then a mandate, then all of the owner's work. */
-  #candidates(o: OriginRun): Candidate[] {
+  #candidates(o: Work): Candidate[] {
     const out: Candidate[] = [];
     if (o.automation !== null)
       out.push({

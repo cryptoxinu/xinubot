@@ -37,6 +37,20 @@ export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: numbe
   system === 'darwin'
     ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 45 : 60) * MINUTE }
     : { fileMs: 6 * MINUTE, limitMs: 17 * MINUTE };
+/**
+ * The limits for these files. Those of a long area run only when somebody asks for it, in a job of their own: the one that
+ * watches a house at rest needs twelve minutes, and the usual limit would always end it.
+ */
+export function limitsOf(
+  files: readonly string[],
+  system: NodeJS.Platform,
+  isJob: boolean,
+): { fileMs: number; limitMs: number } {
+  const usual = LIMITS(system, isJob);
+  if (files.length === 0 || !files.every((f) => LONG.test(f))) return usual;
+  const fileMs = Math.max(usual.fileMs, 18 * MINUTE);
+  return { fileMs, limitMs: Math.max(usual.limitMs, fileMs + 4 * MINUTE) };
+}
 /** A test that hangs is ended a little before its file, and so it is said which one it was. */
 const TEST_SHARE = 0.8;
 /** What is left at least for the files that run last, so that their names are in the log. */
@@ -69,7 +83,7 @@ export function runTests(
     onTimes?: (seconds: ReadonlyMap<string, number>) => void;
   } = {},
 ): number {
-  const usual = LIMITS(process.platform, process.env['GITHUB_ACTIONS'] === 'true');
+  const usual = limitsOf(files, process.platform, process.env['GITHUB_ACTIONS'] === 'true');
   const { stdio = 'inherit', name, fileMs = usual.fileMs, limitMs = usual.limitMs } = o;
   const end = performance.now() + limitMs;
   // Short: a socket has room for a path of 103 bytes, and every daemon of a test makes two.

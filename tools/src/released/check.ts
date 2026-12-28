@@ -16,6 +16,7 @@ import {
 import { type KeptMigration, checkMigrations } from './migrations.ts';
 import type { KeptProtocol } from './proto-diff.ts';
 import { type BreakRow, type Released, checkProtocol } from './protocol.ts';
+import { publishedTags } from './versions.ts';
 import { MAX_KEPT_BYTES } from './xkeep.ts';
 
 /** Every release is whole and as it was made. */
@@ -42,7 +43,7 @@ export function checkFiles(root: string): Finding[] {
 }
 
 /** `check:released`: what is about to be released still fits every release before it (R-566). */
-export function checkReleased(root: string): Finding[] {
+export function checkReleased(root: string, published?: ReadonlySet<string>): Finding[] {
   const whole = [...checkFiles(root), ...checkNotes(root), ...checkFeatures(root)];
   if (whole.length > 0) return whole;
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(root, path), 'utf8')) as T;
@@ -51,16 +52,24 @@ export function checkReleased(root: string): Finding[] {
   return [
     ...checkProtocol(
       protocolNow(root),
-      all<KeptProtocol>('proto.json'),
+      all<KeptProtocol>('proto.json').filter(({ version }) => published?.has(`mac-v${version}`) ?? true),
       read<BreakRow[]>('proto/breaks.json'),
+      published === undefined ? 'offline' : 'published',
     ),
     ...checkMigrations(migrationsNow(root), all<KeptMigration[]>('migrations.json')),
   ];
 }
 
 if (isMain(import.meta.url)) {
-  const root = process.argv[2] ?? ROOT;
+  const args = process.argv.slice(2);
+  const online = args.at(-1) === '--published';
+  if (online) args.pop();
+  const [root = ROOT] = args;
+  if (args.length > 1 || root.startsWith('--'))
+    throw new Error('usage: pnpm check:released [root] [--published]');
+  if (!online && releasesIn(root).length > 0)
+    console.warn('Checking all schemas offline. Use pnpm check:released --published for published apps.');
   // No branch turns red because a day has come.
   for (const line of overdue(root, dayOf(new Date()))) console.warn(`::warning::${line}`);
-  report('check:released', checkReleased(root));
+  report('check:released', checkReleased(root, online ? publishedTags(root) : undefined));
 }

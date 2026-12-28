@@ -1,10 +1,11 @@
-import type { DraftCard, Handoff, Json, JsonObject, SendTarget } from '@xinu/proto';
+import type { DraftCard, DraftFact, Handoff, Json, JsonObject, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
-import { offerOf } from '../policy/approvals.ts';
+import { copyOf, offerOf } from '../policy/approvals.ts';
 import { oddCharacters } from '../policy/odd-characters.ts';
 import { grantMaySend } from './grant-may-send.ts';
 import { MAY_HAVE_GONE } from './restored.ts';
+import { type Stated, warningsIn } from './stated.ts';
 import type { Draft, DraftContext } from './types.ts';
 import { without } from './without.ts';
 
@@ -18,14 +19,27 @@ export const flagsOf = ({ context: c, lint }: Draft): Pick<DraftContext, 'flags'
     ? { flags: ['rough', ...c.flags], notes: [ROUGH, ...c.notes] }
     : { flags: c.flags, notes: c.notes };
 
-/** One line for each kind of sign that a reader would not see for what it is, in all that goes out (SEC-038). */
-export function warned(d: Draft, text: string): Pick<DraftCard, 'warnings'> {
-  const { signature } = d.context;
-  const all = d.withSignature && signature !== undefined ? `${text}\n\n${signature}` : text;
+/** All that goes out: the text and, a blank line below, the signature block. */
+export const wholeText = (text: string, d: Pick<Draft, 'withSignature' | 'context'>): string =>
+  d.withSignature && d.context.signature !== undefined ? `${text}\n\n${d.context.signature}` : text;
+
+/**
+ * What code states of it, and in words what of that is a warning, for an app that does not know facts. Then one line for
+ * each kind of sign that a reader would not see for what it is, in all that goes out (SEC-038).
+ */
+export function warned(
+  d: Draft,
+  text: string,
+  facts: readonly DraftFact[],
+): Pick<DraftCard, 'facts' | 'warnings'> {
+  const all = wholeText(text, d);
   // What is answered is named by the service, in signs that nobody reads.
   const target = without(d.target as JsonObject, 'replyTo');
-  const warnings = oddCharacters(all, { target, words: [] });
-  return warnings.length === 0 ? {} : { warnings };
+  const warnings = [...warningsIn(facts), ...oddCharacters(all, { target, words: [] })];
+  return {
+    ...(facts.length === 0 ? {} : { facts: [...facts] }),
+    ...(warnings.length === 0 ? {} : { warnings }),
+  };
 }
 
 /** What the owner reads of a draft that a backup brought back, on its card and before each yes. */
@@ -57,7 +71,11 @@ type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'handoff' | 'settles' | 'e
 export function sendingOf(r: Reader, d: Draft): Sending {
   const a = d.actionId === null ? null : readAction(r, d.actionId);
   const handoff = handoffOf(r, d);
-  if (a === null || isBlanked(a)) return { ...(handoff === undefined ? {} : { handoff }), earlier: [] };
+  if (a === null || isBlanked(a)) {
+    // A name that stands for many copies is no row, and the first of them are named beside it.
+    const copies = d.state === 'open' ? (d.context.copies ?? []).filter((id) => !id.startsWith('many:')) : [];
+    return { ...(handoff === undefined ? {} : { handoff }), earlier: copies.map((id) => copyOf(r, id)) };
+  }
   const { id: actionId, state, undoUntil } = a;
   const isGoing = state === 'approved' && byOwner(a);
   return {
@@ -75,7 +93,13 @@ export function byHandOf(accountKind: string, channel: string): Pick<DraftContex
 }
 
 /** What the owner sees of a draft. The words of a voice's rules stay here; only what was found in this text goes along. */
-export function cardBody(d: Draft, text: string, choices: string[], sending: Sending): DraftCard {
+export function cardBody(
+  d: Draft,
+  text: string,
+  choices: string[],
+  sending: Sending,
+  { facts, to }: Stated,
+): DraftCard {
   const { context: c, lint } = d;
   const noGrant = grantMaySend(d);
   // Who it is matters for as long as the owner has not said it and nothing else picks the voice.
@@ -88,7 +112,8 @@ export function cardBody(d: Draft, text: string, choices: string[], sending: Sen
   return {
     ...{ draftId: d.id, rev: d.rev, state: d.state, target: d.target as unknown as SendTarget, text },
     ...(d.actionId === null ? {} : { actionId: d.actionId }),
-    recipients: c.recipients.map(({ handle, name }) => ({ handle, ...(name === undefined ? {} : { name }) })),
+    recipients:
+      to ?? c.recipients.map(({ handle, name }) => ({ handle, ...(name === undefined ? {} : { name }) })),
     ...(c.accountName === undefined ? {} : { accountName: c.accountName }),
     ...(c.byHand === undefined ? {} : { byHand: c.byHand }),
     ...{
@@ -119,7 +144,7 @@ export function cardBody(d: Draft, text: string, choices: string[], sending: Sen
     ...(c.canSend === undefined ? {} : { canSend: c.canSend }),
     ...(c.notSent === undefined ? {} : { notSent: c.notSent }),
     ...restoredWords(d),
-    ...warned(d, text),
+    ...warned(d, text, facts),
     ...sending,
   };
 }

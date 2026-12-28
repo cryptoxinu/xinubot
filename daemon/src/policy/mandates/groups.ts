@@ -1,7 +1,7 @@
 import type { Labels, MandateOffer, MandateTerm, Subject, TermDraft } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../../clock.ts';
-import { noticeThread, putNotice } from '../../engine/health.ts';
+import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -9,8 +9,10 @@ import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { recipientsOf, sendTargetOf } from '../case.ts';
 import { visible } from '../odd-characters.ts';
+import { talkFor } from './audience.ts';
 import { type GroupNow, type NoGroup, contactGroups } from '../registries.ts';
 import type { ProposedAction } from '../types.ts';
+import { insideQuotes } from '../outside-name.ts';
 
 // What a permission about a group of contacts reaches (R-630). The sheet that is signed names the group, and the group grows
 // and shrinks afterwards. So beside each such term stands whom the owner has been told of, and it reaches nobody else.
@@ -124,24 +126,28 @@ interface Standing {
   bot: string;
   space: string;
   subject: GroupSubject;
+  /** Its mandate is only for this device. */
+  privateTo?: string;
 }
 /** The terms in force about a group, with this account or with any. */
 function standing(r: Reader, account?: string): Standing[] {
   return r
     .prepare(
-      `SELECT id, bot, space, subject FROM grants WHERE state = 'in_force' AND mandate_id IS NOT NULL
-         AND json_extract(subject, '$.kind') = 'contacts_group'
-         AND (?1 IS NULL OR json_extract(subject, '$.account') = ?1) ORDER BY rowid`,
+      `SELECT g.id, g.bot, g.space, g.subject, m.private_to FROM grants g LEFT JOIN mandates m ON m.id = g.mandate_id
+       WHERE g.state = 'in_force' AND g.mandate_id IS NOT NULL
+         AND json_extract(g.subject, '$.kind') = 'contacts_group'
+         AND (?1 IS NULL OR json_extract(g.subject, '$.account') = ?1) ORDER BY g.rowid`,
     )
     .all([account ?? null])
     .map((x) => ({
       ...{ grant: String(x['id']), bot: String(x['bot']), space: String(x['space']) },
       subject: JSON.parse(String(x['subject'])) as GroupSubject,
+      ...(typeof x['private_to'] === 'string' ? { privateTo: x['private_to'] } : {}),
     }));
 }
 
 const short = (words: string): string => {
-  const one = visible(words);
+  const one = insideQuotes(words);
   return one.length > MOST_NAME ? `${one.slice(0, MOST_NAME)}…` : one;
 };
 interface Somebody {
@@ -154,15 +160,16 @@ interface Somebody {
 const named = ({ name, address }: Somebody): string => `${short(name)} (${visible(address)})`;
 
 /** Writes notices of groups. What stands on one, or null where nobody could be told. */
-type Say = (x: Pick<Standing, 'space'>, text: string, book?: string) => string | null;
+type Say = (x: Pick<Standing, 'bot' | 'space' | 'privateTo'>, text: string, book?: string) => string | null;
 /** Several terms of one sheet may be about one group. The owner reads it once. */
 function teller(t: Tx): Say {
   const said = new Map<string, string | null>();
-  return ({ space }, words, book) => {
-    const key = JSON.stringify([space, words]);
+  return (x, words, book) => {
+    const { space, privateTo = null } = x;
+    const key = JSON.stringify([space, privateTo, words]);
     const before = said.get(key);
     if (before !== undefined) return before;
-    const threadId = noticeThread(t, [space]);
+    const threadId = talkFor(t, x);
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: false },
       privateSources: book === undefined ? [] : [book],

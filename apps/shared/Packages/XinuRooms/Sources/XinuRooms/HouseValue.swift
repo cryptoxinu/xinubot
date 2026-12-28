@@ -7,6 +7,7 @@ extension JSONValue {
   var whole: Int? { if case .integer(let whole) = self { Int(whole) } else { nil } }
   var fields: JSONObject { if case .object(let fields) = self { fields } else { [:] } }
   var isTrue: Bool? { if case .bool(let isTrue) = self { isTrue } else { nil } }
+  var words: [String]? { if case .array(let all) = self { all.compactMap(\.word) } else { nil } }
 
   /// Whether this app knows what it says of a thing. Where the words are a closed list, one that a later server adds is as
   /// little known here as no word at all.
@@ -159,11 +160,24 @@ extension HouseSetting {
         ? told.fields["moving"]?.isTrue == false
         : near(value.whole, told.fields["position"]?.whole, 2)
     case .media:
-      return value.word.map { told.fields["play"]?.word == $0 }
+      return isHeard(in: told.fields)
         ?? near(value.fields["volume"]?.whole, told.fields["volume"]?.whole, 1)
     case .vacuum:
       return value == told || (value.word == "docked" && told.word == "returning")
     default: return value == told
+    }
+  }
+
+  /// Whether a speaker tells what was asked of it. Of "next" and of a step it says nothing: its answer does. Nil for a
+  /// volume.
+  private func isHeard(in told: JSONObject) -> Bool? {
+    let others = told["with"]?.words
+    switch value.word {
+    case "next": return false
+    case "radio": return told["play"]?.word == "playing" && told["radio"]?.isTrue == true
+    case "alone": return others?.isEmpty == true
+    case let play?: return told["play"]?.word == play
+    case nil: return value.fields["with"]?.word.map { others?.contains($0) == true }
     }
   }
 
@@ -177,10 +191,45 @@ extension HouseSetting {
       if let position = value.whole { fields["position"] = .integer(Int64(position)) }
       fields["moving"] = .bool(false)
       return .object(fields)
-    case .media:
-      if let play = value.word { fields["play"] = .string(play) }
-      return .object(fields.merging(value.fields) { $1 })
+    case .media: return .object(sound(before: fields))
     default: return value
     }
   }
+
+  private func sound(before: JSONObject) -> JSONObject {
+    var fields = before
+    switch value.word {
+    case "next", "radio":
+      fields["play"] = .string("playing")
+      // What comes next nobody knows yet.
+      if value.word == "next" || fields["radio"]?.isTrue != true {
+        fields["title"] = nil
+        fields["by"] = nil
+      }
+    case "alone": fields["with"] = .array([])
+    case let play?: fields["play"] = .string(play)
+    case nil:
+      // How far a step goes the speaker says.
+      fields.merge(value.fields.filter { $0.key != "step" }) { $1 }
+      if let other = value.fields["with"]?.word { fields["with"] = .array([.string(other)]) }
+    }
+    return fields
+  }
+}
+
+// MARK: A speaker
+
+extension HousePart {
+  /// It says what it can do beside play, pause and a volume.
+  var isSpeaker: Bool { limits.plays != nil && moves(.media) }
+  func plays(_ what: HouseLimits.Plays) -> Bool {
+    moves(.media) && limits.plays?.contains(what) == true
+  }
+  var sound: JSONObject { told(.media)?.fields ?? [:] }
+  var volume: Int? { sound["volume"]?.whole }
+  var isRadio: Bool { sound["radio"]?.isTrue == true }
+  /// The other speakers that play the same.
+  var with: [PartId] { sound["with"]?.words ?? [] }
+  /// The volume above which nothing sets it. The server has the same first one.
+  var loudest: Int { limits.loudest ?? 50 }
 }

@@ -45,6 +45,7 @@ enum ImportWords {
     case "other_space": "It belongs to the other space"
     case "previously_rejected": "You did not want it before"
     case "forgotten": "You had it forgotten"
+    case "changed": "It is not what was counted, or came after it"
     case "not_reached": "The import ended before it"
     case "invalid": "It is not whole, or has no place here"
     default: "Nothing here takes this over"
@@ -79,11 +80,13 @@ enum ImportWords {
     guard case DaemonError.refused(let body) = error,
       body.details?["reason"] == .string("folder_gone")
     else { return Words.problem(error) }
-    return "The conversations are not there any more. Import the folder once more for them."
+    return pickAgain
   }
 
   // MARK: Old conversations
 
+  /// What the daemon says of an import whose folder or archive it has no more.
+  static let pickAgain = "The folder has to be picked once more for the conversations in it."
   static let history = "Searchable as history, never used as what I know about you."
 
   /// "412 conversations, March 2025 to November 2026"
@@ -100,6 +103,9 @@ enum ImportWords {
   /// What stands below the line of the conversations, as far as the Mac is with them.
   static func below(_ chats: ImportedChats) -> String {
     switch chats.state {
+    case .open where chats.pickAgain == true: pickAgain
+    case .failed where chats.pickAgain == true:
+      "Not all of them came over. The folder has to be picked once more for the rest."
     case .reading: "Your Mac reads them now. It goes on when you close this."
     case .kept:
       [
@@ -107,6 +113,8 @@ enum ImportWords {
         several(chats.leftOut ?? 0, "older one was left out", "older ones were left out").map {
           "\($0)."
         },
+        (chats.since ?? 0) == 0
+          ? nil : "More has come since they were counted. Import the folder once more for it.",
       ].compactMap(\.self).joined(separator: " ")
     case .failed: "Not all of them came over. Keep them once more, and it goes on."
     default: history
@@ -127,6 +135,10 @@ enum ImportWords {
     return several(bot.brings, "task or routine waits for it", "tasks and routines wait for it")
   }
   static func waits(for bot: String) -> String { "After \(bot) is here" }
+  /// Where a line comes from, and all that the Mac remarks on it.
+  static func below(_ line: ImportedLine) -> String {
+    ([line.source] + line.notes).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
   static func against(_ text: String) -> String { "Now known: \(text)" }
 }
 

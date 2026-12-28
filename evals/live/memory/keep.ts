@@ -1,5 +1,5 @@
 import { type After, evalLab } from '../../memory/lab.ts';
-import { type Figure, keepFigures, saidFigures, scopeOf } from '../../memory/measures.ts';
+import { type Figure, endsFigures, keepFigures, saidFigures, scopeOf } from '../../memory/measures.ts';
 import { type ProviderSpec, liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
 
@@ -13,7 +13,7 @@ export interface KeepReport {
   trouble?: string;
 }
 
-const SUITES = { said: saidFigures, keep: keepFigures, scope: scopeOf };
+const SUITES = { said: saidFigures, keep: keepFigures, scope: scopeOf, ends: endsFigures };
 export type Suite = keyof typeof SUITES;
 
 /**

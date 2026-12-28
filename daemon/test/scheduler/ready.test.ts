@@ -60,7 +60,8 @@ async function start(t: TestContext, o: { tools?: string[]; setup?: ToolSetup } 
         wire(h) {
           h.extend('toolRegistry', (registry) => {
             for (const name of tools) {
-              const operations = { search: {}, read: {}, query: {}, upsert: {}, list: {} };
+              const reads = { history: {}, thread: {} };
+              const operations = { search: {}, read: {}, query: {}, upsert: {}, list: {}, ...reads };
               registry.register(fakeTool(name, operations));
             }
           });
@@ -139,9 +140,9 @@ const filled = (own: Partial<Filled> = {}): Filled => ({
   ...own,
 });
 
-test('ready.all: each of the twelve makes something that this daemon reads, with every word it promises', () => {
-  assert.equal(IDEAS.length, 12);
-  assert.equal(new Set(IDEAS.map((i) => i.id)).size, 12);
+test('ready.all: each of the thirteen makes something that this daemon reads, with every word it promises', () => {
+  assert.equal(IDEAS.length, 13);
+  assert.equal(new Set(IDEAS.map((i) => i.id)).size, 13);
   for (const i of IDEAS) {
     const about = i.about?.kind === 'link' ? 'https://shop.example/lamp' : 'the lamp';
     const made = i.make(filled({ at: anyTime(i.when), about }));
@@ -161,7 +162,7 @@ test('ready.all: each of the twelve makes something that this daemon reads, with
 
 test('ready.offered: only what can work now is there, and what is not built is not to be had by its name either', async (t) => {
   const x = await start(t);
-  const without = [...WEB, 'next-meeting', ...MAIL];
+  const without = [...WEB, 'next-meeting', 'slack-digest', ...MAIL];
   const all = IDEAS.map((i) => i.id);
   assert.deepEqual(
     await x.ids(),
@@ -173,7 +174,7 @@ test('ready.offered: only what can work now is there, and what is not built is n
   x.connect('personal');
   assert.deepEqual(
     await x.ids(),
-    all.filter((id) => !WEB.includes(id) && id !== 'next-meeting'),
+    all.filter((id) => !WEB.includes(id) && id !== 'next-meeting' && id !== 'slack-digest'),
   );
   // Each says what it costs as it stands there.
   for (const i of await x.list()) assert.match(i.cost, /No cost|At most \d+\.\d\d USD/, i.id);
@@ -196,6 +197,23 @@ test('ready.scope: a changed space or paused connection cannot start work from a
   for (const act of ['try', 'on'] as const)
     await assert.rejects(x.act('receipts', act, { at: '20:00' }), codeIs('not_found'));
   assert.deepEqual(x.added(), []);
+});
+
+test('ready.slack: a digest is offered with one account that works in this space, since its check names none', async (t) => {
+  const x = await start(t, { tools: ['slack', 'memory'] });
+  const isOffered = async () => (await x.ids()).includes('slack-digest');
+  const set = (what: string, name: string) =>
+    x.b.tx((tx) => tx.prepare(`UPDATE accounts SET ${what} WHERE id = ?`).run([accountId(name)]));
+  assert.ok(!(await isOffered()), 'its account is at work');
+  set("space = 'personal'", 'slack');
+  assert.ok(await isOffered());
+  set("space = 'personal', kind = 'slack'", 'mail');
+  assert.ok(!(await isOffered()), 'which of the two is meant?');
+  await assert.rejects(x.act('slack-digest', 'on', { at: '07:25' }), codeIs('not_found'));
+  set('paused = 1', 'mail');
+  assert.ok(await isOffered());
+  set("state = 'needs_sign_in'", 'slack');
+  assert.ok(!(await isOffered()), 'nobody is signed in');
 });
 
 test('ready.receipts: only a writer in this space can try or start it, even from an older list', async (t) => {
@@ -934,5 +952,9 @@ test('ready.private: what a talk of the phone alone made is not named to the Mac
   const onOf = async (by: Signer) => (await x.list(undefined, by)).find((i) => i.id === 'disk-full')?.on;
   assert.equal((await onOf(b.phone))?.slug, 'disk-full');
   assert.equal(await onOf(mac), undefined);
-  await assert.rejects(x.act('disk-full', 'on', { at: '50' }, 'primary', mac), codeIs('conflict'));
+  await x.act('disk-full', 'on', { at: '50' }, 'primary', mac);
+  const its = (await onOf(mac))?.slug ?? assert.fail('it is on for the Mac');
+  assert.match(its, /^disk-full-[0-9a-f]{6}$/);
+  assert.equal(lab.stored('disk-full').originThread, talk);
+  assert.equal((await onOf(b.phone))?.slug, 'disk-full');
 });

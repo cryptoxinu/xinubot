@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { type Audience, audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { threadRecord } from '../gateway/records.ts';
 import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
@@ -11,7 +12,7 @@ import { labelsOfAll } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { isOnTime } from './registries.ts';
 import { REMINDER } from './reminder-job.ts';
-import { type Occurrence, type Stored, findAutomation, patchStored, readStored } from './rows.ts';
+import { type Occurrence, type Stored, audienceOf, findAutomation, patchStored, readStored } from './rows.ts';
 
 /** So many deliveries in a row that nobody opened, and it stops (rule 27). */
 const MOST_UNREAD = 3;
@@ -19,31 +20,39 @@ const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
 export const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
 
+/** Has the form of a device's id, and no device gets it: what nobody can say for whom it was is shown to nobody. */
+export const NOBODY = 'dev_00000000000000000000000000';
+/** Whether what is said in this talk reaches those that it is for, and no other device. */
+function isFor(r: Reader, threadId: string, its: Audience): boolean {
+  const there = audienceOfThreads(r, [threadId]);
+  return its === 'nobody' ? typeof there === 'object' && there.device === NOBODY : isSameAudience(there, its);
+}
 /**
- * The thread of an automation: the one it has, unless the owner has put that away, else a new one. Reminders that were
- * made in no chat share one.
+ * The thread of an automation: the one it has, unless the owner has put that away or others see it too, else a new one for
+ * the same devices as the talk that asked. Reminders that were made in no chat share one.
  */
 export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
-  const own = readStored(t, s).threadId;
-  const isThere = own !== null && isOpenThread(t, own);
-  if (isThere) return own;
-  const shared = a.job?.runner === REMINDER ? `reminders_thread:${s.bot}/${s.space}` : null;
+  const now = readStored(t, s);
+  const [own, its] = [now.threadId, audienceOf(t, now)];
+  if (own !== null && isOpenThread(t, own) && isFor(t, own, its)) return own;
+  const privateTo = its === 'space' ? null : its === 'nobody' ? NOBODY : its.device;
+  const whose = privateTo === null ? '' : `/${privateTo}`;
+  const shared = a.job?.runner === REMINDER ? `reminders_thread:${s.bot}/${s.space}${whose}` : null;
   const known = shared === null ? null : meta(t, shared);
-  if (known !== null && isOpenThread(t, known)) {
+  if (known !== null && isOpenThread(t, known) && isFor(t, known, its)) {
     patchStored(t, s, { threadId: known });
     return known;
   }
   const id = p.newId('thr');
   t.prepare(
-    `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-     VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
+    `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
+     VALUES (?, ?, ?, ?, 1, ?, '[]', ?, ?)`,
   ).run([
     id,
     s.bot,
     s.space,
     shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE), null) : 'Reminders',
-    JSON.stringify(NONE),
-    p.clock.now(),
+    ...[JSON.stringify(NONE), privateTo, p.clock.now()],
   ]);
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });
@@ -54,8 +63,8 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     ]);
   return id;
 }
-const isOpenThread = (t: Tx, id: string): boolean =>
-  t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([id]) !== undefined;
+export const isOpenThread = (r: Reader, id: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([id]) !== undefined;
 
 function insertDelivery(p: Parts, t: Tx, key: string, occurrence: string, card: string): boolean {
   const now = p.clock.now();

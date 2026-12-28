@@ -208,9 +208,14 @@ both(
       book.calendar({ name, seenBy: [{ address: KIM, role: 'reader' }] }),
     );
     if (a === undefined || b === undefined) return assert.fail();
-    const w = await x.atWork();
+    let w = await x.atWork();
     let n = 0;
-    const into = (calendarId: string): Promise<Said> => make(x, w, `Event ${(n += 1)}`, { calendarId });
+    // Each in a chat of its own: what was read from a calendar in one is private there, and that is another question.
+    const into = async (calendarId: string): Promise<Said> => {
+      await w.end();
+      w = await x.atWork();
+      return make(x, w, `Event ${(n += 1)}`, { calendarId });
+    };
     const first = await into('Team');
     assert.deepEqual(floorsOf(x, first), ['floor.shared_calendar']);
     assert.deepEqual(x.actionOf(first).decision.choices, ['once', 'always', 'deny']);
@@ -740,3 +745,51 @@ test('calendar.mandate, a bot names a calendar, and the sheet says who sees it',
   await assert.rejects(propose({ kind: 'calendar', account, calendar: theirs.id }), { code: 'unsupported' });
   await w.end();
 });
+
+both(
+  'calendar.private, a permission for guests or for a shared calendar does not let something private go with it',
+  async (x, account) => {
+    x.known(account, DANA);
+    x.book(sam).calendar({ name: 'Team', seenBy: [{ address: KIM, role: 'reader' }] });
+    const calendarId = 'Team';
+    // The owner says "always" to each: guests in a calendar of their own, and a calendar with a reader and no guest.
+    const [invites, shares] = [{ attendees: [DANA] }, { calendarId }];
+    x.grant({
+      ...{ tool: 'calendar', operation: 'create', covers: ['invitation'] },
+      subject: { kind: 'recipients', account, handles: [DANA] },
+    });
+    const signs = await x.atWork();
+    const first = await make(x, signs, 'Plan', shares);
+    assert.ok(isDone(await x.answer(signs, first, 'always')));
+    // The answer of the calendar is private too, so the next one in this chat is a question about that alone.
+    const next = await make(x, signs, 'Next', shares);
+    assert.ok(asks(next) && rulesOf(x, next).includes('tight.disclosure'), textOf(next));
+    await deny(x, signs, next);
+    await signs.end();
+    const go = async (w: AtWork, title: string, more: JsonObject = {}): Promise<Said> =>
+      make(x, w, title, { ...more, notes: 'The results of the blood test were fine' });
+    for (const more of [invites, shares]) {
+      const why = Object.keys(more).join();
+      const plain = await x.atWork();
+      assert.ok(isDone(await go(plain, `Before ${why}`, more)), `${why}: the permission holds`);
+      await plain.end();
+
+      const w = await x.atWork();
+      const { id } = w.ctx.beginStep({ kind: 'tool', tool: 'mail', operation: 'read' });
+      w.ctx.endStep(id, { status: 'done' }, (tx) =>
+        x
+          .port('labels')
+          .add(tx, w.run.threadId, { ...NO_LABELS, private: true, privateSources: ['mail:box'] }, id),
+      );
+      const writes = x.calendars.writes().length;
+      const c = await go(w, `Private ${why}`, more);
+      assert.ok(asks(c), `${why}: ${textOf(c)}`);
+      assert.ok(rulesOf(x, c).includes('tight.disclosure'), `${why}: ${rulesOf(x, c).join()}`);
+      assert.equal(x.calendars.writes().length, writes);
+      await deny(x, w, c);
+      // What stays with the owner tells nobody anything, and goes.
+      assert.ok(isDone(await go(w, `Own ${why}`)), `${why}: an event of their own`);
+      await w.end();
+    }
+  },
+);

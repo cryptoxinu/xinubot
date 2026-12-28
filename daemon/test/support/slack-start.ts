@@ -5,6 +5,7 @@ import { rowOf } from '../../src/connections/rows.ts';
 import type { Account } from '../../src/connections/types.ts';
 import { type SlackPort, slackModule } from '../../src/connectors/slack/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
+import { stateAccount } from '../../src/scheduler/occurrences.ts';
 import type { GateOutput } from '../../src/scheduler/registries.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { slackConversationKey, slackStartsKey } from '../../src/policy/slack-items.ts';
@@ -122,6 +123,23 @@ export function putDigestAutomation(x: SlackTest, slug = 'missed', space = 'work
       )
       .run([slug, space, x.clock.now()]),
   );
+}
+/** A run that this check has woken, with what it found kept for it as the scheduler keeps it. */
+export function runWith(x: SlackTest, state: Json | undefined): string {
+  const occurrence = x.newId('occ');
+  const run = x.child(x.say(x.thread(), 'Go on'));
+  x.tx((t) => {
+    t.prepare(
+      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, created_at)
+       VALUES (?, 'primary', 'missed', ?, 0, 'running', 0)`,
+    ).run([occurrence, occurrence]);
+    t.prepare('UPDATE runs SET occurrence_id = ? WHERE id = ?').run([occurrence, run]);
+    // As the scheduler keeps it until the run has ended well.
+    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)').run([
+      ...[stateAccount({ bot: 'primary', slug: 'missed' }), `pending:${occurrence}`, JSON.stringify(state)],
+    ]);
+  });
+  return run;
 }
 /** One look of the check before a run, and what it would keep. */
 export async function unread(

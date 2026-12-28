@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { NoticeCard } from '../../../proto/gen/ts/index.ts';
+import type { JsonObject, NoticeCard } from '../../../proto/gen/ts/index.ts';
 import type { UsageReport } from '../../../daemon/src/engine/types.ts';
 import { asksCheckpoint, checkpoint, withShortLegs } from '../../../daemon/test/support/checkpoints.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
@@ -164,4 +164,26 @@ test('OJ29: a limit signed for every run stands as it was signed, and the phone 
   await soon(d, 'its last line is here', () => limitOf(waits?.['id']) > 2 * DOLLAR);
   near(limitOf(waits?.['id']), 2.5);
   assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE kind = 'limit' AND key LIKE 'run:%'"), []);
+});
+
+test('OJ29: a lower word of the owner counts after a limit that they signed for the same task', async (t) => {
+  const { d, runs, all, letGo } = await two(t);
+  const works = all().find((r) => r['state'] === 'running')?.['id'] as string;
+  const thread = d.rows('SELECT thread_id FROM runs WHERE id = ?', works)[0]?.['thread_id'] as string;
+  const raise = { kind: 'limit' as const, limit: 'run', runId: works, ceilingMicro: 9 * DOLLAR };
+  await d.phone.change('POST', '/limits/raise', {
+    authority: d.phone.own(raise) as unknown as JsonObject,
+  });
+  await d.phone.send(thread, 'Take up to 2 dollars.');
+  letGo();
+  for (const run of runs)
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  const last = (): number | undefined =>
+    d.phone
+      .applied()
+      .flatMap((e) => (e.type === 'run.leg' && e.payload.runId === works ? [e.payload] : []))
+      .findLast((l) => l.line === 'The work is over.')?.limitMicro;
+  await soon(d, 'its last line is here', () => last() !== undefined);
+  // The day alone would leave it half a dollar more.
+  assert.equal(last(), 2 * DOLLAR);
 });

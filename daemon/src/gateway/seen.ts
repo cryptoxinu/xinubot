@@ -12,8 +12,11 @@ export function requireSeen<T extends Readonly<Record<string, Shown>>>(
   now: T,
 ): void {
   if (seen === undefined || Object.keys(now).every((k) => seen[k] === now[k])) return;
+  throw changedSince(now);
+}
+export function changedSince(now: Readonly<Record<string, Shown>>): XinuError {
   const known = Object.entries(now).filter((e): e is [string, string | number] => e[1] !== undefined);
-  throw new XinuError('conflict', 'it was changed since', {
+  return new XinuError('conflict', 'it was changed since', {
     reason: 'changed',
     ...Object.fromEntries(known),
   });

@@ -16,6 +16,8 @@ export const AUTOMATION_REPLACED = 'automation_replaced';
 export const AUTOMATION_STARTED = 'automation_started';
 /** Work for one time that did not run, or failed. */
 export const AUTOMATION_MISSED = 'automation_missed';
+/** Work that was started by hand, and did not run, for it has another version by now. */
+export const AUTOMATION_CHANGED_SINCE = 'automation_changed_since';
 
 /** Which automation the button of a card is about, and what the button needs. It is kept with it and gone with it. */
 const stream = (cardId: string): string => `card:${cardId}`;
@@ -79,10 +81,11 @@ const DONE = {
   [AUTOMATION_REPLACED]: 'was changed',
   [AUTOMATION_STARTED]: 'was switched on again',
 } as const;
-/** What it read may have told the bot to. The owner sees it, and one tap takes it back (rule 5). */
+/** The owner sees it, and one tap takes it back (rule 5). What the bot had read may have told it to. */
 function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string): void {
   const card = putNotice(t, {
-    ...{ code, text: `“${o.name}” ${DONE[code]} while something from outside was being read.` },
+    code,
+    text: `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? 'while something from outside was being read' : 'by your bot'}.`,
     ...{ actions: ['undo', 'ack'], threadId: o.ctx.threadId, runId: o.ctx.runId, labels: o.labels },
   });
   remember(t, clock, o.s, card, kept);

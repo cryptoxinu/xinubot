@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { audienceOfRun } from '../../engine/automation-visibility.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
@@ -193,7 +194,9 @@ export function searchTool(p: SearchParts): Tool {
         ...(isX ? { x } : {}),
       };
       const kind = isX ? 'x' : 'web';
+      const audience = p.store().readTx((r) => audienceOfRun(r, ctx.runId));
       const answer = await p.ladder.ask({
+        audience,
         runId: ctx.runId,
         space: ctx.space,
         kind,

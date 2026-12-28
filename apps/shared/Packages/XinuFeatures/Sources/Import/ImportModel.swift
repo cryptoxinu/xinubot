@@ -27,6 +27,8 @@ final class ImportModel {
   private(set) var ticked: Set<ProposalId> = []
   /// Whether the line of the old conversations is ticked, which it is until the owner says otherwise.
   private var wantsChats = true
+  /// What stands in full in a line that is too long for the list, once the owner has opened it.
+  private(set) var wholes: [ProposalId: String] = [:]
   private(set) var isBusy = false
   /// Why the last tap did not go through.
   private(set) var problem: String?
@@ -180,6 +182,22 @@ final class ImportModel {
     ticked.formIntersection(all.known.map(\.proposalId))
   }
 
+  /// All of a line that is cut in the list, as its suggestion has it.
+  func open(_ line: ImportedLine) async {
+    guard wholes[line.proposalId] == nil else { return }
+    do {
+      guard let asked = try await workspace.suggestion(line.proposalId) else {
+        return await reread()
+      }
+      var text = asked.diff
+      if let sha = asked.diffBlob {
+        text = String(decoding: try await workspace.blob(sha), as: UTF8.self)
+      }
+      wholes[line.proposalId] = text
+      problem = nil
+    } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
+
   /// Of lines that say something of the same thing one can be true.
   func toggle(_ line: ImportedLine) {
     guard line.isPlain else { return }
@@ -195,9 +213,7 @@ final class ImportModel {
 
   /// The old conversations go with the one tap too, unless they are here or on their way.
   var keepsChats: Bool { wantsChats && canKeepChats }
-  private var canKeepChats: Bool {
-    [.open, .failed].contains(list?.conversations?.state)
-  }
+  private var canKeepChats: Bool { list?.conversations?.canBeKept == true }
   func toggleChats() { if canKeepChats { wantsChats.toggle() } }
   /// How many lines have a tick.
   var count: Int { ticked.count + (keepsChats ? 1 : 0) }
@@ -289,10 +305,16 @@ extension ImportedLine {
   var isPlain: Bool { sensitive != true && contradicts == nil }
 }
 
+extension ImportedChats {
+  /// A tap brings them, or the rest of them. Without the folder none does.
+  var canBeKept: Bool { [.open, .failed].contains(state) && pickAgain != true }
+}
+
 extension ImportList {
-  /// Nothing here waits for an answer.
+  /// Nothing here waits for an answer. Conversations whose folder is needed again have none to give.
   var isDone: Bool {
-    known.isEmpty && [nil, .kept].contains(conversations?.state)
+    known.isEmpty
+      && ([nil, .kept].contains(conversations?.state) || conversations?.pickAgain == true)
       && ![bots.map(\.state), (tasks + routines + people).map(\.state)].joined()
         .contains(.open)
   }

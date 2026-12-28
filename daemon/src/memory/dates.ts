@@ -20,6 +20,9 @@ export type Day = string;
 /** The calendar day of a moment, `2027-03-01`. */
 export const dayIn = (at: number, zone: string): Day =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDate().toString();
+/** The hour and minute where the owner is: `09:05`. */
+export const timeIn = (at: number, zone: string): string =>
+  Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainTime().toString().slice(0, 5);
 export const startOf = (day: Day, zone: string): number =>
   Temporal.PlainDate.from(day).toZonedDateTime(zone).epochMilliseconds;
 const plus = (day: Day, days: number): Day => Temporal.PlainDate.from(day).add({ days }).toString();
@@ -127,34 +130,6 @@ export function statedTimes(text: string, today: Day): { from?: Day; to?: Day } 
 /** The first day that a text names. */
 export const firstDay = (text: string, today: Day): Day | null =>
   /\b\d{4}-\d{2}-\d{2}\b/.exec(withIsoDays(text, today))?.[0] ?? null;
-
-/** The months by their names in the languages in which most owners write. */
-const MONTH_OF = new Map(
-  ['en', 'de', 'es', 'fr', 'it', 'pt', 'nl'].flatMap((language) =>
-    MONTHS.map((_, n): [string, number] => [
-      Temporal.PlainDate.from({ year: 2000, month: n + 1, day: 1 })
-        .toLocaleString(language, { month: 'long' })
-        .toLowerCase(),
-      n + 1,
-    ]),
-  ),
-);
-/** The months that a text speaks of, by their names and by its days. "May" and "March" count with a capital or after "in". */
-export function monthsIn(text: string, today: Day = '2000-01-01'): Set<number> {
-  const named = [...text.matchAll(/(?<!\p{L})(?:(in|im|for|en|by) )?(\p{L}{3,})(?!\p{L})/giu)].flatMap(
-    ([, before, word = '']) =>
-      /^(?:may|march|mai|mars)$/.test(word) && before === undefined
-        ? []
-        : (MONTH_OF.get(word.toLowerCase()) ?? []),
-  );
-  const days = withIsoDays(text, today).match(/\d{4}-\d{2}(?=-\d{2})/g) ?? [];
-  return new Set([...named, ...days.map((d) => Number(d.slice(5)))]);
-}
-/** Whether two texts, each with the day on which it was said, speak of different months. */
-export function isOtherMonth(a: string, today: Day, b: string, then: Day): boolean {
-  const [one, two] = [monthsIn(a, today), monthsIn(b, then)];
-  return one.size > 0 && two.size > 0 && ![...one].some((m) => two.has(m));
-}
 
 /** The words by which people ask for a time: `2026-05 May spring 2026`. */
 export function whenWords(day: Day): string {

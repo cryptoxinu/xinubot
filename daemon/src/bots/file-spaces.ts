@@ -98,14 +98,15 @@ function spacesOfPath(
     if (!said.every((s) => s === first)) return [];
     return first === null ? ofOne : [first];
   }
-  const job = kind === 'automation' ? path.split('/').slice(0, 4).join('/') : '';
+  const isJob = kind === 'automation' || kind === 'system';
+  const job = isJob ? path.split('/').slice(0, 4).join('/') : '';
   const named =
     kind === 'note'
       ? both(path).flatMap((x) => said(x, frontOf))
-      : kind === 'automation'
-        ? both(`${job}/automation.json`).flatMap((x) => said(x, JSON.parse))
+      : isJob
+        ? both(`${job}/${kind}.json`).flatMap((x) => said(x, JSON.parse))
         : [];
   const [first] = named;
   if (first !== undefined) return named.every((s) => s === first) ? [first] : [];
-  return kind === 'note' || kind === 'automation' || kind === null ? ofOne : works;
+  return kind === 'note' || isJob || kind === null ? ofOne : works;
 }

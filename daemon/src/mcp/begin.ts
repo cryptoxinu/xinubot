@@ -22,22 +22,33 @@ import { type Server, type ServerConfig, findServer, keyOf, serverById } from '.
 const MAX_LABEL = 60;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** For each store the ids of servers and plug-ins that are being looked at and have no row yet: one list for both. */
+const begun = new WeakMap<Store, Set<string>>();
+
 /** The ids of servers: made of what the owner calls each, never the id of something else, and never changed. */
 export class ServerIds {
   readonly #store: () => Store;
-  /** Of servers that are being looked at and have no row yet. */
-  readonly #begun = new Set<string>();
+  readonly #isKept: (id: string) => boolean;
 
-  constructor(store: () => Store) {
+  /** `isKept`: whether files of the other kind lie under this id still, although its row is gone. */
+  constructor(store: () => Store, isKept: (id: string) => boolean = () => false) {
     this.#store = store;
+    this.#isKept = isKept;
+  }
+  get #begun(): Set<string> {
+    const store = this.#store();
+    const there = begun.get(store) ?? new Set<string>();
+    begun.set(store, there);
+    return there;
   }
   isTaken(r: Reader, id: string): boolean {
     const key = keyOf(id);
     return (
+      this.#isKept(id) ||
       findServer(r, id) !== null ||
       settingKeysOf(r, key).length > 0 ||
       settingKeysOf(r, `extension:${id}`).length > 0 ||
-      r.prepare('SELECT 1 FROM extensions WHERE id = ?').get([id]) !== undefined ||
+      isPlugInId(r, id) ||
       // A bot that was given the one of before would have this one as well.
       itemsInForce(r, 'bot_permission').some(
         (i) =>
@@ -67,6 +78,9 @@ export class ServerIds {
     return () => void this.#begun.delete(id);
   }
 }
+
+const isPlugInId = (r: Reader, id: string): boolean =>
+  r.prepare('SELECT 1 FROM extensions WHERE id = ?').get([id]) !== undefined;
 
 export interface Beginning {
   store: () => Store;
@@ -114,7 +128,7 @@ export async function begin(
   const id = p.ids.free(name, ...(q.label === undefined ? [] : [q.label]));
   const release = p.ids.hold(id);
   const undo = async (): Promise<void> => {
-    await p.copies.remove(id);
+    await p.copies.remove(id, 'server');
     release();
   };
   try {
@@ -157,7 +171,12 @@ export async function begin(
           )
           .get([id]);
         const s = serverById(t, a.id);
-        if (Number(all?.['n']) !== 1 || s === null || settingKeysOf(t, keyOf(id)).length > 0)
+        if (
+          Number(all?.['n']) !== 1 ||
+          s === null ||
+          settingKeysOf(t, keyOf(id)).length > 0 ||
+          isPlugInId(t, id)
+        )
           throw new XinuError('conflict', 'this name was given away meanwhile. Try again');
         p.settle(t, s);
         if (Object.keys(pasted).length > 0) p.keep(t, a.id, pasted);

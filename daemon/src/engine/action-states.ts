@@ -14,6 +14,10 @@ import type { Action, ActionStates, Gen, Receipt } from './types.ts';
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
 
+/** What the owner reads at an act for which their own message was the yes. The app links it to that message. */
+const ORDERED = 'You ordered this';
+const GONE_OUT: ReadonlySet<ActionState> = new Set(['dispatched', 'confirmed', 'unconfirmed']);
+
 interface Change {
   reason?: string;
   gen?: Gen;
@@ -148,6 +152,7 @@ export class StoredActionStates implements ActionStates {
         ...{ actionId: a.id, state: a.state },
         ...(a.receipt === undefined || isBlanked(a) ? {} : { receipt: a.receipt }),
         ...(a.receiptLevel === undefined ? {} : { receiptLevel: a.receiptLevel }),
+        ...orderedBy(a),
       },
     });
     if (from === 'unconfirmed') {
@@ -187,4 +192,11 @@ export class StoredActionStates implements ActionStates {
     if (a.state === 'approved') return byOwner(a);
     return a.state !== 'superseded' || !UNTOLD.has(a.stateReason ?? '');
   }
+}
+
+/** Not where they signed a card after all: then that was their yes. */
+function orderedBy(a: Action): { ordered?: { messageId: string; text: string } } {
+  const { order } = a.facts;
+  const isTheirs = GONE_OUT.has(a.state) && !isBlanked(a) && !byOwner(a);
+  return order === undefined || !isTheirs ? {} : { ordered: { messageId: order.message, text: ORDERED } };
 }

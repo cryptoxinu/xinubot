@@ -4,12 +4,16 @@ import { cancelActive } from './cancel.ts';
 import { noteUnchecked } from './health.ts';
 import { GRACE_MS, PARK_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
-import { requireResumable } from './registry.ts';
+import { isResumable, requireResumable } from './registry.ts';
 import {
   EXPECTED_BACK,
-  OF_AN_UPDATE,
-  OF_THE_HOST,
-  PAUSED_BY,
+  HELD_BY,
+  type Holder,
+  type Reader,
+  WAY_BACK,
+  expectedBackAt,
+  holderOf,
+  holdsOf,
   isParking,
   isPaused,
   meta,
@@ -31,12 +35,17 @@ function setExpectedBack(t: Tx, at: number | null, now: number): void {
     ]);
 }
 
-/** Who paused last. What paused the system by itself lets go only of its own pause. */
-function setPausedBy(t: Tx, by: string | null, now: number): void {
-  t.prepare('DELETE FROM meta WHERE key = ?').run([PAUSED_BY]);
-  if (by !== null)
-    t.prepare('INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([PAUSED_BY, by, now]);
-}
+const putHold = (t: Tx, holder: Holder, by: string, now: number): void =>
+  void t
+    .prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    )
+    .run([`${HELD_BY}${holder}`, by, now]);
+const dropHold = (t: Tx, holder: Holder): void =>
+  void t.prepare('DELETE FROM meta WHERE key = ?').run([`${HELD_BY}${holder}`]);
+/** Those that name the time at which the Mac is back. */
+const NAMES_A_TIME: ReadonlySet<Holder> = new Set(['update', 'restart']);
 
 /** How long a barrier stands on the word of `begin` alone, when no switch is written after it. */
 const UNWRITTEN_MS = 5000;
@@ -66,42 +75,92 @@ export class PauseSwitch implements PauseParts {
   }
 
   write(t: Tx, on: boolean, by: string, expectedBackAt?: number): void {
-    const e = this.#e;
-    const now = e.clock.now();
-    // A time that is no use never stands in the way of a pause.
-    const known = on && Number.isSafeInteger(expectedBackAt) && Number(expectedBackAt) > now;
-    const back = known ? Number(expectedBackAt) : null;
     const { afterCommit, afterRollback } = openOf(t);
     const agree = (): void => this.#agree();
     afterCommit.push(agree);
     afterRollback.push(agree);
-    if (on) e.paused = true;
-    const turns = isPaused(t) !== on;
-    if (turns && !on) requireResumable(t);
-    // An update, or the host itself, pauses a system that may stand already: that pause stays the owner's.
-    const isOwners = !OF_AN_UPDATE.has(by) && !OF_THE_HOST.has(by);
-    if (turns || (on && isOwners)) setPausedBy(t, on ? by : null, now);
-    // In the moment of the commit, as a run that went on would read that Xinu Bot is paused, and say so to the owner.
-    if (on && isParking(t)) afterCommit.push(() => void e.workers.parkAll());
-    if (!turns && (back === null || meta(t, EXPECTED_BACK) === String(back))) return;
-    setExpectedBack(t, back, now);
-    if (turns) {
-      setPaused(t, on ? '1' : '0');
-      // Also on a resume, for what was approved meanwhile: a resume sends nothing.
+    if (on) this.#hold(t, by, expectedBackAt);
+    else this.#letGo(t, by);
+  }
+
+  #hold(t: Tx, by: string, expectedBackAt: number | undefined): void {
+    const e = this.#e;
+    const now = e.clock.now();
+    e.paused = true;
+    const holder = holderOf(by);
+    const before = holdsOf(t);
+    // A pause of which nobody was known is the owner's, and stays theirs beside this one.
+    for (const h of before) putHold(t, h.holder, h.by, now);
+    const isNew = !before.some((h) => h.holder === holder);
+    putHold(t, holder, by, now);
+    // The update is over with this one, which waits for the owner.
+    if (by === WAY_BACK) dropHold(t, 'update');
+    // A time that is no use never stands in the way of a pause.
+    const known = Number.isSafeInteger(expectedBackAt) && Number(expectedBackAt) > now;
+    const back = known ? Number(expectedBackAt) : null;
+    const isMoved = back !== null && meta(t, EXPECTED_BACK) !== String(back);
+    if (isMoved || before.length === 0) setExpectedBack(t, back, now);
+    if (before.length === 0) {
+      setPaused(t, '1');
       holdAll(e, t);
-      if (on) noteUnchecked(t);
+      noteUnchecked(t);
     }
-    // The switch works also when the audit log does not.
-    e.trail.note(t, {
-      kind: on ? 'pause' : 'resume',
-      body: { by, ...(back === null ? {} : { expectedBackAt: back }) },
-    });
-    if (on)
-      t.append({
-        type: 'system.paused',
-        payload: { by, ...(back === null ? {} : { nextExpectedAt: back }) },
-      });
-    else t.append({ type: 'system.resumed', payload: { by } });
+    // In the moment of the commit, as a run that went on would read that Xinu Bot is paused, and say so to the owner.
+    if (isParking(t)) {
+      e.workers.noteParking(t);
+      afterCommitOf(t, () => void e.workers.parkAll());
+    }
+    if (isNew || isMoved) this.#say(t, 'pause', by);
+  }
+
+  #letGo(t: Tx, by: string): void {
+    const e = this.#e;
+    const holder = holderOf(by);
+    const before = holdsOf(t);
+    // Whoever says "Resume" hears why not, also when it is another one that holds everything.
+    if (holder === 'owner' && before.length > 0) requireResumable(t);
+    if (!before.some((h) => h.holder === holder)) return;
+    const now = e.clock.now();
+    const left = before.filter((h) => h.holder !== holder);
+    if (holder !== 'owner' && left.length === 0 && !isResumable(t)) {
+      // Something else speaks against it, such as a restore that nobody has read. That ends with the word of the owner.
+      dropHold(t, holder);
+      putHold(t, 'owner', by, now);
+      if (NAMES_A_TIME.has(holder)) setExpectedBack(t, null, now);
+      return e.log.info('engine.pause_is_owners', { by });
+    }
+    dropHold(t, holder);
+    if (NAMES_A_TIME.has(holder) && !left.some((h) => NAMES_A_TIME.has(h.holder)))
+      setExpectedBack(t, null, now);
+    if (left.length === 0) {
+      setExpectedBack(t, null, now);
+      setPaused(t, '0');
+      // What was approved meanwhile stays held: a resume sends nothing.
+      holdAll(e, t);
+    }
+    this.#say(t, 'resume', by);
+  }
+
+  /** The switch works also when the audit log does not. `by` of the event: who holds it now, or who let the last hold go. */
+  #say(t: Tx, kind: 'pause' | 'resume', by: string): void {
+    const back = expectedBackAt(t, this.#e.clock.now());
+    const at = kind === 'pause' && back !== null ? { expectedBackAt: back } : {};
+    this.#e.trail.note(t, { kind, body: { by, ...at } });
+    const [first] = holdsOf(t);
+    if (first === undefined) return void t.append({ type: 'system.resumed', payload: { by } });
+    const payload = {
+      by: kind === 'pause' ? by : first.by,
+      ...(back === null ? {} : { nextExpectedAt: back }),
+    };
+    t.append({ type: 'system.paused', payload });
+  }
+
+  stillHeld(r: Reader): string | null {
+    const words = holdsOf(r).map((h) =>
+      h.holder === 'owner' && !DEVICE.test(h.by) ? WAITS : HOLDS[h.holder],
+    );
+    if (this.#e.host.room === 'none') words.push(FULL_DISK);
+    return words.length === 0 ? null : words.join(' ');
   }
 
   /**
@@ -160,6 +219,20 @@ export class PauseSwitch implements PauseParts {
   }
 }
 const UNWRITTEN = 'pause.unwritten';
+const afterCommitOf = (t: Tx, fn: () => void): void => void openOf(t).afterCommit.push(fn);
+
+/** What the owner hears of each when they let go of their own. */
+const HOLDS: Readonly<Record<Holder, string>> = {
+  owner: 'Your own pause still stands.',
+  update: 'A new version is being put in place, and everything goes on when that is done.',
+  restart: 'The Mac is about to be restarted. “Do not restart it” lets everything go on now.',
+  power:
+    'The battery of this Mac is nearly empty. Everything goes on once it is plugged in and charged a little.',
+};
+const DEVICE = /^(dev_|host$)/;
+/** After a restore, a way back, or a hold that had passed to the owner. */
+const WAITS = 'Everything waits until you choose “Resume”.';
+const FULL_DISK = 'The disk is full, and nothing new begins until there is room.';
 
 /** What the engine itself sends and has no answer yet. Its result is looked up after the resume. */
 function leaveInFlight(e: Engine, reason: string): void {

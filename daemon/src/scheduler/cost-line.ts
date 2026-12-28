@@ -73,6 +73,8 @@ export function oftenWords(t: Trigger): string {
       return 'when a file changes';
     case 'tracker':
       return 'when a row changes';
+    case 'house':
+      return 'when something happens at home';
     case 'webhook':
       return 'when another program calls';
     case 'bot':

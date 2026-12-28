@@ -16,7 +16,8 @@
     func suggested(_ query: (String) -> String?) throws -> Data {
       let (after, state) = (query("after") ?? "", query("state"))
       let all =
-        (suggestions + [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting)
+        (suggestions + [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting
+        + imports.wholes + plugIns.waiting)
         .filter {
           $0.id > after && (state == nil || $0.state.rawValue == state)
         }.sorted { $0.id < $1.id }

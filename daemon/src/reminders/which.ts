@@ -1,9 +1,10 @@
+import { audienceOfThreads, mayHear } from '../engine/automation-visibility.ts';
 import { cardRecord } from '../store/index.ts';
 import { type Reader, shownAt } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import type { Reminder, Reminders } from '../scheduler/reminders.ts';
-import { type Stored, findAutomation } from '../scheduler/rows.ts';
+import { type Stored, audienceOf, findAutomation } from '../scheduler/rows.ts';
 import { REMINDER_MADE, REMINDER_UNASKED } from '../tools/schedule/notices.ts';
 import type { ReminderRef } from './form.ts';
 import { tokensOf } from './words.ts';
@@ -55,10 +56,12 @@ export function isNamed(reminder: Reminder, ref: ReminderRef, zone: string): boo
   return 'words' in ref ? hasAll(reminder.text, ref.words) : isAt(reminder.nextAt, ref.at, zone);
 }
 
-/** Those of this bot and space, not done, that this device may see. */
+/** Those of this bot and space, not done, that this device may see and that may be spoken of in this talk. */
 function seen(r: Reader, reminders: Pick<Reminders, 'list'>, w: Where): Meant[] {
   const visible = new Visibility(r, w.deviceId);
-  return reminders.list(r, w.bot, [w.space]).flatMap((reminder) => {
+  const there = audienceOfThreads(r, [w.threadId]);
+  const shows = (s: Stored): boolean => mayHear(there, audienceOf(r, s));
+  return reminders.list(r, w.bot, [w.space], shows).flatMap((reminder) => {
     const s = findAutomation(r, { bot: w.bot, slug: reminder.slug });
     const isShown = [s?.threadId, s?.originThread].every((x) => typeof x !== 'string' || visible.thread(x));
     return s === null || !isShown ? [] : [{ s, reminder }];

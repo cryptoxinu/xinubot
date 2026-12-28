@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { METHODS } from '../../src/connectors/telegram/bot/methods.ts';
+import { chatRef } from '../../src/connectors/telegram/bot/store.ts';
+import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { refuses } from '../support/fake-telegram/bot-api.ts';
 import {
@@ -24,6 +26,7 @@ import {
   signs,
   telegramDesk,
   texts,
+  toLink,
 } from '../support/fake-telegram/desk.ts';
 import { tapSend } from '../support/mail-daemon.ts';
 import { UNDO_MS } from '../support/mail-desk.ts';
@@ -127,7 +130,7 @@ test('tg.service_delete: what is deleted in Telegram goes here too, and the line
     readFileSync(join(dataDir(d.root).root, 'ledger', 'revocations.jsonl'), 'utf8');
   assert.ok(ledger().includes(`tgd:${link.id}:${n}`));
   assert.doesNotMatch(ledger(), new RegExp(`canary|${idOf(LEE)}`, 'i'));
-  // A deletion in a chat of a connection that is not this one, or of what was never here, writes nothing.
+  // A deletion from another connection writes nothing.
   const other = api.delete(bot, 'con-other', LEE, stays);
   await quiet(x, bot);
   assert.deepEqual(texts(d), ['It was changed.']);
@@ -232,6 +235,169 @@ test('tg.group_leave: a group is left at once, with a line in the audit log befo
   api.add(bot, { id: -1_000_002, title: 'Left' }, 'left');
   await quiet(x, bot);
   assert.equal(api.count('leaveChat'), 2);
+});
+
+test('tg.away_at_start: after a day away nothing of what is kept is read or answered, until the service has answered once', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Canary of Lee.');
+  await d.stop();
+  api.isDown = true;
+  const y = await telegramDesk(
+    t,
+    { root: d.root, secrets: Object.fromEntries(d.mac.secrets), clockOff: 25 * HOUR },
+    x,
+  );
+  await y.d.thread();
+  const all = async (): Promise<string> =>
+    [
+      await given(y, 'chats', {}),
+      await given(y, 'search', { query: 'canary' }),
+      await history(y, link.id, LEE),
+    ].join();
+  assert.doesNotMatch(await all(), /Canary of Lee|Lee Moss/);
+  assert.deepEqual(notices(y.d), []);
+
+  api.isDown = false;
+  await y.d.waited(61_000);
+  await hears(y, link, KIM, 'Good morning.', { at: y.d.host.clock.now() });
+  assert.doesNotMatch(await all(), /Canary of Lee|Lee Moss/);
+  assert.equal(notices(y.d).length, 1);
+});
+
+test('tg.leave_waits: told to wait it leaves the group later, and says so only when it has', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  await d.thread();
+  const { bot } = await connectTelegram(x);
+  api.thenRefuses.set('leaveChat', [refuses(429, 'Too Many Requests', { retry_after: 20 })]);
+  api.add(bot, { id: -1_000_001, title: 'The crew' });
+  await until('it was asked', () => api.count('leaveChat') === 1);
+  await d.waited(10_000);
+  assert.deepEqual([notices(d), api.count('leaveChat')], [[], 1]);
+  await d.waited(11_000);
+  await quiet(x, bot);
+  assert.equal(api.count('leaveChat'), 2);
+  assert.deepEqual(
+    notices(d).map((n) => n.text),
+    ['Your bot was added to “The crew”. Xinu Bot left it.'],
+  );
+});
+
+test('tg.forget_chat: a chat that the owner forgets is in no list, no answer and no search any more, and begins anew when it writes', async (t) => {
+  const x = await telegramDesk(t);
+  const { d } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Canary of Lee about the harbor.');
+  await hears(x, link, KIM, 'Canary of Kim.');
+  const refs = [d.store.readTx((r) => chatRef(r, link.id, idOf(LEE)))];
+  const shown = await d.phone.call('GET', `/memory/search?places=1&refs=${refs.join()}`);
+  assert.match(JSON.stringify(shown), /The Telegram chat with Lee Moss/);
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length > 0);
+  const titles = d.rows('SELECT chat_title FROM telegram_messages').map((r) => r['chat_title']);
+  assert.deepEqual(titles, ['Kim Reed']);
+  assert.doesNotMatch(await given(x, 'chats', {}), /Lee Moss/);
+  assert.doesNotMatch(await given(x, 'search', { query: 'canary' }), /harbor|Lee Moss/);
+  assert.match(await history(x, link.id, LEE), /not_found|no such chat/);
+  await hears(x, link, LEE, 'Hello again.');
+  const again = await history(x, link.id, LEE);
+  assert.match(again, /Hello again/);
+  assert.doesNotMatch(again, /harbor/);
+});
+
+test('tg.zero_days: with nothing kept the words go when the work is over, and an hour later at the latest, also after a restart', async (t) => {
+  const x = await telegramDesk(t);
+  const { d } = x;
+  const link = await connectTelegram(x);
+  await hears(x, link, LEE, 'Of old.', { at: Date.now() - 91 * 24 * HOUR });
+  await hears(x, link, LEE, 'Of late.');
+  await d.waited(61_000);
+  await until('day 91 is gone', () => texts(d).length === 1);
+  d.store.tx((tx) =>
+    tx.prepare("UPDATE accounts SET config = json_set(config, '$.keepDays', 0) WHERE id = ?").run([link.id]),
+  );
+  await d.waited(30 * 60_000);
+  await quiet(x, link.bot);
+  assert.deepEqual(texts(d), ['Of late.']);
+  await d.stop();
+  const y = await telegramDesk(
+    t,
+    { root: d.root, secrets: Object.fromEntries(d.mac.secrets), clockOff: HOUR },
+    x,
+  );
+  await until('it is gone', () => texts(y.d)[0] === '');
+  const rows = y.d.rows('SELECT sender, chat_title FROM telegram_messages');
+  assert.deepEqual(
+    rows.map((r) => [r['sender'], r['chat_title']]),
+    [['', '']],
+  );
+});
+
+test('tg.tidy: what was signed for an account that is gone is cleared once, and not again the next day', async (t) => {
+  const x = await telegramDesk(t);
+  const { d } = x;
+  const { id } = await toLink(x, x.api.bot());
+  d.store.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([id]));
+  const ran = (): unknown =>
+    d.rows("SELECT last_run_at FROM system_jobs WHERE name = 'telegram.tidy'")[0]?.['last_run_at'];
+  const night = async (): Promise<unknown> => {
+    const before = ran();
+    d.store.tx((tx) =>
+      tx.prepare("UPDATE system_jobs SET next_due_at = 0 WHERE name = 'telegram.tidy'").run([]),
+    );
+    await d.waited(2 * 60_000);
+    await until('the night is over', () => ran() !== before);
+    return [
+      d.rows("SELECT * FROM policy_items WHERE key GLOB 'telegram.*' ORDER BY id"),
+      d.rows("SELECT * FROM host_rules WHERE key GLOB 'telegram.*'"),
+      d.rows('SELECT id, state FROM proposals ORDER BY id'),
+    ];
+  };
+  await night();
+  const left = "SELECT 1 FROM policy_items WHERE key GLOB 'telegram.*' AND state = 'in_force'";
+  assert.deepEqual(d.rows(left), []);
+  // Xinu Host has heard of it since.
+  d.store.tx((tx) => tx.prepare("UPDATE host_rules SET told = 1 WHERE key GLOB 'telegram.*'").run([]));
+  const first = await night();
+  assert.match(JSON.stringify(first), /"told":1/);
+  assert.deepEqual(await night(), first);
+});
+
+test('tg.search_ten: a search without a chat goes through the ten newest chats of all accounts together', async (t) => {
+  const x = await telegramDesk(t);
+  const links = [
+    await connectTelegram(x),
+    await connectTelegram(x, 'personal', { id: 5_000_002, first_name: 'Sam', last_name: 'Two' }),
+  ];
+  const begin = Date.now() - HOUR;
+  for (let n = 0; n < 14; n += 1) {
+    const link = links[n % 2] ?? assert.fail();
+    const chat = { id: 7_200_000 + n, first_name: `Friend ${n}` };
+    await hears(x, link, chat, 'About the garden.', { at: begin + n * 60_000 });
+  }
+  const told = await given(x, 'search', { query: 'garden', limit: 50 });
+  const found = new Set([...told.matchAll(/Friend (\d+)/g)].map((m) => Number(m[1])));
+  assert.deepEqual(
+    [...found].sort((a, b) => a - b),
+    Array.from({ length: 10 }, (_, n) => n + 4),
+  );
+});
+
+test('tg.long_signs: a message is cut by the characters that people see, and never within one', async (t) => {
+  const x = await telegramDesk(t);
+  const link = await connectTelegram(x);
+  const family = '👨‍👩‍👧';
+  await hears(x, link, LEE, family.repeat(3000));
+  const whole = await history(x, link.id, LEE);
+  assert.ok(whole.includes(family.repeat(3000)));
+  assert.doesNotMatch(whole, /cut\\*":\s*true/);
+  await hears(x, link, KIM, `${'é'.normalize('NFD').repeat(4001)}`);
+  const cut = await history(x, link.id, KIM);
+  assert.match(cut, /cut\\*":\s*true/);
+  assert.equal(cut.normalize('NFD').split('\u0301').length - 1, 4000);
 });
 
 test('tg.status_silent: a thousand messages and what is read of them leave no mark at the service, and cost no model', async (t) => {

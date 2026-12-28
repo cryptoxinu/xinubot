@@ -11,6 +11,7 @@ import type { Watch } from '../../src/scheduler/triggers/port.ts';
 import type { SqlDriver } from '../../src/store/index.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { ofRepository } from '../support/github-answers.ts';
 
 const repo = 'sample/project';
 const other = 'example/other';
@@ -102,6 +103,7 @@ function setup(
   const owner = { id: 7 };
   const sent: Ask[] = [];
   const answers: Got[] = [];
+  let known: Record<string, { id: number; defaultBranch: string }> = {};
   let state: string | null = null;
   /** The keys of the firings that wait or run. */
   const open: string[] = [];
@@ -126,7 +128,8 @@ function setup(
       sent.push(q);
       const answer = answers.shift();
       assert.ok(answer, 'unexpected call');
-      return Promise.resolve(answer);
+      const name = q.url.pathname.split('/').slice(2, 4).join('/');
+      return Promise.resolve(ofRepository(answer, known[name]?.id ?? 0));
     },
   };
   const borrowed: Watch<ByEvent>[] = [];
@@ -140,12 +143,9 @@ function setup(
       assert.equal(account, 'connection');
       assert.equal(w.space, 'work');
       assert.equal(end, signal);
-      return use({
-        client: new GitHubClient({ http, clock, repos }),
-        credentials,
-        owner,
-        repos: Object.fromEntries(repos.map((name, i) => [name, { id: 11 + i, defaultBranch: 'main' }])),
-      });
+      known = Object.fromEntries(repos.map((name, i) => [name, { id: 11 + i, defaultBranch: 'main' }]));
+      const client = new GitHubClient({ http, clock, repos: known });
+      return use({ client, credentials, owner, repos: known });
     },
   });
   return { clock, sent, answers, source, owner, commit, reader, borrowed, open };
@@ -331,8 +331,58 @@ test('github.source: a withdrawn request drops out at confirmation using the raw
   assert.equal(keys.length, 1);
   commit(next.state);
   assert.deepEqual(await source.confirm(w, keys, signal), { keys });
-  assert.deepEqual(await source.confirm(w, keys, signal), { keys: [] });
+  const found = await source.confirm(w, keys, signal);
+  assert.deepEqual(found.keys, []);
+  assert.equal(typeof found.learned, 'function', 'the withdrawal goes into the checkpoint');
   assert.ok(sent.every((q) => !q.signal.aborted));
+});
+
+test('github.source: what the confirmation learned of a withdrawal makes the next request count, beside all else', async () => {
+  const { source, answers, commit, clock } = setup(githubConfirm);
+  const w = watching({ what: 'review_asked' });
+  answers.push(reply([]), reply([pull(8)]));
+  const first = await source.poll(w, null, signal);
+  clock.set(300_000);
+  const { firings, state } = await source.poll(w, first.state, signal);
+  commit(state);
+  clock.set(60_000);
+  answers.push(reply({ ...pull(8), requested_reviewers: [] }));
+  const { learned } = await source.confirm(
+    w,
+    firings.map((f) => f.key),
+    signal,
+  );
+  const known = learned?.(restart(state)) ?? assert.fail('it has learned nothing');
+  assert.deepEqual(
+    { ...(known as JsonObject), position: null },
+    { ...(state as JsonObject), position: null },
+  );
+  clock.set(240_000);
+  // Between two looks it was taken back and asked for again.
+  answers.push(reply([pull(8)]), reply([pull(8)]));
+  assert.deepEqual((await source.poll(w, restart(state), signal)).firings, []);
+  const again = await source.poll(w, restart(known), signal);
+  assert.deepEqual(
+    again.firings.map((f) => [f.event?.['id'], f.event?.['request']]),
+    [[8, 2]],
+  );
+});
+
+test('github.source: a firing is named by its signed repository and its number, with nothing read', () => {
+  const { source, reader, sent } = setup();
+  const keys = [
+    'github:connection:7:11:run:8:2',
+    'github:connection:7:12:review:31:4:1:100',
+    'github:connection:7:99:run:8:2',
+    'github:other:7:11:run:8:2',
+    'anything',
+  ];
+  assert.deepEqual(source.names?.(reader, watching({ repos: [repo, other] }), keys), [
+    'https://github.com/sample/project/actions/runs/8/attempts/2',
+    'https://github.com/example/other/pull/4',
+  ]);
+  assert.deepEqual(source.names?.(reader, watching({ selection: null }), keys), []);
+  assert.deepEqual(sent, []);
 });
 
 test('github.source: a new arming keeps only the requests of open firings of its own member', async () => {

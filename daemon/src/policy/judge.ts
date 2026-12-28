@@ -14,7 +14,7 @@ import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
-import { isOrdered } from './ordered-share.ts';
+import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -44,9 +44,10 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
- * dispatch transaction can judge again. `grant`: which grant may answer the ask.
+ * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
+ * order of the owner would let it go.
  */
-export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
+export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
@@ -80,14 +81,17 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;
   const told = mayBeTold && !onFloor && doubt === null && coversDisclosureTo(c);
-  const isHeldBack = (): boolean =>
+  const isHeldBack =
+    !told &&
+    tight.disclosure !== 'ask' &&
     tight.carries &&
     !onFloor &&
-    isPromised(c, { ...start, tainted: tight.untrusted, conditions }) &&
-    !isOrdered(c);
+    isPromised(c, { ...start, tainted: tight.untrusted, conditions });
+  const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
+  const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
     tainted: tight.untrusted,
-    disclosure: !told && (tight.disclosure === 'ask' || isHeldBack()),
+    disclosure: !told && (tight.disclosure === 'ask' || (isHeldBack && !isAsTold)),
     conditions,
   };
   // What runs by itself, reaches others through a file, takes rows out online, or cannot be undone with full access, is
@@ -116,6 +120,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
+    ['order.owner', false, isAsTold],
   ];
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
@@ -146,6 +151,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
+      ...(order === null ? {} : { order }),
     },
     log,
     limited: match.limited,

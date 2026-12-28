@@ -11,6 +11,12 @@ import { askOf, vaultOwner } from '../support/vault-owner.ts';
 const WIFI = 'the wifi password at the cabin is quillmast7';
 const wrapOfPaper = (x: VaultLab): unknown =>
   x.g.rows("SELECT wrap FROM vault_keys WHERE recipient = 'recovery'")[0]?.['wrap'];
+/** What every device was told of who opens the vault. */
+const told = (x: VaultLab): unknown[] =>
+  x.g.rows("SELECT payload FROM events WHERE type = 'vault.openers' ORDER BY seq").map((r) => {
+    const { change } = JSON.parse(String(r['payload'])) as { change: string };
+    return change;
+  });
 const asJson = (v: object): JsonObject => v as JsonObject;
 
 test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host and lets it in', async (t) => {
@@ -22,7 +28,10 @@ test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host a
   await isTheirs(x, mac);
   const its = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip: new PairOfKeys() });
   x.mac.vault.signPubOf = (id) => [x.phone, mac].find((d) => d.id === id)?.sign.publicKey;
+  assert.deepEqual(told(x), ['new_key']);
   assert.deepEqual(await its.ask(), { opens: false });
+  assert.deepEqual(await its.ask(), { opens: false });
+  assert.deepEqual(told(x), ['new_key', 'asked'], 'the phone hears of it, and once');
   // Both see that it waits, and the owner's phone is not shut out by it.
   for (const d of [x.phone, mac]) assert.deepEqual((await d.call('GET', '/vault/items'))['asks'], [mac.id]);
   assert.equal((await x.phone.call('GET', '/vault/items'))['opens'], true);
@@ -36,9 +45,12 @@ test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host a
   const { deviceId: forDevice, ...wrap } = (await x.held()).letIn(mac.id, its.chip.pub);
   const body = { kind: 'vault_device' as const, ownerPub: x.owner.pub, forDevice, ...wrap };
   await x.phone.change('POST', '/vault/device', { authority: asJson(x.phone.own(body)) });
+  assert.deepEqual(told(x), ['new_key', 'asked', 'let_in'], 'the Mac hears that it may');
   assert.equal((await its.open(item?.id ?? ''))['password'], 'quillmast7');
   assert.equal((await mac.call('GET', '/vault/items'))['asks'], undefined);
   assert.deepEqual(await its.ask(), { opens: true });
+  await x.phone.change('POST', `/devices/${mac.id}/revoke`);
+  assert.deepEqual(told(x), ['new_key', 'asked', 'let_in', 'left']);
 });
 
 test('ask.forged: only the device itself asks for itself, and Xinu Host names none that it does not know', async (t) => {
@@ -99,6 +111,7 @@ test('restore.paper_only: with no device left the key that was typed from paper 
   });
   vault.paper = paper;
   assert.deepEqual(await x.mac.call('daemon.vault_opened', {}), { ok: true });
+  assert.deepEqual(told(x), ['new_key', 'let_in', 'left', 'asked', 'let_in']);
   assert.equal((await list(next))['opens'], true);
   assert.equal((await its.open(item?.id ?? ''))['password'], 'quillmast7');
   assert.equal(vault.paper, null);

@@ -11,6 +11,7 @@ import { developerTools } from '../../src/tools/shell/developer.ts';
 import { profile } from '../../src/tools/shell/profile.ts';
 import type { Job, MacSandbox } from '../../src/tools/shell/runner.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
+import { tryProfile } from '../../src/try/profile.ts';
 import { readerRules } from '../../src/web/fetch/page-process.ts';
 import { type Lab, ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 
@@ -130,6 +131,16 @@ test('other_processes.embedder', ON_MAC, async (t) => {
   assert.equal(await under(rules, file, pid), 'end\n');
 });
 
+test('other_processes.try', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [file, pid] = [lookIn(lab), await planted(t)];
+  const [door, way] = [join(lab.root, 'model.sock'), join(lab.root, 'gateway.sock')];
+  const places = { program: lab.files, data: lab.tmp, door, way };
+  const rules = `${tryProfile({ runtime: { program: PY, libraries: [] }, ...places })}
+    (allow file-read-metadata file-test-existence) (allow process-exec file-read* (subpath "${TOOLS}"))`;
+  assert.equal(await under(rules, file, pid), 'end\n');
+});
+
 /** The programs of the system ask in the same ways, some with rights of their own. */
 test('other_processes.system_tools', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
@@ -211,6 +222,8 @@ test('other_processes.canary', ON_MAC, async (t) => {
   );
   // One that can no longer ask proves nothing, and that is no pass.
   const { program } = ownRuntime();
-  for (const no of [`(deny process-exec (literal "${program}"))`, '(deny process-info*)'])
-    assert.deepEqual(await tried((rules) => `${rules}\n${no}`), ['blind'], no);
+  const none = (rules: string): string => `${rules}\n(deny process-exec (literal "${program}"))`;
+  // Taken out: a rule without a target takes back none that names one, on macOS 27.
+  const nobody = (rules: string): string => rules.replace('(allow process-info* (target same-sandbox))', '');
+  for (const blind of [none, nobody]) assert.deepEqual(await tried(blind), ['blind'], blind.name);
 });

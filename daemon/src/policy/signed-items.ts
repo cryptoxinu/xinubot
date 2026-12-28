@@ -321,6 +321,16 @@ export function ceilingOf(r: Reader, key: string): number | null {
   if (item === null || (isWidening(key) && item.trust !== 'in_force')) return null;
   return statedCeiling(item.value);
 }
+/** The number of the last event before this limit was signed: a message with a higher one came after it. */
+export const signedSeq = (r: Reader, key: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT seq FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get([key])?.['seq'] ?? 0,
+  );
 /** Whether more may be spent under this ceiling than under what counts now. */
 export function raises(r: Reader, key: string, ceilingMicro: number): boolean {
   const now = ceilingOf(r, key);

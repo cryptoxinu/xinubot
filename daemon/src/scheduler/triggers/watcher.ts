@@ -6,6 +6,7 @@ import { type Reader, isPaused } from '../../engine/rows.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { XinuError } from '../../errors.ts';
 import type { EventRow, Tx } from '../../store/index.ts';
+import { NONE } from '../../tools/labels.ts';
 import { type Automation, accountOf } from '../automation.ts';
 import type { Fire, TriggerHost } from '../module.ts';
 import { type Refusal, isBotThere, judge } from '../right.ts';
@@ -20,7 +21,14 @@ import {
   requireSource,
   watchOf,
 } from './kinds.ts';
-import type { FoundFiring, Look, SourceName, TriggerSource, Watch } from './port.ts';
+import {
+  type FoundFiring,
+  type Look,
+  type SourceName,
+  type TriggerSource,
+  type Watch,
+  findSource,
+} from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
 
 FAULT: defineFaultPoints('triggers', ['before_watch_move', 'amid_watch_move', 'after_watch_move']);
@@ -159,7 +167,8 @@ export class Watcher {
     let next = Infinity;
     for (const w of waiting) {
       const place = placeOf(w);
-      if (this.#work.has(place)) continue;
+      // One whose source is not here waits for it. That is no failure, and it goes on from its state then.
+      if (this.#work.has(place) || findSource(w.source) === null) continue;
       const wanted = this.#told.has(place) ? now : (w.nextAt ?? Infinity);
       const at = Math.max(wanted, this.#rests.get(place) ?? 0);
       if (at > now) next = Math.min(next, at);
@@ -279,7 +288,9 @@ export class Watcher {
   #moved(t: Tx, row: Watched, { firings, state, more, tells = [] }: Look): void {
     const x = this.#started(t, row, firings);
     if (x === null) return;
-    for (const text of tells) this.#host().holds.tell(t, x.s, SOURCE_SAYS, text);
+    // Such a line names what its source has read.
+    const from = labelsFrom(x.name, x.w, NONE);
+    for (const text of tells) this.#host().holds.tell(t, x.s, SOURCE_SAYS, text, undefined, from);
     FAULT: fault('amid_watch_move');
     const now = this.#host().p.clock.now();
     patchWatched(t, row, {
@@ -293,6 +304,9 @@ export class Watcher {
     // The answer of a look that took so long that it does not count any more is dropped, and found again.
     if (x.is !== 'ready') {
       this.#not(t, row, x);
+      // Only its state is another one: something was learned meanwhile. So it is looked at again, and at once.
+      const there = findWatched(t, row);
+      if (there?.arming === row.arming && there.state !== row.state) this.#told.add(placeOf(row));
       return null;
     }
     const { a, w, name } = x;
@@ -314,8 +328,12 @@ export class Watcher {
     const { holds, p } = this.#host();
     const now = p.clock.now();
     // Without a network nobody can look, and nothing is wrong with the source.
-    if (error instanceof XinuError && error.details?.['reason'] === 'offline')
-      return patchWatched(t, row, { nextAt: now + BACK_MS, failures: row.failures });
+    if (error instanceof XinuError && error.details?.['reason'] === 'offline') {
+      // A Slack workspace can be unreachable even while the rest of the network works.
+      // Let Health show persistent trouble without putting the automation on hold.
+      const failures = row.source === 'message:slack' ? Math.min(TOLD_AT, row.failures + 1) : row.failures;
+      return patchWatched(t, row, { nextAt: now + BACK_MS, failures });
+    }
     const failures = row.failures + 1;
     const back = Math.min(BACK_MS * 2 ** (failures - 1), LONGEST_BACK_MS);
     // The owner starts it again with a count that begins anew.

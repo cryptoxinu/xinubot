@@ -494,7 +494,7 @@ import XinuVerify
     let daemon = FakeDaemon()
     let workspace = try await Device(daemon, id: "dev_1").open()
     let pause = Mutation(kind: .other, route: "POST /pause")
-    await daemon.turn { $0.lostRoutes = ["/pause": 1000] }
+    await daemon.turn { $0.lostRoutes = ["/pause": .max] }
     await #expect(throws: NoWord()) {
       try await workspace.engine.now(pause, patience: .milliseconds(500))
     }
@@ -1201,19 +1201,24 @@ extension SyncEngine {
 
   /// The field was emptied, and the daemon holds a text that no stream told of. The refusal does not say who wrote it:
   /// what this device sent before stays away, and what the other one wrote comes in.
-  @Test(arguments: ["dev_1", "dev_2"])
-  func aRefusalBringsOnlyTheOtherTextBack(writer: DeviceId) async throws {
+  ///
+  /// An app that is just live puts what is unsent by itself, at a moment of its own. Whichever moment that is, the
+  /// daemon has its text already, so it refuses what comes.
+  @Test(arguments: ["dev_1", "dev_2"], [nil, 0, 1, 2])
+  func aRefusalBringsOnlyTheOtherTextBack(writer: DeviceId, ownPutAfter: Int?) async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
     await daemon.turn { $0.keepsStateQuiet = true }
-    try await workspace.store.type(unsent("sent"), in: thread)
-    try await workspace.store.type(unsent(""), in: thread)
     let stored = try JSONDecoder().decode(
       JSONValue.self, from: JSONEncoder().encode(unsent("sent")))
     await daemon.store("unsent:\(thread)", stored, writer)
     let expected = writer == "dev_1" ? "" : "sent"
-    // It can join a put of the app itself, which is just live.
+    for (number, text) in ["half", ""].enumerated() {
+      if ownPutAfter == number { await workspace.ownerState.putUnsent(thread) }
+      try await workspace.store.type(unsent(text), in: thread)
+    }
+    if ownPutAfter == 2 { await workspace.ownerState.putUnsent(thread) }
     await workspace.ownerState.putUnsent(thread)
     try await eventually("only the other text is back") {
       let composer = try await workspace.store.composer(thread)
@@ -1306,9 +1311,11 @@ extension SyncEngine {
   func opens(within time: Duration) { opensWithin = time }
 }
 
-func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
+func botMessage(
+  _ text: String, _ daemon: FakeDaemon, in talk: ThreadId = thread
+) async -> MessageRecord {
   MessageRecord(
-    id: await daemon.id("msg"), threadId: thread, role: .bot, source: .bot,
+    id: await daemon.id("msg"), threadId: talk, role: .bot, source: .bot,
     blocks: [.text(TextBlock(text: text))], origin: .agent, createdAt: Date().millis)
 }
 

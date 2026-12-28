@@ -5,10 +5,10 @@ import XinuDemo
 import XinuProtocol
 import XinuSigning
 import XinuStore
-import XinuSync
 
 @testable import XinuCards
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The Mac that is left alone, and a restart of it (L85b).
 @MainActor @Suite("host.page") struct HostPageTests {
@@ -99,7 +99,10 @@ import XinuSync
     let answer: HostAnswer = try await workspace.load("/host")
     #expect(answer.restart.state == .ready && !answer.restart.steps.isEmpty)
 
-    try await sign(OwnerAsk.resume, workspace)
+    // The owner's own word on a pause leaves the restart alone, and the sheet says so.
+    #expect(try await sign(OwnerAsk.resume, workspace) == FakeDaemon.heldByRestart)
+    #expect(await demo.daemon.settings.host.restart.state == .ready)
+    #expect(try await sign(OwnerAsk.noRestart, workspace) == nil)
     try await eventually("nothing is on its way") { workspace.news.macBackAt == nil }
   }
 
@@ -113,11 +116,39 @@ import XinuSync
     #expect(HostPage.symbol(try #require(answer.rows.first { $0.id == "clock" })) == "questionmark")
   }
 
-  private func sign(_ body: OwnerBody, _ workspace: Workspace) async throws {
+  @Test func whatIsNotKnownNeverLooksDone() {
+    var answer = FakeSettings.leftAlone
+    #expect(HostPage.look(answer) == .needs)
+    answer.next = nil
+    answer.rows[1].isChosen = true
+    #expect(HostPage.look(answer) == .waiting, "the clock was not read")
+    answer.rows[2].state = .right
+    #expect(HostPage.look(answer) == .done)
+    answer.rows = []
+    #expect(HostPage.look(answer) == .waiting)
+  }
+
+  @Test func anEmptyBatteryIsSaidInPlainWords() {
+    #expect(
+      LinkWords.emptied(.paused, at: 9)?.title == "The battery of your Mac is nearly empty")
+    for link in [LinkState.hostSilent(now), .daemonDown, .unreachable] {
+      #expect(
+        LinkWords.emptied(link, at: 9)?.title == "The battery of your Mac is probably empty")
+      #expect(LinkWords.emptied(link, at: nil) == nil)
+    }
+    for link in [LinkState.live, .noInternet, .connecting] {
+      #expect(LinkWords.emptied(link, at: 9) == nil)
+    }
+  }
+
+  /// Gives what the sheet says after it was taken.
+  @discardableResult
+  private func sign(_ body: OwnerBody, _ workspace: Workspace) async throws -> String? {
     let sheet = SigningModel(SigningItem(request: .owner(body), card: nil), workspace: workspace) {}
     await sheet.load()
     sheet.end(of: sheet.reading, isVisible: true)
     await sheet.sign()
     #expect(sheet.problem == nil)
+    return sheet.note
   }
 }

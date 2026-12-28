@@ -131,13 +131,14 @@ struct HouseSum: Equatable {
       return locked.isEmpty ? nil : locked.count == 1 ? "door locked" : "doors locked"
     }
     let (first, count) = (worry.parts[0], worry.parts.count)
+    let name = HouseWords.called(first)
     let many = "\(count) \(worry.parts.allSatisfy(\.isWay) ? "doors" : "things")"
     return switch worry.kind {
-    case .unsure, .blank: first.kind == .lock ? "check the lock" : "check \(first.name)"
+    case .unsure, .blank: first.kind == .lock ? "check the lock" : "check \(name)"
     case .jammed: "door jammed"
-    case .silent: count == 1 ? "\(first.name) is silent" : "\(many) are silent"
+    case .silent: count == 1 ? "\(name) is silent" : "\(many) are silent"
     case .open:
-      count == 1 ? "\(first.name) is \(first.isMoving ? "moving" : "open")" : "\(many) are open"
+      count == 1 ? "\(name) is \(first.isMoving ? "moving" : "open")" : "\(many) are open"
     case .unlocked: "door unlocked"
     }
   }

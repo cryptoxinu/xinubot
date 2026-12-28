@@ -226,6 +226,18 @@ export const OF_SPACE = {
     ...{ columns: ['rel_path', 'place', 'columns'], from: `sheet_links x ${NO_TALK}`, space: 'x.space' },
     ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
+  // Code with such a value in it does not run on: the system ends with that version.
+  system_versions: {
+    ...{ columns: ['manifest', 'files', 'given'], from: `system_versions x ${NO_TALK}`, space: 'x.space' },
+    at: 'x.created_at',
+    change: ({ t }, x) => void t.prepare('DELETE FROM system_versions WHERE rowid = ?').run([Number(x['n'])]),
+  },
+  system_runs: {
+    ...{ columns: ['as_of', 'because', 'rows', 'log'], from: `system_runs x ${NO_TALK}`, space: 'x.space' },
+    at: 'x.created_at',
+    change: ({ t }, x, swaps) =>
+      void rewrite(t, 'system_runs', x, ['as_of', 'because', 'rows', 'log'], swaps),
+  },
   entities: {
     columns: ['name', 'handles', 'card_names'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },

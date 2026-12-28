@@ -182,7 +182,8 @@ export class Held implements HeldFirings {
     )
       return null;
     const s = findAutomation(r, id);
-    if (s === null || (s.threadId !== null && !new Visibility(r, deviceId).thread(s.threadId)))
+    const seen = new Visibility(r, deviceId);
+    if (s === null || ![s.threadId, s.originThread].every((x) => x === null || seen.thread(x)))
       return 'This reminder does not come any more.';
     const { text, last } = this.#reminders.about(r, s);
     const name = text === null ? 'This reminder' : `“${text}”`;

@@ -17,7 +17,8 @@ import { threeModels } from '../support/three-models.ts';
 test('view.restore: the next turn gets both answers, their comparison and the advice note again', async (t) => {
   const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares(), by('main', 'Good.')]);
   const thread = await d.thread();
-  await d.ask(thread, `${QUESTION} Get a second opinion.`);
+  await d.ask(thread, QUESTION);
+  await d.ask(thread, 'Get a second opinion');
   await held(d);
   await settled(d);
   const view = await viewIn(d, thread);

@@ -90,6 +90,24 @@ private let laptop = """
       SystemPower.state(of: [silent])
         == HostPowerState(onMains: .null, hasBattery: .value(true), percent: .null))
   }
+
+  /// It is never taken for a Mac without a battery.
+  @Test func aSourceOfWhichNobodyKnowsWhatItIsLeavesEverythingUnknown() {
+    var unsaid = battery
+    unsaid.isPresent = nil
+    #expect(SystemPower.state(of: [unsaid]) == .unread)
+    unsaid = battery
+    unsaid.isInternal = nil
+    #expect(SystemPower.state(of: [unsaid]) == .unread)
+    let told = SystemPower.source(["Type": "InternalBattery", "Current Capacity": 50])
+    #expect(told.isPresent == nil && told.isInternal == true)
+  }
+
+  @Test func eachReadingHasAHigherNumberThanTheOneBefore() throws {
+    let numbers = (0..<100).map { _ in SystemPower.numbered { .unread }.n ?? 0 }
+    #expect(numbers.first.map { $0 > 0 } == true)
+    #expect(zip(numbers, numbers.dropFirst()).allSatisfy(<))
+  }
 }
 
 private final class PlayedPower: PowerReading {

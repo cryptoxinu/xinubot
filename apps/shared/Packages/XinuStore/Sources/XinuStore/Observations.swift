@@ -87,6 +87,8 @@ public struct ThreadContent: Sendable, Equatable {
   public var notes: [EventFrame] = []
   /// A `run.leg` for each part of long work that is over, oldest first.
   public var legs: [EventFrame] = []
+  /// Acts that are done and that a message of the owner had ordered, oldest first.
+  public var orders: [OwnersOrder] = []
   /// The last event of this thread, which a read mark names.
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
@@ -98,6 +100,23 @@ public struct ThreadContent: Sendable, Equatable {
 
   /// All that is shown, oldest first.
   public var all: [MessageRecord] { earlier + messages }
+}
+
+/// An act that went out by the owner's own order, with what says so.
+public struct OwnersOrder: Sendable, Equatable {
+  public let action: ActionId
+  /// When it was done.
+  public let at: Millis
+  public let text: String
+  /// Nil when it is not on this device, or not any more.
+  public let message: MessageRecord?
+  /// Messages from that one to the end, zero when gone. Beyond the page and its lookahead,
+  /// nil until the caller asks the store on a tap.
+  public let back: Int?
+
+  public init(action: ActionId, at: Millis, text: String, message: MessageRecord?, back: Int?) {
+    (self.action, self.at, self.text, self.message, self.back) = (action, at, text, message, back)
+  }
 }
 
 /// Prepare can return before sync catches up. A later card may no longer name its proposal.
@@ -165,15 +184,16 @@ extension Store {
           (try? decoded(Roster.self, encoded(entry.value))) ?? content.roster
       }
       let threads: [ThreadRecord] = try rows(db, "SELECT opened(json) FROM threads")
-      // A run that is over is not among what a new device is given, but the words that began it are.
+      // A run that is over is not among what a new device is given, but the words that began it are. There are few asides
+      // and many messages, and SQLite does not know that: CROSS JOIN makes it begin with the asides (each by its index).
       let asides = try Set(
         ThreadId.fetchAll(
           db,
           sql: """
-            SELECT r.thread_id FROM asides a JOIN runs r ON r.id = a.run_id
+            SELECT r.thread_id FROM asides a CROSS JOIN runs r ON r.id = a.run_id
             WHERE r.thread_id != a.thread_id
             UNION
-            SELECT m.thread_id FROM asides a JOIN messages m ON m.run_id = a.run_id
+            SELECT m.thread_id FROM asides a CROSS JOIN messages m ON m.run_id = a.run_id
             WHERE m.thread_id != a.thread_id
             """))
       let all = try threads.map { thread in
@@ -245,6 +265,19 @@ extension Store {
 
   public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
     try await db.read { try content(id, limit: limit, $0) }
+  }
+
+  /// Only a jump to an older order needs to count past the page. A message removed since
+  /// the tap or belonging to another thread gives zero.
+  public func messagesBack(to message: MessageId, in thread: ThreadId) async throws -> Int {
+    try await db.read { db in
+      try Int.fetchOne(
+        db,
+        sql: """
+          SELECT count(*) FROM messages WHERE thread_id = ?1 AND position >= (
+            SELECT position FROM messages WHERE id = ?2 AND thread_id = ?1)
+          """, arguments: [thread, message]) ?? 0
+    }
   }
 
   public func card(_ id: CardId) async throws -> CardRecord? {
@@ -370,7 +403,9 @@ extension Store {
     return count
   }
 
-  /// Ends quietly when the store closes, as it does when the phone locks.
+  /// Ends quietly when the store closes, as it does when the phone locks. A single look that fails ends nothing: when a
+  /// task is cancelled while it writes, SQLite can break off the look that follows that write. It begins anew then, with
+  /// what holds now, or the screen would stay as it was for as long as it is open.
   func stream<T: Sendable & Equatable>(
     _ fetch: @escaping @Sendable (Database) throws -> T
   ) -> AsyncStream<T> {
@@ -378,14 +413,26 @@ extension Store {
       of: T.self, bufferingPolicy: .bufferingNewest(1))
     let observation = ValueObservation.tracking(fetch).removeDuplicates()
     let task = Task { [db] in
-      do {
-        for try await value in observation.values(in: db) { continuation.yield(value) }
-      } catch {}
+      var last: T?
+      var failures = 0
+      while failures < Self.looksInVain, !Task.isCancelled {
+        do {
+          for try await value in observation.values(in: db) {
+            failures = 0
+            if value != last { continuation.yield(value) }
+            last = value
+          }
+          break
+        } catch { failures += 1 }
+      }
       continuation.finish()
     }
     continuation.onTermination = { _ in task.cancel() }
     return stream
   }
+
+  /// So often in a row nothing can be read before a store counts as closed.
+  private static let looksInVain = 3
 }
 
 /// The steps of SQLite's machine. They are the same on every computer, however busy it is. Each statement counts by whole
@@ -509,6 +556,7 @@ private func content(
     WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL ORDER BY seq DESC LIMIT \(mostLegs)
     """, [id])
   content.legs = legs.reversed()
+  content.orders = try orders(id, newest: messages, db, cache)
   if !notes.isEmpty {
     content.notes = try rows(
       """
@@ -524,6 +572,44 @@ private func content(
 
 /// Work of a day has a few dozen parts.
 private let mostLegs = 200
+/// An act has up to four events, so these are the last hundred or more. Each has to be opened to see what it says.
+private let mostActEvents = 400
+
+private func orders(
+  _ id: ThreadId, newest: [MessageRecord], _ db: Database, _ cache: ThreadCache
+) throws -> [OwnersOrder] {
+  let done: [EventFrame] = try Row.fetchAll(
+    db,
+    sql: """
+      SELECT 'event ' || seq AS id, decoded FROM (
+        SELECT seq, opened(json) AS decoded FROM events
+        WHERE thread_id = ? AND type = 'action.state' AND json IS NOT NULL
+        ORDER BY seq DESC LIMIT \(mostActEvents))
+      WHERE decoded ->> '$.payload.state' = 'confirmed'
+        AND decoded ->> '$.payload.ordered.text' IS NOT NULL
+      ORDER BY seq
+      """, arguments: [id]
+  ).map { try cache.record($0["id"], $0["decoded"]) }
+  guard !done.isEmpty else { return [] }
+  // The page query already read one extra message to decide whether there is more.
+  var offsets: [MessageId: Int] = [:]
+  for (index, message) in newest.enumerated() { offsets[message.id] = index }
+  return try done.compactMap { event in
+    guard case .actionState(let act) = event.payload, let ordered = act.ordered else { return nil }
+    if let index = offsets[ordered.messageId] {
+      return OwnersOrder(
+        action: act.actionId, at: event.at, text: ordered.text, message: newest[index],
+        back: index + 1)
+    }
+    let message: MessageRecord? = try Row.fetchOne(
+      db, sql: "SELECT id, opened(json) AS json FROM messages WHERE id = ? AND thread_id = ?",
+      arguments: [ordered.messageId, id]
+    ).map { try cache.record($0["id"], $0["json"]) }
+    return OwnersOrder(
+      action: act.actionId, at: event.at, text: ordered.text, message: message,
+      back: message == nil ? 0 : nil)
+  }
+}
 
 /// Puts before a thread what was said in those that it goes on from, as far as there is room and as this device has it.
 /// One before another is looked at only when nothing between the two is missing.

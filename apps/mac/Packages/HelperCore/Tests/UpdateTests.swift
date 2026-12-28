@@ -50,6 +50,8 @@ private struct Bench {
   final class Made: Sendable {
     let changes = Mutex<[UpdateDesk.Change]>([])
     let startsAtLogin = Mutex(true)
+    /// The Mac sleeps for so long while macOS is asked for the login item.
+    let sleeps = Mutex(0.0)
   }
   let image = Data("a build".utf8)
   var release: ReleaseEntry
@@ -69,7 +71,10 @@ private struct Bench {
         state: host.state, placer: placer, clock: host.clock, version: "1.0.0",
         bundleId: "org.example.host", repository: "example/xinubot", staging: folder,
         tryBuild: tryBuild, layer: layer,
-        startsAtLogin: { made.startsAtLogin.withLock { $0 } },
+        startsAtLogin: { [clock = host.clock] in
+          clock.advance(made.sleeps.withLock { $0 })
+          return made.startsAtLogin.withLock { $0 }
+        },
         macos: { .init(majorVersion: 27, minorVersion: 1, patchVersion: 0) }))
     desk.changes { change in made.changes.withLock { $0.append(change) } }
     try host.add(phone)
@@ -101,10 +106,12 @@ private struct Bench {
   }
 
   /// Why it was refused; nil when it was not.
-  func order(_ authority: OwnerSigned, _ release: ReleaseEntry? = nil) async -> String? {
+  func order(
+    _ authority: OwnerSigned, _ release: ReleaseEntry? = nil, until: Int? = nil
+  ) async -> String? {
     await why(
       .systemUpdateOrder,
-      UpdateOrderParams(authority: authority, release: release ?? self.release))
+      UpdateOrderParams(authority: authority, release: release ?? self.release, until: until))
   }
   func ordered() async throws -> String? {
     let said = try await desk.answer(.systemUpdateState, .object([:]))
@@ -139,6 +146,27 @@ private struct Bench {
     // One word, one install.
     #expect(await b.install() == "not_signed")
     #expect(b.made.changes.withLock { $0.count } == 1)
+  }
+
+  /// The daemon has looked at the clock before it asks. The Mac may sleep after that, also in the middle of our answer.
+  @Test func afterTheEndOfTheNightNothingBegins() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    let night = { b.host.clock.millis() + 60 * 60 * 1000 }
+    let end = night()
+    #expect(await b.order(try b.word(), until: end) == nil)
+    #expect(await b.verify() == nil)
+    #expect(await b.install() == nil)
+    #expect(
+      b.made.changes.withLock { $0 } == [.place(digest: b.release.sha256, until: end)])
+
+    #expect(await b.order(try b.word(), until: night()) == nil)
+    #expect(await b.verify() == nil)
+    b.made.sleeps.withLock { $0 = 60 * 60 }
+    #expect(await b.install() == "no_quiet")
+    #expect(b.made.changes.withLock { $0.count } == 1)
+    // That word is spent.
+    #expect(await b.install() == "not_signed")
   }
 
   /// What is signed for tonight waits here, and the daemon asks whether it still counts (R-568).
@@ -418,7 +446,13 @@ private struct Bench {
           } else {
             method = .systemUpdateOrder
             let laid = entry.merging(step.object("release")) { $1 }
-            params = .object(["authority": try jsonValue(word), "release": .object(laid)])
+            var order: [String: JSONValue] = [
+              "authority": try jsonValue(word), "release": .object(laid),
+            ]
+            if case .integer(let seconds)? = step["night"] {
+              order["until"] = .integer(Int64(b.host.clock.millis()) + seconds * 1000)
+            }
+            params = .object(order)
           }
         }
         do {

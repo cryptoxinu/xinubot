@@ -10,6 +10,7 @@ import { XinuError } from '../../src/errors.ts';
 import type { Watch } from '../../src/scheduler/triggers/port.ts';
 import { type Ask, type Got, tooLarge } from '../../src/web/http.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { ofRepository } from '../support/github-answers.ts';
 
 type Kind = 'failure' | 'timed_out' | 'pulls';
 type Answer = (name: string, kind: Kind, page: number, etag: unknown) => Got | Error | undefined;
@@ -86,7 +87,8 @@ function setup(
       const q = { name, kind, page, etag };
       sent.push(q);
       const empty = kind === 'pulls' ? [] : { workflow_runs: [], total_count: 0 };
-      const got = answer(name, kind, page, etag) ?? reply(empty);
+      const said = answer(name, kind, page, etag) ?? reply(empty);
+      const got = said instanceof Error ? said : ofRepository(said, repos.indexOf(name) + 1);
       const { promise, resolve, reject } = Promise.withResolvers<Got>();
       const arrive = () => (got instanceof Error ? reject(got) : resolve(got));
       const ms = takes(q);
@@ -118,7 +120,7 @@ function setup(
   const look = async (c: Credentials = credentials) => {
     sent.length = 0;
     now += every;
-    const client = new GitHubClient({ http, clock, repos });
+    const client = new GitHubClient({ http, clock, repos: watch.repos });
     const found = await poll(w, { client, credentials: c, owner, repos: watch.repos }, watch, state, now);
     state = JSON.parse(JSON.stringify(found.state)) as Json;
     return { ...found, asked: [...sent] };
@@ -504,18 +506,66 @@ test('github.poll: a repository that is not shown is told of once, and a review 
   );
 });
 
-test('github.poll: a list that is never seen whole is told of once, after a day of looks', async () => {
+test('github.poll: a list that is never seen whole is told of once, after a day by the clock', async () => {
   const [name = '', other = ''] = names(2);
-  const { look } = setup([name, other], reviewsOnly, (repo, _kind, page) =>
-    repo === name ? reply([{ ...pull(page), created_at }], next) : undefined,
-  );
-  const said: [number, string][] = [];
-  for (let n = 1; n <= 600; n++) {
-    const { tells = [], gaps } = await look();
-    said.push(...tells.map((text): [number, string] => [n, text]));
-    assert.deepEqual(gaps, [name]);
+  // Every five minutes, and on a Mac that sleeps most of the time.
+  for (const [every, looks, at] of [
+    [300_000, 600, 289],
+    [7_200_000, 30, 13],
+  ] as const) {
+    const { look } = setup(
+      [name, other],
+      reviewsOnly,
+      (repo, _kind, page) => (repo === name ? reply([{ ...pull(page), created_at }], next) : undefined),
+      () => 0,
+      every,
+    );
+    const said: [number, string][] = [];
+    for (let n = 1; n <= looks; n++) {
+      const { tells = [], gaps } = await look();
+      said.push(...tells.map((text): [number, string] => [n, text]));
+      assert.deepEqual(gaps, [name]);
+    }
+    assert.deepEqual(
+      said.map(([n]) => n),
+      [at],
+    );
+    assert.match(said[0]?.[1] ?? '', /not seen everything that is on the lists of example\/p0\./);
   }
-  assert.equal(said.length, 1);
-  assert.equal(said[0]?.[0], 288);
-  assert.match(said[0]?.[1] ?? '', /not seen everything that is on the lists of example\/p0\./);
+});
+
+test('github.poll: a gap of more than a day is told also when it ends with the look that finds it', async () => {
+  let isBusy = true;
+  const { look } = setup(
+    names(1),
+    reviewsOnly,
+    (_name, _kind, page) => (isBusy ? reply([{ ...pull(page), created_at }], next) : undefined),
+    () => 0,
+    90_000_000,
+  );
+  assert.deepEqual((await look()).tells, []);
+  isBusy = false;
+  const { tells = [], gaps } = await look();
+  assert.equal(tells.length, 1);
+  assert.deepEqual(gaps, []);
+  assert.deepEqual((await look()).tells, []);
+});
+
+test('github.poll: requests beyond the room wait on the list at GitHub, and each is found once there is room', async () => {
+  // Twenty repositories, so that five requests of each may wait at once.
+  const repos = names(20);
+  const asked = [1, 2, 3, 4, 5, 6, 7].map((id) => ({ ...pull(id), created_at }));
+  let isAsked = false;
+  const { look } = setup(repos, reviewsOnly, (name, _kind, _page, etag) => {
+    if (name !== repos[0]) return undefined;
+    const tag = isAsked ? '"asked"' : '"none"';
+    return etag === tag ? reply(null, {}, 304) : reply(isAsked ? asked : [], { etag: tag });
+  });
+  await look();
+  isAsked = true;
+  const idsOf = async () => (await look()).firings.map((f) => f.event?.['id']);
+  assert.deepEqual(await idsOf(), [1, 2, 3, 4, 5]);
+  // Nothing has changed at GitHub by then, and still the others are found.
+  assert.deepEqual(await idsOf(), [6, 7]);
+  assert.deepEqual(await idsOf(), []);
 });

@@ -25,7 +25,7 @@ import { XinuError } from '../errors.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import type { InboxItems } from '../gateway/ports.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
-import { requireSeen } from '../gateway/seen.ts';
+import { changedSince, requireSeen } from '../gateway/seen.ts';
 import type { OwnerAuthority } from '../policy/index.ts';
 import { spacesOf } from '../policy/settings.ts';
 import type { CallContext } from '../ports.ts';
@@ -43,7 +43,8 @@ import type { ReminderRows } from './reminder-form.ts';
 import { type ReminderWords, reminderParams } from './reminder-job.ts';
 import type { MoreAsked, ReminderEdit, Reminders } from './reminders.ts';
 import { isOurs } from './right.ts';
-import { type Stored, findAutomation } from './rows.ts';
+import { type Stored, findAutomation, placeFor, readStored } from './rows.ts';
+import { tagOf } from './tag.ts';
 import { upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
 import { type PreparedAutomation, prepared } from './triggers/prepare.ts';
@@ -96,9 +97,14 @@ export function mountScheduler(o: RouteParts): void {
     const s = findAutomation(r, idOf(params));
     return s === null || !isShown(new Visibility(r, c.deviceId), s) ? hidden('automation') : s;
   }
-  /** Both numbers: a version that waited can be approved elsewhere without being another one. */
-  const seenBy = ({ seen }: Pick<AutomationRunRequest, 'seen'>, s: Stored): Stored => {
-    requireSeen(seen, { version: s.version, approvedVersion: s.approvedVersion ?? undefined });
+  /**
+   * The tag, which names one routine as it stands. An app that sends none is held to both numbers: a version that waited
+   * can be approved elsewhere without being another one.
+   */
+  const seenBy = (t: Tx, { seen }: Pick<AutomationRunRequest, 'seen'>, s: Stored): Stored => {
+    const now = { version: s.version, approvedVersion: s.approvedVersion ?? undefined };
+    if (seen?.tag !== undefined && seen.tag !== tagOf(p, t, s)) throw changedSince(now);
+    requireSeen(seen, now);
     return s;
   };
   const asked = (bot: string, c: CallContext): Asked => ({
@@ -122,7 +128,7 @@ export function mountScheduler(o: RouteParts): void {
       const shows = (s: Stored): boolean => isShown(seen, s);
       const resting = restingOf(t, versions, shows);
       return ok({
-        automations: viewsOf(p, t, versions, { shows }),
+        automations: viewsOf(p, t, versions, { shows, sees: (id) => seen.thread(id) }),
         ...(resting.length === 0 ? {} : { resting }),
       });
     },
@@ -131,32 +137,39 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput<AutomationPutRequest>, AutomationPutAnswer>('PUT /automations/{bot}/{slug}', {
     prepare: ({ body }) => prepared(p.clock, readAutomation(body.automation)),
     handle(t, { params, body }, c, found) {
-      const id = idOf(params);
-      const { a, recheck } = found as PreparedAutomation;
+      const { a: given, recheck } = found as PreparedAutomation;
       recheck(t);
-      if (a.slug !== id.slug)
+      if (given.slug !== idOf(params).slug)
         throw new XinuError('invalid_argument', 'the short name is another', { field: 'automation.slug' });
-      const there = findAutomation(t, id) === null ? 0 : named(t, params, c).version;
+      const seen = new Visibility(t, c.deviceId);
+      const id = placeFor(t, idOf(params), (s) => isShown(seen, s));
+      // What was there when the change began is not this device's to see any more.
+      if (id.slug !== given.slug && (body.baseVersion ?? 0) > 0) return hidden('automation');
+      const a = { ...given, slug: id.slug };
+      const there = findAutomation(t, id);
+      const { baseTag, baseVersion } = body;
+      const now = { version: there?.version ?? 0 };
       // Another device was faster. Its version stands, and the owner decides with both before them.
-      requireSeen(body.baseVersion === undefined ? undefined : { version: body.baseVersion }, {
-        version: there,
-      });
+      if (baseTag !== undefined && (there === null || baseTag !== tagOf(p, t, there)))
+        throw changedSince(now);
+      requireSeen(baseVersion === undefined ? undefined : { version: baseVersion }, now);
       if (a.job?.runner === 'reminder')
         throw new XinuError('invalid_argument', 'a reminder has a route of its own', {
           field: 'automation.job',
         });
       // What the owner writes themself is given by them.
-      const given = addressesOf(a).map((url) => ({ url, from: 'owner' }));
-      const done = versions.propose(t, a, { ...asked(id.bot, c), given, isSave: true });
+      const addresses = addressesOf(a).map((url) => ({ url, from: 'owner' }));
+      const done = versions.propose(t, a, { ...asked(id.bot, c), given: addresses, isSave: true });
       const { free, ref, proposalId } = done;
-      return ok({ free, ref, ...(proposalId === undefined ? {} : { proposalId }) });
+      const tag = tagOf(p, t, readStored(t, id));
+      return ok({ free, ref, tag, ...(proposalId === undefined ? {} : { proposalId }) });
     },
     after,
   });
 
   mount<RouteInput<AutomationStateRequest>, Json>('POST /automations/{bot}/{slug}/state', {
     handle(t, { params, body }, c) {
-      const s = seenBy(body, named(t, params, c));
+      const s = seenBy(t, body, named(t, params, c));
       if (body.state === 'pause') holds.add(t, s, 'owner');
       else versions.disable(t, s, 'disabled');
       return ok({ bot: s.bot, slug: s.slug, state: body.state });
@@ -166,7 +179,7 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput<AutomationRunRequest>, AutomationRunAnswer>('POST /automations/{bot}/{slug}/run', {
     handle(t, { params, body }, c) {
-      const s = seenBy(body, named(t, params, c));
+      const s = seenBy(t, body, named(t, params, c));
       const why = whyNotNow(p, t, s);
       if (why !== null) throw new XinuError('conflict', why, { reason: 'not_now' });
       const key = `n:${body.clientOpId}`;

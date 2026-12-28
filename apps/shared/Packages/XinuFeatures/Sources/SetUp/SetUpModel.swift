@@ -24,17 +24,16 @@ final class SetUpModel {
 
   /// A key may be allowed without the statement that its company does not train, and then gets only what is public. It
   /// is the reason that no bot answers in a space where nothing else has the statement either. A plan is not allowed
-  /// without it, and the list of the sign-ins says so.
+  /// without it, and the list of the sign-ins says so. One that is paused, lost or has failed answers nobody, whatever was
+  /// said of it.
   static func unconfirmed(in signIns: [ModelSignIn]) -> ModelSignIn? {
+    let answering = signIns.filter { $0.state == .works || $0.state == .limit }
     let confirmed = Set(
-      signIns.flatMap { signIn in
+      answering.flatMap { signIn in
         let open = Set(onlyPublic(signIn))
         return (signIn.spaces ?? []).filter { !open.contains($0) }
       })
-    return signIns.first {
-      $0.paid == .use && ($0.state == .works || $0.state == .limit)
-        && !confirmed.isSuperset(of: onlyPublic($0))
-    }
+    return answering.first { $0.paid == .use && !confirmed.isSuperset(of: onlyPublic($0)) }
   }
 
   /// The spaces for which the statement is missing. An older daemon says only whether each of them has it.

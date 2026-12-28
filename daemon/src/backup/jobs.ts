@@ -63,6 +63,8 @@ export interface BackupsParts {
   test: () => LightTest | null;
   /** The state of the ledger, for the screens. */
   ledger: () => string;
+  /** Whether a test may begin by itself now. */
+  mayTest?: () => boolean;
   /** After each run. `why`: it did not work. */
   ran?: (done: RunResult | null, why?: string) => Promise<void>;
 }
@@ -95,7 +97,7 @@ export class Backups {
       await this.#p.ran?.(done);
       // What had not opened was sent again or may open now, which is worth a look.
       const why = this.#p.store().readTx((r) => testFailure(r));
-      if (done.mended || (why !== null && NOT_READ.includes(why))) this.beginTest();
+      if (done.mended || (why !== null && NOT_READ.includes(why))) this.#testAfter();
       return done;
     } catch (e) {
       const why = whyOf(e);
@@ -107,6 +109,10 @@ export class Backups {
     } finally {
       this.#say();
     }
+  }
+  /** By itself. While it may not begin, the test of the week looks at the same set. */
+  #testAfter(): void {
+    if (this.#p.mayTest?.() !== false) this.beginTest();
   }
   #last(): Why | null {
     return this.#p.store().readTx((r) => lastFailure(r)) as Why | null;
@@ -499,17 +505,21 @@ export class Backups {
     return this.#p.runner.olderSets();
   }
   /**
-   * The sets that hold what came at `since` and is removed now, and when they go (L81, rule 34); null: none does. A set
-   * knows its time to the second, so one of the same second counts: rather one too many than one that nobody names.
+   * The sets that hold what came at `since` and is removed now (L81, rule 34); null: none does. They go at `goBy` at the
+   * earliest, and only once a newer one without it was read back, which takes a disk that is there. A set knows its time
+   * to the second, so one of the same second counts: rather one too many than one that nobody names.
    */
-  holding(since: number): { sets: number[]; goBy: number } | null {
+  holding(since: number): { sets: number[]; goBy: number; isAway?: true } | null {
     const { runner, clock } = this.#p;
     const sets = runner
       .sets()
       .filter((s) => s.at + 1000 > since && runner.isKnown(s.name))
       .map((s) => s.at)
       .toReversed();
-    return sets.length === 0 ? null : { sets, goBy: clock.now() + STALE_MS };
+    const isAway = NOT_READ.includes(this.#last() ?? '');
+    return sets.length === 0
+      ? null
+      : { sets, goBy: clock.now() + STALE_MS, ...(isAway ? { isAway: true as const } : {}) };
   }
   /** Rule 40, for the guard of L20a. */
   mayConnect(): NotYet | null {

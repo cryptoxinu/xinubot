@@ -18,7 +18,14 @@ import { RESULTS } from './delivery.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { type GateInput, type GateOutput, registerGate } from './registries.ts';
-import { type Occurrence, type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
+import {
+  type Occurrence,
+  type Stored,
+  audienceOf,
+  automationsWhere,
+  findAutomation,
+  occurrencesWhere,
+} from './rows.ts';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -114,6 +121,9 @@ export async function askSections(p: Parts, spaces: readonly string[] = SPACES):
 }
 const tooLong = (name: string): XinuError => new XinuError('timeout', `the section ${name} took too long`);
 
+/** Every device sees the morning card, so what one talk alone had asked for is not on it, nor that it is missing. */
+const isShared = (r: Reader, s: Stored): boolean => audienceOf(r, s) === 'space';
+
 interface Gathered {
   s: Stored;
   a: Automation;
@@ -135,7 +145,7 @@ function gatheredIn(p: Parts, r: Reader): Gathered[] {
     .flatMap((x) => {
       const id = { bot: String(x['bot']), slug: String(x['automation']) };
       const [s, a] = [findAutomation(r, id), inForce(p, r, id)];
-      if (s === null || a?.delivery.notify !== 'brief') return [];
+      if (s === null || a?.delivery.notify !== 'brief' || !isShared(r, s)) return [];
       const card = {
         ...{ id: String(x['id']), kind: String(x['kind']), body: JSON.parse(String(x['body'])) as Json },
         fallback: x['fallback'] === null ? null : String(x['fallback']),
@@ -218,7 +228,10 @@ function gatheredBy(r: Reader, card: CardRecord, item: string): { bot: string; s
 export function isGathering(p: Parts, r: Reader, dueAt: number): boolean {
   return occurrencesWhere(r, "state IN ('due', 'running') AND due_at > ? AND due_at <= ?", [
     ...[dueAt - FRESH_MS, dueAt],
-  ]).some((o) => inForce(p, r, o)?.delivery.notify === 'brief');
+  ]).some((o) => {
+    const s = findAutomation(r, o);
+    return s !== null && isShared(r, s) && inForce(p, r, o)?.delivery.notify === 'brief';
+  });
 }
 
 /** What should have come and did not, in one line (rule 44). */
@@ -227,7 +240,7 @@ function missingFrom(p: Parts, r: Reader, since: number, now: number, sections: 
   let labels = NONE;
   for (const s of automationsWhere(r, 'enabled = 1')) {
     const a = inForce(p, r, s);
-    if (a?.delivery.notify !== 'brief') continue;
+    if (a?.delivery.notify !== 'brief' || !isShared(r, s)) continue;
     const last = occurrencesWhere(
       r,
       "bot = ? AND automation = ? AND state <> 'coalesced' AND due_at > ? AND due_at <= ?",
@@ -274,24 +287,31 @@ export function composeBrief(
   const now = p.clock.now();
   const from = morning === null ? now - DAY_MS : lastOf(r, morning.s, now);
   const items: DigestItem[] = [];
+  const gaps: DigestCard['range']['gaps'] = [];
   const takes: string[] = [];
   let labels = NONE;
   let leftOut = 0;
-  const add = (found: readonly DigestItem[], of: Labels, card?: string): void => {
+  const add = (found: readonly DigestItem[], of: Labels, card?: Gathered['card']): void => {
     const fits = found.slice(0, Math.max(0, MOST_ITEMS - items.length));
     leftOut += found.length - fits.length;
-    if (fits.length > 0) labels = unionLabels(labels, of);
+    const source = card?.kind === 'digest' ? (card.body as unknown as DigestCard) : null;
+    if (source !== null) {
+      leftOut += source.leftOut;
+      gaps.push(...source.range.gaps);
+    }
+    if (fits.length > 0 || (source !== null && (source.leftOut > 0 || source.range.gaps.length > 0)))
+      labels = unionLabels(labels, of);
     items.push(...fits);
     // One that did not fit whole stays where it is.
-    if (card !== undefined && fits.length === found.length) takes.push(card);
+    if (card !== undefined && fits.length === found.length) takes.push(card.id);
   };
   if (morning !== null)
     for (const card of cardsBy(r, own))
-      add(itemsOf(r, { ...morning, card }, heading(morning.s.space, morning.a.name)), card.labels, card.id);
+      add(itemsOf(r, { ...morning, card }, heading(morning.s.space, morning.a.name)), card.labels, card);
   const gathered = gatheredIn(p, r);
   for (const space of SPACES) {
     for (const g of gathered.filter((x) => x.s.space === space))
-      add(itemsOf(r, g, heading(space, g.a.name)), g.card.labels, g.card.id);
+      add(itemsOf(r, g, heading(space, g.a.name)), g.card.labels, g.card);
     for (const x of sections.found.filter((y) => y.space === space))
       add(
         x.items.map((i) => ({ ...i, section: heading(space, x.name) })),
@@ -309,12 +329,13 @@ export function composeBrief(
       ],
       missing.labels,
     );
-  const isQuiet = items.length === 0;
+  const isQuiet = items.length === 0 && leftOut === 0 && gaps.length === 0;
   const away = awayItem(r);
   if (away !== null) add([away.item], away.labels);
   add(morningItems(r), NONE);
   const title = isQuiet ? 'Nothing needs you' : dayWords(now, ownerZone(r));
-  return { card: { title, range: { from, to: now, gaps: [] }, leftOut, items }, labels, takes };
+  const range = { from: gaps.reduce((at, g) => Math.min(at, g.from), from), to: now, gaps };
+  return { card: { title, range, leftOut, items }, labels, takes };
 }
 const dayWords = (at: number, zone: string): string =>
   new Intl.DateTimeFormat('en-GB', {

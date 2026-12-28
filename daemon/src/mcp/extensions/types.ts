@@ -1,15 +1,20 @@
-import type { JsonObject } from '@xinu/proto';
+import type { ExtensionDifference, JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { Place } from '../config.ts';
+import type { GitAt, GitWish } from './git/address.ts';
 
 /** Where files of a plug-in come from. */
 export type FileSource = { kind: 'folder'; place: Place } | { kind: 'archive'; blob: string };
 /**
- * What the owner hands over. A catalogue without `entry` is only read out. `previous`: the version before the one that is
- * installed, whose copy is still here.
+ * What the owner hands over. A catalogue without `entry` is only read out. `git`: a repository on the web, at a commit or at
+ * a version that is looked up once. `previous`: the version before the one that is installed, whose copy is still here.
  */
 export type ImportSource =
-  FileSource | { kind: 'catalogue'; in: FileSource; entry?: string } | { kind: 'previous'; id: string };
+  | FileSource
+  | { kind: 'catalogue'; in: FileSource; entry?: string }
+  | ({ kind: 'git' } & GitWish)
+  | { kind: 'previous'; id: string };
 
 interface Item {
   id: string;
@@ -46,11 +51,22 @@ export type TrustItem =
       name: string;
       commandLine: string[];
       hosts: string[];
-      paths: string[];
-      /** The names of what it wants to be given, never a value. */
+      readPaths: string[];
+      writePaths: string[];
+      /** The names of the variables that it sets or wants to be given, never a value. */
       secrets: string[];
+      /** What else its set-up names, which nobody here reads. */
+      more: string[];
     })
-  | (Item & { kind: 'remote_server'; state: 'by_address'; name: string; origin: string; secrets: string[] });
+  | (Item & {
+      kind: 'remote_server';
+      state: 'by_address';
+      name: string;
+      origin: string;
+      /** The names of its headers. */
+      secrets: string[];
+      more: string[];
+    });
 
 export interface Unsupported {
   kind: 'hook' | 'agent' | 'program' | 'other';
@@ -70,6 +86,8 @@ export interface TrustReport {
   homepage?: string;
   license?: string;
   source: ImportSource;
+  /** The one commit that it was fetched from, also for an entry of a catalogue that names one. */
+  git?: GitAt;
   digest: string;
   files: number;
   items: TrustItem[];
@@ -77,8 +95,11 @@ export interface TrustReport {
   unsupported: Unsupported[];
   skipped: Skipped[];
   variables?: JsonObject;
-  /** Against the version that is installed: a line for each file. The whole change is what the owner signs. */
-  previous?: { digest: string; diff: string };
+  /**
+   * Against the version that is installed: each file that is another one, or no `changes` when its files are gone. The whole
+   * change is what the owner signs.
+   */
+  previous?: { digest: string; changes?: ExtensionDifference[]; git?: GitAt };
   proposalId?: string;
 }
 export interface CatalogueReport {
@@ -88,9 +109,18 @@ export interface CatalogueEntry {
   name: string;
   description: string;
   version?: string;
-  /** `later`: from the web, pinned to a commit, which this version does not fetch. `not_pinned`: nobody could say what comes. */
+  /** `later`: from a place that this version does not fetch from. `not_pinned`: nobody could say what would come. */
   state: 'can_import' | 'later' | 'not_pinned';
   text: string;
+}
+
+/** Another part of Xinu Bot is off or could not start. What needs it says so, and everything else goes on. */
+export function notNow(needs: string): never {
+  throw new XinuError(
+    'unsupported',
+    'Not available now: a part of Xinu Bot that this needs is off. The health page says which',
+    { reason: 'part_off', needs },
+  );
 }
 
 /** Takes out what must not be kept, such as a key. */
@@ -108,6 +138,20 @@ export function line(clean: Clean, v: unknown, max = MAX_WORDS): string {
     .trim();
   const all = [...visible(plain)];
   return all.length <= max ? all.join('') : `${all.slice(0, max - 1).join('')}…`;
+}
+/** Longer than any host, path or argument that somebody reads before they sign it. */
+const MOST_OF_A_RIGHT = 1000;
+/**
+ * Something that a part asks for, whole and as it stands there. One that is too long to be read is refused with all that
+ * belongs to it, since the end that is cut off could be the one that matters.
+ */
+export function told(clean: Clean, v: unknown, what: string): string {
+  if (typeof v !== 'string')
+    throw new XinuError('invalid_argument', `${what} holds something that is no text`);
+  const text = visible(clean(v.toWellFormed()));
+  if (v.length > MOST_OF_A_RIGHT || text.length > MOST_OF_A_RIGHT)
+    throw new XinuError('invalid_argument', `${what} is too long to be shown`);
+  return text;
 }
 /** The same for a path, of which more is needed. */
 export const pathLine = (clean: Clean, path: string): string => line(clean, path, 300);

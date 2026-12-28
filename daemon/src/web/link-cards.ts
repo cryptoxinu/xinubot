@@ -1,4 +1,4 @@
-import { type CacheKey, DAY_MS, type WebCache } from './cache.ts';
+import { type CacheKey, DAY_MS, type WebCache, whose } from './cache.ts';
 import type { FetchOrder, Page, PageFetcher } from './fetch/pipeline.ts';
 import { type Shrink, pictureType } from './fetch/pictures.ts';
 import { FROM_WEB } from './results.ts';
@@ -89,20 +89,21 @@ export class PageCards implements LinkCards {
   }
 
   async #one({ space, url, audience, isKept }: Read, { finalUrl, title, card }: Page): Promise<void> {
-    if (card === undefined || audience === 'nobody') return;
+    const privateTo = whose(audience);
+    if (card === undefined || privateTo === null) return;
     const { cache } = this.#p;
-    const whose = { space, privateTo: audience === 'space' ? ALL : audience.device };
+    const reader = { space, privateTo };
     const asked = plainAddress(url)?.href ?? finalUrl;
-    if (isKept && (await cache.get(keyOf(whose, asked, 'card'))) !== null) return;
+    if (isKept && (await cache.get(keyOf(reader, asked, 'card'))) !== null) return;
     for (const part of ['icon', 'picture'] as const) {
       const small = await this.#small(card[part], part);
       if (small === null) continue;
       const about = { mediaType: 'image/png', labels: FROM_WEB, ttl: DAY_MS };
-      cache.putBytes(keyOf(whose, finalUrl, part), small, about);
+      cache.putBytes(keyOf(reader, finalUrl, part), small, about);
     }
     const value = { url: finalUrl, title, site: card.site || new URL(finalUrl).hostname };
     for (const at of new Set([finalUrl, asked]))
-      cache.put(keyOf(whose, at, 'card'), { value, labels: FROM_WEB, ttl: DAY_MS });
+      cache.put(keyOf(reader, at, 'card'), { value, labels: FROM_WEB, ttl: DAY_MS });
   }
 
   /** A card without a picture is a card, so whatever goes wrong with one leaves it out. */
@@ -123,6 +124,6 @@ export class PageCards implements LinkCards {
 
 /** Who may see a card, where it is no single device. */
 const ALL = '';
-const keyOf = (whose: { space: string; privateTo: string }, url: string, part: Part | 'card'): CacheKey => ({
-  ...{ kind: 'fetch', ...whose, url, part },
+const keyOf = (reader: { space: string; privateTo: string }, url: string, part: Part | 'card'): CacheKey => ({
+  ...{ kind: 'fetch', ...reader, url, part },
 });

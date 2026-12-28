@@ -36,6 +36,7 @@ import { type Reach, connectionReason } from './reach.ts';
 import { NoServer, NotSent, STOPPED } from './client.ts';
 import { Challenge, Elsewhere } from './remote.ts';
 import {
+  called,
   type Server,
   allServers,
   changeServer,
@@ -62,7 +63,17 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep' | 'document'
   states: () => Pick<ActionStates, 'supersede'>;
   connections: () => Pick<
     Connections,
-    'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause' | 'document' | 'reportFailure' | 'signed' | 'cutOff'
+    | 'ask'
+    | 'use'
+    | 'check'
+    | 'keep'
+    | 'remove'
+    | 'pause'
+    | 'document'
+    | 'reportFailure'
+    | 'signed'
+    | 'cutOff'
+    | 'isUnderWay'
   >;
   http: Http;
   copies: PinnedCopies;
@@ -118,7 +129,7 @@ export class McpHub implements DeferredSource, HubPart {
               {
                 // These very words are signed, so to find them is to read nothing from outside (R-539).
                 ...{ name: keyOf(s.server, x.name), operation: 'call', vendorText: false },
-                description: `${s.label}. ${signed.localSummary}${theirs}`,
+                description: `${called(s)}. ${signed.localSummary}${theirs}`,
                 parameters: shownSchema(ours?.schema ?? offered.schema),
               },
             ];
@@ -131,7 +142,7 @@ export class McpHub implements DeferredSource, HubPart {
   #published(s: Server): FoundTool[] {
     if (s.tools?.hasResources !== true || s.toolsBinding === undefined) return [];
     const name = keyOf(s.server, RESOURCES);
-    const what = `${s.label} resources: files and pages that it publishes`;
+    const what = `${called(s)} resources: files and pages that it publishes`;
     const address = { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'] };
     return [
       { name, operation: 'list', description: `${what}, as a list`, parameters: {}, vendorText: false },
@@ -490,7 +501,7 @@ export class McpHub implements DeferredSource, HubPart {
   async forget(server: string): Promise<void> {
     await this.stop(server, 'removed');
     this.#p.store().tx((t) => this.#dropSigned(t, server));
-    await this.#p.copies.remove(server);
+    await this.#p.copies.remove(server, 'server');
   }
   #dropSigned(t: Tx, server: string): void {
     const key = keyOf(server);
@@ -571,10 +582,12 @@ export class McpHub implements DeferredSource, HubPart {
   }
   /**
    * The owner has signed, and the access is gone: the process ended in between, or the key store took nothing. What was
-   * signed was for whoever had signed in and for what they saw, so the next sign-in has a sheet of its own.
+   * signed was for whoever had signed in and for what they saw, so the next sign-in has a sheet of its own. The note of
+   * the access goes together with the word to the owner that it may still be at the service.
    */
   #comesToNothing(t: Tx, s: Server): void {
     if (!isStaged(s) || hasWorked(s) || s.account.state === 'removing') return;
+    this.#p.connections().cutOff(t, s.id);
     dropSettings(t, settingKeysOf(t, keyOf(s.server)));
     changeServer(t, this.#p.clock, s.id, { tools: undefined, toolsBinding: undefined });
     const { reason = 'interrupted' } = stateOf(s.account);
@@ -621,21 +634,15 @@ export class McpHub implements DeferredSource, HubPart {
   #isGivenUp(t: Tx, s: Server, isStart: boolean): boolean {
     const { clock, connections } = this.#p;
     if (s.account.state === 'removing') return false;
-    const { staged } = stateOf(s.account);
-    const isSigned = signedServer(t, s.server) !== null;
-    if (isStart && staged !== undefined) {
-      connections().cutOff(t, s.id);
-      if (isSigned) this.#comesToNothing(t, s);
+    if (isStart && this.#isCutOff(s)) {
+      if (signedServer(t, s.server) !== null) this.#comesToNothing(t, s);
       else connections().remove(t, s.id);
       return true;
     }
-    const at = staged?.at ?? (hasWorked(s) ? s.tools?.at : undefined);
-    // Once the owner has signed its tools it is theirs, whatever they take back later.
-    const isNew =
-      (s.entry !== undefined || staged !== undefined) && s.toolsBinding === undefined && !isSigned;
-    if (!isNew || at === undefined) return false;
-    const left = at + HOUR_MS - clock.now();
-    if (isStart || left <= 0) {
+    const ends = this.#endOfHour(t, s);
+    if (ends === null) return false;
+    const left = ends - clock.now();
+    if ((isStart && !isStaged(s)) || left <= 0) {
       connections().remove(t, s.id);
       return true;
     }
@@ -648,6 +655,38 @@ export class McpHub implements DeferredSource, HubPart {
         }),
       );
     return false;
+  }
+  /** Whose access was in the memory of a process that is over. */
+  #isCutOff(s: Server): boolean {
+    return isStaged(s) && !this.#p.connections().isUnderWay(s.id);
+  }
+  /** Until when the one signature of a new service is waited for. Null: it waits for none. */
+  #endOfHour(r: Reader, s: Server): number | null {
+    const { staged } = stateOf(s.account);
+    const at = staged?.at ?? (hasWorked(s) ? s.tools?.at : undefined);
+    // Once the owner has signed its tools it is theirs, whatever they take back later.
+    const isNew =
+      (s.entry !== undefined || staged !== undefined) &&
+      s.toolsBinding === undefined &&
+      signedServer(r, s.server) === null;
+    return !isNew || at === undefined ? null : at + HOUR_MS;
+  }
+  /**
+   * Why nothing can be signed of this server now, or null. It is asked in the transaction of the signature, for a timer
+   * can be late, as after a sleep of this Mac, and an answer can come before this part has put in order what the last
+   * process left.
+   */
+  refuses(r: Reader, s: Server): string | null {
+    if (s.account.state === 'removing') return null;
+    if (this.#isCutOff(s)) return 'the sign-in was cut off before you signed. Sign in again';
+    const ends = this.#endOfHour(r, s);
+    if (ends === null || ends > this.#p.clock.now()) return null;
+    // This transaction comes to nothing, so what is over goes in the next one.
+    this.#begin(async () => {
+      await Promise.resolve();
+      this.settle(new Set([s.id]));
+    });
+    return 'the hour for this signature is over. Sign in again';
   }
   /** The owner said no to a server that never was theirs: nothing of it stays (rule 4). */
   #notWanted(t: Tx, proposalId: string): void {
@@ -680,7 +719,7 @@ export class McpHub implements DeferredSource, HubPart {
   async tidyCopies(): Promise<void> {
     for (const server of await this.#p.copies.claimed()) {
       const isKnown = this.#p.store().readTx((r) => findServer(r, server) !== null);
-      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server);
+      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server, 'server');
     }
   }
 
@@ -712,7 +751,7 @@ export class McpHub implements DeferredSource, HubPart {
       const now = serverById(t, s.id);
       if (now === null || now.spoiled === true) return;
       changeServer(t, this.#p.clock, s.id, { spoiled: true });
-      const text = `The files of ${s.label} on this Mac are not those that you signed, so it is off. Remove it and add it again.`;
+      const text = `The files of "${called(s)}" on this Mac are not those that you signed, so it is off. Remove it and add it again.`;
       tellOwner(t, this.#p.clock, s, 'connector_files_changed', text);
       this.#audit(t, s.server, 'files_changed');
     });
@@ -724,7 +763,7 @@ export class McpHub implements DeferredSource, HubPart {
       if (s === null) return;
       const what =
         why === 'failed_starts' ? 'did not start three times' : 'answered in a way that cannot be read';
-      const text = `${s.label} ${what}, so Xinu Bot lets it rest for ten minutes.`;
+      const text = `"${called(s)}" ${what}, so Xinu Bot lets it rest for ten minutes.`;
       tellOwner(t, this.#p.clock, s, 'connector_stopped', text);
       this.#audit(t, server, 'rests', { why });
     });
@@ -732,7 +771,7 @@ export class McpHub implements DeferredSource, HubPart {
   /** Only the owner lets it go on. Its last sheet stays, and stands still now. */
   restless(t: Tx, s: Server): void {
     this.#p.connections().pause(t, s.id);
-    const text = `${s.label} changed its tools three times within an hour, so Xinu Bot has paused it. You can let it go on under Connections.`;
+    const text = `"${called(s)}" changed its tools three times within an hour, so Xinu Bot has paused it. You can let it go on under Connections.`;
     tellOwner(t, this.#p.clock, s, 'connector_restless', text);
     this.#audit(t, s.server, 'restless');
   }

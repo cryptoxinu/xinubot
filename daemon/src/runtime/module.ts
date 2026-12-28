@@ -45,7 +45,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
   return {
     name: 'agent-loop',
     core: true,
-    requires: ['engine', 'effects', 'actionStates', 'budget', 'modelClient', 'prices', 'policy'],
+    requires: ['engine', 'effects', 'actionStates', 'budget', 'policy'],
+    wants: ['modelClient', 'prices'],
     wire(h: Host) {
       const { clock } = h;
       const texts = o.texts ?? shippedTexts();
@@ -152,11 +153,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           planLeaves.probe({ id: runId, attended }, account),
         );
         const skipped = (control()?.choices(chain, policy) ?? []).flatMap((c) => c.skipped ?? []);
-        const { now: _, ...rest } = found;
-        const now = openOf({ chain, skipped })[0];
+        const { outcome, why, chosen, role, from, mode } = found;
+        const as = { why, chosen, role, from, mode, chain, skipped };
+        const now = openOf(as)[0];
         return now === undefined
-          ? { ...rest, chain, skipped, outcome: found.outcome === 'ok' ? 'exhausted' : found.outcome }
-          : { ...rest, chain, skipped, outcome: 'ok', now };
+          ? { ...as, outcome: outcome === 'ok' ? 'exhausted' : outcome }
+          : { ...as, outcome: 'ok', now };
       };
       // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
       // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an

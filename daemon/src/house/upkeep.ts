@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { dayOf, dayStart, ownerZone } from '../engine/zone.ts';
 import type { Tx } from '../store/index.ts';
+import { keepPresenceSmall } from './rules/presence.ts';
 
 /** The log keeps its rows for this long; then a day is one row of counts (R-471). */
 const KEEP_ROWS_DAYS = 30;
@@ -48,5 +49,6 @@ export function keepHouseSmall(t: Tx, now: number): void {
     put.run([...key.split(' '), JSON.stringify(counts), sum, now]);
   }
   t.prepare('DELETE FROM house_log WHERE at < ?').run([before]);
+  keepPresenceSmall(t, now);
   t.prepare('DELETE FROM house_days WHERE day < ?').run([dayOf(dayStart(now, zone, -KEEP_DAYS), zone).name]);
 }

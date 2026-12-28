@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { isControlSite } from '../../policy/hard-blocks.ts';
 import type { Clock } from '../../ports.ts';
 import { plainAddress } from '../address-record.ts';
-import { type CacheKey, DAY_MS, GONE_MS, type WebCache } from '../cache.ts';
+import { type CacheKey, DAY_MS, GONE_MS, type WebCache, whose } from '../cache.ts';
 import { type Got, type Http, retryAfter } from '../http.ts';
 import { FROM_WEB } from '../results.ts';
 import { decoded } from './decode.ts';
@@ -71,7 +71,10 @@ interface Rest {
 export interface FetchOrder {
   space: string;
   url: string;
-  /** Who may be told that this page was read. Whoever cannot say it says `nobody`. */
+  /**
+   * Who may be told that this page was read. Only their own copy of it is asked for and kept, so that no answer tells one of
+   * them what another has read. Whoever cannot say it says `nobody`, and has none.
+   */
   audience: Audience;
   runId?: string;
   signal: AbortSignal;
@@ -116,6 +119,8 @@ export function openable(given: string): URL {
 export class PageFetcher {
   readonly #p: { http: Http; cache: WebCache; clock: Clock; extractor: Extractor };
   readonly #gate = new Gate(AT_ONCE);
+  /** Those who read for nobody share no request either. */
+  #alone = 0;
   /**
    * Told of every page that somebody got and that may be kept, for each who asked. `isKept`: it was there already, or came
    * for another one at the same time.
@@ -130,23 +135,22 @@ export class PageFetcher {
     try {
       const url = openable(o.url);
       const { cache, clock } = this.#p;
-      const key: CacheKey = {
-        ...{ kind: 'fetch', space: o.space, url: url.href },
-        // The text is the same, but the places are not kept with it.
-        ...(o.select === undefined ? {} : { select: o.select }),
-      };
+      const privateTo = whose(o.audience);
+      const own = pageOf(o.space, privateTo, url.href);
+      // The text is the same, but the places are not kept with it.
+      const key: CacheKey = { ...own, ...(o.select === undefined ? {} : { select: o.select }) };
       // Another run may have opened it, for which other rules hold.
       const mayEnd = ({ finalUrl }: Page): void => {
         if (finalUrl !== url.href) o.mayGo?.(new URL(finalUrl));
       };
-      const kept = await cache.get<Kept>(key, o.maxAgeMs);
+      const kept = privateTo === null ? null : await cache.get<Kept>(key, o.maxAgeMs);
       if (kept !== null) {
         if ('gone' in kept.value) throw gone(kept.value.gone);
         mayEnd(kept.value.page);
         this.onRead?.({ ...o, isKept: true }, kept.value.page);
         return { status: 'ok', page: kept.value.page, cached: true, retrievedAt: kept.fetchedAt };
       }
-      const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
+      const mayAsk = (at: URL): Promise<void> => this.#mayAsk(own, at);
       const before = async (next: URL): Promise<void> => {
         o.mayGo?.(next);
         await mayAsk(next);
@@ -155,7 +159,8 @@ export class PageFetcher {
       // Those who ask for the same address with and without a reader do not get the same answer, nor do those whom a rule
       // of the owner keeps from where it may lead.
       const held = o.mayGo === undefined ? {} : { heldFor: o.runId ?? 'owner' };
-      const flight = { ...key, reader: o.reader !== undefined, ...held };
+      const alone = privateTo === null ? { alone: ++this.#alone } : {};
+      const flight = { ...key, reader: o.reader !== undefined, ...held, ...alone };
       let isMine = false;
       const { read, mayKeep } = await cache.shared(flight, o.signal, async (signal): Promise<Flown> => {
         isMine = true;
@@ -163,7 +168,7 @@ export class PageFetcher {
         const got = await this.#gate.in(keys, signal, async () => {
           // While it waited for its turn, another page may have been told that the site wants rest.
           await mayAsk(url);
-          return this.#get(url, { ...o, signal, before });
+          return this.#get(url, { ...o, signal, before }, own);
         });
         if (!('page' in got))
           return {
@@ -173,7 +178,8 @@ export class PageFetcher {
             },
             mayKeep: false,
           };
-        cache.put(key, { value: { page: got.page } satisfies Kept, labels: FROM_WEB, ttl: got.ttl });
+        if (privateTo !== null)
+          cache.put(key, { value: { page: got.page } satisfies Kept, labels: FROM_WEB, ttl: got.ttl });
         return {
           read: { status: 'ok', page: got.page, cached: false, retrievedAt: clock.now() },
           mayKeep: got.ttl > 0,
@@ -195,9 +201,9 @@ export class PageFetcher {
   }
 
   /** Throws while the address or its whole site rests. */
-  async #mayAsk(space: string, { href, origin }: URL): Promise<void> {
-    for (const at of [href, origin]) {
-      const rest = await this.#p.cache.get<Rest>(restOf(space, at));
+  async #mayAsk(own: CacheKey, { href, origin }: URL): Promise<void> {
+    for (const key of [restOf(own, href), siteRests(own.space, origin)]) {
+      const rest = await this.#p.cache.get<Rest>(key);
       if (rest !== null) throw new AtRest(rest.value);
     }
   }
@@ -232,19 +238,20 @@ export class PageFetcher {
   async #get(
     start: URL,
     o: FetchOrder & Pick<Follow, 'before'>,
+    key: CacheKey,
   ): Promise<{ page: Page; ttl: number } | { unread: Unread; until?: number }> {
     const accept = 'text/html, application/xhtml+xml, text/markdown;q=0.9, application/pdf;q=0.8, */*;q=0.5';
     const { got, url } = await this.follow(start, { ...o, accept, maxBytes: MOST_BYTES });
     const { status, headers, body } = got;
-    const key: CacheKey = { kind: 'fetch', space: o.space, url: start.href };
     const type = headers['content-type'];
     const beginning = body.subarray(0, START).toString('latin1');
     if (status === 404 || status === 410) {
-      this.#p.cache.put(key, { value: { gone: status } satisfies Kept, labels: FROM_WEB, ttl: GONE_MS });
+      if (key.privateTo !== null)
+        this.#p.cache.put(key, { value: { gone: status } satisfies Kept, labels: FROM_WEB, ttl: GONE_MS });
       throw gone(status);
     }
     const refused = refusedBy(status);
-    const rest = status === 429 || status >= 500 ? this.#rest(o.space, start, url, got) : null;
+    const rest = status === 429 || status >= 500 ? this.#rest(key, url, got) : null;
     if (refused !== null)
       return {
         unread: isChallenge(headers, beginning, null) ? 'challenge' : refused,
@@ -335,19 +342,30 @@ export class PageFetcher {
   }
 
   /** A site that asked for rest gets it, whichever page is wanted; one page that is out of order rests alone. */
-  #rest(space: string, start: URL, end: URL, { status, headers }: Got): Rest {
+  #rest(own: CacheKey, end: URL, { status, headers }: Got): Rest {
     const { clock, cache } = this.#p;
     const now = clock.now();
     const usual = status === 429 ? REST.tooMany : status === 503 ? REST.closed : REST.broken;
     const ttl = Math.min(REST.most, Math.max(REST.least, retryAfter(headers, now) ?? usual));
     const value: Rest = { status, until: now + ttl };
-    for (const at of new Set([start.href, ...(status === 429 ? [end.origin] : [])]))
-      cache.put(restOf(space, at), { value, labels: FROM_WEB, ttl });
+    const keys = [
+      ...(own.privateTo === null ? [] : [restOf(own)]),
+      ...(status === 429 ? [siteRests(own.space, end.origin)] : []),
+    ];
+    for (const key of keys) cache.put(key, { value, labels: FROM_WEB, ttl });
     return value;
   }
 }
 
-const restOf = (space: string, at: string): CacheKey => ({ kind: 'fetch', space, url: at, rest: true });
+const pageOf = (space: string, privateTo: string | null, url: string) =>
+  ({ kind: 'fetch', space, privateTo, url }) satisfies CacheKey;
+/** That one page is out of order is known to whoever has asked for it. */
+const restOf = (own: CacheKey, url = own['url'] ?? null): CacheKey => ({ ...own, url, rest: true });
+/** A site that has had enough has had enough of all of us, whoever asked last. */
+const siteRests = (space: string, origin: string): CacheKey => ({
+  ...pageOf(space, null, origin),
+  rest: true,
+});
 const broken = ({ status, until }: Rest): XinuError =>
   no(
     'tool_failed',

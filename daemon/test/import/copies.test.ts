@@ -12,6 +12,7 @@ import { makeSnapshot } from '../../src/update/snapshot.ts';
 import { openSet, setsIn } from '../support/backup-lab.ts';
 import {
   type ImportLab,
+  breaksAt,
   bringAgain,
   conflict,
   ended,
@@ -82,7 +83,8 @@ async function endsHonestly(x: ImportLab, { list, by }: Cut): Promise<void> {
   const { state, report } = await ended(x.d, by);
   assert.equal(state, 'failed');
   assert.match(String(report.message), GONE);
-  assert.equal((await x.list(list)).conversations?.state, 'failed');
+  const { state: now, pickAgain } = (await x.list(list)).conversations ?? assert.fail('its line is gone');
+  assert.deepEqual([now, pickAgain], ['failed', true], 'the list offers what no tap can bring');
   await assert.rejects(x.keepChats(list), conflict('folder_gone'));
 }
 
@@ -252,6 +254,34 @@ test('copies.older_backup: what was purged after a set does not come back with i
   assert.equal(z.count("SELECT count(*) FROM imported_chats WHERE text = 'Line 3 of the pier.'"), 0);
 });
 
+test('copies.older_backup: a purge of the first half takes that half alone, also where the set knows of no other', async (t) => {
+  const disk = await diskOf(t);
+  const x = await importStart(t, { root: tempRoot(t), isNew: true, backup: backupOf(disk) });
+  const log = 'sessions/2026-06-01.jsonl';
+  const root = oldFolder(t, { [log]: talkOf(500) });
+  const { id } = await x.bring({ root });
+  breaksAt(t, x, 400);
+  const first = await x.keepChats(id);
+  assert.equal(linesOf(x), 400);
+  const set = await firstSet(x, disk);
+  await x.keepChats(id);
+  await purge(x, first.id);
+  assert.equal(linesOf(x), 100);
+  await x.d.host.port('backupService').idle();
+  const older = { ...disk, root: join(dirname(disk.root), 'older') };
+  cpSync(disk.root, older.root, { recursive: true });
+  await x.d.stop();
+
+  const y = await putBack(t, older, set, x.d);
+  assert.equal(linesOf(y), 0);
+  await bringAgain(y, { root });
+  assert.equal(linesOf(y), 100, 'the ledger names a half, and the whole of it stays away');
+  writeFileSync(join(root, log), talkOf(520));
+  await bringAgain(y, { root });
+  assert.equal(linesOf(y), 120, 'what was said later stays away');
+  assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Line 399 of the log.'"), 0);
+});
+
 // -- An archive
 
 /** One conversation, one thing that it knew, one note and one routine. */
@@ -301,6 +331,7 @@ for (const [what, refOf] of SINGLE)
     const { report } = await ended(x.d, id);
     const line = report.items.find((i) => i.kind === 'conversation');
     assert.match(line?.notes.join() ?? '', GONE);
+    assert.equal((await x.list(id)).conversations?.pickAgain, true, 'the list still offers them');
     await assert.rejects(x.keepChats(id), conflict('folder_gone'));
     // From the folder itself they come all the same.
     await bringAgain(x, { root: oldFolder(t, OF_EACH) });
@@ -370,7 +401,8 @@ test('copies.start: one of which nobody can say any more what it was given says 
   asBefore(x, 'UPDATE imports SET archive = NULL');
   writeFileSync(join(root, 'blobs', String(input?.['sha'])), 'this is nothing that can be read');
   const y = await importStart(t, { root });
-  assert.equal((await y.list(id)).conversations?.state, 'open');
+  const { state, pickAgain } = (await y.list(id)).conversations ?? assert.fail('its line is gone');
+  assert.deepEqual([state, pickAgain], ['open', true], 'the list offers what no tap can bring');
   await assert.rejects(y.keepChats(id), conflict('folder_gone'));
   assert.equal(y.count('SELECT count(*) FROM imports WHERE source_blob IS NOT NULL'), 0);
   await y.d.stop();
