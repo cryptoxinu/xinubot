@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import type { SyncPage } from '@xinu/proto';
+import { until } from '../support/scripted-client.ts';
+import { chipsOf, vaultLab } from '../support/vault-lab.ts';
+
+const first = 'netflix.com sam@example.com / Trout77!x';
+const next = 'netflix.com sam@example.com / Salmon88!y';
+const title = 'Juniper';
+
+async function pair(t: TestContext, privateFirst = true) {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const mac = await x.add('mac');
+  const shared = x.g.thread();
+  const own = x.g.thread({ privateTo: x.phone.id });
+  const original = await x.say(privateFirst ? own : shared, first);
+  const id = x.items()[0]?.id ?? '';
+  // A name the owner gave this login, absent from the words repeated in the other talk.
+  x.g.host.store.tx((tx) =>
+    tx.prepare("UPDATE vault_items SET title = ?, title_by = 'owner' WHERE id = ?").run([title, id]),
+  );
+  const path = `/vault/items/${id}`;
+  const sees = async () => (await mac.raw('GET', path)).status;
+  return { x, mac, own, shared, id, original, path, sees };
+}
+
+test('vault.repeat: the pending save stays private live and on replay after a confirmed repeat', async (t) => {
+  const { x, mac, shared, id, sees } = await pair(t);
+  await mac.sync();
+  await mac.connect();
+  const after = mac.cursor;
+  const pending = await x.say(shared, first);
+  assert.equal(await sees(), 404);
+  await x.phone.sync();
+  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === pending.messageId);
+  assert.ok(saved?.type === 'vault.saved');
+  assert.deepEqual([saved.payload.how, saved.payload.chip.title], ['pending', title]);
+  const head = x.g.host.store.head().seq;
+  await until(() => mac.cursor >= head);
+  await x.choose(id, 'always');
+  const repeat = await x.say(shared, first);
+  assert.equal(await sees(), 200);
+  const end = x.g.host.store.head().seq;
+  await until(() => mac.cursor >= end);
+  const replay = (await mac.call('GET', `/sync?after=${after}&epoch=${mac.epoch}`)) as unknown as SyncPage;
+  for (const events of [mac.applied(), replay.events]) {
+    assert.equal(events.find((e) => e.seq === saved.seq)?.type, 'withheld');
+    const before = events.filter((e) => e.seq > after && e.seq <= head);
+    assert.ok(!JSON.stringify(before).includes(title));
+    const same = events.find((e) => e.type === 'vault.saved' && e.payload.messageId === repeat.messageId);
+    assert.ok(same?.type === 'vault.saved' && same.payload.how === 'same');
+    assert.equal(same.payload.chip.title, title);
+  }
+});
+
+test('vault.repeat: shared message blocks and the replacement receipt keep no private name', async (t) => {
+  const { x, mac, shared, id } = await pair(t);
+  const { messageId } = await x.say(shared, next);
+  assert.equal(x.items()[0]?.state, 'pending_same');
+  const blocks = x.g.rows('SELECT blocks FROM messages WHERE thread_id = ?', shared);
+  assert.ok(blocks.length >= 2);
+  assert.ok(!JSON.stringify(blocks).includes(title));
+  assert.deepEqual(chipsOf(x, messageId), []);
+  const visible = (await mac.snapshot()).messages.filter((m) => m.threadId === shared);
+  assert.ok(visible.some((m) => m.id === messageId));
+  assert.ok(!JSON.stringify(visible).includes(title));
+  const own = (await x.phone.snapshot()).messages.find((m) => m.id === messageId);
+  assert.deepEqual(own?.chips?.map((c) => c.item), [id]);
+});
+
+test('vault.repeat: a legacy threadless pending direct change cannot establish a shared chip', async (t) => {
+  const { x, mac, id } = await pair(t);
+  await x.phone.change('POST', '/secrets/vault', {
+    item: {
+      kind: 'login',
+      space: 'work',
+      site: 'https://netflix.com',
+      fields: [
+        { name: 'user', value: 'sam@example.com' },
+        { name: 'password', value: 'Salmon88!y' },
+      ],
+    },
+  });
+  await x.phone.sync();
+  const change = x.phone.applied().find((e) => e.type === 'vault.changed' && e.payload.version === 2);
+  assert.ok(change?.type === 'vault.changed');
+  assert.equal(x.items()[0]?.version, 1);
+  const legacy = x.g.host.store.tx((tx) => tx.append({ type: 'vault.changed', payload: change.payload }));
+  await mac.sync();
+  assert.equal(mac.applied().find((e) => e.seq === legacy.seq)?.type, 'withheld');
+  // 0197 leaves a lost message's provenance unknown. The pending direct version still has an empty origin.
+  x.g.host.store.tx((tx) =>
+    tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]),
+  );
+  const replay = (await mac.call('GET', `/sync?after=${legacy.seq - 1}&epoch=${mac.epoch}`)) as unknown as SyncPage;
+  assert.equal(replay.events[0]?.type, 'withheld');
+});
+
+for (const privateFirst of [true, false])
+  test(`vault.repeat: Put Back leaves the confirmed ${privateFirst ? 'shared' : 'private'} origin`, async (t) => {
+    const { x, own, shared, id, original, path, sees } = await pair(t, privateFirst);
+    await x.choose(id, 'always');
+    const survivor = privateFirst ? shared : own;
+    await x.say(survivor, first);
+    assert.equal(await sees(), 200);
+    await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
+    assert.equal(await sees(), privateFirst ? 200 : 404);
+    assert.deepEqual(x.g.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', id), [
+      { source_thread: survivor },
+    ]);
+    assert.equal((await x.phone.raw('GET', path)).status, 200);
+  });
+
+for (const privateFirst of [true, false])
+  test(`vault.repeat: Undo returns an open renewal to the ${privateFirst ? 'private' : 'shared'} version`, async (t) => {
+    const { x, mac, own, shared, id, path } = await pair(t, privateFirst);
+    await x.choose(id, 'always');
+    const { messageId } = await x.say(privateFirst ? shared : own, next);
+    assert.equal(x.items()[0]?.version, 2);
+    const renewed = async () => (await mac.call('GET', '/vault/items'))['renewed'];
+    assert.deepEqual(await renewed(), privateFirst ? [id] : undefined);
+    await x.phone.change('POST', `${path}/put-back`, { messageId, valueOnly: true });
+    assert.equal(x.items()[0]?.version, 1);
+    assert.deepEqual(await renewed(), privateFirst ? undefined : [id]);
+    assert.deepEqual((await x.phone.call('GET', '/vault/items'))['renewed'], [id]);
+    const notices = x.g.rows(
+      "SELECT thread_id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = 'vault_new_value'",
+    );
+    assert.deepEqual(notices, [{ thread_id: privateFirst ? own : shared }]);
+  });
