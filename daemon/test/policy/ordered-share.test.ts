@@ -1080,6 +1080,10 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'Thanks for your help with my work email this morning', false, true],
   ['Send', 'I need help with my account, I plan to send it myself', false, true],
   ['Send', 'I use my work account to send it', false, true],
+  ['Send', 'I often use my work account to send it', false, true],
+  ['Send', 'We sometimes use our personal mailbox to send it', false, true],
+  ['Send', 'I often send it myself', false, true],
+  ['Send', 'I remember to use my work account to send it', false, true],
   ['Send', 'Thanks for your help with my work account, I will send it myself', false, true],
   ['Send', 'I need help with my account, the sender looks unfamiliar', false, true],
   ['Send', 'I need help with my account, email is working', false, true],
@@ -1157,6 +1161,13 @@ const DISPATCH = [
   'I need help with my account, I want you to send it around 7pm',
   'I need help with my account, use my work account to send it',
   'Red and use my work email to forward this',
+  'Red, be sure to send it upon approval',
+  'Red, remember to use my work account to send it',
+  'Red please remember to forward this on receipt',
+  'Red, make sure to use my personal mailbox',
+  'I often use my work account to send it, remember to send it upon approval',
+  'I often use my work account and be sure to send it on receipt',
+  'Red, could you remember to send it upon approval',
   'Red I need you to send it upon approval',
   "Red, I'd like you to send it around 7pm",
   'Send it upon approval',
@@ -1279,6 +1290,30 @@ for (const [dictated, excerpt] of [
     assert.deepEqual(x.p.service.texts(), []);
     const read = truth(quotes('Send', dictated, ANN));
     assert.deepEqual(await x.answers(words, x.call(dictated, ANN), read), ['allow']);
+  });
+}
+
+for (const [order, body, answer] of [
+  ['Call US, thanks, subject: Travel', 'Call US', 'ask'],
+  ['Call US, thanks, subject: Travel', 'Call US, thanks', 'allow'],
+  ['Call US, subject: Travel', 'Call US', 'allow'],
+  ['Call US!; subject: Travel', 'Call US!', 'allow'],
+  ['Call US, thank you so much; subject: Travel', 'Call US', 'ask'],
+  ['Call US, thanks with subject: Travel', 'Call US', 'ask'],
+  ['Call US with subject: Travel', 'Call US', 'allow'],
+  ['Call US, thanks\nsubject: Travel', 'Call US, thanks', 'allow'],
+  ['Call US, thanks\nsubject: Travel', 'Call US', 'ask'],
+  ['Call US, thanks, subject: Travel, thanks', 'Call US, thanks', 'ask'],
+] as const) {
+  test(`policy.ordered: ${answer} sending ${body} from ${order}`, async (t) => {
+    const x = await lab(t);
+    const w = await chat(x, `Send ${ANN}: ${order}`, [body, 'Travel'], [ANN]);
+    const letter = send(mail(x.p.mail, { to: [ANN], subject: 'Travel' }), body);
+    const { decision } = await x.p.act(w.ctx, letter);
+    await w.end();
+    assert.equal(x.model.asked.length, 1);
+    assert.equal(decision.answer, answer);
+    assert.deepEqual(x.p.service.texts(), answer === 'allow' ? [body] : []);
   });
 }
 

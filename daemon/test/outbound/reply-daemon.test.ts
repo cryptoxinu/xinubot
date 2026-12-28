@@ -205,7 +205,7 @@ async function orderedMail(t: TestContext) {
   const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
   await sheets.confirm(sheets.sign(offer));
 
-  const send = async (words: string, output = words, message = words) => {
+  const send = async (words: string, output = words, message = words, subjectLast = false) => {
     ownerText = words;
     text = output;
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
@@ -219,7 +219,10 @@ async function orderedMail(t: TestContext) {
       }),
     );
     const before = questions.length;
-    const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
+    const order = subjectLast
+      ? `Send ${DANA}: ${message}, subject: ${subject}`
+      : `Send ${DANA} subject: ${subject}: ${message}`;
+    const state = await d.ask(id, order);
     const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
     assert.equal(shown.text, text);
@@ -267,20 +270,30 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
   assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 8);
 });
 
-for (const [dictated, goes, read = dictated] of [
+const ON_APPROVAL = 'Red, be sure to send it upon approval';
+const REMEMBER_ACCOUNT = 'Red, remember to use my work account to send it';
+for (const [dictated, goes, read = dictated, subjectLast = false] of [
   ['Call US!', false, 'Call US'],
   ['Call US!', true],
   ['I need help with my account, I want you to send it upon approval', false],
   ['I need help with my account, I want you to send it around 7pm', false],
   ['I need help with my account, use my work account to send it', false],
   ['Thanks for your help with my work email this morning', true],
+  [ON_APPROVAL, false],
+  [`“${ON_APPROVAL}”`, true, ON_APPROVAL],
+  [REMEMBER_ACCOUNT, false],
+  [`“${REMEMBER_ACCOUNT}”`, true, REMEMBER_ACCOUNT],
+  ['I often use my work account to send it', true],
+  ['Call US, thanks', false, 'Call US', true],
+  ['Call US, thanks', true, 'Call US, thanks', true],
+  ['Call US', true, 'Call US', true],
 ] as const) {
   test(`daemon.ordered_mail: grant with ${dictated} read as ${read}`, async (t) => {
     const { d, mails, send } = await orderedMail(t);
-    assert.equal(await send(read, read, dictated), goes ? 'succeeded' : 'needs_owner');
+    assert.equal(await send(read, read, dictated, subjectLast), goes ? 'succeeded' : 'needs_owner');
     assert.deepEqual(
-      mails.taken.map((m) => m.text),
-      goes ? [dictated] : [],
+      mails.taken.map((m) => [lineIn(m.lines, 'To'), lineIn(m.lines, 'Subject'), m.text]),
+      goes ? [[DANA, 'Travel', read]] : [],
     );
     const [grant] = d.rows('SELECT id, uses FROM grants');
     assert.equal(grant?.['uses'], goes ? 1 : 0);
