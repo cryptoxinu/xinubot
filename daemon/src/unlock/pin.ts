@@ -8,7 +8,7 @@ import type { Tx } from '../store/index.ts';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
-/** So many wrong PINs lock the device. */
+/** After so many wrong ones the PIN rests on that device, until the owner opens the app with their face or finger. */
 export const MOST_WRONG = 10;
 /** How long the next try waits after so many wrong ones. The first three cost nothing: fingers slip. */
 const WAITS: readonly number[] = [
@@ -45,8 +45,7 @@ export interface Hashed {
 
 /** What became of a try. `right` counts for this transaction alone. */
 export type Tried =
-  | { state: 'right' }
-  | (Pick<UnlockAnswer, 'waitUntil' | 'left'> & { state: 'wrong_pin' | 'wait' | 'locked' });
+  { state: 'right' } | (Pick<UnlockAnswer, 'waitUntil' | 'left'> & { state: 'wrong_pin' | 'wait' | 'rests' });
 
 /** The owner's PIN: checked here, never kept, and each wrong one counts against the device that sent it. */
 export class Pin {
@@ -82,16 +81,22 @@ export class Pin {
       `INSERT INTO owner_pin (id, salt, hash, created_at) VALUES (1, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, created_at = excluded.created_at`,
     ).run([h.salt, h.hash, this.#clock.now()]);
+    this.#wake(t);
   }
 
   end(t: Tx): void {
     t.prepare('DELETE FROM owner_pin').run();
   }
 
-  /** Whether the device has to wait, or is locked, whatever it sends. Null: it may try. */
-  held(r: Reader, deviceId: string): (Tried & { state: 'wait' | 'locked' }) | null {
+  /** Whoever set it has just proved that they are the owner, so it works on each device again. */
+  #wake(t: Tx): void {
+    t.prepare('UPDATE unlock_devices SET wrong_pins = 0, last_wrong_at = NULL').run();
+  }
+
+  /** Whether it has to wait on this device, or rests, whatever is typed. Null: it may be tried. */
+  held(r: Reader, deviceId: string): (Tried & { state: 'wait' | 'rests' }) | null {
     const d = deviceOf(r, deviceId);
-    if (d.lockedAt !== null) return { state: 'locked' };
+    if (d.wrong >= MOST_WRONG) return { state: 'rests' };
     const wait = WAITS[d.wrong] ?? 0;
     if (wait === 0) return null;
     const until = d.lastWrongAt + wait;
@@ -122,22 +127,12 @@ export class Pin {
        ON CONFLICT (device_id) DO UPDATE SET wrong_pins = wrong_pins + 1, last_wrong_at = ?2`,
     ).run([deviceId, now]);
     const { wrong } = deviceOf(t, deviceId);
-    if (wrong >= MOST_WRONG) {
-      t.prepare('UPDATE unlock_devices SET locked_at = ? WHERE device_id = ?').run([now, deviceId]);
-      return { state: 'locked' };
-    }
+    if (wrong >= MOST_WRONG) return { state: 'rests' };
     const wait = WAITS[wrong] ?? 0;
     return {
       ...{ state: 'wrong_pin', left: MOST_WRONG - wrong },
       ...(wait === 0 ? {} : { waitUntil: now + wait }),
     };
-  }
-
-  /** Another device of the owner, or the recovery key, opens it again. */
-  letBack(t: Tx, deviceId: string): void {
-    t.prepare(
-      'UPDATE unlock_devices SET locked_at = NULL, wrong_pins = 0, last_wrong_at = NULL WHERE device_id = ?',
-    ).run([deviceId]);
   }
 
   #hash(pin: string, salt: string): Promise<string> {
@@ -156,13 +151,7 @@ function rowOf(r: Reader): Hashed | null {
   return row === undefined ? null : { salt: String(row['salt']), hash: String(row['hash']) };
 }
 
-function deviceOf(r: Reader, id: string): { wrong: number; lastWrongAt: number; lockedAt: number | null } {
-  const row = r
-    .prepare('SELECT wrong_pins, last_wrong_at, locked_at FROM unlock_devices WHERE device_id = ?')
-    .get([id]);
-  const at = row?.['locked_at'];
-  return {
-    ...{ wrong: Number(row?.['wrong_pins'] ?? 0), lastWrongAt: Number(row?.['last_wrong_at'] ?? 0) },
-    lockedAt: typeof at === 'number' ? at : null,
-  };
+function deviceOf(r: Reader, id: string): { wrong: number; lastWrongAt: number } {
+  const row = r.prepare('SELECT wrong_pins, last_wrong_at FROM unlock_devices WHERE device_id = ?').get([id]);
+  return { wrong: Number(row?.['wrong_pins'] ?? 0), lastWrongAt: Number(row?.['last_wrong_at'] ?? 0) };
 }

@@ -5,7 +5,7 @@ import { LOCK } from './open.ts';
 import type { LockSettings } from './ports.ts';
 
 const FIRST: LockSettings = {
-  ...{ isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  ...{ isOn: true, idleMinutes: 15, pausesStanding: false },
 };
 
 export const lockSettings = (r: Reader): LockSettings => ({
@@ -13,15 +13,18 @@ export const lockSettings = (r: Reader): LockSettings => ({
   ...readMeta<Partial<LockSettings>>(r, 'owner_lock', {}),
 });
 
-/** Whether the lock works at all: in this build, and by the owner's choice. */
-export const isLockOn = (r: Reader): boolean => LOCK.open && lockSettings(r).isOn;
+/** Whether the lock works at all: in this build, and by the owner's choice. One that nobody can read is off (R-708). */
+export function isLockOn(r: Reader): boolean {
+  if (!LOCK.open) return false;
+  try {
+    return lockSettings(r).isOn;
+  } catch {
+    return false;
+  }
+}
 
-export const setLock = (
-  t: Tx,
-  { isOn, idleMinutes, alsoPin, passcode, pausesStanding }: LockSettings,
-  now: number,
-): void => {
-  writeMeta(t, 'owner_lock', { isOn, idleMinutes, alsoPin, passcode, pausesStanding }, now);
+export const setLock = (t: Tx, { isOn, idleMinutes, pausesStanding }: LockSettings, now: number): void => {
+  writeMeta(t, 'owner_lock', { isOn, idleMinutes, pausesStanding }, now);
 };
 
 /** What a request may do while the app is closed: it reads, and answers. */

@@ -3,9 +3,9 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 
-/** One open notice for each of the two, which counts, and never a second beside it. */
-export type NoticeCode = 'while_closed' | 'who_tried';
-const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts' } as const;
+/** One open notice for each of them, which counts, and never a second beside it. */
+export type NoticeCode = 'while_closed' | 'who_tried' | 'routines_go_on';
+const PLACE = { while_closed: 'closed_requests', who_tried: 'attempts', routines_go_on: 'routines' } as const;
 
 /** On the button of a notice about somebody who can be blocked, and on it once they are. */
 export const [BLOCK, UNBLOCK] = ['Block sender', 'Unblock'] as const;

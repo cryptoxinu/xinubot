@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { calls, says } from '../support/loop-lab.ts';
 import { OpenApp } from '../support/open-app.ts';
+import { until } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -72,7 +73,6 @@ test('unlock.daemon: an order in the open app is done without a sheet', async (t
 test('unlock.daemon: with the app closed the same order waits on a sheet, and “It was me” with one yes has it done', async (t) => {
   const { d, app, routines } = await lab(t);
   await app.open();
-  await app.end();
   const thread = await d.thread();
   const { runId, threadId } = await d.phone.send(thread, ORDER, { way: 'siri' });
   assert.equal(threadId, undefined, 'nothing is at work there, so it stays in its talk');
@@ -93,19 +93,20 @@ test('unlock.daemon: with the app closed the same order waits on a sheet, and �
 });
 
 test('unlock.daemon: with “Pause these too” nothing goes out alone while no app is open', async (t) => {
-  const { d, app } = await lab(t);
+  const { d } = await lab(t);
   const sessions = d.host.port('ownerSessions');
   const alone = { rootId: 'run_none', space: 'personal' } as Parameters<typeof sessions.isPaused>[1];
   const rests = (): boolean => d.store.readTx((r) => sessions.isPaused(r, alone));
   assert.equal(rests(), false, 'the owner has chosen nothing');
   await d.phone.change('POST', '/lock/settings', {
     authority: d.phone.own({
-      ...{ kind: 'lock', isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: true },
+      ...{ kind: 'lock', isOn: true, idleMinutes: 15, pausesStanding: true },
     }) as unknown as JsonObject,
   });
   assert.equal(rests(), true);
-  await app.open();
-  assert.equal(rests(), false);
-  await app.end();
-  assert.equal(rests(), true);
+  await d.phone.connect();
+  d.phone.presence('active');
+  await until(() => !rests(), 'the app is in front of the owner');
+  d.phone.presence('idle');
+  await until(rests, 'it is put away');
 });

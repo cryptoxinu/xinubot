@@ -316,15 +316,9 @@ good(
 good(
   'owner, how the app locks',
   'OwnerBody',
-  owner('lock', { isOn: true, idleMinutes: 15, alsoPin: false, passcode: true, pausesStanding: false }),
+  owner('lock', { isOn: true, idleMinutes: 15, pausesStanding: false }),
 );
 good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
-good('owner, a locked device opens again', 'OwnerBody', owner('let_back', { lockedDevice: id('dev') }));
-good(
-  'owner, the code of the device opens',
-  'OwnerBody',
-  owner('unlock_key', { pub: pointOf(other.publicKey) }),
-);
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, a relay of its own',

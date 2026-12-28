@@ -10583,7 +10583,9 @@ lock off, everything is as it was before there was one.
    signed message that travels late, as without a network, counts for 24 hours. After that the app asks for the face again
    and sends it. It is never lost in silence.
 4. **The PIN has at least six digits and is a way in where the face does not work.** It is never kept so that anybody can read
-   it. Wrong ones slow it down, and after ten the PIN rests on that device, never the face.
+   it. Wrong ones slow it down, and after ten the PIN rests on that device, never the face. For an owner whom no
+   app lets in, `xinu lock off` in the account that runs the bot switches the lock off, also while the bot is down, and every
+   device is told.
 5. **A device that is lost is removed from another one,** and its sessions end in the same transaction.
 6. **A fault falls back to the signing sheet:** no session, no key, no table, no reader. It never lets an act through, and it
    never makes the bot do nothing. The part can be missing, and the daemon starts without it.
@@ -10616,7 +10618,8 @@ lock off, everything is as it was before there was one.
 5. **Money goes without a sheet only where code finds the sum, and whom or what it pays, in the owner's words.** An install goes when its
    resolved name is the one they said. A kept login is used only at the site that it is saved for, and is never shown.
 6. **What a routine needs for just what was ordered belongs to that order** and shows no sheet: this act, these people, this
-   account, this plan. The owner can take it back, and it rests with a device that is lost.
+   account, this plan. The owner can take it back. When its phone is replaced or lost the routine goes on, and one line says
+   so; what a device ordered that was never the owner's ends with it.
 7. **No answer in four seconds is "nobody could say".** Then everything is as it was before there was a lock.
 
 **R-711. A guarded act that the owner orders gets a sheet, not a refusal (AM).** It narrows step 1 of R-020.

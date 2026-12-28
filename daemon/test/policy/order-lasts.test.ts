@@ -275,7 +275,7 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.match(await asks(to('mira@example.com', 'one more')), /^ask /, 'once each time');
   await w.end();
 
-  // Another plan, a lost phone and the owner's word each end it.
+  // Another plan, a device that was never the owner's and their word each end it. A phone that is gone does not.
   const next = await friday();
   const may = async (): Promise<boolean> =>
     (await p.judge(next.ctx, to('mira@example.com', 'next week'))).answer === 'allow';
@@ -287,8 +287,12 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.equal(await may(), false, 'another plan');
   set("UPDATE automations SET approved_digest = 'plan-1'");
   set("UPDATE devices SET state = 'revoked'");
-  assert.equal(await may(), false, 'a lost phone');
-  set("UPDATE devices SET state = 'enrolled'");
+  set("UPDATE approval_keys SET state = 'retired'");
+  assert.equal(await may(), true, 'a phone that was replaced or lost');
+  set('UPDATE devices SET disowned_at = 1');
+  assert.equal(await may(), false, 'never theirs');
+  set("UPDATE devices SET disowned_at = NULL, state = 'enrolled'");
+  set("UPDATE approval_keys SET state = 'active'");
   assert.equal(await may(), true);
   p.tx((x) => {
     endStanding(x, routine, p.clock.now());

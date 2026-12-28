@@ -27,7 +27,6 @@ async function lab(t: TestContext) {
     x.prepare("UPDATE runs SET state = 'running' WHERE id = ?").run([job]);
     x.prepare('UPDATE messages SET run_id = ? WHERE thread_id = ?').run([job, thread]);
   });
-  await app.end();
   await p.g.clock.advance(20 * 60_000);
   return {
     ...{ ...p, thread, job, open },

@@ -293,7 +293,7 @@ export const modules = (o: {
     // "Who tried" is there while paused, too, and without the lock.
     { module: triesModule(), whenPaused: true },
     // The owner opens their app, and what they order in it is theirs, also while paused.
-    { module: unlockModule(), whenPaused: true },
+    { module: unlockModule({ dir: o.dir }), whenPaused: true },
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },

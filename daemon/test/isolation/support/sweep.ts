@@ -166,10 +166,8 @@ type Own = Exclude<SignedKind, 'approval' | 'grant'>;
 /** What the owner signs beside an action, with fields that fit. A new kind does not compile until it has its line. */
 const SIGNED: Record<Own, JsonObject> = {
   unlock: { sessionId: 'ses_1', sessionPub: 'x' },
-  lock: { isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  lock: { isOn: true, idleMinutes: 15, pausesStanding: false },
   pin: { purpose: 'off' },
-  let_back: { lockedDevice: 'dev_1' },
-  unlock_key: { pub: 'x' },
   policy: { pendingId: 'pol_1', diffDigest: 'ab', policyVersion: 1 },
   folder: { folderId: 'fld_1', path: '/a', access: 'read', space: 'work' },
   limit: { limit: 'day', ceilingMicro: 1 },
