@@ -47,10 +47,10 @@ import XinuProtocol
     defer { clean() }
     let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
     // Apple has not given the address yet.
-    await addresses.settle({ [Live(run: "run_1", token: nil)] }, with: mac.way)
+    await addresses.settle({ [Live(id: "a1", run: "run_1", token: nil)] }, with: mac.way)
     #expect(mac.said.isEmpty)
     for _ in 0..<2 {
-      await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+      await addresses.settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     }
     #expect(mac.said == ["follow run_1 aa"])
     for _ in 0..<2 { await addresses.settle({ [] }, with: mac.way) }
@@ -62,7 +62,7 @@ import XinuProtocol
     defer { clean() }
     let mac = Mac()
     await FollowedAddresses(defaults: try defaults())
-      .settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+      .settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     mac.isThere = false
     await FollowedAddresses(defaults: try defaults()).settle({ [] }, with: mac.way)
     #expect(mac.said == ["follow run_1 aa"])
@@ -76,7 +76,7 @@ import XinuProtocol
     defer { clean() }
     let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
     mac.losesAnswer = true
-    await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+    await addresses.settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     mac.losesAnswer = false
     await addresses.settle({ [] }, with: mac.way)
     #expect(mac.said == ["follow run_1 aa", "unfollow aa"])
@@ -85,8 +85,8 @@ import XinuProtocol
   @Test func anotherAddressTakesThePlaceOfTheFirst() async throws {
     defer { clean() }
     let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
-    await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
-    await addresses.settle({ [Live(run: "run_1", token: "bb")] }, with: mac.way)
+    await addresses.settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
+    await addresses.settle({ [Live(id: "a1", run: "run_1", token: "bb")] }, with: mac.way)
     #expect(mac.said == ["follow run_1 aa", "unfollow aa", "follow run_1 bb"])
   }
 
@@ -95,7 +95,7 @@ import XinuProtocol
     defer { clean() }
     let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
     async let first: Void = addresses.settle(
-      { [Live(run: "run_1", token: "aa")] }, with: mac.way)
+      { [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     async let second: Void = addresses.settle({ [] }, with: mac.way)
     _ = await (first, second)
     await addresses.settle({ [] }, with: mac.way)
@@ -103,12 +103,65 @@ import XinuProtocol
     #expect(follows == mac.said.count - follows, "no address is left at the Mac")
   }
 
+  @Test func anUpgradeRetiresUnscopedWithdrawalsWithoutSendingThem() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    // The original array held neither a device nor an activity, including for lost replies.
+    let legacy = """
+      [{"run":"run_1","token":"aa","isThere":true},{"run":"run_2","token":"bb","isThere":false}]
+      """
+    kept.set(Data(legacy.utf8), forKey: "followedAddresses")
+    let addresses = FollowedAddresses(defaults: kept)
+    let mac = Mac()
+    let pairing = addresses.pairing(for: "second")
+    await addresses.settle({ [] }, with: mac.way, for: pairing)
+    #expect(mac.said.isEmpty)
+    #expect(kept.data(forKey: "followedAddresses") == nil)
+  }
+
+  @Test func anOlderPairedBookKeepsOnlyAnIdentifiedAddressAcrossRestart() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let book = """
+      {"device":"first","activities":["new"],"given":[
+        {"run":"run_1","token":"aa","isThere":true},
+        {"run":"run_1","token":"bb","isThere":true}
+      ]}
+      """
+    kept.set(Data(book.utf8), forKey: "followedAddresses")
+    let mac = Mac()
+    let first = FollowedAddresses(defaults: kept)
+    let pairing = first.pairing(for: "first")
+    await first.settle(
+      { [Live(id: "new", run: "run_1", token: "bb")] }, with: mac.way, for: pairing)
+    #expect(mac.said == ["unfollow aa"])
+
+    let next = FollowedAddresses(defaults: try defaults())
+    await next.settle(
+      { [Live(id: "new", run: "run_1", token: nil)] }, with: mac.way,
+      for: next.pairing(for: "first"))
+    #expect(mac.said == ["unfollow aa"])
+  }
+
+  @Test func withdrawalSurvivesANewTapAndAConnectionLoss() async throws {
+    defer { clean() }
+    let mac = Mac()
+    let first = FollowedAddresses(defaults: try defaults())
+    await first.settle({ [Live(id: "old", run: "run_1", token: "aa")] }, with: mac.way)
+    mac.isThere = false
+    await first.settle({ [Live(id: "new", run: "run_1", token: nil)] }, with: mac.way)
+    mac.isThere = true
+    let next = FollowedAddresses(defaults: try defaults())
+    await next.settle({ [Live(id: "new", run: "run_1", token: nil)] }, with: mac.way)
+    #expect(mac.said == ["follow run_1 aa", "unfollow aa"])
+  }
+
   @Test func theEndOfThePairingForgetsThem() async throws {
     defer { clean() }
     let mac = Mac()
     let kept = try defaults()
     await FollowedAddresses(defaults: kept)
-      .settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+      .settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     #expect(!(kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
     FollowedAddresses.forget(kept)
     #expect((kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
@@ -122,12 +175,13 @@ import XinuProtocol
     mac.pause = pause
     let first = Task {
       await addresses.settle(
-        { [Live(run: "run_1", token: "aa"), Live(run: "run_2", token: "bb")] }, with: mac.way)
+        { [Live(id: "a1", run: "run_1", token: "aa"), Live(id: "a2", run: "run_2", token: "bb")] },
+        with: mac.way)
     }
     for await _ in pause.heard.stream {}
     // Reach the wait behind the first call before ending the pairing.
     let queued = Task.immediate {
-      await addresses.settle({ [Live(run: "run_3", token: "cc")] }, with: mac.way)
+      await addresses.settle({ [Live(id: "a3", run: "run_3", token: "cc")] }, with: mac.way)
     }
     FollowedAddresses.forget(kept)
     pause.answer.continuation.finish()
@@ -137,7 +191,7 @@ import XinuProtocol
     #expect((kept.persistentDomain(forName: suite) ?? [:]).isEmpty)
 
     let next = Mac()
-    await addresses.settle({ [Live(run: "run_4", token: "dd")] }, with: next.way)
+    await addresses.settle({ [Live(id: "a4", run: "run_4", token: "dd")] }, with: next.way)
     await FollowedAddresses(defaults: kept).settle({ [] }, with: next.way)
     #expect(next.said == ["follow run_4 dd", "unfollow dd"])
   }
@@ -149,18 +203,18 @@ import XinuProtocol
     let (mac, pause) = (Mac(), Pause())
     mac.pause = pause
     let old = Task {
-      await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+      await addresses.settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     }
     for await _ in pause.heard.stream {}
     FollowedAddresses.forget(kept)
     let next = Mac()
     next.losesAnswer = true
     let current = FollowedAddresses(defaults: kept)
-    await current.settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+    await current.settle({ [Live(id: "a2", run: "run_2", token: "aa")] }, with: next.way)
     pause.answer.continuation.finish()
     await old.value
     next.losesAnswer = false
-    await current.settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+    await current.settle({ [Live(id: "a2", run: "run_2", token: "aa")] }, with: next.way)
     #expect(next.said == ["follow run_2 aa", "follow run_2 aa"])
   }
 
@@ -169,14 +223,14 @@ import XinuProtocol
     let kept = try defaults()
     let addresses = FollowedAddresses(defaults: kept)
     let (mac, pause) = (Mac(), Pause())
-    await addresses.settle({ [Live(run: "run_1", token: "aa")] }, with: mac.way)
+    await addresses.settle({ [Live(id: "a1", run: "run_1", token: "aa")] }, with: mac.way)
     mac.pause = pause
     let old = Task { await addresses.settle({ [] }, with: mac.way) }
     for await _ in pause.heard.stream {}
     FollowedAddresses.forget(kept)
     let next = Mac()
     await FollowedAddresses(defaults: kept)
-      .settle({ [Live(run: "run_2", token: "aa")] }, with: next.way)
+      .settle({ [Live(id: "a2", run: "run_2", token: "aa")] }, with: next.way)
     pause.answer.continuation.finish()
     await old.value
     await FollowedAddresses(defaults: kept).settle({ [] }, with: next.way)
