@@ -697,7 +697,8 @@ import XinuSync
       let host = HarnessHost()
       let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
       let answer = XLookedAnswer(
-        epoch: 2, looked: false, posts: [], drafts: [], url: "https://x.com/a", reviewId: "review-a")
+        epoch: 2, looked: false, posts: [], drafts: [], url: "https://x.com/a",
+        reviewId: "review-a")
       host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
       await model.load()
       func heard() -> String { Heard(XLookContent(model: model)).words.joined(separator: "\n") }

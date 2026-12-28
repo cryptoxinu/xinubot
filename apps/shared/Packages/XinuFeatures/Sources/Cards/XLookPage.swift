@@ -59,7 +59,8 @@ final class XLookModel {
   func areRight() async {
     guard let seen, !seen.looked, !isBusy, stage.host.link.isLive else { return }
     guard let reviewId = seen.reviewId, !reviewId.isEmpty else {
-      problem = "Update Xinu Bot on your Mac before confirming this account. Then reopen the review."
+      problem =
+        "Update Xinu Bot on your Mac before confirming this account. Then reopen the review."
       return
     }
     let marked = seen.drafts.filter { there.contains($0.draftId) }
