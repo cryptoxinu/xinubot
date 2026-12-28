@@ -56,9 +56,7 @@ export function classOf(
   for (const source of task.sources) {
     const reader = readerOf(source.route);
     const why =
-      reader === undefined
-        ? WHY[source.route]
-        : reader.whyNot(r, { bot: at.bot, space: at.space, source });
+      reader === undefined ? WHY[source.route] : reader.whyNot(r, { bot: at.bot, space: at.space, source });
     if (why !== null) return model(`“${source.label}” ${why}.`);
   }
   const act = task.steps.find((s) => ACTS.some(([form]) => form.test(s.text)));

@@ -90,7 +90,9 @@ function closestOf(t: Trigger): number {
 /** What a watch waits for, in the words of the sheet. */
 export function watchWords({ field, only }: Watch): string {
   if (field === undefined)
-    return only === undefined ? 'something in its rows changed' : `a row is ${only === 'new' ? 'new' : 'gone'}`;
+    return only === undefined
+      ? 'something in its rows changed'
+      : `a row is ${only === 'new' ? 'new' : 'gone'}`;
   if (only === 'new' || only === 'gone') return `a row is ${only}`;
   return only === undefined ? `${field} changed` : `${field} went ${only}`;
 }

@@ -19,7 +19,11 @@ function lineOf(c: Change, label: (source: string) => string): string {
   const row = `${cell(c.row)} (${cell(label(c.source))})`;
   if (c.what === 'new') return `- New: ${row}`;
   if (c.what === 'gone') return `- Gone: ${row}`;
-  const [field, was, is] = [cell(c.field ?? ''), cell(c.was ?? '') || 'nothing', cell(c.is ?? '') || 'nothing'];
+  const [field, was, is] = [
+    cell(c.field ?? ''),
+    cell(c.was ?? '') || 'nothing',
+    cell(c.is ?? '') || 'nothing',
+  ];
   const way = c.what === 'other' ? 'is now' : `went ${c.what} to`;
   return `- ${row}: ${field} ${way} ${is}, before ${was}`;
 }

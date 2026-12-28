@@ -60,7 +60,7 @@ export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
   const plain = plainTask(task, { at: o.at });
   // Its id and its day are made by code, and hold as many figures as an account has.
   const words = Object.entries(plain.task).filter(([field]) => field !== 'id' && field !== 'taughtAt');
-  const why = personalIn(r, o, Object.fromEntries(words) as unknown as Json);
+  const why = personalIn(r, o, Object.fromEntries(words));
   if (why !== null)
     throw new XinuError(
       'policy_blocked',

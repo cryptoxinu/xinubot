@@ -529,8 +529,8 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
-        if (op === 'take_task') return takeTask(args as unknown as TakeArgs, ctx);
-        return exported(args as unknown as ExportArgs, ctx);
+        if (op === 'take_task') return takeTask(args as TakeArgs, ctx);
+        return exported(args as ExportArgs, ctx);
       }),
     resume: (_op, _args, ctx, end) => Promise.try(() => design.resume(ctx, end)),
     about: 'your bots',

@@ -51,9 +51,7 @@ const fieldsOf = (task: TaskJson, rows: readonly ResultRow[]): string[] => {
 /** The rows by the rules of the owner, as those of any other result: what is over a limit goes, and it is said. */
 function byRules(task: TaskJson, rows: ResultRow[]): { result: Result; said: string[] } {
   const { result, said } = mended(task, { rows, fields: fieldsOf(task, rows) });
-  const limits = task.rules
-    .flatMap((rule) => checksOf(rule, task.sources))
-    .filter((c) => c.kind === 'limit');
+  const limits = task.rules.flatMap((rule) => checksOf(rule, task.sources)).filter((c) => c.kind === 'limit');
   const within = result.rows.filter((r) => limits.every((c) => isWithin(r, c) !== 'no'));
   const n = result.rows.length - within.length;
   return {
@@ -99,7 +97,9 @@ export async function runTask(
     task,
     read.flatMap((x) => x.rows),
   );
-  const card = (markdown: string): Pick<JobOutput, 'card'> => ({ card: { kind: 'text', body: { markdown } } });
+  const card = (markdown: string): Pick<JobOutput, 'card'> => ({
+    card: { kind: 'text', body: { markdown } },
+  });
 
   const of = seenFor({ task: task.id, inputs, watch });
   const before = readSeen(i.state, of);

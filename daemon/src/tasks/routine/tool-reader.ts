@@ -40,9 +40,12 @@ export const toolReader = (readStep: () => ReadStep | null): SourceReader => ({
     const { rows, ...rest } = read;
     return {
       ...rest,
-      rows: rows.map(
-        ({ key, values }): ResultRow => ({ id: key, source: source.id, kind: 'row', fields: fieldsOf(values) }),
-      ),
+      rows: rows.map(({ key, values }): ResultRow => ({
+        id: key,
+        source: source.id,
+        kind: 'row',
+        fields: fieldsOf(values),
+      })),
     };
   },
 });

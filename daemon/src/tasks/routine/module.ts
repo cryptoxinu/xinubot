@@ -77,7 +77,8 @@ export const routinesModule = (): DaemonModule => {
           .map((i) => i.name);
         // Nobody is here, so the one question of a run counts as asked.
         writeInputs(t, row, { inputs, missing, asked: true });
-        const left = missing.length === 0 ? '' : ` Leave out what is open (${missing.join(', ')}) and say so.`;
+        const left =
+          missing.length === 0 ? '' : ` Leave out what is open (${missing.join(', ')}) and say so.`;
         return `Do the task \`${a.task.name}\` that the owner has taught you, by its steps and its rules.${left}`;
       });
     },
