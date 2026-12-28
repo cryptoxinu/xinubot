@@ -125,6 +125,8 @@ export interface StillTrue {
   keys: readonly string[];
   /** What is handed over in the place of the others, as it is now. */
   events?: JsonObject[];
+  /** Keys represented by those events. By default they replace the member's other, non-deferred keys. */
+  eventKeys?: readonly string[];
   /** Of these events. */
   labels?: Labels;
   /** By its key: the event of one that goes on, where it is not as it was. */

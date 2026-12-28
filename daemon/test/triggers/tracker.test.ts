@@ -4,6 +4,7 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Watch } from '../../src/scheduler/triggers/port.ts';
+import { retireQueued } from '../../src/scheduler/triggers/rows.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { trackersModule } from '../../src/trackers/module.ts';
 import { findCollection } from '../../src/trackers/rows.ts';
@@ -13,7 +14,16 @@ import type { Evidence, Values, WriteRequest, Written } from '../../src/trackers
 import { rest } from '../support/engine-start.ts';
 import { MINUTE, tells } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { type TriggersLab, dieAt, triggersLab, watchPoints, watches } from '../support/triggers-lab.ts';
+import {
+  ACCOUNTS,
+  Feed,
+  type TriggersLab,
+  bySlack,
+  dieAt,
+  triggersLab,
+  watchPoints,
+  watches,
+} from '../support/triggers-lab.ts';
 
 type OfTracker = Extract<Trigger, { kind: 'tracker' }>;
 const DEALS = `
@@ -58,8 +68,9 @@ const namesIn = (h: Handed | undefined, isNew = false): unknown[] =>
   (h?.rows ?? []).filter((x) => !isNew || x.changed === true).map((x) => x.data['name']);
 
 /** The scheduler, the triggers and the trackers as the daemon runs them, with one tracker in Personal and one in Work. */
-async function dealsLab(t: TestContext): Promise<DealsLab> {
-  const lab = (await triggersLab(t, {}, { modules: () => [trackersModule()] })) as DealsLab;
+async function dealsLab(t: TestContext, slack?: Feed): Promise<DealsLab> {
+  const sources = slack === undefined ? {} : { 'message:slack': slack };
+  const lab = (await triggersLab(t, sources, { modules: () => [trackersModule()] })) as DealsLab;
   const { b } = lab;
   assert.equal(await b.f.host?.need('trackers'), 'ready', b.f.lines.slice(-5).join('\n'));
   file(lab, 'personal', 'deals', DEALS);
@@ -129,6 +140,49 @@ function sourceIn(lab: DealsLab, trigger: OfTracker, bot = 'primary') {
     now: (keys: readonly string[]) =>
       lab.b.read((r) => source.recheck?.(r, w, keys, 'start')) ?? assert.fail('it says nothing'),
   };
+}
+
+for (const end of ['returns', 'throws']) {
+  test(`tracker.fold: the script ${end} after a room excluded at start retires`, async (t) => {
+    const slack = new Feed();
+    const lab = await dealsLab(t, slack);
+    const { b } = lab;
+    await lab.make(watches('either', { kind: 'group', any: [bySlack, on('created')] }));
+    await lab.write('Ash');
+    // The next two sources share the follow-up. The room closes after confirmation.
+    const checked: string[][] = [];
+    slack.confirm = (_, keys) => {
+      checked.push([...keys]);
+      return Promise.resolve({ keys: ['closed'], later: ['waiting'] });
+    };
+    slack.holds = (keys, when) => ({ keys: when === 'start' ? keys.filter((k) => k !== 'closed') : keys });
+    slack.add('closed');
+    slack.add('waiting');
+    await lab.tell('message:slack');
+    await lab.write('Birch');
+    const trackerKey = lab.all('either').find((o) => o.state === 'coalesced' && o.key.startsWith('m1:'))?.key;
+    assert.ok(trackerKey);
+    lab.scripts.answer = () => {
+      b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'closed', b.clock.now()));
+      slack.confirm = (_, keys) => Promise.resolve({ keys });
+      lab.scripts.answer = () => ({ result: 'nothing' });
+      if (end === 'throws') throw new Error('script failed');
+      return { result: 'nothing', state: 'finished tracker' };
+    };
+    await lab.pass(MINUTE);
+    assert.deepEqual(checked, [['closed', 'waiting']]);
+    assert.deepEqual(
+      lab.scripts.seen.map((j) => j.input.events.map((e) => e['tracker'] ?? e['key'])),
+      [['deals'], ['deals'], ['waiting']],
+    );
+    assert.deepEqual(namesIn(lab.handed('either')[1]?.[0], true), ['Birch']);
+    assert.partialDeepStrictEqual(lab.scripts.seen[1]?.input, { key: trackerKey, missed: 0 });
+    assert.equal(lab.scripts.seen[2]?.input.state, end === 'throws' ? null : 'finished tracker');
+    const state = (key: string) => lab.all('either').find((o) => o.key === key)?.state;
+    assert.equal(state('m0:closed'), 'gated_out');
+    assert.equal(state(trackerKey), end === 'throws' ? 'failed' : 'nothing_to_do');
+    assert.equal(state('m0:waiting'), 'nothing_to_do');
+  });
 }
 
 test('tracker.when: a row that comes to match starts it once, and is handed over as it is now', async (t) => {
