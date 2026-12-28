@@ -79,6 +79,22 @@ test('finders.bill: one day, one amount, from a proven sender who has written be
     assert.deepEqual(kinds({ ...base, before: true, text }), [], text);
 });
 
+test('finders.bill_monthly: the bill of each month is one of its own, whatever number stands on all of them', () => {
+  const bill = (day: string, number: string): Candidate =>
+    one({
+      ...{ from, subject: 'Your bill', before: true, automatic: true },
+      text: `Your bill is ready.\n${number}\nAmount due: €49.00\nPlease pay by ${day}.`,
+    });
+  for (const number of ['Account no. 40012345', 'Customer number: 40012345', 'Reference: 40012345', '']) {
+    const [first, next] = [bill('5 February 2027', number), bill('5 March 2027', number)];
+    assert.notEqual(first.key, next.key, number);
+    assert.equal(bill('5 February 2027', number).key, first.key, 'the same bill, sent once more');
+  }
+  // Whose account it is says nothing of which bill it is.
+  assert.equal(bill('5 February 2027', 'Account no. 40012345').fields.reference, undefined);
+  assert.equal(bill('5 February 2027', 'Customer number: 40012345').fields.reference, undefined);
+});
+
 test('finders.bill_facts: what a sender says for programs counts before their words', () => {
   const facts = {
     ...{ '@type': 'Invoice', confirmationNumber: 'R-77', paymentDueDate: '2027-02-10' },

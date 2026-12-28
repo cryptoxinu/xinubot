@@ -234,7 +234,8 @@ function billed(r: Read, domain: string, d: Due): Candidate {
   return made(r, {
     ...{
       kind: 'bill',
-      key: `${domain}:${d.reference ?? `${d.amount.minor}${d.amount.currency}:${d.day}`}`,
+      // The day is part of it, as many write the same number on the bill of every month.
+      key: `${domain}:${d.day}:${d.reference ?? `${d.amount.minor}${d.amount.currency}`}`,
       alike: domain,
     },
     title: `Pay ${d.amount.text} to ${who} by ${dayWords(d.day, r.today)}`,

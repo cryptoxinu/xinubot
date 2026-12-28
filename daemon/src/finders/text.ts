@@ -91,10 +91,13 @@ export function oneAmount(text: string): Amount | null {
 }
 
 const REFERENCE = new RegExp(
-  `(?<!\\p{L})(?:invoice|bill|reference|ref|account|customer|order)(?:\\s?(?:no|nr|number|num|id|n[º°]))?[.:#\\s]{1,4}(?<ref>(?=[A-Z0-9/-]*\\d)[A-Z0-9][A-Z0-9/-]{3,29})(?![\\p{L}\\d])`,
+  `(?<!\\p{L})(?:invoice|bill|reference|ref|order)(?:\\s?(?:no|nr|number|num|id|n[º°]))?[.:#\\s]{1,4}(?<ref>(?=[A-Z0-9/-]*\\d)[A-Z0-9][A-Z0-9/-]{3,29})(?![\\p{L}\\d])`,
   'iu',
 );
-/** The number by which a sender names this very thing: with a digit in it, and no day. */
+/**
+ * The number by which a sender names this very thing: with a digit in it, and no day. That of an account or of a customer
+ * names the owner, and stands on every bill of theirs.
+ */
 export function referenceIn(text: string, today: string): string | null {
   const ref = REFERENCE.exec(text)?.groups?.['ref'];
   return ref === undefined || daysIn(ref, today).length > 0 ? null : ref.toUpperCase();

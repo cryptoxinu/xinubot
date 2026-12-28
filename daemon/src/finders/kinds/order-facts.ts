@@ -55,7 +55,7 @@ function factOf(o: JsonObject): OrderFacts[] {
         : {};
     const day = dayOf(o['paymentDueDate'] ?? o['paymentDue']);
     const amount = amountOf(due);
-    const reference = text(o['confirmationNumber'] ?? o['accountId'], 40);
+    const reference = text(o['confirmationNumber'], 40);
     return [
       {
         ...{ type, isDelivered: false, isPaid: /PaymentComplete|PaymentAutomaticallyApplied/i.test(status) },

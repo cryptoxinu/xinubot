@@ -204,8 +204,11 @@ export class MailLook {
         if (f.accountId === accountId && f.fields.threadId === w.threadId && w.date > (f.fields.askedAt ?? 0))
           finds.close(t, f, `${f.fields.who ?? 'Somebody'} answered on ${when}.`);
     const after = (f: Find): boolean => w.date > (f.fields.askedAt ?? 0);
-    for (const f of openOf(t, space, 'bill').filter(after))
-      if (isReceiptOf(r, f)) finds.close(t, f, `They wrote on ${when} that it is paid.`);
+    // One receipt is for one bill: where the same number stands on the bills of two months, for the earlier one.
+    const [paid] = openOf(t, space, 'bill')
+      .filter((f) => after(f) && isReceiptOf(r, f))
+      .sort((x, y) => (x.clock ?? 0) - (y.clock ?? 0));
+    if (paid !== undefined) finds.close(t, paid, `They wrote on ${when} that it is paid.`);
     for (const f of openOf(t, space, 'renewal').filter(after))
       if (isCancelled(r, f)) finds.close(t, f, `They wrote on ${when} that it is cancelled.`);
     for (const f of openOf(t, space, 'delivery').filter(after))
