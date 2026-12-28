@@ -526,7 +526,9 @@ export class DavCalendar implements CalendarBackend {
       const { status } = await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
       return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
     }
-    const { mark } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    const { mark, status } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    // A queued change can still name the old file. Let the next look verify this occurrence.
+    if (status === ACCEPTED || mark === got.etag) return { left: null, isSeen: false };
     if (mark !== null) return { left: mark, isSeen: true };
     // It has said nothing of what it keeps now, so this look is what shows it.
     const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone(), key).catch(() => null);

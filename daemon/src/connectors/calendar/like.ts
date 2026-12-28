@@ -8,6 +8,10 @@ export const plainText = (s: string | undefined): string => (s ?? '').replaceAll
 export const isLater = (e: FoundEvent, version: string | null): boolean =>
   e.status !== 'cancelled' && e.version !== '' && e.version !== version;
 
+/** A change of guests needs the whole list in the reply, even when the last guest was taken off. */
+export const showsChanges = (e: FoundEvent, d: EventChanges): boolean =>
+  (d.attendees === undefined || (e.attendeesKnown && e.attendeesAbsent !== true)) && isLike(e, d);
+
 /** Whether an event has these values, as far as they are said. */
 export function isLike(e: FoundEvent, d: EventChanges): boolean {
   const texts = (['title', 'location', 'notes', 'recurrence'] as const).every(

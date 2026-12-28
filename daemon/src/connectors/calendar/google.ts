@@ -17,6 +17,7 @@ import { type ApiWriter, ChangedMeanwhile, lookAfter, sameVersion } from '../sha
 import { batchesOf } from './batches.ts';
 import { Gone, KnownNumber, readable } from './became.ts';
 import { finer } from './clock.ts';
+import { isLater } from './like.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
   type EventTime,
@@ -269,7 +270,8 @@ export class GoogleCalendar implements CalendarBackend {
       ...{ query: { sendUpdates: 'all' }, body: { attendees }, version: at.version },
     });
     const after = written(body, cal, zone);
-    return { event: after ?? before, isSeen: after?.myResponse === r };
+    const isSeen = after !== null && after.id === at.id && isLater(after, at.version) && after.myResponse === r;
+    return { event: after ?? before, isSeen };
   }
 
   /** It keeps every rule as it is written, and the days that were taken out of a series too, at the times that they had. */
@@ -440,6 +442,7 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
     isMine: isCalledByOwner(caller, isListed ? guests.length : Infinity),
     attendees,
     // Whoever called the meeting can keep the list to themselves.
+    ...(Array.isArray(x['attendees']) ? {} : { attendeesAbsent: true as const }),
     attendeesKnown:
       isListed &&
       attendees.length === guests.length &&

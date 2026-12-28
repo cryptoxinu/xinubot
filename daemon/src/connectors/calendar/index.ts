@@ -11,7 +11,7 @@ import type { MaskSecrets } from '../shared/mask.ts';
 import { NotShown, lookAfter } from '../shared/api-writer.ts';
 import { batchesOf } from './batches.ts';
 import { KnownNumber, type Shown, SpentNumber, type Whereabouts, lookEverywhere, shownBy } from './became.ts';
-import { isLater, isLike } from './like.ts';
+import { isLater, isLike, showsChanges } from './like.ts';
 import { type TimeRange, daysMeet, joined, midnightOf } from './time.ts';
 import { isWiderThan } from './seen.ts';
 import type {
@@ -387,7 +387,7 @@ export class CalendarConnector {
   ): Promise<Wrote<CalendarEvent> & { isSeen: boolean }> {
     const wrote = await this.#into(a, calendarId, o, (b, c, cal) => b.update(c, cal, at, d, this.zone()));
     const { event } = wrote;
-    return { ...wrote, isSeen: isLater(event, at.version) && isLike(event, d) };
+    return { ...wrote, isSeen: isLater(event, at.version) && showsChanges(event, d) };
   }
   remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<Removed> {
     return this.at(a, async (b, c) => b.remove(c, await this.#agreed(a, b, c, calendarId, o), at), o);

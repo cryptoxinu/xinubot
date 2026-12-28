@@ -2,7 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { isNowhere } from '../../connectors/calendar/became.ts';
 import { type CalendarConnector, type EventDraft, eventId } from '../../connectors/calendar/index.ts';
-import { isLater, isLike } from '../../connectors/calendar/like.ts';
+import { isLater, showsChanges } from '../../connectors/calendar/like.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Action, Applied, LookedUp, Unsure } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -116,7 +116,7 @@ async function changed(p: OutcomeParts, aim: Aim, a: Account, binding: number): 
   }
   const { event, calendar } = now;
   if (isLater(event, aim.version)) {
-    if (aim.act === 'update' && isLike(event, aim.after ?? {}))
+    if (aim.act === 'update' && showsChanges(event, aim.after ?? {}))
       return done(a, { event: eventId(calendar.id, event.id) });
     // The answer was given for the event as the owner saw it, wherever it lies by now.
     if (aim.act === 'respond' && event.myResponse === aim.response)

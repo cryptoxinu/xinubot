@@ -448,6 +448,7 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
     ...optional('notes', notes),
     ...optional('organiser', textIn(objectIn(objectIn(x, 'organizer'), 'emailAddress'), 'address')),
     ...{ isMine, attendees, reminder },
+    ...(Array.isArray(x['attendees']) ? {} : { attendeesAbsent: true as const }),
     attendeesKnown:
       (isMine || x['hideAttendees'] !== true) && invited !== null && attendees.length === guests.length,
     rooms: listIn(x, 'attendees')

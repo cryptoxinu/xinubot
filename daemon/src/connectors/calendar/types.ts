@@ -40,6 +40,8 @@ export interface FoundEvent {
   attendees: Attendee[];
   /** False: the service holds more of them than it says, or none may be read. */
   attendeesKnown: boolean;
+  /** An omitted empty list can describe a solo event, but cannot prove that a guest was removed. */
+  attendeesAbsent?: true;
   /** Rooms and things that are booked with it. They are nobody, and whoever keeps them hears of a change. */
   rooms: string[];
   myResponse?: Response | 'none';
