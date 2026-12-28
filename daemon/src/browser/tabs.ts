@@ -1,4 +1,5 @@
-import type { ComputerId, Labels } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
+import type { ComputerId } from '../computers/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import type { Clock } from '../ports.ts';
