@@ -238,7 +238,10 @@ test('notes.ambiguous: names that look alike on the sheet cannot grant either id
   x.mac.folders = [PLAIN, HOUSE];
   x.mac.accounts.push({ ...OFFICE, name: 'iCloud\n' });
   const accounts = (await choices(x, id)).filter((c) => c.kind === 'ambiguous_account');
-  assert.deepEqual(accounts.map((a) => a.id), [CLOUD.id, OFFICE.id]);
+  assert.deepEqual(
+    accounts.map((a) => a.id),
+    [CLOUD.id, OFFICE.id],
+  );
   await assert.rejects(stage(x, id, scope(x)), { code: 'invalid_argument' });
   assert.equal(current(x, id), null);
   assert.equal((await x.phone.view(id))?.pendingId, undefined);

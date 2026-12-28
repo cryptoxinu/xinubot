@@ -31,9 +31,7 @@ export function notesChoices(
     return plain(line, line.length > MOST_SIGNED ? MOST_SIGNED / 2 : MOST_NAME) || 'Notes';
   };
   const partial = said.more === true || said.cut === true || said.folders === undefined;
-  const rows: ConnectionChoice[] = [
-    { id: mac.id, title: title(mac), kind: partial ? 'mac_partial' : 'mac' },
-  ];
+  const rows: ConnectionChoice[] = [{ id: mac.id, title: title(mac), kind: partial ? 'mac_partial' : 'mac' }];
   const accounts = (said.accounts ?? []).map((a) => ({ id: a.id, title: title(a) }));
   // Even an account already used in another space can have the same name on the Mac.
   const alike = repeated(accounts.map((a) => a.title));

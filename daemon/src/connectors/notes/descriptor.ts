@@ -50,7 +50,7 @@ const NO_SIGNAL = new AbortController().signal;
 
 export function notesDescriptor(
   p: DescriptorParts,
-): ConnectionDescriptor & { beforeStage(item: ChangedItem): Promise<void> } {
+): ConnectionDescriptor & { beforeStage: (item: ChangedItem) => Promise<void> } {
   const { clock, store } = p;
   const macsNow = (): NotesMac[] => store().readTx((r) => p.notes().macs(r));
   const signedOf = (a: Account): NotesScope | null => store().readTx((r) => signedScope(r, a.id));
@@ -64,6 +64,7 @@ export function notesDescriptor(
         ...(scope?.folders === undefined ? {} : { folders: scope.folders.map((x) => x.id) }),
       },
     });
+
   /** The Mac is found and not asked for: the one that was signed for while it is there, else the one that is in use. */
   function macFor(before: NotesScope | null): NotesMac | undefined {
     const macs = macsNow();
@@ -168,13 +169,15 @@ export function notesDescriptor(
       const found = await choices(a);
       return typeof found === 'string' ? [] : found;
     },
-    // Recheck the guide before opening the sheet. After that, proof must use just the signed ids.
+    // Recheck the names before opening the sheet. After that, proof must use just the signed ids.
     async beforeStage({ key, value }) {
       const id = notesIn(key);
       const scope = scopeIn(value);
       if (id === null || scope === null) return;
       const a = store().readTx((r) => findRow(r, id));
-      if (a?.kind !== APPLE_NOTES || stateOf(a).guide !== NOTES_GUIDE) return;
+      if (a?.kind !== APPLE_NOTES) return;
+      if (a.paused || a.state === 'removing')
+        throw new XinuError('invalid_argument', 'this connection to Notes is not available');
       const found = await choices(a);
       if (typeof found === 'string' || !matchesChoices(found, scope))
         throw new XinuError('invalid_argument', 'Check the names in Notes on your Mac and choose again.');

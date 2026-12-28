@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject, ThreadEventsPage } from '@xinu/proto';
+import type { Json, JsonObject, PolicyPendingAnswer, ThreadEventsPage } from '@xinu/proto';
 import { NOTES_WAIT_MS } from '../../src/gateway/notes.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
@@ -12,6 +12,7 @@ import {
   OFFICE,
   PLAIN,
   WORK,
+  allow,
   connectNotes,
   look,
   notes,
@@ -42,15 +43,15 @@ async function run(x: NotesDesk, turns: Turn[], thread?: string): Promise<string
   assert.equal(await x.d.ask(at, 'Look into my notes'), 'succeeded', x.d.lines.slice(-8).join(''));
   return x.d.script.seen.slice(from + 1).map(lastResult);
 }
-const only = async (x: NotesDesk, id: string, folders: { id: string; name: string }[]): Promise<void> => {
+const stageOnly = async (x: NotesDesk, id: string, folder: typeof HOUSE): Promise<PolicyPendingAnswer> => {
   const [row] = x.d.rows("SELECT value FROM policy_items WHERE key LIKE 'notes.%' AND state = 'in_force'");
   const value = {
     ...(JSON.parse(String(row?.['value'])) as JsonObject),
-    folders: folders as unknown as Json,
+    folders: [{ id: folder.id, name: folder.name }],
   };
-  await signs(x, { kind: 'thing_setting', key: notesKey(id), value });
+  const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
+  return (await x.d.phone.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
 };
-const plain = ({ id, name }: { id: string; name: string }) => ({ id, name });
 
 test('notes.find_and_get: names and text are searched on the Mac, one note is read, and it is private and untrusted', async (t) => {
   const x = await notesDesk(t);
@@ -157,11 +158,12 @@ test('notes.only_signed: what a Mac brings from another account or folder is not
 test('notes.changed_while_reading: a folder taken away while the Mac answers stays out', async (t) => {
   const x = await notesDesk(t);
   const account = await connectNotes(x);
+  const pending = await stageOnly(x, account, HOUSE);
   x.mac.says = 'silent';
   const heard = run(x, [notes('find', {})]);
   await until(() => x.mac.asked.at(-1)?.what === 'find', 'the search reached the Mac');
   const { askId } = x.mac.asked.at(-1) ?? assert.fail();
-  await only(x, account, [plain(HOUSE)]);
+  await allow(x, pending);
   const { text, ...note } = x.mac.notes[0] ?? assert.fail();
   await x.mac.answer({ askId, notes: [{ ...note, folderName: PLAIN.name, excerpt: text }] });
   assert.doesNotMatch((await heard)[0] ?? '', /Packing list|A tent/);
