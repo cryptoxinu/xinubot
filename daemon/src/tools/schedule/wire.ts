@@ -1,5 +1,5 @@
 import { putNotice } from '../../engine/health.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { type Reader, shownAt } from '../../engine/rows.ts';
 import { onQuestion } from '../../gateway/asked.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { NoticeAct, QuestionAct } from '../../gateway/ports.ts';
@@ -8,6 +8,7 @@ import type { Tx } from '../../store/index.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { XinuError } from '../../errors.ts';
 import { fire } from '../../scheduler/occurrences.ts';
+import type { Reminder } from '../../scheduler/reminders.ts';
 import { type Stored, findAutomation, readStored } from '../../scheduler/rows.ts';
 import { tappedOf } from '../../scheduler/tag.ts';
 import type { Asked } from '../../scheduler/versions.ts';
@@ -44,14 +45,28 @@ function isAskedAnew(r: Reader, q: { cardId: string; a: FormKept['a'] }): boolea
 }
 
 /** The line with Undo names both the run that asked and the reminder that was set. */
-function madeTogether(r: Reader, runId: string, bot: string, slug: string): boolean {
+function replacesForm(r: Reader, cardId: string, q: FormKept, x: Reminder): boolean {
+  if (x.text !== textOf(q.a)) return false;
+  const notice = r
+    .prepare(
+      `SELECT c.rowid > mine.rowid AS newer, c.run_id FROM cards mine
+       JOIN cursors k ON k.account_id = ? AND k.stream GLOB 'card:*' JOIN cards c ON c.id = substr(k.stream, 6)
+       WHERE mine.id = ? AND c.kind = 'notice' AND c.body ->> 'code' = ?
+       ORDER BY c.rowid DESC LIMIT 1`,
+    )
+    .get([`aut:${q.asked.bot}/${x.slug}`, cardId, REMINDER_MADE]);
+  if (notice !== undefined) {
+    if (notice['newer'] !== 1) return false;
+    return notice['run_id'] !== q.runId || (q.a.trigger.kind === 'once' && q.a.trigger.at === x.nextAt);
+  }
+  // A reminder made directly in the app has no line in the talk. Its first announcement marks creation.
   return (
     r
       .prepare(
-        `SELECT 1 FROM cursors x JOIN cards c ON x.stream = 'card:' || c.id
-         WHERE x.account_id = ? AND c.run_id = ? AND c.kind = 'notice' AND c.body ->> 'code' = ?`,
+        `SELECT min(e.seq) > ${shownAt('?1', '?2')} AS newer FROM events e
+         WHERE e.type = 'automation.changed' AND e.payload ->> '$.bot' = ?3 AND e.payload ->> '$.slug' = ?4`,
       )
-      .get([`aut:${bot}/${slug}`, runId, REMINDER_MADE]) !== undefined
+      .get([q.threadId, cardId, q.asked.bot, x.slug])?.['newer'] === 1
   );
 }
 
@@ -108,20 +123,15 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
   onQuestion(REMINDER_FORM, {
     act: formAnswered,
     inTalk: true,
-    over: (r, { cardId, askedAt, kept, answer }) => {
+    over: (r, { cardId, kept, answer }) => {
       if (answer !== undefined && answer !== YES) return null;
-      const { a, asked, runId } = kept as unknown as FormKept;
+      const q = kept as unknown as FormKept;
+      const { a, asked } = q;
       if (a.trigger.kind === 'once' && a.trigger.at <= p.clock.now())
         return 'That time is over by now, so nothing was set. Say when it should come.';
       const id = { bot: asked.bot, slug: a.slug };
       const isSetAnew = (): boolean =>
-        p.reminders.list(r, asked.bot, [a.delivery.space]).some((x) => {
-          if (x.text !== textOf(a)) return false;
-          const made = findAutomation(r, { ...id, slug: x.slug });
-          if (made === null || made.createdAt <= askedAt) return false;
-          if (a.trigger.kind === 'once' && a.trigger.at === x.nextAt) return true;
-          return !madeTogether(r, runId, asked.bot, x.slug);
-        });
+        p.reminders.list(r, asked.bot, [a.delivery.space]).some((x) => replacesForm(r, cardId, q, x));
       return findAutomation(r, id) !== null || isSetAnew() || isAskedAnew(r, { cardId, a })
         ? 'You have said that anew since, so I set no second one.'
         : null;

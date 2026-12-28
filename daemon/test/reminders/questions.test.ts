@@ -88,8 +88,10 @@ test('questions.which: an answer that nothing can be done with any more says so 
 
 const remind = (args: JsonObject): Turn =>
   calls({ name: 'tool_call', args: { op: 'call', name: 'schedule', operation: 'remind', args } });
-async function appointment(t: TestContext) {
+async function appointment(t: TestContext, ahead = 0) {
   const x = await start(t);
+  // Even after the clock goes back, signed requests must be newer than the daemon.
+  x.d.setClock(ahead);
   const [zone] = x.d.rows('SELECT time_zone FROM devices WHERE time_zone IS NOT NULL ORDER BY id LIMIT 1');
   const day = Temporal.Instant.fromEpochMilliseconds(x.d.host.clock.now() + 48 * HOUR)
     .toZonedDateTimeISO((zone?.['time_zone'] as string | undefined) ?? 'UTC')
@@ -101,8 +103,8 @@ async function appointment(t: TestContext) {
   return { ...x, next, when, at };
 }
 /** The model has read another day than the owner has said, so a card asks. */
-async function unsure(t: TestContext, times: number) {
-  const x = await appointment(t);
+async function unsure(t: TestContext, times: number, ahead = 0) {
+  const x = await appointment(t, ahead);
   for (let n = 0; n < times; n++) x.d.script.add(x.at(9), says('Die Karte fragt.'));
   const german = `Erinnere mich ${x.when(9)} an Zahnarzt anrufen`;
   await x.tell(german);
@@ -161,6 +163,49 @@ test('questions.which: a repeat replaces a question kept before the upgrade', as
     x.questions().map((q) => q.state),
     ['superseded', 'open'],
   );
+});
+
+const ANEW = 'You have said that anew since, so I set no second one.';
+
+test('questions.form: a reminder made in the app on the same tick takes the place of the question', async (t) => {
+  const x = await unsure(t, 1);
+  const [q] = x.questions();
+  assert.ok(q);
+  const [card] = x.d.rows('SELECT created_at FROM cards WHERE id = ?', q.id);
+  const at = Number(card?.['created_at']);
+  t.mock.method(x.d.host.clock, 'now', () => at);
+  const made = await x.app.remind({ text: 'Zahnarzt anrufen', at: '2h' });
+  await x.d.phone.answer(q.id, { option: 'Yes' });
+  assert.deepEqual(
+    (await x.app.upcoming()).map((f) => f.slug),
+    [made.slug],
+  );
+  assert.equal(x.said(), ANEW);
+});
+
+test('questions.form: a later request in the talk wins even after the clock goes back', async (t) => {
+  const x = await unsure(t, 1, 2 * HOUR);
+  const [q] = x.questions();
+  assert.ok(q);
+  x.d.setClock(-HOUR);
+  await x.tell('Remind me in 2 hours to Zahnarzt anrufen');
+  assert.deepEqual(await x.texts(), ['Zahnarzt anrufen']);
+  await x.d.phone.answer(q.id, { option: 'Yes' });
+  assert.deepEqual(await x.texts(), ['Zahnarzt anrufen']);
+  assert.equal(x.said(), ANEW);
+});
+
+test('questions.form: an older reminder still leaves room for another after the clock goes back', async (t) => {
+  const x = await appointment(t, 2 * HOUR);
+  const made = await x.app.remind({ text: 'Zahnarzt anrufen', at: '2h' });
+  x.d.setClock(-HOUR);
+  x.d.script.add(x.at(9), says('Die Karte fragt.'));
+  await x.tell(`Erinnere mich ${x.when(9)} an Zahnarzt anrufen`);
+  const [q] = x.questions();
+  assert.ok(q);
+  await x.d.phone.answer(q.id, { option: 'Yes' });
+  const [first, second, ...more] = await x.app.upcoming();
+  assert.deepEqual([first?.slug, second?.local, more], [made.slug, `${x.next}T09:00`, []]);
 });
 
 test('questions.form: confirming one time keeps the other time asked for together with it', async (t) => {
