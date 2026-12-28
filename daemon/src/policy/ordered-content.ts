@@ -178,13 +178,13 @@ function isSending(all: readonly string[], i: number, l: Language): boolean {
 const PREDICATE = words('is are was were has have had works worked seems looks sounds arrived came went');
 const MAIL_NOUN = words('address account delivery service server provider system inbox notifications alerts');
 const MODAL = words('will can could would should may might must');
-const VERB = words('be have work resume start stop seem look sound arrive come go');
+const VERB = words('work resume start stop arrive come go');
 
-/** "Email Will" still names a recipient unless a verb follows the auxiliary. */
+/** The verb must finish the clause. In "email Will work notes" Will can still be a recipient. */
 function isStatement(all: readonly string[], after: number): boolean {
   const at = MAIL_NOUN.has(all[after] ?? '') ? after + 1 : after;
   const word = all[at] ?? '';
-  return PREDICATE.has(word) || (MODAL.has(word) && VERB.has(all[at + 1] ?? ''));
+  return PREDICATE.has(word) || (at + 2 === all.length && MODAL.has(word) && VERB.has(all[at + 1] ?? ''));
 }
 
 /** A second instruction can specify any time or condition. Recognise the act itself, even
