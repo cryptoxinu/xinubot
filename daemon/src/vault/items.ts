@@ -320,7 +320,8 @@ export function writeItems(
     items: readonly SealedItem[];
     stamp: string | null;
     heldBy?: string | undefined;
-    threadId?: string | undefined;
+    /** Empty for a direct save or file. A missing origin cannot establish visibility. */
+    threadId: string | undefined;
     clock: Clock;
     audit: AuditSink;
   },
@@ -359,7 +360,7 @@ export function writeItems(
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
         ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
-        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? ''],
+        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? null],
       ]);
     }
     const what = cameAs(t, s);

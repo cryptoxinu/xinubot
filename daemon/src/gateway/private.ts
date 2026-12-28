@@ -113,6 +113,11 @@ export class Visibility {
     return row === undefined;
   }
 
+  /** A snapshot shows the chip in force. An event names the version it showed at the time. */
+  vault(item: string, version?: number): boolean {
+    return showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id));
+  }
+
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
@@ -149,8 +154,7 @@ export class Visibility {
       if (!isObject(e.payload)) return false;
       const item = idIn(e.payload['chip'], 'item');
       const version = e.payload['version'];
-      if (item === null || typeof version !== 'number') return false;
-      if (!showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id))) return false;
+      if (item === null || typeof version !== 'number' || !this.vault(item, version)) return false;
     }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));

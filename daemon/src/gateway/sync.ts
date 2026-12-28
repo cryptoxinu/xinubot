@@ -216,7 +216,8 @@ export class Sync {
             for (let i = skip; i < all.length; i++) {
               const message = one.get([Number(all[i]?.['n'])]);
               const next = { list, after, skip: i + 1 };
-              if (message !== undefined) yield { list: 'messages', entry: messageRecord(t, message), next };
+              if (message !== undefined)
+                yield { list: 'messages', entry: messageRecord(t, message, seen), next };
             }
             [after, skip] = [n, 0];
           }
