@@ -248,7 +248,7 @@ export const modules = (o: {
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
           { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
-          // Apple's Notes, read by the Mac app on the Mac of the owner (L91b). No Mac is asked before the owner has signed it.
+          // Apple's Notes (L91b). The Mac app lists accounts for setup and reads notes only after the owner signs.
           { module: notesModule() },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },

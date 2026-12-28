@@ -569,8 +569,8 @@ environment or in a shell the agent can see. Routes: `POST /accounts/{id}/oauth/
 **R-066. Apple data.** Spike E6 and lanes L21 and L23 fill a capability table: which operations work on a fresh and an
 upgraded signed install, with the grant given, refused and revoked, and with the host unlocked, locked and after a
 reboot before login. A tool answers `unsupported` or `host_locked` from that table. The Mac calendar store has no
-attendees and no invitation replies; provider calendars do those. No helper operation touches Notes: they are read,
-and a new one is made, through the owner's own Mac app, and an existing one is never changed (R-640). Helper `files`
+attendees and no invitation replies; provider calendars do those. The owner's Mac app reads Notes. Only the owner can
+save a new note, using the share sheet. Neither the bot nor the helper writes to Notes (R-640). Helper `files`
 operations take `{folderId, relPath}`; the helper resolves the path inside the folder the owner chose and the model
 never supplies an absolute path. Accounts of kind `apple_messages`, `apple_contacts`, `apple_calendar`,
 `apple_reminders` and `apple_notes` exist so actions, cursors and triggers have an account. The table is tested in
@@ -7065,14 +7065,13 @@ for all four:
 3. **Reminders stay as R-449 says:** through his own devices, by the apps. The tool `reminders` is L91b's, with that
    road behind it. The helper's `apple.reminders.*` and the account `apple_reminders` leave L23.
 4. **Apple's Notes are reached through his own Mac** (R-640), as reminders are, and never at the host: the helper's
-   `apple.notes.*` leave the schema in L23's first commit. Until that way is built, and in a home without a Mac, the tool
-   `notes` answers with one `notYet` row that says why and what he can have: the bot keeps the note itself, or hands
-   him the text, which the system's share sheet saves in Notes with one tap.
+   `apple.notes.*` leave the schema in L23's first commit. Without a connected Mac the tool explains why it cannot
+   read Notes. It can still hand over text for the owner to save from the system share sheet.
 5. **Texts** are as L23's rule S2 says, and folders he gave stay with the helper.
 6. If E5 finds that iCloud lets no program in with a password he made (Q18), L21b is built for other servers
    only, and his iCloud calendar and people come through his devices as reminders do; that is then a change request.
 
-No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.says_why` (L23).
+No Apple data is offered on a node (L30, as before). Tests: `dav.*` and `daemon.dav` (L21b), `notes.why_not` (L91b).
 
 **R-521. A connection can be started by a sentence, and the taps stay his.** Two sets of briefs disagreed. L20, L21,
 L22, L23 and L37 say that the owner says "connect my mail" to a bot. L36 began every connection on the screen
@@ -10148,7 +10147,8 @@ script can say who reads a folder or that a shared one gained a reader.
    every account (R-154): the Mac, the space, the accounts within Notes, and the folders if the owner names some;
    otherwise all but "Recently Deleted". The daemon finds the Mac by itself and asks nothing that it can see: the one
    that was signed for while it is there, else the one in front of the owner, else one that is open. macOS asks its own
-   question at the first look, once. One account of a Mac is in one space only.
+   question at the first look, once. The first look lists accounts and folders. One signature finishes setup
+   automatically. One account of a Mac is in one space only.
 2. **Search and read.** `find` looks in names and text, by folder and date of change; `get` reads one note, in parts;
    `folders` lists what may be read. The Mac app answers one question at a time and sends what was asked for, never a
    copy of all notes. The daemon keeps nothing and drops whatever lies outside of what was signed.
@@ -10167,7 +10167,8 @@ script can say who reads a folder or that a shared one gained a reader.
 `notes.setting`, `notes.mac_changed`, `notes.removed`, `notes.find_and_get`, `notes.by_folder_and_date`, `notes.locked`,
 `notes.only_signed`, `notes.other_space`, `notes.nothing_kept`, `notes.long`, `notes.why_not`, `notes.silent`,
 `notes.refused`, `notes.choose`, `notes.never_written`, `notes.one_mac`, `notes.closed_midway`, `notes.one_at_a_time`,
-`notes.private`, `notes.not_yet_theirs`, `notes.no_method`. Not proven: a real shared and a real locked note, and Notes
+`notes.private`, `notes.not_yet_theirs`, `notes.no_method`, `notes.one_signature`, `notes.resume`, `notes.one_space`,
+`notes.same_sheet`, `notes.changed_while_reading`, `notes.tidy`, `notes.blank`. Not proven: a real shared and a real locked note, and Notes
 of a real iCloud account.
 
 **R-641. A real alarm for the reminders the owner names (W42).** Replaces the row "Alarms that sound through silent mode"

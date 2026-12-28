@@ -12,8 +12,7 @@ protocol NotesApp: Sendable {
   func answer(_ asked: NotesAsked, within: TimeInterval) async throws -> NotesAnswer
 }
 
-/// Notes on this Mac, read for one question of the daemon at a time (R-640). Without a connection that the owner has signed
-/// nothing is asked, so Notes does not start and macOS puts no question.
+/// Notes on this Mac, one question at a time (R-640). The first look during setup can bring up the macOS prompt.
 actor MacOwnerNotes: OwnerNotes {
   /// Together less than the daemon waits (`NOTES_WAIT_MS`), so that it hears why.
   private static let forNotesToStart: Duration = .seconds(6)

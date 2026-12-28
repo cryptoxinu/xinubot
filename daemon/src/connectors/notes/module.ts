@@ -18,8 +18,8 @@ import { APPLE_NOTES, registerNotesSigning } from './signing.ts';
 import { NOTES_TOOL, linksIn, notesTool } from './tool.ts';
 
 /**
- * Apple's Notes, read by the Mac app on a Mac where the owner is signed in (R-640). Nothing of a note is stored here, and
- * without a connection that the owner has signed no Mac is asked anything.
+ * Apple's Notes, read by the Mac app on a Mac where the owner is signed in (R-640). Setup asks for accounts and
+ * folders. Only the owner's signature lets a bot search or read notes.
  */
 export function notesModule(): DaemonModule {
   return {

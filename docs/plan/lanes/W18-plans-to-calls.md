@@ -18,7 +18,7 @@
 | 4 | R-642 (W46) | L25e | Four health numbers, the label that keeps cloud models out, off and purge apart | nothing | **Yes**, with made-up days | The switch, and Apple's question on the phone |
 | 5 | R-638 (W15) | E2 for Antigravity, then L32 | First the look at the program's tools without a sign-in; then the adapter over ACP | nothing | **The look, yes.** The adapter only when all of it was seen and is good | The first sign-in with the owner there, and the word that data use is off |
 | 6 | L44, with R-108 and R-130 | L44 | The X account against a fake X; the hand-off | L42c joined | **Yes**, against the fake | The account at X, credit and a limit. A first post and answer are the owner's to try, no gate |
-| 7 | R-640 (W31) | A trial on a runner; L23 for the tool; L91b for the way | Whether the sandboxed Mac app may read Notes; then the connection and three operations | The trial; the way of L91b to the owner's Mac | **The trial, yes.** The rest waits for L91b | The connection and macOS's question |
+| 7 | R-640 (W31) | L91b | Read Notes on the owner's Mac and hand over text to save | The sandbox trial and the Mac app | Built in 1415, pending Mac verification | The connection and macOS's question |
 | 8 | R-639 (W30) | L92k | A look at a fake camera; later one maker's way | The fake: nothing. A maker's way: L92d | **The fake, yes** | The signature for each camera; which cameras there are |
 | 9 | R-643 (W53) | L97 | The sheet, the proofs and one dialling on a fake line; then the voice | The first half: nothing. The voice: L26 | **The first half, yes** | A phone service and its limit, a lawyer's look, each call |
 | 10 | R-589, W48 | L25a | Nothing new: the picture of a bot is built. Its line in L25 is corrected | | done | |
