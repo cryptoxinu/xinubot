@@ -2604,7 +2604,7 @@ public enum ErrandState: OpenEnum {
   }
 }
 
-/// Written before any page was read. message or card: where the owner named the address.
+/// Written before any page was read. message or card: where the owner ordered it.
 public struct ErrandInstruction: Codable, Sendable, Equatable {
   public var errandId: ErrandId
   public var site: String

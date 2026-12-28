@@ -1263,7 +1263,7 @@
       ]
     },
     "ErrandInstruction": {
-      "description": "Written before any page was read. message or card: where the owner named the address.",
+      "description": "Written before any page was read. message or card: where the owner ordered it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["errandId", "site", "address", "purpose", "device", "at"],

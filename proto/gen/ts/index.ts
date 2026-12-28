@@ -3516,7 +3516,7 @@ export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed";
 
-/** Written before any page was read. message or card: where the owner named the address. */
+/** Written before any page was read. message or card: where the owner ordered it. */
 export interface ErrandInstruction {
   errandId: ErrandId;
   site: string;
