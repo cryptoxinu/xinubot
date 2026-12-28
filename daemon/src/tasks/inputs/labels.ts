@@ -18,16 +18,19 @@ export const prefixOf = (input: Field): RegExp =>
 
 const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
 const MODIFIER = /\b(?:for|per|with|für|pro|mit)\s+/iu;
+const COUNT_MODIFIER = new RegExp(
+  String.raw`^\s*${MODIFIER.source}(?:(?:the|these|those|my|our|your|his|her|their|die|den)\s+)?$`,
+  'iu',
+);
 
 /** A preposition can introduce several objects ("for two nights and both passengers"). */
 export function qualifiesAmount(words: string): boolean {
   return MODIFIER.test(words) && !/[:;.!?？\r\n]/u.test(words);
 }
 
-/** "For 2 flights" qualifies a price. "For the flight budget 900 EUR" gives another price. */
+/** "For the 2 flights" qualifies a price. "For the flight budget 900 EUR" gives another price. */
 export function modifierCount(before: string, amount: Amount, after: string): boolean {
-  const prefix = before.trimStart();
-  return !amount.currency && MODIFIER.exec(prefix)?.[0] === prefix && COUNTS.test(after);
+  return !amount.currency && COUNT_MODIFIER.test(before) && COUNTS.test(after);
 }
 
 /** A comma before a trailing subject belongs to the price unless another value follows. */

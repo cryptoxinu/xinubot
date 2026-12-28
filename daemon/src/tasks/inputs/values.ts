@@ -157,11 +157,11 @@ function amountGroups(
     const next = group?.amounts.at(-1);
     // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
     const gap = next ? original.slice(a.end, next.start) : '';
-    // In "180 EUR for 2 passengers or 220 EUR", test the link between the prices.
+    // In "180 EUR for the 2 passengers or 220 EUR", test the link between the prices.
     // Leave the count alone unless the entire phrase connects them.
     const prior = amounts.at(-1);
     const prefix = prior?.currency && group?.signed ? original.slice(prior.end, a.start) : '';
-    const qualified = prior && modifierCount(prefix, a, gap) ? prior : undefined;
+    const qualified = prefix && modifierCount(prefix, a, gap) ? prior : undefined;
     const candidate = qualified ?? a;
     const before = text.slice(0, candidate.start);
     const price = candidate.currency !== undefined || BOUNDED.test(before);
