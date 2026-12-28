@@ -43,13 +43,10 @@ const goesOn = (raw: string): boolean =>
   );
 /** "at 7", "um 7": that could be when the bot is to do it. */
 const AT_A_TIME = /(?<!\p{L})(?:at|um|à|às|alle|om|las)\s+\d/iu;
-const BUT = new Set(['but', 'aber', 'mais', 'pero', 'ma', 'mas', 'maar']);
 
-/** What follows a comma could be for the bot: "Red, but only if Max agrees", "Red, tomorrow". */
+/** A condition can follow any number of words of courtesy, and a clock time needs no other signal. */
 function isAside(clause: string, l: Language): boolean {
-  const all = wordsIn(clause);
-  const [first = ''] = BUT.has(all[0] ?? '') ? all.slice(1) : all;
-  return isReserved(clause) || isTurn(first, l) || (all.length <= 3 && all.some((w) => isSign(w, l)));
+  return isReserved(clause) || AT_A_TIME.test(clause) || wordsIn(clause).some((w) => isTurn(w, l));
 }
 const clausesOf = (raw: string): string[] => raw.split(/[,;:–—()]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
