@@ -38,7 +38,9 @@ struct ConversationsPage: View {
 
   @ViewBuilder private func list(_ choices: ConversationChoices) -> some View {
     if choices.incomplete {
-      Say("Slack shows up to 2,000 conversations here. Enter a conversation ID to find one outside the list.",
+      Say(
+        "Slack shows up to 2,000 conversations here. "
+          + "Enter a conversation ID to find one outside the list.",
         font: Letters.second, colour: Tint.text2)
       if let missing = flow.missing { Say(missing, colour: Tint.ink) }
     }

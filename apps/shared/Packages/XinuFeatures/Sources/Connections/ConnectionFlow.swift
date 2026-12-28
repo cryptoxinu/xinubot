@@ -366,7 +366,8 @@ final class ConnectionFlow {
       let found = try await host.connections(choicesOf: id, conversation: words)
       guard isCurrentConversationVisit(visit, account: id) else { return }
       let places = ConversationChoices(found.choices ?? []).places
-      for place in places where conversations?.places.contains(where: { $0.id == place.id }) == false {
+      for place in places {
+        guard conversations?.places.contains(where: { $0.id == place.id }) == false else { continue }
         conversations?.places.append(place)
       }
       missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
