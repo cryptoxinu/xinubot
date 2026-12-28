@@ -10,6 +10,7 @@ import { planSignInOf } from '../models/profiles.ts';
 import type { PlanRuntime } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { forgetSignIn } from '../installation/payer.ts';
 import { forgetAccount, lastAccount, loginEnded } from './claude-plan/billing.ts';
 
 const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -200,7 +201,10 @@ export class PlanLogins {
     store().tx((t) => {
       const had = drop?.(t, account) ?? false;
       if (isThere(t, account)) loginEnded(t, account, { had, now: clock.now() });
-      else forgetAccount(t, account);
+      else {
+        forgetAccount(t, account);
+        forgetSignIn(t, account);
+      }
       t.prepare('DELETE FROM meta WHERE key = ?').run([leavingKey(account)]);
     });
   }

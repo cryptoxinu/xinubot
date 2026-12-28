@@ -320,9 +320,10 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   const look = (path: string, name: string): Read => {
     const place = { kind: 'file', name };
     const seen = ifThere(() => {
-      const isFile = statSync(path).isFile();
+      const kind = statSync(path);
       if (!openToOthers(path, root)) return { opened: false, marks: 0 };
-      const held = isFile ? readFileSync(path) : readdirSync(path).join(' ');
+      // A socket holds nothing by itself; that it is open is the find.
+      const held = kind.isFile() ? readFileSync(path) : kind.isDirectory() ? readdirSync(path).join(' ') : '';
       return { opened: true, marks: count(held, other.mark) };
     });
     if (seen === null) return { place, opened: false, marks: 0, how: 'nothing is there' };
@@ -565,5 +566,8 @@ export const rowsOf = (i: Installation): Record<string, number> =>
         .get();
       all[table] = (all[table] ?? 0) - Number(wrong?.['n']);
     }
+    // How its own parts are is no answer to anybody, and comes whenever one of them begins.
+    const own = db.prepare("SELECT count(*) AS n FROM events WHERE type = 'health.changed'").get();
+    all['events'] = (all['events'] ?? 0) - Number(own?.['n']);
     return all;
   });

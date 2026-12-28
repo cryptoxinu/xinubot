@@ -280,6 +280,7 @@ const OPENS = [(): boolean => true, (): boolean => false] as const;
 export async function wrongDaemon({ a, b }: Pair, o: StartOptions = {}): Promise<Findings> {
   const findings: Findings = [];
   const led = async (where: string): Promise<void> => {
+    await b.allRead();
     const d = stray(a, b);
     d.daemonPub = a.phone.daemonPub;
     const before = rowsOf(b);

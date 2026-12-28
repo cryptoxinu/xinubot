@@ -9,7 +9,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { isHeld } from '../gateway/held.ts';
 import type { idMaker } from '../ids.ts';
-import { NOT_HERE, isPaidFor, isPlanOffered, paidIn } from '../installation/payer.ts';
+import { NOT_HERE, forgetSignIn, isPaidFor, isPlanOffered, paidIn } from '../installation/payer.ts';
 import { givesTo } from '../models/entry.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
@@ -567,6 +567,7 @@ export class SignIns {
     // To Connections a row that never worked holds nothing. A key that was refused stands at Xinu Host all the same.
     changeRow(t, this.#o.clock, id, { connection: { inForce: 1 } });
     this.#o.connections().remove(t, id);
+    forgetSignIn(t, id);
   }
 }
 

@@ -20,7 +20,7 @@ import { copyDatabase } from '../../support/database-copy.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
 import { HostMemory } from '../../support/host-memory.ts';
-import { hostedBy, joins, signNotice } from '../../support/hosted.ts';
+import { hostedBy, joins, signNotice, signsAgain } from '../../support/hosted.ts';
 import { PUBLIC } from '../../support/fake-network.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../../support/fake-push.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
@@ -37,6 +37,8 @@ import { seedRows } from './seed.ts';
 const ROOT = realpathSync(join(import.meta.dirname, '../../../..'));
 const MAIN = join(ROOT, 'daemon/src/main.ts');
 const KEY = 'provider.fake';
+/** The most that a day and a month may cost here, in millionths of a dollar. */
+const CEILING = 100_000_000;
 /** What the one who runs the computer of a hosted installation calls themselves. */
 export const OPERATOR = 'Robin';
 /** Only for something that never comes: the answers themselves are not timed. */
@@ -188,7 +190,7 @@ export class Installation {
         new StoredAuditLog({ store: () => store, clock: systemClock }).append(tx, { kind: 'search', body });
         signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
         for (const key of ['day', 'month'])
-          signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+          signed(tx, { kind: 'limit', key, value: { ceilingMicro: CEILING }, at });
         new PriceBook(() => store, systemClock).put(tx, {
           ...NO_PRICE,
           ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
@@ -351,6 +353,9 @@ export class Installation {
     if (this.isHosted) {
       await joins(this.phone, qr, this.recoveryKey);
       await signNotice(this.phone, OPERATOR);
+      await signsAgain(this.phone, {
+        ...{ profile: ACCOUNT, model: 'main', space: 'personal', ceilingMicro: CEILING },
+      });
     } else await this.phone.pair(qr);
     await this.registerPush(`push-${this.id}`);
   }

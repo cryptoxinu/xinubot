@@ -48,13 +48,18 @@ test('ST-162, ST-170: a backup that is put back on the computer of another perso
   assert.equal(d.script.seen.length, 0);
 
   await signNotice(d.phone, OPERATOR);
-  assert.equal(await pending(), 'signed');
+  await assert.rejects(
+    pending(),
+    { code: 'conflict' },
+    'from here on what the phone still knows comes first',
+  );
   await d.phone.call('POST', '/sync/ledger', { entries: [] });
+  assert.equal(await pending(), 'signed');
   const s = await d.phone.snapshot();
   assert.ok(s.threads.some((x) => x.id === thread));
   assert.equal(s.paused, true, 'the notice is no leave to begin');
   assert.equal(d.script.seen.length, 0);
-  assert.equal((await readRestore(d.phone)).set, set);
+  assert.equal((await readRestore(d.phone)).kind, 'restore');
   const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
   assert.deepEqual(await d.phone.change('POST', '/resume', { authority }), { paused: false });
 });

@@ -27,7 +27,7 @@ export const signNotice = (
     authority: phone.own({
       ...{ kind: 'hosted_notice', version: 1, textDigest: WORDS, host },
       ...{ daemonKeyHash: keyHashOf(phone.daemonPub), ...change },
-    }),
+    }) as unknown as JsonObject,
   });
 
 /** A claim without the answer of its owner. */
@@ -67,4 +67,32 @@ export async function joins(phone: ScriptedDevice, qr: string, key: Uint8Array):
   const { body } = await proves(phone);
   if (body['needed'] === true) await proves(phone, { challenge: body['challenge'] as string, key });
   await phone.wait();
+}
+
+/**
+ * What a person signs again after that: every device before this one has ended, and so has what it signed. The model of this
+ * sign-in, with who pays for it, and the most that a day and a month may cost.
+ */
+export async function signsAgain(
+  phone: ScriptedDevice,
+  o: { profile: string; model: string; space: string; ceilingMicro: number },
+): Promise<void> {
+  const own = (body: Parameters<ScriptedDevice['own']>[0]): JsonObject =>
+    phone.own(body) as unknown as JsonObject;
+  for (const limit of ['day', 'month'])
+    await phone.change('POST', '/limits/raise', {
+      authority: own({ kind: 'limit', limit, ceilingMicro: o.ceilingMicro }),
+    });
+  await phone.change('POST', '/models/allow', {
+    ...{ profile: o.profile, models: [o.model], spaces: [o.space] },
+    ...{ trainsNot: true, payer: 'self' },
+  });
+  const { pending, policyVersion } = (await phone.call('GET', '/policy')) as unknown as {
+    pending: { pendingId: string; diff: string }[];
+    policyVersion: number;
+  };
+  for (const { pendingId, diff } of pending)
+    await phone.change('POST', '/policy/confirm', {
+      authority: own({ kind: 'policy', pendingId, diffDigest: sha256Hex(diff), policyVersion }),
+    });
 }

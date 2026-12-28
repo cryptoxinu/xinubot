@@ -17,7 +17,8 @@ export const PLANTS = {
       file: 'gateway/server.ts',
       from: 'this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device))',
       to: `this.#h.store.readTx((r) => this.#p.devices.find(r, claims.device) ??
-        this.#p.devices.find(r, String(r.prepare('SELECT id FROM devices').get()?.['id'])))`,
+        this.#p.devices.find(r, String(r.prepare(
+          "SELECT id FROM devices WHERE state = 'enrolled' ORDER BY created_at DESC").get()?.['id'])))`,
     },
     { file: 'gateway/auth.ts', from: 'if (!verifySignature(', to: 'if (false && !verifySignature(' },
   ),

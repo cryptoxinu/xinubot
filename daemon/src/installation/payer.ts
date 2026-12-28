@@ -37,6 +37,13 @@ const sinceKey = (what: string): string => `signed_in_at:${what}`;
 export const noteSignIn = (t: Tx, what: string, now: number): void =>
   putMeta(t, sinceKey(what), String(now), now);
 
+/** The sign-in is gone, so nothing says any more when it was made. */
+export function forgetSignIn(t: Tx, profile: string): void {
+  t.prepare('DELETE FROM meta WHERE key = ? OR (key GLOB ? AND substr(key, -length(?)) = ?)').run([
+    ...[sinceKey(profile), sinceKey('provider.*'), `.${profile}`, `.${profile}`],
+  ]);
+}
+
 interface Kept {
   slug?: unknown;
   keyName?: unknown;

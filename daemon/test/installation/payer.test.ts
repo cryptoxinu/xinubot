@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ModelDoor, ModelSignIn } from '@xinu/proto';
-import { NOT_HERE, isPaidFor, noteSignIn } from '../../src/installation/payer.ts';
+import { NOT_HERE, forgetSignIn, isPaidFor, noteSignIn } from '../../src/installation/payer.ts';
 import { signedInAs } from '../../src/runtime/claude-plan/door.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { accountId } from '../support/sign-in.ts';
@@ -96,4 +96,17 @@ test('ST-177: no leave for unattended work counts here, also one that came along
   const covers = (leaves: PlanLeaves): boolean => d.store.readTx((r) => leaves.coversWork(r, work, ACCOUNT));
   assert.deepEqual([covers(new PlanLeaves(deps)), covers(here)], [true, false]);
   assert.throws(() => here.grant({ account: ACCOUNT, work: 'all', turnsPerDay: 5 }), { code: 'unsupported' });
+});
+
+test('payer.recorded: of a sign-in that is gone nothing says any more when it was made', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const gone = accountId('G');
+  const names = [gone, `provider.fake.${gone}`, ACCOUNT, `provider.fake.${ACCOUNT}`];
+  d.store.tx((x) => names.forEach((name) => noteSignIn(x, name, 5)));
+  d.store.tx((x) => forgetSignIn(x, gone));
+  const left = d.rows("SELECT key FROM meta WHERE key GLOB 'signed_in_at:*' ORDER BY key");
+  assert.deepEqual(
+    left.map((r) => r['key']),
+    [`signed_in_at:${ACCOUNT}`, `signed_in_at:provider.fake.${ACCOUNT}`],
+  );
 });
