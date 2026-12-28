@@ -166,11 +166,11 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       });
       return begun;
     },
-    async stop() {
+    async stop(deadline) {
       unhook?.();
       unhook = null;
       await begun;
-      await browser?.stop();
+      await browser?.stop(deadline);
     },
   };
 }

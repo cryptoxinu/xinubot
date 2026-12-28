@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
+import { pause } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
@@ -37,6 +38,8 @@ export interface ChromeStart {
   refuses?: (host: string) => boolean;
   /** Ends it while it starts: nothing of it is left, and `start` fails. */
   signal?: AbortSignal;
+  /** At daemon shutdown the wait for the library ends early, leaving time to check the processes. */
+  endGrace?: AbortSignal;
   /** It was told to end, by `signal` or because its own time is over. */
   onStop?(): void;
   /** What it begins and ends, before it does either. */
@@ -325,14 +328,23 @@ export class Chrome {
   async #end(atOnce: boolean): Promise<void> {
     this.#folder.stopRecording();
     this.#look?.cancel();
-    if (!atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    if (!atOnce) await this.#closeProfile();
     // The way out ends first, so that nothing goes out while the rest ends.
     for (const c of this.#credentials.values()) this.#p.proxy().revoke(c.id);
     this.#credentials.clear();
     this.#public.clear();
     await this.#folder.clear();
-    if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    if (atOnce) await this.#closeProfile();
     this.#o.onGone();
+  }
+
+  #closeProfile(): Promise<void> {
+    const closed = new AbortController();
+    const done = (): void => closed.abort();
+    void this.profile.close().then(done, done);
+    const { endGrace } = this.#o;
+    const signal = endGrace === undefined ? closed.signal : AbortSignal.any([closed.signal, endGrace]);
+    return pause(this.#p.clock, GONE_MS / 2, signal);
   }
 }
 
@@ -343,13 +355,6 @@ const isWayOut = (e: unknown): boolean =>
 
 export const after = (clock: Clock, ms: number): Promise<void> =>
   new Promise((resolve) => void clock.setTimer(ms, resolve));
-/** Waits for it, but no longer, and does not mind how it ends. */
-async function within(clock: Clock, ms: number, work: Promise<unknown>): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const timer = clock.setTimer(ms, resolve);
-  await Promise.race([promise, work.catch(() => undefined)]);
-  timer.cancel();
-}
 
 /**
  * Tells Chrome the credential, by one answer to the question of the proxy on a name that only the proxy knows. Chrome

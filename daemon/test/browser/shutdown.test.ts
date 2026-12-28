@@ -44,39 +44,35 @@ test('lifecycle.shutdown: a silent profile does not keep the daemon from ending 
     title: () => Promise.resolve('Check'),
     close: done,
   };
-  t.mock.method(
-    chromium,
-    'launchPersistentContext',
-    (profile: string, options: { args: string[] }) => {
-      ps = [
-        {
-          pid,
-          ppid: process.pid,
-          pgid: pid,
-          uid: process.getuid?.() ?? -1,
-          startedAt: Math.floor(d.host.clock.now() / 1000),
-          startedMicros: 42,
-          executable,
-          command: `${executable} ${options.args.join(' ')} --user-data-dir=${profile}`,
-        },
-      ];
-      return Promise.resolve({
-        on: () => undefined,
-        addInitScript: done,
-        pages: () => [page],
-        newPage: () => Promise.resolve(page),
-        close() {
-          if (profile.endsWith('/personal')) {
-            order.push('close');
-            return new Promise<void>(() => undefined);
-          }
-          // The version check closes normally.
-          ps = [];
-          return done();
-        },
-      });
-    },
-  );
+  t.mock.method(chromium, 'launchPersistentContext', (profile: string, options: { args: string[] }) => {
+    ps = [
+      {
+        pid,
+        ppid: process.pid,
+        pgid: pid,
+        uid: process.getuid?.() ?? -1,
+        startedAt: Math.floor(d.host.clock.now() / 1000),
+        startedMicros: 42,
+        executable,
+        command: `${executable} ${options.args.join(' ')} --user-data-dir=${profile}`,
+      },
+    ];
+    return Promise.resolve({
+      on: () => undefined,
+      addInitScript: done,
+      pages: () => [page],
+      newPage: () => Promise.resolve(page),
+      close() {
+        if (profile.endsWith('/personal')) {
+          order.push('close');
+          return new Promise<void>(() => undefined);
+        }
+        // The version check closes normally.
+        ps = [];
+        return done();
+      },
+    });
+  });
   assert.equal(await d.host.need('browser'), 'ready');
   await d.host.port('signInBrowser').running.need('personal');
   const record = join(d.root, 'run', 'processes', `${pid}.json`);
@@ -84,5 +80,8 @@ test('lifecycle.shutdown: a silent profile does not keep the daemon from ending 
   await d.stop();
   assert.deepEqual(order, ['close', `SIGTERM ${pid}`]);
   assert.equal(existsSync(record), false);
-  assert.deepEqual(d.lines.filter((l) => l.includes('stop.failed') && l.includes('browser')), []);
+  assert.deepEqual(
+    d.lines.filter((l) => l.includes('stop.failed') && l.includes('browser')),
+    [],
+  );
 });
