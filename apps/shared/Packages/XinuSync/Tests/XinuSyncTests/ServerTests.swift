@@ -225,7 +225,8 @@
     }
 
     /// Taken back in Rules, it holds for the very next message: the real policy asks again.
-    @Test func aPermissionThatIsTakenBackHoldsNoMore() async throws {
+    @Test(arguments: [false, true])
+    func aPermissionThatIsTakenBackHoldsNoMore(afterUpdate: Bool) async throws {
       let server = try Server(asks: true)
       defer { server.stop() }
       let workspace = try await App(Cuts()).pair(.first, try await server.code())
@@ -248,8 +249,20 @@
         return workspace.permissions?.grants.count == 1
       }
       let grant = try #require(workspace.permissions?.grants.first)
+      if afterUpdate { await workspace.pauseSync() }
       try await workspace.takeBack(grant.id)
+      if afterUpdate {
+        // Reproduce the body left on the device by the old app while the Mac was away.
+        let pending = try #require(
+          try await workspace.store.outbox().first { $0.mutation.kind == .revoke })
+        try #require(pending.state == .queued)
+        var body = pending.mutation.body
+        body["composerRev"] = .null
+        try await workspace.store.shorten(pending.id, to: body)
+        await workspace.resumeSync()
+      }
       try await soon("the Mac has heard it") {
+        guard workspace.link.isLive else { return false }
         try await workspace.readPermissions()
         return workspace.takenBack.isEmpty && workspace.permissions?.grants.isEmpty == true
       }
