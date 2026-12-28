@@ -219,7 +219,10 @@ function entitlements(c: Case, id: string): void {
       if (!rightsOf(program.rights, team, prefix).some((all) => isDeepStrictEqual({ ...seen }, { ...all })))
         throw new Refused(`${path} of ${APP_NAMES[app]} has other rights than the fixed list`);
       if (program.rights === 'Release.entitlements')
-        notes(c, Object.keys(FOR_NOTES.rights).every((key) => Object.hasOwn(seen, key)));
+        notes(
+          c,
+          Object.keys(FOR_NOTES.rights).every((key) => Object.hasOwn(seen, key)),
+        );
     }
 }
 

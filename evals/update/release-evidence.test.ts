@@ -550,7 +550,8 @@ test('release_evidence: a service that this build leaves out is not asked for, w
 });
 
 test('release_evidence: Notes rights require the permission text', async (t) => {
-  const bend = (lab: Lab): void => forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
+  const bend = (lab: Lab): void =>
+    forNotes(CLIENT, BOT, ['com.apple.Notes'])(lab.files['entitlements'] ?? {});
   await blocks(t, 'permission-texts', 'FAIL', { bend }, /Notes/);
 });
 
