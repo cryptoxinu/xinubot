@@ -152,6 +152,8 @@
     public var newBots = FakeBots()
     /// An earlier assistant that comes over.
     public var imports = FakeImports()
+    /// What others wrote and the owner has added.
+    public var plugIns = FakePlugIns()
     var chipped: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -899,6 +901,7 @@
       let asked = { (name: String) in query?.queryItems?.first { $0.name == name }?.value }
       let number = { (name: String) in asked(name).flatMap(Int.init) }
       let words = parts[0].split(separator: "/").map(String.init)
+      if let answer = try words.isEmpty ? nil : answerPlugIns(method, words, fields) { return answer }
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
@@ -1210,6 +1213,8 @@
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
         return try makeBot(fields, by: device)
+      case ("proposals", "resolve") where plugIns.all.contains { $0.proposalId == words[1] }:
+        return try answerPlugIn(words[1], fields, by: device)
       case ("proposals", "resolve") where imports.holds(words[1]):
         return try answerImported(words[1], fields, by: device)
       case ("proposals", "resolve") where shippedOffers.contains { $0.id == words[1] }:
