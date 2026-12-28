@@ -171,7 +171,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const { slack, clock, store } = this.#p;
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
-    const looked: Record<string, number> = {};
+    let looked = known.looked;
     const pending = new Map(Object.entries(known.pending ?? {}));
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
@@ -184,13 +184,12 @@ export class SlackSource implements TriggerSource<ByMessage> {
       a,
       async (c) => {
         const wanted = await this.#wanted(c, a, filter);
-        // A refusal to describe the named conversation says nothing about whether the owner left.
+        // A refusal preserves even the absence of a position. It is neither a first look nor a rejoin.
         if (wanted.refused !== undefined) {
           refused.add(wanted.refused);
-          places[wanted.refused] ??= known.began;
-          Object.assign(looked, known.looked);
           return;
         }
+        looked = {};
         const { all } = wanted;
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
@@ -294,7 +293,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       state: {
         ...known,
         places,
-        looked,
+        ...(looked === undefined ? {} : { looked }),
         turn,
         incomplete,
         refused: [...refused],
