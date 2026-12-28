@@ -11,8 +11,14 @@ export type AskPlayer = (
   ref: string,
   q: NearQuestion,
   what: NearAsk,
-  affected?: readonly string[],
+  affected?: readonly Membership[],
 ) => Promise<{ status: number; body: Json }>;
+
+/** The rooms and the coordinator checked before a group act. A join has two such groups. */
+export interface Membership {
+  lead: string;
+  refs: readonly string[];
+}
 
 const SERVICES = {
   AVTransport: '/MediaRenderer/AVTransport/Control',
@@ -73,6 +79,68 @@ export interface Group {
 const REF = /^RINCON_[0-9A-Za-z]{10,40}$/;
 export const isRef = (v: string | undefined): v is string => v !== undefined && REF.test(v);
 
+function question(
+  service: Service,
+  action: string,
+  args: Record<string, string>,
+  what: NearAsk,
+): NearQuestion {
+  const type = `urn:schemas-upnp-org:service:${service}:1`;
+  const inside = Object.entries(args).map(([k, v]) => `<${k}>${escaped(v)}</${k}>`);
+  const body =
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">' +
+    `<s:Body><u:${action} xmlns:u="${type}">${inside.join('')}</u:${action}></s:Body></s:Envelope>`;
+  return {
+    ...{ url: `http://home.invalid${SERVICES[service]}`, method: 'POST' },
+    soap: { action: `"${type}#${action}"`, body, ...(what === 'act' ? { ms: ACT_MS } : {}) },
+  };
+}
+
+function response(action: string, said: { status: number; body: Json }): Node {
+  if (typeof said.body !== 'string') throw new ConnectionError('bad_answer');
+  const read = readXml(said.body);
+  if (said.status === 500) throw new PlayerSaidNo(Number(textOf(read, 'errorCode') ?? 0));
+  const [answer] = allOf(read, `${action}Response`);
+  // The owner can switch this interface off in the app of the maker. Then nothing here has a word for it.
+  if (said.status !== 200 || answer === undefined) throw new ConnectionError('bad_answer');
+  return answer;
+}
+
+function groupsIn(answer: Node): Group[] {
+  const told = textOf(answer, 'ZoneGroupState');
+  if (told === undefined) throw new ConnectionError('bad_answer');
+  const groups = allOf(readXml(told), 'ZoneGroup').flatMap((g) => {
+    const lead = g.attributes['Coordinator'];
+    // The second one of a pair, and what hangs on a sound bar, is a part of the one that is seen.
+    const members = g.children.flatMap(({ name, attributes: a }) =>
+      name === 'ZoneGroupMember' && a['Invisible'] !== '1' && isRef(a['UUID'])
+        ? [{ ref: a['UUID'], name: a['ZoneName'] ?? '' }]
+        : [],
+    );
+    return isRef(lead) && members.length > 0 ? [{ lead, members }] : [];
+  });
+  if (groups.flatMap((g) => g.members).length > MOST_SPEAKERS) throw new ConnectionError('bad_answer');
+  return groups;
+}
+
+/** A failed read here must never look like a refusal or a lost answer to the write. */
+export function groupCheck(check: (groups: Group[]) => void): NonNullable<NearQuestion['check']> {
+  const action = 'GetZoneGroupState';
+  return {
+    question: question('ZoneGroupTopology', action, {}, 'question'),
+    accept(said) {
+      let groups: Group[] = [];
+      try {
+        if (said !== null) groups = groupsIn(response(action, said));
+      } catch (e) {
+        if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
+      }
+      check(groups);
+    },
+  };
+}
+
 /** One speaker, by its id. */
 export class Player {
   readonly ref: string;
@@ -86,35 +154,16 @@ export class Player {
     service: Service,
     action: string,
     args: Record<string, string>,
-    affected?: readonly string[],
+    affected?: readonly Membership[] | 'own',
   ): Promise<Node> {
     const what = affected === undefined ? 'question' : 'act';
-    const type = `urn:schemas-upnp-org:service:${service}:1`;
-    const inside = Object.entries(args).map(([k, v]) => `<${k}>${escaped(v)}</${k}>`);
-    const body =
-      '<?xml version="1.0" encoding="utf-8"?>' +
-      '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">' +
-      `<s:Body><u:${action} xmlns:u="${type}">${inside.join('')}</u:${action}></s:Body></s:Envelope>`;
-    const said = await this.#ask(
-      this.ref,
-      {
-        ...{ url: `http://home.invalid${SERVICES[service]}`, method: 'POST' },
-        soap: { action: `"${type}#${action}"`, body, ...(what === 'act' ? { ms: ACT_MS } : {}) },
-      },
-      what,
-      affected,
-    );
-    if (typeof said.body !== 'string') throw new ConnectionError('bad_answer');
-    const read = readXml(said.body);
-    if (said.status === 500) throw new PlayerSaidNo(Number(textOf(read, 'errorCode') ?? 0));
-    const [answer] = allOf(read, `${action}Response`);
-    // The owner can switch this interface off in the app of the maker. Then nothing here has a word for it.
-    if (said.status !== 200 || answer === undefined) throw new ConnectionError('bad_answer');
-    return answer;
+    const q = question(service, action, args, what);
+    const said = await this.#ask(this.ref, q, what, affected === 'own' ? undefined : affected);
+    return response(action, said);
   }
-  #transport = (action: string, args: Record<string, string> = {}, affected?: readonly string[]) =>
+  #transport = (action: string, args: Record<string, string> = {}, affected?: readonly Membership[]) =>
     this.#call('AVTransport', action, { InstanceID: '0', ...args }, affected);
-  #sound = (action: string, args: Record<string, string> = {}, affected?: readonly string[]) =>
+  #sound = (action: string, args: Record<string, string> = {}, affected?: readonly Membership[] | 'own') =>
     this.#call('RenderingControl', action, { InstanceID: '0', Channel: 'Master', ...args }, affected);
 
   // What it is.
@@ -160,20 +209,7 @@ export class Player {
   }
   /** Every speaker of its household that is seen in the app of the maker, by the groups in which they play. */
   async groups(): Promise<Group[]> {
-    const told = textOf(await this.#call('ZoneGroupTopology', 'GetZoneGroupState', {}), 'ZoneGroupState');
-    if (told === undefined) throw new ConnectionError('bad_answer');
-    const groups = allOf(readXml(told), 'ZoneGroup').flatMap((g) => {
-      const lead = g.attributes['Coordinator'];
-      // The second one of a pair, and what hangs on a sound bar, is a part of the one that is seen.
-      const members = g.children.flatMap(({ name, attributes: a }) =>
-        name === 'ZoneGroupMember' && a['Invisible'] !== '1' && isRef(a['UUID'])
-          ? [{ ref: a['UUID'], name: a['ZoneName'] ?? '' }]
-          : [],
-      );
-      return isRef(lead) && members.length > 0 ? [{ lead, members }] : [];
-    });
-    if (groups.flatMap((g) => g.members).length > MOST_SPEAKERS) throw new ConnectionError('bad_answer');
-    return groups;
+    return groupsIn(await this.#call('ZoneGroupTopology', 'GetZoneGroupState', {}));
   }
   /** The stations among its favourites, in the order in which the owner has put them. */
   async stations(): Promise<Station[]> {
@@ -191,16 +227,17 @@ export class Player {
 
   // What it does.
 
-  play = (refs: readonly string[]) => this.#transport('Play', { Speed: '1' }, refs);
-  pause = (refs: readonly string[]) => this.#transport('Pause', {}, refs);
-  next = (refs: readonly string[]) => this.#transport('Next', {}, refs);
-  setVolume = (n: number, refs: readonly string[] = [this.ref]) =>
-    this.#sound('SetVolume', { DesiredVolume: String(n) }, refs);
-  unmute = () => this.#sound('SetMute', { DesiredMute: '0' }, [this.ref]);
-  take = (refs: readonly string[], uri: string, meta = '') =>
-    this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, refs);
-  follow = (refs: readonly string[], lead: string) => this.take(refs, `${FOLLOWS}${lead}`);
-  standAlone = (refs: readonly string[]) => this.#transport('BecomeCoordinatorOfStandaloneGroup', {}, refs);
+  play = (groups: readonly Membership[]) => this.#transport('Play', { Speed: '1' }, groups);
+  pause = (groups: readonly Membership[]) => this.#transport('Pause', {}, groups);
+  next = (groups: readonly Membership[]) => this.#transport('Next', {}, groups);
+  setVolume = (n: number, groups: readonly Membership[] | 'own' = 'own') =>
+    this.#sound('SetVolume', { DesiredVolume: String(n) }, groups);
+  unmute = () => this.#sound('SetMute', { DesiredMute: '0' }, 'own');
+  take = (groups: readonly Membership[], uri: string, meta = '') =>
+    this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, groups);
+  follow = (groups: readonly Membership[], lead: string) => this.take(groups, `${FOLLOWS}${lead}`);
+  standAlone = ([lead = this.ref, ...refs]: readonly string[]) =>
+    this.#transport('BecomeCoordinatorOfStandaloneGroup', {}, [{ lead, refs }]);
 }
 
 /** Of a stream without a name the speaker gives its address, or a part of it. */

@@ -13,9 +13,11 @@ import {
   type AskPlayer,
   type Group,
   MOST_SPEAKERS,
+  type Membership,
   Player,
   PlayerSaidNo,
   type Source,
+  groupCheck,
   isRadio,
   isRef,
 } from './player.ts';
@@ -89,7 +91,8 @@ interface Changes {
 type Attempt = SonosWish & { changes: Changes };
 type Skip = { said: Promise<Said>; changes: Changes };
 /** A join affects the group being left as well as the one being checked for playback. */
-type CheckedGroup = { refs: string[]; affected: string[] };
+type CheckedGroup = { refs: string[]; affected: Membership[] };
+const involved = (groups: readonly Membership[]): string[] => groups.flatMap((g) => [g.lead, ...g.refs]);
 
 /** Only a rule can resume the same request in another daemon. */
 export class RuleSkips {
@@ -264,12 +267,14 @@ export class Sonos {
     return mine;
   }
   async #act(send: AskPlayer, wish: SonosWish): Promise<SonosDone> {
-    const ask: AskPlayer = (ref, q, what, affected = [ref]) => {
+    const ask: AskPlayer = (ref, q, what, affected) => {
       if (what === 'question') return send(ref, q, what);
-      // The owner can mark a follower while the leader waits for its turn.
-      const beforeSend = () => this.#ours(affected);
+      const refs = affected === undefined ? [ref] : involved(affected);
+      const beforeSend = () => this.#ours(refs);
       beforeSend();
-      return send(ref, { ...q, beforeSend }, what);
+      if (affected === undefined) return send(ref, { ...q, beforeSend }, what);
+      const check = groupCheck((groups) => this.#stillTogether(groups, affected));
+      return send(ref, { ...q, beforeSend, check }, what);
     };
     const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() } };
     const p = new Player(w.ref, ask);
@@ -492,6 +497,21 @@ export class Sonos {
     if (refs.some((ref) => excluded.includes(ref)))
       throw new CannotDo('A speaker in this group is marked “Not mine”.');
   }
+  /** Compare each side of a join separately. A change of rooms needs a new decision about their volume. */
+  #stillTogether(groups: Group[], expected: readonly Membership[]): void {
+    if (groups.length === 0) throw new CannotDo("I couldn't check the speaker group.");
+    for (const { lead, refs } of expected) {
+      const current = groupFor(groups, lead);
+      if (current !== undefined) this.#ours([current.lead, ...refsOf([current])]);
+      if (
+        current?.lead !== lead ||
+        current.members.length !== refs.length ||
+        new Set(refs).size !== refs.length ||
+        refs.some((ref) => groupFor(groups, ref) !== current)
+      )
+        throw new CannotDo('The speaker group changed.');
+    }
+  }
   /** Look again after the last wait, including a track read or a volume readback. */
   async #group(
     p: Player,
@@ -511,15 +531,15 @@ export class Sonos {
       new Set(refs).size !== refs.length
     )
       throw new CannotDo('The speaker group changed.');
-    let affected = refs;
+    const affected = [{ lead: group.lead, refs }];
     if (move instanceof Player) {
       const from = groups.filter((g) => g.members.some((m) => m.ref === move.ref));
       const [origin] = from;
       if (from.length !== 1 || origin === undefined || origin === group)
         throw new CannotDo('The speaker group changed.');
-      affected = [...refs, origin.lead, ...refsOf(from)];
+      affected.push({ lead: origin.lead, refs: refsOf(from) });
     }
-    this.#ours(affected);
+    this.#ours(involved(affected));
     if (
       checked !== undefined &&
       (refs.some((ref) => !checked.includes(ref)) || (move !== 'station' && refs.length !== checked.length))
