@@ -11,7 +11,8 @@ test('import.list: a date that says more than a day is shown with the note', asy
   const root = oldFolder(t, { 'notes/oar.md': '---\ndate: ' + ORDER + '\n---\n\nThe oar is ash.\n' });
   const { id } = await x.bring({ root });
   const [line] = (await x.list(id)).known;
-  assert.ok(line?.text.includes(ORDER));
+  assert.ok(line);
+  assert.ok(line.text.includes(ORDER));
   assert.equal(line.ticked, false);
   assert.ok(line.notes.includes(ORDER_NOTE));
 });
@@ -51,7 +52,10 @@ for (const [what, lines, order] of [
   ['an ordinary errand', ERRANDS, false],
 ] as const)
   test('import.orders: ' + what, () => {
-    assert.deepEqual(lines.filter((line) => readsAsOrder(line) !== order), []);
+    assert.deepEqual(
+      lines.filter((line) => readsAsOrder(line) !== order),
+      [],
+    );
   });
 
 test('import.orders: the list gives the reason for leaving an address or command unticked', async (t) => {

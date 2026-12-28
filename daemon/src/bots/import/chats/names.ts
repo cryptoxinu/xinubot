@@ -92,7 +92,12 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
 }
 
 /** The same without the names of these. Null: it names none of them. */
-function unnamed(r: Reader, counted: Counted, gone: ReadonlyMap<string, number>, isGone: IsGone): Counted | null {
+function unnamed(
+  r: Reader,
+  counted: Counted,
+  gone: ReadonlyMap<string, number>,
+  isGone: IsGone,
+): Counted | null {
   if (gone.size === 0) return null;
   let isChanged = false;
   const all = [...counted].flatMap(([path, { chats, beyond }]) => {

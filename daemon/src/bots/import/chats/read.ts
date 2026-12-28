@@ -528,8 +528,7 @@ export class OldChats {
     if (chats.isKnown(r, byId)) {
       // The owner had it removed, and nobody can say any more what it was.
       if (chats.lacks(r, byId, said.length) === null) return isThere ? byPath : byId;
-      if (chats.isOther(r, byId, said))
-        return isThere || this.#claims.differs(byId, said) ? byPath : byId;
+      if (chats.isOther(r, byId, said)) return isThere || this.#claims.differs(byId, said) ? byPath : byId;
     } else if (isThere) return byPath;
     return this.#claims.takes(byId, said) ? byId : byPath;
   }

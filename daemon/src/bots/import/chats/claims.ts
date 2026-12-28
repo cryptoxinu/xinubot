@@ -11,7 +11,10 @@ function trailOf(said: readonly OldMessage[]): Buffer {
   const trail = Buffer.alloc(said.length * SIZE);
   for (const [n, m] of said.entries()) {
     all.update(asRead(m));
-    all.copy().digest().copy(trail, n * SIZE, 0, SIZE);
+    all
+      .copy()
+      .digest()
+      .copy(trail, n * SIZE, 0, SIZE);
   }
   return trail;
 }

@@ -112,7 +112,9 @@ export function renewReport(
   r: ImportReport,
 ): void {
   if (r.card === undefined) return;
-  const row = t.prepare("SELECT body ->> '$.blob' AS blob FROM cards WHERE id = ? AND kind = 'file'").get([r.card]);
+  const row = t
+    .prepare("SELECT body ->> '$.blob' AS blob FROM cards WHERE id = ? AND kind = 'file'")
+    .get([r.card]);
   const blob = row?.['blob'];
   // The card was purged by itself.
   if (typeof blob !== 'string') return;

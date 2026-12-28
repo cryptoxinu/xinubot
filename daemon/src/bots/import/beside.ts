@@ -88,7 +88,5 @@ const STANDS = 'another note of this file is here';
 const WAITS = 'another note of this file waits for you';
 const shown = (text: string): string => {
   const line = text.replaceAll(/\s+/g, ' ').trim();
-  return line.length <= MOST_SHOWN
-    ? line
-    : `${line.slice(0, MOST_SHOWN).replace(/[\uD800-\uDBFF]$/, '')}…`;
+  return line.length <= MOST_SHOWN ? line : `${line.slice(0, MOST_SHOWN).replace(/[\uD800-\uDBFF]$/, '')}…`;
 };

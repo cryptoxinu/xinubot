@@ -119,12 +119,7 @@ export class ChatStore {
    * those after the last one that is here, without what the owner has had removed. Null: all of it is gone by the owner's
    * own wish, and does not come back. `begins`: how it begins, when it is not of the file at hand.
    */
-  lacks(
-    r: Reader,
-    chat: string,
-    count: number,
-    begins?: readonly string[],
-  ): [number, number][] | null {
+  lacks(r: Reader, chat: string, count: number, begins?: readonly string[]): [number, number][] | null {
     const last = r.prepare('SELECT max(position) AS last FROM imported_chats WHERE chat = ?').get([chat])?.[
       'last'
     ];

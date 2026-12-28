@@ -31,7 +31,16 @@ export const asCounted = (counted: Counted): JsonObject => ({
   counted: Object.fromEntries(
     [...counted].map(([path, { chats, beyond }]) => [
       path,
-      { chats: chats.map((c) => [c.key, c.count, c.digest, c.name, ...(c.begins === undefined ? [] : [c.begins])]), beyond },
+      {
+        chats: chats.map((c) => [
+          c.key,
+          c.count,
+          c.digest,
+          c.name,
+          ...(c.begins === undefined ? [] : [[...c.begins]]),
+        ]),
+        beyond,
+      },
     ]),
   ),
 });

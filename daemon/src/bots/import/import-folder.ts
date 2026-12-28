@@ -198,11 +198,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
       hasNoArchive:
         archive !== undefined &&
         (isArchiveGone(r, importId) ||
-          wasRemovedSince(
-            r,
-            () => chatsIn(made.counted ?? NONE).flatMap((c) => namesOf(r, c)),
-            importId,
-          )),
+          wasRemovedSince(r, () => chatsIn(made.counted ?? NONE).flatMap((c) => namesOf(r, c)), importId)),
     }));
     // A value that was taken back has ended it. What is written holds that no more, and what this run remembers may.
     if (wasCutOff) made = { items: told.written(), partial: true };
