@@ -1,3 +1,4 @@
+import type { JsonObject } from '@xinu/proto';
 import type { FeatureId } from '../features/list.ts';
 import type { Logger } from '../log.ts';
 import { NONE } from './labels.ts';
@@ -12,6 +13,8 @@ const MAX_QUERY = 200;
 
 /** Of one server, as long as others fit too. */
 const PLACES_EACH = 2;
+/** So many characters the tools that were found fill, when the best of them leaves any. */
+const ROOM = 5000;
 /** Nobody looks for these, and a name that is full of them is no better for it. */
 const SMALL = new Set(
   'a an and at by do for from i in is it me my of on or our please that the this to with you your'.split(' '),
@@ -25,6 +28,11 @@ const isIn = (word: string, words: ReadonlySet<string>): boolean =>
   words.has(word) || [...words].some((w) => manyOf(w).includes(word) || manyOf(word).includes(w));
 const share = (of: ReadonlySet<string>, inside: ReadonlySet<string>): number =>
   of.size === 0 ? 0 : [...of].filter((w) => isIn(w, inside)).length / of.size;
+
+/** The names of our tools say `file` and `find`. Who asks for one says these too. */
+const ALSO: Readonly<Record<string, string>> = { document: 'file', look: 'find', locate: 'find' };
+const withAlso = (asked: ReadonlySet<string>): ReadonlySet<string> =>
+  new Set([...asked, ...Object.keys(ALSO).flatMap((w) => (isIn(w, asked) ? [ALSO[w] ?? w] : []))]);
 
 type Named = Pick<FoundTool, 'name' | 'operation' | 'description'>;
 /** `mcp:<server>` of a tool of a server; every other tool stands for itself. */
@@ -42,7 +50,10 @@ function score(asked: ReadonlySet<string>, f: Named): number {
   const operation = wordsOf(server === null ? plain(f.operation) : '');
   const about = wordsOf(`${plain(server?.slice(4) ?? '')} ${f.description}`);
   const all = new Set([...name, ...operation, ...about]);
-  return 4 * share(name, asked) + 2 * share(operation, asked) + share(asked, all);
+  const named = share(name, withAlso(asked));
+  // Two words that were both asked for say more than the one word of another name.
+  const whole = named === 1 && name.size > 1 ? 1 : 0;
+  return whole + 4 * named + 2 * share(operation, asked) + share(asked, all);
 }
 
 /** The best first. A server gets a third place only when no other tool wants it. */
@@ -74,6 +85,27 @@ const ownHits = (t: Tool): FoundTool[] =>
     parameters: t.operations[operation]?.schema ?? {},
   }));
 
+/**
+ * What the model reads. What a tool says of itself stands with the first of its operations alone. The best tool comes
+ * whole; what another one of ours takes comes along as long as there is room, and else with the words that bring it.
+ */
+export function told(found: readonly FoundTool[]): JsonObject[] {
+  const said = new Set<string>();
+  let room = ROOM;
+  return found.map((f) => {
+    const { description, parameters, ...named } = f;
+    const mark = `${f.name}\n${description}`;
+    const about = said.has(mark) ? {} : { description };
+    said.add(mark);
+    const whole = { ...named, ...about, parameters } as unknown as JsonObject;
+    const size = JSON.stringify(whole).length;
+    if (f.name !== found[0]?.name && serverOf(f) === null && size > room)
+      return { ...named, ...about, more: `search for "${f.name} ${f.operation}" to see what it takes` };
+    room -= size;
+    return whole;
+  });
+}
+
 /** `mayUse`: whether this run may use that operation of that tool. */
 export function toolSearch(o: {
   tools: Tools;
@@ -103,7 +135,7 @@ export function toolSearch(o: {
     // The words of a server that somebody added by address are not ours (R-115).
     const foreign = found.some((f) => f.vendorText);
     return {
-      content: [{ type: 'text', text: JSON.stringify({ tools: found }) }],
+      content: [{ type: 'text', text: JSON.stringify({ tools: told(found) }) }],
       origin: foreign ? 'untrusted' : 'system',
       labels: { ...NONE, untrusted: foreign },
     };

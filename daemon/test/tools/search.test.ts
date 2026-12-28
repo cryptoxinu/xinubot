@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { placesTool } from '../../src/lookups/places/tool.ts';
 import { weatherTool } from '../../src/lookups/weather/tool.ts';
-import { ranked } from '../../src/tools/search.ts';
+import { ranked, told } from '../../src/tools/search.ts';
 import type { FoundTool } from '../../src/tools/types.ts';
 import { draftTool } from '../../src/voices/tool.ts';
+import { documentTool } from '../../src/compose/tool.ts';
+import { fileJobTool } from '../../src/file-jobs/tool.ts';
+import { findFileTool } from '../../src/tools/find-file/index.ts';
+import { openOperations } from '../../src/tools/schema.ts';
 
 const tool = (name: string, description = '', operation = 'call'): FoundTool => ({
   ...{ name, operation, description, parameters: {}, vendorText: false },
@@ -102,4 +106,54 @@ test('tool_search.lookups: the weather, opening hours and "near me" find their o
   ] as const)
     assert.equal(names(said, all)[0], wanted, `${said}: ${names(said, all).join()}`);
   assert.ok(names('write Anna about the weather', all).slice(0, 2).includes('draft_message'));
+});
+
+test('tool_search.documents: a document to be found, one to be written and one to be blacked out each find their own tool', () => {
+  const all = [documentTool, findFileTool, fileJobTool].flatMap((make) => {
+    const x = make({} as never);
+    return openOperations(x).map((operation) => tool(x.name, x.localSummary ?? x.description, operation));
+  });
+  for (const [said, wanted] of [
+    ['find a document of the owner, a lease', 'find_file'],
+    ['find the lease I got in spring', 'find_file'],
+    ['look for a document', 'find_file'],
+    ['black out the account numbers in this PDF', 'file_job'],
+    ['write a letter as a PDF document', 'document'],
+    ['fill in the Word template of the owner', 'document'],
+    ['a signed document came back', 'document'],
+  ] as const)
+    assert.equal(names(said, all)[0], wanted, `${said}: ${names(said, all).join()}`);
+});
+
+test('tool_search.once: what a tool says of itself stands with the first of its operations alone', () => {
+  const [a, b] = [tool('notes', 'Keeps notes', 'add'), tool('notes', 'Keeps notes', 'read')];
+  const other = tool('mail', 'Keeps notes', 'read');
+  assert.deepEqual(
+    told([a, b, other]).map((f) => f['description']),
+    ['Keeps notes', undefined, 'Keeps notes'],
+  );
+});
+
+test('tool_search.room: the best tool comes whole, and a large one behind it with the words that bring it', () => {
+  const large = (name: string, operation: string): FoundTool => ({
+    ...tool(name, 'Keeps notes', operation),
+    parameters: { type: 'object', description: 'x'.repeat(6000) },
+  });
+  const found = told([
+    large('best', 'one'),
+    large('best', 'two'),
+    large('other', 'add'),
+    large('mcp:notes:add', 'call'),
+  ]);
+  assert.deepEqual(
+    found.map((f) => 'parameters' in f),
+    [true, true, false, true],
+  );
+  const { more = '' } = (found[2] ?? {}) as { more?: string };
+  const asked = /"(.*)"/.exec(more)?.[1] ?? assert.fail(more);
+  const all = [tool('best', '', 'one'), tool('other', '', 'read'), tool('other', '', 'add')];
+  assert.deepEqual(
+    ranked(asked, all, 1).map((f) => [f.name, f.operation]),
+    [['other', 'add']],
+  );
 });

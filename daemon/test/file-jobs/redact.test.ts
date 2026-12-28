@@ -294,16 +294,20 @@ describe('redact.review_bound', () => {
       assert.ok(!opsOf(x).includes('rebuild'));
       nothingMade(x, before);
     });
-  it('two lists wait in one run: a yes to the first is a yes to that one alone', async (t) => {
+  it('two lists wait: a yes to the first is a yes to that one alone', async (t) => {
     const x = await jobLab(t);
-    const w = await x.p.atWork();
+    const [w, other] = [await x.p.atWork(), await x.p.atWork()];
     const first = await listed(x, w, await letter());
-    const second = await listed(x, w, await textPdf([`To ${NAME}`]));
+    // In one run nothing begins while a call of it waits for the owner.
+    const held = await x.job(w, [await textPdf([`To ${NAME}`])], GONE({ text: NAME }));
+    assert.match(words(held), /an earlier call still waits/);
+    assert.equal(x.rows().length, 1);
+    const second = await listed(x, other, await textPdf([`To ${NAME}`]));
     const [one, two] = [first, second].map((c) => answerOf(c)['jobId'] as string);
     const { digest } = listOf(x, one);
     x.replies('redact_review', { action: 'all', digest }, { jobId: one ?? '' });
-    // The engine wakes every call of the run that waits.
-    const still = await x.goOn(w, second);
+    // A call can be woken without an answer to its own list.
+    const still = await x.goOn(other, second);
     assert.deepEqual([answerOf(still)['jobId'], answerOf(still)['state']], [two, 'review']);
     assert.deepEqual(still.wait, second.wait, 'it waits on, and no longer than before');
     const done = await x.goOn(w, first);
@@ -315,7 +319,7 @@ describe('redact.review_bound', () => {
     ]);
     assert.equal(x.asked('redact_review', two).state, 'open');
     x.replies('redact_review', { action: 'all', digest: listOf(x, two).digest }, { jobId: two ?? '' });
-    assert.equal(answerOf(await x.goOn(w, second))['state'], 'done');
+    assert.equal(answerOf(await x.goOn(other, second))['state'], 'done');
   });
   it('after the time for an answer the card takes none', async (t) => {
     const x = await jobLab(t);
