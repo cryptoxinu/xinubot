@@ -510,8 +510,12 @@ export class Worker implements RunWorker {
     const { run } = ctx;
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
-    // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
-    if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#isLong(run)) {
+    // Nothing that was ordered ends with a lost line or a plan that is used up: it waits, and tries again by itself
+    // (R-707). The owner of what has only begun is told at once, for they may look at it. What works below another run says
+    // so to that one.
+    if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#mayWait(run)) {
+      if (!this.#isLong(run) && ctx.resumed?.by !== 'limit')
+        screen?.say(`${details?.['ownText'] === true ? message : (WAITS[code] ?? WAITS_NOW)} ${BY_ITSELF}`);
       const at = details?.['resetsAt'];
       const until = typeof at === 'number' && at > this.#p.clock.now() ? at : null;
       return { state: 'needs_owner', needs: 'limit', ref: PROVIDER, until };
@@ -536,7 +540,8 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
-  /** Work in legs that has come so far that its owner may be gone. Who waits for an answer is told at once. */
+  readonly #mayWait = (run: Run): boolean => run.link === undefined || this.#isLong(run);
+  /** Work in legs that has come so far that its owner may be gone. */
   #isLong({ id, leg }: Run): boolean {
     if (leg === undefined) return false;
     if (leg > 1) return true;
@@ -781,6 +786,12 @@ const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
   price_unknown: 'This could not be finished, because the price of the model is not known.',
   unsupported: 'This could not be finished, because this build cannot run it.',
 };
+
+const WAITS_NOW = 'No model can be reached now.';
+const WAITS: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
+  provider_quota: 'The credit at the provider is used up.',
+};
+const BY_ITSELF = 'This goes on by itself as soon as one answers.';
 
 /** Hands the runtime what has come for a run, and marks it read when the runtime has kept it. */
 class Inbox {

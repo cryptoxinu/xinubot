@@ -445,6 +445,8 @@ export interface RunPlanner {
 /** As what a run in legs waits with `needs: limit`. `provider`: no model answers now, and it goes on by itself. */
 export type HoldReason = 'budget' | 'deadline' | 'no_progress' | 'paused' | 'mandate';
 export const PROVIDER = 'provider';
+/** Why a run ended that has waited for a model for as long as it may. */
+export const NO_MODEL = 'no_model';
 /** The way of a run in legs from one leg to the next, for its worker. Each part stands after a crash. */
 export interface Legs {
   /** The leg that is over while the next one is not open. Null: the present one goes on. */

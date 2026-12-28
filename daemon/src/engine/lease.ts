@@ -38,6 +38,7 @@ import {
   type LegEnd,
   LegEnded,
   type Legs,
+  NO_MODEL,
   PROVIDER,
   type ResumedBy,
   type Run,
@@ -197,7 +198,7 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && waiting.leg !== undefined) {
+      if (wait.needs === 'limit' && (waiting.leg !== undefined || wait.ref === PROVIDER)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -259,8 +260,8 @@ export class Workers {
     const [since, ended] = [row?.['waiting_since'], row?.['ended_at']];
     const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
     const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
-    // That no model answers is no wait for the owner, so it counts.
-    const waited = run.waitRef === PROVIDER ? 0 : Math.max(0, this.#e.clock.now() - from);
+    // That no model answers is no wait for the owner, so it counts in long work, which has more time by itself.
+    const waited = run.waitRef === PROVIDER && run.leg !== undefined ? 0 : Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
@@ -430,6 +431,10 @@ export class Workers {
         return this.#hold(t, h, run, { ref: 'budget', until: null });
       if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
     }
+    if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref === PROVIDER) {
+      this.#waitForModel(t, run, outcome.until);
+      return null;
+    }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
       endRun(e, t, run, { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, outcome.limit) });
@@ -489,9 +494,7 @@ export class Workers {
         run.deadlineAt ?? Infinity,
         run.untilAt ?? Infinity,
       );
-      // They were not its own failures, and it shall not end for them.
-      t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
-      waitFor(e, t, run, { ref: PROVIDER, until, tells: true });
+      this.#tryLater(t, run, until);
       return null;
     }
     if (w.ref === PROVIDER) closeLeg(t, run, 'deadline', now);
@@ -504,6 +507,22 @@ export class Workers {
       return { run: this.#goOn(t, run, 'limit'), resumed: { ref: w.ref, by: 'limit' } };
     endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
     return null;
+  }
+
+  /** A firing waits a day for a model, and what fires meanwhile is one with it. Then it ends, and its routine says so. */
+  #waitForModel(t: Tx, run: Run, resetsAt: number | null): void {
+    const now = this.#e.clock.now();
+    const ends = run.createdAt + LIMIT_WAIT_MS;
+    if (now >= ends) return void endRun(this.#e, t, run, { state: 'failed', reason: NO_MODEL });
+    // A try that nobody answered is none of the steps that it has for its work.
+    t.prepare('UPDATE runs SET step_limit = step_limit + 1 WHERE id = ?').run([run.id]);
+    const next = resetsAt ?? now + nextTry(t, run);
+    this.#tryLater(t, run, Math.min(next, ends));
+  }
+  #tryLater(t: Tx, run: Run, until: number): void {
+    // They were not its own failures, and it shall not end for them.
+    t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
+    waitFor(this.#e, t, run, { ref: PROVIDER, until, tells: true });
   }
 
   /**
