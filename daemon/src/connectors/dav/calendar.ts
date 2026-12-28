@@ -447,7 +447,7 @@ export class DavCalendar implements CalendarBackend {
   }
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
     this.check(d, null);
-    const name = nameFor(key);
+    const [name] = namesFor(key);
     const url = new URL(name, await this.#place(c, cal));
     const body = newFile(d, name.replace(/\.ics$/, ''), this.#clock.now());
     try {
@@ -466,13 +466,20 @@ export class DavCalendar implements CalendarBackend {
     });
   }
   async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
-    const name = nameFor(key);
+    const names = namesFor(key);
+    for (const name of names)
+      try {
+        return await this.get(c, cal, idOf(name), zone);
+      } catch (e) {
+        if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+      }
+    const [name, before] = names.map((n) => n.replace(/\.ics$/, '')) as [string, string];
     try {
-      return await this.get(c, cal, idOf(name), zone);
+      return await this.byRef(c, cal, name, zone);
     } catch (e) {
       if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+      return this.byRef(c, cal, before, zone);
     }
-    return this.byRef(c, cal, name.replace(/\.ics$/, ''), zone);
   }
   /** Another program gives an entry a name of its own when it puts it into another calendar. Its number stays. */
   async byRef(c: Credentials, cal: CalendarInfo, uid: string, zone: string): Promise<FoundEvent> {
@@ -621,9 +628,14 @@ const ownOf = (one: FoundEvent, d: EventDraft): EventChanges => ({
   ...(isSameTime(one.start, d.start) && isSameTime(one.end, d.end) ? {} : { start: d.start, end: d.end }),
 });
 const nameIn = (url: URL): string => url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
-/** One name for one action, so that a second try finds what the first has made. */
-export const nameFor = (key: string): string =>
-  `xinu-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.ics`;
+/**
+ * The names of what one action makes, so that a second try finds what the first has made: the one that it gets now, and the
+ * one that it got before. Guests see it as the number of the event, so it says nothing of a program (R-547).
+ */
+export function namesFor(key: string): [now: string, before: string] {
+  const name = `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.ics`;
+  return [name, `xinu-${name}`];
+}
 
 function takesEvents(x: Said): boolean {
   const all = childrenIn(x.props.get('supported-calendar-component-set'), 'comp');

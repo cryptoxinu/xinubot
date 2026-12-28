@@ -80,6 +80,10 @@ test('told.outright: it is found however a chat writes it', () => {
 test('told.outright: the card holds the question, a field and "Take over", and nothing that is sent by itself', () => {
   const question = `Am I talking to a real person${'?'.repeat(600)}`;
   const body = whoWritesCard(asksWhoWrites(question) ?? '');
+  assert.match(
+    whoWritesCard('Are you a bot?', 'Dana').prompt,
+    /“Are you a bot\?” .* is sent to Dana as written\.$/,
+  );
   assert.ok(body.prompt.includes('Am I talking to a real person') && body.prompt.length < 400);
   assert.deepEqual([body.options, body.allowFreeText], [[TAKE_OVER], true]);
   assert.ok(validateQuestionCard(body));

@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
+import { WHO_WRITES } from '../gateway/asked.ts';
 import type {
   AttentionChannel,
   AttentionItem,
@@ -30,6 +31,8 @@ export interface Work {
 /** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
 const ALWAYS: Readonly<Record<string, true | ((r: Reader, i: AttentionItem) => boolean)>> = {
   ...{ approval: true, challenge: true, sign_in: true, device: true },
+  // Somebody waits to hear from the owner whether a person writes to them, and no bot answers it.
+  question: (_, i) => i.class === WHO_WRITES,
   draft: (r, i) =>
     r
       .prepare(

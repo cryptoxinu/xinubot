@@ -1,6 +1,6 @@
 import type { Destination, Stored } from '../../src/backup/destination.ts';
 import { trouble } from '../../src/backup/destination.ts';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from './folder-destination.ts';
 
 /** A folder that a test pulls out, fills up, holds or changes. */
 export class FakeDestination implements Destination {

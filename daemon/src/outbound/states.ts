@@ -17,6 +17,7 @@ import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { mustBeAsShown } from './effect.ts';
+import { tellNotSent } from './send-if-allowed.ts';
 import { type How, sentHooks } from './senders.ts';
 import { whyNot } from './words.ts';
 
@@ -85,6 +86,7 @@ export class DraftStates {
     const isBots = a.authorisedBy !== undefined && !byOwner(a);
     const context = isBots ? said : { ...said, acted: lastEvent(t) };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+    if (why !== null && d.context.ownAnswer !== undefined) tellNotSent(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
@@ -180,6 +182,10 @@ function atSignature(r: Reader, d: Draft, a: Action): Draft {
 
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const row = approvalOf(r, a);
+  const [by, card = ''] = (a.authorisedBy ?? '').split(':', 2);
+  const row =
+    by === 'answer'
+      ? r.prepare('SELECT resolved_by AS device_id FROM cards WHERE id = ?').get([card])
+      : approvalOf(r, a);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }

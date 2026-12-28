@@ -1,71 +1,21 @@
 import type { FeatureId } from '../features/list.ts';
 import type { Logger } from '../log.ts';
+import type { JSONSchema } from '../models/types.ts';
 import { NONE } from './labels.ts';
+import { ranked, serverOf } from './ranking.ts';
 import type { Tools } from './registry.ts';
-import { openOperations } from './schema.ts';
+import { openOperations, usageOf } from './schema.ts';
 import type { FoundTool, Tool, ToolContext, ToolResult } from './types.ts';
 
 export const TOOL_SEARCH = 'tool_search';
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 8;
 const MAX_QUERY = 200;
-
-/** Of one server, as long as others fit too. */
-const PLACES_EACH = 2;
-/** Nobody looks for these, and a name that is full of them is no better for it. */
-const SMALL = new Set(
-  'a an and at by do for from i in is it me my of on or our please that the this to with you your'.split(' '),
-);
-
-const wordsOf = (text: string): Set<string> =>
-  new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !SMALL.has(w)));
-/** `note` and `notes`, `entry` and `entries`, `box` and `boxes`. */
-const manyOf = (w: string): string[] => [`${w}s`, `${w}es`, w.replace(/y$/, 'ies')];
-const isIn = (word: string, words: ReadonlySet<string>): boolean =>
-  words.has(word) || [...words].some((w) => manyOf(w).includes(word) || manyOf(word).includes(w));
-const share = (of: ReadonlySet<string>, inside: ReadonlySet<string>): number =>
-  of.size === 0 ? 0 : [...of].filter((w) => isIn(w, inside)).length / of.size;
-
-type Named = Pick<FoundTool, 'name' | 'operation' | 'description'>;
-/** `mcp:<server>` of a tool of a server; every other tool stands for itself. */
-const serverOf = (f: Named): string | null => /^mcp:[^:]+/.exec(f.name)?.[0] ?? null;
-
-/**
- * How well a tool answers a question, by plain words. How much of its name was asked for counts most, so that a name
- * with a word for everything fits nothing well. Then how much of the question it knows at all.
- */
-function score(asked: ReadonlySet<string>, f: Named): number {
-  const server = serverOf(f);
-  const plain = (text: string): string => text.replaceAll(/[_:]/g, ' ');
-  const name = wordsOf(plain(server === null ? f.name : f.name.slice(server.length)));
-  // Every tool of a server is called by the same operation, which says nothing.
-  const operation = wordsOf(server === null ? plain(f.operation) : '');
-  const about = wordsOf(`${plain(server?.slice(4) ?? '')} ${f.description}`);
-  const all = new Set([...name, ...operation, ...about]);
-  return 4 * share(name, asked) + 2 * share(operation, asked) + share(asked, all);
-}
-
-/** The best first. A server gets a third place only when no other tool wants it. */
-export function ranked<F extends Named>(query: string, all: readonly F[], limit: number): F[] {
-  const asked = wordsOf(query);
-  const fits = all
-    .map((f) => ({ f, n: score(asked, f) }))
-    .filter(({ n }) => n > 0)
-    // Those of one tool stay in its own order: what comes first is what one begins with.
-    .sort((a, b) => b.n - a.n || (a.f.name === b.f.name ? 0 : a.f.name < b.f.name ? -1 : 1))
-    .map(({ f }) => f);
-  const taken = new Map<string, number>();
-  const isEarly = new Map(
-    fits.map((f) => {
-      const server = serverOf(f);
-      if (server === null) return [f, true] as const;
-      const n = (taken.get(server) ?? 0) + 1;
-      taken.set(server, n);
-      return [f, n <= PLACES_EACH] as const;
-    }),
-  );
-  return [...fits.filter((f) => isEarly.get(f)), ...fits.filter((f) => !isEarly.get(f))].slice(0, limit);
-}
+/** So many characters the tools that were found fill, as long as the first operation of the best one leaves any. */
+const ROOM = 5_000;
+/** So much of a tool stands in the list of all of them, and so many characters of the tools of a server. */
+const LINE = 100;
+const SERVER_LINE = 300;
 
 const ownHits = (t: Tool): FoundTool[] =>
   openOperations(t).map((operation) => ({
@@ -73,6 +23,94 @@ const ownHits = (t: Tool): FoundTool[] =>
     description: t.localSummary ?? t.description,
     parameters: t.operations[operation]?.schema ?? {},
   }));
+
+/**
+ * One tool of the answer. `operations` has the arguments in full. `others` has the rest: of a tool with one in full a line for
+ * each, and of one that found no room their names alone.
+ */
+interface Shown {
+  name: string;
+  description: string;
+  operations: Record<string, JSONSchema>;
+  others?: string[];
+}
+
+/** A tool with its first `full` operations whole, or in short with none. */
+function shownWith(tool: readonly FoundTool[], full: number): Shown {
+  const { name = '', description = '' } = tool[0] ?? {};
+  const others = tool.slice(full).map((f) => (full === 0 ? f.operation : usageOf(f.operation, f.parameters)));
+  return {
+    ...{ name, description: full === 0 ? cut(description, LINE) : description },
+    operations: Object.fromEntries(tool.slice(0, full).map((f) => [f.operation, f.parameters])),
+    ...(others.length === 0 ? {} : { others }),
+  };
+}
+
+/**
+ * The tools that were found, the best first. The operation that was asked for comes whole, of each tool in turn, and then the
+ * others of each, as long as there is room.
+ */
+export function shownTools(found: readonly (readonly FoundTool[])[]): Shown[] {
+  // The first of all is what was looked for, however long it is.
+  let shown = found.map((tool, i) => shownWith(tool, i === 0 ? 1 : 0));
+  const grow = (i: number, full: number): boolean => {
+    const next = shown.with(i, shownWith(found[i] ?? [], full));
+    if (JSON.stringify(next).length > ROOM) return false;
+    shown = next;
+    return true;
+  };
+  for (const i of found.keys()) if (i > 0) grow(i, 1);
+  for (const [i, tool] of found.entries())
+    for (let full = tool.length; full > 1; full -= 1) if (grow(i, full)) break;
+  return shown;
+}
+
+/** Every tool that there is, in a line: for a question whose words none of them knows. */
+export function listOf(all: readonly FoundTool[]): Record<string, string> {
+  const lines: Record<string, string> = {};
+  for (const f of all) {
+    // The words of a server that somebody added by address are not ours (R-115).
+    if (f.vendorText) continue;
+    const server = serverOf(f);
+    if (server === null) lines[f.name] = cut(f.description, LINE);
+    else {
+      const name = f.name.slice(server.length + 1);
+      const before = lines[server];
+      lines[server] = cut(before === undefined ? name : `${before}, ${name}`, SERVER_LINE);
+    }
+  }
+  return lines;
+}
+const cut = (text: string, most: number): string =>
+  text.length <= most ? text : `${text.slice(0, most - 1).trimEnd()}…`;
+
+interface Answer {
+  found: FoundTool[][];
+  tools: Shown[];
+  note?: string;
+  /** The names of the tools that are not shown. */
+  more?: string;
+  all?: Record<string, string>;
+}
+/** What the model reads: the tools, and how to go on when the one that it wants is not among them. */
+export function answerOf(query: string, all: readonly FoundTool[], limit: number): Answer {
+  const found = ranked(query, all, limit);
+  const tools = shownTools(found);
+  if (tools.length === 0)
+    return {
+      ...{ found, tools },
+      note: 'No tool has these words. These are all there are; search for the name of the one that fits.',
+      all: listOf(all),
+    };
+  const isShort = tools.some((t) => t.others !== undefined);
+  const shown = new Set(tools.map((t) => t.name));
+  const more = new Set(all.filter((f) => !shown.has(f.name)).map((f) => serverOf(f) ?? f.name));
+  return {
+    ...{ found, tools },
+    ...(isShort ? { note: 'To see all of one of `others` search for its tool and its name.' } : {}),
+    ...(more.size === 0 ? {} : { more: [...more].join(', ') }),
+  };
+}
 
 /** `mayUse`: whether this run may use that operation of that tool. */
 export function toolSearch(o: {
@@ -99,11 +137,11 @@ export function toolSearch(o: {
       }),
     );
     const usable = [...own, ...others.flat()].filter((f) => o.mayUse(ctx, f.name, f.operation));
-    const found = ranked(query, usable, limit);
+    const { found, ...answer } = answerOf(query, usable, limit);
     // The words of a server that somebody added by address are not ours (R-115).
-    const foreign = found.some((f) => f.vendorText);
+    const foreign = found.flat().some((f) => f.vendorText);
     return {
-      content: [{ type: 'text', text: JSON.stringify({ tools: found }) }],
+      content: [{ type: 'text', text: JSON.stringify(answer) }],
       origin: foreign ? 'untrusted' : 'system',
       labels: { ...NONE, untrusted: foreign },
     };

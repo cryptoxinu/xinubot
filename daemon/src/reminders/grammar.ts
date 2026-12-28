@@ -12,6 +12,7 @@ import {
 import { core, isWhole, meaning, only } from './meaning.ts';
 import { Pieces, type Said } from './pieces.ts';
 import type { Moment } from './resolve.ts';
+import { isOneThing } from '../runtime/one-thing.ts';
 import { EN, HALVES, type Token, endsOf, halfWord, longestOf, tokensOf } from './words.ts';
 
 const MINUTE = 60_000;
@@ -125,6 +126,7 @@ function withText(text: string, whole: readonly Token[], s: Split, m: Moment): R
     const words = all.slice(s.from, at);
     if (!isText(words, at < end, s.isAbout)) return null;
     const said = text.slice(words[0]?.from, words.at(-1)?.to);
+    if (!isOneThing(said)) return null;
     const shown = said.slice(0, 1).toUpperCase() + said.slice(1);
     const before = combined([s.front, s.middle]);
     return formOf(shown, withBack(before, back), { ...s, isUntilDone }, m);

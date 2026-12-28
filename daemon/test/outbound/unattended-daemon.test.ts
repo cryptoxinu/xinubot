@@ -24,6 +24,8 @@ interface Desk extends MailDaemon {
   account: string;
   /** The bot reads that mail of the conversation with Dana, and is to answer it if it may. */
   answers(messageId: string): void;
+  /** It is to write Dana a new mail if it may, and names no conversation. */
+  writesNew(): void;
   make(a: Automation): Promise<void>;
   /** The states of the firings of this one, once so many are over. */
   over(slug: string, n: number): Promise<unknown[]>;
@@ -73,6 +75,13 @@ async function desk(t: TestContext): Promise<Desk> {
         call('draft_message', letter),
         says('Dana has her answer.'),
       );
+    },
+    writesNew() {
+      const letter = {
+        ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', subject: 'The plan' },
+        ...{ recipients: [{ handle: DANA }], intent: 'send_if_allowed' },
+      };
+      turns.push(call('draft_message', letter), says('Dana knows it.'));
     },
     async make(a) {
       const made = await app.put(a);
@@ -134,6 +143,60 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   assert.deepEqual(await x.over('routine', 1), ['done'], x.d.lines.slice(-8).join(''));
   wentAlone(x, 'routine');
   assert.deepEqual(await x.wentOut('routine'), SENT);
+});
+
+test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Dana asks whether a bot writes', async (t) => {
+  const x = await desk(t);
+  const { d, mails, account } = x;
+  // Also with something private in its hand: how the owner has written to Dana before is that.
+  await mayAnswerDana(d, account, 't-1', true, 'primary', { kind: 'contact', account, handle: DANA });
+  mails.box(samAtWork).put({
+    ...{ id: 'm-2', thread: 't-2', at: d.host.clock.now() - MINUTE, subject: 'One question' },
+    ...{ text: 'Am I writing with a bot?', headers: proofLines('google', 'firm.example') },
+  });
+  x.writesNew();
+  await x.make(answering('news', { kind: 'once', at: d.host.clock.now() + 5000 }));
+  const held = (): string | undefined => {
+    const [card] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND state = 'open'");
+    return card === undefined ? undefined : (JSON.parse(String(card['body'])) as DraftCard).notSent;
+  };
+  await until('its card says why', () => held() !== undefined);
+  assert.match(held() ?? '', /They ask who is writing: “Am I writing with a bot\?”/);
+  assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []]);
+
+  // The work has gone on, and the question is a card that the owner answers in their own words.
+  assert.deepEqual(await x.over('news', 1), [TOLD_NOTHING], d.lines.slice(-8).join(''));
+  const [asked, ...more] = d.rows("SELECT id, body FROM cards WHERE kind = 'question' AND state = 'open'");
+  assert.equal(more.length, 0);
+  assert.match(String(asked?.['body']), /What you type here is sent to Dana.* as written/);
+  const words = 'Ha, no. It is me, Sam!  See you at the lake';
+  await d.phone.change('POST', `/cards/${String(asked?.['id'])}/answer`, { answer: { text: words } });
+  const own = (): string =>
+    String(d.rows("SELECT state FROM actions WHERE authorised_by GLOB 'answer:*'")[0]?.['state']);
+  await until('it waits for the time to undo', () => own() === 'approved');
+  assert.equal(mails.taken.length, 0);
+  await d.waited(11_000);
+  await until('it has gone', () => own() === 'confirmed');
+  const [mail] = mails.taken;
+  assert.deepEqual(
+    ['To', 'Cc', 'Subject'].map((n) => lineIn(mail?.lines ?? [], n)),
+    [DANA, undefined, 'Re: One question'],
+  );
+  assert.equal(mail?.text.trim(), words, 'word for word, with nothing before it and nothing behind it');
+
+  // They have answered there and want no draft of before. The next one goes.
+  const [old] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND state = 'open'");
+  const { rev } = JSON.parse(String(old?.['body'])) as DraftCard;
+  await d.phone.answer(String(old?.['id']), { action: 'discard', rev });
+  mails.box(samAtWork).sent({
+    ...{ id: 'm-3', thread: 't-2', at: d.host.clock.now(), subject: 'Re: One question', text: 'It is me.' },
+    to: [`Dana <${DANA}>`],
+  });
+  x.writesNew();
+  await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
+  await until('it is over', () => mails.taken.length > 1 || held() !== undefined);
+  assert.equal(held(), undefined);
+  assert.equal(mails.taken.length, 2, d.lines.slice(-8).join(''));
 });
 
 /**

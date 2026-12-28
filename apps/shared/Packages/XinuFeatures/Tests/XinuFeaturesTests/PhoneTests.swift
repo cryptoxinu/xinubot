@@ -749,6 +749,26 @@ import XinuVerify
     }
   }
 
+  /// Somebody asks who is writing: the owner answers in their own words on the notice, or takes the talk over.
+  @Test func theQuestionWhoWritesIsAnsweredOnItsNotice() throws {
+    let catalog = Catalog(registrations)
+    let category = try #require(catalog.categories.first { $0.id == "who_writes" })
+    #expect(category.actions.map(\.title) == ["Answer", "Take over"])
+    #expect(category.actions.map(\.takesText) == [true, false])
+    #expect(category.actions.count { !$0.needsUnlock } == 0)
+    func said(_ action: String, _ text: String? = nil) -> Mutation? {
+      catalog.mutation(
+        for: NoticeReply(notice: "crd_1", category: category.id, action: action, text: text))
+    }
+    let words = "No, it is me.  Sam"
+    #expect(said("answer", words)?.route == "POST /cards/crd_1/answer")
+    #expect(said("answer", words)?.body == ["answer": .object(["text": .string(words)])])
+    #expect(said("take_over")?.body == ["answer": .object(["option": .string("Take over")])])
+    #expect(said("answer", " \n") == nil)
+    #expect(said("answer") == nil)
+    #expect(said("open") == nil)
+  }
+
   /// "Deny" on the lock screen while the app is closed: it goes once, without a face, and the app stays locked.
   @Test func denyWorksWhileTheAppIsClosed() async throws {
     let demo = try await Demo(.empty, pace: .milliseconds(1))

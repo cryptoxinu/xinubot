@@ -427,6 +427,8 @@ export interface CodeQuestion {
 }
 /** One kind of question that code asks. None is registered without what ends it. */
 export interface QuestionKind {
+  /** Throws where this answer is not taken at all, before anything is done. The card then stays open as it is. */
+  takes?: (t: Tx, q: CodeQuestion, c: CallContext) => void;
   /**
    * Why there is nothing left to ask, in the words that the owner reads, or null while it is open. With an `answer`: why just
    * that cannot be done any more, and null for one that asks for nothing.

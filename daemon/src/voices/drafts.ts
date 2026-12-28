@@ -387,9 +387,13 @@ export class StoredDrafts implements Drafts {
       },
     });
   }
-  /** Two drafts for one conversation know of each other, and one alone knows of none. */
+  /**
+   * Two drafts for one conversation know of each other, and one alone knows of none. What the owner has typed to who asked
+   * for them is no other text for the same thing.
+   */
   #relate(t: Tx, d: Draft, include = isAlive(d.state)): Draft {
-    const peers = this.others(t, d);
+    const isTyped = (x: Draft): boolean => x.context.ownAnswer !== undefined;
+    const peers = isTyped(d) ? [] : this.others(t, d).filter((o) => !isTyped(o));
     const group = include ? [d, ...peers] : peers;
     let mine = d;
     for (const one of group) {

@@ -53,7 +53,8 @@ const isSame = (a: Act['people'][number], b: Act['people'][number], byHandle = t
 /**
  * The acts of the owner that bind this draft. For its conversation, its request and each of its readers the last one counts,
  * and a Send of theirs is a yes. Everything else they do with a draft is none: they put it away, change it, stop its run, or
- * leave it at a Send that did not happen.
+ * leave it at a Send that did not happen. What they typed on the card of the question who writes answers that question alone
+ * (R-547, point 6), so whatever became of it says nothing of a draft.
  */
 export function actsOn(r: Reader, d: Draft): Act[] {
   // Even a new post has a conversation on its target. Names can change or recur in another workspace.
@@ -68,7 +69,7 @@ export function actsOn(r: Reader, d: Draft): Act[] {
               ELSE context ->> '$.conversation' END AS conversation,
          coalesce(context ->> '$.heldThrough', context ->> '$.acted') AS n,
          context ->> '$.recipients' AS people
-       FROM drafts WHERE context ->> '$.acted' IS NOT NULL
+       FROM drafts WHERE context ->> '$.acted' IS NOT NULL AND context ->> '$.ownAnswer.card' IS NULL
        ORDER BY context ->> '$.acted' DESC, state IN ('sent', 'sending')`,
     )
     .all([])

@@ -15,6 +15,8 @@ import { type CodeQuestion, type QuestionKind, questionKinds } from './ports.ts'
 
 /** What the answer leads to is kept beside the card and gone with it. */
 const ASKED = 'question:';
+/** They ask whether a person or a program writes to them. Its notice can be answered as it stands on a locked phone. */
+export const WHO_WRITES = 'who_writes';
 const streamOf = (cardId: string): string => `card:${cardId}`;
 /** Something else than what the kind knows of stood in the way. */
 const NOT_DONE = 'I could not do that any more, so nothing was changed. Say it once more, please.';
@@ -36,6 +38,7 @@ export function putQuestion(
     legacyAsks?: (kept: JsonObject) => string;
     prompt: string;
     options: readonly string[];
+    allowFreeText?: true;
     threadId: string;
     runId?: string;
     labels: Labels;
@@ -57,7 +60,7 @@ export function putQuestion(
   const card = t.putCard({
     ...{ kind: 'question', threadId: q.threadId, createdBy: 'engine', labels: q.labels },
     ...(q.runId === undefined ? {} : { runId: q.runId }),
-    body: { prompt: q.prompt, options: [...q.options], allowFreeText: false },
+    body: { prompt: q.prompt, options: [...q.options], allowFreeText: q.allowFreeText === true },
   });
   t.prepare(
     'INSERT INTO cursors (account_id, stream, position, created_at) SELECT ?, ?, ?, created_at FROM cards WHERE id = ?',
@@ -110,6 +113,30 @@ function isDeclined(r: Reader, q: CodeQuestion): boolean {
   return words !== null && saysNo(words);
 }
 
+/** The kind of a question that code asks, or null for one of a bot. */
+export function askedAs(r: Pick<Tx, 'prepare'>, cardId: string): string | null {
+  const row = r
+    .prepare('SELECT account_id FROM cursors WHERE stream = ? AND substr(account_id, 1, ?) = ?')
+    .get([streamOf(cardId), ASKED.length, ASKED]);
+  return row === undefined ? null : String(row['account_id']).slice(ASKED.length);
+}
+/** The open questions of a kind, with what is kept beside each. */
+export const openAsked = (r: Pick<Tx, 'prepare'>, kind: string): { cardId: string; kept: JsonObject }[] =>
+  r
+    .prepare(
+      `SELECT k.id, c.position FROM cursors c JOIN cards k ON c.stream = 'card:' || k.id
+       WHERE c.account_id = ? AND k.state = 'open' ORDER BY k.rowid`,
+    )
+    .all([`${ASKED}${kind}`])
+    .map((c) => ({ cardId: String(c['id']), kept: JSON.parse(String(c['position'])) as JsonObject }));
+/** Nobody needs the answer any more. */
+export function takeBack(t: Tx, cardId: string): void {
+  t.updateCard(cardId, { state: 'superseded' });
+  t.prepare('DELETE FROM cursors WHERE stream = ? AND substr(account_id, 1, ?) = ?').run([
+    ...[streamOf(cardId), ASKED.length, ASKED],
+  ]);
+}
+
 /**
  * In the transaction of the answer. Nothing for a question of a bot. It is done as it was asked, however late, or the owner
  * reads why it cannot be any more.
@@ -129,6 +156,7 @@ export function actOnAnswer(t: Tx, card: CardRecord, answer: string, c: CallCont
     ...{ cardId: card.id, threadId, runId: row['run_id'] === null ? null : String(row['run_id']) },
     ...{ askedAt: Number(row['created_at']), kept, answer },
   };
+  kind?.takes?.(t, q, c);
   // A resolved card would also deliver the choice to listeners after this transaction.
   if (kind !== undefined && left(t, kind, q, row['state'])) {
     say(t, threadId, 'That request was cancelled, so nothing was changed.');

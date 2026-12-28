@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { DraftCard, PrepareAnswer } from '@xinu/proto';
+import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { samAtWork } from './fake-auth/profiles.ts';
 import { type MailProvider, proofLines } from './fake-mail/index.ts';
 import { textOf } from './loop-lab.ts';
@@ -51,12 +51,12 @@ export async function mayAnswerDana(
   conversation: string,
   coversDisclosure = false,
   bot = 'primary',
+  subject: JsonObject = { kind: 'conversation', account, conversation, recipients: [DANA] },
 ): Promise<void> {
   d.store.tx((tx) =>
     d.host.port('contactsSent').record(tx, account, DANA, d.host.clock.now() - HOUR, 'owner'),
   );
   const sheets = mandateApp(d, d.phone);
-  const subject = { kind: 'conversation', account, conversation, recipients: [DANA] };
   const covers = { coversTainted: true, coversDisclosure };
   const offer = await sheets.stage({
     ...{ bot, space: 'work', everyday: true },
