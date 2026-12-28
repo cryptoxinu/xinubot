@@ -184,7 +184,7 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
   serveMade(web, at, { pack });
   const x = await lab(t, [], { web });
   const source = { kind: 'git', url: `https://${at}`, commit: nameOf(top) };
-  const { report } = await readImport(x.d, source);
+  const { id, report } = await readImport(x.d, source);
   await accept(x.d, report.proposalId);
   await x.d.stop();
   touch(x.d, report, 'SKILL.md');
@@ -195,7 +195,8 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
   };
   const [refs, files] = [`${at}/info/refs`, `${at}/git-upload-pack`];
   const env = sameInternet(web, newFolder(t));
-  const counted = (): unknown => x.d.rows("SELECT report -> '$.fetches.begun' AS n FROM imports")[0]?.['n'];
+  const counted = (d = x.d): unknown =>
+    d.rows("SELECT report ->> '$.fetches.begun' AS n FROM imports WHERE id = ?", id)[0]?.['n'];
 
   // A stop in good order counts for nothing, however often.
   web.set(refs, { stall: 'start' });
@@ -217,7 +218,7 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
     await until('its files are on their way', () => web.hits(files) > hits);
     one.child.kill('SIGKILL');
     assert.deepEqual(await one.ended, { code: null, signal: 'SIGKILL' });
-    assert.equal(String(counted()), String(n));
+    assert.equal(counted(), n);
   }
 
   serveMade(web, at, { pack });
@@ -228,6 +229,8 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
     () => web.asked.length > 0 || d.lines.some((l) => l.includes('ended_twice')),
   );
   assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
+  assert.equal(counted(d), 2, 'a fetch that never began is no third crash');
+  assert.ok(!('fetches' in (await ended(d, id)).report));
   assert.deepEqual(
     (await shown(d)).map((p) => [p.id, p.state]),
     [['small', 'files_changed']],
