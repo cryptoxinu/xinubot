@@ -251,19 +251,21 @@ test('daemon.house_speakers: an owned follower shows its volume without guessing
   kitchen.volume = 17;
   await h.exclude(hall);
   assert.equal((await h.adds(kitchen)).state, 'added');
-  const shown = async () => {
+  const checkView = async (expected: Json) => {
     const { parts } = await view(h.d);
     const [part] = parts;
     assert.equal(parts.length, 1);
-    assert.ok(part?.name === 'Kitchen speaker' && part.reach === 'ok' && part.limits.plays);
-    return part.state.find((s) => s.ability === 'media')?.value;
+    assert.ok(part?.name === 'Kitchen speaker' && part.limits.plays);
+    const media = part.state.find((s) => s.ability === 'media');
+    assert.deepEqual(media?.value, expected, 'the paired view offers the volume control');
+    assert.equal(part.reach, 'ok');
   };
-  assert.deepEqual(await shown(), { volume: 17 }, 'the paired view offers the volume control');
+  await checkView({ volume: 17 });
   assert.equal((await h.taps(kitchen, { volume: 12 }))?.result, 'confirmed');
-  assert.deepEqual(await shown(), { volume: 12 });
+  await checkView({ volume: 12 });
   Object.assign(kitchen, { volume: 0, muted: true });
   await h.looks(kitchen);
-  assert.deepEqual(await shown(), { volume: 0, muted: true });
+  await checkView({ volume: 0, muted: true });
   assert.deepEqual(hall.asked, []);
 });
 
