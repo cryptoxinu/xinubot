@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { browser, cards } from '../support/browser-turns.ts';
+import { browser, cardComes, cards } from '../support/browser-turns.ts';
 import { CODE, NUMBER, buys } from '../support/checkout-lab.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { until } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { SHOP, type UseLab, says, useLab } from '../support/vault-use-lab.ts';
@@ -237,7 +236,7 @@ test(
     const run = (await d.phone.send(await d.thread(), `Buy the mug at ${SHOP}/checkout.`))['runId'] as string;
     assert.equal(await d.settled(run), 'needs_owner', lab.heard().slice(-900));
     await lab.allow();
-    await until(() => cards(d, 'challenge').length === 1, 'the owner is asked to confirm it');
+    await cardComes(d, 'challenge', () => lab.heard().slice(-400));
     isContent = true;
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     assert.match(lab.heard(), /A-10294/);

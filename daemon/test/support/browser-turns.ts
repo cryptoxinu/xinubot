@@ -43,3 +43,14 @@ export const started = async (t: Started[0], web: FixtureWeb, turns: Turn[], mor
 };
 export const cards = (d: WholeDaemon, kind: string) =>
   d.rows('SELECT id, state FROM cards WHERE kind = ? ORDER BY id', kind);
+/** Waits for a card that comes only after a real Chrome has done its part, on a machine that other tests share. */
+export async function cardComes(d: WholeDaemon, kind: string, told: () => string): Promise<void> {
+  const end = performance.now() + 90_000;
+  while (cards(d, kind).length === 0) {
+    const said = (): string => `no card "${kind}" came: ${told()} ${d.lines.slice(-6).join('')}`;
+    const isOver =
+      d.rows("SELECT 1 FROM runs WHERE state NOT IN ('succeeded', 'failed', 'cancelled')").length === 0;
+    assert.ok(!isOver && performance.now() < end, said());
+    await new Promise((go) => setTimeout(go, 50));
+  }
+}
