@@ -17,6 +17,7 @@ import { type ApiWriter, NotShown, lookAfter, sameVersion } from '../shared/api-
 import { CalledOff, KnownNumber, Unreadable, readable } from './became.ts';
 import { daysOf, finer } from './clock.ts';
 import { type Pages, optional, readAll } from './google.ts';
+import { isLater } from './like.ts';
 import { countOf, graphRule, parseRule, ruleOfGraph, ruleText } from './recurrence.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
@@ -286,12 +287,10 @@ export class GraphCalendar implements CalendarBackend {
     await this.#client.send(c, 'POST', eventPath(cal, at.id, `/${ACTS[r]}`), {
       body: { sendResponse: true, ...(comment === undefined ? {} : { comment }) },
     });
-    // It says only that it has taken the answer, so this look is what shows it. One that was declined is often gone.
-    const after = await this.get(c, cal, at.id, zone).catch((e: unknown) => {
-      return e instanceof XinuError && e.code === 'not_found' ? ('gone' as const) : null;
-    });
-    if (after === null || after === 'gone') return { event, isSeen: after === 'gone' && r === 'declined' };
-    const isSeen = after.myResponse === r;
+    // A missing invitation may have been cancelled or moved. Only the answer itself confirms a decline.
+    const after = await this.get(c, cal, at.id, zone).catch(() => null);
+    if (after === null) return { event, isSeen: false };
+    const isSeen = isLater(after, at.version) && after.myResponse === r;
     const isMoved = after.startUtc !== event.startUtc || after.endUtc !== event.endUtc;
     return isMoved ? { event, movedTo: after, isSeen } : { event, isSeen };
   }
