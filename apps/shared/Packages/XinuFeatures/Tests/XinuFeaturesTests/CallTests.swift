@@ -40,9 +40,9 @@ import XinuVerify
     let path = "/calls/\(Samples.callId)/sign"
     let sent = try await demo.daemon.seen.filter { $0.path == path }
     #expect(sent.count == 1)
-    let request = try JSONDecoder().decode(SignedOperation.self, from: try #require(sent.first).body)
-    guard case .owner(.call(let body)) = try parseSignedBody(request.authority.body, expected: [.call])
-    else {
+    let data = try #require(sent.first).body
+    let signed = try JSONDecoder().decode(SignedOperation.self, from: data).authority
+    guard case .owner(.call(let body)) = try parseSignedBody(signed.body, expected: [.call]) else {
       return #expect(Bool(false), "another kind was signed")
     }
     #expect(body.sheet == samples.callSheet())
