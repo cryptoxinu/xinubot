@@ -3,6 +3,7 @@ import { ownerZone } from '../../engine/zone.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { languageOf } from '../commands.ts';
+import { chosen, housesIn, readIn } from '../far/which.ts';
 import { wordsOf } from '../grammar.ts';
 import type { House } from '../house.ts';
 import { type Ability, type Value, stateOf } from '../model.ts';

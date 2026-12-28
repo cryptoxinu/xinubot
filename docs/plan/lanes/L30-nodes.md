@@ -9,6 +9,8 @@
 | Branch | `lane/L30-nodes` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+**R-683 decides what the first version is:** a Mac that is there for a house elsewhere, and a port for files. The screen, apps and
+the signed operations below are for later lanes.
 
 ## To settle when this lane is opened (R-197, R-199)
 

@@ -2683,8 +2683,12 @@ says `open: false`, and nothing of the house changes.
 ```ts
 // daemon/src/nodes/ports.ts   port `nodes`
 interface Nodes {
+  isOpen: boolean;
   list(r: Reader): NodeInfo[];                             // { id, name, online, lastSeenAt }, at most 3
   files: NodeFiles;
+  houseOf(r: Reader, deviceId: string): SignedHome | null; // for `house` alone, as is the next one
+  hostOf(deviceId: string): HostSide & { seen: Seen };
+  mayPair(r: Reader, deviceId: string | null): void;       // for the gateway: throws when there is no room or the switch is off
   onChange(fn: (deviceId: string) => void): void;          // in `wire`: it came, went, or may do something else by now
 }
 // The files of a further Mac, in the folders that the owner has chosen on that Mac. Read only.

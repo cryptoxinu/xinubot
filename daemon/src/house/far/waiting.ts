@@ -46,23 +46,25 @@ const rowOf = (x: Record<string, unknown>): Row => ({
   ...{ logId: Number(x['log_id']), until: Number(x['until']) },
 });
 
+interface WaitingParts {
+  clock: Clock;
+  log: () => Logger;
+  store: () => Store;
+  acts: Acts;
+  nameOf: (r: Reader, home: string) => string;
+  notice: (t: Tx, line: string, parts: string[]) => void;
+}
+
 /**
  * Orders of the owner for a thing whose Mac is away (R-683, point 7). Each is looked at once when that Mac is back, and
  * done only when it still makes sense: in time, and with nothing newer asked of that value. A bot and a rule wait for
  * nothing here: they are told, and decide anew.
  */
 export class Waiting {
-  readonly #o: {
-    clock: Clock;
-    log: () => Logger;
-    store: () => Store;
-    acts: Acts;
-    nameOf: (r: Reader, home: string) => string;
-    notice: (t: Tx, line: string, parts: string[]) => void;
-  };
+  readonly #o: WaitingParts;
   readonly #late = new Map<string, { cancel(): void }>();
 
-  constructor(o: Waiting['#o']) {
+  constructor(o: WaitingParts) {
     this.#o = o;
   }
 

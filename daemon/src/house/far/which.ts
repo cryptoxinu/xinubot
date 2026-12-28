@@ -4,15 +4,13 @@ import { saidIn } from '../../runtime/history.ts';
 import { messageParts } from '../../runtime/input.ts';
 import { asWords } from '../grammar.ts';
 import { languageOf } from '../commands.ts';
-import { OWN, homeName, houseOfOwner } from './where.ts';
+import { HOME, OWN, homeName, houseOfOwner } from './where.ts';
 
 /** For so long "the kitchen light" is that of the house that was last named or chosen in a talk. */
 const REMEMBERED_MS = 30 * 60_000;
 const MOST_TALKS = 100;
 /** A sentence for the house is short. In a longer text no house is looked for. */
 const LONGEST = 400;
-/** What the owner calls the house of the server beside others. */
-export const HOME = 'Home';
 
 /** One house, and nothing of another, as the readers of a sentence see it. */
 export interface OneHouse {

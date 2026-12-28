@@ -149,7 +149,7 @@ export interface ActsOptions {
   /** When the server was last away. */
   up: () => Pick<UpRecord, 'known'> | null;
   /** Of a house elsewhere: whether its things are reached now, and else why not, in one sentence. */
-  far?: (home: string) => Far;
+  far?: (home: string) => Far | undefined;
 }
 export interface Far {
   reach: Keeper['reach'];

@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { HOME } from '../house/far/where.ts';
 import { NODE_KEYS, houseIn, nodeIn } from '../policy/node-items.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -11,11 +12,10 @@ const refused = (why: string): XinuError => new XinuError('invalid_argument', wh
 const alike = (a: string, b: string): boolean =>
   a.normalize('NFKC').toLowerCase() === b.normalize('NFKC').toLowerCase();
 
-/** The networks that the owner calls home for the server itself, and the name of that house. */
-function ownHouse(r: Reader): { name: string; marks: string[] } {
-  const row = r.prepare('SELECT name, marks FROM house WHERE id = 1').get([]);
-  if (row === undefined) return { name: '', marks: [] };
-  return { name: String(row['name']), marks: JSON.parse(String(row['marks'])) as string[] };
+/** The networks that the owner calls home for the server itself. */
+function ownMarks(r: Reader): string[] {
+  const row = r.prepare('SELECT marks FROM house WHERE id = 1').get([]);
+  return row === undefined ? [] : (JSON.parse(String(row['marks'])) as string[]);
 }
 const nameOf = (r: Reader, device: string): string | null => {
   const row = r
@@ -39,8 +39,7 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
     if (nameOf(r, of.device) === null) throw refused('there is no such Mac');
     const house = of.namespace === 'house' ? houseIn(value) : null;
     if (house === null) throw refused('this does not say which house, or is not built yet');
-    const own = ownHouse(r);
-    if (own.marks.includes(house.mark)) throw refused('that Mac is in the same house as the server');
+    if (ownMarks(r).includes(house.mark)) throw refused('that Mac is in the same house as the server');
     const others = registry
       .list(r)
       .filter(({ id }) => id !== of.device)
@@ -50,7 +49,7 @@ export function registerNodeSigning(o: { registry: Registry; clock: Clock }): vo
       });
     if (others.some((h) => h.mark === house.mark))
       throw refused('another Mac of yours is there for that house already');
-    if ([own.name, ...others.map((h) => h.name)].some((name) => alike(name, house.name)))
+    if ([HOME, ...others.map((h) => h.name)].some((name) => alike(name, house.name)))
       throw refused('another house has this name already');
   }
 

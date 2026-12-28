@@ -290,7 +290,7 @@ export class ScriptedDevice {
         v: 1,
         offerId: o.offerId ?? this.nonce(),
         name: o.name ?? (this.kind === 'phone' ? 'A phone' : 'A Mac'),
-        kind: this.kind === 'phone' ? 'phone' : 'mac',
+        kind: this.kind === 'phone' || this.kind === 'node' ? this.kind : 'mac',
         signPub: this.sign.publicKey,
       },
       ...(o.approve === true && this.approve !== null ? { approvePub: this.approve.publicKey } : {}),

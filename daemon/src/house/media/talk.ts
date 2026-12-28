@@ -48,7 +48,7 @@ export class MediaTalk {
   }
 
   async handle(m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> {
-    const { house, talk, clock } = this.#p;
+    const { talk, clock } = this.#p;
     const all = ctx.read((r) => readParts(r).filter(isSpeaker));
     if (all.length === 0) return 'pass';
     const one = ctx.read((r) => this.#inOneHouse(r, m, all));

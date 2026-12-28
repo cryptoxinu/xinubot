@@ -186,7 +186,7 @@ export class NodeSession {
     if (name !== 'node.hello' && !this.#isKnown)
       return this.#refuse(id, RPC.ours, 'conflict', 'the first word is node.hello');
     try {
-      const result = (this.#heard[name] as (p: unknown) => Json)(params);
+      const result = (this.#heard[name] as (p: never) => Json)(params as never);
       if (name === 'node.hello') {
         this.#isKnown = true;
         this.#hello.cancel();

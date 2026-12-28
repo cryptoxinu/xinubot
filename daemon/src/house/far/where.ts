@@ -4,6 +4,8 @@ import type { Whereabouts } from '../rules/presence.ts';
 
 /** The house of the server, beside the ids of those elsewhere. */
 export const OWN = 'own';
+/** What the owner calls it. No other house can have this name. */
+export const HOME = 'Home';
 
 export const isHomeElsewhere = (r: Reader, id: string): boolean =>
   r.prepare('SELECT 1 AS n FROM house_homes WHERE id = ?').get([id]) !== undefined;
