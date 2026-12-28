@@ -48,7 +48,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // Its lines and what it proves go with the form.
   errands: NAMES,
-  calls: NAMES,
+  // What was promised a caller in the calendar of an account says when the owner is where.
+  ...{ calls: NAMES, call_ins: NAMES, call_promises: of('account_id') },
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
