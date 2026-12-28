@@ -23,6 +23,7 @@ import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { IndexDouble } from '../../documents/support/index-double.ts';
 import { watch } from '../../documents/support/talk.ts';
 import { Eyes } from './eyes.ts';
+import { onPlain } from '../../support/plain-runner.ts';
 
 export type Own = Omit<SignIn, 'baseUrl' | 'keyName'>;
 /** Another provider, whose model can see. */
@@ -89,7 +90,7 @@ export async function pictureDaemon(
       m.name === 'core-tools' && quarantined !== undefined
         ? coreToolsModule({ folder, volumes: oneDisk(), quarantined, toTrash: trashIn(folder) })
         : m.name === 'documents' && ON_MAC.skip
-          ? documentsModule({ folder, sandbox: new PlainRunner() })
+          ? onPlain((sandbox) => documentsModule({ folder, sandbox }), new PlainRunner())
           : m.name === 'pictures' && joined !== true
             ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
             : folders === true
