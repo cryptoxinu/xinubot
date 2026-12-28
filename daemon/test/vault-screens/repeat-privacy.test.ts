@@ -191,3 +191,74 @@ test('vault.repeat: a recorded stand-in stays private in history, edits and snap
   assert.match(JSON.stringify(later), /Spruce/u);
   assert.ok(!JSON.stringify(later).includes(title));
 });
+
+test('vault.repeat: Put Back cannot widen a legacy pending event or its stand-in', async (t) => {
+  const { x, mac, shared, id, original, path, name, sees } = await pair(t);
+  name();
+  const { messageId } = await x.say(shared, next);
+  await x.phone.sync();
+  const saved = x.phone
+    .applied()
+    .find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
+  const text = `Before [vault: ${title}] after`;
+  const ranges = [{ kind: 'vault' as const, item: id, start: 7, end: text.indexOf(']') + 1 }];
+  const legacy = x.g.host.store.tx((tx) => {
+    tx.rewriteMessage(messageId, [{ type: 'text', text, ranges }]);
+    return tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload });
+  });
+  await mac.sync();
+  const read = async (device: typeof mac) => {
+    const replay = (await device.call(
+      'GET',
+      `/sync?after=${legacy.seq - 1}&epoch=${device.epoch}`,
+    )) as unknown as SyncPage;
+    const message = (await device.snapshot()).messages.find((m) => m.id === messageId);
+    return [replay.events[0]?.type, JSON.stringify(message).includes(title)];
+  };
+  assert.deepEqual(await read(mac), ['withheld', false]);
+  await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
+  await x.say(shared, first);
+  await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
+  assert.equal(await sees(), 200);
+  assert.deepEqual(await read(x.phone), ['vault.saved', true]);
+  assert.deepEqual(await read(mac), ['withheld', false]);
+});
+
+test('vault.repeat: a confirmed shared repeat stays readable after shared replacement', async (t) => {
+  const { x, mac, shared, id, name } = await pair(t);
+  name();
+  await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
+  const { messageId } = await x.say(shared, first);
+  await x.phone.sync();
+  const saved = x.phone
+    .applied()
+    .find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
+  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
+  const legacy = x.g.host.store.tx((tx) =>
+    tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload }),
+  );
+  await x.say(shared, next);
+  assert.equal(x.items()[0]?.version, 2);
+  await mac.sync();
+  const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
+  assert.deepEqual(
+    [mac.applied().find((e) => e.seq === legacy.seq)?.type, message?.chips?.map((c) => c.item)],
+    ['vault.saved', [id]],
+  );
+});
+
+test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async (t) => {
+  const { x, mac, shared, id, path } = await pair(t);
+  await x.choose(id, 'always');
+  const { messageId } = await x.say(shared, next);
+  const notices = () =>
+    x.g.rows("SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = 'vault_new_value'");
+  assert.equal(notices().length, 1);
+  await x.phone.answer(String(notices()[0]?.['id']), { action: 'ack' });
+  await x.phone.change('POST', `${path}/put-back`, { messageId, valueOnly: true });
+  assert.equal(x.items()[0]?.version, 1);
+  assert.deepEqual(notices(), []);
+  for (const device of [x.phone, mac])
+    assert.equal((await device.call('GET', '/vault/items'))['renewed'], undefined);
+});

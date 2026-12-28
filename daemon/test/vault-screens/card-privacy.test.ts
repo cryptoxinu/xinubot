@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Content } from '../../src/export/gather.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { says, withPaired } from '../support/strangers.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { vaultOwner } from '../support/vault-owner.ts';
+
+test('daemon.vault_cards: legacy answers and form chips follow the device in history and exports', async (t) => {
+  const { d, other, threadId } = await withPaired(t, [says('Kept.'), says('Kept.')]);
+  await vaultOwner(d.phone, d.mac.vault).setUp();
+  const own = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  await d.ask(own, 'netflix.com sam@example.com / Trout77!x');
+  await d.ask(threadId, 'netflix.com sam@example.com / Salmon88!y');
+  const item = String(d.rows("SELECT id FROM vault_items WHERE state = 'pending_same'")[0]?.['id']);
+  const answer = 'Before [vault: Juniper] after';
+  const answerRanges = [{ kind: 'vault' as const, item, start: 7, end: answer.indexOf(']') + 1 }];
+  const saved = { item, kind: 'login' as const, title: 'Spruce', hint: {} };
+  const after = d.store.head().seq;
+  const ids = d.store.tx((tx) => {
+    const fields = [{ name: 'password', secret: true }];
+    const base = { threadId, labels: NO_LABELS, createdBy: 'bot' as const };
+    const question = { prompt: 'Which one?', allowFreeText: true, answer, answerRanges };
+    const form = { itemKind: 'login' as const, fields, why: 'To sign in.', saved };
+    const q = tx.putCard({ ...base, kind: 'question', body: question });
+    const f = tx.putCard({ ...base, kind: 'secret_form', body: form });
+    for (const id of [q, f])
+      tx.prepare(
+        `INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
+         VALUES (?, ?, 2, 'pending', '', 5)`,
+      ).run([id, item]);
+    tx.updateCard(q, { body: question });
+    tx.updateCard(f, { body: form });
+    return [q, f];
+  });
+  const read = async (device: ScriptedDevice) => {
+    const snapshot = await device.snapshot();
+    const history = await device.call('GET', `/threads/${threadId}/events`);
+    const replay = await device.call('GET', `/sync?after=${after}&epoch=${device.epoch}`);
+    const inbox = await device.call('GET', '/inbox');
+    const file = await device.call('GET', `/threads/${threadId}/file`);
+    const archive = d.store.readTx((r) =>
+      new Content(r, {
+        ...{ space: 'personal', device: device.id, blobs: '', git: '', commit: null, works: {} },
+      }).items({ id: threadId }),
+    );
+    return [history, replay, snapshot.cards, inbox['cards'], file['text'], archive].map((x) =>
+      JSON.stringify(x),
+    );
+  };
+  const owner = await read(d.phone);
+  const guest = await read(other);
+  for (const part of owner) assert.ok(part.includes(answer));
+  for (const part of owner.slice(0, 4)) assert.ok(part.includes(saved.title));
+  for (const part of guest.slice(0, 4)) for (const id of ids) assert.ok(part.includes(id));
+  assert.deepEqual(
+    guest.map((s) => [s.includes('Juniper'), s.includes('Spruce'), /Before .* after/u.test(s)]),
+    guest.map(() => [false, false, true]),
+  );
+});

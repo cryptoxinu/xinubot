@@ -165,3 +165,35 @@ test('migration.vault_version_thread: a repeated value keeps its origin and a lo
     );
   });
 });
+
+for (const version of [197, 202])
+  test(`migration.vault_survivor: upgrade from ${version} follows the remaining take`, (t) => {
+    const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version <= version) });
+    const [shared, own] = [old.thread(), old.thread()];
+    const [item, owner, other] = [old.newId('itm'), old.newId('dev'), old.newId('dev')];
+    old.raw((db) => {
+      db.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(owner, own);
+      putCard(db, 1, own, 'secret_form');
+      const source = String(all(db, 'SELECT id FROM cards')[0]?.['id']);
+      db.prepare(
+        `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
+           origin, created_at, updated_at)
+         VALUES (?, 'work', 'wifi', 'Oak', '[]', '[]', '{}', '{}', 1, 'ask', 'provisional', 'owner', 5, 5)`,
+      ).run(item);
+      for (const n of [1, 2])
+        db.prepare(
+          `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at, source_thread)
+           VALUES (?, ?, '{}', '[]', '{}', '{}', 5, ?)`,
+        ).run(item, n, shared);
+      const take = db.prepare(
+        `INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
+         VALUES (?, ?, ?, ?, '', 5)`,
+      );
+      take.run(source, item, 1, 'new');
+      take.run('lost', item, 2, 'version');
+    });
+    old.close();
+    const now = tempStore(t, { dir: old.dir });
+    const sees = (device: string, n: number) => now.store.readTx((r) => new Visibility(r, device).vault(item, n));
+    assert.deepEqual([sees(owner, 1), sees(other, 1), sees(other, 2)], [true, false, false]);
+  });
