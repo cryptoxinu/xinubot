@@ -28,7 +28,7 @@ const OPEN: readonly RouteId[] = [
   ...(['GET /bots', 'GET /bots/{slug}', 'GET /starters', 'POST /bots', 'POST /bot-pictures'] as const),
   ...(['POST /bots/{slug}/files', 'POST /bots/{slug}/archive', 'DELETE /bots/{slug}'] as const),
   ...(['GET /home/file', 'POST /home/file', 'GET /home/history', 'POST /home/revert'] as const),
-  ...(['GET /extensions', 'GET /proposals', 'POST /proposals/{id}/resolve'] as const),
+  ...(['GET /proposals', 'POST /proposals/{id}/resolve'] as const),
   ...(['GET /policy', 'POST /policy/pending', 'POST /policy/pending/{id}/decline'] as const),
   'POST /policy/confirm',
   ...(['GET /memory/search', 'POST /memory/forget', 'POST /memory/audience'] as const),

@@ -30,6 +30,7 @@ import {
   descriptorNamed,
   descriptorNow,
   descriptorOf,
+  hasNoKey,
   partsOf,
   suiteOf,
 } from './registry.ts';
@@ -72,7 +73,8 @@ import { forgotten, nameOf, removeByOf } from './words.ts';
 const MINUTE = 60_000;
 /** A row that never worked goes after this time. */
 const UNFINISHED_MS = 7 * 24 * 60 * MINUTE;
-const MOST_CHOICES = 200;
+/** As many as the largest workspace of Slack has here: one that is left out could never be closed to bots. */
+const MOST_CHOICES = 2000;
 const CHOICE_TEXT = 200;
 
 /** Why `use` refuses a binding that is not in force any more. */
@@ -243,7 +245,7 @@ export class Connections {
 
   // For the routes.
 
-  async list(deviceId: string, choicesOf?: string): Promise<AccountsAnswer> {
+  async list(deviceId: string, choicesOf?: string, conversation?: string): Promise<AccountsAnswer> {
     const { views } = this.#o;
     const store = this.#p.store();
     const rows = store.readTx(allRows);
@@ -255,11 +257,13 @@ export class Connections {
     if (choicesOf === undefined) return read;
     const a = rows.find((x) => x.id === choicesOf);
     if (a === undefined) throw new XinuError('not_found', 'there is no such account');
-    const all = (await known.descriptors.get(a.id)?.choices?.(a)) ?? [];
+    const found = (await known.descriptors.get(a.id)?.choices?.(a, conversation)) ?? [];
+    const all = Array.isArray(found) ? found : found.choices;
+    const cut = all.length > MOST_CHOICES || (!Array.isArray(found) && found.incomplete);
     const choices = all
       .slice(0, MOST_CHOICES)
-      .map(({ id, title, kind }) => ({ id, title: title.slice(0, CHOICE_TEXT), kind }));
-    return { ...read, choices };
+      .map((choice) => ({ ...choice, title: choice.title.slice(0, CHOICE_TEXT) }));
+    return { ...read, choices, ...(cut ? { choicesIncomplete: true } : {}) };
   }
 
   /** Before the transaction of the route: what has to be looked at is looked at, and nothing is stored. */
@@ -469,7 +473,7 @@ export class Connections {
       throw new XinuError('conflict', 'it is being removed');
     if (openGuide(root) !== null) return this.#o.guides.advance(root.id);
     const d = await descriptorOf(a);
-    if (d?.signIn === 'none' && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
+    if (d !== null && hasNoKey(d) && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
     const { entered } = d?.signIn === 'key' ? await this.#o.bundles.read(root.id) : {};
     if (entered !== undefined) return this.#o.flow.tryEntered(root, by);
     // It works, and only the signature is missing.

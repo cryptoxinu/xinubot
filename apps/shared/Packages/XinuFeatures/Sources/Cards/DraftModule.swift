@@ -126,15 +126,16 @@ private struct DraftView: View {
         }
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
         if !target.to.allSatisfy(\.isEmpty) {
-          AddressRow("To", MarkedText.attributed(names(target.to)))
+          AddressRow("To", MarkedText.attributed(model.draft.named(target.to)))
         }
         if !target.copies.isEmpty {
-          AddressRow("Copy", MarkedText.attributed(names(target.copies)))
+          AddressRow("Copy", MarkedText.attributed(model.draft.named(target.copies)))
         }
         if !target.hidden.isEmpty {
-          AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
+          AddressRow("Hidden copy", MarkedText.attributed(model.draft.named(target.hidden)))
         }
       }
+      if let facts = model.draft.facts, !facts.isEmpty { DraftFacts(facts: facts) }
       Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
         isCut = $0
       }
@@ -156,11 +157,13 @@ private struct DraftView: View {
       DraftWay(model: model, context: context)
     }
   }
+}
 
+extension DraftCard {
   /// The whole address, always, with the name beside it.
-  private func names(_ handles: [String]) -> String {
+  fileprivate func named(_ handles: [String]) -> String {
     handles.map { handle in
-      let name = model.draft.recipients.first { $0.handle == handle }?.name
+      let name = recipients.first { $0.handle == handle }?.name
       return name.map { "\($0)\n\(handle)" } ?? handle
     }
     .joined(separator: "\n")
@@ -218,7 +221,8 @@ struct DraftNotes: View {
   /// In the daemon's own words: that older data brought it back and it may have gone since, why a message that the owner had
   /// sent is here again, and which signs in it are not what they look like.
   static func saidByMac(_ draft: DraftCard) -> [String] {
-    [draft.mayHaveGone, draft.notSent].compactMap(\.self) + (draft.warnings ?? [])
+    [draft.mayHaveGone, draft.notSent].compactMap(\.self)
+      + DraftFacts.others(draft.warnings, beside: draft.facts)
   }
 
   /// Whether there is anything to say, so that nothing leaves an empty space.
@@ -349,6 +353,7 @@ private struct DraftEditor: View {
         } else {
           DraftHead(draft: model.draft)
         }
+        if let facts = model.draft.facts, !facts.isEmpty { DraftFacts(facts: facts) }
         TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
         if let block = DraftSend.signature(model.draft.lint) {
@@ -455,7 +460,9 @@ private struct DraftEditor: View {
 private struct DraftHead: View {
   let draft: DraftCard
 
-  var body: some View { FieldLine("To", Addressed(draft.target).to.joined(separator: "\n")) }
+  var body: some View {
+    FieldLine("To", draft.named(Addressed(draft.target).to))
+  }
 }
 
 extension View {

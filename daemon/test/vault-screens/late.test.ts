@@ -40,8 +40,18 @@ test('put_back.late: what stands in a talk that is private to one device gives a
   const secret = x.g.thread({ privateTo: x.phone.id });
   const { messageId } = await x.say(secret, TEXT);
   const [item] = x.items();
-  // The same value in a talk that everybody sees, so that the item is no secret of the phone.
-  await x.say(x.g.thread(), TEXT);
-  assert.equal((await mac.raw('GET', `/vault/items/${item?.id}`)).status, 200);
-  assert.equal((await mac.raw('GET', `/vault/items/${item?.id}/words?messageId=${messageId}`)).status, 404);
+  assert.ok(item !== undefined);
+  const shared = x.g.thread();
+  const at = `/vault/items/${item.id}`;
+  // Until the helper can compare the two, the new version only waits beside the private one.
+  await x.say(shared, TEXT);
+  assert.equal(x.items()[0]?.state, 'pending_same');
+  assert.equal((await mac.raw('GET', at)).status, 404);
+  await x.choose(item.id, 'always');
+  const repeat = await x.say(shared, TEXT);
+  assert.deepEqual(x.g.rows('SELECT version, how FROM vault_takes WHERE source = ?', repeat.messageId), [
+    { version: 1, how: 'same' },
+  ]);
+  assert.equal((await mac.raw('GET', at)).status, 200);
+  assert.equal((await mac.raw('GET', `${at}/words?messageId=${messageId}`)).status, 404);
 });

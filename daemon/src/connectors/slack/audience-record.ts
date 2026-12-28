@@ -7,8 +7,10 @@ import type { Grants } from '../../policy/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { sourceRef } from '../shared/handles.ts';
+import { configOf } from './access.ts';
 import { type Change, type Readers, changesIn, digestOf } from './members.ts';
-import type { Audience } from './types.ts';
+import type { Audience, Conversation } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // Who read a conversation when a post for it was written. It stands in `cursors`, as ids alone, so it goes with its account.
 // When somebody has come or gone since, what the owner allowed there waits for them again, and they are told by name (rule 20).
@@ -21,9 +23,21 @@ const SMALL = 20;
 /** Of more people than this the ids are not kept, and the owner reads only that it has changed. */
 const MOST_IDS = 1000;
 
+/** What the card of a draft says of whoever reads it (rules 17 and 18), also where they are too many to be kept. */
+export interface Seen {
+  /** `#team`, or the name of the other person. */
+  place: string;
+  kind: Conversation['kind'];
+  /** Beside the owner. */
+  others: number;
+  outsiders: number;
+  /** Another company can read it, whether one of them is there or not. */
+  isShared: boolean;
+}
 interface Kept {
   digest: string;
   audience: Audience | null;
+  seen: Seen;
   /** The digests of targets of which the owner was told that this is different. That is said once. */
   told?: string[];
 }
@@ -40,6 +54,14 @@ function keptOf(r: Reader, account: string, conversation: string): Kept[] {
     .get([account, streamOf(conversation)]);
   return row === undefined ? [] : (JSON.parse(String(row['position'])) as Kept[]);
 }
+/** Who read it when somebody last looked. Null: nobody has. */
+export const lastSeen = (r: Reader, account: string, conversation: string): Seen | null =>
+  keptOf(r, account, conversation).at(-1)?.seen ?? null;
+const seenOf = (a: Account, { of, audience: { members, outsiders, organisations } }: Readers): Seen => ({
+  ...{ place: of.kind.endsWith('dm') ? of.name : `#${of.name}`, kind: of.kind },
+  others: members.filter((m) => m !== configOf(a).ownerUserId).length,
+  ...{ outsiders: outsiders.length, isShared: outsiders.length + organisations.length > 0 },
+});
 function keep(
   t: Tx,
   { clock }: RecordParts,
@@ -60,9 +82,10 @@ function keep(
 export function noteAudience(
   p: RecordParts,
   a: Account,
-  { of, audience, people }: Readers,
+  readers: Readers,
   written?: Pick<SlackTarget, 'audienceDigest'>,
 ): string {
+  const { of, audience, people } = readers;
   const digest = digestOf(audience);
   const known = p.store().readTx((r) => keptOf(r, a.id, of.id));
   if (known.at(-1)?.digest === digest && (written === undefined || written.audienceDigest === digest))
@@ -85,7 +108,7 @@ export function noteAudience(
           (change.joined.length + change.left.length > 0 && audience.members.length <= SMALL));
       if (isNews) suspend(t, p, a.id, of.id);
       const slim = audience.members.length <= MOST_IDS ? audience : null;
-      all = [...all.filter((x) => x.digest !== digest), { digest, audience: slim }];
+      all = [...all.filter((x) => x.digest !== digest), { digest, audience: slim, seen: seenOf(a, readers) }];
       keep(t, p, a.id, of.id, all);
     }
     const now = all.at(-1);
@@ -116,9 +139,9 @@ function tell(t: Tx, a: Account, conversation: string, name: string, lines: read
   const what = lines.length === 0 ? 'Who can read it has changed.' : lines.join(' ');
   putNotice(t, {
     ...{ code: 'slack_audience_changed', threadId },
-    text: `Nothing was posted in “${name}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
+    text: `Nothing was posted in “${insideQuotes(name)}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
     labels: {
-      ...{ spaces: [a.space], private: true, untrusted: false },
+      ...{ spaces: [a.space], private: true, untrusted: true },
       privateSources: [sourceRef(a.id, conversation)],
     },
   });

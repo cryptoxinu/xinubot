@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 
 /// A speaker, held: what plays, how loud it is, and which rooms play the same. A control stands there only for what the

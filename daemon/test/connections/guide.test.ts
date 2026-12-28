@@ -95,6 +95,8 @@ test('guide.slack: the workspace makes the app from one link that has everything
   const guide = (await x.list()).services.find((s) => s.id === 'slack')?.guide;
   const url = new URL(guide?.steps[0]?.url ?? '');
   assert.equal(url.searchParams.get('manifest_json'), slackManifest(['channels:history']));
+  const manifest = JSON.parse(slackManifest([])) as { oauth_config: { redirect_urls: string[] } };
+  assert.ok(manifest.oauth_config.redirect_urls.every((u) => new URL(u).hostname === 'localhost'));
   await x.check(id);
   await x.check(id);
   await x.enter(id, { client_id: '9999.9999' });

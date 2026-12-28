@@ -49,14 +49,17 @@ export interface ReserveInput {
   attended: boolean;
 }
 
-/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
-interface OriginRun {
-  id: string;
-  rootId: string;
-  origin: 'owner' | 'job_fired' | 'other';
+/** What a leave can be bound to. */
+export interface Work {
   bot: string;
   automation: string | null;
   mandate: string | null;
+}
+/** The run that began the work, across every step of handing on (the same way up as money by R-597). */
+interface OriginRun extends Work {
+  id: string;
+  rootId: string;
+  origin: 'owner' | 'job_fired' | 'other';
 }
 /** One scope a turn could draw on, narrowest first. `work` is its stored key; the rest finds its leave. */
 interface Candidate {
@@ -113,6 +116,18 @@ export class PlanLeaves {
   /** `look` on its own read transaction, for a caller that holds none (the plan runtime's model gate). */
   probe(run: { id: string; attended: boolean }, account?: string): boolean {
     return this.#store().readTx((r) => this.look(r, run, account));
+  }
+
+  /**
+   * The same for work that has no run yet, as the sheet of a routine names it before the owner signs: whether its turns
+   * may draw on this sign-in at all, whatever today has used. The caller vouches that the work is the owner's own.
+   */
+  coversWork(r: Reader, work: Work, account?: string): boolean {
+    for (const cand of this.#candidates(work)) {
+      const leaves = this.#leavesFor(r, cand, account);
+      if (leaves.length > 0) return leaves.some((l) => l.turnsADay > 0);
+    }
+    return false;
   }
 
   look(r: Reader, run: { id: string; attended: boolean }, account?: string): boolean {
@@ -340,7 +355,7 @@ export class PlanLeaves {
   }
 
   /** The scopes this run could draw on, narrowest first: one automation, then a mandate, then all of the owner's work. */
-  #candidates(o: OriginRun): Candidate[] {
+  #candidates(o: Work): Candidate[] {
     const out: Candidate[] = [];
     if (o.automation !== null)
       out.push({

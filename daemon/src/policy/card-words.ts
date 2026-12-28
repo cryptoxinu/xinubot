@@ -15,6 +15,7 @@ import { WORK } from './asks.ts';
 import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
+import { insideQuotes, outsideName } from './outside-name.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
 const MAX_WORDS = 80;
@@ -63,10 +64,10 @@ export interface Said {
   disclosure?: string;
 }
 
-const whole = (words: string): string => `"${visible(words).replaceAll('"', "'")}"`;
+const whole = (words: string): string => `"${insideQuotes(words)}"`;
 /** Somebody else's words in a sentence of ours: marked as such, on one line, and never long enough to push it away. */
 export function quoted(words: string): string {
-  const one = visible(words).replaceAll('"', "'");
+  const one = insideQuotes(words);
   return `"${one.length > MAX_WORDS ? `${one.slice(0, MAX_WORDS)}…` : one}"`;
 }
 /** A name that code gave needs no marks. */
@@ -77,7 +78,7 @@ function serverIn(r: Reader, ref: string): string | null {
   const s = serverToolsRule()?.wordsOf(r, ref) ?? null;
   if (s === null) return null;
   const as = s.signedInAs === undefined ? '' : `, signed in as ${quoted(s.signedInAs)}`;
-  return `${quoted(s.label)} (${visible(s.host)}${as})`;
+  return `${quoted(outsideName(s.label))} (${visible(s.host)}${as})`;
 }
 /** A tool of a server is named with the server; its own name comes from a stranger. */
 function toolIn(r: Reader, tool: string): string {
@@ -160,6 +161,35 @@ const sizeOf = (text: string): string => {
   return `${n} ${n === 1 ? 'character' : 'characters'} in ${lines} ${lines === 1 ? 'line' : 'lines'}.`;
 };
 
+/** The owner's own rule for some work, in their words. */
+function ofRule(r: Reader, ruleId: string): string {
+  const said = workRules()?.wordsOf(r, ruleId) ?? null;
+  // Never cut: what a rule makes an exception of can stand at its end.
+  return said === null
+    ? 'You gave a rule for this work that asks first.'
+    : 'sentence' in said
+      ? `For ${quoted(said.work)}: ${said.sentence}.`
+      : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+}
+
+/** What does not even ask. */
+const BLOCKS: Readonly<Record<string, string>> = {
+  'account.paused': 'This account is paused.',
+  silence_limit: 'You have not been here for a while, so nothing goes out until you are.',
+};
+/** Why the rules left something with the owner that has no card of its own to ask on: a draft lies on its own one. */
+export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], 'answer' | 'rules'>): string {
+  const ids = answer === 'block' ? rules.map((x) => x.ruleId) : askedBy(rules, []);
+  const said = ids.map((id) =>
+    id.startsWith(WORK)
+      ? ofRule(r, id)
+      : answer === 'block'
+        ? (BLOCKS[id] ?? 'A rule of yours does not allow it.')
+        : (OTHER_RULES[id] ?? floorSentence(id)),
+  );
+  return [...new Set(said)].join(' ');
+}
+
 /** What the card says of an action in words of code. What others chose is quoted, and looked at for odd characters. */
 export function wordsFor(
   r: Reader,
@@ -189,17 +219,7 @@ export function wordsFor(
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
   // The owner's own words say which rule it is. One rule can ask for the act and for the place.
-  const ofWork = o.asked
-    .filter((id) => id.startsWith(WORK))
-    .map((id) => {
-      const said = workRules()?.wordsOf(r, id) ?? null;
-      // Never cut: what a rule makes an exception of can stand at its end.
-      return said === null
-        ? 'You gave a rule for this work that asks first.'
-        : 'sentence' in said
-          ? `For ${quoted(said.work)}: ${said.sentence}.`
-          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
-    });
+  const ofWork = o.asked.filter((id) => id.startsWith(WORK)).map((id) => ofRule(r, id));
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';

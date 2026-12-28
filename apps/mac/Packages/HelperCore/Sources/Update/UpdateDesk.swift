@@ -9,7 +9,8 @@ import XinuSigning
 public final class UpdateDesk: Sendable {
   /// What happens once the daemon has its answer: it has to end first, as its files are about to change.
   public enum Change: Sendable, Equatable {
-    case place(digest: String)
+    /// `until`: the end of the night that it was signed for. Nil: the owner wants it now.
+    case place(digest: String, until: Int? = nil)
     case back(version: String)
     /// The newer build once more, while this one waits for the owner.
     case again(version: String)
@@ -63,6 +64,8 @@ public final class UpdateDesk: Sendable {
     let release: ReleaseEntry
     let keyId: String
     let until: Int
+    /// The end of the night that it was given for. After it the word still counts, and nothing begins any more.
+    let night: Int?
     /// Its image was checked and lies ready.
     var isReady = false
   }
@@ -134,7 +137,9 @@ public final class UpdateDesk: Sendable {
     else { throw PlaceFault.notSigned }
     try mayRun(r)
     let until = parts.clock.millis() + Self.orderLasts
-    ordered.withLock { $0 = Order(release: r, keyId: p.authority.keyId, until: until) }
+    ordered.withLock {
+      $0 = Order(release: r, keyId: p.authority.keyId, until: until, night: p.until)
+    }
   }
 
   /// One that comes after this build, and that this macOS can start.
@@ -168,9 +173,12 @@ public final class UpdateDesk: Sendable {
 
   private func install(_ digest: String) async throws {
     defer { ordered.withLock { $0 = nil } }
-    guard try taken(digest).isReady else { throw PlaceFault.notSigned }
+    let order = try taken(digest)
+    guard order.isReady else { throw PlaceFault.notSigned }
     try await needsLogin()
-    try begin(.place(digest: digest))
+    // The daemon has looked at the clock too, but the Mac may have slept since.
+    try Self.stillNight(order.night, parts.clock)
+    try begin(.place(digest: digest, until: order.night))
   }
 
   /// The order for this digest, while it counts and the one who gave it may give one.
@@ -186,6 +194,10 @@ public final class UpdateDesk: Sendable {
       }
       return order
     }
+  }
+  /// By the clock on the wall, which goes on while the Mac sleeps.
+  public static func stillNight(_ until: Int?, _ clock: any HostClock) throws {
+    if let until, clock.millis() >= until { throw PlaceFault.noQuiet }
   }
   private func needsLogin() async throws {
     guard await parts.startsAtLogin() else { throw PlaceFault.noLoginItem }

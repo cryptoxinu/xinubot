@@ -52,6 +52,12 @@
       .text(TextCard(markdown: markdown))
     }
 
+    /// A text that the owner may keep in Notes.
+    public static let forNotes = CardRecord.Body.text(
+      TextCard(
+        markdown: "**Packing list**\n\n- Tent and pegs\n- Stove, two gas cans\n- Rain jackets",
+        saveIn: .notes))
+
     /// What the house did, with what it left alone.
     public static func house(until: Millis, ask: HouseAsk? = nil) -> CardRecord.Body {
       let parts = [
@@ -297,6 +303,32 @@
       body.recipients = [RecipientName(handle: "+12125550112", name: "Ben Castell")]
       body.voiceReason = "as you write to friends"
       body.withSignature = false
+      return .draft(body)
+    }
+
+    /// A post in a shared conversation in which nobody has posted from here before.
+    public static func post(
+      _ text: String = "@channel The key is at the front desk.", place: String = "#team"
+    ) -> CardRecord.Body {
+      let target = SlackTarget(
+        account: "acc_01JZ0000000000000000000002", conversation: "C0TEAM", audienceDigest: "",
+        attachments: [])
+      let calls = "@channel calls everyone in \(place)."
+      let company = "2 people from other companies read \(place)."
+      let first = "This is the first post from Xinu Bot in \(place)."
+      guard
+        case .draft(var body) = draft(
+          text, target: .slack(target), flags: [], warnings: [calls, company, first])
+      else { return draft() }
+      body.recipients = [RecipientName(handle: "C0TEAM", name: place)]
+      body.voiceReason = "as you write to colleagues"
+      body.withSignature = false
+      body.facts = [
+        DraftFact(kind: .callsEveryone, text: calls, place: place, words: ["@channel"]),
+        DraftFact(kind: .otherCompany, text: company, count: 2, place: place),
+        DraftFact(kind: .firstPost, text: first, place: place),
+        DraftFact(kind: .readers, text: "14 other people read \(place).", count: 14, place: place),
+      ]
       return .draft(body)
     }
 
@@ -1078,7 +1110,7 @@
         return [
           Self.places, Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
-          Self.text(Self.manyParts),
+          Self.text(Self.manyParts), Self.forNotes,
         ]
       case .question:
         return [
@@ -1112,6 +1144,7 @@
           Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
           Self.draft(
             state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+          Self.post(), Self.post(long, place: trick),
           Self.textMessage(canSend: .unsupported),
           Self.textMessage(
             state: .handedOff,

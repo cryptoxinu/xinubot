@@ -1,22 +1,26 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { DigestCard, DigestItem, Json, JsonObject, Labels } from '@xinu/proto';
+import { signInOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
-import { type Reader, readRun } from '../../engine/rows.ts';
+import { cancelledBy } from '../../engine/fence.ts';
+import { type Reader, isActive, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import { stateAccount } from '../../scheduler/occurrences.ts';
 import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import { pendingOf } from '../../scheduler/runs.ts';
-import type { Store } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import type { DigestGap } from '../../tools/cards/digest.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
-import { accessOf } from './access.ts';
+import { accessOf, configOf } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { FIRST_MS, type Outcome, after, timesOf, windowsOf } from './coverage.ts';
 import { type Cut, type Ranked, capped, inOrder, itemsOf, placeOf, threadsOf } from './digest-parts.ts';
-import { type SlackConnector, needsOwner, slackRow } from './index.ts';
+import { LIST_LIMIT, MembershipUncertain, type SlackConnector, needsOwner, slackRow } from './index.ts';
 import { type News, newsOf } from './reading.ts';
 import {
   type Conversation,
@@ -26,6 +30,7 @@ import {
   atOf,
   isConversation,
   isTs,
+  newestOf,
   tsAt,
 } from './types.ts';
 
@@ -35,6 +40,8 @@ import {
 export const UNREAD_GATE = 'slack.unread';
 /** Of one digest: direct messages first. The others are named as not looked at. */
 const MOST_CONVERSATIONS = 400;
+/** A small inbox follows the longest-waiting conversation. Larger inboxes share the whole rotation. */
+const FIRST_DMS = 40;
 const PAGES = 10;
 /** A digest may wait for its turn at Slack, as nobody sits in front of it. The gate as a whole has five minutes. */
 const MOST_WAIT_MS = 61_000;
@@ -52,6 +59,10 @@ export interface DigestParts {
 type State = {
   id: string;
   account: string;
+  signIn?: string;
+  /** The last settled digest, so a late membership check cannot change its successor. */
+  previous?: string;
+  starts?: Record<string, string>;
   /** When it was made. */
   at: number;
   /** Where a conversation begins of which nothing is noted: a day before the first digest. */
@@ -62,13 +73,15 @@ type State = {
   unreadable: string[];
   /** So many conversations were not looked at. */
   skipped: number;
+  incomplete?: boolean;
   /** When each was looked at last. Only where one look does not reach all of them: whichever waits longest comes first. */
   lookedAt?: Record<string, number>;
   /** By conversation: replies in threads that began before this were not looked at, and a card still has to say it. */
-  olderThreads?: Record<string, { name: string; before: string }>;
+  olderThreads?: Record<string, { before: string }>;
   /** There was something to tell, so it is kept only once a card has told it. */
   isNews?: boolean;
 };
+type Membership = Pick<State, 'id' | 'previous' | 'account' | 'signIn' | 'at' | 'first' | 'starts'>;
 interface Looked {
   of: Conversation;
   news: News[];
@@ -77,15 +90,25 @@ interface Made {
   digest: SlackDigest;
   cut: Cut;
   input: DigestInput;
+  names: Map<string, string>;
 }
 
 export class SlackUnread {
   readonly #p: DigestParts;
-  readonly #kept = new Map<string, Made>();
+  readonly #kept = new Map<string, { account: string; made: Made }>();
 
   constructor(p: DigestParts) {
     this.#p = p;
   }
+
+  forget = (t: Tx, account: string): void => {
+    for (const [id, item] of this.#kept) if (item.account === account) this.#kept.delete(id);
+    t.prepare(
+      `DELETE FROM cursors WHERE account_id GLOB 'aut:*' AND (stream = 'state' OR stream GLOB 'pending:*')
+       AND CASE WHEN json_valid(position) THEN json_extract(position, '$.account') = ?
+         AND json_extract(position, '$.id') GLOB 'dig_*' ELSE 0 END`,
+    ).run([account]);
+  };
 
   // -- The check before the run
 
@@ -95,8 +118,36 @@ export class SlackUnread {
       const own = findAutomation(r, { bot: i.bot, slug: i.automation })?.space ?? '';
       return { a: this.#accountFor(r, own, params['account']), space: own };
     });
-    const before = stateIn(i.state, a.id);
+    const signIn = this.#p.store().readTx((r) => signInOf(r, a));
+    const saved = stateIn(i.state, a.id);
+    const before = saved?.signIn === undefined || sameBinding(saved.signIn, signIn) ? saved : null;
+    const id = `dig_${randomUUID()}`;
+    const names = new Map<string, string>();
+    let starts: Record<string, string> = {};
     const first = before?.first ?? tsAt(i.now - FIRST_MS);
+    const membership = {
+      ...{ id, account: a.id, signIn, at: i.now, first },
+      ...(before === null ? {} : { previous: before.id }),
+    };
+    // Keep the other rooms' initial day even if the first check stops between two lookups.
+    // A credential retry of this same check must also remember every departure so far.
+    const kept = { ...before?.starts };
+    if (before?.starts === undefined) {
+      for (const id of Object.keys(before?.ranges ?? {})) kept[id] = first;
+      for (const id of channels ?? []) kept[id] = first;
+    }
+    const departed = new Set<string>();
+    const beforeEnd = (r: Reader): void => {
+      if (!liveGate(r, i, membership))
+        throw new XinuError('superseded', 'The Slack check is no longer current');
+    };
+    const onLeft = (left: readonly string[]): void => {
+      for (const id of left) {
+        departed.add(id);
+        delete kept[id];
+      }
+      this.#saveGate(i, { ...membership, starts: kept });
+    };
     const looked: Looked[] = [];
     let ranges: Record<string, Coverage> = {};
     let made: State['made'] = {};
@@ -104,27 +155,60 @@ export class SlackUnread {
     let lookedAt: Record<string, number> = {};
     let olderThreads: NonNullable<State['olderThreads']> = {};
     let skipped = 0;
+    let incomplete = false;
     await this.#p.slack.at(a, async (c) => {
       looked.length = 0;
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
-      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
-      // Whatever is not reached this time keeps its place. The owner has left what a whole list does not name.
-      const there = new Set(all.map((x) => x.id));
-      const stays = ([id]: [string, unknown]): boolean => !isWhole || there.has(id);
+      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS, beforeEnd });
+      incomplete = !isWhole && channels === null;
+      const refused = new Set<string>();
+      const joined = new Set(all.map((x) => x.id));
+      if (isWhole) {
+        const left = Object.keys(kept).filter((id) => !joined.has(id));
+        if (left.length > 0) onLeft(left);
+      } else if (channels !== null) {
+        const missing = channels.filter((id) => !joined.has(id));
+        all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft, beforeEnd })));
+      }
+      // A room can have a place in the rotation even without a recorded opening.
+      const stays = ([id]: [string, unknown]): boolean => !departed.has(id) && (!isWhole || joined.has(id));
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
-      olderThreads = { ...(before?.isNews === true ? {} : before?.olderThreads) };
+      olderThreads = Object.fromEntries(
+        Object.entries(before?.isNews ? {} : (before?.olderThreads ?? {}))
+          .filter(stays)
+          .map(([id, item]) => [id, { before: item.before }]),
+      );
+      starts = before?.starts === undefined ? {} : { ...kept };
+      // A refusal preserves the initial day's work, but cannot reopen a former room.
+      if (before?.starts === undefined) for (const id of refused) if (!departed.has(id)) starts[id] = first;
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
+      // Remember the baseline even for quiet or deferred channels. A newly discovered DM
+      // starts with its first message. Channels can have history predating membership.
+      for (const of of readable) {
+        const id = of.id;
+        const opened = configOf(a).reopened?.[id];
+        const initial = before?.starts === undefined && !departed.has(id);
+        const baseline = initial || of.kind === 'dm' || opened !== undefined ? first : tsAt(i.now);
+        const start = starts[id] ?? baseline;
+        const since = opened === undefined ? start : newestOf(start, tsAt(opened));
+        if (since !== start) {
+          delete ranges[id];
+          delete olderThreads[id];
+        }
+        starts[id] = since;
+      }
       // One that was named and that the owner is not in any more, or has closed, is said and not passed over.
       for (const id of channels ?? []) if (!readable.some((x) => x.id === id)) unreadable.push(id);
       const some = readable.slice(0, MOST_CONVERSATIONS);
-      skipped = readable.length - some.length + (isWhole ? 0 : 1);
+      skipped = readable.length - some.length;
       let isOver = false;
       for (const of of await this.#p.slack.named(c, a, some)) {
-        const known = before?.ranges[of.id];
+        const known = ranges[of.id];
+        names.set(of.id, of.name);
         isOver ||= this.#p.clock.elapsed() > until;
         if (isOver) {
           skipped += 1;
@@ -132,19 +216,19 @@ export class SlackUnread {
         }
         const news: News[] = [];
         const done: Outcome[] = [];
-        for (const window of windowsOf(known, first, i.now))
+        for (const window of windowsOf(known, starts[of.id] ?? first, i.now))
           try {
             const got = await newsOf(this.#p.slack, c, a, of, {
               ...{ window, now: i.now, pages: PAGES, back: PAGES, mostWaitMs: MOST_WAIT_MS },
             });
             news.push(got);
             done.push(got);
-            if (got.threadsFrom !== null) olderThreads[of.id] = { name: of.name, before: got.threadsFrom };
+            if (got.threadsFrom !== null) olderThreads[of.id] = { before: got.threadsFrom };
           } catch (e) {
             if (needsOwner(e) || c.signal?.aborted === true) throw e;
             this.#p.log().error('slack.unread', e, { account: a.id });
             if (e instanceof SlackBusy) isOver = true;
-            if (!unreadable.includes(of.name)) unreadable.push(of.name);
+            if (!unreadable.includes(of.id)) unreadable.push(of.id);
             const end = window.untilTs ?? tsAt(i.now);
             done.push({
               ...{ window, covered: null },
@@ -156,8 +240,8 @@ export class SlackUnread {
               ],
             });
           }
-        // One that Slack had no time for is the first of the next digest.
-        if (!isOver) lookedAt[of.id] = i.now;
+        // A slow or busy conversation has had a turn. Skipped ones have not.
+        lookedAt[of.id] = i.now;
         const now = after(known, done, i.now);
         if (now.covered.length + now.gaps.length > 0) ranges[of.id] = now;
         const read = news.flatMap((n) => n.covered ?? []);
@@ -165,24 +249,57 @@ export class SlackUnread {
         if (news.some((n) => n.messages.length > 0)) looked.push({ of, news });
       }
     });
-    const id = `dig_${randomUUID()}`;
     const state: State = {
-      ...{ id, account: a.id, at: i.now, first, ranges, made, unreadable, skipped },
+      ...membership,
+      ...{ starts, ranges, made, unreadable, skipped },
+      ...(incomplete ? { incomplete } : {}),
       ...(skipped === 0 ? {} : { lookedAt }),
       ...(Object.keys(olderThreads).length === 0 ? {} : { olderThreads }),
     };
-    const built = build(state, looked);
+    const built = build(state, looked, names);
     const { given, written, omitted } = built.cut;
-    if (given.length + written.length + omitted === 0)
-      return { wake: false, state: state as unknown as JsonObject };
+    if (given.length + written.length + omitted === 0) {
+      const quiet = { wake: false, state: state as unknown as JsonObject };
+      const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
+      if (
+        !incomplete &&
+        skipped === 0 &&
+        unreadable.length === 0 &&
+        state.olderThreads === undefined &&
+        gaps.length === 0
+      )
+        return quiet;
+      const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
+      const body = {
+        title: 'Slack could only be checked in part',
+        range: { from: atOf(first), to: i.now, gaps },
+        leftOut: 0,
+        items,
+      };
+      return {
+        ...quiet,
+        card: { kind: 'digest', body },
+        labels: { spaces: [space], private: true, untrusted: true, privateSources: [a.id] },
+      };
+    }
     state.isNews = true;
-    this.#keep(id, built);
+    // Keep new openings too, even if the run never reads its digest.
+    const changed =
+      before === null ? channels !== null && unreadable.length > 0 : !isDeepStrictEqual(kept, starts);
+    if (changed) this.#saveGate(i, state);
+    this.#keep(state, built);
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: true },
       privateSources: [...new Set(looked.map(({ of }) => sourceRef(a.id, of.id)))],
     };
     return { wake: true, state: state as unknown as JsonObject, labels, context: contextOf(id, built) };
   };
+  #saveGate(i: GateInput, state: Membership): void {
+    const key = stateAccount({ bot: i.bot, slug: i.automation });
+    this.#p.store().tx((t) => {
+      if (liveGate(t, i, state)) saveMembership(t, key, state);
+    });
+  }
   #accountFor(r: Reader, space: string, given: unknown): Account {
     if (typeof given === 'string') return slackRow(r, given, space);
     const [one, ...more] = this.#p.slack.accounts(space);
@@ -194,7 +311,7 @@ export class SlackUnread {
       );
     return one;
   }
-  /** Whichever was looked at longest ago comes first, and of the same time direct messages and then the others by name. */
+  /** Direct messages lead a tie. A full inbox must still leave room for waiting channels. */
   #readable(
     a: Account,
     all: readonly Conversation[],
@@ -204,14 +321,19 @@ export class SlackUnread {
     const order = { dm: 0, group_dm: 1, private: 2, public: 3 } as const;
     return this.#p.store().readTx((r) => {
       const now = slackRow(r, a.id);
-      return all
-        .filter((x) => accessOf(r, now, x.id) !== 'none' && (channels === null || channels.includes(x.id)))
-        .toSorted(
-          (x, y) =>
-            (lookedAt[x.id] ?? 0) - (lookedAt[y.id] ?? 0) ||
-            order[x.kind] - order[y.kind] ||
-            (x.name < y.name ? -1 : 1),
-        );
+      const readable = all.filter(
+        (x) => accessOf(r, now, x.id) !== 'none' && (channels === null || channels.includes(x.id)),
+      );
+      const waiting = readable.toSorted(
+        (x, y) =>
+          (lookedAt[x.id] ?? 0) - (lookedAt[y.id] ?? 0) ||
+          order[x.kind] - order[y.kind] ||
+          (x.name < y.name ? -1 : 1),
+      );
+      const [first, ...rest] = waiting;
+      const direct = (x: Conversation) => x.kind.endsWith('dm');
+      if (first === undefined || waiting.filter(direct).length > FIRST_DMS) return waiting;
+      return [first, ...rest.filter(direct), ...rest.filter((x) => !direct(x))];
     });
   }
 
@@ -235,20 +357,95 @@ export class SlackUnread {
   async read(runId: string, id: string): Promise<{ digest: SlackDigest; account: string }> {
     const state = this.#stateOf(runId);
     if (state?.id !== id) throw new XinuError('not_found', 'this run has no such digest');
-    return { digest: (await this.#madeOf(state)).digest, account: state.account };
+    return { digest: (await this.#madeOf(runId, state)).digest, account: state.account };
   }
   #stateOf(runId: string): State | null {
     return this.#p.store().readTx((r) => stateIn(pendingOf(r, readRun(r, runId)), null));
   }
-  async #madeOf(state: State): Promise<Made> {
-    const there = this.#kept.get(state.id);
-    if (there !== undefined) return there;
+  async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
-    const a = store().readTx((r) => slackRow(r, state.account));
+    const check = (r: Reader, recheck = false) => {
+      const run = readRun(r, runId);
+      const changed = recheck && !isDeepStrictEqual(pendingOf(r, run), state);
+      if (!isActive(run.state) || cancelledBy(run) !== null || changed)
+        throw new XinuError('superseded', 'The Slack digest changed since the check');
+      const a = slackRow(r, state.account);
+      if (a.paused || a.state !== 'ok')
+        throw new XinuError('paused', 'the Slack account is paused or unavailable');
+      if (state.signIn !== undefined && signInOf(r, a) !== state.signIn)
+        throw new XinuError('superseded', 'the Slack account changed since the check');
+      const closed = new Set(
+        Object.keys(state.made).filter(
+          (id) => accessOf(r, a, id) === 'none' || (configOf(a).reopened?.[id] ?? 0) > state.at,
+        ),
+      );
+      return { a, closed };
+    };
+    const current = (recheck = false) => store().readTx((r) => check(r, recheck));
+    const { a, closed } = current();
+    const there = this.#kept.get(state.id)?.made;
+    const beforeEnd = (r: Reader) => check(r, true);
+    const retire = (left: readonly string[]): void => {
+      current(true);
+      for (const id of left) if (state.made[id] !== undefined) closed.add(id);
+      this.#retire(runId, state, left);
+      // A later error may prevent the filtered digest from replacing this copy.
+      this.#kept.delete(state.id);
+    };
+    // A local read setting can outlive membership. A partial list alone proves no departure.
+    const uncertain = await slack.at(a, async (c) => {
+      const { all, isWhole } = await slack.joined(c, a, {
+        mostWaitMs: MOST_WAIT_MS,
+        beforeEnd,
+      });
+      const ids = new Set(all.map((of) => of.id));
+      if (isWhole) {
+        const left = Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
+        if (left.length > 0) retire(left);
+        return false;
+      }
+      const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
+      const refused = new Set<string>();
+      await slack.byId(c, a, missing, refused, { onLeft: retire, beforeEnd });
+      return refused.size > 0;
+    });
+    for (const id of current(true).closed) closed.add(id);
+    if (uncertain) throw new MembershipUncertain();
+    if (there !== undefined) {
+      if (closed.size === 0 && this.#kept.has(state.id)) return there;
+      const visible = (thread: Ranked) => !closed.has(thread.channelId);
+      const omittedBy = Object.fromEntries(
+        Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)),
+      );
+      const cut = {
+        given: there.cut.given.filter(visible),
+        written: there.cut.written.filter(visible),
+        omittedBy,
+        omitted: Object.values(omittedBy).reduce((sum, n) => sum + n, 0),
+      };
+      const names = new Map([...there.names].filter(([id]) => !closed.has(id)));
+      const made = fromCut(
+        { ...state, unreadable: [...new Set([...there.digest.unreadable, ...closed])] },
+        cut,
+        names,
+      );
+      this.#keep(state, made);
+      return made;
+    }
     const looked = await slack.at(a, async (c) => {
       const all: Looked[] = [];
       for (const [id, ranges] of Object.entries(state.made)) {
-        const of = await slack.open(c, a, id, { mostWaitMs: MOST_WAIT_MS });
+        if (closed.has(id)) continue;
+        slack.mustBeOn(a, id);
+        const [of] = await slack.byId(c, a, [id], undefined, {
+          mostWaitMs: MOST_WAIT_MS,
+          onLeft: retire,
+          beforeEnd,
+        });
+        if (of === undefined) {
+          if (!closed.has(id)) throw new MembershipUncertain();
+          continue;
+        }
         const news: News[] = [];
         for (const window of ranges)
           news.push(
@@ -260,27 +457,63 @@ export class SlackUnread {
       }
       return all;
     });
-    const made = build(state, looked);
-    this.#keep(state.id, made);
+    const blocked = current(true).closed;
+    const visible = looked.filter(({ of }) => !blocked.has(of.id));
+    const names = new Map(visible.map(({ of }) => [of.id, of.name]));
+    const made = build(
+      { ...state, unreadable: [...new Set([...state.unreadable, ...blocked])] },
+      visible,
+      names,
+    );
+    this.#keep(state, made);
     return made;
   }
-  #keep(id: string, made: Made): void {
+  /** Settlement takes the pending cursor, even if the card no longer mentions a former room.
+   * Match the exact digest we read so a concurrent check or cancellation cannot be overwritten. */
+  #retire(runId: string, state: State, left: readonly string[]): void {
+    const before = JSON.stringify(state);
+    const unreadable = new Set(state.unreadable);
+    for (const id of left) {
+      if (state.made[id] !== undefined) unreadable.add(id);
+      delete state.starts?.[id];
+      delete state.ranges[id];
+      delete state.made[id];
+      delete state.lookedAt?.[id];
+      delete state.olderThreads?.[id];
+    }
+    state.unreadable = [...unreadable];
+    this.#p.store().tx((t) => {
+      const updated = t
+        .prepare(
+          `UPDATE cursors SET position = ?
+           WHERE position = ? AND (account_id, stream) = (
+             SELECT 'aut:' || o.bot || '/' || o.automation, 'pending:' || o.id
+             FROM occurrences o JOIN runs x ON x.occurrence_id = o.id WHERE x.id = ? AND o.state = 'running')
+           RETURNING account_id`,
+        )
+        .get([t.clean(JSON.stringify(state), null), before, runId]);
+      if (updated === undefined)
+        throw new XinuError('superseded', 'The Slack digest changed since the check');
+      saveMembership(t, String(updated['account_id']), state);
+    });
+  }
+  #keep(state: State, made: Made): void {
     for (const old of [...this.#kept.keys()].slice(0, Math.max(0, this.#kept.size - MOST_KEPT + 1)))
       this.#kept.delete(old);
-    this.#kept.set(id, made);
+    this.#kept.set(state.id, { account: state.account, made });
   }
 
   /** What the model said of these messages, held against what code knows of them (rule 14). */
   checked = async (runId: string, card: DigestCard): Promise<DigestCard | null> => {
     const state = this.#stateOf(runId);
     if (state === null) return null;
-    const { input, digest, cut } = await this.#madeOf(state);
+    const { input, digest, cut, names } = await this.#madeOf(runId, state);
     const known = new Set(input.items.map((i) => i.ref));
     const isOurs = (i: DigestItem): boolean => i.source.kind === 'slack' && known.has(i.source.ref);
     const items = card.items.filter(isOurs);
     const range = rangeOf(state, card.range);
     const put = checkDigest({ ...card, range: { ...range, gaps: [] }, items }, input);
-    const limits = limitsOf(state, digest);
+    const limits = limitsOf(state, digest, names);
     return {
       ...put,
       title: limits.length > 0 || put.leftOut > 0 ? modest(put.title) : put.title,
@@ -300,12 +533,66 @@ export class SlackUnread {
       .map((g) => ({ source: 'slack', ...g }));
 }
 
-function build(state: State, looked: readonly Looked[]): Made {
+function liveGate(r: Reader, i: GateInput, state: Membership): boolean {
+  // A started occurrence stays due until the scheduler gets its answer, even after the owner stops it.
+  const automation = findAutomation(r, { bot: i.bot, slug: i.automation });
+  if (!automation?.enabled || automation.holds.length > 0) return false;
+  const live = r
+    .prepare(
+      `SELECT 1 FROM occurrences WHERE id = ? AND bot = ? AND automation = ?
+       AND state = 'due' AND started_at IS NOT NULL`,
+    )
+    .get([i.occurrenceId, i.bot, i.automation]);
+  return live !== undefined && signInOf(r, slackRow(r, state.account)) === state.signIn;
+}
+
+// signInOf names epoch.binding.slot. Only settled positions may follow a person to a new slot.
+function sameBinding(a: string | undefined, b: string | undefined): boolean {
+  if (a === b) return true;
+  return a !== undefined && b !== undefined && a.replace(/\.\d+$/, '') === b.replace(/\.\d+$/, '');
+}
+
+/** Membership outlives an unsuccessful run. Only a delivered card may advance coverage. */
+function saveMembership(t: Tx, key: string, state: Membership): void {
+  const row = t.prepare("SELECT position FROM cursors WHERE account_id = ? AND stream = 'state'").get([key]);
+  const { id, account, signIn, at, first, starts } = state;
+  if (starts === undefined) return;
+  if (row === undefined) {
+    if (state.previous !== undefined) return;
+    const initial = {
+      ...{ id, account, signIn, at, first, starts },
+      ...{ ranges: {}, made: {}, unreadable: [], skipped: 0 },
+    };
+    t.prepare("INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, 'state', ?, ?)").run(
+      [key, t.clean(JSON.stringify(initial), null), at],
+    );
+    return;
+  }
+  const saved = stateIn(JSON.parse(String(row['position'])), account);
+  if (saved === null || saved.id !== (state.previous ?? id)) return;
+  if (!sameBinding(saved.signIn, signIn)) return;
+  for (const room of Object.keys(saved.starts ?? saved.ranges)) {
+    if (starts[room] === saved.starts?.[room]) continue;
+    delete saved.ranges[room];
+    delete saved.made[room];
+    delete saved.lookedAt?.[room];
+    delete saved.olderThreads?.[room];
+  }
+  saved.starts = starts;
+  t.prepare("UPDATE cursors SET position = ? WHERE account_id = ? AND stream = 'state'").run([
+    t.clean(JSON.stringify(saved), null),
+    key,
+  ]);
+}
+
+function build(state: State, looked: readonly Looked[], names: Map<string, string>): Made {
   const all: Ranked[] = looked.flatMap(({ of, news }) => threadsOf(of, state.account, news));
-  const cut = capped(all);
+  return fromCut(state, capped(all), names);
+}
+function fromCut(state: State, cut: Cut, names: Map<string, string>): Made {
   const input: DigestInput = { id: state.id, omitted: cut.omitted, items: itemsOf(state.account, cut) };
   return {
-    ...{ cut, input },
+    ...{ cut, input, names },
     digest: {
       ...input,
       ranges: state.ranges,
@@ -314,6 +601,7 @@ function build(state: State, looked: readonly Looked[]): Made {
       })),
       omittedBy: cut.omittedBy,
       unreadable: state.unreadable,
+      ...(state.incomplete ? { incomplete: true } : {}),
     },
   };
 }
@@ -326,23 +614,29 @@ function contextOf(id: string, { cut, input }: Made): string {
   ].join(' ');
 }
 function rangeOf(state: State, given: { from: number; to: number }): { from: number; to: number } {
-  const from = Object.values(state.made)
-    .flat()
-    .map((r) => atOf(r.afterTs));
-  return from.length === 0 ? given : { from: Math.min(...from), to: state.at };
+  // The card clips gaps to this range. A burst can leave its oldest interval entirely unread.
+  const gaps = Object.values(state.ranges).flatMap((x) => x.gaps.filter((g) => g.why !== 'old_thread'));
+  const ranges = [...Object.values(state.made).flat(), ...gaps];
+  if (ranges.length === 0) return given;
+  const from = ranges.reduce((start, r) => Math.min(start, atOf(r.afterTs)), state.at);
+  return { from, to: state.at };
 }
 /** Whatever this digest does not speak of, in words of ours. Replies in old threads always belong to it: nothing tells of them. */
-function limitsOf(state: State, digest: SlackDigest): string[] {
+function limitsOf(state: State, digest: SlackDigest, names: ReadonlyMap<string, string>): string[] {
   const { unreadable } = digest;
-  const named = unreadable.slice(0, MOST_NAMED).join(', ');
+  const named = unreadable
+    .slice(0, MOST_NAMED)
+    .map((id) => names.get(id) ?? id)
+    .join(', ');
   const more = unreadable.length - MOST_NAMED;
-  const older = Object.values(state.olderThreads ?? {});
+  const older = Object.entries(state.olderThreads ?? {});
   const cutOff = older
     .slice(0, MOST_NAMED)
-    .map(({ name, before }) => `${name} (threads that began before ${dayOf(before)})`)
+    .map(([id, { before }]) => `${names.get(id) ?? id} (threads that began before ${dayOf(before)})`)
     .join(', ');
   return [
     'Not read: replies in threads older than 14 days.',
+    ...(state.incomplete ? [LIST_LIMIT] : []),
     ...(older.length === 0
       ? []
       : [
@@ -416,8 +710,7 @@ function stateIn(v: unknown, account: string | null): State | null {
 export function threadOfRef(
   ref: string,
 ): ({ channel: string; account: string } & Record<string, string>) | null {
-  const [account = '', conversation = '', ts = '', ...more] = ref.split('/');
-  if (!/^acc_[0-9A-Z]{26}$/.test(account) || !isConversation(conversation) || !isTs(ts) || more.length > 0)
-    return null;
-  return { channel: 'slack', account, conversation, threadTs: ts, ts };
+  const [account = '', conversation = '', ts = '', threadTs = ts, ...more] = ref.split('/');
+  if (!/^acc_[0-9A-Z]{26}$/.test(account) || !isConversation(conversation) || more.length > 0) return null;
+  return isTs(ts) && isTs(threadTs) ? { channel: 'slack', account, conversation, threadTs, ts } : null;
 }

@@ -1,4 +1,6 @@
 import Foundation
+import GRDB
+import Synchronization
 import Testing
 import XinuProtocol
 
@@ -42,5 +44,27 @@ import XinuProtocol
     #expect(try await store.kept("itm_1") == nil)
     // An open item reads itself again with each of them.
     #expect(after.changes == before.changes + 3)
+  }
+
+  /// SQLite broke off one look at the rows, as it can when somebody else's write is cancelled.
+  @Test func aLookThatWasBrokenOffIsNotTheLast() async throws {
+    let store = try Store(.memory, of: "one")
+    let breaks = Mutex(false)
+    var shown = store.stream { db in
+      let changes = try Int.fetchOne(db, sql: "SELECT changes FROM vault_state")
+      let isBroken = breaks.withLock { value in
+        defer { value = false }
+        return value
+      }
+      if isBroken { throw DatabaseError(resultCode: .SQLITE_INTERRUPT) }
+      return changes
+    }.makeAsyncIterator()
+    #expect(await shown.next() == 0)
+    breaks.withLock { $0 = true }
+    let chip = VaultChip(item: "itm_1", kind: .note, title: "Note", hint: VaultHint())
+    try await store.apply([
+      event(1, .vaultChanged(VaultChanged(chip: chip, version: 2)), in: nil)
+    ])
+    #expect(await shown.next() == 1)
   }
 }

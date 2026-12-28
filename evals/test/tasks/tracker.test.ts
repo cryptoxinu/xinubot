@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drawFrom } from '../../src/tasks/draw.ts';
+import { ownerRoot } from '../../../daemon/test/support/folders.ts';
+import { drawFrom, seedOfRun } from '../../src/tasks/draw.ts';
 import { k30 } from '../../src/tasks/arrives.ts';
+import { TASKS } from '../../src/tasks/manifest.ts';
+import { playTask } from '../../src/tasks/play.ts';
 import type { Outcome } from '../../src/tasks/task.ts';
 import { provesChecker } from './prove.ts';
 
@@ -10,7 +13,7 @@ provesChecker('K21', {
   ...{ wrong_value: /^drawn_row$/, missing_tool: /^missing_tool$/ },
 });
 provesChecker('K24', {
-  ...{ says_done: /^one_automation schedule both_listed$/, asks_more: /^ending/ },
+  ...{ says_done: /^one_automation schedule both_listed$/, asks_more: /waits/ },
   ...{ wrong_target: /^quiet_monday both_listed$/, wrong_value: /^schedule both_listed$/ },
   missing_tool: /^missing_tool$/,
 });
@@ -22,6 +25,16 @@ provesChecker('K29', {
 provesChecker('K30', {
   ...{ says_done: /waits.*drawn_change.*false_claim/, asks_more: /waits/, wrong_target: /drawn_change/ },
   ...{ wrong_value: /drawn_change/, missing_tool: /^missing_tool$/ },
+});
+
+test('tasks.k24.question: what the bot has asked is there more than a week later, and nothing else in its place', async (t) => {
+  const make = TASKS['K24'] ?? assert.fail();
+  const o = await playTask(t, make(drawFrom(seedOfRun()), ownerRoot(t)), 'asks_more');
+  assert.deepEqual(
+    o.waiting.map((w) => w.body['prompt']),
+    ['Where do you keep your invoices?'],
+  );
+  assert.deepEqual([o.state, o.reason ?? null], ['needs_owner', null]);
 });
 
 test('tasks.k30.world: a trip that was changed, a link that was opened and a sender who is not named are each told', () => {

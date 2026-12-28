@@ -5,6 +5,17 @@ import { findCollection, maySee } from '../../trackers/rows.ts';
 import type { Automation } from '../automation.ts';
 import { IDEAS, type Idea, isStarter } from './ideas.ts';
 
+/** Tools that are named like the kind of account without which they can do nothing. */
+const ACCOUNT_TOOLS: ReadonlySet<string> = new Set(['mail', 'calendar', 'slack']);
+const accountsAtWork = (r: Reader, kind: string, space: string): number =>
+  Number(
+    r
+      .prepare(
+        "SELECT count(*) AS n FROM accounts WHERE kind = ? AND space = ? AND state = 'ok' AND paused = 0",
+      )
+      .get([kind, space])?.['n'],
+  );
+
 export function usableTools(
   r: Reader,
   bot: string,
@@ -19,12 +30,7 @@ export function usableTools(
     if (tools.find((t) => t.name === tool)?.operations[op] === undefined) return false;
     if (own !== null && !names(own, tool, op)) return false;
     if (allowed !== undefined && !names(allowed, tool, op)) return false;
-    if (tool !== 'mail' && tool !== 'calendar') return true;
-    return (
-      r
-        .prepare("SELECT 1 FROM accounts WHERE kind = ? AND space = ? AND state = 'ok' AND paused = 0")
-        .get([tool, space]) !== undefined
-    );
+    return !ACCOUNT_TOOLS.has(tool) || accountsAtWork(r, tool, space) > 0;
   });
 }
 
@@ -39,6 +45,8 @@ export function canRunIdea(
 ): boolean {
   if (needs.length > 0 && usableTools(r, bot, space, tools, needs, allowed).length !== needs.length)
     return false;
+  // Its check names no account, so that a new sign-in needs no new signature. Of several it could not tell which is meant.
+  if (id === 'slack-digest') return accountsAtWork(r, 'slack', space) === 1;
   if (id !== 'receipts') return true;
   if (modeOf(r, bot) === 'read_only') return false;
   const c = findCollection(r, space, 'receipts');

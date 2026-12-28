@@ -42,6 +42,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/connections/offers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/connectors/telegram/bot/age.ts': {
+    "Number(x['created_at']) <= now - FOUND_MS": 'a minute for every automation to find the message',
+  },
   'daemon/src/desk/health.ts': {
     'created_at >': 'how recently the owner was told that the guest needs more memory',
   },

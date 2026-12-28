@@ -1,10 +1,12 @@
 import type { HouseHeld } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { Visibility } from '../../gateway/private.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import type { TriggerHost } from '../../scheduler/module.ts';
-import { type Stored, automationsWhere } from '../../scheduler/rows.ts';
+import { isShown } from '../../scheduler/routes.ts';
+import { type Stored, audienceOf, automationsWhere } from '../../scheduler/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { House } from '../house.ts';
 import { readLinks, readPart } from '../rows.ts';
@@ -97,10 +99,16 @@ export class Still {
     return own.every((p) => p.link !== undefined && silent.has(p.link)) ? NO_ANSWER : null;
   }
 
-  /** Said once for the whole house, and not on a card for each rule. */
-  readonly held = (r: Reader): HouseHeld | null => {
-    const held = automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter((s) =>
-      s.holds.some((h) => h.cause === AWAY || h.cause === NO_ANSWER),
+  /**
+   * Said once for the whole house, and not on a card for each rule. A device hears of the rules that it can see, and who
+   * asks without one of those that are for all.
+   */
+  readonly held = (r: Reader, deviceId?: string): HouseHeld | null => {
+    const seen = deviceId === undefined ? null : new Visibility(r, deviceId);
+    const held = automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter(
+      (s) =>
+        s.holds.some((h) => h.cause === AWAY || h.cause === NO_ANSWER) &&
+        (seen === null ? audienceOf(r, s) === 'space' : isShown(seen, s)),
     );
     if (held.length === 0) return null;
     const isAway = held.some((s) => s.holds.some((h) => h.cause === AWAY));

@@ -6,6 +6,7 @@ import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 type FindBot = (slug: string) => BotRecord | undefined;
@@ -161,7 +162,7 @@ export function messageOf(
   }
   const device = r.prepare('SELECT name, kind FROM devices WHERE id = ?').get([id]);
   if (device === undefined) return null;
-  const name = cut(String(device['name']), 60);
+  const name = cut(insideQuotes(String(device['name'])), 60);
   return {
     ...{ kind: 'device', title: APP, url: `xinubot://device/${id}` },
     body:

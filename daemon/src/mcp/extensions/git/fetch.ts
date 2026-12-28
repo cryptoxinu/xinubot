@@ -16,6 +16,8 @@ const [MOST_OF_REFS, LINES] = [1_000_000, 1_000_000];
 /** For all of it: the greeting, the look-up, the pack and what is unpacked. A server that says nothing has less. */
 export const [WHOLE_MS, SILENT_MS] = [120_000, 30_000];
 const MOVED = 'moved';
+/** What the server gave out for the commit is there whole and is of no use. Asked once more, it gives out the same. */
+export const DAMAGED = 'damaged';
 const HEADERS = {
   ...{ 'user-agent': 'XinuBot/1.0 (git)', 'git-protocol': 'version=2' },
   // A pack is packed already. An answer that is packed once more is not read: a little of it could stand for a lot.
@@ -63,19 +65,20 @@ export class GitFetcher {
         ...[lineOf('deepen 1\n'), lineOf('done\n'), FLUSH],
       ].join(''),
     };
-    // The answer itself is not kept beside the pack in it.
-    const objects = await objectsIn(packIn(await this.#ask(url, 'git-upload-pack', signal, asked)), signal);
-    // Found under the name that we made of what came: whatever else the server has sent is not this commit.
-    if (objects.get(commit)?.type !== 'commit')
-      throw new XinuError('not_found', 'the repository has no such commit', { field: 'commit' });
+    const reply = await this.#ask(url, 'git-upload-pack', signal, asked);
     const at: GitAt = {
       ...{ url, commit },
       ...(version === undefined ? {} : { version }),
       ...(subdir === undefined ? {} : { subdir }),
     };
-    return { ...filesOfCommit(objects, commit, subdir), at };
+    try {
+      // A complete reply can be damaged in its packet lines as well as in its compressed objects.
+      return { ...(await filesIn(packIn(reply), at, signal)), at };
+    } catch (e) {
+      if (signal.aborted || !(e instanceof XinuError) || e.code !== 'tool_failed') throw e;
+      throw new XinuError(e.code, e.message, { reason: DAMAGED });
+    }
   }
-
   /** Greets the server, and gives the address under which it knows the repository. */
   async #open(url: string, signal: AbortSignal): Promise<string> {
     const greet = async (at: string): Promise<string> => {
@@ -148,4 +151,12 @@ export class GitFetcher {
     if (!isPlain(headers['content-encoding'])) throw strange();
     return got.bytes;
   }
+}
+
+async function filesIn(pack: Buffer, { commit, subdir }: GitAt, signal: AbortSignal): Promise<TreeFiles> {
+  const objects = await objectsIn(pack, signal);
+  // Found under the name that we made of what came: whatever else the server has sent is not this commit.
+  if (objects.get(commit)?.type !== 'commit')
+    throw new XinuError('not_found', 'the repository has no such commit', { field: 'commit' });
+  return filesOfCommit(objects, commit, subdir);
 }

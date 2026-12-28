@@ -12,10 +12,11 @@ import type {
   HouseView,
   PartId,
 } from '@xinu/proto';
-import type { Described, HouseEvent, PairProof, Paired, Where } from '@xinu/proto/house';
+import type { Described, HouseEvent, PairProof, Paired, Reach, Where } from '@xinu/proto/house';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { noticeThread } from '../engine/health.ts';
+import type { UpRecord } from '../host/up.ts';
 import type { NewId } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -67,7 +68,7 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
-import { sentence } from './sentence.ts';
+import { called, sentence } from './sentence.ts';
 import { type Doing, KEYS, type Unfinished, begin, finish, readUnfinished } from './unfinished.ts';
 import { Use } from './use.ts';
 import { changed, isUsable } from './values.ts';
@@ -114,6 +115,8 @@ export interface HouseOptions {
   onDropped?: (t: Tx, slug: string) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
+  /** When the server was last away. Without it nobody knows how long that was. */
+  up?: () => Pick<UpRecord, 'known'> | null;
 }
 
 /** The house as the rest of `xinud` knows it. */
@@ -144,7 +147,7 @@ export class House {
   /** What the rules of the house want to hear of (L92b). */
   #scene: (t: Tx, group: string, cause: Cause) => void = () => undefined;
   #placed: () => void = () => undefined;
-  #held: (r: Reader) => HouseHeld | null = () => null;
+  #held: (r: Reader, deviceId?: string) => HouseHeld | null = () => null;
   /** By this number the server came into the home for which everything here is. Null: into none yet. */
   #cameAt: number | null = null;
   /** A speaker was heard anew, and all of them are asked a moment later. */
@@ -162,6 +165,7 @@ export class House {
         return this.#throughMaker(via, m);
       },
       moved: (part) => this.#say(part),
+      up: () => o.up?.() ?? null,
     });
     this.edits = new Edits(o);
     const home = (): Home => {
@@ -233,13 +237,14 @@ export class House {
   onPlaced(fn: () => void): void {
     this.#placed = fn;
   }
-  /** Who says how many rules stand still, and why. */
-  heldBy(fn: (r: Reader) => HouseHeld | null): void {
+  /** Who says how many rules stand still, and why. Without a device: of those that are for all. */
+  heldBy(fn: (r: Reader, deviceId?: string) => HouseHeld | null): void {
     this.#held = fn;
   }
 
   async begin(): Promise<void> {
     this.#o.store().tx((t) => {
+      this.acts.begins(readParts(t));
       mendCards(t, this.acts.recover(t));
       knowOldRooms(t);
       askOldThings(t);
@@ -299,7 +304,9 @@ export class House {
     const known = new Set(all.reach.map((r) => String(r.device)));
     for (const { device, state, since, isAwaited } of all.reach) {
       setReach(t, device, state, since);
-      this.acts.awaits(partsOf(t, device), isAwaited === true);
+      const parts = partsOf(t, device);
+      this.acts.awaits(parts, isAwaited === true);
+      this.#listens(parts, { state, since, isAwaited });
     }
     // What the program does not hold cannot be reached: its part of the keys is gone, or could not be read yet.
     const now = this.#o.clock.now();
@@ -362,6 +369,7 @@ export class House {
       const { device, state, since, isAwaited } = e.reach;
       const parts = partsOf(t, device);
       const isOther = this.acts.awaits(parts, isAwaited === true);
+      this.#listens(parts, e.reach);
       if (setReach(t, device, state, since) || isOther) {
         this.#say(...parts);
         this.#placed();
@@ -377,6 +385,15 @@ export class House {
       this.#heard.counted = e.heard;
       this.#say(null);
     }
+  }
+
+  /** Whether the program listens to these now. One that sleeps between two words is listened to. */
+  #listens(
+    parts: readonly string[],
+    { state, since, isAwaited }: Pick<Reach, 'state' | 'since'> & { isAwaited?: true | undefined },
+  ): void {
+    if (isAwaited === true || state === 'no_answer' || state === 'away') this.acts.fallSilent(parts, since);
+    else this.acts.areBack(parts);
   }
 
   #adopted(t: Tx, p: Paired): Adopted {
@@ -412,6 +429,12 @@ export class House {
   #down(t: Tx, why: 'away' | 'lost'): void {
     this.#damaged = undefined;
     this.acts.dropHome(t, why);
+    this.acts.fallSilent(
+      readParts(t)
+        .filter(isHome)
+        .map((p) => p.id),
+      this.#o.clock.now(),
+    );
     this.#say(null);
     if (why === 'lost') return;
     void this.#near?.leaveAll();
@@ -536,13 +559,13 @@ export class House {
 
   // What a screen shows.
 
-  view(r: Reader): HouseView {
+  view(r: Reader, deviceId?: string): HouseView {
     const rows = readParts(r);
     const parts = this.shown(rows);
     const candidates = this.#heard.list(r, speakersAccount(r) !== null);
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
-    const held = this.#held(r);
+    const held = this.#held(r, deviceId);
     const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
@@ -1023,7 +1046,7 @@ const isHome = (p: PartRow): boolean => p.via === undefined;
 /** The same, and what a connector of a bot speaks to there. */
 const isAtHome = (p: PartRow): boolean => isHome(p) || p.via?.isNear === true;
 const there = (parts: readonly HousePart[]): string[] => {
-  const names = parts.filter((p) => isOfNow(p.reach)).map((p) => p.name);
+  const names = parts.filter((p) => isOfNow(p.reach)).map(called);
   return names.length === 0 ? [] : [words.stillAnswer(names)];
 };
 const partsOf = (r: Reader, device: string): PartId[] =>

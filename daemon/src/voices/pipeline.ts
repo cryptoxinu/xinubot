@@ -21,12 +21,14 @@ import { type Composed, type ComposeParts, NotWritten, compose } from './compose
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { askForFigure } from './figures.ts';
+import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
-import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
-import { isBuilt, repliesTo, targetBuilder, threadSource } from './ports.ts';
-import { ownerWords } from './relations.ts';
+import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
+import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
+import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
+import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
 import type { Named } from './who.ts';
@@ -92,15 +94,16 @@ export class Pipeline {
     this.#p = p;
   }
 
-  async draft(a: DraftArgs, by: Asker): Promise<Made> {
+  async draft(given: DraftArgs, by: Asker): Promise<Made> {
     const { store, drafts, placing } = this.#p;
     const done = store().readTx((r) => {
       const d = drafts.ofStep(r, by.stepId);
-      if (d === null && a.desk !== undefined) requireDeskDraft(r, by, a, this.#p.clock.now());
+      if (d === null && given.desk !== undefined) requireDeskDraft(r, by, given, this.#p.clock.now());
       return d === null ? null : this.#made(r, d);
     });
     if (done !== null) return done;
 
+    const a = await this.#whereItBelongs(given, by);
     const account = await this.#account(a, by);
     const builder = targetBuilder(account.kind);
     if (builder === null) throw new NoWay('channel');
@@ -131,11 +134,12 @@ export class Pipeline {
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const recipients = await withNames(builder, account, place.recipients);
+    const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
     const labels = around(
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
       excerpt,
-      ownLast,
-      account,
+      ownLast.length > 0 || isNamedThere ? ownLabels(source, account, handles) : NONE,
     );
 
     const ask = {
@@ -148,7 +152,7 @@ export class Pipeline {
         {
           ...{ ...by, key: by.stepId, channel: builder.channel, ask, excerpt, labels },
           ...{
-            recipients: place.recipients,
+            recipients,
             resolved: place.resolved,
             ownLast: ownLast.slice(0, MOST_OWN_LAST),
             ...{ isAskedAgain: place.isAskedAgain, remark: place.remark },
@@ -164,10 +168,74 @@ export class Pipeline {
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
       this.#store(t, {
-        ...{ a, by, account, excerpt, place, written, target, ask, wrote, answersTo },
+        ...{
+          a,
+          by,
+          account,
+          excerpt,
+          place: { ...place, recipients },
+          written,
+          target,
+          ask,
+          wrote,
+          answersTo,
+        },
         ...{ channel: builder.channel, subject, block },
       }),
     );
+  }
+
+  /**
+   * A chat that was opened to answer one conversation drafts there, to those who are in it, whatever the bot has read since
+   * (rule 38). Anybody else, another conversation, account or channel, is for the owner to name in their own words, and then
+   * it is a draft as any other. No text from outside turns an answer into a message to somebody else.
+   */
+  async #whereItBelongs(a: DraftArgs, by: Asker): Promise<DraftArgs> {
+    const home = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
+    if (home === null) return a;
+    const { thread } = a;
+    const isPlain = thread === undefined && a.account === undefined && a.channel === home.channel;
+    const account = await this.#account(isPlain ? { ...a, account: home.account } : a, by);
+    const source = threadSource(account.kind);
+    const isNear = a.channel === home.channel && account.id === home.account && source !== null;
+    const there = isNear ? await source.excerpt(home, THREAD_TOKENS) : null;
+    const isSame =
+      there !== null &&
+      (thread === undefined ||
+        isDeepStrictEqual({ ...thread }, { ...home }) ||
+        (await source?.excerpt(thread, THREAD_TOKENS))?.conversation === there.conversation);
+    const inside = isSame ? (there.people ?? []) : [];
+    const { recipients, others } = this.#p.store().readTx((r) => {
+      const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
+      const at = { space: by.space, bot: by.bot, channel: a.channel, account, tapped: by.tapped ?? [] };
+      const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
+      const { recipients } = this.#p.placing.find(r, { ...at, thread: inside }, to, by.runId, null);
+      // Whoever stands on the card by now was in the conversation, or the owner has named or put them there. That says
+      // nothing of them in another place.
+      const stays =
+        old?.accountId === account.id &&
+        (thread === undefined || isDeepStrictEqual({ ...thread }, { ...old.context.thread }));
+      const before = stays ? old.context.recipients.map((p) => p.handle) : [];
+      const known = [...inside, ...before, ...at.tapped];
+      const said = ownerWords(r, by.runId);
+      const people = peopleOf(r, by.space);
+      const isNamed = (p: Recipient): boolean =>
+        namesHandle(said, p.handle) ||
+        toldToWrite(
+          said,
+          people.filter((x) => x.id === p.entity),
+          p.handle,
+        ).length > 0;
+      return { recipients, others: recipients.filter((p) => !isAmong(known, p.handle) && !isNamed(p)) };
+    });
+    if (others.length > 0)
+      throw new XinuError(
+        'invalid_argument',
+        'this chat was opened to answer one conversation, and only the owner can name somebody else or another place, in their own words. Draft to those whom `conversation` shows, or ask the owner',
+        { field: 'recipients' },
+      );
+    const isAnswer = isSame && recipients.some((p) => isAmong(inside, p.handle));
+    return isAnswer && thread === undefined ? { ...a, thread: home } : a;
   }
 
   /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
@@ -336,7 +404,9 @@ export class Pipeline {
     const { labels } = w;
     const { drafts, styles, book } = this.#p;
     const target = q.target as unknown as Json;
-    const outside = labels.untrusted ? this.#fromOutside(t, place, q.wrote, by) : [];
+    // An answer that stays in the room where it was asked goes to nobody whom a text has named.
+    const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
+    const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -349,13 +419,16 @@ export class Pipeline {
       ...(outside.length === 0 ? {} : { outside }),
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
+      ...samplesIn(w, place.old),
+      ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
-    const { claims, context, needsFigure } = this.#marked(t, people, w, by);
+    const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
-      if (needsFigure === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
+      const [what] = needs;
+      if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
       const now = this.#p.clock.now();
-      return this.#made(t, askForFigure(t, this.#p, { d, labels, what: needsFigure, now }));
+      return this.#made(t, askForFigure(t, this.#p, { d, labels, what, now }));
     };
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
@@ -402,6 +475,7 @@ export class Pipeline {
             ...(old.context.mayHaveGone === true ? { mayHaveGone: true as const } : {}),
             ...(old.context.was === undefined ? {} : { was: old.context.was }),
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
+            ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
           },
           rev: old.rev + 1,
         },
@@ -442,11 +516,11 @@ export class Pipeline {
     c: DraftContext,
     w: Composed,
     { runId, space }: { runId: string; space: string },
-  ): { claims: Json[]; context: DraftContext; needsFigure: string | undefined } {
+  ): { claims: Json[]; context: DraftContext; needs: string[] } {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
     const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted });
-    const { claims, open, needsFigure } = claimsOf(this.#p.metricClaims(), {
+    const { claims, open, needs } = claimsOf(this.#p.metricClaims(), {
       space,
       text,
       figures,
@@ -466,7 +540,7 @@ export class Pipeline {
         ['claim_open', open.length > 0, open.join('. ')],
       ] as const
     ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);
-    return { claims, context, needsFigure };
+    return { claims, context, needs };
   }
   /** After something else has changed it. */
   asItIs({ draft }: Made): Made {
@@ -499,12 +573,8 @@ export class Pipeline {
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
     const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
-    const ownLast =
-      (await source?.ownLast(
-        account,
-        recipients.map((x) => x.handle),
-        thread,
-      )) ?? [];
+    const handles = recipients.map((x) => x.handle);
+    const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
       this.#p,
       {
@@ -517,7 +587,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(labels, excerpt, ownLast, account),
+        labels: around(labels, excerpt, ownLast.length > 0 ? ownLabels(source, account, handles) : NONE),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -525,10 +595,10 @@ export class Pipeline {
     store().tx((t) => {
       const there = drafts.read(t, id);
       if (!isDue(there) || there.rev !== d.rev || there.voice !== d.voice) return;
-      const rest = without(there.context, 'stale');
+      const rest = without(there.context, 'stale', 'freeOf', 'quoted');
       const written = {
         ...{ modelText: w.text, missing: w.missing, wroteBefore: allWritten(there) },
-        writtenFor: recipients.map((x) => x.handle),
+        ...{ writtenFor: recipients.map((x) => x.handle), ...samplesIn(w, there) },
       };
       const { claims, context } = this.#marked(t, { ...rest, ...written }, w, d);
       const subject = d.context.thread === undefined ? w.subject : undefined;
@@ -618,13 +688,19 @@ function chosenBefore(r: Reader, account: string, conversation: string | null): 
   return { audience: String(row['thread_audience']), recipients };
 }
 /** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft. */
-const around = (
-  chat: Labels,
-  excerpt: Excerpt | null,
-  ownLast: readonly string[],
+const around = (chat: Labels, excerpt: Excerpt | null, own: Labels): Labels =>
+  [excerpt?.labels ?? NONE, own].reduce(unionLabels, chat);
+const ownLabels = (source: ThreadSource | null, account: Account, to: string[]): Labels =>
+  source?.ownLabels?.(account, to) ?? { ...NONE, private: true, privateSources: [sourceRef(account.id)] };
+/** The people, and what the channel calls each of them that nobody here has a name for. */
+const withNames = (
+  builder: TargetBuilder,
   account: Account,
-): Labels =>
-  [
-    excerpt?.labels ?? NONE,
-    ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [sourceRef(account.id)] },
-  ].reduce(unionLabels, chat);
+  to: readonly Recipient[],
+): Promise<Recipient[]> =>
+  Promise.all(
+    to.map(async (p) => {
+      const name = p.name === undefined ? await builder.nameOf?.(account, p.handle) : undefined;
+      return name ? { ...p, name } : p;
+    }),
+  );

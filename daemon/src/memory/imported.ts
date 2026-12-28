@@ -102,10 +102,7 @@ export function oldMemory(o: { ledger: Ledger; retriever: Pick<HybridRetriever, 
       return ledger.write(t, wish);
     },
     isForgotten: (r, f) => isTombstoned(r, f),
-    isKnown(r, f) {
-      const there = ledger.inForce(r, f);
-      return there !== null && !ledger.isHidden(r, there.id) && ledger.same(r, there.value, f.value);
-    },
+    isKnown: (r, f) => ledger.isKnown(r, f),
     against: (r, f) => ledger.against(r, f),
     // Imported notes are not necessarily assertions. Even a fragment naming a sensitive predicate needs review.
     isSensitive: (r, text) =>

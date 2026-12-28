@@ -17,6 +17,8 @@ export const PROMPTS = {
   draft: (what: string): string =>
     `I have no approved figure for ${what}. Should I check this draft again after you review Company Metrics?`,
 } as const;
+/** What a run asks for that has named no metric. */
+export const ANY_FIGURE = 'the company figure';
 const LONGEST = 150;
 export const figureNamed = (metric: string, period: string): string =>
   (period === '' ? metric : `${metric} for ${period}`).slice(0, LONGEST);
@@ -82,6 +84,30 @@ export function answerFor(t: Tx, about: About & { runId: string; cards?: readonl
 
 /** Whether a question speaks of this figure: by its metric alone, with its period, or with the day it was true. */
 export function isNamed(what: string, c: Pick<Claim, 'metric' | 'period' | 'asOf'>): boolean {
-  const names = [c.metric, ...[c.period, c.asOf].map((time) => figureNamed(c.metric, periodName(time)))];
-  return names.some((n) => n.toLowerCase() === what.toLowerCase());
+  return namesOf(c).some((n) => n.toLowerCase() === what.toLowerCase());
+}
+const namesOf = (c: Pick<Claim, 'metric' | 'period' | 'asOf'>): string[] =>
+  [c.metric, ANY_FIGURE].flatMap((metric) => [
+    metric,
+    ...[c.period, c.asOf].map((time) => figureNamed(metric, periodName(time))),
+  ]);
+
+/**
+ * A run that waits for a figure goes on as soon as one of that name is approved: its question closes, which ends the wait,
+ * and the run looks again.
+ */
+export function wakeWaiting(t: Tx, approved: (space: string) => readonly Claim[]): void {
+  const waiting = t
+    .prepare(
+      `SELECT c.id, c.thread_id, c.body ->> 'prompt' AS prompt, r.space FROM cards c JOIN runs r ON r.id = c.run_id
+       WHERE c.kind = 'question' AND c.state = 'open' AND c.created_by = 'bot' AND r.ended_at IS NULL
+         AND c.body ->> '$.options[0]' = ?`,
+    )
+    .all([CHECK]);
+  for (const row of waiting) {
+    const [threadId, prompt] = [String(row['thread_id']), String(row['prompt']).toLowerCase()];
+    const asks = (name: string): boolean => t.clean(PROMPTS.run(name), threadId).toLowerCase() === prompt;
+    if (approved(String(row['space'])).some((c) => namesOf(c).some(asks)))
+      t.updateCard(String(row['id']), { state: 'superseded' });
+  }
 }

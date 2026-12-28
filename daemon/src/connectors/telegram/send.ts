@@ -8,6 +8,7 @@ import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { personWith } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { AppOnly } from './app-only.ts';
 import { sendFacts, sendSubjects } from '../shared/send-guard.ts';
 import { isSigned, mustWork, telegramRow } from './account.ts';
 import { pause } from './bot/pause.ts';
@@ -49,14 +50,21 @@ export const telegramFacts =
 export class TelegramSender implements Sender {
   readonly #p: SendParts;
   readonly #stop = new AbortController();
-  /** When the next one may go, for each account, by the clock that nobody can set. */
-  readonly #next = new Map<string, number>();
+  readonly #appOnly = new AppOnly();
+  /** Those of one account go one after another. */
+  readonly #lines = new Map<string, Promise<unknown>>();
+  /** When the last one of an account left, by the clock that nobody can set. */
+  readonly #left = new Map<string, number>();
+  /** Nobody knows when the last one of an earlier process left, so that it counts as just now. */
+  readonly #began: number;
 
   constructor(p: SendParts) {
     this.#p = p;
+    this.#began = p.clock.elapsed();
   }
   stop(): void {
     this.#stop.abort();
+    this.#appOnly.close();
   }
 
   async canSend(target: SendTarget, text?: Uint8Array): Promise<CanSend> {
@@ -67,8 +75,10 @@ export class TelegramSender implements Sender {
     if (can !== 'ok' || text === undefined) return can;
     const said = textOf(text);
     if (said.length > MOST_TEXT) return 'too_large';
-    // The service can read the chat, so a code or a sign-in link stays in the paired app (rule S1).
-    return this.#p.mask(said).all > 0 ? 'copy_only' : 'ok';
+    // The service can read the chat, so what is for the owner alone stays in the paired app (rule S1).
+    const isAppOnly =
+      this.#p.mask(said).all > 0 || this.#p.store().readTx((r) => this.#appOnly.holds(r, said));
+    return isAppOnly ? 'copy_only' : 'ok';
   }
   /** The chat as it is now, under the connection that is in force now. */
   async liveTarget(target: SendTarget): Promise<SendTarget> {
@@ -97,6 +107,14 @@ export class TelegramSender implements Sender {
 
   async send(a: Action, _key: string, _authority: unknown, given: AbortSignal): Promise<Receipt> {
     const signal = AbortSignal.any([given, this.#stop.signal]);
+    return this.#inTurn(a.account ?? '', () => this.#one(a, signal));
+  }
+  #inTurn<T>(account: string, work: () => Promise<T>): Promise<T> {
+    const turn = (this.#lines.get(account) ?? Promise.resolve()).then(work, work);
+    this.#lines.set(account, turn);
+    return turn;
+  }
+  async #one(a: Action, signal: AbortSignal): Promise<Receipt> {
     const ready = await this.#ready(a, signal).catch((e: unknown) => {
       throw e instanceof EffectNotApplied
         ? e
@@ -125,7 +143,7 @@ export class TelegramSender implements Sender {
       const refused = refusalOf(await this.canSend(target, bytes));
       if (refused !== null) throw refused;
     };
-    await this.#turn(row.id, signal);
+    await this.#spaced(row.id, signal);
     await isAsApproved();
     return {
       chat: target.chat,
@@ -140,17 +158,17 @@ export class TelegramSender implements Sender {
               store().readTx((r) => {
                 this.#mustBeAllowed(r, row.id);
               });
+              this.#left.set(row.id, this.#p.clock.elapsed());
             },
           },
         ),
     };
   }
   /** Three seconds between two messages of one account. */
-  async #turn(account: string, signal: AbortSignal): Promise<void> {
-    const now = this.#p.clock.elapsed();
-    const at = Math.max(now, this.#next.get(account) ?? 0);
-    this.#next.set(account, at + BETWEEN_MS);
-    if (at > now) await pause(this.#p.clock, at - now, signal);
+  async #spaced(account: string, signal: AbortSignal): Promise<void> {
+    const { clock } = this.#p;
+    const wait = (this.#left.get(account) ?? this.#began) + BETWEEN_MS - clock.elapsed();
+    if (wait > 0) await pause(clock, wait, signal);
     if (signal.aborted) throw new XinuError('tool_failed', 'it was stopped');
   }
 }

@@ -267,8 +267,12 @@ export class UpdateMac {
         ...(this.desk.ordered === null ? {} : { ordered: this.desk.ordered }),
         ...(this.placed.main === undefined || this.placed.updates === true ? {} : { repository: '' }),
       }),
-      'system.update.order': on('order', ({ authority, release }) =>
-        this.desk.order(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
+      'system.update.order': on('order', ({ authority, release, until }) =>
+        this.desk.order(
+          authority as unknown as OwnerSigned,
+          release as unknown as ReleaseEntry,
+          until as number | undefined,
+        ),
       ),
       'system.update.verify': on('verify', ({ digest }) => {
         const to = this.desk.verify(digest as string);

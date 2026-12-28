@@ -28,6 +28,7 @@ import type { HomeRepo } from '../home-repo.ts';
 import { newFrom } from '../new-bot.ts';
 import type { Proposal, ProposalQueue } from '../proposals.ts';
 import { skillFront } from '../skill-front.ts';
+import { ODD_NOTE, hasOddCharacters } from './convert/memory.ts';
 import { ORDER_NOTE, readsAsOrder } from './orders.ts';
 import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
@@ -35,6 +36,7 @@ import type { ChatSum, ImportReport, ReportItem } from './types.ts';
 /** So many lines on one page, and so much of one note. */
 const LINES = 200;
 const MOST_CHARS = 2_000;
+const CUT_NOTE = 'it is longer than what stands here, so it is not ticked for you before you have opened it';
 
 export interface ListParts {
   imports: Pick<Imports, 'read' | 'inputOf' | 'add' | 'note'>;
@@ -265,19 +267,25 @@ export class ImportLists {
 
   #line(r: Reader, { item, p }: Asked, last: ReadonlyMap<string, { last: string; n: number }>): ImportedLine {
     const bot = /^(?:bots|profiles|agents)\/([^/]+)\//i.exec(item.source)?.[1];
-    const about = (isOrder: boolean) => ({
-      ...{ proposalId: p.id, source: item.source },
-      notes: isOrder ? [...item.notes, ORDER_NOTE] : item.notes,
+    // The one tap keeps nothing that the owner could not have seen in the list.
+    const why = (text: string, isCut: boolean): string[] => [
+      ...(hasOddCharacters(text) || item.notes.includes(ODD_NOTE) ? [ODD_NOTE] : []),
+      ...(isCut ? [CUT_NOTE] : []),
+      ...(readsAsOrder(text) ? [ORDER_NOTE] : []),
+    ];
+    const about = (more: readonly string[]) => ({
+      ...{ proposalId: p.id, source: item.source, notes: [...new Set([...item.notes, ...more])] },
       ...(item.part === undefined ? {} : { part: item.part }),
       ...(bot === undefined ? {} : { bot }),
     });
     if (p.kind !== 'fact') {
       const sensitive = (p.source as JsonObject | null)?.['sensitive'] === true;
       const text = bodyOf(filesIn(p)[0]?.text ?? '');
-      const isOrder = readsAsOrder(text);
+      const isCut = text.length > MOST_CHARS;
+      const against = why(text, isCut);
       return {
-        ...{ ...about(isOrder), kind: 'note', text: cut(text), ticked: !sensitive && !isOrder },
-        ...(text.length > MOST_CHARS ? { isCut: true } : {}),
+        ...{ ...about(against), kind: 'note', text: cut(text), ticked: !sensitive && against.length === 0 },
+        ...(isCut ? { isCut: true } : {}),
         ...(sensitive ? { sensitive } : {}),
       };
     }
@@ -285,10 +293,10 @@ export class ImportLists {
     const against = this.#o.memory().against(r, fact);
     const same = last.get(p.target);
     const isOneOfMore = same !== undefined && same.n > 1;
-    const isOrder = [fact.value, said(fact)].some(readsAsOrder);
+    const odd = [...new Set([fact.value, said(fact)].flatMap((text) => why(text, false)))];
     return {
-      ...{ ...about(isOrder), kind: 'fact', text: said(fact) },
-      ticked: !fact.sensitive && !isOrder && against === null && (!isOneOfMore || same.last === p.id),
+      ...{ ...about(odd), kind: 'fact', text: said(fact) },
+      ticked: !fact.sensitive && odd.length === 0 && against === null && (!isOneOfMore || same.last === p.id),
       ...(fact.sensitive ? { sensitive: true } : {}),
       ...(isOneOfMore ? { about: same.last } : {}),
       ...(against === null ? {} : { contradicts: { factId: against.id, text: said(against) } }),
@@ -345,10 +353,13 @@ function personOf({ item, p }: Asked): ImportedWork {
 const textOr = (v: unknown, or: string): string => (typeof v === 'string' && v.trim() !== '' ? v.trim() : or);
 const cut = (text: string): string =>
   text.length <= MOST_CHARS ? text : text.slice(0, MOST_CHARS).replace(/[\uD800-\uDBFF]$/, '');
-/** Without the lines above it that code has written. */
+/** What an import writes above a note. */
+const OURS = new Set(['space', 'imported_from', 'date']);
+/** Without the lines above it that code has written. Where the old assistant had some of its own, they are shown too. */
 const bodyOf = (text: string): string => {
   try {
-    return (skillFront(text)?.body ?? text).trim();
+    const { front = {}, body = text } = skillFront(text) ?? {};
+    return (Object.keys(front).every((k) => OURS.has(k)) ? body : text).trim();
   } catch (e) {
     if (e instanceof NotPlain) return text.trim();
     throw e;

@@ -67,6 +67,18 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
   );
   assert.deepEqual(open.sort(), [...ANEW, ...PUBLIC].sort(), 'say in try/strip.ts whether the table goes');
   for (const table of Object.keys(GOES)) assert.ok(table in inventory.tables, table);
+  // They hold no key in a column of such a name. That they go was decided one by one, so it stands here a second time.
+  for (const table of [
+    'alarms',
+    'extensions',
+    'import_parts',
+    'online_reads',
+    'host_state',
+    'house_presence',
+    'vault_keys',
+    'vault_asks',
+  ])
+    assert.ok(table in GOES, table);
 });
 
 test('try.copy: a try-out has what the owner has said, and nothing by which it could reach anybody', async (t) => {
@@ -78,7 +90,12 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
       `INSERT INTO push_tokens (device_id, kind, token, environment, topic, push_key, created_at)
        VALUES (?, 'alert', ?, 'production', 'org.example.app', 'push-key-of-the-phone', 1)`,
     ).run([d.phone.id, TOKEN]);
+    tx.prepare(
+      `INSERT INTO alarms (firing_id, command, device_id, state, at, rev, due_at, is_wanted, sent, tries, created_at)
+       VALUES ('one', 1, ?, 'set', 1, 'rev', ?, 1, 1, 0, 1)`,
+    ).run([d.phone.id, NOW + TRY_MS]);
   });
+  assert.equal(d.rows('SELECT 1 FROM alarms').length, 1);
   const folder = await copied(t, d);
   const data = folder.data(ID);
 
@@ -92,6 +109,7 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   const all = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
   assert.equal(all('SELECT id FROM threads').length, d.rows('SELECT id FROM threads').length);
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
+  assert.deepEqual(all('SELECT 1 FROM alarms'), []);
   const guards = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
   assert.deepEqual(all(guards), d.rows(guards));
   // By these it knows what the owner has signed. How each came in is not there.
@@ -143,6 +161,11 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
   await d.ask(thread, 'How do I get to Lisbon?');
   d.store.tx((tx) => {
     tx.prepare("UPDATE runs SET state = 'needs_owner', ended_at = NULL WHERE thread_id = ?").run([thread]);
+    // It works for long, and in its second stretch it keeps money back.
+    tx.prepare(
+      `INSERT INTO run_legs (run_id, leg, started_at, reserved_from, created_at)
+       SELECT id, 2, 1, 1, 1 FROM runs WHERE thread_id = ?`,
+    ).run([thread]);
     for (const [key, value] of Object.entries({
       paused: '1',
       'paused_by.owner': d.phone.id,
@@ -157,6 +180,11 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     'SELECT state, state_reason, ended_at IS NULL AS goes_on FROM runs WHERE thread_id = ?',
   );
   assert.deepEqual({ ...runs.get(thread) }, { state: 'cancelled', state_reason: 'try_out', goes_on: 0 });
+  const kept = db.prepare('SELECT reserved_from FROM run_legs WHERE leg = 2').all();
+  assert.deepEqual(
+    kept.map((row) => row['reserved_from']),
+    [null],
+  );
   const meta = db.prepare("SELECT key, value FROM meta WHERE key = 'expected_back_at' OR key GLOB 'paused*'");
   assert.deepEqual(
     meta.all().map((row) => ({ ...row })),

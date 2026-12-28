@@ -14,10 +14,11 @@ const { searchParams } = new URL(import.meta.url);
 const site = Number(searchParams.get('port'));
 const address = searchParams.get('address') ?? '';
 const apple = Number(searchParams.get('apple'));
-/** Google and Microsoft as an owner's account meets them: where access is given and renewed, and where the mail and the files are. */
+/** Google, Microsoft and Slack as an owner's account meets them: where access is given and renewed, and where its things are. */
 const SERVICES = [
   ...['oauth2', 'gmail', 'www', 'sheets'].map((name) => `${name}.googleapis.com`),
   ...['login.microsoftonline.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
+  'slack.com',
 ];
 /** A server beside the site: its name, its public address and port, and the port on this Mac behind which it stands. */
 type Beside = [name: string, address: string, port: number, here: number];

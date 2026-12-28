@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { ConnectionError } from '../../../connections/oauth.ts';
 import { XinuError } from '../../../errors.ts';
+import type { Clock } from '../../../ports.ts';
 import type { Got, Http } from '../../../web/http.ts';
 import {
   type BotMessage,
@@ -20,6 +21,10 @@ const ANSWER_MS = 30_000;
 /** A question for updates waits so long at the service for the first one. */
 const POLL_S = 50;
 const MOST_ANSWER = 16 * 1024 * 1024;
+/** What the service said of its time counts for so long. */
+const TIME_MS = 10 * 60_000;
+/** It says it in whole seconds. */
+const SECOND = 1000;
 /** The service gives a bot no larger file (rule 12). */
 export const MOST_FILE = 20 * 1024 * 1024;
 
@@ -59,9 +64,26 @@ interface Going {
  */
 export class BotClient {
   readonly #http: Pick<Http, 'ask'>;
+  readonly #clock: Pick<Clock, 'now' | 'elapsed'>;
+  /** What time it was at the service, and here. */
+  #heard: { service: number; now: number; elapsed: number } | null = null;
 
-  constructor(http: Pick<Http, 'ask'>) {
-    this.#http = http;
+  constructor(http: Pick<Http, 'ask'>, clock: Pick<Clock, 'now' | 'elapsed'>) {
+    [this.#http, this.#clock] = [http, clock];
+  }
+
+  /** What time it is at the service, as its last answer says, or a new one. Null: it does not say. */
+  async time(token: string, signal: AbortSignal): Promise<number | null> {
+    if (this.#serviceNow() === null) await this.me(token, signal);
+    return this.#serviceNow();
+  }
+  #serviceNow(): number | null {
+    const heard = this.#heard;
+    if (heard === null) return null;
+    // One of them stands still while the Mac sleeps, and the other can be set by anybody.
+    const passed = [this.#clock.now() - heard.now, this.#clock.elapsed() - heard.elapsed];
+    if (passed.some((ms) => ms < -SECOND || ms > TIME_MS)) return null;
+    return heard.service + SECOND + Math.max(0, ...passed);
   }
 
   async me(token: string, signal: AbortSignal): Promise<Me> {
@@ -150,7 +172,11 @@ export class BotClient {
       ...{ totalMs: going.totalMs ?? ANSWER_MS, maxBytes: MOST_ANSWER },
       ...(going.onLine === undefined ? {} : { onLine: going.onLine }),
     });
-    return resultIn(method, got);
+    const result = resultIn(method, got);
+    const service = Date.parse(got.headers.date ?? '');
+    if (!Number.isNaN(service))
+      this.#heard = { service, now: this.#clock.now(), elapsed: this.#clock.elapsed() };
+    return result;
   }
 }
 
