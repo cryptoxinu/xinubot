@@ -55,8 +55,8 @@ public final class RoomsModel {
   private(set) var asked: [PartId: Asked] = [:]
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
-  /// A refusal can reach the slider before the stream takes back the assumed volume.
-  private var refusedVolumes: Set<PartId> = []
+  /// A refused assumption can outlive the note, until the house takes it back or replaces it.
+  private var refusedVolumes: [PartId: HouseSetting] = [:]
   private var notes: [PartId: (note: Note, media: MediaNote?)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
@@ -66,7 +66,13 @@ public final class RoomsModel {
   public private(set) var asOf: Millis = 0
 
   /// The thing whose sheet is open.
-  public var opened: PartId?
+  public var opened: PartId? {
+    didSet {
+      if let oldValue, oldValue != opened, notes[oldValue]?.media == .refusedVolume {
+        say(nil, of: oldValue)
+      }
+    }
+  }
   /// The card whose tile opened it, or nil for the page. In the window of the Mac it opens under that tile.
   private(set) var openedOn: String?
   public var isAdding = false
@@ -146,7 +152,7 @@ public final class RoomsModel {
 
   /// What is on its way to a part: the owner's own act first.
   func doing(_ id: PartId) -> HouseSetting? {
-    asked[id]?.setting ?? (refusedVolumes.contains(id) ? nil : assumed[id])
+    asked[id]?.setting ?? (refusedVolumes[id] == nil ? assumed[id] : nil)
   }
 
   /// What stands beside the rooms: devices that have not said yet what they are.
@@ -319,7 +325,6 @@ public final class RoomsModel {
   /// The whole house, in the place of what was known.
   private func take(_ new: HouseView, age: Int) {
     told.take(new, age: age)
-    refusedVolumes.removeAll()
     if told.isWhole {
       aging?.cancel()
       (aging, isStale, lastRead) = (nil, false, now())
@@ -340,7 +345,6 @@ public final class RoomsModel {
     // Words that contradict each other, out of their order: the house is asked which one holds.
     case .older(let isOther): if isOther { read() }
     case .taken(let before):
-      refusedVolumes.remove(new.id)
       show()
       guard let part = told.part(new.id) else { return }
       // Next can report a new title with the old volume after the refusal. Keep both.
@@ -363,6 +367,9 @@ public final class RoomsModel {
 
   /// Draws what is known now, as sure as it is.
   private func show() {
+    for (id, setting) in refusedVolumes where told.assumed[id] != setting {
+      refusedVolumes[id] = nil
+    }
     let shown = told.shown(isLong: isStale)
     if shown != view { view = shown }
     let underWay = told.underWay(isLong: isStale)
@@ -491,7 +498,9 @@ public final class RoomsModel {
     if case .refused? = note, ask.setting.ability == .media,
       let volume = ask.setting.value.fields["volume"]
     {
-      if told.assumed[id]?.value.fields["volume"] == volume { refusedVolumes.insert(id) }
+      if let setting = told.assumed[id], setting.value.fields["volume"] == volume {
+        refusedVolumes[id] = setting
+      }
       say(note, of: id, media: .refusedVolume)
     } else {
       say(note, of: id)
