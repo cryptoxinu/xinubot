@@ -27,14 +27,14 @@ test('x.edit_own: the card shows both texts, one yes corrects the post, and X ke
     x
       .booked()
       .slice(booked)
-      .filter((b) => b.units['x_post_create'] === 1 || b.units['x_own_read'] === 1).length,
+      .filter((b) => b.units['x_post_create'] === 1 || b.units['x_read'] === 1).length,
     x.booked().length - booked,
   );
   assert.ok(
     x
       .booked()
       .slice(booked)
-      .some((b) => b.units['x_own_read'] === 1),
+      .some((b) => b.units['x_read'] === 1),
   );
 });
 
@@ -89,7 +89,7 @@ test('x.edit_stale: changed on another device after the card or after the yes: i
       await x.out();
       assert.ok(looksAt(x, post.id) > looked, 'it was not read again');
       const reads = x.booked().slice(booked);
-      assert.ok(reads.length > 0 && reads.every((b) => b.units['x_own_read'] === 1), JSON.stringify(reads));
+      assert.ok(reads.length > 0 && reads.every((b) => b.units['x_read'] === 1), JSON.stringify(reads));
       assert.deepEqual(x.x.writes(), []);
       assert.deepEqual(standing(x), ['By hand, on the phone.']);
       assert.equal(x.card(s).state, 'open');

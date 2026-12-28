@@ -159,3 +159,62 @@ test('x.no_lecture: that X may suspend an account is said once, at the start, an
   const said = JSON.stringify([s, x.d.rows("SELECT body FROM cards WHERE kind <> 'draft'")]);
   assert.doesNotMatch(said, /suspend|terms of|allowed by X|automation rules/i);
 });
+
+test('x.wait: a second Send waits the full retry interval even from another draft', async (t) => {
+  const x = await xDesk(t);
+  x.x.troubles.push({ on: isPosting, does: { status: 429, headers: { 'retry-after': '90' } } });
+  await x.post('First.');
+  const next = await x.draft('Second.');
+  await refused(x.prepare(next), 'provider_capacity');
+  assert.equal(postings(x.x), 1);
+  x.d.later(91_000);
+  await x.tap(x.card(next));
+  await x.out();
+  assert.deepEqual(standing(x), ['Second.']);
+});
+
+test('x.cap: X’s monthly allowance and the owner’s spending limit have different remedies', async (t) => {
+  const x = await xDesk(t);
+  const body = problem(429, 'UsageCapExceeded', 'Monthly cap', 'https://api.x.com/2/problems/usage-capped');
+  x.x.troubles.push({ on: isPosting, does: { status: 429, body } });
+  const capped = await x.post('First.');
+  assert.match(capped.notSent ?? '', /monthly/i);
+  assert.doesNotMatch(capped.notSent ?? '', /spending limit/i);
+  const limit = problem(403, 'Spending limit', 'Spending cap');
+  x.x.troubles.push({ on: isPosting, does: { status: 403, body: limit } });
+  assert.match((await x.post('Second.')).notSent ?? '', /spending limit/i);
+});
+
+test('x.links: the destination, length, reservation and final price agree beside punctuation and Japanese', async (t) => {
+  const x = await xDesk(t);
+  for (const [before, after, signs] of [
+    ['More...', '/a', 30],
+    ['見て', '/b', 27],
+    ['Sunday -', '/c', 31],
+    ['Now ', 'です', 31],
+  ] as const) {
+    const text = `${before}https://garden.org${after}`;
+    const s = await x.draft(text);
+    const [post] = s.x?.posts ?? [];
+    const link = after.startsWith('/') ? `https://garden.org${after}` : 'https://garden.org';
+    assert.deepEqual(post?.links, [{ text: link, host: 'garden.org' }], text);
+    assert.deepEqual([post?.length, s.x?.priceMicro], [signs, 200_000]);
+    await x.tap(s, text);
+    await x.out();
+    const [held] = x.d.rows("SELECT amount_micro FROM reservations WHERE provider = 'x' ORDER BY rowid DESC LIMIT 1");
+    assert.deepEqual([held?.['amount_micro'], x.booked().at(-1)?.micro], [200_000, 200_000]);
+  }
+});
+
+test('x.private: the card names the private source before the owner approves', async (t) => {
+  const x = await xDesk(t);
+  const s = await x.draft('The gate opens at ten.');
+  const drafts = x.d.host.port('drafts');
+  x.d.store.tx((tx) => {
+    const d = drafts.read(tx, s.draftId);
+    const labels = { ...drafts.labelsOf(tx, d), private: true, privateSources: ['files', x.account] };
+    drafts.save(tx, d, { labels });
+  });
+  assert.ok(x.card(s).x?.says.includes('This draws on what is private: your files. Everybody can read a post.'));
+  assert.equal(postings(x.x), 0);
+});

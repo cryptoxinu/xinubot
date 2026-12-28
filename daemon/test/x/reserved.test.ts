@@ -39,7 +39,7 @@ test('x.reserved: each operation has its row, and one without a row has no price
     [{ op: 'post', link: true }, { x_post_create_link: 1 }],
     [{ op: 'answer' }, { x_reply_called: 1 }],
     [{ op: 'answer', link: true }, { x_post_create_link: 1 }],
-    [{ op: 'look', ownApp: true }, { x_own_read: 1 }],
+    [{ op: 'look', ownApp: true }, { x_read: 1 }],
     [{ op: 'look', ownApp: false }, { x_read: 1 }],
     [{ op: 'correction' }, { x_post_create: 1 }],
     [{ op: 'correction', link: true }, { x_post_create_link: 1 }],
@@ -60,9 +60,9 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
   const named = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
 
   // One post is there, and the most that may come is held all the same.
-  assert.deepEqual(await heldFor(x, () => x.call('mine', { limit: 10 })), [10 * p.x_own_read]);
+  assert.deepEqual(await heldFor(x, () => x.call('mine', { limit: 10 })), [10 * p.x_read]);
   assert.deepEqual(await heldFor(x, () => x.call('replies', { limit: 10, names: true })), [
-    10 * (p.x_own_read + p.x_user_read),
+    10 * (p.x_read + p.x_user_read),
   ]);
   // The post itself, and then what was said under it.
   const talk = { postId: named.id, limit: 11, names: true };
@@ -84,7 +84,7 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
   );
   // The look for the card, the look right before, and then the writing, each by itself.
   const corrected = await heldFor(x, () => x.post('The garden is open on Saturday.', { corrects: own.id }));
-  assert.deepEqual([corrected[0], ...corrected.slice(-2)], [p.x_own_read, p.x_own_read, p.x_post_create]);
+  assert.deepEqual([corrected[0], ...corrected.slice(-2)], [p.x_read, p.x_read, p.x_post_create]);
 
   const last = x.x.standing(x.me).find((one) => one.text === 'A word.');
   const takenBack = await heldFor(x, async () => {
@@ -95,10 +95,10 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
   });
   assert.deepEqual(takenBack, [p.x_delete]);
 
-  // An app that somebody else has registered at X: own data is not cheap there.
+  // Even an old sign-in that assumed ownership gives no proof of it.
   x.d.store.tx((tx) =>
     tx
-      .prepare("UPDATE accounts SET config = json_set(config, '$.x.ownApp', json('false')) WHERE id = ?")
+      .prepare("UPDATE accounts SET config = json_set(config, '$.x.ownApp', json('true')) WHERE id = ?")
       .run([x.account]),
   );
   assert.deepEqual(await heldFor(x, () => x.call('mine', { limit: 10 })), [10 * p.x_read]);

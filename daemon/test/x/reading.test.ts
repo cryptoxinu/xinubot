@@ -49,8 +49,8 @@ test('x.contract: it is off until the owner signs in, asks to read alone, and ea
     x.booked().map((b) => [b.units, b.micro, b.estimated]),
     [
       // Two are there, and X gives no fewer than five on a page, so both came and both are billed.
-      [{ x_own_read: 2 }, 2_000, false],
-      [{ x_own_read: 1 }, 1_000, false],
+      [{ x_read: 2 }, 10_000, false],
+      [{ x_read: 1 }, 5_000, false],
       [{ x_read: 1, x_user_read: 1 }, 15_000, false],
       [{ x_read: 3, x_user_read: 2 }, 35_000, false],
     ],
@@ -69,17 +69,17 @@ test('x.reserved: without a price, above the limit, or when X refuses, the bot s
   const before = asked();
 
   // The most that the reading could cost is more than a day may cost, though what is there costs next to nothing.
-  await ownPrices(x, { x_own_read: 90_000_000 });
+  await ownPrices(x, { x_read: 90_000_000 });
   assert.match(await x.call('mine', { limit: 50 }), /more than your limit leaves/);
   assert.equal(asked(), before);
-  await ownPrices(x, { x_own_read: 1_500 });
+  await ownPrices(x, { x_read: 1_500 });
   assert.match(await x.call('mine'), /One\./);
-  assert.deepEqual(x.booked().at(-1), { units: { x_own_read: 1 }, micro: 1_500, estimated: false });
+  assert.deepEqual(x.booked().at(-1), { units: { x_read: 1 }, micro: 1_500, estimated: false });
 
-  // Now only what the owner has entered counts, and that says nothing of other people's posts.
+  // Only the price entered counts, and that says nothing of reading authors.
   const old = asked();
   assert.match(
-    await x.call('conversation', { postId: '1000001' }),
+    await x.call('conversation', { postId: '1000001', names: true }),
     /Nobody has said what X charges for reading a conversation/,
   );
   assert.equal(asked(), old, 'X was asked without a price');
@@ -99,7 +99,7 @@ test('x.reserved: a refusal of X costs nothing and is said once, and what broke 
   x.x.troubles.push({ does: 'lost' });
   await x.call('mine', { limit: 10 });
   assert.equal(x.x.requests.length, before + 3, 'a request that broke off was made again');
-  assert.deepEqual(x.booked(), [{ units: { x_own_read: 10 }, micro: 10_000, estimated: true }]);
+  assert.deepEqual(x.booked(), [{ units: { x_read: 10 }, micro: 50_000, estimated: true }]);
 });
 
 test('x.people: what is answered or corrected says who takes part in it, and never the owner', async (t) => {
@@ -123,4 +123,15 @@ test('x.people: what is answered or corrected says who takes part in it, and nev
   assert.deepEqual(await people(own.id), [mara.handle]);
   assert.deepEqual(await people(own.id, 'correction'), [mara.handle]);
   assert.deepEqual(await people(plain.id), []);
+});
+
+test('x.scope: writing requests media and an incomplete grant cannot enable it', async (t) => {
+  const x = await xDaemon(t);
+  const id = await x.connect();
+  const redirect = { kind: 'loopback', port: 49391 };
+  const start = await x.d.phone.change('POST', `/accounts/${id}/oauth/start`, { redirect, use: 'read_write' });
+  const url = String(start['url']);
+  const back = x.auth.consent(url, { as: sam, untick: ['media', 'media.write'] });
+  await assert.rejects(x.d.phone.change('POST', `/accounts/${id}/oauth/finish`, back), /more_access_needed/);
+  assert.deepEqual(new URL(url).searchParams.get('scope')?.split(' ').slice(-2), ['tweet.write', 'media']);
 });
