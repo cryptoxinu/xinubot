@@ -41,13 +41,19 @@ const rowOf = (row: Record<string, unknown>): PresenceRow => ({
 });
 /** Only of phones that are the owner's now: one that was sent away keeps nobody at home. */
 const THEIRS = `EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.state = 'enrolled' AND d.is_owners = 1)`;
+/** A silent phone becomes unknown at the same age in a replay as it does in the live house. */
+export function knownAt(reports: Iterable<PresenceRow>, now: number): Phones {
+  const phones = new Map<string, Known>();
+  for (const { device, at, state } of reports) phones.set(device, at < now - KEEP_MS ? 'unknown' : state);
+  return phones;
+}
 export const readPhones = (r: Reader, now: number): Phones =>
-  new Map(
+  knownAt(
     r
       .prepare(`SELECT p.* FROM house_presence p WHERE ${THEIRS} ORDER BY p.at, p.id`)
       .all([])
-      .map(rowOf)
-      .map(({ device, at, state }) => [device, at < now - KEEP_MS ? 'unknown' : state]),
+      .map(rowOf),
+    now,
   );
 export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
   r
@@ -55,12 +61,13 @@ export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
     .all([from])
     .map(rowOf);
 /** What each phone had said before that. */
-export const phonesAt = (r: Reader, at: number): Phones =>
+export const reportsBefore = (r: Reader, at: number): ReadonlyMap<string, PresenceRow> =>
   new Map(
     r
       .prepare(`SELECT p.* FROM house_presence p WHERE p.at < ? AND ${THEIRS} ORDER BY p.at, p.id`)
       .all([at])
-      .map((row) => [String(row['device_id']), row['state'] as Known]),
+      .map(rowOf)
+      .map((row) => [row.device, row]),
   );
 
 /**

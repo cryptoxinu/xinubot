@@ -124,7 +124,7 @@ test('house.presence: the first word starts nothing, and the last leaves only wh
   ];
   const found = replay(
     { when: { presence: 'last_leaves' }, do: ON },
-    past({ presence, phones: new Map([['a', 'home']]) }),
+    past({ presence, phones: new Map([['a', { id: 0, device: 'a', state: 'home', at: MONDAY - 1 }]]) }),
   );
   assert.deepEqual(found.runs, [at(1, '09:00')]);
 });
