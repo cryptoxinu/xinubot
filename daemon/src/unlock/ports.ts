@@ -1,10 +1,12 @@
-import type { Attempt, MessageBlock, RequestWay, SessionProof } from '@xinu/proto';
+import type { RequestWay, SessionProof } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 
 /** How the owner has set the lock of their apps. */
 export interface LockSettings {
+  /** Off: the apps open as before, and each act asks for its own signature. */
+  isOn: boolean;
   /** So long without use, then the app closes. */
   idleMinutes: number;
   /** The PIN is asked beside the face or finger. */
@@ -26,7 +28,7 @@ export interface GivenOrder {
   way?: RequestWay;
 }
 
-/** What is known of who said it: `messages.proof`. Null: the device has never opened a session. */
+/** What is known of who said it: `messages.proof`. Null: the device has never opened a session. `held`: "It was me". */
 export type OrderProof = `session:${string}` | `held:${string}` | `closed:${RequestWay}` | null;
 
 /** The owner's sessions (R-703). */
@@ -43,66 +45,21 @@ export interface OwnerSessions {
    * that for the page "Who tried".
    */
   check(o: GivenOrder): void;
-  /** The same in the transaction that stores the order, which counts as use of the app. */
-  proofOf(t: Tx, o: GivenOrder): OrderProof;
-}
-
-/** One try, by whoever: a request while the app was closed, a wrong PIN, a new device, an imitator, a harmful file. */
-export interface Tried {
-  kind: Attempt['kind'];
-  way: RequestWay;
-  /** A name as the owner knows it: a device, an account, a person. */
-  who: string;
-  /** The account, address or number that it came from: what "Block" blocks. */
-  address?: string;
-  /** What was asked, in its own words. */
-  asked?: string;
-  deviceId?: string;
-  heldId?: string;
-  /** What became of it, in one plain sentence. */
-  done: string;
-  /** The owner is told at once, also of the first one. */
-  isUrgent?: true;
-  /** It stands on the page, and nobody is told: nothing was wanted yet. */
-  isQuiet?: true;
-  /** What the notice says, in one plain sentence, in the place of the usual one. */
-  line?: string;
-}
-
-/** The page "Who tried" (R-704). Any lane that finds a try notes it here, and nothing else tells the owner of it. */
-export interface OwnerAttempts {
-  /** Tries that are alike within an hour are one row, and all that is new shares one notice. */
-  note(t: Tx, tried: Tried): string;
-  isBlocked(r: Reader, way: RequestWay, address: string): boolean;
-  /** Blocks the address of this try, or lets it in again. Gives whether it is blocked now. */
-  block(t: Tx, id: string, blocked?: boolean): boolean;
-}
-
-/** A request that came by another way than an open app. */
-export interface OutsideRequest {
-  way: RequestWay;
-  who: string;
-  address?: string;
-  bot: string;
-  space: string;
-  blocks: readonly MessageBlock[];
-}
-
-/** What waits for the owner because no app was open (R-704). */
-export interface HeldRequests {
   /**
-   * Keeps a request for the owner. The caller has made sure that it comes from the owner's own account or number, and does
-   * nothing else with it. Null: the owner has blocked that address, so nothing is kept.
+   * The same in the transaction that stores the order, which counts as use of the app. Where the session that it names is
+   * over it throws `needs_approval` with the reason `app_closed` and nothing is stored: the app has the owner in front of
+   * it, so it asks for their face there and sends the same order again.
    */
-  hold(t: Tx, q: OutsideRequest): string | null;
-  /** The same for a message that stands in a talk already. A second time it is still one. */
-  holdMessage(t: Tx, messageId: string): string | null;
+  proofOf(t: Tx, o: GivenOrder): OrderProof;
+  /**
+   * The talk in which words of this proof go on, where it is not the one that they were sent to: what comes while the app is
+   * closed joins no work that the owner has ordered (R-707).
+   */
+  ownTalk(t: Tx, q: { threadId: string; proof: string | undefined; deviceId: string }): string | null;
 }
 
 declare module '../host.ts' {
   interface PortMap {
     ownerSessions: OwnerSessions;
-    ownerAttempts: OwnerAttempts;
-    heldRequests: HeldRequests;
   }
 }

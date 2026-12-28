@@ -1,6 +1,7 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
+import { WHILE_CLOSED, hasWeight, isWhileClosed } from './closed-app.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -16,10 +17,11 @@ import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
-import { isAnswered, mayBeSessionOrder, peopleOf, sessionOrderOf } from './session-order.ts';
+import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
+import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
-import type { Decision, SessionOrder } from './types.ts';
+import type { Decision, OwnOrder } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
@@ -52,17 +54,29 @@ export function judge(
   c: Case,
   o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
 ): Judged {
-  const judged = judgeAlone(c, o);
+  const alone = judgeAlone(c, o);
+  const isLimited = isAtLinkLimit(alone.decision);
+  const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
+  const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
-  if (judged.decision.answer !== 'ask' || !mayBeSessionOrder(c) || !asking.every(isAnswered)) return judged;
-  const own = o.asIfInSession === true ? null : sessionOrderOf(c);
-  return own === null && o.asIfInSession !== true ? judged : asOrdered(c, judged, own);
+  if (answer === 'block' || (answer === 'allow' && !isLimited) || !mayGoByOrder(c)) return alone;
+  if (!asking.every((x) => isAnswered(c, x))) return alone;
+  const { own } = c.a;
+  if (o.asIfInSession === true) return asOrdered(c, judged, null);
+  if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
+  const standing = isLimited ? null : standingOrderOf(c, asking);
+  return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }
 
-/** The owner has ordered it in their open app, so what would have asked them is answered (R-703). */
-function asOrdered(c: Case, judged: Judged, own: SessionOrder | null): Judged {
+/** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
+function asOrdered(
+  c: Case,
+  judged: Judged,
+  own: OwnOrder | null,
+  ruleId: 'order.session' | 'order.routine' = 'order.session',
+): Judged {
   const { store, audience } = judged.decision;
-  const rule = { step: 7, ruleId: 'order.session' } as const;
+  const rule = { step: 7, ruleId } as const;
   return {
     decision: {
       ...{
@@ -83,18 +97,29 @@ function asOrdered(c: Case, judged: Judged, own: SessionOrder | null): Judged {
   };
 }
 
-function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
+/** So many links of one source or work open by themselves. "Open every link in it" is an order of the owner for more. */
+const LINK_LIMITS: ReadonlySet<string> = new Set(['tight.learned_source', 'tight.learned_run']);
+export const isAtLinkLimit = ({ answer, rules }: Judged['decision']): boolean =>
+  answer === 'block' && rules.some((r) => LINK_LIMITS.has(r.ruleId));
+
+function judgeAlone(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; mayOpenMore?: true },
+): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const isClosed = isWhileClosed(c);
+  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
-  const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = errandOf(c);
-  const before = tightenersOf(c, access);
-  const tight = errand === null ? before : tightenersOf(c, access, errand);
+  const access =
+    doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
+  const errand = isClosed ? null : errandOf(c);
+  const before = tightenersOf(c, access, null, o.mayOpenMore);
+  const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
@@ -109,6 +134,10 @@ function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: 
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
+    // The owner reads on each card of such work why nobody could know it for theirs.
+    ...(isClosed && asking.length > 0 && doubt !== WHILE_CLOSED
+      ? [{ step: 5 as const, ruleId: WHILE_CLOSED, answer: 'ask' as const }]
+      : []),
   ];
 
   const asks = asksOf(asking);

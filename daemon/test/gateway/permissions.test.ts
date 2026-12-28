@@ -178,7 +178,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
 });
 
 const SIGNED: Record<string, JsonObject> = {
-  lock: { idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+  lock: { isOn: true, idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
   pin: { purpose: 'off' },
   let_back: { lockedDevice: 'dev_1' },
   unlock_key: { pub: 'x' },

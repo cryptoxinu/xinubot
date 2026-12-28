@@ -316,7 +316,7 @@ good(
 good(
   'owner, how the app locks',
   'OwnerBody',
-  owner('lock', { idleMinutes: 15, alsoPin: false, passcode: true, pausesStanding: false }),
+  owner('lock', { isOn: true, idleMinutes: 15, alsoPin: false, passcode: true, pausesStanding: false }),
 );
 good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
 good('owner, a locked device opens again', 'OwnerBody', owner('let_back', { lockedDevice: id('dev') }));

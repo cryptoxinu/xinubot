@@ -4,7 +4,6 @@ import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { calls, says } from '../support/loop-lab.ts';
-import { until } from '../support/model-lab.ts';
 import { OpenApp, typed } from '../support/open-app.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -31,7 +30,11 @@ function model(seen: Seen): Turn {
     return (seen.blocks.at(-1)?.text ?? '').includes('each evening') ? ROUTINE : says('Fine.');
   const id = /id: (\S+) \(new\)/.exec(textOf(seen))?.[1];
   if (id === undefined || !textOf(seen).includes('<act>')) return says('{}');
-  return says(JSON.stringify({ ordered: true, message: id, act: 'Write', receivers: [], time: 'now' }));
+  return says(
+    JSON.stringify({
+      ...{ ordered: 'yes', time: 'now', is_set: false, message: id, receivers: [], agrees_to_bot: false },
+    }),
+  );
 }
 async function lab(t: TestContext) {
   const d = await wholeDaemon(t, model, { background: true });
@@ -45,11 +48,12 @@ const routines = (d: WholeDaemon): unknown[] => d.rows("SELECT slug FROM automat
 const refused = (p: Promise<unknown>, code: RegExp): Promise<void> =>
   assert.rejects(p, (e: { code?: string }) => code.test(e.code ?? ''));
 const NO = /bad_signature|not_paired|policy_blocked|approval|conflict|invalid|unauth|revoked/;
-/** An order that is taken as words, and then has no weight: nothing is made, and it waits for the owner. */
-async function waits(d: WholeDaemon, sent: Promise<JsonObject>): Promise<void> {
+/** An order that is taken as words, and then has no weight: nothing is made, and it waits for the owner on its sheet. */
+async function waits(d: WholeDaemon, sent: Promise<JsonObject>): Promise<string> {
   const { runId } = await sent;
-  await d.settled(runId as string);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(d), []);
+  return runId as string;
 }
 
 test('tries.order: only the open app itself gives an order', async (t) => {
@@ -64,7 +68,7 @@ test('tries.order: only the open app itself gives an order', async (t) => {
       ...{ clientOpId: op, blocks: typed(text) as unknown as Json },
       ...(session === undefined ? {} : { session }),
     });
-  const proof = (op: string, text = ORDER): JsonObject => app.proof(op, thread, typed(text));
+  const proof = (op: string, text = ORDER, to = thread): JsonObject => app.proof(op, to, typed(text));
 
   await t.test('signed with a key that somebody made', async () => {
     const op = randomUUID();
@@ -88,11 +92,12 @@ test('tries.order: only the open app itself gives an order', async (t) => {
     assert.deepEqual(routines(d), []);
   });
   await t.test('with the name of a session that nobody opened', async () => {
-    const op = randomUUID();
-    await waits(d, send({ ...proof(op), id: randomBytes(18).toString('base64url') }, op));
+    const [op, other] = [randomUUID(), await d.thread()];
+    const invented = { ...proof(op, ORDER, other), id: randomBytes(18).toString('base64url') };
+    await waits(d, send(invented, op, ORDER, other));
   });
   await t.test('with no session, as from the lock screen', async () => {
-    await waits(d, send(undefined, randomUUID()));
+    await waits(d, send(undefined, randomUUID(), ORDER, await d.thread()));
   });
   await t.test('while the same words out of the open app are carried out at once', async () => {
     const { runId } = await app.say(thread, ORDER);
@@ -143,29 +148,27 @@ test('tries.open: nobody opens the app but the owner', async (t) => {
   });
 });
 
-test('tries.held: what waits for the owner is carried out by nobody else', async (t) => {
+test('tries.closed: what came while the app was closed is carried out by nobody else', async (t) => {
   const { d, app, now, thread } = await lab(t);
   await app.end();
-  await waits(d, d.phone.send(thread, ORDER));
-  const { held } = (await d.phone.call('GET', '/lock/held')) as { held: JsonObject[] };
-  const id = held[0]?.['id'] as string;
+  const run = await waits(d, d.phone.send(thread, ORDER));
+  const { requests } = (await d.phone.call('GET', '/lock/requests')) as { requests: JsonObject[] };
+  const id = requests[0]?.['id'] as string;
   const again = new OpenApp(d.phone, now);
   await t.test('by somebody who holds the phone and cannot open the app', async () => {
-    await refused(again.carry(id, ORDER), NO);
+    await refused(again.mine(id, ORDER), NO);
     assert.deepEqual(routines(d), []);
   });
   await again.open();
   await t.test('with a yes to other words than those that wait', async () => {
-    await refused(again.carry(id, 'Write me one line.'), NO);
+    await refused(again.mine(id, 'Write me one line.'), NO);
     assert.deepEqual(routines(d), []);
   });
-  await t.test('while the yes of the owner carries it out, once', async () => {
-    const { messageId } = await again.carry(id, ORDER);
-    const run = (): unknown =>
-      d.rows('SELECT run_id FROM messages WHERE id = ?', messageId as string)[0]?.['run_id'];
-    await until('its work has begun', () => typeof run() === 'string');
-    assert.equal(await d.settled(String(run())), 'succeeded');
+  await t.test('while the yes of the owner has it done, once', async () => {
+    await again.mine(id, ORDER);
+    await d.approve();
+    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     assert.equal(routines(d).length, 1);
-    await refused(again.carry(id, ORDER), NO);
+    await refused(again.mine(id, ORDER), NO);
   });
 });

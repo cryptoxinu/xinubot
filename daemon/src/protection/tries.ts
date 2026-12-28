@@ -4,8 +4,8 @@ import { XinuError } from '../errors.ts';
 import type { NoticeAct } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { BLOCK, UNBLOCK } from '../unlock/notices.ts';
-import type { OwnerAttempts, Tried as Attempted } from '../unlock/ports.ts';
+import { BLOCK, UNBLOCK } from '../tries/notices.ts';
+import type { OwnerAttempts, Tried as Attempted } from '../tries/ports.ts';
 
 /** The services by which somebody else can write to the owner. */
 export type Way = 'mail' | 'slack' | 'telegram';

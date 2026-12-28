@@ -1156,7 +1156,7 @@
       }
     },
     "OwnerLock": {
-      "description": "How the lock of the apps works. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.",
+      "description": "How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1166,6 +1166,7 @@
         "epoch",
         "deviceId",
         "nonce",
+        "isOn",
         "idleMinutes",
         "alsoPin",
         "passcode",
@@ -1178,6 +1179,7 @@
         "epoch": { "type": "integer", "minimum": 0 },
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
+        "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
         "alsoPin": { "type": "boolean" },
         "passcode": { "type": "boolean" },

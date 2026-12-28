@@ -100,6 +100,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'find_picks',
   // Which device ten wrong PINs have locked, who tried, and whom the owner has blocked.
   ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
+  // What the owner ordered with a routine. It hangs on a key, which is judged each time.
+  'standing_orders',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
 ]);
@@ -111,7 +113,6 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   owner_pin: {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
-  held_requests: { why: 'what waits for the owner for a day at most' },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },

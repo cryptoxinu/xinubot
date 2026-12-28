@@ -2,8 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { type SigningKey, newKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { LOCK } from '../../src/unlock/open.ts';
 import type { Paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
+
+/** Each file of tests is a process of its own. Whatever takes an open app needs the lock, which ships switched off. */
+LOCK.open = true;
 
 export const typed = (text: string): MessageBlock[] => [{ type: 'text', text, inputKind: 'typed' }];
 
@@ -65,11 +69,11 @@ export class OpenApp {
     });
   }
 
-  carry(heldId: string, asks: string): Promise<JsonObject> {
+  /** "It was me", over the words as the owner read them. */
+  mine(id: string, asks: string): Promise<JsonObject> {
     const op = randomUUID();
-    return this.device.call('POST', `/lock/held/${heldId}/carry`, {
-      clientOpId: op,
-      session: this.proof(op, heldId, asks),
+    return this.device.call('POST', `/lock/requests/${id}`, {
+      ...{ clientOpId: op, isMine: true, session: this.proof(op, id, asks) },
     });
   }
 

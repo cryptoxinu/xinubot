@@ -10510,7 +10510,7 @@ until the desk has seen it work with a real account.
 5. How weighty an order may be, and what opens the app, is the matter of the lock and stands there.
 
 *Tests:* `tries.requests`, `tries.pairing`, `tries.lost_phone`, `tries.new_device`, `tries.stop`, `tries.order`,
-`tries.open`, `tries.held`.
+`tries.open`, `tries.closed`.
 
 **R-702. Imitators and odd files are marked and told, and the owner is never held back (AJ).** Off in what ships
 (`protection/open.ts`) until the desk has seen its false alarms. While it is off everything is as before.

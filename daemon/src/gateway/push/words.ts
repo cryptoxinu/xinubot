@@ -6,6 +6,7 @@ import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
 import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
+import { WHILE_CLOSED } from '../../policy/closed-app.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -189,6 +190,11 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
   return find(slug);
 }
 
+const asksWhileClosed = (r: Reader, actionId: string): boolean =>
+  String(r.prepare('SELECT decision FROM actions WHERE id = ?').get([actionId])?.['decision']).includes(
+    `"${WHILE_CLOSED}"`,
+  );
+
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const row = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([card.threadId]);
@@ -215,6 +221,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
+    ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
     asked: card.kind === 'approval' || run?.['source'] === 'owner',

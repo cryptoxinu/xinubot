@@ -64,6 +64,7 @@ export function withoutStore(d: Decision): Decision {
   delete kept.store;
   delete kept.order;
   delete kept.own;
+  delete kept.which;
   return kept;
 }
 

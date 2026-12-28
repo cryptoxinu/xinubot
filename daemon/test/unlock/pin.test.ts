@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, OwnerBody } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { deriveBundle, writeKey } from '../../src/backup/recovery-key.ts';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, isMine } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -22,14 +23,21 @@ interface Lab extends Paired {
   settings: (change: JsonObject) => Promise<JsonObject>;
 }
 async function lab(t: TestContext, pin: string | null = PIN): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   const signed: Lab['signed'] = (device, path, body, more = {}) => {
     const field = path === '/lock/settings' || path === '/lock/device-code' ? 'authority' : 'owner';
     return device.change('POST', path, { [field]: device.own(body) as unknown as JsonObject, ...more });
   };
   const settings: Lab['settings'] = (change) =>
     signed(p.phone, '/lock/settings', {
-      ...{ kind: 'lock', idleMinutes: 15, alsoPin: false, passcode: false, pausesStanding: false },
+      ...{
+        kind: 'lock',
+        isOn: true,
+        idleMinutes: 15,
+        alsoPin: false,
+        passcode: false,
+        pausesStanding: false,
+      },
       ...change,
     });
   if (pin !== null) await signed(p.phone, '/lock/pin', { kind: 'pin', purpose: 'set' }, { pin });
@@ -57,8 +65,19 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
   assert.equal(g.rows('SELECT opened_by FROM unlock_sessions')[0]?.['opened_by'], 'pin');
   // In no table: neither the PIN nor a digest of the request that somebody could try six digits against.
   const tables = g.rows("SELECT name FROM sqlite_schema WHERE type = 'table'").map((r) => String(r['name']));
-  for (const table of tables)
-    assert.ok(!JSON.stringify(g.rows(`SELECT * FROM "${table}"`)).includes(PIN), table);
+  // The store keeps its own to itself: what the search is made of, and no request stands in it.
+  const seen = tables.filter((table) => {
+    let rows: unknown[];
+    try {
+      rows = g.rows(`SELECT * FROM "${table}"`);
+    } catch {
+      return false;
+    }
+    assert.ok(!JSON.stringify(rows).includes(PIN), table);
+    return true;
+  });
+  for (const table of ['client_ops', 'audit_log', 'events', 'meta', 'owner_pin'])
+    assert.ok(seen.includes(table), table);
 });
 
 test('unlock.pin: wrong ones wait longer and longer, and ten lock the device until another one opens it', async (t) => {

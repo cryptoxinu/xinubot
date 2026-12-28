@@ -15,7 +15,7 @@ import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
-import { lockRows } from '../../unlock/purge.ts';
+import { triedRows } from '../../tries/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -331,7 +331,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...trackerRows,
   ...sheetLinkRows,
-  ...lockRows,
+  ...triedRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
