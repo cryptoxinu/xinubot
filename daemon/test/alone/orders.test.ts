@@ -52,16 +52,15 @@ test('alone.helpers: a bot that was given a part of it works on by itself for mo
     },
   });
   const isAda = (seen: Seen): boolean => seen.head.some((h) => h.body.includes('Ada compares offers.'));
-  const primary = (text: string): Turn => {
-    const since = text.slice(text.lastIndexOf('Give it to Ada'));
-    if (since.includes('that you handed on is over')) return says('Ada is done: the second one.');
-    return since.includes('tool_result')
+  const primary = (seen: Seen): Turn => {
+    if (textOf(seen).includes('that you handed on is over')) return says('Ada is done: the second one.');
+    return seen.blocks.some((b) => b.type === 'tool_result')
       ? says('Ada has it.')
       : calls({ name: 'task', args: { op: 'handoff', bot: 'ada', body: 'Compare the offers.' } });
   };
   const x = await alone(
     t,
-    (seen) => (isAda(seen) ? (done < PARTS ? part(done) : says('The second one.')) : primary(textOf(seen))),
+    (seen) => (isAda(seen) ? (done < PARTS ? part(done) : says('The second one.')) : primary(seen)),
     { tools: [desk] },
   );
   const { d } = x;
@@ -96,7 +95,7 @@ test('alone.asks: what needs a yes comes as a push, waits for days, and goes on 
   const sent: JsonObject[] = [];
   const post = fakeTool(
     'post',
-    { send: { effect: 'external_effect', does: (args) => (sent.push(args as JsonObject), words('sent')) } },
+    { send: { effect: 'external_effect', does: (args) => (sent.push(args), words('sent')) } },
     {
       facts: () =>
         Promise.resolve(

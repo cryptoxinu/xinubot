@@ -261,7 +261,8 @@ export class Workers {
     const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
     const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
     // That no model answers is no wait for the owner, so it counts in long work, which has more time by itself.
-    const waited = run.waitRef === PROVIDER && run.leg !== undefined ? 0 : Math.max(0, this.#e.clock.now() - from);
+    const waited =
+      run.waitRef === PROVIDER && run.leg !== undefined ? 0 : Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),

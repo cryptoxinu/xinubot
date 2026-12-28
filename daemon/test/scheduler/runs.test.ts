@@ -217,7 +217,7 @@ async function asking(t: TestContext, turns: Turn[]) {
   return {
     ...{ x, sent, runs },
     /** It fires, and its run rests in this state. */
-    async fires(key: string, state: string): Promise<string> {
+    fires: async (key: string, state: string): Promise<string> => {
       const { length } = runs();
       const id = { bot: 'primary', slug: 'morning' };
       x.store.tx((tx) => x.host.port('fire')(tx, id, { key, labels: NO_LABELS }));

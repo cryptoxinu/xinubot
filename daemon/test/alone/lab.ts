@@ -74,7 +74,10 @@ export async function alone(
   const over = async (slug: string, times: number): Promise<string[]> => {
     const states = (): string[] =>
       d
-        .rows("SELECT state FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced') ORDER BY id", slug)
+        .rows(
+          "SELECT state FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced') ORDER BY id",
+          slug,
+        )
         .map((r) => String(r['state']));
     const isOver = (s: string): boolean => s !== 'due' && s !== 'running';
     for (const end = performance.now() + 60_000; ; await rest(100)) {
@@ -108,7 +111,10 @@ export async function alone(
       const [a] = d.rows('SELECT next_due_at AS at FROM automations WHERE slug = ?', slug);
       const at = a?.['at'];
       if (typeof at !== 'number') assert.fail(`${slug} has no next time: ${why()}`);
-      const before = d.rows("SELECT 1 FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced')", slug);
+      const before = d.rows(
+        "SELECT 1 FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced')",
+        slug,
+      );
       await d.waited(at - d.host.clock.now() - MINUTE);
       await d.waited(MINUTE + 1000);
       return (await over(slug, before.length + 1)).at(-1) ?? '';
@@ -131,7 +137,7 @@ export async function alone(
     run(id) {
       const [r] = d.rows('SELECT state, state_reason, leg, needs FROM runs WHERE id = ?', id);
       return {
-        ...{ state: String(r?.['state']), reason: String(r?.['state_reason'] ?? '') },
+        ...{ state: String(r?.['state']), reason: (r?.['state_reason'] ?? '') as string },
         ...{ leg: r?.['leg'] as number | null, needs: r?.['needs'] as string | null },
       };
     },

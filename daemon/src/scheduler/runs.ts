@@ -128,7 +128,12 @@ export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json
 /** What a check has found stands before the owner as a question, so it is told: the next one looks for what is new since. */
 export function keepAsked(p: Parts, t: Tx, id: AutomationId): void {
   const newest = 'due_at DESC, id DESC LIMIT 1';
-  const [o] = occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'running'", [id.bot, id.slug], newest);
+  const [o] = occurrencesWhere(
+    t,
+    "bot = ? AND automation = ? AND state = 'running'",
+    [id.bot, id.slug],
+    newest,
+  );
   const state = o === undefined || isOvertaken(t, o) ? undefined : readPending(t, id, o.id);
   if (state !== undefined) saveState(p, t, id, state);
 }

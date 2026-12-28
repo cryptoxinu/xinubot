@@ -134,7 +134,7 @@ export function messageOf(
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
     const bot = find(String(row['bot']));
     const succeeded = row['state'] === 'succeeded';
-    const whatElse = succeeded ? 'It is done.' : 'It stopped before it was done.';
+    const whatElse = succeeded ? (shownBy(r, id, visible) ?? 'It is done.') : 'It stopped before it was done.';
     return {
       ...{
         kind: called || row['source'] === 'owner' ? 'answer' : 'result',
@@ -170,6 +170,17 @@ export function messageOf(
         ? `“${name}” can now use Xinu Bot. If this was not you, open the app and remove it.`
         : `“${name}” was removed and can no longer use Xinu Bot.`,
   };
+}
+
+/** Work that began by itself says what it found on a card, and nothing beside it. */
+function shownBy(r: Reader, runId: string, visible: Visibility): string | null {
+  const row = r
+    .prepare(
+      "SELECT * FROM cards WHERE run_id = ? AND kind IN ('text', 'digest') AND state = 'open' ORDER BY rowid DESC LIMIT 1",
+    )
+    .get([runId]);
+  const card = row === undefined ? null : cardRecord(row);
+  return card !== null && visible.card(card) ? ofCard(card, undefined).body : null;
 }
 
 function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefined {

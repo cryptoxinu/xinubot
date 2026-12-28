@@ -440,7 +440,8 @@ export class Outcomes {
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
         return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
       case 'cancelled':
-        if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: e.reason === NEWER ? NEWER : 'stopped' });
+        if (e.reason !== 'held')
+          return move(this.#p, t, o.id, 'skipped', { reason: e.reason === NEWER ? NEWER : 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.
         t.prepare("UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL WHERE id = ?").run([
           o.id,
