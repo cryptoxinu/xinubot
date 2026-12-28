@@ -344,7 +344,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
 test('migrate.numbers: what the owner said before has its number in the order in which it was written', (t) => {
   const shipped = shippedMigrations();
   const s = tempStore(t, {
-    migrations: shipped.filter((m) => !m.name.endsWith('_numbers_of_what_was_said.sql')),
+    // 0196 reads the signature boundary added by 0068. Run both when the old store reopens.
+    migrations: shipped.filter((m) => ![68, 196].includes(m.version)),
   });
   const thread = s.thread();
   s.close();
