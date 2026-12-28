@@ -10212,7 +10212,7 @@ of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Foc
 has allowed it (https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
 
 1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
-2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
+2. **Only for a reminder that the owner names,** in whatever words (R-707, point 10), or a kind that they name ("flights always with an alarm"). A bot may
    suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
    move or stop one.
 3. **An alarm belongs to one firing and one phone, and there is no moment in which nobody rings.** The usual reminder
@@ -10523,7 +10523,14 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    work of the daemon: no step of it asks the phone for anything but an answer.
 9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
    were away": how much was done, what was not, what waits for them.
+10. **What only moves goes at once.** A version that comes at another time, and is otherwise the one in force and costs no
+   more, needs no yes: the owner sees one line with Undo, and it goes on under the right that it had, paused if it was
+   paused. What a change leaves out stays as it is. Only while the owner is there. Nagging and a real alarm are what the bot
+   understands the owner to want, by no list of words (this takes the place of "in their own words" in R-447 and R-641).
+   Once something from outside was read, an alarm is one only at a time that stands in the owner's own words. What they
+   pasted, quoted or forwarded is never their word (R-700). An invitation can be answered in a routine as elsewhere: it asks,
+   and the question waits for the owner (instead of the refusal in L21, rule 10).
 
-*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+*Tests:* `schedule.moves`, `remind.pasted`, `alarm.named_only`, `alarm.after_reading`, `calendar.floors`, `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.

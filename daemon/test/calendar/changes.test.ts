@@ -269,15 +269,12 @@ both(
           const w = await x.atWork({ mode, attended, ...(attended === 0 ? { source: 'automation' } : {}) });
           const c = await x.tool(w, op, await args(w));
           const which = `${op} ${mode} ${attended === 1 ? 'attended' : 'alone'}: ${textOf(c)}`;
-          if (op === 'respond' && attended === 0)
-            assert.match(textOf(c), /only while the owner is there/, which);
-          else {
-            assert.ok(asks(c), which);
-            assert.ok(
-              rulesOf(x, c).includes(op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation'),
-              which,
-            );
-          }
+          // Also in a routine: nothing is refused, and the question waits for the owner.
+          assert.ok(asks(c), which);
+          assert.ok(
+            rulesOf(x, c).includes(op === 'respond' ? 'floor.answers_invitation' : 'floor.invitation'),
+            which,
+          );
           await w.end();
         }
     assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);

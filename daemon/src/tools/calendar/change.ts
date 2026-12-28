@@ -597,9 +597,6 @@ export class Planner {
   }
 
   async #respond(args: RespondArgs, a: Account, ctx: ToolContext): Promise<Aim> {
-    // Nobody could have asked for it, and text of an invitation is no request (rule 10).
-    if (!ctx.attended)
-      throw new XinuError('policy_blocked', 'an invitation is answered only while the owner is there');
     const { found, aimed, scope, seen } = await this.#look(args, a, ctx);
     this.#mayTouch(found, 'answer');
     if (aimed.isMine || aimed.myResponse === undefined)
