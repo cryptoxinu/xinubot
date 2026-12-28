@@ -140,6 +140,57 @@ import XinuSync
     #expect(house.look(kitchen).line == "Starting")
   }
 
+  @Test func aFailedPlaySaysWhatChanged() async throws {
+    let house = try await open()
+    let id = house.id(bedroom)
+    let words = "Volume lowered to 10%. Playback did not start."
+    let at = SampleHouse.evening + 500
+    house.host.answer = HouseActAnswer(
+      outcomes: [
+        HouseActOutcome(part: house.id(kitchen), result: .confirmed, at: at),
+        HouseActOutcome(part: id, result: .failed, at: at, words: words),
+      ], words: "Could not play.")
+    house.model.tap(id)
+    #expect(house.look(bedroom).line == "Starting")
+    try await eventually("the tap ended") { house.model.asked[id] == nil }
+    let tile = house.look(bedroom)
+    #expect(tile.line == words)
+    #expect(tile.spokenLine == "Volume lowered to 10 percent. Playback did not start.")
+    #expect(house.model.line(of: part(house, bedroom)) == words)
+    #expect(!tile.isWaiting && tile.look == .off)
+    #expect(!part(house, bedroom).isPlaying)
+
+    // The speaker can report its new volume after the answer to the tap.
+    house.host.tell(id) { sounds(&$0, ["volume": .integer(10)]) }
+    try await eventually("the lower volume") { part(house, bedroom).volume == 10 }
+    #expect(house.look(bedroom).line == words)
+    #expect(!part(house, bedroom).isPlaying)
+
+    house.host.answer = HouseActAnswer(
+      outcomes: [HouseActOutcome(part: id, result: .confirmed, at: SampleHouse.evening + 1500)])
+    house.model.tap(id)
+    #expect(house.look(bedroom).line == "Starting")
+    try await eventually("the next tap ended") { house.model.asked[id] == nil }
+    #expect(house.look(bedroom).look == .on)
+  }
+
+  @Test func aFailedPlayFallsBackToTheAnswerThenTheSpeaker() async throws {
+    let house = try await open()
+    let id = house.id(bedroom)
+    let words = "The speaker did not start."
+    let failed = HouseActOutcome(part: id, result: .failed, at: SampleHouse.evening + 500)
+    house.host.answer = HouseActAnswer(outcomes: [failed], code: .houseRefused, words: words)
+    house.model.tap(id)
+    try await eventually("the tap ended") { house.model.asked[id] == nil }
+    #expect(house.look(bedroom).line == words)
+
+    house.host.answer = HouseActAnswer(outcomes: [failed], code: .houseRefused)
+    house.model.tap(id)
+    try await eventually("the next tap ended") { house.model.asked[id] == nil }
+    #expect(house.look(bedroom).line == "Paused")
+    #expect(!house.look(bedroom).isWaiting)
+  }
+
   @Test func speakersThatAreHeardAreOneQuestion() async throws {
     var sample = SampleHouse.design()
     sample.change { view in

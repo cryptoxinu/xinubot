@@ -49,7 +49,7 @@ public final class RoomsModel {
   private(set) var asked: [PartId: Asked] = [:]
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
-  private(set) var notes: [PartId: Note] = [:]
+  private var notes: [PartId: (note: Note, failedMedia: Bool)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
   /// It has not said so for longer than a moment. All things are shown as they were, with the time.
@@ -226,7 +226,9 @@ public final class RoomsModel {
     age()
     show()
     if isLive {
-      for (id, note) in notes where note == .notSent || note == .noWord { say(nil, of: id) }
+      for (id, entry) in notes where entry.note == .notSent || entry.note == .noWord {
+        say(nil, of: id)
+      }
       read()
       tellWaiting(hasWay: true)
     }
@@ -329,7 +331,13 @@ public final class RoomsModel {
     case .taken(let before):
       show()
       guard let part = told.part(new.id) else { return }
-      if part.state.map(\.value) != before.state.map(\.value) || part.reach != before.reach {
+      // The lower volume can arrive after the answer saying that play failed.
+      let lowered =
+        notes[new.id]?.failedMedia == true
+        && (part.volume ?? .max) < (before.volume ?? .min)
+        && part.sound["play"] == before.sound["play"]
+      let changed = part.state.map(\.value) != before.state.map(\.value)
+      if part.reach != before.reach || (changed && !lowered) {
         say(nil, of: new.id)
       }
       if let was = before.asked, part.asked == nil, asked[new.id]?.isSent != false {
@@ -438,6 +446,10 @@ public final class RoomsModel {
       ask.isSent = true
       asked[id] = ask
       end(id, ask, after: Self.moveEnd, note: .didNotConfirm)
+    // A speaker can have turned down the volume without starting to play.
+    case "failed" where ask.setting.ability == .media && words?.isEmpty == false:
+      end(id)
+      say(.refused(words), of: id, failedMedia: true)
     // Of a thing that is stuck its own word says so.
     case "failed": stop(id, ask, nil)
     // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
@@ -452,9 +464,9 @@ public final class RoomsModel {
     say(note, of: id)
   }
 
-  private func say(_ note: Note?, of id: PartId) {
+  private func say(_ note: Note?, of id: PartId, failedMedia: Bool = false) {
     fading.removeValue(forKey: id)?.cancel()
-    notes[id] = note
+    notes[id] = note.map { ($0, failedMedia) }
     guard note != nil else { return }
     fading[id] = Task { [clock] in
       guard (try? await clock.sleep(for: Self.noteEnd)) != nil else { return }
@@ -559,7 +571,7 @@ extension RoomsModel {
   func look(of part: HousePart) -> TileLook {
     TileLook(
       part, room: roomName(of: part), with: together(with: part).map(shortName),
-      doing: doing(part.id), note: notes[part.id], time: time)
+      doing: doing(part.id), note: notes[part.id]?.note, time: time)
   }
 
   /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.
