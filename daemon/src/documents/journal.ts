@@ -389,7 +389,7 @@ export class EditJournal {
              AND NOT EXISTS (SELECT 1 FROM meta WHERE key = '${REPEATED_ACTION}' || a.id)
            ORDER BY a.created_at, a.id`,
         )
-        .all([fileId, clock.now() - KEPT_DAYS * DAY_MS])
+        .all([fileId, sureTime(r, clock.now()) - KEPT_DAYS * DAY_MS])
         .map(actionOf)
         .filter((a) => (isOpen(a) || endedUnseen(a)) && !known.has(a.id))
         .map((a) => ({ id: a.id, account: a.account ?? '' }));

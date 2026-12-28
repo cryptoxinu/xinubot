@@ -73,10 +73,13 @@ export const REPEATED_ACTION = 'doc_repeated:';
 /** Before deleting the later conversation, keep the fact of a repeat with the original. No words or ids of the later one. */
 export function keepRepeats(t: Tx, ids: readonly string[]): void {
   if (ids.length === 0) return;
-  // A set made before dispatch has no send time, even after a look has found the change at the service.
+  // A backup may predate the send. Only in the current epoch does a missing send time prove it never went out.
   const used = `SELECT j.value FROM doc_edits e, json_each(e.online, '$.again') j
                 WHERE e.id IN ${REFS}
-                  AND (e.online ->> '$.sentAt' IS NOT NULL OR e.online ->> '$.isFound' = 1)`;
+                  AND (e.online ->> '$.sentAt' IS NOT NULL OR e.online ->> '$.isFound' = 1
+                    OR EXISTS (SELECT 1 FROM actions a WHERE a.id = e.action_id
+                      AND a.state IN ('dispatched', 'unconfirmed')
+                      AND a.epoch < (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'epoch')))`;
   const refs = JSON.stringify(ids);
   t.prepare(
     `UPDATE doc_edits SET online = json_set(online, '$.isRepeated', json('true'))
