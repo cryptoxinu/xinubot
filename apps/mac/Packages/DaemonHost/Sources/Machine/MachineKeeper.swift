@@ -351,7 +351,7 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.toolFailed, "its program did not start")
     }
     // Without its record Stop would not find it, so it gets no order and no guest.
-    guard let record = parts.run.add(child, process, parts.table) else {
+    guard let record = try? parts.run.add(child, process, parts.table) else {
       process.signal(SIGKILL)
       throw HelperFailure(.toolFailed, "its program could not be written down")
     }
