@@ -397,6 +397,9 @@ revealArchiveInOrganizer = "YES">
 <key>UIBackgroundModes</key>
 <string>fetch</string>
 <string>remote-notification</string>
+# Without it the phone sets no alarm for a reminder that the owner wants to hear as one. It is no entitlement (CHANGES 1328).
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
 <key>BGTaskSchedulerPermittedIdentifiers</key>
 <string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
 <key>XinuMadeAt</key>
