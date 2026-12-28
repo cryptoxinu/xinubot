@@ -133,7 +133,12 @@ export class Pipeline {
     const answersTo = thread === undefined ? [] : ((await builder.answersTo?.(thread)) ?? []);
     const seen = await this.#p.answersSeen(by.threadId);
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
-    const handles = place.recipients.map((x) => x.handle);
+    // A Slack name or user id can mean a channel or a DM. Resolve it once, before reading prior messages.
+    const post =
+      builder.channel === 'slack'
+        ? await builder.build(account, place.recipients, undefined, thread, place.files)
+        : null;
+    const handles = readersOf(post, place.recipients);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const labels = around(
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
@@ -163,7 +168,7 @@ export class Pipeline {
       by,
     );
     const subject = excerpt === null ? (a.subject ?? written.subject) : excerpt.subject;
-    const target = await builder.build(account, place.recipients, subject, thread, place.files);
+    const target = post ?? (await builder.build(account, place.recipients, subject, thread, place.files));
     const block = (await builder.signature?.(account)) ?? null;
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
@@ -583,12 +588,8 @@ export class Pipeline {
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
     const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
-    const ownLast =
-      (await source?.ownLast(
-        account,
-        recipients.map((x) => x.handle),
-        thread,
-      )) ?? [];
+    const handles = readersOf(d.target as unknown as SendTarget, recipients);
+    const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
     const w = await compose(
       this.#p,
       {
@@ -601,15 +602,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(
-          labels,
-          excerpt,
-          ownLast,
-          toldTo(
-            account.id,
-            recipients.map((x) => x.handle),
-          ),
-        ),
+        labels: around(labels, excerpt, ownLast, toldTo(account.id, handles)),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -709,6 +702,9 @@ function chosenBefore(r: Reader, account: string, conversation: string | null): 
   const { recipients } = JSON.parse(String(row['context'])) as DraftContext;
   return { audience: String(row['thread_audience']), recipients };
 }
+const readersOf = (target: SendTarget | null, recipients: Recipient[]): string[] =>
+  target?.channel === 'slack' ? [target.conversation] : recipients.map((r) => r.handle);
+
 /** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft (`told`). */
 const around = (chat: Labels, excerpt: Excerpt | null, ownLast: readonly string[], told: string): Labels =>
   [

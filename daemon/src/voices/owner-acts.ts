@@ -35,8 +35,8 @@ interface Act {
   people: Pick<Recipient, 'handle' | 'entity'>[];
 }
 /** Whether two of these are one person. */
-const isSame = (a: Pick<Recipient, 'handle' | 'entity'>, b: Pick<Recipient, 'handle' | 'entity'>): boolean =>
-  sameHandle(a.handle, b.handle) || (a.entity !== undefined && a.entity === b.entity);
+const isSame = (a: Act['people'][number], b: Act['people'][number], byHandle = true): boolean =>
+  (a.entity !== undefined && a.entity === b.entity) || (byHandle && sameHandle(a.handle, b.handle));
 
 /**
  * The acts of the owner that bind this draft. For its conversation, its request and each of its readers the last one counts,
@@ -44,10 +44,15 @@ const isSame = (a: Pick<Recipient, 'handle' | 'entity'>, b: Pick<Recipient, 'han
  * leave it at a Send that did not happen.
  */
 export function actsOn(r: Reader, d: Draft): Act[] {
-  const { conversation, recipients } = d.context;
+  // Even a new post has a conversation on its target. Names can change or recur in another workspace.
+  const { recipients } = d.context;
+  const slack = d.channel === 'slack';
+  const conversation = slack ? (d.target as { conversation: string }).conversation : d.context.conversation;
   const acts = r
     .prepare(
-      `SELECT id, thread_id, intent_id, account_id, state, context ->> '$.conversation' AS conversation,
+      `SELECT id, thread_id, intent_id, account_id, state, channel,
+         CASE WHEN channel = 'slack' THEN coalesce(target ->> '$.conversation', context ->> '$.conversation')
+              ELSE context ->> '$.conversation' END AS conversation,
          context ->> '$.acted' AS n, context ->> '$.recipients' AS people
        FROM drafts WHERE context ->> '$.acted' IS NOT NULL ORDER BY context ->> '$.acted' DESC, id DESC`,
     )
@@ -55,6 +60,7 @@ export function actsOn(r: Reader, d: Draft): Act[] {
     .map((row) => ({
       ...{ n: Number(row['n']), draftId: String(row['id']), threadId: String(row['thread_id']) },
       people: JSON.parse(String(row['people'] ?? '[]')) as Act['people'],
+      slack: row['channel'] === 'slack',
       isYes: row['state'] === 'sent' || row['state'] === 'sending',
       isSameTalk:
         conversation !== undefined &&
@@ -66,7 +72,9 @@ export function actsOn(r: Reader, d: Draft): Act[] {
   const last = [
     acts.find((a) => a.isSameTalk),
     acts.find((a) => a.isSameRequest),
-    ...recipients.map((p) => acts.find((a) => a.people.some((q) => isSame(p, q)))),
+    ...recipients.map((p) =>
+      acts.find((a) => a.people.some((q) => isSame(p, q, !slack && !a.slack))),
+    ),
   ];
   const binding = [own, ...last].filter((a) => a !== undefined).filter((a) => !a.isYes);
   return [...new Map(binding.map((a) => [a.draftId, a])).values()];
