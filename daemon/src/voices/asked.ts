@@ -291,23 +291,19 @@ function namesField(line: string): boolean {
   return ADDRESS.test(address);
 }
 
-const needsReview = (sentence: string): boolean =>
-  givesApproval(sentence) || LOOKS.some((form) => form.test(sentence));
-
-// In “'Thanks' wait. Check the clients' schedule” either mark could be
-// possessive. Leave the instruction outside whichever mark precedes it.
+// A close after punctuation settles the whole field. If the last mark
+// could itself be possessive (“'Thanks' wait. Check the clients' schedule”),
+// prefer the first possible close unless a later one starts a cancellation.
+const cancels = (rest: string): boolean => NO.test(rest.trimStart().split(SENTENCE_END, 1)[0] ?? '');
 function afterField(quoted: string, following: string): string {
-  if (!quoted.endsWith("'")) return '';
-  const [next = ''] = following.trimStart().split(SENTENCE_END, 1);
-  if (NO.test(next)) return '';
-  const uncertain = /[sS]'$/u.test(quoted) && /^ \p{L}/u.test(following);
+  if (!/[sS]'$/u.test(quoted) || cancels(following)) return '';
+  let first: string | undefined;
   for (const mark of quoted.matchAll(/(?<=[sS])'(?= \p{L})/gu)) {
     const rest = quoted.slice(mark.index + 1);
-    if (uncertain) return rest;
-    const [first = ''] = rest.trimStart().split(SENTENCE_END, 1);
-    if (NO.test(first) || REFUSAL.test(first) || needsReview(first)) return rest;
+    if (cancels(rest)) return rest;
+    first ??= rest;
   }
-  return '';
+  return first ?? '';
 }
 
 // A dictated field can span sentences. Hide it before splitting the owner's
@@ -362,7 +358,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
   for (const sentence of sentencesOf(outsideFields(said))) {
-    if (needsReview(sentence)) {
+    if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;
     }
