@@ -183,14 +183,15 @@ struct XLookContent: View {
         Text("Drafts to check").font(Letters.message.medium).accessibilityAddTraits(.isHeader)
         Text("Mark each draft that’s already on X so it won’t be posted again.").font(Letters.small)
           .foregroundStyle(Tint.text2)
-        ForEach(seen.drafts, id: \.draftId) { draft in
+        ForEach(Array(seen.drafts.enumerated()), id: \.element.draftId) { index, draft in
           let title = Text(MarkedText.attributed(draft.text)).exactly()
-          let revision = draft.rev.map { Text("Revision \($0)") }
+          let line = Text(verbatim: details(draft, number: index + 1))
           AnswerRow(
-            title, line: revision,
+            title, line: line,
             isPicked: model.there.contains(draft.draftId), id: "x_look.draft.\(draft.draftId)"
           ) { model.mark(draft.draftId) }
-          .accessibilityLabel(revision.map { Text("\(title). \($0)") } ?? title)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel(Text("\(title). \(line)"))
           .disabled(model.isBusy)
         }
         Text("\(model.there.count) of \(seen.drafts.count) marked as posted")
@@ -203,6 +204,26 @@ struct XLookContent: View {
       Task { await model.areRight() }
     }
     .disabled(model.isBusy || !model.stage.host.link.isLive)
+  }
+
+  private func details(_ draft: XOpenDraft, number: Int) -> String {
+    var parts = [destination(draft), "Draft \(number)"]
+    if let rev = draft.rev { parts.append("Revision \(rev)") }
+    parts.append(Date(millis: draft.at).formatted(date: .abbreviated, time: .standard))
+    return parts.joined(separator: " · ")
+  }
+
+  private func destination(_ draft: XOpenDraft) -> String {
+    if let id = draft.edits, id.wholeMatch(of: #/[0-9]{1,20}/#) != nil {
+      return "Edit of post \(id)"
+    }
+    if let reply = draft.replyTo, reply.postId.wholeMatch(of: #/[0-9]{1,20}/#) != nil {
+      if reply.author.wholeMatch(of: #/[A-Za-z0-9_]{1,30}/#) != nil {
+        return "Reply to @\(reply.author) on post \(reply.postId)"
+      }
+      return "Reply to post \(reply.postId)"
+    }
+    return draft.newPost == true ? "New post" : "Destination unavailable"
   }
 
   private func row(_ post: XNewestPost) -> some View {

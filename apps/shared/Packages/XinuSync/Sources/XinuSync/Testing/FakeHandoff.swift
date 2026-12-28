@@ -82,7 +82,9 @@
             target.byHand == nil
           else { return nil }
           return XOpenDraft(
-            draftId: draft.draftId, rev: draft.rev, text: draft.text, at: now().millis)
+            draftId: draft.draftId, rev: draft.rev, text: draft.text, at: now().millis,
+            replyTo: target.replyTo, edits: target.edits,
+            newPost: target.replyTo == nil && target.edits == nil ? true : nil)
         }, url: "https://x.com/", reviewId: reviewId)
       guard let right = asked.right else { return try json(answer) }
       guard right.epoch == epoch else { throw refusal(.staleEpoch) }

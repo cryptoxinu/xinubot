@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { DraftCard, Json, NoticeCard, XLookedAnswer, XLookedRequest } from '@xinu/proto';
+import type { DraftCard, Json, NoticeCard, XLookedAnswer, XLookedRequest, XOpenDraft } from '@xinu/proto';
 import { findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -12,6 +12,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import type { TransientHandler } from '../../gateway/ports.ts';
 import type { Drafts } from '../../voices/drafts.ts';
 import { without } from '../../voices/without.ts';
+import { isObject, objectIn, textIn } from '../shared/api-reader.ts';
 import type { Payer } from './meter.ts';
 import { X, type XConnector, whoOf, xRow } from './index.ts';
 
@@ -144,6 +145,22 @@ export interface LookParts {
 }
 type Asked = RouteInput<XLookedRequest>;
 
+/** Only the public destination belongs on the review, never attachments or the original post. */
+function destination(target: Json, account: string): Pick<XOpenDraft, 'replyTo' | 'edits' | 'newPost'> {
+  if (!isObject(target) || target['channel'] !== X || target['account'] !== account) return {};
+  const post = /^[0-9]{1,20}$/;
+  if (target['edits'] !== undefined) {
+    const edits = textIn(target, 'edits');
+    return post.test(edits) ? { edits } : {};
+  }
+  if (target['replyTo'] === undefined) return { newPost: true };
+  const reply = objectIn(target, 'replyTo');
+  const postId = textIn(reply, 'postId');
+  const author = textIn(reply, 'author');
+  if (!post.test(postId)) return {};
+  return { replyTo: { postId, author: /^[A-Za-z0-9_]{1,30}$/.test(author) ? author : '' } };
+}
+
 function checkReview(right: XLookedRequest['right'], epoch: number): void {
   if (right === undefined) return;
   if (right.epoch !== epoch)
@@ -168,7 +185,13 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       .all([account, MOST_DRAFTS])
       .map((row) => {
         const d = book.read(r, String(row['id']));
-        return { draftId: d.id, rev: d.rev, text: book.textOf(r, d), at: d.editedAt };
+        return {
+          draftId: d.id,
+          rev: d.rev,
+          text: book.textOf(r, d),
+          at: d.editedAt,
+          ...destination(d.target, account),
+        };
       });
   };
   const page = (r: Reader, account: string): XLookedAnswer => {

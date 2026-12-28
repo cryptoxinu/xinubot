@@ -647,6 +647,49 @@ import XinuSync
   }
 
   #if os(macOS)
+    @Test func matchingRepliesNameThePostBeforeTheOwnerMarksOne() async throws {
+      let (demo, workspace) = try await open(.empty)
+      let other = XAnswered(postId: "13", author: mara.author, text: "And on Sunday?")
+      let text = "At noon.\u{200B}"
+      let texts = [text]
+      let bodies = [
+        Samples.onX(texts, replyTo: mara), Samples.onX(texts, replyTo: other),
+        Samples.onX(texts, was: XAnswered(postId: "14", author: "sam_acorn", text: "At one.")),
+        Samples.onX(texts), Samples.onX(texts),
+      ]
+      for (index, body) in bodies.enumerated() {
+        var item = try draft(body)
+        item.draftId = "drf_\(index)"
+        await demo.daemon.add(card: samples.card(.draft(item), id: "crd_\(index)"))
+      }
+      let model = XLookModel(
+        account: "acc_01JZ0000000000000000000009", stage: Stage(host: workspace, catalog: catalog))
+      await model.load()
+      let words = Heard(XLookContent(model: model)).words
+      let rows = words.filter { $0.contains(MarkedText.legible(text)) }
+      let drafts = try #require(model.seen?.drafts)
+      let destinations = [
+        "Reply to @mara_lind on post 12", "Reply to @mara_lind on post 13",
+        "Edit of post 14", "New post", "New post",
+      ]
+      #expect(rows.count == destinations.count)
+      for (index, row) in rows.enumerated() {
+        #expect(row.contains("Draft \(index + 1)") && row.contains("Revision 3"))
+        #expect(!row.contains("drf_") && !row.contains(mara.text) && !row.contains(other.text))
+      }
+      for (row, draft) in zip(rows, drafts) {
+        let time = Date(millis: draft.at).formatted(date: .abbreviated, time: .standard)
+        #expect(row.contains(time))
+      }
+      for (row, destination) in zip(rows, destinations) {
+        #expect(row.contains(destination))
+      }
+      model.mark("drf_1")
+      await model.areRight()
+      let cards = await demo.daemon.cards
+      #expect(cards.filter { $0.state == .resolved }.map(\.id) == ["crd_1"])
+    }
+
     @Test func theLookSeparatesRecentPostsFromDraftsBeforeConfirmation() async throws {
       let host = HarnessHost()
       let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
@@ -660,6 +703,7 @@ import XinuSync
       #expect(recent.upperBound <= post.lowerBound && post.upperBound <= drafts.lowerBound)
       #expect(first[..<recent.lowerBound].contains("X account @a"))
       var rest = first[drafts.upperBound...]
+      #expect(rest.contains("Destination unavailable") && !rest.contains("New post"))
       for part in ["drf_1", "Revision 4", "drf_2", "Revision 5"] {
         let match = try #require(rest.range(of: part))
         rest = rest[match.upperBound...]
@@ -960,8 +1004,14 @@ import XinuSync
           postId: "9", text: "The garden opens on Friday.", url: "https://x.com/a/status/9"),
         XNewestPost(postId: "8", text: "The roses are cut.", url: "https://x.com/a/status/8"),
       ],
-      drafts: ["The garden opens on Friday.", "Bring boots, the lower path is wet."].enumerated()
-        .map { XOpenDraft(draftId: "drf_\($0)", rev: 1, text: $1, at: 1) },
+      drafts: [
+        XOpenDraft(
+          draftId: "drf_0", rev: 1, text: "The garden opens on Friday.", at: 1_770_000_000_000,
+          newPost: true),
+        XOpenDraft(
+          draftId: "drf_1", rev: 1, text: "Bring boots, the lower path is wet.",
+          at: 1_770_000_060_000, replyTo: XReplyTo(postId: "12", author: "mara_lind")),
+      ],
       url: "https://x.com/a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))

@@ -241,7 +241,10 @@ test('x.review: matching replies identify their posts without copying the origin
   check(edit, { edits: own.id });
   check(post, { newPost: true });
   await review(tablet, x.account, confirm(page, [two]));
-  assert.deepEqual([one, two, edit, post].map((d) => x.card(d).state), ['open', 'sent', 'open', 'open']);
+  assert.deepEqual(
+    [one, two, edit, post].map((d) => x.card(d).state),
+    ['open', 'sent', 'open', 'open'],
+  );
   assert.equal(x.x.requests.length, before + 1);
 });
 
