@@ -1,4 +1,5 @@
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
+import { findRow } from '../../connections/rows.ts';
 import { requireFirstWords } from '../../bots/designer/opening.ts';
 import { registerSystemJob } from '../../engine/registry.ts';
 import type { DaemonModule } from '../../host.ts';

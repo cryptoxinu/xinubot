@@ -166,6 +166,10 @@ test('notes.changed_while_reading: a folder taken away while the Mac answers sta
   await allow(x, pending);
   const { text, ...note } = x.mac.notes[0] ?? assert.fail();
   await x.mac.answer({ askId, notes: [{ ...note, folderName: PLAIN.name, excerpt: text }] });
+  await until(() => x.mac.asked.at(-1)?.what === 'look', 'the new signature is proved after the search');
+  const proof = x.mac.asked.at(-1) ?? assert.fail();
+  assert.deepEqual([proof.accounts, proof.folders], [[CLOUD.id], [HOUSE.id]]);
+  await x.mac.answer({ askId: proof.askId, accounts: [CLOUD], folders: [HOUSE] });
   assert.doesNotMatch((await heard)[0] ?? '', /Packing list|A tent/);
 });
 
