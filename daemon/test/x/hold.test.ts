@@ -480,7 +480,10 @@ for (const startup of ['before', 'after'])
     if (startup === 'before') {
       const book = new Claims(systemClock);
       for (const id of first.history) {
-        assert.deepEqual(x.d.store.readTx((r) => book.versionsOf(r, id)), first.history);
+        assert.deepEqual(
+          x.d.store.readTx((r) => book.versionsOf(r, id)),
+          first.history,
+        );
       }
       return;
     }
