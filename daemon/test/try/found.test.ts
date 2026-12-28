@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, TryStatus } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { TryFolder, type TryNote } from '../../src/try/folder.ts';
+import type { TryOut } from '../../src/try/out.ts';
 import { until } from '../support/model-lab.ts';
 import { TRIES, copyOf, inTry, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { again, gone, used } from '../support/try-used.ts';
@@ -112,6 +113,36 @@ test('try.found: a late repeat of a request neither ends the next copy nor makes
   assert.deepEqual(await deleted(d, { id: id ?? '' }), { deleted: true });
   await tryIsGone(d);
 });
+
+for (const request of ['stale', 'repeated false', 'repeated true'])
+  test(`try.found: a ${request} delete leaves the replacement stopped`, async (t) => {
+    const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
+    const { id: first } = await tryOut(d);
+    assert.ok(first);
+    const original = { id: first, clientOpId: randomUUID() };
+    assert.deepEqual(await deleted(d, original), { deleted: true });
+    await tryIsGone(d);
+    assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
+
+    const { id } = await tryOut(d);
+    assert.ok(id && id !== first);
+    const late = { id: first, clientOpId: randomUUID() };
+    if (request === 'repeated false') assert.deepEqual(await deleted(d, late), { deleted: false });
+
+    // The host needed the memory. It is free again, but only the owner can start this copy again.
+    const own = d.host.port('tryOut') as TryOut;
+    own.short();
+    await until('the copy has stopped', () => own.status().fault === 'no_memory');
+    const stopped = await tryStatus(d.phone);
+    assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
+
+    const replay = request === 'repeated true';
+    assert.deepEqual(await deleted(d, replay ? original : late), { deleted: replay });
+    assert.deepEqual(await tryStatus(d.phone), stopped);
+    assert.deepEqual(await deleted(d, { id }), { deleted: true });
+    await tryIsGone(d);
+    await gone(d);
+  });
 
 /** One whose making stands still at the look for room number `at`, until `goesOn`. */
 async function halfMade(

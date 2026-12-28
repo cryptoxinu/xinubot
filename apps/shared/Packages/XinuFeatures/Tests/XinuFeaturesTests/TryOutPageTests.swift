@@ -117,6 +117,17 @@ import XinuVerify
     #expect(model.problem == nil)
   }
 
+  @Test func deletingAnAlreadyGoneCopyReportsNoReplacement() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.tries(on: FakeDaemon())
+    await model.read()
+    let asked = try #require(model.tryOut(nil)?.id)
+    await demo.daemon.endTryOut()
+    await model.deleteTryOut(asked)
+    #expect(model.problem == nil)
+    #expect(model.tryOut(nil)?.step == .make)
+  }
+
   @Test func eachFaultHasItsOwnWordsAndSaysThatTheBotsAreFine() throws {
     let faults: [TryFault] = [
       .noRoom, .noMemory, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
@@ -183,13 +194,18 @@ import XinuVerify
   @Test func oneThatStartsAgainKeepsWhatWasChosen() async throws {
     let (demo, model) = try await page()
     await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
-    await demo.daemon.endTryOut(
-      TryStatus(state: .stopped, id: "copy7", limitMicro: 1_000_000, model: false))
+    var copy = TryStatus(
+      state: .stopped, id: "copy7", limitMicro: 1_000_000, version: "1.1.0",
+      model: false, spentMicro: 120_000, fault: .fell)
+    await demo.daemon.endTryOut(copy)
     await model.read()
     #expect(model.tryOut(nil)?.step == .startAgain("copy7"))
     await model.startTryOut("copy7")
     #expect(model.problem == nil)
-    #expect(await demo.daemon.tryStatus.model == false)
+    #expect(model.tryOut(nil)?.id == "copy7")
+    copy.state = .on
+    copy.fault = nil
+    #expect(await demo.daemon.tryStatus == copy)
   }
 
   /// A new one begins at nothing spent, so nobody gets one who asked for the old.
