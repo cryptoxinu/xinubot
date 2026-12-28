@@ -129,6 +129,29 @@ function matchKept(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Br
   }
 }
 
+/** Before 0176 a purge kept only keys. A purge of an entire import can have many of those, but no
+ * opening aliases. The keys themselves outlive the messages in import_items. */
+function keyOnly(r: Reader, slots: Slot[]): Keys | undefined {
+  const keys = new Map<string, string>();
+  for (const { ids, byId, byPath } of slots) {
+    if (ids.length === 0) continue;
+    keys.set(shortOf(byPath), byPath);
+    if (byId !== null) keys.set(shortOf(byId), byId);
+  }
+  const row = r
+    .prepare(
+      `SELECT g.chat FROM imported_chats_gone g WHERE g.chat IN (SELECT value FROM json_each(?))
+         AND g.from_position = 0 AND g.to_position IS NULL AND NOT EXISTS (
+           SELECT 1 FROM imported_chats_gone a WHERE a.tombstone_id = g.tombstone_id AND a.chat <> g.chat
+             AND a.from_position = 0 AND a.to_position IS NULL AND NOT EXISTS (
+               SELECT 1 FROM import_items WHERE key >= a.chat AND key < a.chat || 'g'))
+       LIMIT 1`,
+    )
+    .get([JSON.stringify([...keys.keys()])]);
+  const key = keys.get(String(row?.['chat']));
+  return key === undefined ? undefined : { byId: null, byPath: key };
+}
+
 /** Put a removed branch back in its original slot when a sibling now comes first in the file. */
 export function matchBranches(
   r: Reader,
@@ -208,15 +231,19 @@ export function matchBranches(
     for (const slot of free) if (slot.ids.length > 0) free.delete(slot);
     matchKept(r, group, free, assigned);
     matchShorter(r, group, free, assigned);
+    // With no opening evidence an unmatched answer could be the removed one at any position.
+    // Route it through the actual barred key, never a fresh ordinal or the alternative path key.
+    const barred = assigned.size < group.length ? keyOnly(r, slots) : undefined;
     for (const slot of free) if (slot.marks.length > 0) free.delete(slot);
     for (const [index, branch] of group.entries()) {
+      if (barred !== undefined) break;
       const own = slots[index];
       if (!assigned.has(branch) && own !== undefined && free.delete(own)) assigned.set(branch, own);
     }
     const remaining = free.values();
     let ordinal = slots.length;
     for (const branch of group) {
-      const slot = assigned.get(branch) ?? remaining.next().value ?? next(first, ordinal++);
+      const slot = assigned.get(branch) ?? barred ?? remaining.next().value ?? next(first, ordinal++);
       branch.byId = slot.byId;
       branch.byPath = slot.byPath;
     }
