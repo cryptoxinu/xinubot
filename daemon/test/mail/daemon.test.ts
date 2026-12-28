@@ -151,7 +151,12 @@ for (const p of ['google', 'microsoft'] as const)
         const ref = { account, threadId: m.thread, messageId: m.id };
         // The service takes the change but does not carry it out until after the first looks.
         mails.before = (one) => {
-          if (one.method === 'GET') return Promise.resolve();
+          if (one.method === 'GET') {
+            // The first read after the write takes the whole retry window on the daemon's clock.
+            const previous = mails.asked.at(-2);
+            if (previous !== undefined && previous.method !== 'GET') d.later(31_000);
+            return Promise.resolve();
+          }
           if (reply === 'interrupted') mails.refuse({ status: 200, stall: 'cut', body: ' '.repeat(100) });
           else if (reply === 'same id')
             mails.refuse({
@@ -170,7 +175,7 @@ for (const p of ['google', 'microsoft'] as const)
         assert.deepEqual(state(), [['unconfirmed', null]]);
         assert.equal(run, 'outcome_unknown');
         assert.deepEqual([m.labels, m.folder], [[], 'inbox']);
-        if (reply === 'same id') {
+        if (p === 'microsoft' && op === 'archive' && reply === 'accepted') {
           m.folder = 'bin';
           const [row] = d.rows('SELECT id FROM actions');
           assert.equal((await d.host.port('effects').reconcile(String(row?.['id']))).state, 'unconfirmed');
@@ -281,7 +286,9 @@ test('daemon.mail_destination: undo waits for the inbox even when Graph echoes t
   );
   assert.equal(await d.ask(await d.thread(), 'Find and archive the offer.'), 'succeeded', heard(x));
   const notices = () =>
-    d.rows("SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body LIKE '%mail_%'");
+    d.rows(
+      "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' IN ('mail_archived','mail_back')",
+    );
   const [card] = notices();
   assert.ok(card);
   assert.equal(m.folder, 'archive');

@@ -83,6 +83,10 @@ test('daemon.calendar_proof: an accepted CalDAV exception with the old mark stay
     'RRULE:FREQ=DAILY;COUNT=5',
   ]);
   await connect('dav');
+  dav.before = () => {
+    if (dav.asked.at(-2)?.method === 'PUT') d.later(31_000);
+    return Promise.resolve();
+  };
   dav.refuse('PUT', { status: 202, headers: { etag: `"v${home.version}"` }, body: '' });
   next.push(
     () => use('calendar', 'list', { from: DAY, to: DAY }),

@@ -661,6 +661,14 @@ test('daemon.calendar_suite: beside a mail that works a calendar is added, and a
   assert.ok(all.includes('Theatre') && all.includes('drawer'), x.heard());
 });
 
+// The first read after the write takes the whole retry window on the daemon's clock.
+function delayFirstLook({ calendars, d }: CalendarDaemon): void {
+  calendars.before = () => {
+    if (calendars.asked.at(-2)?.method === 'PATCH') d.later(31_000);
+    return Promise.resolve();
+  };
+}
+
 for (const reply of ['cancelled', 'unchanged'])
   test(`daemon.calendar_proof: Google echoes a decline on a ${reply} invitation`, async (t) => {
     const x = await played(t);
@@ -668,6 +676,7 @@ for (const reply of ['cancelled', 'unchanged'])
     await x.calendar('google', sam);
     const guests = [{ address: sam.email, answer: 'none' as const }];
     calendars.book(sam).put({ title: 'Lunch', start: at('12:00'), by: DANA.address, guests });
+    delayFirstLook(x);
     let old = '';
     next.push(
       () => use('calendar', 'list', { from: DAY, to: DAY }),
@@ -694,7 +703,7 @@ for (const reply of ['cancelled', 'unchanged'])
   });
 
 for (const p of ['google', 'microsoft'] as const)
-  for (const reply of ['partial', 'absent'])
+  for (const reply of ['partial', 'absent', 'partial on lookup'])
     test(`daemon.calendar_proof: removing all guests needs a complete list, even on lookup: ${p} ${reply}`, async (t) => {
       const x = await played(t);
       const { d, calendars, next } = x;
@@ -706,6 +715,8 @@ for (const p of ['google', 'microsoft'] as const)
       );
       assert.equal(await d.ask(await d.thread(), 'Remove all guests from lunch.'), 'needs_owner', x.heard());
       let sent = false;
+      delayFirstLook(x);
+      calendars.losesNext = reply === 'partial on lookup';
       let complete = false;
       calendars.spoils = (one, body) => {
         if (one.method === 'PATCH') sent = true;
