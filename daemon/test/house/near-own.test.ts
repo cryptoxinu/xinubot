@@ -101,7 +101,7 @@ for (const older of [false, true])
     const d = ownDescription(but({ name: 'Desk: Lamp', origin: 'near:wled:Desk: Lamp' }));
     const current = textOfOwn(d, 'Desk: “Lamp”', older);
     const saved = current
-      .replace("announces itself as \"Desk 'Lamp'\"", 'announces itself as "Desk: “Lamp”"')
+      .replace('announces itself as "Desk \'Lamp\'"', 'announces itself as "Desk: “Lamp”"')
       .replace('name or number "Desk Lamp"', 'name or number "Desk: Lamp"')
       .replace('"Desk Lamp" is what', '"Desk: Lamp" is what');
     assert.match(saved, /announces itself as "Desk: “Lamp”"/);
