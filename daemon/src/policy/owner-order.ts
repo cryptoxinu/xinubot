@@ -5,6 +5,7 @@ import { changesCalendar } from './calendar-limits.ts';
 import { audienceNow } from './audience.ts';
 import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
 import { WHILE_CLOSED } from './closed-app.ts';
+import { isOwn } from './kinds.ts';
 import { isWithin } from './ordered-sum.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -95,13 +96,14 @@ export const mayGoByOrder = (c: Case): boolean => !isHelperGated(c.where);
 
 /**
  * What is read anew for each act, also where one order is for many: a page that was read on the way can have changed what is
- * done, though not which of the ordered pages is opened next.
+ * done. It cannot have changed which of the ordered pages is opened next, and what stays with the owner and can be taken back
+ * needs no second look: a job over twenty mails of theirs waits once at most.
  */
-export const isReadEach = (a: ProposedAction, isTainted: boolean): boolean =>
-  a.kept !== undefined ||
-  a.pays !== undefined ||
-  a.installs !== undefined ||
-  (isTainted && a.effect !== 'read');
+export const isReadEach = (c: Case): boolean => {
+  const { a } = c;
+  if ([a.kept, a.pays, a.installs, a.figures].some((x) => x !== undefined)) return true;
+  return a.labels.untrusted && a.effect !== 'read' && !(isOwn(c) && a.keepsEarlier === true);
+};
 
 // -- The act against the words
 
@@ -129,7 +131,8 @@ export function answerOf(c: Case): OrderAnswer {
   const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)));
   if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
   if (hasRefused(c, own.message) || (c.sends && isSent(c, own.message))) return NOT;
-  return { answer: 'ordered', message: own.message };
+  const figures = (c.a.figures ?? []).filter((x) => own.figures?.includes(x) === true);
+  return { answer: 'ordered', message: own.message, ...(figures.length === 0 ? {} : { figures }) };
 }
 
 /** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */
