@@ -46,6 +46,11 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
 export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: string) => boolean): void {
   const a = findRow(t, account);
   if (a?.kind !== 'slack') return;
+  // Read access has no entry in conversations, but can still have an opening time.
+  const opened = Object.entries(configOf(a).reopened ?? {});
+  const kept = opened.filter(([id]) => isThere(id));
+  if (kept.length !== opened.length)
+    changeRow(t, clock, account, { config: { reopened: Object.fromEntries(kept) } });
   for (const { id, access } of configOf(a).conversations ?? []) {
     if (access !== 'write' || isThere(id)) continue;
     setAccess(t, clock, account, id, 'read');

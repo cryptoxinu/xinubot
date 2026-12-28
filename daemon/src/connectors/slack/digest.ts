@@ -37,7 +37,7 @@ import {
 export const UNREAD_GATE = 'slack.unread';
 /** Of one digest: direct messages first. The others are named as not looked at. */
 const MOST_CONVERSATIONS = 400;
-/** A small inbox can lead every time. A larger one takes turns with channels, even on a short look. */
+/** A small inbox follows the longest-waiting conversation. Larger inboxes share the whole rotation. */
 const FIRST_DMS = 40;
 const PAGES = 10;
 /** A digest may wait for its turn at Slack, as nobody sits in front of it. The gate as a whole has five minutes. */
@@ -131,13 +131,15 @@ export class SlackUnread {
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
+      const refused = new Set<string>();
       if (!isWhole && channels !== null) {
         const missing = channels.filter((id) => !all.some((x) => x.id === id));
-        all.push(...(await this.#p.slack.byId(c, a, missing)));
+        all.push(...(await this.#p.slack.byId(c, a, missing, refused)));
       }
-      // Whatever is not reached this time keeps its place. The owner has left what a whole list does not name.
+      // A complete list or a direct lookup can establish departure. A refusal cannot.
       const there = new Set(all.map((x) => x.id));
-      const stays = ([id]: [string, unknown]): boolean => !isWhole || there.has(id);
+      const stays = ([id]: [string, unknown]): boolean =>
+        there.has(id) || refused.has(id) || (!isWhole && !channels?.includes(id));
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
@@ -147,6 +149,7 @@ export class SlackUnread {
           .map(([id, item]) => [id, { before: item.before }]),
       );
       starts = Object.fromEntries(Object.entries(before?.starts ?? {}).filter(stays));
+      for (const id of refused) starts[id] ??= before?.starts === undefined ? first : tsAt(i.now);
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
@@ -203,8 +206,8 @@ export class SlackUnread {
               ],
             });
           }
-        // One that Slack had no time for is the first of the next digest.
-        if (!isOver) lookedAt[of.id] = i.now;
+        // A slow or busy conversation has had a turn. Skipped ones have not.
+        lookedAt[of.id] = i.now;
         const now = after(known, done, i.now);
         if (now.covered.length + now.gaps.length > 0) ranges[of.id] = now;
         const read = news.flatMap((n) => n.covered ?? []);
@@ -223,10 +226,16 @@ export class SlackUnread {
     const { given, written, omitted } = built.cut;
     if (given.length + written.length + omitted === 0) {
       const quiet = { wake: false, state: state as unknown as JsonObject };
-      if (!incomplete && skipped === 0 && unreadable.length === 0 && state.olderThreads === undefined)
+      const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
+      if (
+        !incomplete &&
+        skipped === 0 &&
+        unreadable.length === 0 &&
+        state.olderThreads === undefined &&
+        gaps.length === 0
+      )
         return quiet;
       const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
-      const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
       const body = {
         title: 'Slack could only be checked in part',
         range: { from: atOf(first), to: i.now, gaps },
@@ -271,14 +280,16 @@ export class SlackUnread {
       const readable = all.filter(
         (x) => accessOf(r, now, x.id) !== 'none' && (channels === null || channels.includes(x.id)),
       );
-      const small = readable.filter((x) => x.kind.endsWith('dm')).length <= FIRST_DMS;
-      return readable.toSorted(
+      const waiting = readable.toSorted(
         (x, y) =>
-          (small ? Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')) : 0) ||
           (lookedAt[x.id] ?? 0) - (lookedAt[y.id] ?? 0) ||
           order[x.kind] - order[y.kind] ||
           (x.name < y.name ? -1 : 1),
       );
+      const [first, ...rest] = waiting;
+      const direct = (x: Conversation) => x.kind.endsWith('dm');
+      if (first === undefined || waiting.filter(direct).length > FIRST_DMS) return waiting;
+      return [first, ...rest.filter(direct), ...rest.filter((x) => !direct(x))];
     });
   }
 
@@ -332,7 +343,11 @@ export class SlackUnread {
         const ids = new Set(all.map((of) => of.id));
         if (!isWhole) {
           const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
-          for (const of of await slack.byId(c, a, missing)) ids.add(of.id);
+          const refused = new Set<string>();
+          for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
+          // No card may settle this range while its audience is still in doubt.
+          if (refused.size > 0)
+            throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
         }
         return ids;
       });
@@ -450,10 +465,12 @@ function contextOf(id: string, { cut, input }: Made): string {
   ].join(' ');
 }
 function rangeOf(state: State, given: { from: number; to: number }): { from: number; to: number } {
-  const from = Object.values(state.made)
-    .flat()
-    .map((r) => atOf(r.afterTs));
-  return from.length === 0 ? given : { from: Math.min(...from), to: state.at };
+  // The card clips gaps to this range. A burst can leave its oldest interval entirely unread.
+  const gaps = Object.values(state.ranges).flatMap((x) => x.gaps.filter((g) => g.why !== 'old_thread'));
+  const ranges = [...Object.values(state.made).flat(), ...gaps];
+  if (ranges.length === 0) return given;
+  const from = ranges.reduce((start, r) => Math.min(start, atOf(r.afterTs)), state.at);
+  return { from, to: state.at };
 }
 /** Whatever this digest does not speak of, in words of ours. Replies in old threads always belong to it: nothing tells of them. */
 function limitsOf(state: State, digest: SlackDigest, names: ReadonlyMap<string, string>): string[] {

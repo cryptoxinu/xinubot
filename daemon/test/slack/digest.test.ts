@@ -414,3 +414,63 @@ test('digest.departure: a confirmed departure removes cached items and fallback 
     /Former room/,
   );
 });
+
+test('digest.racing_replies: a later page cannot cover a new reply on a page already read', async (t) => {
+  const { x, account } = await ready(t);
+  const now = x.clock.now();
+  const old = x.there.say('C0TEAM', OWNER, 'Older', { at: now - 2 * DAY });
+  for (let n = 0; n < 200; n += 1) x.there.say('C0TEAM', OWNER, 'Earlier', { at: now - HOUR + n });
+  const recent = x.there.say('C0TEAM', OWNER, 'Recent', { at: now - MINUTE });
+  x.there.before = (method) => {
+    const args = x.there.asked.at(-1)?.args;
+    if (method === 'conversations.history' && args?.['channel'] === 'C0TEAM' && args['cursor']) {
+      x.there.mends();
+      x.there.say('C0TEAM', KIM, 'First', { at: now - 2000, thread: recent.ts });
+      x.there.say('C0TEAM', DANA, 'Second', { at: now - 1000, thread: old.ts });
+    }
+  };
+  const seen: string[] = [];
+  let state: Json = null;
+  for (let n = 0; n < 3; n += 1) {
+    const check = await unread(x, account, state);
+    state = check.state ?? null;
+    if (!check.wake) continue;
+    const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
+    seen.push(...digest.threads.flatMap((th) => th.unread.map((m) => m.text)));
+  }
+  assert.deepEqual(seen.sort(), ['First', 'Second']);
+});
+
+test('digest.uncertain: a refused membership check cannot settle or discard a cached digest', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  x.there.say('C82000', DANA, '<@U0SAM> Are you there?');
+  const { state } = await unread(x, account, null, { channels: ['C82000'] });
+  const run = runWith(x, state);
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/, times: 2 });
+  await assert.rejects(x.soon(x.slackPort.unread.checked(run, cardOf([]))), /Slack/);
+  await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))), /Slack/);
+  const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
+  assert.deepEqual(
+    digest.threads.map((th) => th.channelId),
+    ['C82000'],
+  );
+});
+
+test('digest.rejoin: a previous reopening no longer counts after departure with read access', async (t) => {
+  const { x, account } = await ready(t);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  const before = await unread(x, account);
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  const away = await unread(x, account, before.state ?? null);
+  x.there.say('C0TEAM', DANA, 'While away');
+  await x.clock.advance(MINUTE);
+  room.members.push(OWNER);
+  const back = await unread(x, account, away.state ?? null);
+  assert.equal(back.wake, false);
+  await x.clock.advance(MINUTE);
+  x.there.say('C0TEAM', DANA, 'Welcome back');
+  assert.equal((await unread(x, account, back.state ?? null)).wake, true);
+});

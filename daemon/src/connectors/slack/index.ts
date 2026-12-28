@@ -234,7 +234,10 @@ export class SlackConnector {
     });
     const own = configOf(a).workspaceId ?? '';
     const all = items.map((x) => conversationIn(x, own, true)).filter((x) => x.isMember && x.id !== '');
-    if (isWhole) this.#endLeft(a, new Set(all.map((x) => x.id)));
+    if (isWhole) {
+      const there = new Set(all.map((x) => x.id));
+      this.#endLeft(a, (id) => there.has(id));
+    }
     return { all, isWhole };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
@@ -245,15 +248,19 @@ export class SlackConnector {
     refused?: Set<string>,
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
+    const left = new Set<string>();
     for (const id of new Set(ids)) {
       try {
         const of = await this.conversation(c, a, id);
         if (of.isMember && !of.isArchived) found.push(of);
+        else left.add(id);
       } catch (e) {
         if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
         if (e.code === 'policy_blocked') refused?.add(id);
+        else left.add(id);
       }
     }
+    if (left.size > 0) this.#endLeft(a, (id) => !left.has(id));
     return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
@@ -520,10 +527,14 @@ export class SlackConnector {
     // As the row is now, and not as it was when the work began.
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
   }
-  #endLeft(a: Account, there: ReadonlySet<string>): void {
+  #endLeft(a: Account, isThere: (id: string) => boolean): void {
     const { store, clock } = this.#p;
-    const left = (configOf(a).conversations ?? []).some((x) => x.access === 'write' && !there.has(x.id));
-    if (left) store().tx((t) => endLeft(t, clock, a.id, (id) => there.has(id)));
+    const { conversations = [], reopened = {} } = configOf(a);
+    if (
+      conversations.some((x) => x.access === 'write' && !isThere(x.id)) ||
+      Object.keys(reopened).some((id) => !isThere(id))
+    )
+      store().tx((t) => endLeft(t, clock, a.id, isThere));
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {
