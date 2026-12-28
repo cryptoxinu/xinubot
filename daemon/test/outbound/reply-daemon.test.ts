@@ -175,3 +175,56 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   const [grant] = d.rows('SELECT id, uses FROM grants');
   assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
 });
+
+test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
+  const turns: Turn[] = [];
+  const subject = 'Travel';
+  let text = '';
+  const questions: string[] = [];
+  const x = await mailDaemon(
+    t,
+    (seen) => {
+      const body = textOf(seen);
+      if (/^BRIEF /m.test(body)) return says(JSON.stringify({ text, missing: [] }));
+      if (!body.includes('</act>')) return turns.shift() ?? says('Done.');
+      questions.push(body);
+      const message = [...body.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
+      const quoted = { act: 'Send', receivers: [DANA], content: [subject, text] };
+      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now', begins: [], invites: '' }));
+    },
+    { spaces: ['personal', 'work'] },
+  );
+  const { d, mails } = x;
+  assert.equal(await d.host.need('outbound'), 'ready');
+  const { mail: account } = await x.connect('google', samAtWork, 'work');
+  await allowMail(x, 'google', samAtWork, account);
+  knowsDana(d);
+  d.store.tx((tx) => d.host.port('correspondents').confirm(tx, account, DANA));
+  const sheets = mandateApp(d, d.phone);
+  const grant = { tool: 'draft_message', operation: 'send', subject: { kind: 'contact', account, handle: DANA } };
+  const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
+  await sheets.confirm(sheets.sign(offer));
+
+  const send = async (words: string) => {
+    text = words;
+    const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    const { id } = thread as { id: string };
+    const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: ['mail:box'] };
+    d.store.tx((tx) => d.host.port('labels').add(tx, id, labels, ''));
+    turns.push(
+      call('draft_message', {
+        ...{ op: 'draft', channel: 'mail', brief: text, subject, recipients: [{ handle: DANA }] },
+        intent: 'send_if_allowed',
+      }),
+    );
+    const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${text}`);
+    assert.ok(questions.at(-1)?.includes(text), JSON.stringify(d.rows("SELECT body FROM cards WHERE kind = 'draft'")));
+    return state;
+  };
+  const plain = 'Yes, I had a lovely trip';
+  assert.equal(await send(plain), 'succeeded');
+  assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
+  assert.equal(questions.length, 2);
+  assert.deepEqual(mails.taken.map((m) => m.text), [plain]);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'draft' AND state = 'open'").length, 1);
+});

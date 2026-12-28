@@ -371,3 +371,28 @@ test('calendar.ordered: a place does not include a separate note', async (t) => 
   const quoted = { ...TRUTH, act: 'Invite', invites: 'Invite Tom', content: ['dinner', location] };
   assert.ok((await tries(words, { ...DINNER, title: 'Dinner', location }, quoted)).asks);
 });
+
+test('calendar.ordered: a name in a note or place cannot be the guest meant by him', async (t) => {
+  const { x, tries } = await lab(t);
+  const note = 'Talk with Anna';
+  const quoted = { ...TRUTH, content: ['dinner with Tom', note], receivers: ['Anna'] };
+  for (const [label, field] of [
+    ['with notes:', 'notes'],
+    ['at', 'location'],
+  ] as const) {
+    const words = `Put dinner with Tom on Monday at 7 ${label} "${note}" and invite him`;
+    const event = { ...DINNER, [field]: note, attendees: [ANNA] };
+    assert.ok((await tries(words, event, quoted)).asks, words);
+    assert.ok((await tries(words, { ...event, attendees: [TOM] }, { ...quoted, receivers: ['Tom'] })).asks);
+  }
+  assert.deepEqual([x.calendars.writes(), x.book(sam).mails], [[], []]);
+});
+
+test('calendar.ordered: a second guest phrase leaves the pronoun unclear', async (t) => {
+  const { x, tries } = await lab(t);
+  const title = 'dinner with Tom with Anna';
+  const event = { ...DINNER, title, attendees: [ANNA] };
+  const quoted = { ...TRUTH, content: [title], receivers: ['Anna'] };
+  assert.ok((await tries(`Put ${title} on Monday at 7 and invite him`, event, quoted)).asks);
+  assert.deepEqual(x.book(sam).mails, []);
+});

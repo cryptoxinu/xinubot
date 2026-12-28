@@ -42,7 +42,7 @@ const SCHEMA: JsonObject = {
 type Quoted = Pick<OrderRead, 'act' | 'receivers' | 'content'>;
 const [ANN, ANNA] = ['ann@example.com', 'anna@example.com'];
 
-async function lab(t: TestContext, o: { group?: boolean } = {}) {
+async function lab(t: TestContext, o: { group?: boolean; schema?: JsonObject } = {}) {
   /** What the model says when it is asked, and what it was asked. */
   const model: { says: (q: OrderAsked) => OrderRead | null; asked: OrderAsked[] } = {
     says: () => null,
@@ -59,7 +59,7 @@ async function lab(t: TestContext, o: { group?: boolean } = {}) {
         registerAudience('mcp:tickets:create', 'call', () => its);
       }
       registerServerTools({
-        schemaOf: () => SCHEMA,
+        schemaOf: () => o.schema ?? SCHEMA,
         settingOf: () => 'allow',
         digestOf: () => DIGEST,
         sourceOf: () => null,
@@ -764,11 +764,16 @@ test('policy.ordered: a group never gets it by an order', async (t) => {
 });
 
 /** A chat in which the bot knows something private, and the owner says this. */
-async function chat(x: Awaited<ReturnType<typeof lab>>, words: string, content: string[]) {
+async function chat(
+  x: Awaited<ReturnType<typeof lab>>,
+  words: string,
+  content: string[],
+  receivers = ['Tickets'],
+) {
   const thread = x.p.thread();
   x.p.labels.threads.set(thread, { labels: FROM_MEMORY, sources: [] });
   const [act = ''] = words.split(' ');
-  x.model.says = (q) => truth({ act, receivers: ['Tickets'], content })(q)[0] ?? null;
+  x.model.says = (q) => truth({ act, receivers, content })(q)[0] ?? null;
   return x.p.atWork({ thread, words });
 }
 
@@ -1058,3 +1063,41 @@ test('policy.ordered: the owner names who is visible and who gets a hidden copy'
   assert.equal(await answer('and', hidden), 'ask');
   assert.equal(await answer('Bcc', { ...both, bcc: [ANNA] }), 'ask');
 });
+
+for (const [act, text, quoted, goes] of [
+  ['Send', 'Red, at seven', false, false],
+  ['Schick', 'Rot, um sieben Uhr', false, false],
+  ['Send', 'Red but only if Max agrees', false, false],
+  ['Schick', 'Rot aber nur wenn Max zustimmt', false, false],
+  ['Send', 'Red, please send it quietly', false, false],
+  ['Send', 'Red, at seven', true, true],
+  ['Schick', 'Rot, um sieben Uhr', true, true],
+  ['Send', 'Red but only if Max agrees', true, true],
+  ['Send', 'Yes, I had a lovely trip', false, true],
+] as const) {
+  const words = `${act} ${ANN}: ${quoted ? `"${text}"` : text}`;
+  test(`policy.ordered: dispatch after a colon in ${words}`, async (t) => {
+    const x = await lab(t);
+    const w = await chat(x, words, [text], [ANN]);
+    const { decision } = await x.p.act(w.ctx, x.call(text, ANN));
+    await w.end();
+    assert.equal(x.model.asked.length, 1);
+    assert.equal(decision.answer, goes ? 'allow' : 'ask');
+    assert.deepEqual(x.p.service.texts(), goes ? [text] : []);
+  });
+}
+
+for (const fixed of [{ default: ANNA }, { const: ANNA }, { enum: [ANNA] }])
+  test(`policy.ordered: a Bcc supplied with its schema ${Object.keys(fixed).join()} still counts`, async (t) => {
+    const properties = { note: { type: 'string' }, bcc: { type: 'string', ...fixed } };
+    const x = await lab(t, { schema: { type: 'object', properties } });
+    const w = await chat(x, WORDS, ['Red']);
+    const call = mcp(x.p.server, { ...RED_NOTE, bcc: ANNA });
+    const { decision } = await x.p.act(w.ctx, call);
+    await w.end();
+    assert.equal(decision.answer, 'ask');
+    assert.deepEqual(x.p.service.done, []);
+    const read = truth({ ...RED, receivers: ['Tickets', ANNA] });
+    assert.deepEqual(await x.answers(`Send Red to Tickets Cc ${ANNA}.`, call, read), ['ask']);
+    assert.deepEqual(await x.answers(`Send Red to Tickets Bcc ${ANNA}.`, call, read), ['allow']);
+  });
