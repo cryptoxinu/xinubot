@@ -662,7 +662,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
   async function fillDeletes(a: JsonObject, ctx: ToolContext): Promise<boolean> {
     const slug = textOf(a['collection']);
     const other = o.keepers.ifThere(slug)?.replaces(slug);
-    if (other == null || read((r) => countRows(r, { space: ctx.space, slug: other })) === 0) return false;
+    if (other == null || read((r) => staysInside(r, ctx.threadId))) return false;
+    if (read((r) => countRows(r, { space: ctx.space, slug: other })) === 0) return false;
     const file = await readFill(a, ctx);
     if (file.fault !== undefined) return false;
     return o.store().tx((r) => {
