@@ -14,12 +14,14 @@ import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { GuestNode } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
-import { type Holder, NAMES, Names } from './names.ts';
+import { type Holder, Names } from './names.ts';
 import { macId } from './source.ts';
 
 /** Where a file lies on its way, below `run/`. Xinu Host knows the place by itself, and a message only names the file. */
 export const HANDS = 'mac-files';
 const RUN = /^run_[0-9A-Z]{26}$/;
+/** What `randomUUID` gives: the name of a file on its way. */
+const HAND = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const NAME_BYTES = 255;
 const PIECE = 1024 * 1024;
 /** Beginning of a file, for its kind. */
@@ -72,6 +74,7 @@ export const isPlainName = (name: string): boolean =>
   name === name.trim() &&
   Buffer.byteLength(name) <= NAME_BYTES;
 
+const notThere = (): XinuError => new XinuError('not_found', 'there is no such file for this run');
 const badName = (): XinuError =>
   new XinuError('invalid_argument', 'this is no name of a file in the folder Xinu of the Mac');
 const gone = (): XinuError => new XinuError('node_offline', "the bot's Mac is not awake");
@@ -108,11 +111,14 @@ export class GuestFiles {
   cut(by: 'owner' | 'away'): void {
     for (const cut of this.#cuts) cut(by);
   }
-  /** What an earlier process has left on its way. */
-  async tidy(): Promise<void> {
+  /** What an earlier process has left on its way. The first file may be on its way before it is asked for this. */
+  tidy(): Promise<void> {
+    return this.#next(() => this.#clear());
+  }
+  async #clear(): Promise<void> {
     const left = await readdir(this.#hands).catch(() => []);
     for (const name of left)
-      if (name !== NAMES) await rm(join(this.#hands, name), { recursive: true, force: true });
+      if (HAND.test(name)) await rm(join(this.#hands, name), { recursive: true, force: true });
   }
 
   list(o: GuestOrder): Promise<GuestFolder> {
@@ -139,14 +145,21 @@ export class GuestFiles {
             this.#act(cutOff, async (attempt, isOn) => {
               const { files } = await this.#look(attempt, who);
               // What it may not see is not there for it.
-              if (!files.some((f) => f.name === name))
-                throw new XinuError('not_found', 'there is no such file for this run');
+              if (!files.some((f) => f.name === name)) throw notThere();
               if (!isOn()) throw gone();
               return sent(this.#p.node.fetch(attempt, name, hand, most));
             }),
           );
           if (said.bytes > most) throw tooLarge();
+          this.#stillHolds(who);
+          const may = await this.#names.may(who, name);
+          // A run for one device alone was inside meanwhile, and these are not the bytes of before.
+          if (may === 'no' || (may !== 'yes' && may.onlyIf !== said.sha256)) {
+            await this.#names.changed(who, name);
+            throw notThere();
+          }
           const file = await this.#keep(path, { ...allowance.place(o.runId, 'mac'), name, most, said });
+          await this.#names.got(who, name, { bytes: file.size, sha256: file.sha256 });
           return { ...file, labels: labelsOf(who.space) };
         }),
       );
@@ -171,7 +184,13 @@ export class GuestFiles {
         await gate.agentAct(gen, () =>
           this.#act(isUnknown, (attempt) => sent(this.#p.node.lay(attempt, file.name, hand, whole))),
         );
-        await this.#names.laid(who, file.name);
+        // It lies there, whoever holds the Mac by now, and it is this run's.
+        await this.#names.laid(who, file.name, whole);
+        try {
+          this.#stillHolds(who);
+        } catch {
+          throw isUnknown('away');
+        }
       });
     });
   }
@@ -179,10 +198,7 @@ export class GuestFiles {
   async #look(attempt: number, who: Holder): Promise<Pick<GuestFolder, 'files' | 'others'>> {
     const all = await this.#p.node.files(attempt);
     const plain = all.filter((e: VmFileEntry) => e.kind === 'file' && isPlainName(e.name));
-    const seen = await this.#names.seen(
-      who,
-      plain.map((e) => e.name),
-    );
+    const seen = await this.#names.seen(who, plain);
     return {
       files: plain.filter((e) => seen.has(e.name)).map(({ name, bytes }) => ({ name, bytes })),
       others: all.length - plain.length,
@@ -218,6 +234,11 @@ export class GuestFiles {
         throw new XinuError('conflict', 'this run does not hold the Mac');
       return { runId, space: there, lease: String(lease['id']) };
     });
+  }
+  /** A file may take minutes, and a run may end or lose the Mac meanwhile. Then nothing of it is that run's any more. */
+  #stillHolds(who: Holder): void {
+    if (this.#holder(who.runId, who.space).lease !== who.lease)
+      throw new XinuError('conflict', 'this run does not hold the Mac any more');
   }
   /**
    * One act in the guest. It holds up a rest and an end, and `cut` ends the waiting for it. Its answer counts only while the
@@ -271,7 +292,7 @@ export class GuestFiles {
       return call;
     };
     // Only one is on its way at a time.
-    await this.tidy();
+    await this.#clear();
     await mkdir(this.#hands, { recursive: true, mode: 0o700 });
     try {
       return await work({ hand, path, sent });

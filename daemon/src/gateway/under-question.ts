@@ -64,6 +64,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/confirm': 'refused',
   'POST /mandates/{id}/shrink': 'named',
   'POST /mandates/{id}/stop': 'named',
+  // Nothing takes a call back.
+  'POST /calls/{id}/sign': 'refused',
   'POST /pause': 'named',
   'POST /resume': 'refused',
   'POST /host/readiness/{id}/leave': 'refused',
@@ -111,6 +113,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
+  'POST /vault/throw-away': 'refused',
   'POST /vault/save': 'refused',
   'POST /vault/setup': 'refused',
   'POST /vault/device': 'refused',
@@ -118,6 +121,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/ask': 'refused',
   'POST /vault/locks': 'refused',
   'POST /vault/rekey': 'refused',
+  'POST /vault/show': 'refused',
   'POST /secrets/vault': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
   'POST /trackers/{space}/{slug}/records': 'refused',

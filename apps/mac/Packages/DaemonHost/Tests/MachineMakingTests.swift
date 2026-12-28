@@ -41,10 +41,12 @@ extension MachineBench {
     let making = b.making()
     await b.begun()
     let orders = try await b.orders()
-    guard case .make(4, let folder, let size, "/kit.cdr", let login)? = orders.first else {
+    guard case .make(4, let folder, let size, let diskBytes, "/kit.cdr", let login)? = orders.first
+    else {
       Issue.record("another order: \(orders)")
       return
     }
+    #expect(diskBytes == 53_687_091_200, "without a volume of its own it is the least")
     #expect(folder == Disk.path(b.guest.root) && size == GuestSize(memoryMb: 4096, cpus: 2))
     #expect(b.around.logins.withLock { $0 } == ["personal": login.password])
     #expect(b.roles == ["machine"])
@@ -98,6 +100,34 @@ extension MachineBench {
     b.launcher.last.end(DaemonExit(code: nil))
     #expect(try await making.value == .made(os: "27.1"))
     #expect(b.around.logins.withLock { $0["personal"] != nil } && b.guest.isMade)
+  }
+
+  @Test("one that was whole when it was killed gets its last steps, now or after the next start")
+  func killedAtTheLastStep() async throws {
+    func cut(_ b: MachineBench) throws {
+      // Everything is made and named `.new-live`, and the folder of the copies is there.
+      _ = try makeGuest("personal", in: b.scratch.url)
+      try FileManager.default.moveItem(at: b.guest.live, to: b.guest.fresh)
+      let copies = b.guest.folder(of: .setup).deletingLastPathComponent()
+      try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+    }
+    let b = try MachineBench(hasGuest: false)
+    let making = b.making()
+    await b.begun()
+    try cut(b)
+    await b.leaves()
+    #expect(try await making.value == .made(os: "27.1"))
+    #expect(b.guest.isMade && b.guest.kept == [.setup])
+    #expect(b.around.logins.withLock { $0["personal"] != nil })
+    // The whole Mac went down with it. The next try finds a guest that stands, and makes no second one.
+    let next = try MachineBench(hasGuest: false)
+    next.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 0) }
+    next.around.logins.withLock { $0 = ["personal": "kept"] }
+    try cut(next)
+    #expect(await code { _ = try await next.making().value } == .conflict)
+    #expect(next.guest.isMade && next.guest.kept == [.setup] && next.launcher.count == 0)
+    #expect(try await next.facts().guestSpace == "personal")
+    #expect(next.around.logins.withLock { $0 } == ["personal": "kept"])
   }
 
   @Test(

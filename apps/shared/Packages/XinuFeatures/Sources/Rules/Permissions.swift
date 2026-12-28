@@ -58,7 +58,9 @@ struct PermissionWords: Equatable {
       return grant.uses == 0 ? "\(most)." : "\(most), used \(grant.uses) so far."
     }
     lines = [
-      "\(place.prefix(1).uppercased() + place.dropFirst()), in \(Words.space(signed.space)).",
+      // The account begins a line of its own, so that its address is not broken in two.
+      "\(place.prefix(1).uppercased() + place.dropFirst()), in \(Words.space(signed.space))."
+        .replacing(", from ", with: "\nFrom "),
       Self.end(grant.notAfter, isTask: signed.scope == .task, now), uses,
       signed.coversTainted ? GrantWords.sentence(.tainted) + "." : nil,
       signed.coversDisclosure ? GrantWords.sentence(.disclosure) + "." : nil,

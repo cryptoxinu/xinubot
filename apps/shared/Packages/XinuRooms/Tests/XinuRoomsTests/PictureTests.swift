@@ -19,10 +19,11 @@ import XinuSync
   }
 
   private func check(
-    _ view: some View, _ name: String, _ size: DynamicTypeSize = .large, width: CGFloat = Self.page
+    _ view: some View, _ name: String, _ size: DynamicTypeSize = .large, width: CGFloat = Self.page,
+    hasMenu: Bool = false
   ) {
     let largest = size == .large ? "" : "-largest"
-    expectAlike(LookPicture.check(view, name + largest, width: width, size: size))
+    expectAlike(LookPicture.check(view, name + largest, width: width, size: size, hasMenu: hasMenu))
   }
 
   /// A house that has been read once and is followed by nobody.
@@ -150,7 +151,7 @@ import XinuSync
         Hairline()
       }
     }
-    check(sheets.padding(Space.page), "held-speaker", size, width: 393)
+    check(sheets.padding(Space.page), "held-speaker", size, width: 393, hasMenu: true)
   }
 
   // MARK: Adding

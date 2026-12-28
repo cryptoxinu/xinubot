@@ -26,6 +26,7 @@ const GOOD: HostReading = {
   restartsAfterPowerCut: true,
   installsUpdates: false,
   clockOffMs: -30_000,
+  clockWaits: null,
   loginDoorOpen: true,
 };
 const UNREAD: HostReading = {
@@ -36,6 +37,7 @@ const UNREAD: HostReading = {
   restartsAfterPowerCut: null,
   installsUpdates: null,
   clockOffMs: null,
+  clockWaits: 'first',
   loginDoorOpen: null,
 };
 /** One reading for each setting that is wrong. */
@@ -205,4 +207,19 @@ test('readiness.decide: whether macOS installs updates comes from the check that
     [false, true, null],
   );
   assert.equal(installsUpdates([{ check: 'filevault', state: 'ok' }]), null);
+});
+
+test('readiness.decide: a Mac on a UPS hears how full that is, and nothing of a battery it does not have', () => {
+  const lab = new Lab();
+  const of = (onMains: boolean, battery: number | null): string => {
+    lab.look({ power: { onMains, battery, isUps: true } }, NOT_MEASURED);
+    return lab.row('battery').state;
+  };
+  assert.equal(of(true, 100), 'right');
+  assert.match(lab.row('battery').detail, /^This Mac has a UPS, which is at 100 percent\.$/);
+  assert.doesNotMatch(lab.row('lid').detail, /On its battery/, 'its lid is no matter of a UPS');
+  assert.equal(of(false, 19), 'wrong');
+  assert.match(lab.row('mains').detail, /^This Mac runs on its UPS\./);
+  assert.equal(of(false, null), 'unknown');
+  assert.match(lab.row('battery').detail, /a UPS, and how full it is cannot be read/);
 });
