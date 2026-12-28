@@ -2,6 +2,7 @@ import { changeRow, findRow } from '../../connections/rows.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { NOTES_KEYS, type NotesScope, notesIn, notesKey, scopeIn } from '../../policy/notes-items.ts';
+import { visible } from '../../policy/odd-characters.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../../policy/registries.ts';
 import { signedItem } from '../../policy/signed-items.ts';
 import type { Clock } from '../../ports.ts';
@@ -12,6 +13,21 @@ export const APPLE_NOTES = 'apple_notes';
 /** Which notes the owner has signed for this account. Null: none, and nothing is asked of any Mac. */
 export const signedScope = (r: Reader, account: string): NotesScope | null =>
   scopeIn(signedItem(r, 'thing_setting', notesKey(account)));
+
+/** Two connections can both be called Notes, even on the same Mac. */
+function called(r: Reader, key: string): string | undefined {
+  const id = notesIn(key);
+  if (id === null) return undefined;
+  const row = findRow(r, id);
+  if (row === null) return undefined;
+  const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
+  const space = row.space.slice(0, 1).toUpperCase() + row.space.slice(1);
+  const name = `the Notes connection ${quote(row.label)} in ${space}`;
+  const scope = signedScope(r, id);
+  if (scope === null) return name;
+  const accounts = scope.accounts.map((a) => quote(a.name)).join(', ');
+  return `${name} (${accounts} on the Mac ${quote(scope.mac.name)})`;
+}
 
 /** The Notes accounts on this Mac already used by another connection, including choices on the same sheet. */
 export function accountsOfOthers(
@@ -55,7 +71,7 @@ export function registerNotesSigning(
   beforeStage: (item: ChangedItem) => Promise<void>,
   signed: (account: string) => void,
 ): void {
-  onPolicyChange('thing_setting', { check, beforeStage }, NOTES_KEYS);
+  onPolicyChange('thing_setting', { check, beforeStage, called }, NOTES_KEYS);
   onPolicyConfirm('thing_setting', NOTES_KEYS, (t, item) => {
     const { key, value } = item as unknown as ChangedItem;
     const [account, scope] = [notesIn(key), scopeIn(value)];
