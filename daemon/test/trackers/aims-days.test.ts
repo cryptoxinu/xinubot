@@ -66,6 +66,7 @@ test('aims.days: one that begins anew counts from the first day of its week, fro
 
 for (const [until, words] of [
   ['in:1 month', 'this year'],
+  ['in:2 weeks', 'in twenty two weeks'],
   ['in:3 months', 'in three weeks'],
   ['next_month', 'this month'],
 ] as const) {

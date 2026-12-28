@@ -294,8 +294,9 @@ const WEEKLY: JsonObject = {
   words: { number: '3', time: 'a week until Sunday' },
 };
 
-for (const [name, args] of [
+for (const [name, args, words = 'Read 20 books this year'] of [
   ['part of a number', { goal: 2, words: { number: '2' } }],
+  ['part of a spoken number', { goal: 2, words: { number: 'two' } }, 'Read twenty two books'],
   ['a different period', { until: 'next_month', words: { number: '20', time: 'this year' } }],
   ['an unsaid recurrence', { every: 'week', words: { number: '20', time: 'books' } }],
 ] as const) {
@@ -303,7 +304,7 @@ for (const [name, args] of [
     const d = await aimDay(t, '2027-01-04');
     d.tracker('books', BOOKS);
     const base = { collection: 'books', counts: 'entries', goal: 20 };
-    await d.tells('Read 20 books this year', aim({ ...base, ...args }));
+    await d.tells(words, aim({ ...base, ...args }));
     assert.deepEqual(d.aims(), []);
     assert.deepEqual(d.heard('aim_set'), []);
   });
