@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// After a restore or a new value: what was on "Always", and one Face ID that turns it on again just as the owner had signed it.
+/// After a restore or a new value, the owner can keep asking for one item or renew “Always” for the checked ones.
 public enum VaultTurnOn: Surface {
   public static let id = "vault.turn_on"
   public static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View
@@ -33,15 +33,18 @@ private struct TurnOnSheet: View {
     VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
   }
   private var picked: [VaultItem] {
-    items.filter { !unticked.contains($0.id) && !left.contains($0.id) }
+    items.filter {
+      $0.lastSigned != nil && !unticked.contains($0.id) && !left.contains($0.id)
+    }
   }
 
   var body: some View {
     FittedSheet(id: VaultTurnOn.id) {
       TurnOnView(
         items: items, left: left, unticked: unticked, why: why, problem: problem,
-        name: { slug in bots.first { $0.slug == slug }?.name ?? slug }
+        name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking
       ) { item in unticked.formSymmetricDifference([item]) }
+      .disabled(isBusy || desk?.content.opens != true)
     } foot: { _ in
       if desk?.content.opens == true, !items.isEmpty {
         Pill(
@@ -51,20 +54,37 @@ private struct TurnOnSheet: View {
         .disabled(isBusy || picked.isEmpty).padding(.top, Space.page)
       }
     }
+    .onChange(of: items.isEmpty) { _, empty in
+      if empty { dismiss() }
+    }
   }
 
   private func turnOn() {
-    guard let desk, !isBusy else { return }
-    (isBusy, problem) = (true, nil)
     let all = picked
+    guard !all.isEmpty else { return }
+    decide { desk in
+      let changed = try await desk.turnOn(
+        all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again.")
+      left.formUnion(changed)
+    }
+  }
+
+  private func keepAsking(_ item: VaultItem) {
+    decide { desk in
+      try await desk.keepAsking(item)
+      // Until the list catches up, “Turn on again” must leave this one alone.
+      unticked.insert(item.id)
+    }
+  }
+
+  private func decide(_ act: @escaping @MainActor (VaultDesk) async throws -> Void) {
+    guard let desk, desk.content.opens, !isBusy else { return }
+    (isBusy, problem) = (true, nil)
     Task {
       defer { isBusy = false }
-      do {
-        left = Set(
-          try await desk.turnOn(
-            all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again."))
-        if items.isEmpty { dismiss() }
-      } catch WorkspaceError.notSigned {} catch { problem = Words.problem(error) }
+      do { try await act(desk) } catch WorkspaceError.notSigned {} catch {
+        problem = Words.problem(error)
+      }
     }
   }
 }
@@ -76,6 +96,7 @@ struct TurnOnView: View {
   var why = VaultCall.Why.restore
   var problem: String?
   let name: (Slug) -> String
+  let keepAsking: (VaultItem) -> Void
   let tick: (ItemId) -> Void
   @Environment(\.dynamicTypeSize) private var letters
 
@@ -84,7 +105,7 @@ struct TurnOnView: View {
   /// All that is signed again: each bot and each place by name (VK-7).
   static func line(_ item: VaultItem, _ name: (Slug) -> String) -> String {
     guard let signed = item.lastSigned else {
-      return "Nobody knows any more what you had allowed. Choose again on its page."
+      return "Nobody knows any more what you had allowed. You can set up “Always” on its page."
     }
     let bots = signed.everyBot ? ["Every bot, later ones too"] : signed.bots.map(name)
     let places = signed.places.map(VaultWords.name)
@@ -102,12 +123,23 @@ struct TurnOnView: View {
     VStack(alignment: .leading, spacing: Space.l) {
       CardHead(
         Text("Turn on “Always” again?"),
-        line: Text(verbatim: "\(why.line(items.count)) This puts back what you had allowed."))
+        line: Text(verbatim: "\(why.line(items.count)) Only checked items go back to “Always”."))
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("turn_on.problem")
       }
-      ForEach(items, id: \.id) { row($0) }
+      ForEach(items, id: \.id) { item in
+        VStack(alignment: .leading, spacing: Space.s) {
+          row(item)
+          if item.choice == .ask {
+            Pill(
+              "Keep “Ask me”", symbol: Compat.isPhone ? "faceid" : "touchid", .pale,
+              id: "turn_on.ask.\(item.id)"
+            ) { keepAsking(item) }
+            .accessibilityLabel(Text(verbatim: "Keep “Ask me” for \(item.title)"))
+          }
+        }
+      }
     }
   }
 

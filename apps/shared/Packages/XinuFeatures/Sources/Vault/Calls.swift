@@ -99,7 +99,7 @@ enum VaultCall: Equatable, Identifiable {
       )
     case .turnOn(let count, let why):
       (
-        "\(TurnOnView.counted(count)) had “Always”", why.line(count), "Turn on again",
+        "\(TurnOnView.counted(count)) had “Always”", why.line(count), "Review",
         "arrow.uturn.backward"
       )
     case .paper:

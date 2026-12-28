@@ -252,7 +252,10 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     for index in items.indices { items[index].choice = .ask }
     expectAlike(
       "turn-on", size,
-      TurnOnView(items: items, left: [], unticked: [items[1].id], name: \.capitalized) { _ in })
+      TurnOnView(
+        items: items, left: [], unticked: [items[1].id], name: \.capitalized,
+        keepAsking: { _ in }
+      ) { _ in })
   }
 
   @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {

@@ -47,9 +47,18 @@ final class Chooser {
   }
 
   func pick(_ choice: VaultChoice) {
+    guard !isBusy else { return }
     guard choice != inForce.choice else {
-      // The tap goes through while it is closing: the owner sees that it does not hold yet.
-      if isClosing, !asks { send(inForce) } else { back() }
+      // Returning from a preview only cancels it, even when the item has a reminder.
+      guard !asks else { return back() }
+      if choice == .ask, desk.content.wereAlways.contains(id) {
+        send(inForce, keepingAsk: true)
+      } else if isClosing {
+        // The tap goes through while it is closing: the owner sees that it does not hold yet.
+        send(inForce)
+      } else {
+        back()
+      }
       return
     }
     var next = shown
@@ -167,15 +176,19 @@ final class Chooser {
   /// Said only while "Always" is being picked.
   var risk: String? { shown.choice == .always ? item.flatMap(VaultWords.risk) : nil }
 
-  private func send(_ next: VaultWish) {
+  private func send(_ next: VaultWish, keepingAsk: Bool = false) {
     guard let item, !isBusy else { return }
-    isBusy = true
+    (isBusy, problem) = (true, nil)
     Task {
       defer { isBusy = false }
       do {
-        try await desk.choose(
-          next, for: item, former: former,
-          reason: VaultWords.plain(VaultWords.sentence(item.kind, next, all: true, name: name)))
+        if keepingAsk {
+          try await desk.keepAsking(item)
+        } else {
+          try await desk.choose(
+            next, for: item, former: former,
+            reason: VaultWords.plain(VaultWords.sentence(item.kind, next, all: true, name: name)))
+        }
         (wish, former) = (nil, nil)
       } catch WorkspaceError.notSigned {
         // The owner closed the prompt. What they picked stays to be allowed.

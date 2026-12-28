@@ -384,6 +384,21 @@ public final class VaultDesk {
 
   // MARK: The choice
 
+  /// Confirming a reminder signs the choice as it stands. Never try an unsigned change first:
+  /// a newer choice may have reached the Mac while the reminder was on screen.
+  public func keepAsking(_ item: VaultItem) async throws {
+    guard let workspace else { throw VaultProblem.needsLink }
+    func stillWaiting() -> Bool {
+      item.choice == .ask && content.wereAlways.contains(item.id) && self.item(item.id) == item
+    }
+    guard stillWaiting() else { throw VaultProblem.changed }
+    let signed = try await workspace.sign(
+      body(VaultWish(of: item), item, hostWrap: nil),
+      reason: "Keep “Ask me” for \(item.title) and clear its reminder.")
+    guard stillWaiting() else { throw VaultProblem.changed }
+    try await sendChoice(item, ["authority": workspace.json(signed)])
+  }
+
   /// What lets bots do more is signed, and holds at the Mac before it returns. The rest needs no face, and while Xinu
   /// Host does not answer the item is `closing`. `former`: the other name of the item that the owner was shown.
   public func choose(
