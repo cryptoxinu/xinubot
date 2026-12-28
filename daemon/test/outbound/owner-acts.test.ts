@@ -152,7 +152,8 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   x.script.drop();
   // In a chat of its own, as a second mail for the same request is a copy of the first.
   const last = await x.mail(IF_ALLOWED, { said: LATER });
-  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1], x.card(last).body.notSent);
+  const why = String(x.card(last).body.notSent);
+  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1], why);
 });
 
 test('owner.rewrite: only after a word of the owner may a bot write over them, and it never sends that itself', async (t) => {
@@ -262,7 +263,7 @@ for (const [name, answer, said, pointed, state] of [
     x.writes('The budget is $50k, and the plan stands.');
     const asked = answers(t, x, answer, undefined, pointed === undefined ? undefined : [...pointed]);
     const d = await x.mail({ ...IF_ALLOWED, brief: 'the budget is $50k, and the plan stands' }, { said });
-    assert.deepEqual([d.state, uses(x)], [state, state === 'sent' ? 1 : 0], x.card(d).body.notSent);
+    assert.deepEqual([d.state, uses(x)], [state, state === 'sent' ? 1 : 0], String(x.card(d).body.notSent));
     assert.deepEqual(
       asked.map((a) => a.figures),
       [['$50k']],
