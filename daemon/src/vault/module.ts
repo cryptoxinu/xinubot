@@ -34,6 +34,7 @@ import {
 import { lostAnswer, openHere } from './lost.ts';
 import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
+import { reconcileReminders } from './restore.ts';
 import { inParts } from './sealing.ts';
 import {
   dropDevice,
@@ -571,6 +572,7 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     reconcile(h) {
       const redactor = h.port('redactor');
       for (const words of h.store.readTx((r) => [...keptWords(r), ...keptInFiles(r)])) redactor.keep(words);
+      h.store.tx(reconcileReminders);
       return Promise.resolve();
     },
     async work(h) {
