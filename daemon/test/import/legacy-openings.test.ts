@@ -222,6 +222,26 @@ test('chats.legacy: a unique restored answer continues beyond its own blank afte
   assert.deepEqual(history(y), [...saved, [blank, 4, 'Tomorrow?']]);
 });
 
+for (const first of ['Dusk.', 'Noon.']) {
+  test(`chats.legacy: only the restored answer continues in a mixed file starting with ${first}`, async (t) => {
+    const { x, root, blank } = await restoredAnswer(t);
+    const dusk = ['Dusk.', 'Which pier?', 'North pier.'];
+    const noon = ['Noon.', 'Which beach?', 'East beach.'];
+    writeFileSync(join(root, path), first === 'Dusk.' ? file(dusk, noon) : file(noon, dusk));
+    await bringAgain(x, { root });
+    assert.deepEqual(
+      x.d
+        .rows('SELECT chat, position, text FROM imported_chats ORDER BY position')
+        .map((r) => [r['chat'], r['position'], r['text']]),
+      [
+        [blank, 0, question],
+        [blank, 1, 'Dusk.'],
+        [blank, 3, 'North pier.'],
+      ],
+    );
+  });
+}
+
 test('chats.legacy: competing extensions of a restored answer stay out in either order', async (t) => {
   const { x, root } = await restoredAnswer(t);
   const north = ['Dusk.', 'Which pier?', 'North pier.'];
@@ -242,13 +262,19 @@ test('chats.legacy: competing extensions of a restored answer stay out in either
 
 test('chats.legacy: identical saved answers cannot identify which one continued', async (t) => {
   const { x, root } = await restoredAnswer(t, 2);
-  writeFileSync(join(root, path), file(['Dusk.'], ['Dusk.'], ['Dusk.', 'Which pier?', 'North pier.']));
-  const { id, report } = await x.bring({ root });
-  const item = report.items.find((i) => i.source === path);
-  assert.ok(item);
-  assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
-  assert.equal((await x.list(id)).conversations, undefined);
-  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
+  const north = ['Dusk.', 'Which pier?', 'North pier.'];
+  for (const answers of [
+    [['Dusk.'], ['Dusk.'], north],
+    [north, ['Dusk.'], ['Dusk.']],
+  ]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id, report } = await x.bring({ root });
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
+    assert.equal((await x.list(id)).conversations, undefined);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
+  }
 });
 
 test('chats.legacy: a restored digest ending before the blank leaves a different answer out', async (t) => {
