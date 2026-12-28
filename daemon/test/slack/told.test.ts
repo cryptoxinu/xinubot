@@ -174,14 +174,15 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
   assert.deepEqual(there.writes(), []);
 });
 
-for (const prior of ['first', 'later']) {
+for (const prior of ['first', 'later', 'gate']) {
   test(`digest.untold_departure: a ${prior} run without a card retires only the former room`, async (t) => {
     const { d, there, account, next, gathers, reads } = await digestRun(t);
-    if (prior === 'later') assert.equal(await gathers(), 'gated_out');
+    if (prior !== 'first') assert.equal(await gathers(), 'gated_out');
     const room = there.rooms.get('C0TEAM') ?? assert.fail();
     there.say(room.id, DANA, '<@U0SAM> Former room');
     const direct = there.say('D0DANA', DANA, 'Still unread');
     const plan = there.say('C0PLAN', DANA, '<@U0SAM> Keep this too');
+    if (prior === 'gate') room.members = [DANA];
     next.push(
       {
         get events() {
