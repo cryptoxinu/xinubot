@@ -86,9 +86,11 @@ interface AtWork {
   isScript: boolean;
   ended: PromiseWithResolvers<void>;
 }
-/** A firing of which nobody could say whether it still holds. Since when stands in its row. */
+/** A firing of which nobody could say whether it still holds, or whose code has no sandbox. Since when stands in its row. */
 interface Unknown {
   until: number;
+  /** What the owner is told who starts it by hand meanwhile. */
+  why: string;
   times: number;
   /** Retiring a firing can leave the same head row, even with a different key. */
   keys: readonly string[];
@@ -461,8 +463,7 @@ export class Scheduler {
     if (unknown !== undefined) {
       if (all.length !== unknown.keys.length || all.some((x, i) => x.key !== unknown.keys[i]))
         this.#unknown.delete(o.id);
-      else if (now < unknown.until)
-        return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
+      else if (now < unknown.until) return { go: false, again: unknown.until, why: unknown.why };
     }
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
@@ -476,6 +477,11 @@ export class Scheduler {
       }
     }
     if (!isManual && tooLate(a, dueAt, ownerZone(t), now)) {
+      // Nobody is asked whether a time still holds, so what has waited here had no sandbox.
+      if (a.trigger.kind === 'cron' && all.some((x) => x.unknownSince !== undefined)) {
+        this.#outcomes.withoutSandbox(t, { s, a, all });
+        return { go: false };
+      }
       const gone = skip('missed');
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
@@ -585,22 +591,36 @@ export class Scheduler {
     t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([occurrence]);
   }
 
-  /** Nobody could say whether it holds. It keeps its place, so what comes meanwhile is one with it. */
-  #notKnown(f: Fired, occurrence: string): void {
+  /** Nobody could say whether it holds, or its code has no sandbox. It keeps its place, so what comes meanwhile is one with it. */
+  #notYet(f: Fired, occurrence: string, noSandbox: boolean): void {
     const waits = this.#p.store().tx((t) => {
       if (readOccurrence(t, occurrence).state !== 'due') return false;
       const s = findAutomation(t, f.s);
       // Of one that somebody stopped meanwhile nothing is told.
       const isOn = s?.enabled === true && s.holds.length === 0;
-      if (isOn && !this.#outcomes.notKnown(t, { ...f, s })) return false;
+      if (isOn) {
+        const now = { ...f, s };
+        if (!(noSandbox ? this.#outcomes.noSandbox(t, now) : this.#outcomes.notKnown(t, now))) return false;
+      }
       this.#giveBack(t, occurrence);
       return true;
     });
-    if (!waits) return void this.#unknown.delete(occurrence);
+    if (!waits) {
+      this.#unknown.delete(occurrence);
+      // A model may have it now.
+      const threadId = this.#p
+        .store()
+        .readTx((r) =>
+          readOccurrence(r, occurrence).state === 'running' ? findAutomation(r, f.s)?.threadId : null,
+        );
+      if (threadId != null) this.#p.notify(threadId);
+      return;
+    }
     // Less and less often.
     const { times } = this.#unknown.get(occurrence) ?? { times: 0 };
     const until = this.#p.clock.now() + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
-    this.#unknown.set(occurrence, { until, times: times + 1, keys: f.all.map((o) => o.key) });
+    const why = noSandbox ? NO_SANDBOX : NO_ANSWER;
+    this.#unknown.set(occurrence, { until, why, times: times + 1, keys: f.all.map((o) => o.key) });
   }
 
   async #do(asked: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
@@ -620,7 +640,7 @@ export class Scheduler {
     }
     if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
     const { f, found } = batch;
-    if (found.is === 'unknown') return this.#notKnown(f, occurrence);
+    if (found.is === 'unknown') return this.#notYet(f, occurrence, 'noSandbox' in found);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
     const threadId = store.tx((t) => {
@@ -707,6 +727,8 @@ function hasBegun(r: Reader, o: Occurrence): boolean {
   if (run !== null) return run.generation > 0;
   return o.startedAt !== undefined && o.state !== 'skipped';
 }
+const NO_ANSWER = 'Its check gave no answer. It is asked again soon.';
+const NO_SANDBOX = 'The sandbox for its code is off for now. It is tried again soon.';
 const CHANGED_SINCE = 'It has changed since you tapped, so it did not start.';
 
 /** Work for one time. A reminder of one time comes late, and says so itself (rule 51). */
