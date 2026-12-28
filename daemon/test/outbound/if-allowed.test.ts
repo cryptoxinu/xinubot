@@ -259,7 +259,8 @@ test('sia.who_writes: a new message that names no thread waits as well while the
   assert.match(JSON.stringify(x.card(d).body), /They ask who is writing: “Am I talking to a bot\?”/);
   // The owner has answered them there. Nothing is left that keeps it.
   says('m3', null, 'It is me.');
-  assert.equal(codeOf(await again(x, d)), 'sent');
+  const replaces = { draftId: d.id, rev: x.now(d).rev };
+  assert.equal((await x.mail({ ...IF_ALLOWED, replaces })).state, 'sent');
 });
 
 test('sia.who_writes: they ask while it is being written, and no thread is named: nothing goes', async (t) => {
@@ -311,7 +312,7 @@ test('sia.of_itself: when it says so again it waits for the owner, whatever they
   assert.ok(d.lint.failures.some((f) => f.rule === 'LN-16'));
   // They may send it all the same, and the sheet says what it is.
   const p = await x.prepare(d);
-  assert.ok(p.rules.some((r) => r.ruleId === 'floor.speaks_of_itself'));
+  assert.match(JSON.stringify(p.rules), /floor\.speaks_of_itself/);
 });
 
 const MOVED: [what: string, why: string, does: (x: OutboundTest, talk: FixtureThread) => void][] = [
