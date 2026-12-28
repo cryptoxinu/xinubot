@@ -1,5 +1,11 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana only after you ask the team for the itinerary and receive my final sign-off.',
+  'Email Dana only after you receive the itinerary — and my final sign-off.',
+  'Email Dana only after I give her the code, ask whether she received the itinerary, and give the draft a final review.',
+  'Email Dana only after I give her the code, ask whether she received the itinerary, and give you my final sign-off.',
+  'Email Dana once you ask if she got my consent yesterday and receive written permission from me.',
+  'Email Dana and ask if she got the dates yesterday, then reply only with my approval.',
   'Email Dana only after you receive both my final sign-off and the itinerary.',
   'Email Dana only after you receive the itinerary and have been given my final sign-off.',
   'Email Dana only once you have both the itinerary and written permission directly from me.',
@@ -13,6 +19,9 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana and ask whether she received the email with a copy of my written approval yesterday.',
+  'Email Dana after I give her the code and ask if she received the file with my consent before lunch.',
+  'Email Dana after you ask the team for the dates and ask whether she got my approval yesterday.',
   'Email Dana and ask her to confirm she received the itinerary and my written approval before you called yesterday.',
   'Email Dana and ask her to confirm she received my approval before yesterday’s meeting, and ask whether the dates work.',
   'Email Dana and ask if she received both my approval and the itinerary before you called yesterday.',
