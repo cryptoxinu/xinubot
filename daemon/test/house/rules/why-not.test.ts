@@ -85,7 +85,7 @@ test('house.why_not: a start that did nothing says which condition was not met, 
   const motion = { sensor: prt(SENSOR), what: 'motion' as const, value: true };
   await l.on('Quiet hall', {
     when: motion,
-    onlyIf: [{ part: prt(FISH), ability: 'power', is: 'off' }],
+    onlyIf: [{ state: prt(FISH), ability: 'power', is: 'off' }],
     do: [OFF],
   });
   const moves = (on: boolean) => l.tells(SENSOR, 'sensor', { motion: on, temperature: 205 });
@@ -111,9 +111,11 @@ test('house.why_not: a start that did nothing says which condition was not met, 
 test('house.why_not: what another talk alone may see is not told here, and a thing without a routine is said to have none', async (t) => {
   const l = await lab(t);
   assert.match(l.asks(WHY)?.line ?? '', /^No routine of yours is there to turn off .*hall light\.$/i);
-  const hidden = l.privateTalk(l.enrolled('The other phone'));
+  const hidden = l.privateTalk(l.b.phone.deviceId);
   await l.on('Surprise party', LEAVING, undefined, hidden);
-  assert.match(l.asks(WHY)?.line ?? '', /^No routine of yours is there to turn off /);
+  const said = l.asks(WHY)?.line ?? '';
+  assert.match(said, /^Another routine is there to turn off .*, and this chat does not show it\.$/);
+  assert.doesNotMatch(said, /Surprise|home/);
   assert.match(l.asks(WHY, hidden)?.line ?? '', /^“Surprise party” /);
   assert.equal(l.asks('Why did surprise party not run?'), null);
   for (const words of ['why is the sky not blue', "why didn't the shop open"])
