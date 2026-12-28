@@ -399,14 +399,18 @@ export class Ledger {
     this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
+  /** The same value if already known, otherwise the newest side in this scope. */
+  matching(r: Reader, f: NewFact): Fact | null {
+    return this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
+  }
   /** Whether this is among what holds of its key, also as one of two values that nobody has settled. */
   isKnown(r: Reader, f: NewFact): boolean {
-    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
+    const there = this.matching(r, f);
     return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value);
   }
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
   against(r: Reader, f: NewFact): Fact | null {
-    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f) ?? this.#ofOwner(r, f);
+    const there = this.matching(r, f) ?? this.#ofOwner(r, f);
     return there === null || this.isHidden(r, there.id) || this.same(r, there.value, f.value) ? null : there;
   }
 
