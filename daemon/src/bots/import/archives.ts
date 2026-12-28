@@ -2,7 +2,9 @@ import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
-import { countedIn, keysIn } from './chats/counted.ts';
+import { namesByKey, namesOf } from './chats/begins.ts';
+import { chatsOf as chatsIn, countedIn } from './chats/counted.ts';
+import { shortOf } from './chats/gone.ts';
 import { forgetInput, handedIn } from './handed.ts';
 import type { ImportReport, ReportItem } from './types.ts';
 
@@ -111,15 +113,17 @@ function askedFor(r: Reader, refs: readonly string[]): string[] {
   return [...new Set([...named, ...written].map((x) => String(x['id'])))];
 }
 
-/** The conversations of which these refs take something away. */
-const chatsOf = (r: Reader, refs: readonly string[]): Set<string> =>
-  new Set([
+/** The conversations of which these refs take something away, by all of their short names. */
+function chatsOf(r: Reader, refs: readonly string[]): Set<string> {
+  const chats = [
     ...refs.flatMap((ref) => (ref.startsWith(OLD_CHAT) ? [ref.slice(OLD_CHAT.length)] : [])),
     ...r
       .prepare(`SELECT DISTINCT chat FROM imported_chats WHERE id IN ${REFS} OR import_id IN ${REFS}`)
       .all([JSON.stringify(refs)])
       .map((x) => String(x['chat'])),
-  ]);
+  ].map(shortOf);
+  return new Set([...namesByKey(r, chats)].flat(2));
+}
 /**
  * The archives that hold one of these conversations, also when it is here from an earlier import: the first look has
  * written down all that is in one. Of an archive that was only looked at for the owner nobody has, so it goes as well.
@@ -131,7 +135,8 @@ function archivesHolding(r: Reader, blobs: Blobs, chats: ReadonlySet<string>): s
     const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
     if (handed === null || handed.input['dryRun'] === true) return true;
     const counted = countedIn(handed.more ?? {});
-    return counted !== null && keysIn(counted).some((key) => chats.has(key));
+    const space = handed.input['space'];
+    return counted !== null && chatsIn(counted).some((c) => namesOf(r, c, space).some((n) => chats.has(n)));
   };
   return r
     .prepare('SELECT archive, source_blob FROM imports WHERE archive IS NOT NULL')

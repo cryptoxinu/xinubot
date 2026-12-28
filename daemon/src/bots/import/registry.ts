@@ -8,6 +8,8 @@ import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { fillArchives, settleArchives } from './archives.ts';
+import { recoverReports } from './chats/earlier-reports.ts';
+import { forgetNames } from './chats/names.ts';
 import { type Handed, forgetInput, putInput } from './handed.ts';
 import { dropParts, savedOf, withParts } from './parts.ts';
 
@@ -18,8 +20,8 @@ export interface ImportJob {
   /** What this program has written beside the body: by `prepare`, or by the import that this one follows. */
   more: JsonObject;
   /**
-   * Writes what the owner sees of it. `also`: after that, in the same transaction. `keepsInput`: another import of the
-   * same thing can follow, so what names it stays, with this beside it.
+   * Writes what the owner sees. In the same transaction, `also` can then queue a proposal and set its id on the
+   * report. With `keepsInput` another import of the same thing can follow, so what names it stays, with this beside it.
    */
   report(
     r: JsonObject,
@@ -169,6 +171,22 @@ export class Imports implements Importers {
     return id;
   }
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
+    const found = this.#stored(r, id);
+    if (found.kind !== 'folder') return found;
+    // Keep the purge marks in storage. The list and the report need only the words they describe.
+    const { card, earlierKeys, ...report } = found.report;
+    void [card, earlierKeys];
+    const items = report['items'];
+    if (Array.isArray(items))
+      report['items'] = items.map((item) => {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
+        const { talks, of, chats, ...line } = item;
+        void [talks, of, chats];
+        return line;
+      });
+    return { ...found, report };
+  }
+  #stored(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: JsonObject } {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
@@ -196,10 +214,8 @@ export class Imports implements Importers {
   }
   /** Writes more into the report of one that is over. */
   note(t: Tx, id: string, more: JsonObject): void {
-    const { report } = this.read(t, id);
-    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
-      ...[JSON.stringify({ ...(report as JsonObject), ...more }), id],
-    ]);
+    const { report } = this.#stored(t, id);
+    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify({ ...report, ...more }), id]);
     dropParts(t, id);
   }
 
@@ -216,6 +232,7 @@ export class Imports implements Importers {
     const { store, blobs, log } = this.#o;
     try {
       store().tx((t) => {
+        if (recoverReports(t, blobs())) forgetNames(t, blobs());
         fillArchives(t, blobs());
         settleArchives(t, blobs());
       });
@@ -347,7 +364,17 @@ export class Imports implements Importers {
           ...[JSON.stringify(value), state, id],
         ]);
         if (state !== 'reading') dropParts(t, id);
+        const before = r['proposalId'];
         also?.(t);
+        const proposalId = r['proposalId'];
+        if (typeof proposalId === 'string' && proposalId !== before) {
+          // The offer needs the stored report first. Preserve any changes made to that row by the callback.
+          const patch = this.#o.redactor().redactJson({ proposalId }, 'store', { thread: null });
+          t.prepare('UPDATE imports SET report = json_patch(report, ?) WHERE id = ?').run([
+            JSON.stringify(patch.value),
+            id,
+          ]);
+        }
         if (importer?.readOnce !== true || state === 'reading') return;
         forgetInput(t, this.#o.blobs(), id);
         if (keepsInput !== undefined && handed !== null) {
