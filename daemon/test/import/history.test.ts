@@ -64,31 +64,41 @@ test('import.history: a reused folder with different untimed sessions keeps both
 });
 
 test('chats.history: reports and file cards made before 0176 lose a removed file name', async (t) => {
-  const x = await importStart(t);
-  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const before = await importStart(t);
+  await before.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   const root = oldFolder(t, { 'sessions/Zorvelin.jsonl': talkOf(3) });
-  const list = await x.bring({ root });
-  const kept = await x.keepChats(list.id);
-  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  const list = await before.bring({ root });
+  const kept = await before.keepChats(list.id);
+  const [row] = before.d.rows('SELECT DISTINCT chat FROM imported_chats');
   assert.ok(row);
   const otherRoot = oldFolder(t, { 'sessions/Marinel.jsonl': talkOf(3, 'the yard') });
-  const otherList = await x.bring({ root: otherRoot });
+  const otherList = await before.bring({ root: otherRoot });
   // The old writer rendered the same Markdown but saved neither file membership nor the file card id.
-  x.d.store.tx((tx) => {
+  before.d.store.tx((tx) => {
     tx.prepare('UPDATE import_items SET said_begins = NULL').run([]);
     tx.prepare(
       "UPDATE imports SET known_by = NULL, report = json_remove(report, '$.card', '$.items[0].talks', '$.items[0].of')",
     ).run([]);
   });
-  assert.ok(isKept(x, 'Zorvelin').length > 0);
+  assert.ok(isKept(before, 'Zorvelin').length > 0);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  assert.equal(x.count("SELECT count(*) FROM imports WHERE report ->> '$.card' IS NOT NULL"), 2);
+  assert.doesNotMatch(JSON.stringify(await x.d.phone.call('GET', '/imports/' + list.id)), /earlierKeys/);
   await purge(x, 'och:' + String(row['chat']));
   for (const { id } of [list, kept])
     assert.doesNotMatch(JSON.stringify(await x.d.phone.call('GET', '/imports/' + id)), /Zorvelin/);
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
   assert.match(JSON.stringify(await x.d.phone.call('GET', '/imports/' + otherList.id)), /Marinel/);
-  assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'file'"), 2);
+  const [file] = x.d.rows("SELECT report ->> '$.card' AS card FROM imports WHERE id = ?", list.id);
+  const card = String(file?.['card']);
+  const files = () =>
+    x.count("SELECT count(*) FROM cards WHERE kind = 'file' AND body ->> '$.blob' IS NOT NULL");
+  assert.equal(files(), 2);
   await purge(x, list.id);
-  assert.equal(x.count("SELECT count(*) FROM cards WHERE kind = 'file'"), 1);
+  const purged = "SELECT count(*) FROM cards WHERE id = ? AND body ->> '$.purged' IS NOT NULL";
+  assert.equal(x.count(purged, card), 1);
+  assert.equal(files(), 1);
 });
 
 test('chats.history: a mixed file loses just the renamed alias in its count and report notes', async (t) => {

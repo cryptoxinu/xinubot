@@ -104,6 +104,8 @@ export interface ImportReport {
   bySkip: Partial<Record<SkipReason, number>>;
   found: FoundCounts;
   chats?: ChatSum;
+  /** For a report predating per-file marks, all conversation keys attributable to the import. */
+  earlierKeys?: string[];
   /** The card with this report as a file. */
   card?: string;
   /** Why an import that had asked for something could not go on. */

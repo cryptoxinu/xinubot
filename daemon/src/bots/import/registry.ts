@@ -174,8 +174,8 @@ export class Imports implements Importers {
     const found = this.#stored(r, id);
     if (found.kind !== 'folder') return found;
     // Keep the purge marks in storage. The list and the report need only the words they describe.
-    const { card, ...report } = found.report;
-    void card;
+    const { card, earlierKeys, ...report } = found.report;
+    void [card, earlierKeys];
     const items = report['items'];
     if (Array.isArray(items))
       report['items'] = items.map((item) => {

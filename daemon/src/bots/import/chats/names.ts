@@ -36,13 +36,18 @@ const SINCE = `min(i.created_at, ifnull((SELECT min(l.created_at) FROM imports l
   OR EXISTS (SELECT 1 FROM json_each(l.report, '$.chatsWere') w WHERE w.value = i.id)), i.created_at)) AS since`;
 type IsGone = (talks: Talks) => boolean;
 /** Whether all of the conversations of a file are gone, and something of that happened since then. */
-function goneSince(gone: ReadonlyMap<string, number>, since: number, isAllGone = false): IsGone {
+function goneSince(
+  gone: ReadonlyMap<string, number>,
+  since: number,
+  isAllGone = false,
+  earlierKeys: string[] = [],
+): IsGone {
   const all = new Set(gone.keys());
   const later = new Set([...gone].filter(([, at]) => at >= since).map(([name]) => name));
-  return (talks) =>
-    talks === 'many'
-      ? isAllGone
-      : talks.length > 0 && talks.every((x) => isOneOf(all, x)) && talks.some((x) => isOneOf(later, x));
+  const removed = (talks: string[]): boolean =>
+    talks.length > 0 && talks.every((x) => isOneOf(all, x)) && talks.some((x) => isOneOf(later, x));
+  const whole = isAllGone || removed(earlierKeys);
+  return (talks) => (talks === 'many' ? whole : removed(talks));
 }
 
 /** Without what these conversations were called. */
@@ -86,7 +91,7 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean };
-    const isGone = goneSince(gone, Number(since), was.chatsGone === true);
+    const isGone = goneSince(gone, Number(since), was.chatsGone === true, was.earlierKeys);
     const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone));
     if (items.every((i, n) => i === was.items[n])) continue;
     const now = { ...was, items };
