@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Read, TWO, accept, importFolder, lab, readImport, shown, skill, waiting } from '../extensions/support.ts';
+import {
+  type Read,
+  TWO,
+  accept,
+  importFolder,
+  lab,
+  readImport,
+  shown,
+  skill,
+  waiting,
+} from '../extensions/support.ts';
 
 test('import.report: each install, update and return has its own stored proposal to sign', async (t) => {
   const x = await lab(t);

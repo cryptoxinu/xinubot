@@ -85,7 +85,8 @@ test('chats.names: the file name leaves both reports and the card when its last 
   const root = oldFolder(t, { ['sessions/2026-05-02 ' + name + '.md']: transcript });
   const first = await x.bring({ root });
   const kept = await x.keepChats(first.id);
-  const cards = () => x.count("SELECT count(*) FROM cards WHERE kind = 'file' AND body ->> '$.blob' IS NOT NULL");
+  const cards = () =>
+    x.count("SELECT count(*) FROM cards WHERE kind = 'file' AND body ->> '$.blob' IS NOT NULL");
   assert.ok(cards() > 0);
   assert.ok(isKept(x, name).length > 0);
   const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
@@ -180,7 +181,9 @@ test('chats.names: purging the import removes its report file and the card that 
   const root = oldFolder(t, { 'sessions/2026-05-02 Zorvelin.md': transcript });
   const { id } = await x.bring({ root });
   const cards = () =>
-    x.count("SELECT count(*) FROM cards WHERE kind = 'file' AND body ->> '$.blob' IS NOT NULL OR body ->> '$.code' = 'import_list'");
+    x.count(
+      "SELECT count(*) FROM cards WHERE kind = 'file' AND body ->> '$.blob' IS NOT NULL OR body ->> '$.code' = 'import_list'",
+    );
   assert.equal(cards(), 2);
   assert.ok(isKept(x, 'Zorvelin').length > 0);
   await purge(x, id);
