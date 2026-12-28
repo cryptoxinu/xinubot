@@ -44,8 +44,8 @@ export function appleMessagesModule(): DaemonModule {
   return {
     name: 'apple-messages',
     core: false,
-    requires: ['policy', 'toolRegistry', 'redactor', 'helper', 'handoffs', 'people'],
-    wants: ['connections', 'refusedSearches'],
+    requires: ['policy', 'toolRegistry', 'redactor', 'helper', 'handoffs'],
+    wants: ['connections', 'refusedSearches', 'people'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -57,7 +57,7 @@ export function appleMessagesModule(): DaemonModule {
       registerConnection(textDescriptor(texts));
 
       const tool = textsTool({
-        ...{ store, texts, mask, people: () => h.port('people') },
+        ...{ store, texts, mask, people: () => h.optional('people') },
         refused: () => h.port('refusedSearches'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));

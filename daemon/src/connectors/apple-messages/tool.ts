@@ -3,6 +3,7 @@ import type { Account } from '../../connections/types.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { People, Person } from '../../memory/people.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Store } from '../../store/index.ts';
 import {
@@ -75,7 +76,8 @@ export interface TextToolParts {
   store: () => Store;
   texts: TextConnector;
   mask: MaskSecrets;
-  people: () => People;
+  /** Null while the part that knows them does not work: then only a number, an address or a chat says who is meant. */
+  people: () => People | null;
   /** A question that was not answered is asked nowhere else. */
   refused: () => { refuse(runId: string, account: string, query: string, reason?: string): void };
 }
@@ -108,11 +110,13 @@ export function textsTool(p: TextToolParts): Tool {
     if (/^\+?[\d\s()./\u00a0-]+$/.test(asked)) return alone([phone?.value ?? asked]);
     if (asked.includes('@')) return alone([asked]);
     const where = { space: ctx.space };
-    const found = p.store().readTx((r) => p.people().find(r, where, asked));
-    const meant =
-      found.length < 2
-        ? found
-        : p.store().readTx((r) => p.people().narrow(r, where, found, { channel: isReachable }));
+    const people = p.people();
+    if (people === null)
+      throw new XinuError('not_found', 'names cannot be looked up now. Ask for their number');
+    const meant = p.store().readTx((r) => {
+      const found = people.find(r, where, asked);
+      return found.length < 2 ? found : people.narrow(r, where, found, { channel: isReachable });
+    });
     const [one, ...more] = meant;
     if (one === undefined)
       throw new XinuError('not_found', 'nobody of that name is known here. Ask for their number');
@@ -293,14 +297,13 @@ export function textsTool(p: TextToolParts): Tool {
   };
 }
 
-/** Only the owner can say who is meant, so their numbers stand beside the names. */
+/** Their ids alone: a model reads an error without the labels that names and numbers have, and `contacts.get` gives both. */
 const severalMeant = (asked: string, all: readonly Person[]): XinuError =>
-  new XinuError('ambiguous_target', `"${asked}" can mean more than one person. Ask the owner which`, {
-    options: all.map((x) => ({
-      ...{ person: x.entityId, name: x.name },
-      handles: x.handles.map((h) => h.value).filter(isReachable),
-    })),
-  });
+  new XinuError(
+    'ambiguous_target',
+    `"${outsideName(asked)}" can mean more than one person: ${all.map((x) => x.entityId).join(', ')}. ` +
+      'Look at them with contacts.get and ask the owner which',
+  );
 /** With an offset as it is written, else as a clock of the owner says it. A day begins at midnight. */
 function timeOf(text: string, zone: string, field: string): number {
   const given = text.trim();

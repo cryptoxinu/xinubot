@@ -1,5 +1,6 @@
 import type { NotRead, TextMessage } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 import { peopleOf } from '../../voices/relations.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { normal } from './members.ts';
@@ -23,7 +24,7 @@ const KINDS: Record<NotRead['kind'], string> = {
 /** What a text says, without secrets, and what came with it in its place: named, and never opened (R-122). */
 export function wordsOf(m: Pick<TextMessage, 'text' | 'notRead'>, mask: MaskSecrets): string {
   const files = m.notRead.map(({ kind, name }) => {
-    const called = name === undefined || kind === 'voice_note' ? '' : ` "${name}"`;
+    const called = name === undefined || kind === 'voice_note' ? '' : ` "${outsideName(name)}"`;
     return `[${KINDS[kind]}${called}, not read]`;
   });
   return [

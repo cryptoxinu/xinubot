@@ -92,7 +92,7 @@ async function ownChatWith(
   const wanted = people(to);
   const fits = (c: TextChat): boolean =>
     c.group === wanted.length > 1 && people(c.members).join('\n') === wanted.join('\n');
-  const there = thread?.chat === undefined ? null : await texts.chat(a, thread.chat);
+  const there = thread?.['chat'] === undefined ? null : await texts.chat(a, thread['chat']);
   if (there !== null && fits(there)) return there.chat;
   return (await texts.with(a, wanted)).find(fits)?.chat;
 }
@@ -137,12 +137,13 @@ export async function chatFor(
       'unsupported',
       'there is no group with exactly these people in Messages. Write to each of them, or ask the owner to begin the group there',
     );
-  if (second !== undefined)
+  if (second !== undefined) {
+    const each = chats.map((c) => `${c.chat} (last text ${new Date(c.lastAt).toISOString()})`).join(', ');
     throw new XinuError(
       'ambiguous_target',
-      'several groups have exactly these people. Ask the owner which one, and give its chat as the thread',
-      { chats: chats.map((c) => ({ chat: c.chat, last: new Date(c.lastAt).toISOString() })) },
+      `several groups have exactly these people: ${each}. Ask the owner which one, and give its chat as the thread`,
     );
+  }
   return chat;
 }
 

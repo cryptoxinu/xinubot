@@ -10513,8 +10513,9 @@ until the desk has seen it work with a real account.
 6. **What came is untrusted.** Every text that is read is private and untrusted, also from people the owner knows. Codes
    and links that let somebody in are masked. Photos, voice notes and files are named and never opened.
 
-*Tests:* `texts.send_once`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`, `texts.handoff`,
-`daemon.text`, and in Swift `TextStore`, `TextDesk`, `TextProof`.
+*Tests:* `texts.send_once`, `texts.can_send`, `texts.membership`, `texts.floor`, `texts.uncertain`, `texts.source`,
+`texts.untrusted`, `texts.handoff`, `daemon.text`, `daemon.text_starts`, and in Swift `texts.store`, `texts.send`,
+`texts.proof`.
 
 **R-669. A sign-in code in a text is read like one in a mail (L23, L18b).** Goes before rule 23 of L23.
 
