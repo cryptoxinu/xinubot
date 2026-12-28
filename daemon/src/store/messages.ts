@@ -225,29 +225,7 @@ export function acceptOwnerMessage(
     o.db.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
     return { messageId, runId, seq };
   }
-  const runId = runFor(o, m.threadId);
-  noteWork(o, messageId, runId);
-  return { messageId, runId, seq };
-}
-
-/** With more than this in one work nothing is noted, and then all of it counts. */
-const MOST_DONE = 500;
-/**
- * Notes with a message of the owner what had been answered, refused and done in the work that it comes to. So whoever asks
- * what has happened since needs no clock, and no number that these tables do not share.
- */
-function noteWork(o: Open, messageId: string, runId: string): void {
-  o.db
-    .prepare(
-      `WITH work AS (SELECT id FROM runs WHERE root_id = (SELECT root_id FROM runs WHERE id = :run)),
-         acts AS (SELECT id, state FROM actions WHERE run_id IN work),
-         done AS (SELECT id FROM cards WHERE run_id IN work AND resolved_by IS NOT NULL
-           UNION ALL SELECT id FROM approvals WHERE action_id IN (SELECT id FROM acts)
-           UNION ALL SELECT id FROM acts WHERE state IN ('dispatched', 'confirmed', 'unconfirmed'))
-       UPDATE messages SET work_note = (SELECT json_object('done', json_group_array(id)) FROM done)
-       WHERE id = :message AND (SELECT count(*) FROM done) <= ${MOST_DONE}`,
-    )
-    .run({ run: runId, message: messageId });
+  return { messageId, runId: runFor(o, m.threadId), seq };
 }
 
 /**

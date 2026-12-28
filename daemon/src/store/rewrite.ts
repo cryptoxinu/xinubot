@@ -37,23 +37,12 @@ export function readAgain(
   id: string,
   { starts }: { starts: boolean } = { starts: true },
 ): string | null {
-  const row = o.db
-    .prepare(
-      `SELECT m.thread_id, m.work_note, r.root_id FROM messages m LEFT JOIN runs r ON r.id = m.run_id
-       WHERE m.id = ? AND m.role = 'owner'`,
-    )
-    .get([id]);
+  const row = o.db.prepare("SELECT thread_id FROM messages WHERE id = ? AND role = 'owner'").get([id]);
   if (row === undefined) return fail('not_found', 'no such message of the owner');
   const threadId = text(row, 'thread_id');
   const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([threadId]);
   if (thread?.['archived_at'] !== null) return null;
-  // What was refused and done by it in the work that has read it still counts.
-  const note = JSON.parse(String(row['work_note'] ?? '{}')) as { earlier?: string[] };
-  const root = row['root_id'];
-  const earlier = [...new Set([...(note.earlier ?? []), ...(typeof root === 'string' ? [root] : [])])];
-  o.db
-    .prepare('UPDATE messages SET run_id = NULL, work_note = ? WHERE id = ?')
-    .run([JSON.stringify({ ...note, earlier }), id]);
+  o.db.prepare('UPDATE messages SET run_id = NULL WHERE id = ?').run([id]);
   return starts ? runFor(o, threadId) : null;
 }
 
