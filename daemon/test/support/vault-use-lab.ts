@@ -4,6 +4,7 @@ import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
+import type { CheckoutOptions } from '../../src/checkout/module.ts';
 import { findRow } from '../../src/connections/rows.ts';
 import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
@@ -122,6 +123,10 @@ export const finds = (query = ''): Turn => ({
 export const reads = (text = ''): Turn => ({
   events: [{ tool_call: { name: 'read_test_text', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
 });
+/** The same, of words that somebody else wrote. */
+export const readsOutside = (text: string): Turn => ({
+  events: [{ tool_call: { name: 'read_test_text', args: { op: 'outside', text } } }, { stop: 'tool_calls' }],
+});
 /** The bot looks at a picture of a page. */
 export const PICTURE = 'image/png';
 export const sees = (): Turn => ({
@@ -166,6 +171,8 @@ export async function useLab(
     channel?: FixtureChannel;
     /** The Messages of the Mac, with invented texts. */
     messages?: InventedTexts;
+    /** A shop that the test plays. */
+    checkout?: CheckoutOptions;
   } = {},
 ): Promise<UseLab> {
   openSites(t);
@@ -174,6 +181,10 @@ export async function useLab(
   let seen = 0;
   const look = fakeTool('read_test_text', {
     read: { does: ({ text }) => words(typeof text === 'string' && text !== '' ? text : (o.shows?.() ?? '')) },
+    outside: {
+      labels: { readsPrivate: false, returnsUntrusted: true },
+      does: ({ text }) => words(String(text), { origin: 'untrusted', labels: { ...NONE, untrusted: true } }),
+    },
     see: {
       async does(_, { blobs }) {
         // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
@@ -188,6 +199,7 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
     ...(o.messages === undefined
       ? {}
       : { fixtures: o.messages.fixtures, switches: { 'apple.messages': true }, rules: mayConnect }),
