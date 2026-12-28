@@ -3019,7 +3019,7 @@ export interface InstallationReady {
   reason?: string;
 }
 
-/** Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. */
+/** Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }. */
 export interface RecoveryProofRequest {
   signPub: string;
   proof?: string;
@@ -3038,7 +3038,7 @@ export interface RelayFile {
   sha256: string;
 }
 
-/** The sealed files of the newest whole set, for a copy that the person takes along (R-252). */
+/** The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'. */
 export interface RelayAnswer {
   set?: string;
   files: RelayFile[];

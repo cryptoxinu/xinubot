@@ -30,6 +30,8 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'POST /hello': 'greets',
   // Proofs that only the holder of a device's secret can read, and none before a restore.
   'POST /pair/successor': 'greets',
+  // Of a key that waits at no daemon.
+  'POST /recovery/proof': 'refuses',
   'POST /hooks/{hook}': 'refuses',
 };
 
@@ -192,6 +194,8 @@ const SIGNED: Record<Own, JsonObject> = {
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },
+  hosted_notice: { version: 1, textDigest: 'ab'.repeat(32), daemonKeyHash: 'x', host: 'Somebody' },
+  retire: { choice: 'discard' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
@@ -280,6 +284,7 @@ async function strangers(
   const greeting: Partial<Record<RouteId, JsonObject>> = {
     'POST /hello': { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
     'POST /pair/successor': { nonce: d.nonce() },
+    'POST /recovery/proof': { signPub: d.sign.publicKey, signature: d.sign.sign('{}') },
   };
   return [['no key', await heard(d.raw('POST', path, greeting[id] ?? {}, unsigned))]];
 }

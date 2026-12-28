@@ -202,7 +202,7 @@ public struct InstallationReady: Codable, Sendable, Equatable {
   }
 }
 
-/// Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url.
+/// Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }.
 public struct RecoveryProofRequest: Codable, Sendable, Equatable {
   public var signPub: String
   public var proof: String?
@@ -238,7 +238,7 @@ public struct RelayFile: Codable, Sendable, Equatable {
   }
 }
 
-/// The sealed files of the newest whole set, for a copy that the person takes along (R-252).
+/// The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'.
 public struct RelayAnswer: Codable, Sendable, Equatable {
   public var set: String?
   public var files: [RelayFile]
@@ -11956,6 +11956,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/installation/ready", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/installation/retire", auth: .device, approvalKey: ["retire"], mutation: true, transient: false),
     Route(method: "GET", path: "/backup/relay", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/backup/relay/{name}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/backup/relay/carried", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),

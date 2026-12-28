@@ -1,0 +1,59 @@
+import { createHmac } from 'node:crypto';
+import type { HelperResults, JsonObject } from '@xinu/proto';
+import { keyHashOf } from '@xinu/proto/keys';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { proofText } from '../../src/gateway/pairing.ts';
+import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import type { Answer, ScriptedDevice } from './scripted-client.ts';
+
+type Record = NonNullable<HelperResults['system.record']['record']>;
+
+/** What Xinu Host says to an installation that somebody else's computer holds. */
+export const hostedBy = (operatorName: string): Record => ({
+  ...{ generation: 1, operatorName, nightlyHour: 4 },
+  limits: { diskGB: 30, peakMB: 3500, runs: 2 },
+});
+
+/** The words themselves are the app's. The daemon knows only their version. */
+export const WORDS = sha256Hex('what the one who runs the computer could do');
+
+export const signNotice = (
+  phone: ScriptedDevice,
+  host: string,
+  change: JsonObject = {},
+): Promise<JsonObject> =>
+  phone.change('POST', '/installation/notice', {
+    authority: phone.own({
+      ...{ kind: 'hosted_notice', version: 1, textDigest: WORDS, host },
+      ...{ daemonKeyHash: keyHashOf(phone.daemonPub), ...change },
+    }),
+  });
+
+/** A claim without the answer of its owner. */
+export async function claims(phone: ScriptedDevice, qr: string): Promise<JsonObject> {
+  const claimed = await phone.raw('POST', '/pair/complete', phone.claim(qr), { unsigned: true });
+  if (claimed.status === 200) phone.daemonPub = String(claimed.body['daemonPub']);
+  return claimed.body;
+}
+
+/** `key`: the recovery key as the person types it into the new phone. Without it the phone only asks. */
+export async function proves(
+  phone: ScriptedDevice,
+  o: { challenge?: string; key?: Uint8Array } = {},
+): Promise<Answer> {
+  const signPub = phone.sign.publicKey;
+  const daemonKeyHash = keyHashOf(phone.daemonPub);
+  const proof =
+    o.key === undefined
+      ? undefined
+      : createHmac('sha256', Buffer.from((await deriveBundle(o.key)).macKey, 'base64url'))
+          .update(canonicalJson({ challenge: o.challenge ?? '', daemonKeyHash, signPub }))
+          .digest('base64url');
+  const signature = phone.sign.sign(proofText({ daemonKeyHash, signPub, proof }));
+  return phone.raw(
+    'POST',
+    '/recovery/proof',
+    { signPub, signature, ...(proof === undefined ? {} : { proof }) },
+    { unsigned: true },
+  );
+}

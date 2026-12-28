@@ -92,15 +92,7 @@
       "description": "Whose computer this runs on. hosted false: the owner's own, and nothing else here counts. push off: no notice reaches a device. ready: what became of the build that the owner agreed to last.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "hosted",
-        "fresh",
-        "notice",
-        "noticeVersion",
-        "minNoticeVersion",
-        "push",
-        "operatorActs"
-      ],
+      "required": ["hosted", "fresh", "notice", "noticeVersion", "minNoticeVersion", "push", "operatorActs"],
       "properties": {
         "hosted": { "type": "boolean" },
         "fresh": { "type": "boolean" },
@@ -131,7 +123,7 @@
       }
     },
     "RecoveryProofRequest": {
-      "description": "Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url.",
+      "description": "Of a new device where none can approve (R-252). Without a proof the answer holds the challenge. proof: HMAC-SHA-256 under the macKey of the recovery key over the canonical JSON of { challenge, daemonKeyHash, signPub }, as base64url. signature: by the key that waits, over the canonical JSON of { v: 1, kind: 'recovery_proof', daemonKeyHash, signPub, proof? }.",
       "type": "object",
       "additionalProperties": false,
       "required": ["signPub", "signature"],
@@ -162,7 +154,7 @@
       }
     },
     "RelayAnswer": {
-      "description": "The sealed files of the newest whole set, for a copy that the person takes along (R-252).",
+      "description": "The sealed files of the newest whole set, for a copy that the person takes along (R-252). GET /backup/relay/{name} gives one of them by range, with ':' in its name for each '/'.",
       "type": "object",
       "additionalProperties": false,
       "required": ["files"],
@@ -6383,6 +6375,7 @@
       "mutation": false,
       "response": { "$ref": "#/$defs/RelayAnswer" }
     },
+    "GET /backup/relay/{name}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },
     "POST /backup/relay/carried": {
       "auth": "device",
       "mutation": true,

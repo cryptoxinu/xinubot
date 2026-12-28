@@ -190,6 +190,8 @@ export function mountDevices(p: Parts): void {
       // The key of a provider is one text. As a bundle it would take the place of one that works, and work for nobody.
       if (entry !== undefined && name.startsWith('provider.'))
         throw new XinuError('invalid_argument', 'the key of a provider has no entries');
+      // Of a person who has no window at Xinu Host. A key that opens nothing must not take the place of one that does.
+      if (name === 'backup.key') await h().optional('installation')?.checkKey(value);
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');

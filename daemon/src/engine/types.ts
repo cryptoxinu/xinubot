@@ -756,6 +756,8 @@ export interface BigPieces {
    * also hears `disk` when others need the disk.
    */
   onShort(piece: Piece, giveUp: (level: Shortage) => void | Promise<void>): void;
+  /** What the one who watches this host says of it, for an installation that gives way first. The worse of the two counts. */
+  give(level: MemoryLevel): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

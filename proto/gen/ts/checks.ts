@@ -23,6 +23,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /installation/ready": { body: validateSignedOperation, query: null, whole: [] },
   "POST /installation/retire": { body: validateSignedOperation, query: null, whole: [] },
   "GET /backup/relay": { body: null, query: null, whole: [] },
+  "GET /backup/relay/{name}": { body: null, query: null, whole: [] },
   "POST /backup/relay/carried": { body: validateCarriedRequest, query: null, whole: [] },
   "POST /hooks/{hook}": { body: validateHookRequest, query: null, whole: [] },
   "GET /snapshot": { body: null, query: validateSnapshotQuery, whole: ["ledger"] },

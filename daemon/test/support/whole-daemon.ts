@@ -29,6 +29,7 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { hostedBy, signNotice } from './hosted.ts';
 import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
@@ -224,6 +225,8 @@ export async function wholeDaemon(
     bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
+    /** This computer belongs to somebody else, who calls themselves so. The phone has signed that, or `isUnsigned`. */
+    hosted?: { operatorName: string; isUnsigned?: true };
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -307,6 +310,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  if (o.hosted !== undefined) mac.hosted = hostedBy(o.hosted.operatorName);
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
   mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
@@ -485,6 +489,8 @@ export async function wholeDaemon(
     be(() => 'node');
     await phone.pair(host.port('pairing').begin().qr);
     be((d) => String(d['kind']));
+    if (o.hosted !== undefined && o.hosted.isUnsigned !== true)
+      await signNotice(phone, o.hosted.operatorName);
   }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));

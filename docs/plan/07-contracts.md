@@ -552,6 +552,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /installation` | Whose computer this runs on, and what its owner has signed about it, as section 14 says |
 | `POST /installation/notice` **K**, `POST /installation/ready` **K**, `POST /installation/retire` **K** | An `OwnerBody` of kind `hosted_notice`, `release` or `retire`, as section 14 says. Each answers with what `GET /installation` says then |
 | `GET /backup/relay` | The sealed files of the newest whole set of a hosted installation, as section 14 says |
+| `GET /backup/relay/{name}` | One of them as bytes, from `Range: bytes=n-` on, with its SHA-256 in the signed head. `:` stands for each `/` of its name |
 | `POST /backup/relay/carried` | `{set, files, checked}`: a device holds a whole copy, as section 14 says |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}`. The form of a push: 13.18, "Push" |
 | `GET /computers` | The computers of the bots, each with its space, its state, who works in it and who holds control (R-197) |
