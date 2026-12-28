@@ -250,9 +250,13 @@ test('digest.cancel_lookup: a cancelled run cannot retire a room from a late ans
     const id = String(run[0]?.['run_id']);
     room.members = [DANA];
     const stop = d.phone.change('POST', `/runs/${id}/cancel`);
-    await until('the cancellation to commit', () =>
-      d.rows("SELECT id FROM runs WHERE id = ? AND (state = 'cancelled' OR state_reason GLOB 'cancelling:*')", id)
-        .length === 1,
+    await until(
+      'the cancellation to commit',
+      () =>
+        d.rows(
+          "SELECT id FROM runs WHERE id = ? AND (state = 'cancelled' OR state_reason GLOB 'cancelling:*')",
+          id,
+        ).length === 1,
     );
     release.resolve();
     await stop;

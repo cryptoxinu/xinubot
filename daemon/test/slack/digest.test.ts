@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DigestCard, Json, JsonObject } from '@xinu/proto';
 import { setAccess } from '../../src/connectors/slack/access.ts';
 import { changeRow } from '../../src/connections/rows.ts';
+import { stateOf } from '../../src/scheduler/occurrences.ts';
 import { threadOfRef } from '../../src/connectors/slack/digest.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { type SlackTest, putDigestAutomation, runWith, slackStart, unread } from '../support/slack-start.ts';
@@ -623,11 +624,12 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
   const room = x.there.rooms.get('C82000') ?? assert.fail();
   const channels = [room.id, 'C82001', 'D0DANA'];
   const before = await unread(x, account, null, { channels });
+  const occurrenceId = x.newId('occ');
   x.tx((tx) => {
     tx.prepare(
       `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, started_at, created_at)
-       VALUES ('occ_1', 'primary', 'missed', 'check', 0, 'due', 1, 0)`,
-    ).run([]);
+       VALUES (?, 'primary', 'missed', 'check', 0, 'due', 1, 0)`,
+    ).run([occurrenceId]);
     tx.prepare(
       "INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)",
     ).run([JSON.stringify(before.state)]);
@@ -638,14 +640,19 @@ test('digest.interrupted_gate: a failed check keeps unread work except the confi
     if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
       x.there.refuse({ error: 'unknown_error' });
   };
-  await assert.rejects(unread(x, account, before.state, { channels }), { code: 'provider_error' });
+  const check = x.slackPort.unread.gate(
+    {
+      ...{ v: 1, bot: 'primary', automation: 'missed', occurrenceId },
+      ...{ dueAt: x.clock.now(), now: x.clock.now(), state: before.state ?? null, events: [] },
+    },
+    { account, channels },
+  );
+  await assert.rejects(x.soon(check), { code: 'provider_error' });
   x.there.mends();
   room.members.push(OWNER);
   await x.clock.advance(MINUTE);
-  const saved = x.read((r) =>
-    r.prepare("SELECT position FROM cursors WHERE account_id = 'aut:primary/missed' AND stream = 'state'").get([]),
-  );
-  const next = await unread(x, account, JSON.parse(String(saved?.['position'])), { channels });
+  const saved = x.read((r) => stateOf(r, { bot: 'primary', slug: 'missed' })) as Json;
+  const next = await unread(x, account, saved, { channels });
   const run = runWith(x, next.state);
   const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(next.state)));
   assert.deepEqual(digest.threads.map((th) => th.channelId).sort(), ['C82001', 'D0DANA']);
