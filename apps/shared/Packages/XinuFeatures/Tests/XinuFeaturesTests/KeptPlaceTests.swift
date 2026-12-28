@@ -64,6 +64,12 @@ import XinuProtocol
   }
 
   #if os(macOS)
+    /// Home can arrive between the request to move by a page and the report that the scroll view moved.
+    @Test func homeBeforeThePageMoveLandsCancelsIt() {
+      let top = KeptPlace.Look(y: 0, length: 7900)
+      #expect(moves([(Self.grown, "m1"), (top, "m1")]) == [4600, nil])
+    }
+
     /// The scroll view can move some of the way as the page grows, then land past the point it was sent to.
     @Test func aPageCountsTheMovementTheMacAlreadyMade() {
       var place = KeptPlace()
