@@ -247,7 +247,7 @@ final class AccessibilityUITests: DemoCase {
     ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
     ("memory", "memory.search"),
     ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
-    ("from_phone", "health_days.on"),
+    ("from_phone", "health_days.on"), ("near_me", "near_me.allow"),
   ]
 
   func testEditorsOfRules() throws { try editors(Self.ofRules) }
