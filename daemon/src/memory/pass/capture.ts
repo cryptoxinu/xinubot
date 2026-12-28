@@ -328,8 +328,8 @@ export class Capture {
   }
 
   /**
-   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. Where
-   * outside text was read, the owner is asked on a card and no model is.
+   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. The
+   * model is shown those words and the rows, and nothing of what else was read in the talk.
    */
   async #settle(
     g: Group,
@@ -339,7 +339,7 @@ export class Capture {
     runId = g.messages.at(-1)?.runId ?? '',
   ): Promise<Decision[]> {
     const { store, ledger } = this.#p;
-    const rows = g.labels.untrusted ? [] : toSettle(decisions, turn.shown);
+    const rows = toSettle(decisions, turn.shown);
     if (rows.length === 0) return decisions;
     const notes = store().readTx((r) =>
       rows.map((row) => ({

@@ -5,7 +5,7 @@ import { MEMORY } from '../../src/memory/pass/apply.ts';
 import { whyMoot } from '../../src/memory/pass/moot.ts';
 import { registeringAs } from '../../src/registry.ts';
 import { questionsOf } from '../support/asked.ts';
-import { captureLab, item, row } from '../support/capture-lab.ts';
+import { asksToReplace, captureLab, item, row } from '../support/capture-lab.ts';
 
 const CHANGED = 'What I know of that has changed since, so I changed nothing.';
 
@@ -16,16 +16,14 @@ test('memory.moot: a question of the memory stands while its row does, and then 
   });
   const q = questionsOf(() => s.store);
   const clean = s.chat();
-  const says = async (value: string, updates: string | null = null, threadId = clean): Promise<void> => {
+  const says = async (value: string, updates: string | null = null): Promise<void> => {
     s.writer = () => [item({ predicate: 'dentist', value, updates })];
-    await s.say(threadId, `My dentist is ${value}`);
+    await s.say(clean, `My dentist is ${value}`);
   };
   const outside = s.chat({ labels: { untrusted: true } });
-  const replacement = async () => {
-    await says('Dr Orr', null, outside);
-    const card = s.cards().at(-1) ?? assert.fail('no replacement question');
-    assert.deepEqual(card.body['options'], ['Replace', 'Leave it']);
-    return card.id;
+  const replacement = (): string => {
+    const [there] = s.facts('valid_to IS NULL');
+    return asksToReplace(s, outside, there ?? assert.fail('nothing is known'), 'Dr Orr');
   };
   const why = (id: string, answer?: string): string | null => s.store.readTx((r) => whyMoot(r, id, answer));
   const change = async (id: string, before: string, after: string) => {
@@ -41,7 +39,7 @@ test('memory.moot: a question of the memory stands while its row does, and then 
     );
   };
   await says('Dr Pell');
-  const first = await replacement();
+  const first = replacement();
   s.clock.set(20 * 86_400_000);
   assert.deepEqual(q.upkeep(), ['open']);
   assert.deepEqual([why(first), why(first, 'Replace')], [null, null]);
@@ -50,7 +48,7 @@ test('memory.moot: a question of the memory stands while its row does, and then 
   assert.deepEqual([why(first), why(first, 'Replace'), why(first, 'Leave it')], [CHANGED, CHANGED, null]);
   assert.deepEqual(q.upkeep(), ['superseded', 'resolved']);
 
-  const second = await replacement();
+  const second = replacement();
   await change(second, 'Dr Moss', 'Dr Lund');
   q.answer('Replace', undefined, second);
   assert.equal(q.said(), CHANGED);

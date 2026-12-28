@@ -550,8 +550,8 @@ This is the feature the owner cares about most, so it is a system and not a prom
   background model reads the owner's own words and returns what will matter after today: facts, people, plans,
   decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
   typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
-  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
-  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. What the
+  owner says counts at once, whatever else was read in the conversation, and the old value stays in the history.
 - **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
   it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
   the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in

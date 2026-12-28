@@ -8,7 +8,7 @@ import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf, thingsOf } from './pointed.ts';
 import { ENDED_BY_ANSWER, type Ledger, NONE_VALUE } from '../ledger.ts';
-import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
+import { amountsIn, secondOf, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
@@ -258,17 +258,6 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
     ...{ ...next, beside: of.map((f) => f.id), ...starts },
     ...(isStale ? { validTo: m.at } : {}),
   };
-  if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
-    return doubted(
-      t,
-      ledger,
-      g,
-      there,
-      s.isEnd === true
-        ? isOver(there, m)
-        : { ...fact, beside: [...new Set([there.id, ...fact.beside])], instead: there.id },
-      m,
-    );
   // What was said after these words stands.
   const over = of.filter((f) => s.settled?.includes(f.id) === true && ledger.saidAt(t, f) <= m.at);
   const instead = s.isEnd === true ? undefined : over[0];
@@ -410,18 +399,8 @@ const KEEP_BOTH = 'Keep both';
 const KEEP_ALL = 'Keep all of them';
 export const NONE_OF_THEM = 'None of them';
 
+/** The yes on a card of an earlier version, which asked before a new value took the place of an old one. */
 export const REPLACE = 'Replace';
-const LEAVE = 'Leave it';
-/** The one question that a statement of the owner can bring (R-305): outside text was read before they said it. */
-function doubted(t: Tx, ledger: Ledger, g: Group, there: Fact, fact: NewFact, m: Said): Result {
-  const what = `${there.subject === 'owner' ? 'your' : `${there.subject},`} ${spoken(there.predicate)}`;
-  const prompt =
-    fact.value === NONE_VALUE
-      ? `I know of ${what}: "${there.value}". Is that no longer so?`
-      : `I know of ${what}: "${there.value}". Replace it with "${fact.value}"?`;
-  const id = question(t, ledger, g, prompt, [REPLACE, LEAVE], { do: 'replace', fact, messageId: m.id });
-  return { messageId: m.id, id, status: 'asked' };
-}
 /** The kind of all questions of this part. */
 export const MEMORY = 'memory';
 /** What a question is about: the rows that it may change, and to what. */

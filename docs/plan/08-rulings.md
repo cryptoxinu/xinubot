@@ -1173,8 +1173,8 @@ when its value stands word for word in those words. In doubt it is kept: a guess
 never replaces a value the owner was sure of; a question states nothing. Nothing that came from outside text, and
 nothing a model inferred, is a row in force: it is a proposal, shown in one line under an answer whose recall matched
 it, with "keep" and "drop", and one that no recall wanted for 30 days closes by itself. A proposal that contradicts a
-fact in force needs `confirmReplace`, edited or not. The owner is asked in one case only: a statement of theirs, in a
-conversation that has read outside text, that would replace what they said before (R-305). There is no weekly list.
+fact in force needs `confirmReplace`, edited or not. What the owner says counts at once, also in a conversation that has
+read outside text (R-305). There is no weekly list.
 (Amended by R-305: the first text believed at once only what named subject and predicate itself, made a proposal of
 everything said in an `untrusted` session, and showed ten proposals each Monday. What a newer statement does to an older
 one is R-644.)
@@ -2837,8 +2837,8 @@ done; a closed one leaves the kept places of R-296. **Contradiction:** what may 
 but the owner's own words that contradicts one in force is a proposal with `contradicts` and changes nothing.
 **A false row from a misleading mail** is kept out by origin and by the word-for-word rule together: text that came
 from outside is never the evidence of a row in force, a value the owner did not type or speak never becomes one, and
-when the owner does type it in a conversation that has read outside text and it would replace what the owner said
-before, it waits for one "Replace?" (R-305). Tests: `rows.evidence`, `rows.kinds`, `rows.closed`, ST-196.
+what the owner does type counts, whatever was read in that conversation (R-305). Tests: `rows.evidence`, `rows.kinds`,
+`rows.closed`, ST-196.
 
 **R-296. The recall block holds ten items, five of them kept for what must not be crowded out.** At most 10 items and
 900 tokens. Up to five places belong to decisions in force, open promises and preferences, searched among themselves on
@@ -2951,16 +2951,16 @@ call returns** when its value stands word for word in the owner's typed or spoke
 with no question and no card. A value that is already in force for that subject makes no second row; one that may change
 it stands beside it, tied to it, until it is settled (R-644). A guess is kept and marked as unsure, and never replaces a value the owner
 was sure of. A question states nothing and makes no row. Every kept row shows as a small "Noted" under the message, and
-there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** A question is put to the owner in one
-case only: the conversation has read text from outside and the statement would replace what the owner said before;
-then one card asks "Replace?". What outside text itself says (a mail, a page, an import, a bot's own inference) is
+there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** Text from outside that was read in the
+conversation before makes no question of what the owner says: a new value takes the place of the old one, which stays in
+the history. (Until 1742 a card asked "Replace?" there.) What outside text itself says (a mail, a page, an import, a bot's own inference) is
 never a row in force: it waits as a proposal that asks nothing, is shown in one line under an answer that wanted it,
 and lapses after 30 days. The Monday list of proposals is removed. This amends R-116, SEC-097 and SEC-099. In the
 scope study, with a writer that notes nine things in ten at each reading, 98 of 100 things a person would expect were
 kept without being told to, against 45 as first planned, with 0.5 questions for each 100 things said against 28; 16 of
 100 rows were chatter, which stays unseen under R-294. The gate is L12's own set with the model in use: at least 95 of
-100 kept without being told to, at most 20 rows of chatter in 100, and no question outside the one case. Tests:
-`capture.by_itself`, `capture.no_double`, `capture.one_question`, the keep set in L12's gate.
+100 kept without being told to, at most 20 rows of chatter in 100, and no question because of what else was read. Tests:
+`capture.by_itself`, `capture.no_double`, `capture.after_outside`, the keep set in L12's gate.
 
 **R-644. What may not both hold is told together, and nothing the owner said is lost to a sentence that was misread.**
 Three rounds of word lists each let a true fact go whenever a sentence was put in another way ("Lena van Dijk moved to
@@ -8489,13 +8489,14 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 
 *Tests:* `rows.file`, `days.*`, `lots.*` and what follows them in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
-**R-601. An answer to another address than the sender's always asks.** A mail can say in `Reply-To` that it wants its answers
+**R-601. An answer to another address than the sender's always shows its card.** A mail can say in `Reply-To` that it wants its answers
 at an address that did not write it. That is how a mailing program works, and also how somebody gets an answer that was meant
 for another person.
 
 1. A standing permission never sends such an answer. It becomes a card with the warning, every time.
 2. The warning says which address, and whether this draft goes there. It follows the people on the card.
-3. A bot does not choose that address. The owner names it in the request, or puts it on the card.
+3. A bot that is told to answer there drafts to that address, whatever the owner has called it, and nothing is refused. The
+   card is where they see it, and only their Send sends it.
 
 Tests: `drafts.answers_elsewhere`, `grantMaySend`.
 
@@ -9718,16 +9719,12 @@ under another one. Adds to R-105 and R-601.
    without it, and so does each action that is made from a draft (`facts.bare`), so another block hides nothing. Only the text that
    is about to go is compared, and never that of another draft with the same purpose. A purge of the draft takes to whom it was out of every card, for each of its copies.
    The sheet says of each copy when it was and to whom, and that this one may go as well, since a yes is not yet a mail that went.
-6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
-   and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
-   the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
-   only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
-   a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
-   lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
+6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft. A
+   new mail to an address that only a text from outside gave lies on its card with `from_outside`, which says that the owner has
+   not named it, and no permission sends it. It is named when the owner writes the whole address, on a device that is theirs. A sign
    at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
    rule everywhere (`connectors/shared/mail-address.ts`), also in the key by which an earlier copy is found; keys that are
-   stored in the older form go on to count. When the whole text of a long result was purged, the two ends that are still in the
-   talk are looked through, and an address in facts that were cut counts.
+   stored in the older form go on to count.
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
    the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
@@ -9787,7 +9784,7 @@ under another one. Adds to R-105 and R-601.
    ends it, and it writes none only where the target or the text cannot be read any more.
 
 *Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.restored`, `voice.answers_elsewhere`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`, `news.time`, `news.identity`, `news.server`, `news.waiting`, `news.search`,
 `source.first_look`, `source.told`, `trigger.mail_restart`, `prepare.address_form`, `mail.address_form`.
 

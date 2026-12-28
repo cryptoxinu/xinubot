@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
 import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
-import { captureLab, isOver, item, row } from '../support/capture-lab.ts';
+import { asksToReplace, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
 import { registerSpaceGate } from '../../src/engine/registry.ts';
 import { registeringAs } from '../../src/registry.ts';
@@ -259,34 +259,28 @@ test('capture.no_double: said three times, to two bots, in other casing and as a
   assert.equal(old?.supersededBy, now?.id, 'the old one is history and names the new one');
 });
 
-test('capture.one_question: only outside text that would replace what the owner said brings a card', async (t) => {
+test('capture.after_outside: what the owner says counts at once, whatever was read in the talk before', async (t) => {
   const s = captureLab(t);
-  const clean = s.chat();
-  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
-  await s.say(clean, 'My dentist is Dr Pell');
-  const tainted = s.chat({ labels: { untrusted: true } });
-  s.writer = finds(
-    item({ predicate: 'dentist', value: 'Dr Orr' }),
-    item({ predicate: 'vet', value: 'Dr Moss' }),
-  );
-  const { messageId } = await s.say(tainted, 'My dentist is Dr Orr and my vet is Dr Moss');
-  assert.deepEqual(inForce(s), ['owner | doctor/dentist | Dr Pell', 'owner | vet | Dr Moss']);
-  const [card, ...others] = s.cards();
-  assert.deepEqual([card?.kind, others], ['question', []]);
-  assert.match(JSON.stringify(card?.body), /Dr Pell.*Dr Orr/);
-  await s.tap(card?.id ?? '', 'Replace');
-  await s.capture.redoAnswers();
-  assert.deepEqual(inForce(s), ['owner | vet | Dr Moss', 'owner | doctor/dentist | Dr Orr']);
-  assert.equal(s.facts("value = 'Dr Orr'")[0]?.source, messageId);
+  s.settles = (_, words) => isOver(words);
+  s.writer = finds(item({ predicate: 'lives_in', value: 'Lisbon' }));
+  await s.say(s.chat(), 'I live in Lisbon');
+  s.writer = finds(item({ predicate: 'lives_in', value: 'Porto', updates: row('Lisbon') }));
+  const { messageId } = await s.say(s.chat({ labels: { untrusted: true } }), 'I have moved to Porto');
+  assert.deepEqual([inForce(s), s.cards()], [['owner | lives_in | Porto'], []]);
+  const [old, now] = s.facts();
+  assert.deepEqual([old?.value, old?.supersededBy, now?.source], ['Lisbon', now?.id, messageId]);
+  // The one question that is asked is shown their words and the row, and nothing of the talk.
+  assert.match(s.overs.at(-1) ?? '', /I have moved to Porto/);
 });
 
 test('capture.closed_space: an answer that writes waits until the space is open, and no model is shown its rows (LC-35)', async (t) => {
   const s = captureLab(t);
   s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
   await s.say(s.chat(), 'My dentist is Dr Pell');
-  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Orr' }));
-  const tainted = s.chat({ labels: { untrusted: true } });
-  const { runId } = await s.say(tainted, 'My dentist is Dr Orr');
+  s.writer = finds();
+  const chat = s.chat();
+  const { runId } = await s.say(chat, 'Good morning to all of you');
+  asksToReplace(s, chat, s.facts()[0] ?? assert.fail('nothing is known'), 'Dr Orr');
   let isClosed = true;
   t.after(() => (isClosed = false));
   registeringAs('test', () => registerSpaceGate('test', (space) => isClosed && space === 'work'));
@@ -295,7 +289,7 @@ test('capture.closed_space: an answer that writes waits until the space is open,
 
   const asked = s.requests.length;
   const near = s.facts();
-  const run = { id: runId, threadId: tainted };
+  const run = { id: runId, threadId: chat };
   const at = { at: s.clock.now(), source: s.newId('msg'), near, run };
   const write = await s.capture.byHand({ ...at, space: 'work', bot: 'one', text: 'My vet is Dr Moss' });
   assert.equal(s.store.tx(write).length, 1, 'it is kept as it stands');

@@ -347,20 +347,6 @@ test('settled.protected: an unknown protected kind cannot be dated by a model an
   }
 });
 
-test('now.replace: a question after outside text names the newest side', async (t) => {
-  const s = await lab(t, NOT_SAID, FIRST, THEN);
-  await tell(s, s.chat({ labels: { untrusted: true } }), [
-    'My home airport is Faro',
-    fact('home_airport', 'Faro'),
-  ]);
-  const [card] = s.cards();
-  assert.match(JSON.stringify(card?.body), /Lisbon.*Faro/);
-  await s.tap(card?.id ?? '', 'Replace');
-  assert.notEqual(one(s, 'Lisbon').validTo, null);
-  assert.equal(one(s, 'Porto').validTo, null);
-  assert.deepEqual(airport(s), taken('Faro', { isOpen: true }));
-});
-
 test('settled.repeated_place: another trip to the same city cannot date an airport change', async (t) => {
   const change = 'My home airport is Lisbon now.';
   const trip = 'My sister flies to Lisbon on 1 May 2027.';
