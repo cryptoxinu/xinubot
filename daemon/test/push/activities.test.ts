@@ -229,6 +229,26 @@ test('activities: the address of a run that is over goes also when Apple answers
   await until(() => addresses(x) === 0);
 });
 
+test('activities: a restart keeps the deadline of a finished run', async (t) => {
+  const x = await pushLab(t);
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  const run = x.run(x.g.thread());
+  await x.register(x.phone, 'the-activity', { ...FOLLOWS, runId: run });
+  // The engine records this time even when it cannot reach Apple.
+  x.g.host.store.tx((tx) =>
+    tx.prepare('UPDATE runs SET ended_at = ? WHERE id = ?').run([x.g.clock.now(), run]),
+  );
+  x.ends(run);
+  await passes(x, FAREWELL_MS - 2 * STEP_MS);
+  assert.equal(addresses(x), 1);
+  await x.g.restart();
+  await x.g.host.need('push');
+  await passes(x, 2 * STEP_MS);
+  assert.equal(addresses(x), 0, 'the restart must not buy another 15 minutes');
+});
+
 test('activities: without a key for Apple the address goes when the run is over, and in any case by time', async (t) => {
   const x = await pushLab(t);
   x.secret.text = null;
