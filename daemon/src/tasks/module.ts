@@ -10,7 +10,7 @@ import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { isGuest } from '../store/guests.ts';
 import type { EventRow, Tx } from '../store/index.ts';
-import type { QuestionPort } from '../tools/cards/ask-owner.ts';
+import type { QuestionPort, TaskAnswer } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { takeValueBack, useOffered } from '../vault/items.ts';
@@ -18,7 +18,7 @@ import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
 import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
-import { valuesFrom } from './inputs/ask.ts';
+import { replyInputs } from './inputs/reply.ts';
 import {
   type InputValue,
   headOf,
@@ -27,7 +27,6 @@ import {
   resolveInputs,
   shownValue,
 } from './inputs/resolve.ts';
-import { valueIn } from './inputs/values.ts';
 import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
@@ -40,7 +39,6 @@ import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
-import { holds, plain } from '../memory/tombstones.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -48,6 +46,10 @@ import { ownerZone } from '../engine/zone.ts';
 /** The first answer of a teaching comes within five seconds (rule 11). */
 const FIRST_MS = 5_000;
 const NAME = 'tasks';
+const provenanceOf = (i: InputValue): JsonObject => ({
+  from: i.from,
+  ...(i.isOpen === true ? { notSettled: true } : {}),
+});
 
 /** Where the sentences of the owner go, what is written of them, and how it is taken back (section 26 of the rulings). */
 export interface Teaching {
@@ -299,10 +301,7 @@ export function tasksModule(): DaemonModule {
           });
           if (row === null) return null;
           const inputs: JsonObject = Object.fromEntries(
-            row.inputs.map((i) => [
-              i.name,
-              { value: i.value, from: i.from, ...(i.isOpen === true ? { notSettled: true } : {}) },
-            ]),
+            row.inputs.map((i) => [i.name, { value: i.value, ...provenanceOf(i) }]),
           );
           const labels = labelsOfInputs(row.inputs, ctx.space);
           return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
@@ -368,66 +367,12 @@ export function tasksModule(): DaemonModule {
         const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
         return x === undefined ? null : tasksOf(home().view(r), String(x['bot']), String(x['space']));
       }
-      async function answered(ctx: ToolContext, answer: string): Promise<JsonObject | null> {
+      async function answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null> {
         const now = h.store.readTx((r) => open(r, ctx.runId));
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        // The question of code asked for these too. One of the bot was about something else.
-        const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
-        // Reserve explicitly labelled clauses for their field. Only the rest can answer the missing inputs.
-        const labelled = new Map<string, string>();
-        const missing = task.inputs.filter((i) => run.missing.includes(i.name));
-        const openInputs = task.inputs.filter((i) => inDoubt.some((x) => x.name === i.name));
-        // Split sentences as well as clauses, keeping the colon of a label and the punctuation inside amounts.
-        const parts = answer.split(/[.!?]\s+|[,;](?!\d)\s*|\n+|\s+(?:and|und)\s+/iu);
-        const remaining = parts.filter((part) => {
-          const named = openInputs.filter((i) => holds(plain(part), plain(i.name)));
-          if (named.length === 0) return true;
-          const [only] = named;
-          if (named.length === 1 && only !== undefined) {
-            const label = new RegExp(RegExp.escape(only.name), 'iu');
-            const words = part.replace(label, '').replace(/^[:\s-]+/u, '');
-            const value = valueIn(only, words, today) ?? (only.type === 'text' ? words.trim() : null);
-            if (value !== null && value !== '') labelled.set(only.name, value.slice(0, 200));
-          }
-          return false;
-        });
-        const rest = remaining.length === parts.length ? answer : remaining.join(' ').trim();
-        // Only inputs read from the same words compete for a value. A reserved clause has its own occurrence.
-        const found = new Map<string, string>();
-        for (const i of missing) {
-          const value = valueIn(i, rest, today);
-          if (value !== null && ![...found.values()].includes(value)) found.set(i.name, value);
-        }
-        const left = missing.filter((i) => !found.has(i.name));
-        const [only] = left;
-        const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
-        // With one thing to say, the sentence is the answer to it.
-        if (left.length === 1 && missing.length === 1 && isFree && rest.trim() !== '')
-          found.set(
-            only.name,
-            rest
-              .trim()
-              .replace(/[.!]+$/u, '')
-              .slice(0, 200),
-          );
-        else if (left.length > 0 && rest.trim() !== '') {
-          const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
-          for (const [name, value] of await valuesFrom(writer, of, rest, left, ctx.signal))
-            if (![...found.values()].includes(value)) found.set(name, value);
-        }
-        for (const [name, value] of labelled) found.set(name, value);
-        // A separate clause may also confirm the value the question showed.
-        for (const i of inDoubt)
-          if (
-            !found.has(i.name) &&
-            remaining.some((part) => plain(part) === plain(i.value)) &&
-            ![...found.values()].some((v) => holds(plain(v), plain(i.value))) &&
-            missing.every((m) => valueIn(m, i.value, today) === null)
-          )
-            found.set(i.name, i.value);
-        const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
+        const known = await replyInputs(writer, ctx, task.inputs, run, answer, today);
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
           const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
@@ -438,13 +383,15 @@ export function tasksModule(): DaemonModule {
           return next;
         });
         ctx.progress(headOf(task.title, after.inputs));
-        return {
+        const taskResult = {
           inputs: Object.fromEntries(after.inputs.map((i) => [i.name, shownValue(i.value)])),
+          provenance: Object.fromEntries(after.inputs.map((i) => [i.name, provenanceOf(i)])),
           leftOpen: after.missing,
           ...(after.missing.length === 0
             ? {}
             : { note: 'Do not ask again: leave it out and say so in the result.' }),
         };
+        return { task: taskResult, labels: labelsOfInputs(after.inputs, ctx.space) };
       }
 
       // -- After a turn

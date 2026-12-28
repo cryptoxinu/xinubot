@@ -1,4 +1,4 @@
-import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import type { Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { endQuestions } from '../../gateway/asked.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -12,12 +12,16 @@ interface AskArgs {
   allowFreeText?: boolean;
   missing?: NonNullable<QuestionCard['missing']>;
 }
+export interface TaskAnswer {
+  task: JsonObject;
+  labels: Labels;
+}
 /** What a task that the owner taught makes of a question of its run (R-375, point 4). */
 export interface QuestionPort {
   /** The words to ask with, with everything that is missing. Null: the run works on no such task. It throws for a second one. */
   question(runId: string, prompt: string): string | null;
   /** Reads the answer for what was missing, and says what is known now. */
-  answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
+  answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null>;
 }
 /** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
 const UNATTENDED_MS = 24 * 60 * 60_000;
@@ -104,8 +108,9 @@ export function askOwnerTool(o: {
       if (op === 'screen_help') return afterHelp(o.store(), ctx, end);
       const { answer, told } = questionEnded(o.store(), ctx, end);
       if (answer === null) return { origin: 'system', content: facts(told) };
-      const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
-      return { origin: 'owner', content: facts({ ...told, ...(task === null ? {} : { task }) }) };
+      const result = await o.tasks?.()?.answered(ctx, answer);
+      if (result == null) return { origin: 'owner', content: facts(told) };
+      return { origin: 'owner', labels: result.labels, content: facts({ ...told, task: result.task }) };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: (op) => (op === 'screen_help' ? 'Asking you for a hand' : 'Asking you a question'),

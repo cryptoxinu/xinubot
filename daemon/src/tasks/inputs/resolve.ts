@@ -2,7 +2,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
 import { standingOf } from '../../memory/now.ts';
-import { plain } from '../../memory/tombstones.ts';
+import { HIDDEN, plain } from '../../memory/tombstones.ts';
 import type { Fact } from '../../memory/types.ts';
 import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
@@ -45,7 +45,8 @@ function wordsOf(
     .prepare(
       `SELECT m.id, m.blocks, m.run_id, m.created_at FROM messages m
          JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' ORDER BY m.n DESC LIMIT 20`,
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
     )
     .all([threadId])
     .map((m) => ({

@@ -278,7 +278,12 @@ test('tasks.resumed: the result keeps the source, uncertainty and private labels
     'flight budget': { from: 'answer' },
     'hotel budget': { from: 'memory', notSettled: true },
   });
-  assert.deepEqual(labels, { spaces: [], private: true, untrusted: false, privateSources: ['memory:personal'] });
+  assert.deepEqual(labels, {
+    spaces: [],
+    private: true,
+    untrusted: false,
+    privateSources: ['memory:personal'],
+  });
 });
 
 for (const model of [false, true]) {
