@@ -329,7 +329,14 @@ import XinuSecurity
     let renderer = ImageRenderer(
       content: view.frame(width: 158, height: 158).redacted(reason: isLocked ? .privacy : []))
     let image = try #require(renderer.cgImage)
-    return try #require(image.dataProvider?.data as Data?)
+    // Drawn once more into memory of our own: the picture does not always hand out its bytes.
+    let space = CGColorSpaceCreateDeviceRGB()
+    let context = try #require(
+      CGContext(
+        data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return Data(bytes: try #require(context.data), count: context.bytesPerRow * context.height)
   }
 
   /// While the phone is locked every widget is the same picture, whatever is in it, also when the system still has its
