@@ -109,7 +109,7 @@ export interface NearQuestion extends ServiceAsk {
   };
 }
 /** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
-export type MakerAct = Requests['act']['params'] & { most?: number; isNight?: true };
+export type MakerAct = Requests['act']['params'] & { most?: number; isNight?: true; request?: object };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = Done & { at: number; words?: string };
 export interface NearWay {
@@ -504,7 +504,12 @@ export class Accounts {
         };
         return connections().use(account, HOME_SPACE, (_c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
-            this.#sonos.act(this.#wayToSpeakers(until, home, s, known), { ref, value, allowed }),
+            this.#sonos.act(this.#wayToSpeakers(until, home, s, known), {
+              ref,
+              value,
+              allowed,
+              request: m.request,
+            }),
           ),
         );
       }

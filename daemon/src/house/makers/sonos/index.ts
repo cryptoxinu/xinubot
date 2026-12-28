@@ -41,8 +41,6 @@ const ASK_AT_ONCE = PLACES.length;
 /** Between two looks whether a station or the next title has begun, and how many of them there are. */
 const LOOK_MS = 250;
 const LOOKS = 6;
-/** Two rooms of one group that are asked for the next title within this were asked by one wish. */
-const SAME_WISH_MS = 1_000;
 /** Those that play along have this long to say how loud they are, and to get quieter. What was asked for waits for it. */
 const QUIET_MS = 3_000;
 /** Of the sound of a television on a sound bar. */
@@ -69,6 +67,8 @@ export interface Allowed {
   most: number;
 }
 export interface SonosWish {
+  /** Shared only by rooms of one request. */
+  request?: object | undefined;
   ref: string;
   value: Value;
   /** Of this speaker and of each that plays along with it. */
@@ -96,8 +96,8 @@ export class Sonos {
   /** The newest wish of a sort for a speaker. */
   readonly #newest = new Map<string, number>();
   #wishes = 0;
-  /** By the leader of a group: a group goes on once, however many of its rooms were asked to. */
-  readonly #skips = new Map<string, { by: string; at: number; said: Promise<Said> }>();
+  /** Each request advances each group once, however long the second room takes. */
+  readonly #skips = new WeakMap<object, Map<string, Promise<Said>>>();
 
   constructor(clock: Clock, notMine: () => readonly string[] = () => []) {
     this.#clock = clock;
@@ -286,16 +286,17 @@ export class Sonos {
   }
 
   #nextFor(p: Player, lead: Player, ask: AskPlayer, w: SonosWish): Promise<Said> {
-    const last = this.#skips.get(lead.ref);
-    // Another room of the same group, by the same wish.
-    if (last !== undefined && last.by !== p.ref && this.#clock.elapsed() - last.at < SAME_WISH_MS)
-      return last.said;
+    const request = w.request ?? {};
+    const skips = this.#skips.get(request) ?? new Map<string, Promise<Said>>();
+    const last = skips.get(lead.ref);
+    if (last !== undefined) return last;
     const said = this.#inTurn(`${lead.ref} plays`, async () => {
       // Some begin to play with it.
       if ((await lead.transport()) !== 'playing') await this.#allWithin(await groupOf(p, lead), ask, w);
       return this.#skip(lead);
     });
-    this.#skips.set(lead.ref, { by: p.ref, at: this.#clock.elapsed(), said });
+    skips.set(lead.ref, said);
+    this.#skips.set(request, skips);
     return said;
   }
   async #skip(lead: Player): Promise<Said> {

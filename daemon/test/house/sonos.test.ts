@@ -265,8 +265,12 @@ test('house.sonos.turns: "next" for two rooms that play together is one title, a
     h.kitchen,
     ['One', 'Two', 'Three', 'Four'].map((title) => ({ title })),
   );
-  const next = (s: FakeSpeaker) => h.sends(s, 'next');
-  await h.ended(Promise.all([next(h.kitchen), next(h.living)]));
+  const next = (s: FakeSpeaker, request = {}) =>
+    h.sonos.act(h.ask, { ref: s.ref, value: 'next', request, allowed: () => ({ name: s.name, most: 50 }) });
+  const request = {};
+  await h.ended(next(h.kitchen, request));
+  await h.clock.advance(1_100);
+  await h.ended(next(h.living, request));
   assert.equal(h.kitchen.at, 1);
   await h.ended(Promise.all([next(h.kitchen), next(h.kitchen)]));
   assert.equal(h.kitchen.at, 3);

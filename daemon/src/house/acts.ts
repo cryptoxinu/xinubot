@@ -118,6 +118,8 @@ interface Pending extends Target, Wish {
   most?: number;
   /** Then those that play along are held down as well. */
   isNight?: true;
+  /** The same for all the speakers of a maker asked for Next together. */
+  request?: object;
   /** What the part was before the first of the acts that overlap. */
   before: HouseState | undefined;
   cause: Cause;
@@ -167,8 +169,8 @@ export class Acts {
   /** Written and not yet sent: the change that wrote them has only just committed. */
   readonly #unsent = new Set<number>();
   readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
-  /** When each device last touched a part, by its own clock. */
-  readonly #taps = new Map<string, number>();
+  /** The latest tap of each kind that can replace another, by the device's own clock. */
+  readonly #taps = new Map<string, { value: Value; at: number }[]>();
   /** When a thing last said each value, also one that it had before. A state keeps since when it is so. */
   readonly #heard = new Map<string, number>();
   /** Parts whose device nobody has listened to since: what they told before is old until each of them says it anew. */
@@ -211,6 +213,7 @@ export class Acts {
     const now = this.#o.clock.now();
     const started: Started = { outcomes: [], rows: [], steps: [], before: [] };
     const sends: Pending[] = [];
+    const request = {};
     for (const asked of targets) {
       const { part: id, ability } = asked;
       const part = readPart(t, id);
@@ -224,7 +227,7 @@ export class Acts {
         ...(most === undefined ? {} : { ceiling: most }),
         ...(isCut ? { isCut: true as const } : {}),
       };
-      const why = this.#isOldTap(id, o)
+      const why = this.#isOldTap(target, o)
         ? { result: 'replaced' as const, words: replaced(part.name) }
         : this.#whyNot(part, target, o);
       if (why !== null) {
@@ -261,6 +264,7 @@ export class Acts {
       sends.push({
         ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
         ...{ isSafer: isGuarding, way: wayOf(t, part), waitMs: waitOf(part, ability) },
+        ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),
         ...(most?.isNight === undefined ? {} : { isNight: most.isNight }),
         timer: { cancel: () => undefined },
@@ -279,12 +283,14 @@ export class Acts {
     return { volume: byNight(volume), isNight: true };
   }
 
-  /** Of two taps the later one counts, also when the way to here turned them round. */
-  #isOldTap(part: string, { cause, tTap }: { cause: Cause; tTap?: number }): boolean {
-    if (tTap === undefined) return false;
-    const last = this.#taps.get(key(cause, part)) ?? -Infinity;
-    if (tTap < last && last - tTap < OVERTAKEN_MS) return true;
-    this.#taps.set(key(cause, part), tTap);
+  /** A late tap loses only to one that undoes it. Every step and every Next counts. */
+  #isOldTap({ part, ability, value }: Target, { cause, tTap }: { cause: Cause; tTap?: number }): boolean {
+    if (tTap === undefined || isPassing(ability, value)) return false;
+    const who = key(cause, part);
+    const taps = this.#taps.get(who) ?? [];
+    const last = taps.find((tap) => isUndoneBy(ability, value, tap.value));
+    if (last !== undefined && tTap < last.at && last.at - tTap < OVERTAKEN_MS) return true;
+    this.#taps.set(who, [...taps.filter((tap) => tap !== last), { value, at: tTap }]);
     return false;
   }
 
@@ -453,6 +459,7 @@ export class Acts {
         words: why,
       } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
+        ...(p.request === undefined ? {} : { request: p.request }),
         ...(quiet === undefined ? {} : { quiet }),
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),
@@ -463,17 +470,19 @@ export class Acts {
       at = this.#o.clock.now();
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
-    const isBeside = this.#beside.has(p) && this.#pending.has(key(p.part, p.ability));
+    const newer = this.#beside.has(p) ? this.#pending.get(key(p.part, p.ability)) : undefined;
     if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result, why);
     const now = this.#o.clock.now();
     if (also.length > 0)
       this.#o.store().tx((t) => {
-        // What was asked later of the same value counts, whichever answer comes last. What goes on beside this one starts
-        // from what it says.
-        for (const s of also)
-          if (isBeside || !wasAskedLater(t, p, s.ability))
-            this.told(t, { ...s, part: p.part, at: now, source: 'set' });
+        for (const s of also) {
+          const state = { ...s, part: p.part, at: now, source: 'set' as const };
+          // The older act saw where the next one starts, even if that happens to match its goal.
+          if (newer !== undefined && s.ability === p.ability) {
+            if (isUsable(state)) newer.before = state;
+          } else if (!wasAskedLater(t, p, s.ability)) this.told(t, state);
+        }
       });
   }
 
