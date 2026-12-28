@@ -664,7 +664,7 @@ void test('attempt.one_end_in_time: two minutes from the tap, however long the p
 });
 
 void test('stage.second_device: while one takes the place of another, that one is given nothing and takes nothing', async (t) => {
-  const taken = (e: XinuError): boolean => e.code === 'conflict' && e.details === undefined;
+  const taken = (e: XinuError): boolean => e.code === 'conflict' && e.details?.['reason'] === 'under_way';
   // The first one has signed before the second one is looked at whole: that one is refused, and nothing of the first ends.
   const x = bench(t);
   const first = await x.begin();
@@ -835,7 +835,7 @@ void test('fill.durable: once the row says that it was sent, no end says that no
 });
 
 void test('stage.code_twice: while a code is on its way no other stage takes its place, in either order', async (t) => {
-  const isBusy = (e: XinuError): boolean => e.code === 'conflict' && e.details === undefined;
+  const isBusy = (e: XinuError): boolean => e.code === 'conflict' && e.details?.['reason'] === 'under_way';
   const x = bench(t);
   x.page = () => x.asksCode();
   await x.whole();
