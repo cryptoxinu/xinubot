@@ -9,6 +9,7 @@ import type { Clean, Sealing } from '../sealing.ts';
 import { LIMITS } from '../sorting.ts';
 import {
   MOST_FILE_NAMES,
+  UNRESOLVED,
   type ChatSum,
   type NamedChat,
   type ReportItem,
@@ -359,13 +360,16 @@ export class OldChats {
     if (read !== undefined) return { ...item, talks: read };
     // It was not opened this time, and only what was counted in it is known.
     const { chats, beyond, omitted, unchecked } = this.#p.counted?.get(item.source) ?? NOTHING_SEEN;
-    if (omitted || unchecked) return { ...item, talks: [] };
+    if (omitted || unchecked) return { ...item, talks: this.#talksOf(chats, true) };
     if (chats.length === 0) return item;
     return { ...item, talks: beyond > 0 ? 'many' : this.#talksOf(chats) };
   }
-  #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[]): Talks {
-    if (all.length > LIMITS.chatCount) return 'many';
-    return this.#p.store().readTx((r) => all.map((c) => talkOf(r, c, this.#p.space)));
+  #talksOf(all: readonly Pick<SeenChat, 'key' | 'begins'>[], unresolved = false): Talks {
+    if (!unresolved && all.length > LIMITS.chatCount) return 'many';
+    const known = all.length > LIMITS.chatCount ? all.slice(0, LIMITS.chatCount) : all;
+    const talks = this.#p.store().readTx((r) => known.map((c) => talkOf(r, c, this.#p.space)));
+    if (unresolved && talks.length > 0) talks.push(UNRESOLVED);
+    return talks;
   }
 
   async #each(files: readonly Sorted[], take: (f: Sorted) => Promise<ReportItem>): Promise<void> {
@@ -503,8 +507,8 @@ export class OldChats {
     const { chats, omitted } = await this.#named(f, talks);
     chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     const left = Math.max(omitted, this.#p.counted?.get(entry.path)?.omitted ?? 0);
-    // 'many' can be cleared with the whole tap. An unresolved file is never covered by that tap.
-    this.#talks.set(entry.path, left > 0 ? [] : this.#talksOf(chats));
+    // A verified conversation identifies the upload, even when the tap cannot cover the whole file.
+    this.#talks.set(entry.path, this.#talksOf(chats, left > 0));
     const item = await take(f, chats.slice(0, room), Math.max(0, chats.length - room), left);
     return this.#withOmissions(item, left);
   }
