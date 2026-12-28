@@ -208,7 +208,7 @@ export class Way {
   }
 
   /** Joins the stream of an app with the one of the try-out, frame by frame, until either ends. */
-  join(app: WebSocket, hello: TryHello): void {
+  join(app: WebSocket, hello: TryHello, open: () => boolean = () => true): void {
     const path = `${BASE}/stream`;
     const { epoch, after, protocol, deviceId } = hello;
     const there = this.#stream(deviceId, path);
@@ -218,6 +218,7 @@ export class Way {
     };
     let greeted = false;
     there.on('message', (data, isBinary) => {
+      if (!open()) return there.terminate();
       if (isBinary) return;
       const text = textOf(data);
       if (greeted) {
@@ -232,6 +233,7 @@ export class Way {
       there.send(answer);
     });
     app.on('message', (data, isBinary) => {
+      if (!open()) return there.terminate();
       if (!isBinary && greeted && there.readyState === WebSocket.OPEN) there.send(textOf(data));
     });
     app.on('close', () => there.close());

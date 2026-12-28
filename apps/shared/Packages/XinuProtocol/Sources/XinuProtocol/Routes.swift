@@ -292,9 +292,10 @@ public struct UpdateUndoAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.
+/// no_room: too little is free on the Mac. no_memory: other work on the Mac needs its memory. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS.
 public enum TryFault: OpenEnum {
   case noRoom
+  case noMemory
   case purgeRunning
   case notUp
   case fell
@@ -304,11 +305,12 @@ public enum TryFault: OpenEnum {
   case macosOld
   case unknown(String)
 
-  public static let known: [Self] = [.noRoom, .purgeRunning, .notUp, .fell, .failed, .notReached, .notOurs, .macosOld]
+  public static let known: [Self] = [.noRoom, .noMemory, .purgeRunning, .notUp, .fell, .failed, .notReached, .notOurs, .macosOld]
 
   public init(rawValue: String) {
     switch rawValue {
     case "no_room": self = .noRoom
+    case "no_memory": self = .noMemory
     case "purge_running": self = .purgeRunning
     case "not_up": self = .notUp
     case "fell": self = .fell
@@ -323,6 +325,7 @@ public enum TryFault: OpenEnum {
   public var rawValue: String {
     switch self {
     case .noRoom: "no_room"
+    case .noMemory: "no_memory"
     case .purgeRunning: "purge_running"
     case .notUp: "not_up"
     case .fell: "fell"
@@ -335,16 +338,18 @@ public enum TryFault: OpenEnum {
   }
 }
 
-/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs.
+/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. id: the copy that is started again. When it is gone the answer is no_try, and no new one is made.
 public struct TryStart: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var model: Bool
   public var version: String?
+  public var id: String?
 
-  public init(clientOpId: ClientOpId, model: Bool, version: String? = nil) {
+  public init(clientOpId: ClientOpId, model: Bool, version: String? = nil, id: String? = nil) {
     self.clientOpId = clientOpId
     self.model = model
     self.version = version
+    self.id = id
   }
 }
 

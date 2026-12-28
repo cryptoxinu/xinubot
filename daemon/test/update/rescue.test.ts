@@ -16,6 +16,7 @@ import type { FeaturesAnswer, JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { until } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
+import { leavesTryOut } from '../support/try-used.ts';
 import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -72,6 +73,17 @@ test('R-542: with a database that nobody can read it still answers the owner, sa
   );
   await mac.down();
   assert.deepEqual(dataOf(mac), before);
+});
+
+test('R-569: a copy for a try-out does not outlive the start of a rescue, which needs no database for that', async (t) => {
+  const mac = await paired(t);
+  loseData(mac);
+  writeFileSync(join(mac.root, 'xinu.db'), 'this is no database '.repeat(1000));
+  const isGone = leavesTryOut(mac.root);
+  await mac.inRescue();
+  await until(isGone, 'the end of the copy');
+  assert.equal((await mac.status()).state?.state, 'rescue');
+  await mac.down();
 });
 
 test('R-542: it says that the copy is missing, or that the data is not back yet', async (t) => {

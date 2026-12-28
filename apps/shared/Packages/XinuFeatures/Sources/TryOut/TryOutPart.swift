@@ -6,12 +6,15 @@ struct TryOutPart: View {
   let look: TryOutLook
   /// Whether its bots may answer, and the version that is not installed yet, if it is that one.
   let make: (Bool, String?) -> Void
+  let startAgain: (String) -> Void
   let open: () -> Void
-  let delete: () -> Void
+  let delete: (String) -> Void
   /// It costs something, so it begins as no.
   @State private var answers = false
   @State private var isNew = true
-  @State private var isAsking = false
+  /// The copy that the owner is asked about. The page may show another one before they have answered.
+  @State private var goes: Going?
+  private struct Going { let id: String }
 
   var body: some View {
     UpdateCard(title: "Try-out", id: "update.tryout") {
@@ -32,23 +35,31 @@ struct TryOutPart: View {
         ButtonRow {
           if let step = look.step {
             Pill(Self.words(step), .pale, size: .small, id: "update.tryout.step") {
-              if step == .open { open() } else { make(answers, isNew ? look.offered : nil) }
+              switch step {
+              case .open: open()
+              case .startAgain(let id): startAgain(id)
+              case .make: make(answers, isNew ? look.offered : nil)
+              }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           }
-          if look.canDelete {
-            Pill("Delete", .danger, size: .small, id: "update.tryout.delete") { isAsking = true }
-              .frame(maxWidth: .infinity, alignment: .leading)
+          if let id = look.id {
+            Pill("Delete", .danger, size: .small, id: "update.tryout.delete") {
+              goes = Going(id: id)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
         }
         .padding(.top, Space.xs)
       }
     }
     .confirmationDialog(
-      "Delete the try-out?", isPresented: $isAsking, titleVisibility: .visible
-    ) {
-      Button("Delete it", role: .destructive, action: delete)
-    } message: {
+      "Delete the try-out?",
+      isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }),
+      titleVisibility: .visible, presenting: goes
+    ) { asked in
+      Button("Delete it", role: .destructive) { delete(asked.id) }
+    } message: { _ in
       Text("The copy and all that was said in it are then gone. Your bots stay as they are.")
     }
   }

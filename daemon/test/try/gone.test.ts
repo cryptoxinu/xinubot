@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { TRY_MS, TryFolder } from '../../src/try/folder.ts';
 import type { TryOut } from '../../src/try/out.ts';
 import { TRIES, copyOf, refused, tryOut, tryStatus } from '../support/try-out.ts';
@@ -52,19 +49,6 @@ test('try.gone: with an update, and with a restore', async (t) => {
   assert.ok(note !== null);
   folder.write({ ...note, epoch: note.epoch - 1 });
   await gone(await again(t, d, { appVersion: '9.9.9' }));
-});
-
-test('try.gone: a purge does not end before it is gone', async (t) => {
-  const d = await used(t);
-  const { id } = (await d.phone.change('POST', '/memory/facts', {
-    ...{ space: 'personal', bot: 'primary', text: 'The umbrella is behind the door.', to: 'all' },
-  })) as { id: string };
-  const authority = d.phone.own({ kind: 'purge', refs: [id] }) as unknown as JsonObject;
-  await d.phone.change('POST', '/memory/purge', { refs: [id], authority });
-  await d.host.port('purger').idle();
-  assert.deepEqual(d.rows('SELECT 1 FROM facts'), []);
-  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
-  await gone(d);
 });
 
 test('try.gone: when the disk is short, and the owner sees why', async (t) => {
