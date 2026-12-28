@@ -1911,7 +1911,9 @@
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
-        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" }
+        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_tries": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
