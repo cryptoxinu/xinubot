@@ -31,6 +31,8 @@ export interface OwnerNotes {
     threadId?: string;
     question: NotesQuestion;
     signal: AbortSignal;
+    /** For signed reads, throw before dispatch if the owner changed access while this waited. */
+    checkScope?: () => void;
   }): Promise<NotesSaid>;
 }
 
@@ -90,13 +92,16 @@ export class MacNotes implements OwnerNotes {
     this.#line.set(mac, tail);
     return mine;
   }
-  async #one({ mac, threadId, question, signal }: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {
+  async #one(o: Parameters<OwnerNotes['ask']>[0]): Promise<NotesSaid> {
+    const { mac, threadId, question, signal } = o;
     // It is looked at now, and not when the question got in line.
     const why = this.#h().store.readTx((r) => {
       if (this.macs(r).find((m) => m.id === mac)?.isOpen !== true) return 'away';
       return threadId === undefined || new Visibility(r, mac).thread(threadId) ? null : 'private';
     });
     if (why !== null) return why;
+    if (signal.aborted) return 'stopped';
+    o.checkScope?.();
     const tell = (askId: string): void => {
       this.#tell(mac, { askId, ...question });
     };

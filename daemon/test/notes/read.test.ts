@@ -47,7 +47,7 @@ const stageOnly = async (x: NotesDesk, id: string, folder: typeof HOUSE): Promis
   const value = {
     v: 1,
     mac: { id: x.mac.device.id, name: 'Desk' },
-    accounts: [CLOUD],
+    accounts: [{ ...CLOUD }],
     folders: [{ id: folder.id, name: folder.name }],
   };
   const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
