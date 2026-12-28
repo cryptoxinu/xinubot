@@ -6,6 +6,7 @@ import { countedIn } from '../../src/bots/import/chats/counted.ts';
 import { handedIn, putInput } from '../../src/bots/import/handed.ts';
 import {
   type ImportLab,
+  breaksAt,
   bringAgain,
   conflict,
   ended,
@@ -101,10 +102,8 @@ test('chats.earlier: a renamed transcript in a four-field count leaves its archi
   await purge(x, chat);
   const { report } = await ended(x.d, id);
   const files = report.items.map((item) => item.source);
-  assert.deepEqual(
-    [hasArchive(x, archive), files.includes(moved)],
-    [[0, false], false],
-  );
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.equal(files.includes(moved), false);
   assert.ok(files.includes(yard));
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
   assert.equal((await x.list(id)).conversations?.pickAgain, true);
@@ -118,7 +117,7 @@ test('chats.earlier: a renamed transcript in a four-field count leaves its archi
 test('chats.earlier: a four-field count matches a later import in its own space only', async (t) => {
   const x = await importStart(t);
   const archive = await x.upload(oldZip({ [moved]: talkOf(5) }));
-  const other = await x.upload(oldZip({ ['sessions/other.jsonl']: talkOf(5) }));
+  const other = await x.upload(oldZip({ 'sessions/other.jsonl': talkOf(5) }));
   const { id } = await x.bring({ archive });
   const personal = await x.bring({ archive: other, space: 'personal' });
   earlierCount(x, id);
@@ -174,11 +173,20 @@ test('chats.earlier: a surviving answer keeps its key when a third branch comes 
   assert.equal(dusk.length, 1);
   await purge(x, 'och:' + String(noon[0]));
   writeFileSync(join(root, path), file('Dawn.', 'Noon.', 'Dusk.'));
-  for (const attempt of [1, 2]) {
-    await bringAgain(x, { root });
-    assert.deepEqual([keys('Dawn.').length, keys('Noon.'), keys('Dusk.')], [1, [], dusk], 'try ' + attempt);
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  breaksAt(t, x, 0);
+  assert.equal((await x.keepChats(id)).report.partial, true);
+  assert.deepEqual(keys('Dusk.'), dusk);
+  assert.equal((await x.keepChats(id)).report.partial, false);
+  const history = () => {
+    assert.deepEqual([keys('Dawn.').length, keys('Noon.'), keys('Dusk.')], [1, [], dusk]);
     assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
-  }
+  };
+  history();
+  const again = await x.bring({ root });
+  assert.equal((await x.list(again.id)).conversations, undefined);
+  history();
 });
 
 /** Earlier reports have no card id or file membership. */
