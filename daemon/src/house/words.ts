@@ -244,7 +244,9 @@ export function notTurnedDown(tooLoud: readonly string[], unheard: readonly stri
       why.push(`${name(tooLoud)} ${tooLoud.length === 1 ? 'is' : 'are'} too loud and did not get quieter`);
     if (unheard.length > 0) {
       const one = unheard.length === 1;
-      why.push(`${name(unheard)} ${one ? 'plays' : 'play'} along and did not say how loud ${one ? 'it is' : 'they are'}`);
+      why.push(
+        `${name(unheard)} ${one ? 'plays' : 'play'} along and did not say how loud ${one ? 'it is' : 'they are'}`,
+      );
     }
     return `${why.join(', and ')}. So I started nothing.`;
   };
