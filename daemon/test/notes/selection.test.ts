@@ -145,3 +145,20 @@ test('notes.repair_cut: an incomplete list never proposes all folders', async (t
   );
   assert.deepEqual(current(x, id), scope(x));
 });
+
+test('notes.repair_first: a folder that disappears under the first signature can be chosen again', async (t) => {
+  const x = await notesDesk(t);
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  await look(x, id);
+  assert.ok((await choices(x, id)).some((c) => c.id === HOUSE.id));
+  x.mac.folders = [PLAIN];
+  await signs(x, { kind: 'thing_setting', key: notesKey(id), value: scope(x) });
+  await until(() => x.d.lines.some((l) => l.includes('notes.after_signature')), 'the proof failed');
+  assert.equal((await look(x, id)).step?.n, 2);
+  assert.equal((await x.phone.view(id))?.pendingId, undefined);
+  assert.deepEqual(current(x, id), scope(x));
+  const value = { ...scope(x), folders: [named(PLAIN)] };
+  await signs(x, { kind: 'thing_setting', key: notesKey(id), value });
+  await works(x, id);
+  assert.deepEqual(current(x, id), value);
+});
