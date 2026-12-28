@@ -165,15 +165,20 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
     assert.equal(item?.notes[200], 'and 1 more');
   }
   assert.equal(before.count('SELECT count(source_blob) FROM imports WHERE id = ?', list.id), 1);
+  // A new list sees the late arrival too. Its two summaries have complete but unassigned counts.
+  const full = await before.bring({ root });
+  assert.deepEqual(full.report.items.map((item) => item.files), [201, 201]);
   before.d.store.tx((tx) => {
     tx.prepare(
       `UPDATE imports SET known_by = NULL, report = json_remove(report, '$.card', '$.items[0].of', '$.items[1].of')
-       WHERE id = ? OR id = ?`,
-    ).run([list.id, keep.id]);
+       WHERE id IN (?, ?, ?)`,
+    ).run([list.id, keep.id, full.id]);
   });
   await before.d.stop();
   const x = await importStart(t, { root: before.d.root });
   const recovered = stored(x, keep.id);
+  const complete = stored(x, full.id);
+  assert.deepEqual((await ended(x.d, full.id)).report.items, full.report.items);
   const again = await x.bring({ root: oldFolder(t, originals) });
   const other = await x.keepChats(again.id);
   assert.equal(other.report.chats?.kept, 200);
@@ -190,4 +195,9 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
   assert.deepEqual(items.find((i) => i.outcome === 'proposed'), kept);
   assert.equal(input(x, list.id).files.size, 200);
   assert.equal(recovered.items.find((i) => i.reason === 'changed')?.of?.[200], 'many');
+  const marks = complete.items.flatMap((i) =>
+    [i.talks, ...(i.of ?? [])].flatMap((v) => (Array.isArray(v) ? v : [])),
+  );
+  assert.equal(marks.length, 402);
+  assert.equal(new Set(marks).size, 402);
 });
