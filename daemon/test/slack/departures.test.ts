@@ -382,8 +382,9 @@ test('daemon.slack_left: an older inventory cannot retire the new membership', a
 });
 
 test('daemon.slack_left: only rooms on the next page get a newer confirmation', async (t) => {
-  const { d, account, there, web, sign } = await slackDaemon(t);
-  await sign({ in: 'C0PLAN' }, 'write');
+  const x = await slackDaemon(t);
+  const { d, account, there, web } = x;
+  await x.sign({ in: 'C0PLAN' }, 'write');
   const room = there.rooms.get('C0TEAM') ?? assert.fail();
   const picker = async (suffix = '') =>
     (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
