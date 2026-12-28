@@ -382,3 +382,31 @@ test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async
   for (const device of [x.phone, mac])
     assert.equal((await device.call('GET', '/vault/items'))['renewed'], undefined);
 });
+
+for (const privateFirst of [true, false])
+  test(`vault.repeat: restart with a stale reminder for a ${privateFirst ? 'private' : 'shared'} item`, async (t) => {
+    const { x, mac, own, shared, id, path } = await pair(t, privateFirst);
+    await x.choose(id, 'always');
+    const replaced = privateFirst ? shared : own;
+    const { messageId } = await x.say(replaced, next);
+    await x.phone.change('POST', `${path}/put-back`, { messageId, valueOnly: true });
+    // The version already has its surviving source. Only the reminder is still in the other talk.
+    x.g.host.store.tx((tx) => {
+      const changed = tx
+        .prepare("UPDATE cards SET thread_id = ? WHERE state = 'open' AND body ->> 'code' = 'vault_new_value'")
+        .run([replaced]);
+      assert.equal(changed.changes, 1);
+    });
+    await x.g.restart();
+    for (const device of [x.phone, mac]) {
+      const visible = device === x.phone || !privateFirst;
+      const list = await device.call('GET', '/vault/items');
+      assert.deepEqual(list['renewed'], visible ? [id] : undefined);
+      const cards = (await device.snapshot()).cards.flatMap((c) =>
+        c.kind === 'notice' && c.state === 'open' && c.body.code === 'vault_new_value'
+          ? (c.body.chips ?? []).map((value) => [value.item, c.threadId === own])
+          : [],
+      );
+      assert.deepEqual(cards, visible ? [[id, privateFirst]] : []);
+    }
+  });
