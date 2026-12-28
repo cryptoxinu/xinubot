@@ -91,11 +91,11 @@ test('chats.archives: a restart cannot reopen a pending read from the other spac
   const personal = await x.bring({ archive, space: 'personal' });
   // Stop the reader between handing over the archive and counting it.
   await x.d.host.port('importers').close();
-  const { importId } = await x.d.phone.change('POST', '/imports', {
+  const { importId: id } = await x.d.phone.change('POST', '/imports', {
     kind: 'folder',
     input: { archive, space: 'work' },
   });
-  const id = String(importId);
+  assert.ok(typeof id === 'string');
   assert.equal(x.count("SELECT count(*) FROM imports WHERE id = ? AND state = 'reading'", id), 1);
   await purge(x, answer(x, 0));
   assert.deepEqual(hasArchive(x, archive), [1, true]);
