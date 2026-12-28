@@ -178,7 +178,10 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
-    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFactKind": {
+      "type": "string",
+      "enum": ["calls_everyone", "other_company", "first_post", "readers"]
+    },
     "DraftFact": {
       "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
       "type": "object",
@@ -783,7 +786,16 @@
       "properties": {
         "place": {
           "type": "string",
-          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on"]
+          "enum": [
+            "connection_sheet",
+            "import_folder",
+            "import_list",
+            "editor_at",
+            "host",
+            "host_restart",
+            "lost_device",
+            "vault_turn_on"
+          ]
         },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
