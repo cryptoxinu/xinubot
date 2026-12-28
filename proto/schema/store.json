@@ -2749,7 +2749,7 @@
         "root_id": { "type": "text", "mark": "metadata" },
         "shop": { "type": "text", "mark": "content" },
         "cart": { "type": "json", "mark": "content" },
-        "total": { "type": "integer", "mark": "content" },
+        "total": { "type": "integer", "mark": "metadata" },
         "currency": { "type": "text", "mark": "metadata" },
         "state": {
           "type": "text",

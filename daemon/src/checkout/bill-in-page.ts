@@ -98,7 +98,10 @@ export function readBill({ codes }: BillAsk): RawBill {
 
   const unit = `(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A|R)?\\$|[€£¥₹₩₪₫₱฿₺₴₦]|\\b(?:${codes.join('|')})\\b|zł|Kč|\\bkr\\b\\.?|\\bCHF\\b|\\bFr\\.)`;
   const digits = `[-−–]?\\s?\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?`;
-  const money = new RegExp(`[-−–]?\\s?${unit}\\s?${digits}(?:\\s?\\b(?:${codes.join('|')})\\b)?|${digits}\\s?${unit}`, 'gu');
+  const money = new RegExp(
+    `[-−–]?\\s?${unit}\\s?${digits}(?:\\s?\\b(?:${codes.join('|')})\\b)?|${digits}\\s?${unit}`,
+    'gu',
+  );
   const hasMoney = (s: string): boolean => s.search(money) >= 0;
   const flat = (s: string): string => s.replace(/\s+/gu, ' ').trim();
   const textOf = (e: El): string => e.innerText ?? '';
@@ -111,7 +114,17 @@ export function readBill({ codes }: BillAsk): RawBill {
     e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
 
   const MOST = 20_000;
-  const SKIPPED = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'OPTION', 'SELECT', 'TEXTAREA', 'IFRAME', 'SVG']);
+  const SKIPPED = new Set([
+    'SCRIPT',
+    'STYLE',
+    'NOSCRIPT',
+    'TEMPLATE',
+    'OPTION',
+    'SELECT',
+    'TEXTAREA',
+    'IFRAME',
+    'SVG',
+  ]);
   const leaves: El[] = [];
   let seen = 0;
   /** Whether a sum stands in it. The innermost one that holds it whole is taken. */
@@ -148,7 +161,11 @@ export function readBill({ codes }: BillAsk): RawBill {
     return id;
   };
   const alphaOf = (color: string): number => {
-    const parts = /rgba?\(([^)]*)\)/.exec(color)?.[1]?.split(/[\s,/]+/).filter((x) => x !== '') ?? [];
+    const parts =
+      /rgba?\(([^)]*)\)/
+        .exec(color)?.[1]
+        ?.split(/[\s,/]+/)
+        .filter((x) => x !== '') ?? [];
     return parts.length > 3 ? Number(parts[3]) : 1;
   };
   const isClear = (color: string): boolean => color === 'transparent' || alphaOf(color) < 0.4;
@@ -169,7 +186,8 @@ export function readBill({ codes }: BillAsk): RawBill {
       const s = w.getComputedStyle(x);
       through *= Number(s['opacity'] ?? 1);
       if ((s['unicodeBidi'] ?? '').includes('override') || s['direction'] === 'rtl') return 'direction';
-      if ((s['transform'] ?? 'none') !== 'none' && /^matrix\(-|^matrix3d/.test(s['transform'] ?? '')) return 'turned';
+      if ((s['transform'] ?? 'none') !== 'none' && /^matrix\(-|^matrix3d/.test(s['transform'] ?? ''))
+        return 'turned';
     }
     const s = w.getComputedStyle(e);
     if (through < 0.4 || isClear(s['color'] ?? '')) return 'faint';
@@ -180,7 +198,8 @@ export function readBill({ codes }: BillAsk): RawBill {
     const box = e.getBoundingClientRect();
     const right = w.document.documentElement.scrollWidth;
     if (box.width < 4 || box.height < 6) return 'tiny';
-    if (box.right + w.scrollX <= 0 || box.left + w.scrollX >= right || box.bottom + w.scrollY <= 0) return 'outside';
+    if (box.right + w.scrollX <= 0 || box.left + w.scrollX >= right || box.bottom + w.scrollY <= 0)
+      return 'outside';
     // Digits in two parts: the cents can be small and high, and then nothing stands between them and the rest.
     const parts: string[] = [];
     const collect = (x: El): void => {
@@ -200,7 +219,8 @@ export function readBill({ codes }: BillAsk): RawBill {
     for (const x of near)
       for (const pseudo of ['::before', '::after']) {
         const content = w.getComputedStyle(x, pseudo)['content'] ?? 'none';
-        if (/\d|[$€£¥₹]/u.test(content.replace(/\\[0-9a-f]+/gi, '')) || content.includes('attr(')) return 'by style';
+        if (/\d|[$€£¥₹]/u.test(content.replace(/\\[0-9a-f]+/gi, '')) || content.includes('attr('))
+          return 'by style';
         if (content.includes('counter')) return 'by style';
       }
     return null;
@@ -251,7 +271,12 @@ export function readBill({ codes }: BillAsk): RawBill {
       const unseen = odd !== null && UNSEEN.has(odd);
       if (odd === null && !struck && /total|due|pay/i.test(label) && isCovered(e)) odd = 'covered';
       page.sums.push({
-        ...{ text: text.trim(), label: flat(label).slice(0, 300), row: whole.slice(0, 600), rowId: idOf(row) },
+        ...{
+          text: text.trim(),
+          label: flat(label).slice(0, 300),
+          row: whole.slice(0, 600),
+          rowId: idOf(row),
+        },
         ...{ within, struck, button, unseen, odd },
       });
       at += 1;
@@ -265,13 +290,17 @@ export function readBill({ codes }: BillAsk): RawBill {
   page.text = text.slice(0, LONGEST);
   // "Ship to", and what stands in the same part of the page.
   const lines = page.text.split('\n').map(flat);
-  const head = /^(?:ship(?:ping|s)? (?:to|address)|deliver(?:y|s|ed)? (?:to|address)|pick ?up (?:at|from|location)|collect(?:ion)? (?:at|from|point))\b:?/i;
+  const head =
+    /^(?:ship(?:ping|s)? (?:to|address)|deliver(?:y|s|ed)? (?:to|address)|pick ?up (?:at|from|location)|collect(?:ion)? (?:at|from|point))\b:?/i;
   const i = lines.findIndex((l) => head.test(l));
   if (i >= 0) {
-    const rest = lines.slice(i + 1, i + 8).filter((l) => l !== '' && !hasMoney(l) && !/^(?:change|edit)$/i.test(l));
+    const rest = lines
+      .slice(i + 1, i + 8)
+      .filter((l) => l !== '' && !hasMoney(l) && !/^(?:change|edit)$/i.test(l));
     const first = lines[i] ?? '';
     const isAlone = first.replace(head, '').trim() === '';
-    page.delivery = flat((isAlone ? rest.slice(0, 4) : [first.replace(head, '')]).join(', ')).slice(0, 300) || null;
+    page.delivery =
+      flat((isAlone ? rest.slice(0, 4) : [first.replace(head, '')]).join(', ')).slice(0, 300) || null;
   }
   return page;
 }

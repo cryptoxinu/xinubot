@@ -8,13 +8,23 @@ export interface Button {
   ref: string;
   name: string;
 }
-const wordsOn = (known: { line: { name: string }; raw: { visibleText: string; value: string } | null }): string =>
-  [known.line.name, known.raw?.visibleText ?? '', known.raw?.value ?? ''].find((x) => x.trim() !== '')?.trim() ?? '';
+const wordsOn = (known: {
+  line: { name: string };
+  raw: { visibleText: string; value: string } | null;
+}): string =>
+  [known.line.name, known.raw?.visibleText ?? '', known.raw?.value ?? '']
+    .find((x) => x.trim() !== '')
+    ?.trim() ?? '';
 /** What orders or pays here, in the page of the shop itself. */
 export function ordersOf(page: PageView): Button[] {
   return page
     .controls()
-    .filter((c) => c.class === 'order' && c.known.facts?.origin === page.origin && c.known.facts.frameOrigin === undefined)
+    .filter(
+      (c) =>
+        c.class === 'order' &&
+        c.known.facts?.origin === page.origin &&
+        c.known.facts.frameOrigin === undefined,
+    )
     .filter((c) => !c.known.line.states.includes('disabled') && c.known.raw?.tag !== 'a')
     .map((c) => ({ ref: c.ref, name: wordsOn(c.known) }))
     .filter((b) => b.name !== '');

@@ -45,7 +45,7 @@ export async function lookupPurchase(p: LookupParts, action: Action): Promise<Lo
   if (now < bought.updatedAt + WAIT_MS)
     return { state: 'not_yet', until: Math.min(now + AGAIN_MS, bought.updatedAt + WAIT_MS) };
   const zone = p.store().readTx((r) => ownerZone(r));
-  const at = URL.parse(bought.shop)?.host ?? bought.shop;
+  const at = URL.parse(bought.shop)?.host ?? 'the shop';
   return {
     state: 'unsure',
     text: `The order for ${totalText(bought)} was sent to ${at} and no answer came. No confirmation is in your mail either. Look at the shop or at your card before it is bought again. Looked last: ${clockTime(now, zone)}.`,
@@ -64,7 +64,8 @@ const paidWith = (p: LookupParts, { id, shop, total, currency }: Purchase, ref: 
  */
 async function confirmationOf(p: LookupParts, bought: Purchase, space: string): Promise<string | null> {
   const mail = p.mail();
-  if (mail === null) return null;
+  // Without a shop the owner has had its words forgotten.
+  if (mail === null || bought.shop === '') return null;
   for (const a of mail.accounts(space)) {
     const found = await inMailbox(p, mail, a, bought).catch((e: unknown) => {
       p.log().error('checkout.lookup', e);

@@ -13,7 +13,17 @@ export const currencyCodes = (): string[] => CODES;
 
 /** Signs with the name of their country before them. */
 const NAMED: Readonly<Record<string, string>> = {
-  ...{ US$: 'USD', CA$: 'CAD', C$: 'CAD', AU$: 'AUD', A$: 'AUD', NZ$: 'NZD', HK$: 'HKD', SG$: 'SGD', S$: 'SGD' },
+  ...{
+    US$: 'USD',
+    CA$: 'CAD',
+    C$: 'CAD',
+    AU$: 'AUD',
+    A$: 'AUD',
+    NZ$: 'NZD',
+    HK$: 'HKD',
+    SG$: 'SGD',
+    S$: 'SGD',
+  },
   ...{ MX$: 'MXN', R$: 'BRL' },
 };
 /** What a shop of a country means when it writes the bare sign. */
@@ -51,8 +61,15 @@ export function signsOf(texts: readonly string[], origin: string): Signs {
 
 const NUMBER = /\d(?:[\d.,'’\u00a0\u202f]*\d)?/u;
 /** The signs and codes that stand at a sum, each once. */
-const unitsIn = (text: string): string[] =>
-  [...new Set(text.replace(NUMBER, ' ').replace(/[-−–]/g, ' ').split(/\s+/).filter((x) => x !== ''))];
+const unitsIn = (text: string): string[] => [
+  ...new Set(
+    text
+      .replace(NUMBER, ' ')
+      .replace(/[-−–]/g, ' ')
+      .split(/\s+/)
+      .filter((x) => x !== ''),
+  ),
+];
 
 /** The bare sign that a sum has, when no code stands beside it. */
 export function bareSign(text: string): string | null {
@@ -66,7 +83,9 @@ export function moneyOf(text: string, signs: Signs): Money | null {
   const number = NUMBER.exec(text)?.[0];
   if (number === undefined) return null;
   const units = unitsIn(text);
-  const named = units.flatMap((u) => NAMED[u] ?? (u in OF_SIGN ? [] : [currencyOf(u) ?? (isCurrency(u) ? u : '')]));
+  const named = units.flatMap(
+    (u) => NAMED[u] ?? (u in OF_SIGN ? [] : [currencyOf(u) ?? (isCurrency(u) ? u : '')]),
+  );
   const bare = units.filter((u) => u in OF_SIGN);
   const [first] = named;
   const [sign] = bare;
@@ -114,6 +133,9 @@ export function moneyText({ minor, currency }: Money): string {
 
 const UNIT = `(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A|R)?\\$|[€£¥₹₩₪₫₱฿₺₴₦]|\\b(?:${CODES.join('|')})\\b|zł|Kč)`;
 const DIGITS = `\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?`;
-const SUM = new RegExp(`${UNIT}\\s?${DIGITS}(?:\\s?\\b(?:${CODES.join('|')})\\b)?|${DIGITS}\\s?${UNIT}`, 'gu');
+const SUM = new RegExp(
+  `${UNIT}\\s?${DIGITS}(?:\\s?\\b(?:${CODES.join('|')})\\b)?|${DIGITS}\\s?${UNIT}`,
+  'gu',
+);
 /** The sums in words of code or of a button. */
 export const sumsIn = (text: string): string[] => text.match(SUM) ?? [];

@@ -161,7 +161,7 @@ export async function useLab(
   o: {
     isOpen?: boolean;
     again?: UseLab;
-    shows?: () => string;
+    shows?: () => string | Promise<string>;
     web?: FixtureWeb;
     /** Invented services, where a request can go. The browser is still played. */
     internet?: FixtureWeb;
@@ -180,7 +180,10 @@ export async function useLab(
   const before = o.again?.d;
   let seen = 0;
   const look = fakeTool('read_test_text', {
-    read: { does: ({ text }) => words(typeof text === 'string' && text !== '' ? text : (o.shows?.() ?? '')) },
+    read: {
+      does: async ({ text }) =>
+        words(typeof text === 'string' && text !== '' ? text : ((await o.shows?.()) ?? '')),
+    },
     outside: {
       labels: { readsPrivate: false, returnsUntrusted: true },
       does: ({ text }) => words(String(text), { origin: 'untrusted', labels: { ...NONE, untrusted: true } }),

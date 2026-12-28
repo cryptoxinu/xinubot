@@ -61,7 +61,10 @@ const TYPE_MS = 15_000;
 const BANK_ASKS = 'Your bank wants you to confirm this payment';
 
 const changed = (): XinuError =>
-  new XinuError('conflict', 'the page is not what it was when this was allowed. Nothing was paid: look at it again');
+  new XinuError(
+    'conflict',
+    'the page is not what it was when this was allowed. Nothing was paid: look at it again',
+  );
 
 export class ChromeTill implements Till {
   readonly #browser: () => Browser;
@@ -98,7 +101,8 @@ export class ChromeTill implements Till {
   async pay(o: PayOrder): Promise<Paid> {
     const browser = this.#browser();
     const tab = browser.tabs.get(o.tab, o.runId);
-    if (isTraced()) throw new XinuError('tool_failed', 'the browser writes down what is typed, so no card goes there');
+    if (isTraced())
+      throw new XinuError('tool_failed', 'the browser writes down what is typed, so no card goes there');
     await browser.darken(tab);
     return new Payment(browser, this.#clock, tab, o, (page) => this.#look(page), this.#listed).run();
   }
@@ -125,7 +129,14 @@ class Payment {
     look: (page: PageView) => Promise<Reading>,
     listed: readonly string[] | undefined,
   ) {
-    [this.#browser, this.#clock, this.#tab, this.#o, this.#look, this.#listed] = [browser, clock, tab, o, look, listed];
+    [this.#browser, this.#clock, this.#tab, this.#o, this.#look, this.#listed] = [
+      browser,
+      clock,
+      tab,
+      o,
+      look,
+      listed,
+    ];
   }
 
   async run(): Promise<Paid> {
@@ -170,7 +181,8 @@ class Payment {
     const code = card.get('code') ?? '';
     const parts = number.match(/.{1,4}/g) ?? [];
     this.#secrets = [number, parts.join(' '), parts.join('-')].filter((x) => x.length >= 8);
-    this.#tab.keepsOut = (url) => [number, code].some((s) => s.length >= 8 && url.href.replaceAll(/[+ -]|%20/g, '').includes(s));
+    this.#tab.keepsOut = (url) =>
+      [number, code].some((s) => s.length >= 8 && url.href.replaceAll(/[+ -]|%20/g, '').includes(s));
     await this.#in(async (page) => {
       await page.form();
       const fields = await cardFields(page, this.#listed);
@@ -185,27 +197,39 @@ class Payment {
     for (const { name } of ticked(page)) {
       const { snapshotId } = await page.form();
       const box = ticked(page).find((b) => b.name === name);
-      if (box !== undefined) await page.act(snapshotId, { kind: 'click', ref: box.ref }, [], undefined, { to: [page.origin] });
+      if (box !== undefined)
+        await page.act(snapshotId, { kind: 'click', ref: box.ref }, [], undefined, { to: [page.origin] });
     }
     await page.form();
     if (ticked(page).length > 0)
-      throw new XinuError('conflict', 'a box that keeps the card or makes an account could not be left without a tick. Nothing was paid');
+      throw new XinuError(
+        'conflict',
+        'a box that keeps the card or makes an account could not be left without a tick. Nothing was paid',
+      );
   }
 
   async #type(page: PageView, f: CardField, card: Fields): Promise<void> {
     const values = valueFor(f, card);
     const [value = ''] = values ?? [];
     if (values === null || value === '')
-      throw new XinuError('invalid_argument', `the card in the vault has no ${f.is === 'code' ? 'security code' : f.is}, which this page asks for. Nothing was paid`);
+      throw new XinuError(
+        'invalid_argument',
+        `the card in the vault has no ${f.is === 'code' ? 'security code' : f.is}, which this page asks for. Nothing was paid`,
+      );
     const at = page.page.getByRef(f.ref);
     if (f.isList) {
       const read = ((e: { options: ArrayLike<{ value: string; text: string }> }) =>
         Array.from(e.options, (x) => [x.value, x.text])) as unknown as (e: unknown) => string[][];
       const entries = await at.evaluate(read, undefined, { timeout: TYPE_MS });
       const fits = (x: string): boolean =>
-        values.some((v) => x.trim().toLowerCase() === v) || values.some((v) => new RegExp(`^${v}\\b`, 'i').test(x.trim()));
+        values.some((v) => x.trim().toLowerCase() === v) ||
+        values.some((v) => new RegExp(`^${v}\\b`, 'i').test(x.trim()));
       const entry = entries.find((all) => all.some(fits));
-      if (entry?.[0] === undefined) throw new XinuError('tool_failed', 'the date of the card is in no list of this page. Nothing was paid');
+      if (entry?.[0] === undefined)
+        throw new XinuError(
+          'tool_failed',
+          'the date of the card is in no list of this page. Nothing was paid',
+        );
       await at.selectOption(entry[0], { timeout: TYPE_MS });
       return;
     }
@@ -213,8 +237,17 @@ class Payment {
     await at.pressSequentially(value, { timeout: TYPE_MS, delay: 15 });
     const digits = (s: string): string => s.replace(/\D/g, '');
     const now = digits(await at.inputValue({ timeout: TYPE_MS }));
-    const isIn = now === digits(value) || (f.is === 'expiry' && now.length === 4 && digits(value).endsWith(now.slice(2)) && digits(value).startsWith(now.slice(0, 2)));
-    if (!isIn) throw new XinuError('tool_failed', 'a field of the page did not take the card as it is. Nothing was paid');
+    const isIn =
+      now === digits(value) ||
+      (f.is === 'expiry' &&
+        now.length === 4 &&
+        digits(value).endsWith(now.slice(2)) &&
+        digits(value).startsWith(now.slice(0, 2)));
+    if (!isIn)
+      throw new XinuError(
+        'tool_failed',
+        'a field of the page did not take the card as it is. Nothing was paid',
+      );
   }
 
   /** The one press. False: it is proved that the page was not given it. */
@@ -256,7 +289,8 @@ class Payment {
     let atBank = 0;
     for (;;) {
       const now = await this.#in((page) => saidOf(page, shop)).catch(() => null);
-      if (now !== null && isPlaced(now, before) && !ordersStill(now, this.#o.button)) return this.#placed(now);
+      if (now !== null && isPlaced(now, before) && !ordersStill(now, this.#o.button))
+        return this.#placed(now);
       if (now !== null && isDeclined(now, before)) return { state: 'failed' };
       // Many a service leads through a page of its own that goes on by itself.
       atBank = now?.isBank === true ? atBank + 1 : 0;
@@ -304,7 +338,9 @@ class Payment {
           await page.form();
           const fields = await cardFields(page, this.#listed);
           if (!('why' in fields))
-            for (const f of fields) if (!f.isList && f.is !== 'name') await page.page.getByRef(f.ref).fill('', { timeout: TYPE_MS });
+            for (const f of fields)
+              if (!f.isList && f.is !== 'name')
+                await page.page.getByRef(f.ref).fill('', { timeout: TYPE_MS });
           const login = new LoginPage(page, this.#clock);
           const isLeft = tells(await login.everything(), this.#secrets);
           await login.forgetWay();

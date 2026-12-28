@@ -211,6 +211,24 @@ test('scrub.after_removal: a login that is removed while a run has it is looked 
   assert.deepEqual(x.uses(), [], 'and then nothing is left of the item');
 });
 
+test('scrub.after_removal: a login that is removed after the sign-in is still taken out of what the bot reads next', async (t) => {
+  let forget = (): Promise<unknown> => assert.fail('nothing is kept yet');
+  const shows = async (): Promise<string> => {
+    await forget();
+    return `Your password is ${PASSWORD}.`;
+  };
+  const x = await useLab(t, [signsIn(), reads(), says('You are in.')], { shows });
+  const item = await x.keep();
+  forget = () => x.d.phone.change('POST', `/vault/items/${item}/forget`, {});
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+  assert.match(x.heard(), /Your password is \[vault: Shop\]\./);
+  assert.deepEqual(finds(PASSWORD, places(x)), []);
+  assert.deepEqual(x.uses(), []);
+});
+
 test('scrub.no_picture: a picture that is held back is not kept either', async (t) => {
   const x = await useLab(t, [sees(), signsIn(), sees(), says('I cannot see it.')]);
   await x.keep();

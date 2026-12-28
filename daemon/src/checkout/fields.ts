@@ -23,7 +23,9 @@ export function isService(origin: string, listed: readonly string[] = LISTED): b
   return listed.some((x) => {
     if (!x.startsWith('https://*.')) return x === origin;
     const under = x.slice('https://*'.length);
-    return url.port === '' && url.hostname.endsWith(under) && !url.hostname.slice(0, -under.length).includes('.');
+    return (
+      url.port === '' && url.hostname.endsWith(under) && !url.hostname.slice(0, -under.length).includes('.')
+    );
   });
 }
 
@@ -50,7 +52,10 @@ const plain = (s: string): string =>
     .toLowerCase();
 
 function partOf(token: string, words: readonly string[]): CardPart | null {
-  const byToken = token.toLowerCase().split(/\s+/).flatMap((t) => BY_TOKEN[t] ?? []);
+  const byToken = token
+    .toLowerCase()
+    .split(/\s+/)
+    .flatMap((t) => BY_TOKEN[t] ?? []);
   if (byToken[0] !== undefined) return byToken[0];
   const said = words.map(plain);
   if (said.some((w) => OTHER_CARD.test(w))) return null;
@@ -78,12 +83,15 @@ export async function cardFields(
   }
   const top = page.origin;
   const isNear = await Promise.all(
-    found.map(async (f) => (f.origin === top ? isOnTop(page, f.ref) : isService(f.origin, listed) && isNextTo(page, f.ref))),
+    found.map(async (f) =>
+      f.origin === top ? isOnTop(page, f.ref) : isService(f.origin, listed) && isNextTo(page, f.ref),
+    ),
   );
   if (found.length === 0) return { why: holdsFrame(page) ? 'other_frame' : 'none' };
   if (isNear.includes(false)) return { why: 'other_frame' };
   const count = (is: CardPart): number => found.filter((f) => f.is === is).length;
-  if ((['number', 'expiry', 'month', 'year', 'code', 'name'] as const).some((is) => count(is) > 1)) return { why: 'two' };
+  if ((['number', 'expiry', 'month', 'year', 'code', 'name'] as const).some((is) => count(is) > 1))
+    return { why: 'two' };
   const hasDay = count('expiry') === 1 || (count('month') === 1 && count('year') === 1);
   if (count('number') === 0 || !hasDay) return { why: 'incomplete' };
   return found.map(({ origin: _, ...f }) => f);
@@ -93,7 +101,10 @@ const holdsFrame = (page: PageView): boolean =>
   page.page.frames().some((f) => f !== page.page.mainFrame() && URL.parse(f.url())?.origin !== page.origin);
 
 async function frameOf(page: PageView, ref: string): Promise<'top' | 'child' | 'deeper' | null> {
-  const el = await page.page.getByRef(ref).elementHandle({ timeout: 2000 }).catch(() => null);
+  const el = await page.page
+    .getByRef(ref)
+    .elementHandle({ timeout: 2000 })
+    .catch(() => null);
   const frame = (await el?.ownerFrame().catch(() => null)) ?? null;
   await el?.dispose().catch(() => undefined);
   const main = page.page.mainFrame();
@@ -102,14 +113,18 @@ async function frameOf(page: PageView, ref: string): Promise<'top' | 'child' | '
 }
 const isOnTop = async (page: PageView, ref: string): Promise<boolean> => (await frameOf(page, ref)) === 'top';
 /** A frame in a frame could be one of the service that another site has put around its own page. */
-const isNextTo = async (page: PageView, ref: string): Promise<boolean> => (await frameOf(page, ref)) === 'child';
+const isNextTo = async (page: PageView, ref: string): Promise<boolean> =>
+  (await frameOf(page, ref)) === 'child';
 
 interface Dom {
   maxLength?: number;
 }
 async function limitOf(page: PageView, ref: string): Promise<{ max: number | null }> {
   const read = ((e: Dom) => e.maxLength ?? -1) as unknown as (e: unknown) => number;
-  const max = await page.page.getByRef(ref).evaluate(read, undefined, { timeout: 2000 }).catch(() => -1);
+  const max = await page.page
+    .getByRef(ref)
+    .evaluate(read, undefined, { timeout: 2000 })
+    .catch(() => -1);
   return { max: max > 0 && max < 100 ? max : null };
 }
 
@@ -121,10 +136,15 @@ export function dayOf(text: string): { month: string; year: string } | null {
   if (month === undefined || year === undefined || Number(month) < 1 || Number(month) > 12) return null;
   return { month: month.padStart(2, '0'), year: year.length === 2 ? `20${year}` : year };
 }
-const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+const MONTHS = 'january february march april may june july august september october november december'.split(
+  ' ',
+);
 
 /** What is typed into a field, or by which words its entry of a list is known. */
-export function valueFor(f: Pick<CardField, 'is' | 'hint' | 'most' | 'isList'>, card: ReadonlyMap<string, string>): string[] | null {
+export function valueFor(
+  f: Pick<CardField, 'is' | 'hint' | 'most' | 'isList'>,
+  card: ReadonlyMap<string, string>,
+): string[] | null {
   const own = (name: string): string[] | null => {
     const v = card.get(name)?.replace(name === 'number' ? /\D/g : /^\s+|\s+$/g, '');
     return v === undefined || v === '' ? null : [v];
@@ -141,5 +161,7 @@ export function valueFor(f: Pick<CardField, 'is' | 'hint' | 'most' | 'isList'>, 
   const isLong = /yyyy/.test(f.hint) || f.most === 4 || f.most === 7;
   if (f.is === 'year') return f.isList ? [year, short] : [isLong && f.most !== 2 ? year : short];
   // Most fields write the stroke themselves, and take it when somebody types it.
-  return [f.most === 4 ? `${month}${short}` : `${month}/${/yyyy/.test(f.hint) || f.most === 7 ? year : short}`];
+  return [
+    f.most === 4 ? `${month}${short}` : `${month}/${/yyyy/.test(f.hint) || f.most === 7 ? year : short}`,
+  ];
 }
