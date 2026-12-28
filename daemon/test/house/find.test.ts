@@ -117,7 +117,8 @@ test('house.find: one thing is one candidate, a home hub is none, and nobody is 
   assert.equal(found.get('apple_home:02:13')?.shown, 'x'.repeat(64));
 
   // ST-303: the ten that said nothing got nothing, and no description that lies at a thing was read (R-624).
-  assert.deepEqual(sent.filter((port) => silent.some((s) => s.port === port)), []);
+  const toSilent = sent.filter((port) => silent.some((s) => s.port === port));
+  assert.deepEqual(toSilent, []);
   assert.equal(dialled.mock.callCount(), 0);
   assert.deepEqual([tradfri.asked, router.asked], [[], []]);
   assert.equal(brandNew.manners.received, 0);
