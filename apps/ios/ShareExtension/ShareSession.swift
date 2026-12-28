@@ -23,6 +23,11 @@ final class ShareSession {
     writer = begun
     // One after the other: an extension has little memory.
     for provider in given {
+      guard begun.items.count < ShareWriter.mostItems else {
+        // Nothing more is loaded, for it could not go along.
+        tell(Self.words(ShareError.tooMany))
+        break
+      }
       do { try await Self.take(provider, into: begun) } catch { tell(Self.words(error)) }
       items = begun.items
     }

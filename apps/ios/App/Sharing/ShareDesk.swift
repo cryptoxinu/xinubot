@@ -22,9 +22,11 @@ final class ShareDesk {
   enum Doubt: Hashable {
     /// The first photo of all that goes to a bot.
     case photo
-    /// A file for which no copy without its place could be made.
-    case place
   }
+
+  /// Said once while it goes. The owner told it to go, so this asks nothing (R-547).
+  static let tells =
+    "Xinu Bot could not take out where a file you shared was made or with which camera. It goes along as it is."
 
   private let client: Client
   private let folder: SharedFolder?
@@ -34,6 +36,10 @@ final class ShareDesk {
   private let defaults: UserDefaults
   @ObservationIgnored private var waiting: [ShareEnvelope] = []
   @ObservationIgnored private var isLooking = false
+  /// What the owner has decided on since the last look began. That look may have read it before.
+  @ObservationIgnored private var decided: Set<UUID> = []
+  /// Something was on its way when a look was due.
+  @ObservationIgnored private var looksAgain = false
 
   /// An extension does not live this long, so what it has not finished by then stays unfinished.
   private static let unfinished: TimeInterval = 60 * 60
@@ -67,10 +73,13 @@ final class ShareDesk {
 
   /// Reads what waits. Nothing is read while the app is locked.
   func look() async {
-    guard let workspace, let outbox = folder?.outbox, !isLooking, !isSending,
-      let own = try? own()
+    if isSending {
+      looksAgain = true
+      return
+    }
+    guard let workspace, let outbox = folder?.outbox, !isLooking, let own = try? own()
     else { return }
-    isLooking = true
+    (isLooking, decided) = (true, [])
     defer { isLooking = false }
     // From here on the share menu knows where to seal to, and no more than that.
     try? folder?.write(ShareAddress(key: own.key.publicKey, device: own.device))
@@ -100,9 +109,16 @@ final class ShareDesk {
     // It may have been locked during the reading, and then nothing of this is shown.
     guard self.workspace === workspace else { return }
     bots = known
-    waiting = found.sorted { $0.createdAt < $1.createdAt }
     if let gone = Self.gone(old: old, lost: lost) { note = gone }
-    shown = waiting.first
+    // What is being sent stays in front of the owner until it is known whether it went.
+    if isSending {
+      looksAgain = true
+      return
+    }
+    let still = Set(outbox.waiting).subtracting(decided)
+    waiting = found.filter { still.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
+    // What the owner is looking at stays in front of them.
+    if !waiting.contains(where: { $0.id == shown?.id }) { (shown, asks) = (waiting.first, []) }
   }
 
   static func gone(old: Int, lost: Int) -> String? {
@@ -150,6 +166,7 @@ final class ShareDesk {
   }
 
   private func next() {
+    if let shown { decided.insert(shown.id) }
     waiting.removeAll { $0.id == shown?.id }
     (shown, asks) = (waiting.first, [])
   }
@@ -158,6 +175,13 @@ final class ShareDesk {
   /// becomes one message wherever the app ends. Where there is something to know first, this only asks, and nothing has
   /// left the phone.
   func send(to bot: Slug, in space: Slug) async {
+    await give(to: bot, in: space)
+    guard looksAgain, !isSending else { return }
+    looksAgain = false
+    await look()
+  }
+
+  private func give(to bot: Slug, in space: Slug) async {
     guard let envelope = shown, let workspace, let folder, !isSending else { return }
     guard !envelope.isTooOld(at: now()) else {
       delete()
@@ -170,12 +194,13 @@ final class ShareDesk {
       let own = try own()
       var blocks = envelope.words
       var doubts: Set<Doubt> = []
+      var tells = false
       for case .file(let name, let type, let path) in envelope.items {
         let data = try await Self.file(path, of: envelope.id, in: folder.outbox, own)
         let file = try await workspace.attachShared(data, name: name, mediaType: type)
         files.append(file.block.blob)
         blocks.append(.attachment(file.block))
-        if file.isTelling { doubts.insert(.place) }
+        if file.isTelling { tells = true }
         if file.isPicture, !defaults.bool(forKey: PhotoWarning.confirmed) { doubts.insert(.photo) }
       }
       // It may have been locked meanwhile, and then the owner was asked nothing.
@@ -187,6 +212,7 @@ final class ShareDesk {
         (isSending, asks) = (false, doubts)
         return await workspace.forget(files)
       }
+      if tells { note = Self.tells }
       if doubts.contains(.photo) { defaults.set(true, forKey: PhotoWarning.confirmed) }
       let thread =
         try await workspace.knows(message: envelope.id)

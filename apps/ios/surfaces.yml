@@ -52,10 +52,12 @@ targets:
             NSExtensionActivationRule:
               NSExtensionActivationDictionaryVersion: 2
               NSExtensionActivationSupportsText: true
-              NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsImageWithMaxCount: 20
-              NSExtensionActivationSupportsMovieWithMaxCount: 5
-              NSExtensionActivationSupportsFileWithMaxCount: 10
+              # Over one of these the app is missing from the menu without a word. So they let everything in, and the page
+              # says what is too much.
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1000
+              NSExtensionActivationSupportsImageWithMaxCount: 1000
+              NSExtensionActivationSupportsMovieWithMaxCount: 1000
+              NSExtensionActivationSupportsFileWithMaxCount: 1000
     entitlements:
       path: Config/XinuShare.entitlements
       properties:

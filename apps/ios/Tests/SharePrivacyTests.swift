@@ -2,7 +2,8 @@ import Look
 import SwiftUI
 import Testing
 import UIKit
-import XinuShared
+
+@testable import XinuShared
 
 @MainActor @Suite struct SharePrivacyTests {
   /// Draw the field in a window, as in the share page pictures. Compare within this run.
@@ -40,6 +41,18 @@ import XinuShared
 
     let open = try [drawn(.ready, first, locked: false), drawn(.ready, second, locked: false)]
     #expect(Set(open + [locked]).count == 3)
+  }
+
+  /// A failure and what was left out are heard too, each once.
+  @Test func whatThePageSaysIsAnnounced() {
+    let (large, many) = ("Too large.", "Too many.")
+    #expect(SharePage.said(.reading, left: [large]).isEmpty, "it is said when the page is there")
+    #expect(SharePage.said(.ready, left: [large]) == [large])
+    #expect(SharePage.said(.failed("Nothing to share."), left: [large]) == ["Nothing to share."])
+    #expect(SharePage.said(.saved, left: [large]).count == 1)
+    #expect(SharePage.news(from: [], to: [large]) == [large])
+    #expect(SharePage.news(from: [large], to: [large, many]) == [many])
+    #expect(SharePage.news(from: [large], to: [large]).isEmpty)
   }
 
   @Test func theHostAndProtectedDataMustBothBeBack() {

@@ -125,9 +125,8 @@ public struct SharePage: View {
           .accessibilityLabel("Reading what you share")
       case .ready: ready
       case .saved:
-        end("checkmark.circle.fill", "Saved. Open the app to send it.")
+        end("checkmark.circle.fill", Self.saved)
           .task {
-            AccessibilityNotification.Announcement("Saved. Open the app to send it.").post()
             try? await Task.sleep(for: Self.farewell)
             close()
           }
@@ -143,6 +142,34 @@ public struct SharePage: View {
     }
     .background(Tint.canvas.ignoresSafeArea())
     .tint(Tint.ink)
+    .onChange(of: Self.said(step, left: left), initial: true) { old, new in
+      // At the start both are the same, and nothing of it was said yet.
+      Self.announce(old == new ? new : Self.news(from: old, to: new))
+    }
+  }
+
+  private static let saved = "Saved. Open the app to send it."
+
+  /// What the page says now beside what goes along. Whoever does not see the page has to hear it.
+  static func said(_ step: ShareStep, left: [String]) -> [String] {
+    switch step {
+    case .reading: []
+    case .ready: left
+    case .saved: [saved]
+    case .failed(let why): [why]
+    }
+  }
+
+  static func news(from old: [String], to new: [String]) -> [String] {
+    new.filter { !old.contains($0) }
+  }
+
+  private static func announce(_ words: [String]) {
+    guard !words.isEmpty else { return }
+    var all = AttributedString(words.joined(separator: " "))
+    // Else the first thing on the page, which is read when it appears, would cut it off.
+    all.accessibilitySpeechAnnouncementPriority = .high
+    AccessibilityNotification.Announcement(all).post()
   }
 
   private func end(_ symbol: String, _ words: String) -> some View {

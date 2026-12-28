@@ -379,27 +379,87 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
     #expect(phone.desk.shown == nil)
   }
 
-  @Test func whereNoCleanCopyCanBeMadeTheOwnerIsAskedFirst() async throws {
+  /// R-547: told to send it, the app sends it, and says what the owner may not know.
+  @Test func whereNoCleanCopyCanBeMadeItGoesWithAWordAndWithoutAQuestion() async throws {
     defer { clean() }
     let phone = try await opened()
     await phone.desk.look()
     let riddle = Data("no picture that anybody here can read".utf8)
-    _ = try seal(riddle, name: "raw.jpeg", type: "image/jpeg")
+    let file = try seal(riddle, name: "raw.jpeg", type: "image/jpeg")
     await phone.desk.look()
+    try #require(phone.desk.shown?.id == file)
+    // Photos were spoken of before.
+    let kept = try #require(UserDefaults(suiteName: suite))
+    kept.set(true, forKey: PhotoWarning.confirmed)
     let before = Set(await phone.demo.daemon.blobs.keys)
     let bot = try #require(phone.desk.bots.first)
     let space = try #require(bot.usualSpace)
     await phone.desk.send(to: bot.slug, in: space)
-    #expect(phone.desk.asks.contains(.place))
-    #expect(await uploads(phone.demo, before: before).isEmpty)
-    // "Later" is no yes.
-    phone.desk.later()
-    #expect(phone.desk.asks.isEmpty)
+    #expect(phone.desk.asks.isEmpty && phone.desk.shown == nil)
+    #expect(phone.desk.note == ShareDesk.tells)
+    try await eventually("it is up") { await uploads(phone.demo, before: before) == [riddle] }
+
+    // The next one has nothing of the kind to say.
+    phone.desk.note = nil
+    _ = try seal("Only words")
     await phone.desk.look()
     await phone.desk.send(to: bot.slug, in: space)
-    #expect(phone.desk.asks.contains(.place))
-    await phone.desk.send(to: bot.slug, in: space)
-    try await eventually("it is up") { await uploads(phone.demo, before: before) == [riddle] }
+    #expect(phone.desk.note == nil)
+  }
+
+  enum Tap: CaseIterable, Sendable { case later, delete, send }
+
+  /// The app looks for what waits each time it comes to the front, and the owner may be quicker than that.
+  @Test(arguments: Tap.allCases) func whatWasDecidedDuringALookDoesNotComeAgain(_ tap: Tap)
+    async throws
+  {
+    defer { clean() }
+    let phone = try await opened()
+    await phone.desk.look()
+    let bot = try #require(phone.desk.bots.first)
+    let space = try #require(bot.usualSpace)
+    // The tap comes at each place where the look can wait for something.
+    for turns in 0..<12 {
+      let words = "\(tap) \(turns)"
+      let first = try seal(words)
+      await phone.desk.look()
+      try #require(phone.desk.shown?.id == first)
+      let second = try seal("The next one")
+      let look = Task.immediate { await phone.desk.look() }
+      for _ in 0..<turns { await Task.yield() }
+      switch tap {
+      case .later: phone.desk.later()
+      case .delete: phone.desk.delete()
+      case .send: await phone.desk.send(to: bot.slug, in: space)
+      }
+      await look.value
+      #expect(phone.desk.shown?.id == second, "after \(turns) turns")
+      #expect(phone.desk.others == 0)
+      #expect(folder.outbox.waiting.contains(first) == (tap == .later))
+      if tap == .send {
+        try await eventually("it arrives") { await arrived(words, phone.demo).count == 1 }
+      }
+      phone.desk.forgetAll()
+      #expect(folder.outbox.waiting.isEmpty && phone.desk.shown == nil)
+    }
+  }
+
+  /// The share page was used while something was being sent.
+  @Test func whatCameWhileSomethingWasSentIsShownAfterIt() async throws {
+    defer { clean() }
+    let phone = try await opened()
+    await phone.desk.look()
+    let bot = try #require(phone.desk.bots.first)
+    let space = try #require(bot.usualSpace)
+    _ = try seal("First")
+    await phone.desk.look()
+    let sending = Task.immediate { await phone.desk.send(to: bot.slug, in: space) }
+    try #require(phone.desk.isSending)
+    let second = try seal("Second")
+    await phone.desk.look()
+    await sending.value
+    #expect(phone.desk.shown?.id == second)
+    #expect(await arrived("Second", phone.demo).isEmpty)
   }
 
   /// `daemon/test/**/share.test.ts` gives this same file to the real daemon.
