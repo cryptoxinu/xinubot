@@ -130,9 +130,9 @@ async function answer(
   text: string,
   fallback?: string,
   remembered: boolean | 'flight' | 'hotel' = true,
+  choices = type === 'choice' ? ['Hertz', 'Sixt'] : [],
 ) {
   const requests: string[] = [];
-  const choices = type === 'choice' ? ['Hertz', 'Sixt'] : [];
   const field = choices.length === 0 ? name : `${name} (${choices.join(' or ')})`;
   const d = await teachDay(t, {
     writes: () =>
@@ -189,7 +189,7 @@ async function answer(
   assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
   const card = d.question(thread);
   assert.ok(card !== null);
-  if (type === 'choice') assert.match(card.prompt, /Hertz or Sixt/);
+  if (type === 'choice') assert.ok(card.prompt.includes(choices.join(' or ')));
   if (remembered === true) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
   if (typeof remembered === 'string') assert.ok(!card.prompt.includes(`${remembered} budget`));
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
@@ -309,6 +309,18 @@ for (const [words, chosen] of [
       ...(chosen ? { company: { from: 'answer' } } : {}),
       'hotel budget': { from: 'memory' },
     });
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const [name, options] of [
+  ['accommodation', ['hotel', 'apartment']],
+  ['billing currency', ['EUR', 'USD']],
+] as const) {
+  test(`tasks.boundaries: the label and amount alone do not choose the ${name}`, async (t) => {
+    const plan = await answer(t, name, 'choice', 'Hotel budget: 180 EUR.', undefined, false, [...options]);
+    assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+    assert.deepEqual(plan.missing, [name]);
     assert.deepEqual(plan.requests, []);
   });
 }
