@@ -3828,14 +3828,15 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
-/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS. */
-export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed" | "not_reached" | "not_ours" | "macos_old";
+/** no_room: too little is free on the Mac. no_memory: other work on the Mac needs its memory. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS. */
+export type TryFault = "no_room" | "no_memory" | "purge_running" | "not_up" | "fell" | "failed" | "not_reached" | "not_ours" | "macos_old";
 
-/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. */
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. id: the copy that is started again. When it is gone the answer is no_try, and no new one is made. */
 export interface TryStart {
   clientOpId: ClientOpId;
   model: boolean;
   version?: string;
+  id?: string;
 }
 
 /** id: the copy that is meant. When another one is there by now, nothing happens. */

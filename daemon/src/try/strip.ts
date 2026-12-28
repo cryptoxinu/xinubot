@@ -12,6 +12,7 @@ import { TRY_WANTED, forgottenIn } from './wanted.ts';
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
+  alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   vault_files: { why: 'what is in the vault' },
@@ -29,9 +30,14 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   plan_turns: { why: 'the real plan’s day-count against a leave' },
   exports: { why: 'files of the real daemon, and who may open them' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
+  house_presence: { why: 'who is at home, which the phones tell the real daemon alone' },
+  host_state: { why: 'how this Mac is and what it was asked, which a try-out does not hear' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
   folders: { why: 'folders of the owner, which are not in the copy' },
+  extensions: { why: 'plug-ins, whose files are not in the copy, and nothing here installs one' },
+  import_parts: { why: 'what an import under way has said so far. It goes on at the real daemon alone' },
+  online_reads: { why: 'what a talk has read at accounts that are signed out here, for a change there' },
   doc_edits: { why: 'changes of files that are not in the copy', blob: 'earlier' },
 };
 /**
@@ -78,6 +84,8 @@ export function strip(db: SqlDriver): void {
          wait_until = NULL, lease_owner = NULL, lease_until = NULL, ended_at = created_at
        WHERE state IN ('queued', 'running', 'needs_owner')`,
     ).run();
+    // So none of it keeps money back from what is said here. Nobody would ever let go of such a claim.
+    db.prepare('UPDATE run_legs SET reserved_from = NULL WHERE reserved_from IS NOT NULL').run();
     const nobody = randomBytes(32).toString('hex');
     db.prepare('UPDATE devices SET sign_pub = ?1, sign_key_id = ?1, link_pub = NULL, host_tag = NULL').run([
       nobody,
