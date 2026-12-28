@@ -110,8 +110,8 @@ test('origin.picture: a protected value that was read in a photo of the owner wa
   assert.equal(x.row(id).data['amount'] ?? null, null);
   assert.deepEqual(
     x.revisions(id)[0]?.evidence.map((e) => e.kind),
-    ['picture', 'owner'],
-    'with the message that brought it',
+    ['picture', 'owner', 'text'],
+    'with the message that brought it, and that the photo does not give the day',
   );
   // It is nobody's word by itself, and not only as the talk is marked since the picture came.
   const [run] = x.store.readTx((r) =>

@@ -171,7 +171,7 @@ const dayIn = (f: FieldDef, v: Json): string | null =>
   f.type === 'date'
     ? textOf(v)
     : f.type === 'datetime'
-      ? String((v as { local?: Json }).local ?? '').slice(0, 10)
+      ? textOf((v as { local?: Json }).local).slice(0, 10)
       : null;
 const sameNumber = (a: string, b: string): boolean => {
   const [x, y] = [parse(a), parse(b)];

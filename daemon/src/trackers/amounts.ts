@@ -135,7 +135,7 @@ function amountsIn(text: string, places: number): Amount[] {
     const after = wordsAfter(text.slice(s.end, then?.start), then !== undefined);
     const isSubtotal = SUBTOTAL.test(before);
     const about = {
-      ...{ isSubtotal, isTotal: !isSubtotal && TOTAL.test(before) },
+      ...{ isPaid: looksPaid(s), isSubtotal, isTotal: !isSubtotal && TOTAL.test(before) },
       isBack: cameBack(before) || cameBack(after),
     };
     // `2 20.00`: a count and a price, unless the gap parts the thousands.
@@ -151,8 +151,9 @@ function amountsIn(text: string, places: number): Amount[] {
       sign: signAt(text, p),
     }));
   });
-  // An amount that is itself called a refund speaks for the mail: the others are what was paid before.
-  const isNamed = all.some((a) => a.isBack);
+  // An amount that is itself called a refund speaks for the mail: the others are what was paid before. The number in
+  // `Credit note 77` is none.
+  const isNamed = all.some((a) => a.isBack && (a.isPaid || paid.length === 0));
   const mayBeBack = MAY_BE_BACK.test(text);
   return all.map(({ isBack, sign, ...a }) => ({
     ...a,
