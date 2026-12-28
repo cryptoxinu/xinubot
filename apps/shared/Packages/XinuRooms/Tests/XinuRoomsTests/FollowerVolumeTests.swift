@@ -18,8 +18,11 @@ import XinuProtocol
 
     house.model.tap(id)
     #expect(house.model.opened == id)
+    house.host.ending = .success(.confirmed)
     house.model.setVolume(part, 12)
-    try await eventually("the speaker was asked") { house.host.acts.count == 1 }
+    try await eventually("the new volume was confirmed") { house.model.part(id)?.volume == 12 }
+    #expect(house.model.part(id)?.flip == nil)
+    #expect(house.host.acts.count == 1)
     let sent = try #require(house.host.acts.first)
     #expect(sent.part == id)
     #expect(sent.setting == HouseSetting(ability: .media, value: .object(["volume": .integer(12)])))
