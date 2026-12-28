@@ -19,6 +19,9 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
   const saved = { item, kind: 'login' as const, title: 'Spruce', hint: {} };
   const after = d.store.head().seq;
   const ids = d.store.tx((tx) => {
+    const row = tx.prepare('SELECT source FROM vault_takes WHERE item_id = ? AND version = 2').get([item]);
+    const text = 'Before [vault: Hemlock] after';
+    tx.rewriteMessage(String(row?.['source']), [{ type: 'text', text, ranges: answerRanges }]);
     const fields = [{ name: 'password', secret: true }];
     const base = { threadId, labels: NO_LABELS, createdBy: 'bot' as const };
     const question = { prompt: 'Which one?', allowFreeText: true, answer, answerRanges };
@@ -53,7 +56,11 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
   const guest = await read(other);
   for (const part of owner) assert.ok(part.includes(answer));
   for (const part of owner.slice(0, 4)) assert.ok(part.includes(saved.title));
-  for (const part of guest.slice(0, 4)) for (const id of ids) assert.ok(part.includes(id));
+  for (const part of guest.slice(0, 4)) {
+    for (const id of ids) assert.ok(part.includes(id));
+  }
+  assert.ok(owner.at(-1)?.includes('Hemlock'));
+  assert.deepEqual(guest.map((s) => s.includes('Hemlock')), guest.map(() => false));
   assert.deepEqual(
     guest.map((s) => [s.includes('Juniper'), s.includes('Spruce'), /Before .* after/u.test(s)]),
     guest.map(() => [false, false, true]),

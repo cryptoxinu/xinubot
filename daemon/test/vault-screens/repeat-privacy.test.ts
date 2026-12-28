@@ -241,11 +241,9 @@ test('vault.repeat: a confirmed shared repeat stays readable after shared replac
   await x.say(shared, next);
   assert.equal(x.items()[0]?.version, 2);
   await mac.sync();
+  const event = mac.applied().find((e) => e.seq === legacy.seq);
   const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
-  assert.deepEqual(
-    [mac.applied().find((e) => e.seq === legacy.seq)?.type, message?.chips?.map((c) => c.item)],
-    ['vault.saved', [id]],
-  );
+  assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
 });
 
 test('vault.repeat: acknowledging a renewal before Undo leaves it closed', async (t) => {
