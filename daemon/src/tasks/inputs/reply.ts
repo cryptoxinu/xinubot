@@ -39,9 +39,7 @@ function clauses(answer: string, inputs: TaskInput[]) {
       const before = words.slice(0, at);
       const afterOr = refusedUntil !== undefined && continuesRefusal(before.slice(refusedUntil));
       const continued =
-        endsInRefusal &&
-        end === words.length - 1 &&
-        continuesRefusal(separator.replace(/^,/u, '') + before);
+        endsInRefusal && end === words.length - 1 && continuesRefusal(separator.replace(/^,/u, '') + before);
       if (continued || afterOr || NOT_THIS.test(before)) {
         excluded.add(input.name);
         refusedUntil = end;
