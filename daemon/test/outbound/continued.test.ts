@@ -35,6 +35,7 @@ for (const [kind, request, expected = 'open'] of [
   ['handoff', 'Do not email Dana.'],
   ['handoff', 'Email Dana only after I have approved it.'],
   ['handoff', 'Email Dana only with my approval.'],
+  ['handoff', 'Email Dana only after you receive a written go-ahead from me.'],
   ['handoff', 'Email Dana only after I have explicitly approved it.'],
   ['handoff', 'Email Dana only after I give my explicit approval.'],
   ['handoff', 'Email Dana only after I give it my explicit approval.'],
@@ -78,6 +79,11 @@ for (const [kind, request, expected = 'open'] of [
     'sent',
   ],
   ['handoff', 'Email Dana and ask her to confirm she received written approval from me yesterday.', 'sent'],
+  [
+    'handoff',
+    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
+    'sent',
+  ],
 ] as const)
   test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';

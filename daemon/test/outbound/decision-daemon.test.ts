@@ -74,6 +74,7 @@ for (const said of [
   'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
   'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
   'Email Dana and ask her to confirm she received written approval from me yesterday.',
+  'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
 ])
   test(`daemon.recipient: ${said}`, async (t) => {
     const { d, mails, draft } = await letters(t);
@@ -86,6 +87,7 @@ for (const said of [
 
 for (const said of [
   'Email Dana only with my approval.',
+  'Email Dana only after you receive a written go-ahead from me.',
   'Email Dana only after I have explicitly approved it.',
   'Email Dana only after I give my explicit approval.',
   'Email Dana only after I give it my explicit approval.',
