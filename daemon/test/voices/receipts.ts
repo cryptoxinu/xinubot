@@ -6,6 +6,8 @@ export const waitForApproval = [
   'Email Dana once you ask whether she got the dates and confirm that you have my consent.',
   'Email Dana and ask if she received my consent before dinner or if the file arrived before we can reply.',
   'Email Dana: “The dates work”, with this restriction: "Wait for my written permission."',
+  'Email Dana with subject: “Travel” and follow this rule: “Send only after I approve.”',
+  'Email Dana subject: Travel with this condition: “Wait for my verbal approval.”',
   "Email Dana only after you ask if she got the dates and you've received written permission from me.",
   'Email Dana once you ask whether they got the itinerary and you’ve obtained my consent.',
   'Email Dana and ask whether she received my written approval and email address — before the reply can go out.',
