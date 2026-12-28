@@ -16,12 +16,14 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
-/** A field can follow its price. Stop before another clause or a modifier of the price. */
-export function subjectPhrase(words: string): string {
-  const boundary =
-    /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und|excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
-  const end = words.search(boundary);
-  return end < 0 ? words : words.slice(0, end);
+/** A contrast ends an exclusion. Keep the positive subject on either side of it. */
+function subjectPhrase(words: string): string {
+  const clause = words.split(/[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu, 1)[0]!;
+  const modifier = /\b(?:excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
+  return clause
+    .split(/\b(?:but|sondern)\b/iu)
+    .map((part) => part.split(modifier, 1)[0])
+    .join(' ');
 }
 
 /** Only a correction about the same subject can continue an empty field. */

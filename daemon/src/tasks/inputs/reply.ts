@@ -29,6 +29,7 @@ interface ReplySpan {
   end: number;
   kind: 'label' | 'amount' | 'stop';
   counted?: boolean;
+  priced?: boolean;
 }
 
 const QUESTION =
@@ -79,14 +80,15 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     const clause = text.slice(clauseStart, m.index);
     const lead = QUESTION.exec(clause);
     if (question === undefined && lead) {
-      // A field can stand on either side of its value. A quantity in a modifier ("for two
-      // nights") is not itself the subject of a new question.
+      // A price can introduce its own question even without the full field name. A
+      // count inside a follow-up can describe the previous answer, even in first position.
       const body = clause.slice(lead[0].length).trimStart();
       const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      const namesField =
-        !spans[first]?.counted && spans.slice(first, index).some((span) => span.kind === 'label');
-      const startsWithValue = first < index && spans[first]!.start === m.index - body.length;
-      question = !refersBack && (namesField || startsWithValue) ? cuts.length : (subject ?? cuts.length);
+      const head = first < index ? spans[first] : undefined;
+      const namesField = spans.slice(first, index).some((span) => span.kind === 'label');
+      const independent =
+        head && !head.counted && (head.priced || namesField || head.start === m.index - body.length);
+      question = !refersBack && independent ? cuts.length : (subject ?? cuts.length);
     }
     if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject ?? cuts.length;
     if (/^[.!?？;]/u.test(m[0])) question = undefined;

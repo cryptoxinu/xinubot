@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { labelOf, numericText, subjectPhrase } from './labels.ts';
+import { labelOf, numericText } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -101,21 +101,20 @@ const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rath
 const COMMA = /^\s*,\s*$/u;
 
 /** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
-function linkBetween(gap: string, after: string, differentUnits: boolean, fields: readonly TaskInput[]) {
+function linkBetween(gap: string, differentUnits: boolean, fields: readonly TaskInput[]) {
   const link = LINK.exec(gap);
   if (!link) return null;
   const qualifier = gap.slice(link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
   const conjunction = /^(?:and|und)$/iu;
   if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
-  // "or if cheaper and available" qualifies an alternative. A new unit or an explicit
-  // field after the conjunction starts another answer, even for two prices in the same currency.
+  // Look for a new field or bound between "and" and the next value. A noun or label
+  // after that value can belong to the whole list, just like a shared currency.
   const join = words.findIndex((word) => conjunction.test(word));
   if (join >= 0) {
-    if (differentUnits) return null;
     const before = words.slice(join + 1).join(' ');
-    const suffix = subjectPhrase(after);
-    if (fields.some((field) => labelOf(field).test(before) || labelOf(field).test(suffix))) return null;
+    if (differentUnits || BOUNDED.test(before) || fields.some((field) => labelOf(field).test(before)))
+      return null;
   }
   if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
   return link;
@@ -148,8 +147,7 @@ function amountGroups(
     const after = group ? text.slice(group.amounts[0]!.end) : '';
     const counts = group && !group.signed && (group.noun !== '' || COUNTS.test(after));
     const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
-    // In "3 or ... 2 passengers" the noun describes the whole list, not a second field.
-    const link = linkBetween(gap, counts ? '' : after, differentUnits, fields);
+    const link = linkBetween(gap, differentUnits, fields);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
@@ -189,7 +187,7 @@ export function amountSpans(
   fields: readonly TaskInput[],
 ) {
   const groups = amountGroups(text, counts, original, fields);
-  return groups.map(({ amounts, counted }, index) => {
+  return groups.map(({ amounts, counted, signed, bounded }, index) => {
     const previous = groups[index - 1];
     // "Not EUR 180, EUR 200": keep the label, but only the first group is refused.
     let start = amounts[0]!.start;
@@ -197,7 +195,7 @@ export function amountSpans(
       const end = previous.amounts.at(-1)!.end;
       if (COMMA.test(text.slice(end, start))) start = previous.amounts[0]!.start;
     }
-    return { start, end: amounts.at(-1)!.end, counted };
+    return { start, end: amounts.at(-1)!.end, counted, priced: signed || bounded };
   });
 }
 
