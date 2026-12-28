@@ -323,9 +323,6 @@ test('runner: a run that is cut off says why the tests before it fell, whatever 
   const area = join(root, 'proto/test/area');
   const temporary = join(root, 'tmp');
   for (const folder of [area, temporary]) mkdirSync(folder, { recursive: true });
-  t.after(() => {
-    for (const locked of globSync('*/locked', { cwd: temporary })) chmodSync(join(temporary, locked), 0o700);
-  });
   const put = (name: string, text: string): void =>
     writeFileSync(join(area, `${name}.test.ts`), `import { test } from 'node:test'; ${text}`);
   put(
@@ -349,9 +346,14 @@ test('runner: a run that is cut off says why the tests before it fell, whatever 
     ...{ encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' },
     env: { ...process.env, TMPDIR: temporary },
   });
+  for (const locked of globSync('*/locked', { cwd: temporary })) chmodSync(join(temporary, locked), 0o700);
   assert.equal(run.status, 1, run.stdout + run.stderr);
   const [, said = ''] = run.stderr.split('failed before that: ');
-  assert.match(said, /✖ a\.part \(proto\/test\/area\/a-falls\.test\.ts\)\nError: the reason of a\n/, run.stderr);
+  assert.match(
+    said,
+    /✖ a\.part \(proto\/test\/area\/a-falls\.test\.ts\)\nError: the reason of a\n/,
+    run.stderr,
+  );
   assert.doesNotMatch(said, /✖ a\.whole/);
   assert.match(said, /✖ .*b-loads\.test\.ts \(proto\/test\/area\/b-loads\.test\.ts\)/);
   assert.match(said, /cannot clear away \S+: .*\nit goes on\n$/);

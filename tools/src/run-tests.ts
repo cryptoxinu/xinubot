@@ -161,8 +161,8 @@ export function runTests(
       );
     const named = (file: string): string => relative(realpathSync(root), realpathSync(resolve(root, file)));
     const told = done.flatMap((l) => (l.startsWith('{') ? [JSON.parse(l) as Skipped | Fell] : []));
-    const skipped = told.filter((x) => !('fell' in x));
-    const fell = told.filter((x) => 'fell' in x);
+    const skipped = told.flatMap((x) => ('fell' in x ? [] : [x]));
+    const fell = told.flatMap((x) => ('fell' in x ? [x] : []));
     const lines = done.filter((l) => l !== '' && !l.startsWith('{')).map((l) => l.split('\t'));
     const times = lines.flatMap(([file = '', ms]): [string, number][] =>
       ms === undefined ? [] : [[named(file), Number(ms) / 1000]],
