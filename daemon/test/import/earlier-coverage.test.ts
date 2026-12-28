@@ -27,29 +27,37 @@ function earlier(x: ImportLab, id: string): void {
       delete item.of;
       delete item.talks;
     }
-    tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?').run([JSON.stringify(report), id]);
+    tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?').run([
+      JSON.stringify(report),
+      id,
+    ]);
   });
 }
 
 async function restart(t: TestContext, before: ImportLab): Promise<ImportLab> {
   await before.d.stop();
   const x = await importStart(t, { root: before.d.root });
-  assert.equal(x.d.store.tx((tx) => recoverReports(tx, x.d.host.port('blobs'))), false);
+  const again = x.d.store.tx((tx) => recoverReports(tx, x.d.host.port('blobs')));
+  assert.equal(again, false);
   return x;
 }
 
-function chats(x: ImportLab, except: string): string[] {
+function chats(x: ImportLab, except = ''): string[] {
   return x.d
     .rows('SELECT chat FROM imported_chats WHERE position = 0 AND text <> ?', except)
     .map((row) => 'och:' + String(row['chat']));
 }
 
-test('chats.earlier: an unchanged file beyond the display limit outlives the last key of a keep', async (t) => {
+test('chats.earlier: a hidden unchanged file outlives the last key of a keep', async (t) => {
   const before = await importStart(t);
   const previous = { ...piers(200), [hidden]: talkOf(2, 'the cove') };
   await bringAgain(before, { root: oldFolder(t, previous) });
   const missing = 'sessions/2025-12-01 quay.jsonl';
-  const root = oldFolder(t, { ...previous, [fresh]: talkOf(2, 'the buoy'), [missing]: talkOf(2, 'the quay') });
+  const root = oldFolder(t, {
+    ...previous,
+    [fresh]: talkOf(2, 'the buoy'),
+    [missing]: talkOf(2, 'the quay'),
+  });
   const list = await before.bring({ root });
   rmSync(join(root, missing));
   const keep = await before.keepChats(list.id);
@@ -61,7 +69,7 @@ test('chats.earlier: an unchanged file beyond the display limit outlives the las
   const visible = chats(x, 'Line 0 of the cove.');
   assert.equal(visible.length, 201);
   await purge(x, ...visible);
-  const remaining = chats(x, '');
+  const remaining = chats(x);
   assert.equal(remaining.length, 1);
   const group = async () => (await ended(x.d, keep.id)).report.items.find((i) => i.outcome === 'unchanged');
   const waiting = await group();
@@ -86,11 +94,11 @@ test('chats.earlier: a visible arrival keeps its file name after the last key of
   assert.deepEqual(changed.notes.slice(199), [arrival, 'and 1 more']);
   earlier(before, keep.id);
   const x = await restart(t, before);
-  const kept = chats(x, '');
+  const kept = chats(x);
   assert.equal(kept.length, 1);
   await bringAgain(x, { root: oldFolder(t, later) });
   await purge(x, ...kept);
-  assert.equal(chats(x, '').length, 2);
+  assert.equal(chats(x).length, 2);
   const { items } = (await ended(x.d, keep.id)).report;
   assert.equal(items.find((i) => i.outcome === 'proposed')?.source, removed);
   assert.deepEqual(items.find((i) => i.reason === 'changed'), changed);
@@ -107,12 +115,23 @@ test('chats.earlier: an empty file is absent from the summary of a failed attemp
   assert.ok(failed.report.error);
   assert.equal(failed.report.items[0]?.files, 201);
   earlier(before, failed.id);
+  // A previous recovery shared the valid hidden mark but also left an empty slot for the empty file.
+  const linked = await before.keepChats(list.id);
+  before.d.store.tx((tx) => {
+    tx.prepare(
+      `UPDATE imports SET known_by = NULL, report = json_set(report, '$.earlierKeys', json('[]'),
+         '$.items[0].talks', report -> '$.items[0].of[200]', '$.items[0].of[200]', json('[]'))
+       WHERE id = ?`,
+    ).run([linked.id]);
+  });
   const x = await restart(t, before);
   const again = await x.bring({ root: oldFolder(t, files) });
   const kept = await x.keepChats(again.id);
   assert.equal(kept.report.chats?.kept, 201);
   await purge(x, kept.id);
-  const group = (await ended(x.d, failed.id)).report.items[0];
-  assert.equal(group?.notes[200], 'and 1 more');
-  assert.equal(group?.source, removed);
+  for (const { id } of [failed, linked]) {
+    const group = (await ended(x.d, id)).report.items[0];
+    assert.equal(group?.notes[200], 'and 1 more');
+    assert.equal(group?.source, removed);
+  }
 });
