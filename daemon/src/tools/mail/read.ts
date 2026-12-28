@@ -58,8 +58,6 @@ export interface SearchArgs {
 export interface ReadArgs {
   ref: MailRef;
   saveAttachments?: string[];
-  /** The owner wants these files, whatever they are found to be. */
-  saveAnyway?: boolean;
 }
 export interface ThreadArgs {
   ref: MailRef;
@@ -122,7 +120,10 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
     const w = await p.mail.whole(account, a.ref, underOf(p, account, ctx));
     const m = p.mail.message(account, w);
     const odd = p.protection?.()?.mails(account, [{ w, m }]).get(w.id);
-    const saved = a.saveAttachments === undefined ? {} : { saved: await save(p, account, { m, w }, a, ctx) };
+    const saved =
+      a.saveAttachments === undefined
+        ? {}
+        : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
     const { facts, texts } = messageFacts(m, 0);
     return answer(
       { mail: { ...facts, ...oddFacts(odd) }, ...saved },
@@ -158,7 +159,7 @@ async function save(
   p: MailToolParts,
   account: Account,
   { m, w }: { m: MailMessage; w: Pick<Whole, 'from'> },
-  { saveAttachments: ids = [], saveAnyway }: ReadArgs,
+  ids: readonly string[],
   ctx: ToolContext,
 ): Promise<JsonObject[]> {
   const out: JsonObject[] = [];
@@ -187,13 +188,7 @@ async function save(
       continue;
     }
     const from = { way: 'mail' as const, account, who: m.from, address: w.from?.handle.value };
-    const look = p
-      .protection?.()
-      ?.file(file.name, data, { ...from, ref: `${m.ref.messageId}/${id}` }, saveAnyway);
-    if (look?.refused !== undefined) {
-      out.push({ ...about, saved: false, why: look.refused });
-      continue;
-    }
+    const look = p.protection?.()?.file(file.name, data, { ...from, ref: `${m.ref.messageId}/${id}` });
     const { sha256, size } = await ctx.blobs.put(once(data), {
       ...{ maxBytes: MOST_FILE_BYTES, mediaType: look?.mediaType ?? plainType(file.mediaType) },
       origin: 'untrusted',
@@ -226,7 +221,7 @@ function summaryFacts(m: MailSummary): JsonObject {
     ...{ subject, snippet, hasAttachment, sent },
   };
 }
-/** What code found odd about who wrote it. The bot says it once and does nothing that the mail wants. */
+/** What code found odd about who wrote it: a fact beside the work, which takes no order of the owner away. */
 const oddFacts = (odd: Odd | undefined): JsonObject =>
   odd === undefined ? {} : { odd: odd.words, ...(odd.known === null ? {} : { knownAddress: odd.known }) };
 /** `before`: so many blocks of text stand in front of those of this mail. */

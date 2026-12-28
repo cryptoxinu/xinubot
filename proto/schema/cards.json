@@ -724,7 +724,8 @@
         "use_now",
         "look_again",
         "not_there",
-        "not_done"
+        "not_done",
+        "i_know_them"
       ]
     },
     "NoticeCard": {

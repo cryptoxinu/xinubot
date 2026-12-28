@@ -405,6 +405,7 @@ private let makers: [String: [String]] = {
     }
     #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
     #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
+    #expect(titles([.iKnowThem, .ack]) == ["I know them", "OK"])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {

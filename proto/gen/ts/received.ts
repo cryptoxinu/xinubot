@@ -2348,7 +2348,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now" | "look_again" | "not_there" | "not_done" | "i_know_them" | "unknown";
 
 export interface NoticeCard {
   code: string;

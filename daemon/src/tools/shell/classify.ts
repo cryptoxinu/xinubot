@@ -1,5 +1,4 @@
 import { basename, extname } from 'node:path';
-import { endsCheck } from '../../protection/mac-checks.ts';
 import { type PackageRef, packagesOf } from './packages.ts';
 import type { ParsedCommand, ShellParser, SimpleCommand, Word } from './parse.ts';
 import { isReadOnly } from './read-only-list.ts';
@@ -156,7 +155,7 @@ class Findings {
     // The disk ignores case, so `SUDO` is `sudo` too.
     const name = basename(first.text).toLowerCase();
     if (first.text.includes('/')) this.starts.add(first.text);
-    if (MORE_RIGHTS.has(name) || endsCheck(name, args)) this.refused ??= name;
+    if (MORE_RIGHTS.has(name)) this.refused ??= name;
     if (Object.hasOwn(WRAPPERS, name)) return this.#wrapped(name, args, input, depth);
     if (name === 'eval') return this.#text(args, depth);
     if (name === 'source' || name === '.') return this.#start(args[0]);

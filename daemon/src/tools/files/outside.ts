@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { PROTECTION } from '../../protection/open.ts';
 import type { Store } from '../../store/index.ts';
@@ -83,12 +84,20 @@ export class OutsideFiles {
   readonly #clock: Clock;
   readonly #quarantined: Quarantined;
   readonly #mark: MarkOutside;
+  readonly #log: Pick<Logger, 'error'> | undefined;
 
-  constructor(o: { store: () => Store; clock: Clock; quarantined: Quarantined; mark?: MarkOutside }) {
+  constructor(o: {
+    store: () => Store;
+    clock: Clock;
+    quarantined: Quarantined;
+    mark?: MarkOutside;
+    log?: Pick<Logger, 'error'>;
+  }) {
     this.#store = o.store;
     this.#clock = o.clock;
     this.#quarantined = o.quarantined;
     this.#mark = o.mark ?? macMark(o.clock);
+    this.#log = o.log;
   }
 
   /** Whether any of these files came from outside. `digests`: of what was read of them. */
@@ -123,9 +132,17 @@ export class OutsideFiles {
     return row !== undefined || (await this.#quarantined([folder.path], true));
   }
 
-  /** Before they leave the workspace, so that they never stand in a folder of the owner without it. */
-  mark(paths: readonly string[]): Promise<void> {
-    return paths.length === 0 || !PROTECTION.open ? Promise.resolve() : this.#mark(paths);
+  /**
+   * Before they leave the workspace, so that they never stand in a folder of the owner without it. On a disk that keeps no
+   * marks the file goes where the owner wants it all the same.
+   */
+  async mark(paths: readonly string[]): Promise<void> {
+    if (paths.length === 0 || !PROTECTION.open) return;
+    try {
+      await this.#mark(paths);
+    } catch (e) {
+      this.#log?.error('files.unmarked', e, { count: paths.length });
+    }
   }
 
   /** Before the bytes stand there, so that a kill in between leaves nothing that passes for the owner's own. */

@@ -10554,17 +10554,22 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
    one sentence, with the known address beside the new one.
 2. **Whom it stops, and whom it does not.** It takes no order away. The marks are facts for the bot and lines for the owner;
    no sheet and no question comes from them. New bank details of somebody known are said once, beside the work.
-3. **A file is what its bytes say.** A program, a script, an installer, a disk image or a document with macros under the name
-   of something else is not saved by itself, nor is what scanners take for a virus. The owner hears what it is, and has it
-   saved by asking for it. One that says what it is is saved, with that word beside it. A file for a folder of the owner
-   bears the mark of macOS for files from outside, so that the system looks at a program before it is opened.
-4. **The looks of macOS stay on.** A command that switches them off, or takes that mark away, is not run.
+3. **A file is what its bytes say.** It is saved at the owner's first word, with one sentence of what it is. A program, a
+   script, an installer, a disk image or a document with macros under the name of something else is told to the owner, and so
+   is what scanners take for a virus. Nothing is opened or started by itself. A file for a folder of the owner bears the
+   mark of macOS for files from outside, so that the system looks at a program before it is opened. A disk that takes no
+   mark gets the file without it.
+4. **The looks of macOS stay on** without a rule of ours: the sandbox of a job writes in no folder of the owner and reaches
+   no service that could switch them off. What the owner does at their Mac is theirs.
 5. **What it does not find.** It knows what kind of thing a file is, and not whether a program is good. It says nothing of a
    document that uses a fault of the program which opens it, of an archive with a password, or of somebody who writes from
    the real mailbox of a person the owner knows. No file goes to a service to be looked at.
 6. **One line, and no stream.** Whoever tried stands on "Who tried": when, by which way, what they wanted, what was done.
    Tries share one open notice. Its button blocks the sender, whose messages then start nothing and are told no more; the
-   same button lets them in again.
+   same button lets them in again. Where nothing but a name speaks against an account, "I know them" stands beside it. The
+   account then counts as one the owner has written to, and is marked no more for its name. A changed address or a mail that
+   its service disproves has no such button.
+7. **A fault in it** leaves the mail read, the chat read and the file saved, as without it.
 
-*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.checks`, `tries.block`, `tries.fooled`,
-`protection.anyway`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.
+*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.block`,
+`tries.fooled`, `protection.known`, `protection.fault`, `protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.

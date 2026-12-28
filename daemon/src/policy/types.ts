@@ -455,6 +455,8 @@ export interface Correspondents {
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
   /** The owner's word. */
   confirm(t: Tx, account: string, handle: string): void;
+  /** The owner takes that word back. What they have written there stays a proof. */
+  unconfirm(t: Tx, account: string, handle: string): void;
 }
 
 /** What the owner's choice comes to for one bot, at this moment. */

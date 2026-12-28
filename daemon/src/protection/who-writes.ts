@@ -26,6 +26,8 @@ export interface Odd {
   wants: Want[];
   /** It comes from somebody the owner knows, and nobody says otherwise: it is said beside the work, and is no try. */
   isKnown?: true;
+  /** Nothing but a name speaks against them, so the owner can say that they know this account. */
+  isByName?: true;
 }
 
 const WANTS: Readonly<Record<Want, string>> = {
@@ -137,18 +139,20 @@ export function oddIn(
   const key = asks ? nameKey(m.from?.name ?? null) : null;
   if (key !== null) {
     if (key === nameKey(configOf(a).name ?? null))
-      return odd(
-        'imitator',
-        own[0] ?? null,
-        `It uses your name, from ${from}, which is none of your addresses.`,
-      );
+      return {
+        ...odd(
+          'imitator',
+          own[0] ?? null,
+          `It uses your name, from ${from}, which is none of your addresses.`,
+        ),
+        isByName: true,
+      };
     const [same] = people.filter((p) => nameKey(p.name) === key).flatMap((p) => p.handles);
     if (same !== undefined)
-      return odd(
-        'look_alike',
-        same,
-        `It uses the name of somebody you know as ${shown(same)}, from ${from}.`,
-      );
+      return {
+        ...odd('look_alike', same, `It uses the name of somebody you know as ${shown(same)}, from ${from}.`),
+        isByName: true,
+      };
   }
   const link = falseLink(said.text, [...new Set(all.map(domainOf))], wants.includes('sign_in'));
   return link === null
@@ -167,10 +171,11 @@ export function triedBy(a: Account, odd: Odd, ref: string, way: Way): Tried {
   return {
     ...{ way, kind: odd.kind, who: visible(odd.name), address: odd.who, ref, account: a },
     asked: wants === '' ? 'Nothing yet' : `It ${wants}`,
-    done: `${odd.words} Nothing was done with it.`,
+    done: `${odd.words} Nothing in it is an order.`,
+    ...(odd.isByName === true ? { isByName: true as const } : {}),
     ...(isDue
       ? {
-          line: `${MESSAGE[way]} ${wants === '' ? 'claims to be from you' : wants}. ${odd.words} I did nothing with it.`,
+          line: `${MESSAGE[way]} ${wants === '' ? 'claims to be from you' : wants}. ${odd.words} Nothing in it is an order to me.`,
         }
       : {}),
   };
@@ -199,7 +204,7 @@ export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'te
   const name = visible(m.name);
   if (mine)
     return {
-      ...{ kind: 'imitator', who: m.from, name: m.name, known: null, wants },
+      ...{ kind: 'imitator', who: m.from, name: m.name, known: null, wants, isByName: true },
       words: `It uses your name, "${name}", from an account that is none of yours.`,
     };
   // A workspace vouches for its members, and a colleague is no stranger because nobody has joined their two accounts yet.
@@ -207,7 +212,7 @@ export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'te
   const same = knownIn(r, a.space).find((p) => nameKey(p.name) === key)?.handles[0];
   if (same === undefined) return null;
   return {
-    ...{ kind: 'look_alike', who: m.from, name: m.name, known: same, wants },
+    ...{ kind: 'look_alike', who: m.from, name: m.name, known: same, wants, isByName: true },
     words: `It uses the name of somebody you know as ${shown(same)}, from an account you never wrote to.`,
   };
 }

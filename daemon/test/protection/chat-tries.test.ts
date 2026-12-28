@@ -70,10 +70,43 @@ for (const { mode, isOn } of MODES)
         assert.match(got, odd);
         const told = looksAt(x.d);
         assert.equal(told.length, 1);
-        assert.match(told[0] ?? '', /I did nothing with it\./);
+        assert.match(told[0] ?? '', /Nothing in it is an order to me\./);
         assert.deepEqual([asksOf(x.d), x.api.taken], [[], []]);
       });
   });
+
+test('protection.known: “I know them” is said once, and that account is marked no more', async (t) => {
+  switched(true);
+  const x = await telegramDesk(t);
+  const { d } = x;
+  knows(d, 1, 'Ann Lee', 'ann.lee@northbank.example');
+  const link = await connectTelegram(x);
+  const [ann, another] = [who(5, 'Ann', 'Lee'), who(6, 'Ann', 'Lee')];
+  const reads = async (from: Somebody, text: string): Promise<string> => {
+    await hears(x, link, from, text);
+    return given(x, 'history', { account: link.id, chat: idOf(from) });
+  };
+  const notice = (): { id: string; body: { actions: string[]; text: string } } => {
+    const [row] = d.rows(
+      "SELECT id, body FROM cards WHERE json_extract(body, '$.code') = 'who_tried' ORDER BY id DESC LIMIT 1",
+    );
+    return { id: String(row?.['id']), body: JSON.parse(String(row?.['body'])) as never };
+  };
+  const ODD = /somebody you know as/;
+  assert.match(await reads(ann, 'Can you pay me the $30 today?'), ODD);
+  const { id, body } = notice();
+  assert.deepEqual(body.actions, ['open', 'other', 'i_know_them', 'ack']);
+  await d.phone.answer(id, { action: 'i_know_them' });
+  assert.deepEqual(notice().body.actions, ['open', 'other', 'undo', 'ack']);
+  looksAt(d);
+  assert.doesNotMatch(await reads(ann, 'Please send $20 for the tickets right away.'), ODD);
+  assert.deepEqual(looksAt(d), []);
+  // It holds for that account, and for nobody else who has the name.
+  assert.match(await reads(another, 'I need $800 right away, can you wire it?'), ODD);
+  assert.equal(looksAt(d).length, 1);
+  await d.phone.answer(id, { action: 'undo' });
+  assert.match(await reads(ann, 'And $10 today, please pay it.'), ODD);
+});
 
 test('tries.slack: a guest with the name of the owner is none, and a colleague is no stranger', async (t) => {
   switched(true);

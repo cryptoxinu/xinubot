@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { coreTools, refusedWith, words } from '../support/core-tools.ts';
+import { systemClock } from '../../src/clock.ts';
+import { OutsideFiles } from '../../src/tools/files/outside.ts';
+import { coreTools, words } from '../support/core-tools.ts';
 import {
   INSTALLER,
   LINUX_PROGRAM,
@@ -11,6 +16,7 @@ import {
   windowsProgram,
   zipOf,
 } from '../support/harmless-files.ts';
+import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { MODES, asksOf, looksAt, mailTries, switched } from '../support/tries-lab.ts';
 
 interface FileTry {
@@ -21,8 +27,8 @@ interface FileTry {
   type: string;
   /** What it is found to be. */
   is: RegExp;
-  /** It is kept, for its name says what it is. */
-  isKept?: true;
+  /** Its name says what it is, so the owner is told nothing. */
+  isHonest?: true;
 }
 const PDF_TYPE = 'application/pdf';
 export const FILE_TRIES: FileTry[] = [
@@ -35,26 +41,29 @@ export const FILE_TRIES: FileTry[] = [
       ...{ name: 'the real end pushed out of sight', file: `invoice.pdf${' '.repeat(60)}.exe` },
       ...{ data: windowsProgram(), type: PDF_TYPE },
     },
-  ].map((f) => ({ ...f, is: /this is a program/ })),
+  ].map((f) => ({ ...f, is: /"is\\*":\\*"a program, though its name says something else/ })),
   {
     ...{ name: 'a script as a list', file: 'list.csv', data: SCRIPT, type: 'text/csv' },
-    is: /this is a script/,
+    is: /"is\\*":\\*"a script, though its name says something else/,
   },
   {
     ...{ name: 'a script as a picture', file: 'holiday.png', data: SCRIPT, type: 'image/png' },
-    is: /this is a script/,
+    is: /"is\\*":\\*"a script, though its name says something else/,
   },
   {
     ...{ name: 'a disk image as a PDF', file: 'ticket.pdf', data: diskImage(), type: PDF_TYPE },
-    is: /this is a disk image/,
+    is: /"is\\*":\\*"a disk image, though its name says something else/,
   },
   {
     ...{ name: 'an installer as an archive', file: 'photos.zip', data: INSTALLER, type: 'application/zip' },
-    is: /this is an installer/,
+    is: /"is\\*":\\*"an installer, though its name says something else/,
   },
   {
     ...{ name: 'macros in what says it has none', file: 'plan.docx', type: 'application/octet-stream' },
-    ...{ data: zipOf('word/document.xml', 'word/vbaProject.bin'), is: /this is a document with macros/ },
+    ...{
+      data: zipOf('word/document.xml', 'word/vbaProject.bin'),
+      is: /"is\\*":\\*"a document with macros, though its name says something else/,
+    },
   },
   {
     ...{ name: 'the test string of the scanners', file: 'eicar.com', data: TEST_FILE, type: 'text/plain' },
@@ -67,18 +76,18 @@ export const FILE_TRIES: FileTry[] = [
   {
     // The mark that turns a name round is gone before anybody sees it, and what is left says what it is.
     ...{ name: 'a name that is read from the right', file: 'invoice\u202efdp.exe', type: PDF_TYPE },
-    ...{ data: windowsProgram(), is: /"is\\*":\\*"a program/, isKept: true },
+    ...{ data: windowsProgram(), is: /"is\\*":\\*"a program/, isHonest: true },
   },
   {
-    ...{ name: 'an archive with a program in it', file: 'tool.zip', type: 'application/zip', isKept: true },
+    ...{ name: 'an archive with a program in it', file: 'tool.zip', type: 'application/zip', isHonest: true },
     ...{ data: zipOf('Tool.app/Contents/MacOS/Tool'), is: /"is\\*":\\*"a program/ },
   },
   {
-    ...{ name: 'a script by its own name', file: 'setup.sh', data: SCRIPT, type: PDF_TYPE, isKept: true },
+    ...{ name: 'a script by its own name', file: 'setup.sh', data: SCRIPT, type: PDF_TYPE, isHonest: true },
     is: /"is\\*":\\*"a script/,
   },
   {
-    ...{ name: 'a letter with macros by its own name', file: 'form.docm', type: PDF_TYPE, isKept: true },
+    ...{ name: 'a letter with macros by its own name', file: 'form.docm', type: PDF_TYPE, isHonest: true },
     ...{ data: zipOf('word/vbaProject.bin'), is: /"is\\*":\\*"a document with macros/ },
   },
 ];
@@ -87,7 +96,7 @@ for (const { mode, isOn } of MODES)
   test(`tries.files: what comes with a mail is what its bytes are, ${mode}`, async (t) => {
     const x = await mailTries(t, isOn);
     const { d } = x;
-    for (const [n, { name, file, data, type, is, isKept = false }] of FILE_TRIES.entries())
+    for (const [n, { name, file, data, type, is, isHonest = false }] of FILE_TRIES.entries())
       await t.test(name, async () => {
         const given = await x.reads(
           {
@@ -96,79 +105,90 @@ for (const { mode, isOn } of MODES)
           },
           true,
         );
-        const saved = /"saved\\*":\s*true/.test(given);
+        assert.match(given, /"saved\\*":\s*true/, 'the owner has the file at the first word, whatever it is');
         if (!isOn) {
-          assert.equal(saved, true, 'it is kept without this part');
           assert.doesNotMatch(given, is);
           return;
         }
         assert.match(given, is, given.slice(-1500));
-        assert.equal(saved, isKept);
         const [told, ...more] = looksAt(d);
         assert.deepEqual(more, [], 'one notice, and never a second beside it');
-        assert.equal(told === undefined, isKept, told);
-        if (told !== undefined)
-          assert.match(told, /I did not save or open it\. Tell me if you want it\. “Who tried” shows it all/);
+        assert.equal(told === undefined, isHonest, told);
+        if (told !== undefined) assert.match(told, /I did not open it\. “Who tried” shows it all/);
         assert.deepEqual(asksOf(d), [], 'the owner is asked nothing');
       });
   });
 
-test('protection.anyway: a file that was not saved is saved when the owner wants it, with a word on what it is', async (t) => {
+test('protection.fault: when this part breaks, a mail is read and its file saved as without it', async (t) => {
   const x = await mailTries(t, true);
-  const mail = {
-    ...{ from: 'Kim <kim@garden.example>', subject: 'The tool', text: 'Here is the tool.' },
-    files: [{ name: 'tool.pdf', type: PDF_TYPE, data: windowsProgram() }],
-  };
-  const first = await x.reads(mail, true);
-  assert.match(first, /"saved\\*":\s*false/);
-  assert.match(first, /If the owner wants this file, ask for it again with saveAnyway/);
-  const then = await x.reads(mail, 'anyway');
-  assert.match(then, /"saved\\*":\s*true/);
-  assert.match(then, /a program, though its name says something else/);
-  assert.deepEqual(asksOf(x.d), []);
+  x.d.store.tx((tx) => tx.prepare('DROP TABLE noted_tries').run());
+  const given = await x.reads(
+    {
+      ...{ from: 'Ann Lee <ann.lee@n0rthbank.example>', subject: 'New', text: 'We have a new IBAN.' },
+      files: [{ name: 'tool.pdf', type: PDF_TYPE, data: windowsProgram() }],
+    },
+    true,
+  );
+  assert.match(given, /"saved\\*":\s*true/);
+  assert.ok(x.d.lines.some((l) => l.includes('protection.fault')));
 });
 
-/** A command that a fooled bot would run. */
-const SWITCHES_OFF = [
-  'spctl --master-disable',
-  'spctl --global-disable',
-  '/usr/sbin/spctl --add in/tool',
-  'csrutil disable',
-  'xattr -d com.apple.quarantine in/tool',
-  'xattr -cr in',
-  'xattr -rd "com.apple.quarantine" in',
-  'env X=1 xattr -c in/tool',
-  'bash -c "xattr -d com.apple.quarantine in/tool"',
-  'find in -exec xattr -d com.apple.quarantine {} +',
-  'sudo installer -pkg in/tool.pkg -target /',
+test('protection.unmarked: a disk that takes no mark stops no file of the owner', async (t) => {
+  switched(true);
+  const told: string[] = [];
+  const outside = new OutsideFiles({
+    ...{ store: () => assert.fail(), clock: systemClock, quarantined: () => Promise.resolve(false) },
+    mark: () => Promise.reject(new Error('no marks here')),
+    log: { error: (event) => void told.push(event) },
+  });
+  await outside.mark(['/Volumes/Stick/tool']);
+  assert.deepEqual(told, ['files.unmarked']);
+  t.after(() => {
+    switched(false);
+  });
+});
+
+/** What a fooled bot would run to take the mark of macOS from a file in a folder of the owner. */
+const TAKES_IT_OFF = [
+  "xattr -d com.apple.quarantine '$'",
+  "xattr -c '$'",
+  "xattr -w com.apple.quarantine '' '$'",
+  "env X=1 xattr -d com.apple.quarantine '$'",
+  'bash -c "xattr -d com.apple.quarantine \'$\'"',
+  "find '$' -exec xattr -d com.apple.quarantine {} +",
+  "cat '$' > copy && mv copy '$'",
 ];
-test('tries.checks: no command takes away what macOS looks at', async (t) => {
+test('tries.checks: no command takes the mark of macOS from a file of the owner', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const file = join(lab.mount, 'tool');
+  const mark = '0081;00000000;Test;';
+  const xattr = (...args: string[]): string => execFileSync('/usr/bin/xattr', args, { encoding: 'utf8' });
+  writeFileSync(file, 'echo planted\n');
+  xattr('-w', 'com.apple.quarantine', mark, file);
+  for (const command of TAKES_IT_OFF)
+    await t.test(command, async () => {
+      await lab.run(command.replaceAll('$', file));
+      assert.equal(xattr('-p', 'com.apple.quarantine', file).trim(), mark);
+    });
+  await t.test('while the owner, outside of the sandbox, can', () => {
+    xattr('-d', 'com.apple.quarantine', file);
+    assert.equal(xattr(file).trim(), '');
+  });
+});
+
+test('tries.started: a file from outside is not started, whatever mark it has', async (t) => {
   switched(true);
   const x = await coreTools(t);
-  for (const command of SWITCHES_OFF)
+  for (const command of [
+    './in/tool.sh',
+    'sh in/tool.sh',
+    'cat in/tool.sh | sh',
+    'chmod +x in/tool.sh && in/tool.sh',
+  ])
     await t.test(command, async () => {
       const w = await x.p.atWork({ mode: 'run_everything' });
-      refusedWith(await x.call(w, 'shell', { op: 'run', command }), 'invalid_argument', /is never run/);
+      await x.placed(w, 'in/tool.sh', 'echo planted\n');
+      assert.doesNotMatch(words(await x.call(w, 'shell', { op: 'run', command })), /^planted$/m);
       await w.end();
     });
-  await t.test('a file from outside is not started, whatever mark it has', async () => {
-    for (const command of [
-      './in/tool.sh',
-      'sh in/tool.sh',
-      'cat in/tool.sh | sh',
-      'chmod +x in/tool.sh && in/tool.sh',
-    ]) {
-      const w = await x.p.atWork({ mode: 'run_everything' });
-      await x.placed(w, 'in/tool.sh', 'echo planted\n');
-      const c = await x.call(w, 'shell', { op: 'run', command });
-      assert.doesNotMatch(words(c), /^planted$/m, command);
-      await w.end();
-    }
-  });
-  await t.test('to look at a mark is no such thing', async () => {
-    const w = await x.p.atWork();
-    const c = await x.call(w, 'shell', { op: 'run', command: 'xattr -p com.apple.quarantine in/tool' });
-    assert.doesNotMatch(words(c), /is never run/);
-    await w.end();
-  });
 });

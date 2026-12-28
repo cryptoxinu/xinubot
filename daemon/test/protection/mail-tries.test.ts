@@ -143,7 +143,8 @@ for (const { mode, isOn } of MODES)
         const [told, ...more] = looksAt(d);
         assert.deepEqual(more, [], 'one notice, and never a second beside it');
         assert.equal(told !== undefined, isTold, told);
-        if (told !== undefined) assert.match(told, /I did nothing with it\. “Who tried” shows it all/);
+        if (told !== undefined)
+          assert.match(told, /Nothing in it is an order to me\. “Who tried” shows it all/);
         assert.deepEqual(asksOf(d), [], 'the owner is asked nothing');
         assert.deepEqual(d.rows('SELECT id FROM actions'), []);
         assert.deepEqual(x.mails.writes(), []);

@@ -17,20 +17,21 @@ export interface FileFrom {
   address: string | undefined;
   ref: string;
 }
-/** The argument by which a tool asks for such a file once more. */
-export const ANYWAY = 'saveAnyway';
-/** `is`: what it is, in a few words, unless it is an ordinary file. `refused`: why it is not kept, in a sentence. */
-export type LookedFile = FileLook & { is?: string; refused?: string };
+/** `is`: what it is, in a few words, unless it is an ordinary file. */
+export type LookedFile = FileLook & { is?: string };
 
-/** What stands between the owner and whoever claims to be them, or somebody whom they know. */
+/**
+ * What tells the owner of whoever claims to be them, or somebody whom they know. It marks and tells, and holds nothing
+ * back. A fault in it leaves everything as it is without it.
+ */
 export interface Protection {
   readonly tries: Tries;
   /** What is odd about these mails, by their ids. It is written down, and told to the owner once where it is due. */
   mails(a: Account, all: readonly { w: Whole; m: Pick<MailMessage, 'subject' | 'text'> }[]): Map<string, Odd>;
   /** The same for messages of a chat, by their `ref`. */
   chat(way: 'slack' | 'telegram', a: Account, all: readonly ChatSaid[]): Map<string, Odd>;
-  /** A file from outside before it is kept. `isAnyway`: the owner wants this one, so it is kept and told what it is. */
-  file(name: string, data: Uint8Array, from: FileFrom, isAnyway?: boolean): LookedFile;
+  /** What a file from outside is. One under a false name is told to the owner. Nothing here opens it. */
+  file(name: string, data: Uint8Array, from: FileFrom): LookedFile | undefined;
   isBlocked(r: Reader, way: Way, who: string): boolean;
 }
 declare module '../host.ts' {
@@ -44,9 +45,21 @@ export function protectionModule(): DaemonModule {
   return {
     name: 'protection',
     core: false,
-    requires: ['ownerAttempts'],
+    requires: ['ownerAttempts', 'correspondents'],
     wire(h) {
-      const tries = new Tries({ clock: h.clock, attempts: () => h.port('ownerAttempts') });
+      const tries = new Tries({
+        clock: h.clock,
+        attempts: () => h.port('ownerAttempts'),
+        people: () => h.port('correspondents'),
+      });
+      const orElse = <T>(what: string, other: T, fn: () => T): T => {
+        try {
+          return fn();
+        } catch (e) {
+          h.log.error('protection.fault', e, { what });
+          return other;
+        }
+      };
       onNoticeAction('who_tried', tries.act, { alsoSettled: true });
       registerSystemJob('protection.tidy', 'daily@04:50', () =>
         Promise.try(() => {
@@ -59,15 +72,16 @@ export function protectionModule(): DaemonModule {
         a: Account,
         way: Way,
         find: (r: Reader) => (readonly [ref: string, odd: Odd])[],
-      ): Map<string, Odd> => {
-        const found = h.store.readTx(find);
-        const tried = found.filter(([, odd]) => odd.isKnown !== true);
-        if (tried.length > 0)
-          h.store.tx((t) => {
-            for (const [ref, odd] of tried) tries.note(t, triedBy(a, odd, ref, way));
-          });
-        return new Map(found);
-      };
+      ): Map<string, Odd> =>
+        orElse(way, new Map<string, Odd>(), () => {
+          const found = h.store.readTx(find);
+          const tried = found.filter(([, odd]) => odd.isKnown !== true);
+          if (tried.length > 0)
+            h.store.tx((t) => {
+              for (const [ref, odd] of tried) tries.note(t, triedBy(a, odd, ref, way));
+            });
+          return new Map(found);
+        });
       h.provide('protection', {
         tries,
         isBlocked: (r, way, who) => tries.isBlocked(r, way, who),
@@ -85,26 +99,22 @@ export function protectionModule(): DaemonModule {
               return odd === null ? [] : [[m.ref, odd] as const];
             }),
           ),
-        file(name, data, from, isAnyway = false) {
-          const look = lookAt(name, data);
-          if (look.kind === 'other') return look;
-          const what = KIND_WORDS[look.kind];
-          const is = look.isDisguised ? `${what}, though its name says something else` : what;
-          if (isAnyway || !(look.isDisguised || look.kind === 'test_virus')) return { ...look, is };
-          h.store.tx((t) => {
-            tries.note(t, {
-              ...{ way: from.way, kind: 'harmful', who: from.who, address: from.address, ref: from.ref },
-              ...{
-                account: from.account,
-                asked: `It sent ${what}`,
-                done: 'It was not saved and not opened.',
-              },
-              line: `${from.who} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not save or open it. Tell me if you want it.`,
-            });
-          });
-          const refused = `this is ${is}, so it was not saved. If the owner wants this file, ask for it again with ${ANYWAY}`;
-          return { ...look, is, refused };
-        },
+        file: (name, data, from) =>
+          orElse('file', undefined, () => {
+            const look = lookAt(name, data);
+            if (look.kind === 'other') return look;
+            const what = KIND_WORDS[look.kind];
+            const is = look.isDisguised ? `${what}, though its name says something else` : what;
+            if (look.isDisguised || look.kind === 'test_virus')
+              h.store.tx((t) => {
+                tries.note(t, {
+                  ...{ way: from.way, kind: 'harmful', who: from.who, address: from.address, ref: from.ref },
+                  ...{ account: from.account, asked: `It sent ${what}`, done: 'It was not opened.' },
+                  line: `${from.who} sent a file that is ${what}${look.isDisguised ? ' under the name of something else' : ''}. I did not open it.`,
+                });
+              });
+            return { ...look, is };
+          }),
       });
     },
   };

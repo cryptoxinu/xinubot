@@ -122,6 +122,7 @@ export function coreToolsModule(o: {
         room: () => h.port('quotas').assertRoom('files'),
         outside: new OutsideFiles({
           ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
+          log: h.log,
           ...(o.markOutside === undefined ? {} : { mark: o.markOutside }),
         }),
       };

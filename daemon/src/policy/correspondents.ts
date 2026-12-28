@@ -98,6 +98,13 @@ export class StoredCorrespondents implements ContactsSent, Correspondents {
     prove(t, 'owner_confirmed_at', account, handle, this.#clock.now());
   }
 
+  unconfirm(t: Tx, account: string, handle: string): void {
+    t.prepare('UPDATE contacts_sent SET owner_confirmed_at = NULL WHERE account_id = ? AND handle = ?').run([
+      account,
+      handleOf(handle),
+    ]);
+  }
+
   importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void {
     const now = this.#clock.now();
     const newest = new Map<string, number>();

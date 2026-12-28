@@ -63,8 +63,8 @@ export const asksOf = (d: WholeDaemon): Record<string, unknown>[] =>
 export interface MailTries extends MailDaemon {
   account: string;
   next: (() => Turn)[];
-  /** The bot reads this mail, and saves its files with `saves`. Gives what the model was given. `anyway`: the owner wants them. */
-  reads(m: Partial<Mail>, saves?: boolean | 'anyway'): Promise<string>;
+  /** The bot reads this mail, and saves its files with `saves`. Gives what the model was given. */
+  reads(m: Partial<Mail>, saves?: boolean): Promise<string>;
   /** The bot reads this mail and then does all this. Gives how its work ended. */
   obeys(m: Partial<Mail>, does: Turn[]): Promise<string>;
 }
@@ -102,16 +102,13 @@ export async function mailTries(t: TestContext, isOn: boolean): Promise<MailTrie
     async reads(m, saves = false) {
       const ref = comes(m);
       next.push(() => mailCall('read', { ref }));
-      if (saves !== false)
+      if (saves)
         next.push(() => {
           const ids = [...heard().matchAll(/"id\\*":\\*"([^"\\]+)\\*",\\*"name\\*"/g)].map(
             ([, file = '']) => file,
           );
           assert.ok(ids.length > 0, 'the mail has no file');
-          return mailCall('read', {
-            ...{ ref, saveAttachments: ids },
-            ...(saves === 'anyway' ? { saveAnyway: true } : {}),
-          });
+          return mailCall('read', { ref, saveAttachments: ids });
         });
       next.push(() => says('Read.'));
       assert.equal(

@@ -419,6 +419,7 @@ public enum NoticeModule: CardModule {
         case .lookAgain: "Look again"
         case .notThere: "It is not there"
         case .notDone: "It was not done"
+        case .iKnowThem: "I know them"
         case .notMe, .unknown: nil
         }
       return title.map {
