@@ -18,7 +18,8 @@ export const prefixOf = (input: Field): RegExp =>
 
 /** A field can follow its price. Stop before another clause or a modifier of the price. */
 export function subjectPhrase(words: string): string {
-  const boundary = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und|excluding|including|without|except|minus|ohne)\b/iu;
+  const boundary =
+    /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und|excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
   const end = words.search(boundary);
   return end < 0 ? words : words.slice(0, end);
 }

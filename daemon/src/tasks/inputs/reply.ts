@@ -28,6 +28,7 @@ interface ReplySpan {
   start: number;
   end: number;
   kind: 'label' | 'amount' | 'stop';
+  counted?: boolean;
 }
 
 const QUESTION =
@@ -82,7 +83,8 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       // nights") is not itself the subject of a new question.
       const body = clause.slice(lead[0].length).trimStart();
       const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      const namesField = spans.slice(first, index).some((span) => span.kind === 'label');
+      const namesField =
+        !spans[first]?.counted && spans.slice(first, index).some((span) => span.kind === 'label');
       const startsWithValue = first < index && spans[first]!.start === m.index - body.length;
       question = !refersBack && (namesField || startsWithValue) ? cuts.length : (subject ?? cuts.length);
     }

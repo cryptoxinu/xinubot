@@ -148,7 +148,8 @@ function amountGroups(
     const after = group ? text.slice(group.amounts[0]!.end) : '';
     const counts = group && !group.signed && (group.noun !== '' || COUNTS.test(after));
     const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
-    const link = linkBetween(gap, after, differentUnits, fields);
+    // In "3 or ... 2 passengers" the noun describes the whole list, not a second field.
+    const link = linkBetween(gap, counts ? '' : after, differentUnits, fields);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
@@ -196,7 +197,7 @@ export function amountSpans(
       const end = previous.amounts.at(-1)!.end;
       if (COMMA.test(text.slice(end, start))) start = previous.amounts[0]!.start;
     }
-    return { start, end: amounts.at(-1)!.end };
+    return { start, end: amounts.at(-1)!.end, counted };
   });
 }
 
