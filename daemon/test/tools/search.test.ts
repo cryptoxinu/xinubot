@@ -244,4 +244,12 @@ test('tool_search.room: the operation that is meant is whole, and what finds no 
   const [found] = answerOf('create in the calendar', all, 5).tools;
   assert.deepEqual(Object.keys(found?.operations ?? {}), ['create']);
   assert.deepEqual(found?.others, ['list(title, day?)', 'move(title, day?)']);
+  // Another tool that finds no room beside it comes in short, and nothing of it is out of reach.
+  const second = {
+    ...tool('mcp:shared:calendar', 'Calendars of others. '.repeat(20)),
+    parameters: large('So is this. '),
+  };
+  const [, other] = answerOf('create in the calendar', [...all, second], 5).tools;
+  assert.deepEqual([other?.operations, other?.others], [{}, ['call']]);
+  assert.ok((other?.description.length ?? 999) <= 100);
 });

@@ -11,8 +11,8 @@ export const TOOL_SEARCH = 'tool_search';
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 8;
 const MAX_QUERY = 200;
-/** So many characters of arguments in full. What is beyond stands in one line for each operation. */
-const FULL = 5_000;
+/** So many characters the tools that were found fill, as long as the first operation of the best one leaves any. */
+const ROOM = 5_000;
 /** So much of a tool stands in the list of all of them, and so many characters of the tools of a server. */
 const LINE = 100;
 const SERVER_LINE = 300;
@@ -24,7 +24,10 @@ const ownHits = (t: Tool): FoundTool[] =>
     parameters: t.operations[operation]?.schema ?? {},
   }));
 
-/** One tool of the answer. `operations` has the arguments in full, `others` one line for each of the rest. */
+/**
+ * One tool of the answer. `operations` has the arguments in full. `others` has the rest: of a tool with one in full a line for
+ * each, and of one that found no room their names alone.
+ */
 interface Shown {
   name: string;
   description: string;
@@ -32,33 +35,34 @@ interface Shown {
   others?: string[];
 }
 
+/** A tool with its first `full` operations whole, or in short with none. */
+function shownWith(tool: readonly FoundTool[], full: number): Shown {
+  const { name = '', description = '' } = tool[0] ?? {};
+  const others = tool.slice(full).map((f) => (full === 0 ? f.operation : usageOf(f.operation, f.parameters)));
+  return {
+    ...{ name, description: full === 0 ? cut(description, LINE) : description },
+    operations: Object.fromEntries(tool.slice(0, full).map((f) => [f.operation, f.parameters])),
+    ...(others.length === 0 ? {} : { others }),
+  };
+}
+
 /**
- * The tools that were found, the best first. The operation that was asked for comes first in full, of each tool, then the
- * others of the best ones, as long as there is room.
+ * The tools that were found, the best first. The operation that was asked for comes whole, of each tool in turn, and then the
+ * others of each, as long as there is room.
  */
 export function shownTools(found: readonly (readonly FoundTool[])[]): Shown[] {
-  let left = FULL;
-  const inFull = new Set<FoundTool>();
-  const rest = found.flatMap((operations) => operations.slice(1));
-  for (const f of [...found.flatMap((operations) => operations.slice(0, 1)), ...rest]) {
-    const length = JSON.stringify(f.parameters).length;
-    // The first of all is what was looked for, however long it is.
-    if (length > left && inFull.size > 0) continue;
-    inFull.add(f);
-    left -= length;
-  }
-  return found.flatMap((operations) => {
-    const [first] = operations;
-    if (first === undefined) return [];
-    const others = operations.filter((f) => !inFull.has(f)).map((f) => usageOf(f.operation, f.parameters));
-    return {
-      ...{ name: first.name, description: first.description },
-      operations: Object.fromEntries(
-        operations.filter((f) => inFull.has(f)).map((f) => [f.operation, f.parameters]),
-      ),
-      ...(others.length === 0 ? {} : { others }),
-    };
-  });
+  // The first of all is what was looked for, however long it is.
+  let shown = found.map((tool, i) => shownWith(tool, i === 0 ? 1 : 0));
+  const grow = (i: number, full: number): boolean => {
+    const next = shown.with(i, shownWith(found[i] ?? [], full));
+    if (JSON.stringify(next).length > ROOM) return false;
+    shown = next;
+    return true;
+  };
+  for (const i of found.keys()) if (i > 0) grow(i, 1);
+  for (const [i, tool] of found.entries())
+    for (let full = tool.length; full > 1; full -= 1) if (grow(i, full)) break;
+  return shown;
 }
 
 /** Every tool that there is, in a line: for a question whose words none of them knows. */
@@ -103,7 +107,7 @@ export function answerOf(query: string, all: readonly FoundTool[], limit: number
   const more = new Set(all.filter((f) => !shown.has(f.name)).map((f) => serverOf(f) ?? f.name));
   return {
     ...{ found, tools },
-    ...(isShort ? { note: 'For all arguments of one of `others` search for its tool and its name.' } : {}),
+    ...(isShort ? { note: 'To see all of one of `others` search for its tool and its name.' } : {}),
     ...(more.size === 0 ? {} : { more: [...more].join(', ') }),
   };
 }
