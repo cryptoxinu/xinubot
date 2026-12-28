@@ -101,13 +101,18 @@ const TAKES_OBJECT = new RegExp(
   `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
   'u',
 );
-const ITEM = new RegExp(
-  `^(?:(?:also|only|just|solely|strictly) )*(?:(?:the|a|an|my|your|her|his|their|our|this|that) |${MINE})`,
+const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+// Match the whole item. A determiner can just as easily start a subject
+// (“my assistant has …”) as an object (“my written approval for the trip”).
+const DETERMINER = '(?:the|a|an|my|your|her|his|their|our|this|that)';
+const HEAD = "(?!(?:is|are|has|have|had|was|were|will|can|must|needs?)\\b)[\\p{L}'-]+";
+const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
+const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) ${NOUN})?(?: ${PAST_TIME})?$`, 'iu');
+const APPROVAL_ITEM = new RegExp(
+  `^(?:${NOUN} (?:along |together )?with )?(?:a copy of )?${MINE}` +
+    `(?: for (?:${TEXT}|${NOUN}))?(?: ${PAST_TIME})?$`,
   'iu',
 );
-
-const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
-const RECEIPT_DETAIL = new RegExp(`^(?: for ${TEXT})?(?: ${PAST_TIME})?$`, 'iu');
 const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
 
 // Only extend a receipt across a join for another object. Approval can itself
@@ -119,13 +124,15 @@ function objectEnd(question: string): number {
     const part = list.slice(join.index + join[0].length, joins[i + 1]?.index);
     const [step = ''] = part.split(/\bbefore\b/iu, 1);
     if (/^[–—]/u.test(join[0]) || /\b(?:i|you)\b/iu.test(step)) return join.index;
-    const approval = APPROVAL.exec(step);
-    if (approval && !RECEIPT_DETAIL.test(step.slice(approval.index + approval[0].length).trimEnd()))
-      return join.index;
-    if (ITEM.test(step)) continue;
+    const item = step.trimEnd().replace(/^(?:(?:also|only|just|solely|strictly) )+/iu, '');
+    if (APPROVAL.test(item)) {
+      if (!APPROVAL_ITEM.test(item)) return join.index;
+      continue;
+    }
+    if (ITEM.test(item)) continue;
     if (join[0].startsWith(',') && PLURAL_ITEM.test(step.trimEnd()) && !ACTION.test(step)) continue;
     // “Email address” can be an object, “email her the dates” starts a new step.
-    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step) && !approval) continue;
+    if (POSSIBLE_NOUN.test(step) && !TAKES_OBJECT.test(step)) continue;
     return join.index;
   }
   return list.length;
@@ -216,12 +223,17 @@ function givesDecision(words: string): boolean {
   return rest.split(/[–—]|\s-+\s|\b(?:but|yet|however|i|me to|let me)\b/iu).some(ownerDecision);
 }
 
+// A prerequisite can be a separate sentence, without repeating what needs checking.
+const BEFORE_SEND =
+  `\\bbefore (?:${TEXT}|they|we|you|anything|this|that) (?:(?:can|may|will) )?` +
+  '(?:go(?:es)?|leaves?|(?:is|are|gets?|be) sent|sends?|answer|write|reply|respond)\\b';
 const LOOKS = [
+  BEFORE_SEND,
+  '\\bbefore (?:sending|replying|responding)\\b',
   `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
   `\\bshow ${TEXT} to me\\b`,
   '\\blet me (?:first )?(?:see|look|check|read|review|approve)\\b',
   `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
-  '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
   `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|sign(?:ed)?[- ]off|check(?:ed)?|read|seen?|agreed?)\\b`,
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
@@ -229,9 +241,10 @@ const LOOKS = [
 
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const straight = (s: string): string => s.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/[^\S\n]+/g, ' ');
+const SENTENCE_END = /[.!?;]+(?=\s|$)|\n+/;
 const sentencesOf = (said: string): string[] =>
-  straight(said)
-    .split(/[.!?;]+(?=\s|$)|\n+/)
+  said
+    .split(SENTENCE_END)
     .map((s) => s.trim())
     .filter((s) => s !== '');
 const NEXT = new RegExp(
@@ -241,7 +254,7 @@ const NEXT = new RegExp(
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
 // Only a named field or the position of the body just after the address
 // (and optional subject) identifies dictation. A colon also introduces instructions.
-const QUOTED = /(?:"[^"“”«»]*"|“[^"“”«»]*”|«[^"“”«»]*»|'[^']*'(?!\p{L}))/u;
+const QUOTED = /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'[^'\n]*'(?!\p{L}))/u;
 const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
 // Only a closed quote or a single token gives the subject an unambiguous
@@ -256,14 +269,26 @@ const SUBJECT_AND_BODY = new RegExp(
   'iu',
 );
 const ADDRESS = /^(?:(?i:to) )?(?:[^\s,:]+@[^\s,:]+|[\p{L}'-]+(?: \p{Lu}[\p{L}'-]*)?)$/u;
-function outsideFields(line: string): string {
+function namesField(line: string): boolean {
   const request = REQUEST.exec(line);
-  if (!request) return line;
-  return line.replace(DICTATED, (quoted: string, at: number) => {
-    const lead = line.slice(request[0].length, at).trim();
-    if (/\bwith (?:the )?subject$/iu.test(lead)) return ': ""';
-    const address = lead.replace(SUBJECT_AND_BODY, '').replace(FIELD, '').replace(SUBJECT_FIELD, '');
-    return ADDRESS.test(address) ? ': ""' : quoted;
+  if (!request) return false;
+  const lead = line.slice(request[0].length).trim();
+  if (/\bwith (?:the )?subject$/iu.test(lead)) return true;
+  const address = lead.replace(SUBJECT_AND_BODY, '').replace(FIELD, '').replace(SUBJECT_FIELD, '');
+  return ADDRESS.test(address);
+}
+
+// A dictated field can span sentences. Hide it before splitting the owner's
+// instructions, keeping a placeholder so a following body can still find its subject.
+function outsideFields(said: string): string {
+  let start = 0;
+  let prefix = '';
+  return straight(said).replace(DICTATED, (quoted: string, at: number, words: string) => {
+    const line = (prefix + words.slice(start, at)).split(SENTENCE_END).at(-1)?.trim() ?? '';
+    const field = namesField(line) ? ': ""' : quoted;
+    prefix = line + field;
+    start = at + quoted.length;
+    return field;
   });
 }
 
@@ -303,8 +328,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
  */
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
   let wish: Wish = { isHeld: false, isAll: false, who: new Set() };
-  for (const line of sentencesOf(said)) {
-    const sentence = outsideFields(line);
+  for (const sentence of sentencesOf(outsideFields(said))) {
     if (givesApproval(sentence) || LOOKS.some((form) => form.test(sentence))) {
       wish = { isHeld: true, isAll: false, who: new Set() };
       continue;
@@ -343,7 +367,7 @@ const KEEP = new RegExp(`\\b${NOT}\\b`, 'iu');
 /** Whether the owner wants another text in place of this one. A later cancellation counts too. */
 export function asksForAnother(said: string): boolean {
   let asked = false;
-  for (const clause of sentencesOf(said).flatMap(clausesOf)) {
+  for (const clause of sentencesOf(straight(said)).flatMap(clausesOf)) {
     if (NO.test(clause) || KEEP.test(clause)) asked = false;
     else if (REWRITE.test(clause)) asked = true;
     else {

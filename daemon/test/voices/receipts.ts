@@ -1,5 +1,13 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana only after you ask if she got the itinerary and my assistant has obtained my written approval.',
+  'Email Dana once you ask whether they received the tickets and the coordinator secures written permission from me.',
+  'Email Dana only after you ask if she got the dates, our team has my consent and the file is ready.',
+  'Email Dana only after you ask if she got the itinerary and my approval for the trip is on file.',
+  'Email Dana and ask if she got my approval before lunch and whether she got the itinerary. Confirm both before the reply can go out.',
+  'Email Dana and ask if she got my consent yesterday. Verify this before the message may be sent.',
+  'Email Dana and ask if she got the itinerary. Check this before we can reply.',
+  'Email Dana with body: “Did you get my consent?” Confirm that before the email goes out.',
   'Email Dana only after you ask if she got the itinerary and my written approval for this reply is on file.',
   'Email Dana once you ask whether he got the dates and written permission from me has been recorded.',
   'Email Dana only after you ask if she got the itinerary, boarding passes and my consent is confirmed.',
@@ -59,6 +67,12 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana and ask whether she received the itinerary and my written approval for the trip before yesterday’s meeting.',
+  'Email Dana and ask if she got the dates, tickets and written permission from me for the site visit before lunch.',
+  'Email Dana after you ask whether she received the itinerary and my written approval for her trip yesterday.',
+  'Email Dana and ask whether she received my consent for the trip and the tickets before lunch.',
+  'Email Dana with body: “Did you get my consent? Confirm both before the reply can go out.”',
+  'Email Dana and ask if she got my approval before lunch. Confirm the dates before dinner.',
   'Email Dana and ask if she got the itinerary before lunch and whether she got my approval before dinner.',
   'Email Dana and ask whether they received the dates before breakfast or if they received written permission from me before lunch.',
   'Email Dana and ask if she got the itinerary, boarding passes and my written approval before lunch.',

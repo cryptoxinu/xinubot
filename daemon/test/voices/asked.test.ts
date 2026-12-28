@@ -71,6 +71,15 @@ test('owner.confirm: a conditional instruction leaves the decision with the owne
     assert.ok(wishOf(text, [mira], true).isHeld, text);
 });
 
+test('owner.change: a later send or cancellation supersedes a prerequisite', () => {
+  const request = 'Email Mira and ask if she got my consent. Verify that before the reply can go out.';
+  for (const readers of [[], [mira]]) {
+    assert.ok(wishOf(request, readers, true).isHeld);
+    assert.ok(wishOf(request + ' Now send it.', readers, true).isAll);
+    assert.ok(wishOf(request + ' Now send it. Wait.', readers, true).isHeld);
+  }
+});
+
 test('owner.approval: a condition on completed review is still a condition', () => {
   for (const text of [
     'Email Mira only after I have approved it.',
