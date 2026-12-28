@@ -42,16 +42,24 @@ final class XLookModel {
   }
 
   func mark(_ draft: DraftId) {
+    guard !isBusy else { return }
     if there.remove(draft) == nil { there.insert(draft) }
   }
 
   /// The owner's one word. It names the state of the data that they looked at, so one restore more asks again.
   func areRight() async {
-    guard let seen, !seen.looked else { return }
-    let marked = seen.drafts.map(\.draftId).filter(there.contains)
-    await ask([
-      "epoch": .integer(Int64(seen.epoch)), "there": .array(marked.map(JSONValue.string)),
-    ])
+    guard let seen, !seen.looked, !isBusy else { return }
+    let marked = seen.drafts.filter { there.contains($0.draftId) }
+    let revs = marked.compactMap(\.rev)
+    guard marked.count == there.count, revs.count == marked.count else {
+      problem = "Update Xinu Bot on your Mac before marking drafts as posted."
+      return
+    }
+    var right: JSONObject = [
+      "epoch": .integer(Int64(seen.epoch)), "there": .array(marked.map { .string($0.draftId) }),
+    ]
+    if !marked.isEmpty { right["revs"] = .array(revs.map { .integer(Int64($0)) }) }
+    await ask(right)
     if self.seen?.looked == true {
       stage.surface = nil
     } else if problem != nil {
@@ -80,7 +88,12 @@ final class XLookModel {
         XLookedAnswer.self, from: JSONEncoder().encode(said))
       guard let answer else { throw DaemonError.unreadable }
       (seen, problem) = (answer, nil)
-    } catch is CancellationError {} catch { problem = Words.problem(error) }
+    } catch is CancellationError {
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      problem = "A draft changed. Check the latest drafts and mark any that are already on X."
+    } catch {
+      problem = Words.problem(error)
+    }
   }
 }
 

@@ -78,10 +78,19 @@
         why: newestOnX == nil ? "Open X and look at your newest posts there." : nil,
         drafts: waiting.compactMap { [now] in
           guard case .draft(let draft) = $0.body else { return nil }
-          return XOpenDraft(draftId: draft.draftId, text: draft.text, at: now().millis)
+          return XOpenDraft(draftId: draft.draftId, rev: draft.rev, text: draft.text, at: now().millis)
         }, url: "https://x.com/")
       guard let right = asked.right else { return try json(answer) }
       guard right.epoch == epoch else { throw refusal(.staleEpoch) }
+      let revs = right.revs ?? []
+      guard revs.count == right.there.count, Set(right.there).count == right.there.count else {
+        throw refusal(.conflict)
+      }
+      for (id, rev) in zip(right.there, revs) {
+        guard answer.drafts.contains(where: { $0.draftId == id && $0.rev == rev }) else {
+          throw refusal(.conflict)
+        }
+      }
       let at = now().millis
       for card in waiting {
         update(card.id) {

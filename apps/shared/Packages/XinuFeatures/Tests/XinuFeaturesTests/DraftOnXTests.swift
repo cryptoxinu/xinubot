@@ -636,7 +636,9 @@ import XinuSync
       epoch: 2, looked: looked,
       posts: [XNewestPost(postId: "9", text: "Hello", url: "https://x.com/a/status/9")],
       drafts: looked
-        ? [] : ["drf_1", "drf_2"].map { XOpenDraft(draftId: $0, text: $0, at: 1) },
+        ? [] : ["drf_1", "drf_2"].enumerated().map {
+          XOpenDraft(draftId: $1, rev: $0 + 4, text: $1, at: 1)
+        },
       url: "https://x.com/a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
   }
@@ -702,8 +704,54 @@ import XinuSync
     await model.areRight()
     #expect(
       host.sentNow.last?.body["right"]
-        == .object(["epoch": .integer(2), "there": .array([.string("drf_2")])]))
+        == .object([
+          "epoch": .integer(2), "there": .array([.string("drf_2")]), "revs": .array([.integer(5)]),
+        ]))
     #expect(stage.surface == nil && model.problem == nil)
+  }
+
+  @Test func aMarkedDraftWithoutARevisionCannotBeConfirmed() async throws {
+    let host = HarnessHost()
+    let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+    let answer = XLookedAnswer(
+      epoch: 2, looked: false, drafts: [XOpenDraft(draftId: "drf_1", text: "Hello", at: 1)],
+      url: "https://x.com/a")
+    host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+    await model.load()
+    model.mark("drf_1")
+    await model.areRight()
+    #expect(host.tries == 1 && model.problem != nil && model.there == ["drf_1"])
+  }
+
+  @Test func aChangedDraftNeedsAnotherLookBeforeItCanBeMarked() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let body = Samples.onX(mustLook: true)
+    let card = samples.card(body)
+    let original = try draft(body)
+    await demo.daemon.add(card: card)
+    let model = XLookModel(
+      account: "acc_01JZ0000000000000000000009", stage: Stage(host: workspace, catalog: catalog))
+    await model.load()
+    #expect(model.seen?.drafts.first?.rev == original.rev)
+    model.mark(original.draftId)
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      draft.text = "Now on Saturday."
+      draft.rev += 1
+      $0.body = .draft(draft)
+    }
+    await model.areRight()
+    #expect(model.there.isEmpty && model.problem != nil)
+    #expect(model.seen?.drafts.first?.text == "Now on Saturday.")
+    #expect(model.seen?.drafts.first?.rev == original.rev + 1)
+    let waiting = await demo.daemon.cards.first { $0.id == card.id }
+    #expect(waiting?.state == .open)
+    await model.areRight()
+    let cards = await demo.daemon.cards
+    let current = try #require(cards.first { $0.id == card.id })
+    #expect(current.state == .open)
+    #expect(actions(current.body).map(\.id).contains("send"))
+    #expect(!actions(current.body).map(\.id).contains(DraftXLook.id))
   }
 
   /// Another restore came in between, so nothing counts and the newest posts are read anew.
@@ -744,7 +792,7 @@ import XinuSync
         XNewestPost(postId: "8", text: "The roses are cut.", url: "https://x.com/a/status/8"),
       ],
       drafts: ["The garden opens on Friday.", "Bring boots, the lower path is wet."].enumerated()
-        .map { XOpenDraft(draftId: "drf_\($0)", text: $1, at: 1) },
+        .map { XOpenDraft(draftId: "drf_\($0)", rev: 1, text: $1, at: 1) },
       url: "https://x.com/a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
