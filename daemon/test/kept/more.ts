@@ -65,7 +65,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
 };
 /** The events that do not come about here, each with its reason. */
 export const UNMADE: Readonly<Record<string, string>> = {
-  'budget.warning': NOT_DONE,
   'budget.reached': NOT_DONE,
   'system.paused': NOT_DONE,
   'system.resumed': NOT_DONE,
