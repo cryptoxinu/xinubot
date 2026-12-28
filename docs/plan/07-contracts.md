@@ -321,7 +321,7 @@ stored in `events`.
 |---|---|
 | `thread.created`, `thread.updated` | thread |
 | `message.created` | message (complete blocks) |
-| `message.delta` | `messageId`, `blockIndex`, `text`, `restart?` (true: all that was sent of this message counts no more, and `text` is empty) (live only, not persisted; a later `message.created` or `message.block` supersedes it) |
+| `message.delta` | `messageId`, `blockIndex`, `text`, `restart?` (true: all that was sent of this message counts no more, and `text` is empty), `cleanFrom?` (where in its block, in UTF-16 units, `text` begins; there only when the store would take the block until now as it is) (live only, not persisted; a later `message.created` or `message.block` supersedes it) |
 | `message.block` | `messageId`, `blockIndex`, block (persisted when the answer that it belongs to counts, together with its `message.created`; before that its words come only as `message.delta`) |
 | `run.state` | `runId`, `state`, `reason?`, `needs?`, `until?` (when it goes on by itself, of a wait that a time ends so) |
 | `run.leg` | `runId`, `leg`, `line` (at most 400 characters, from its checkpoint), `task` (the start of what the owner asked), `spentMicro`, `limitMicro`, `startedAt`, `deadlineAt?`: a leg of long work is over. The apps fold all of a run into one row, whose head is code's |
@@ -642,7 +642,8 @@ here", so it moves only when that is true, and always in the local transaction t
 5. **Text that is being written.** A `message.delta` holds only text that this stream has not been sent before. A client
    that joins in the middle of a block gets the rest and then the whole block in `message.block`, which replaces what it
    had. On a new connection it drops the unfinished text of the earlier one. One with `restart` takes back what was sent
-   of its message, whole blocks too: the model had turned the order down, and another does it (R-547).
+   of its message, whole blocks too: the model had turned the order down, and another does it (R-547). Text without `cleanFrom` is
+   never read aloud, and no text is whose `cleanFrom` is not the length of what the client has of the block (R-679).
 
 ## 5. Cards
 

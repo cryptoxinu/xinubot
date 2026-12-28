@@ -61,6 +61,8 @@ public final class LiveTalk {
   public private(set) var note: Note?
   /// What the owner is saying now. It becomes a message when they pause.
   public private(set) var said = ""
+  /// What they said last, until it stands in the talk as a message.
+  public private(set) var sending = ""
   /// From the end of the owner's last sentence to the first word of the answer.
   public private(set) var firstWord: Duration?
 
@@ -193,6 +195,12 @@ public final class LiveTalk {
 
   /// The page is gone.
   public func uncover() { if state == .held(.covered) { goOn() } }
+
+  /// The owner writes: what was said about the last talk by voice has been read.
+  public func touched() {
+    guard !isOn else { return }
+    (state, note) = (.off, nil)
+  }
 
   /// The talk is not on the screen any more, or the device is locked. Nothing begins again by itself.
   public func leave() {
@@ -437,13 +445,16 @@ public final class LiveTalk {
     }
     let asked = sinceWord
     (isCutIn, isAwaited, alarms) = (false, true, 0)
+    sending = words
     rest()
-    guard await sink.send(words) else {
+    let isSent = await sink.send(words)
+    sending = ""
+    guard isSent else {
       sink.write(words)
       (note, isAwaited) = (.inField, false)
       return rest()
     }
-    answered = asked
+    (answered, breaks) = (asked, 0)
     if note != .noConnection { note = nil }
     waitForAnswer()
   }
@@ -477,6 +488,9 @@ public final class LiveTalk {
     waiting += sentences
     speak()
   }
+
+  /// The owner taps on what is being read: the rest of it stays on the screen.
+  public func quiet() { if isHearing { cutIn() } }
 
   /// The answer was taken back and comes anew.
   public func takeBack() {

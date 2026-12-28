@@ -12,6 +12,8 @@ public final class TalkCommand {
     let at: Date
     /// It starts, and ends nothing that goes on already.
     let onlyStarts: Bool
+    /// A live talk, and not one message.
+    var isLive = false
   }
 
   private(set) var wish: Wish?
@@ -23,6 +25,12 @@ public final class TalkCommand {
   init() {}
 
   public func start(at now: Date = Date()) { wish = Wish(at: now, onlyStarts: true) }
+  public func startLive(at now: Date = Date()) {
+    wish = Wish(at: now, onlyStarts: true, isLive: true)
+  }
+  public func startOrStopLive(at now: Date = Date()) {
+    wish = Wish(at: now, onlyStarts: false, isLive: true)
+  }
   public func startOrStop(at now: Date = Date()) { wish = Wish(at: now, onlyStarts: false) }
 
   /// Gives it once, to the talk that is on the screen.

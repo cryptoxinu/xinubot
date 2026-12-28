@@ -19,6 +19,8 @@ final class Voice {
   let gear: TalkGear
   let settings: TalkSettings
   let talk: Talk
+  /// Nil on a device that cannot listen and speak at once.
+  let live: LiveTalk?
   private(set) var field: VoiceField?
   private(set) var told: Told?
   /// The first reply that could be read aloud is here, and the owner has not said yet whether they want that.
@@ -37,6 +39,9 @@ final class Voice {
 
   @ObservationIgnored private let device: DeviceId
   @ObservationIgnored private var reader: ReplyReader
+  @ObservationIgnored private var restarts = 0
+  /// The owner ended a live talk and has said nothing since. The rest of its answers is only to be seen.
+  @ObservationIgnored private var isAfterLive = false
   @ObservationIgnored private lazy var installed = gear.voices.all()
 
   static func of(_ stage: Stage, _ gear: TalkGear, _ workspace: Workspace) -> Voice {
@@ -55,30 +60,81 @@ final class Voice {
     talk = Talk(
       input: gear.input, output: gear.output, audio: gear.audio, microphone: gear.microphone,
       settings: settings, clock: clock)
+    live = gear.live.map { [talk] in
+      LiveTalk(
+        input: $0.input, output: $0.output, audio: gear.audio, talk: talk, settings: settings,
+        clock: clock)
+    }
   }
 
   // MARK: The talk on the screen
 
   func open(_ model: ThreadModel) {
-    guard field?.model !== model else { return }
+    guard field?.model !== model else {
+      live?.uncover()
+      return
+    }
+    live?.leave()
     let field = VoiceField(model) { [weak self] in self?.take(setting: $0) ?? false }
     field.didSend = { [weak self] in self?.sends += 1 }
-    field.didBegin = { [weak self] in self?.held = [] }
+    field.didBegin = { [weak self] in
+      guard let self else { return }
+      (self.held, self.isAfterLive) = ([], self.live?.isOn == true)
+    }
     talk.turn(to: field)
     self.field = field
     reader = ReplyReader(device: device)
-    (asksToRead, otherLanguage, told, held) = (false, nil, nil, [])
+    restarts = model.workspace.live.restarts[model.id, default: 0]
+    (asksToRead, otherLanguage, told, held, isAfterLive) = (false, nil, nil, [], false)
   }
 
   /// The next talk may be there before this one is gone.
   func close(_ model: ThreadModel) {
     guard field?.model === model else { return }
+    live?.leave()
     talk.turn(to: nil)
     field = nil
   }
 
+  /// Another page lies over the talk. A live talk rests under it and goes on afterwards.
+  func cover(_ model: ThreadModel) {
+    guard field?.model === model, live?.isOn == true else { return close(model) }
+    live?.hold(.covered)
+  }
+
+  /// One tap opens it, and one ends it.
+  func toggleLive() { if live?.isOn == true { live?.end() } else { beginLive() } }
+
+  private func beginLive() {
+    guard let field, let live, !live.isOn, !talk.isInCall, !field.model.composer.isLocked else {
+      return
+    }
+    (held, told, asksToRead) = ([], nil, false)
+    live.link(isLive: field.model.workspace.link.isLive)
+    live.begin(with: field) { [weak self] words in
+      guard let self else { return nil }
+      let own = self.voice(of: self.field?.model.content.thread?.bot)
+      return self.spoken(words, of: Self.own, by: own)
+    }
+  }
+  /// The message that a sentence of the app itself belongs to: none in the talk.
+  static let own = "own"
+
+  /// What is being read aloud now, by whichever of the two reads.
+  func reads(_ message: MessageId) -> Bool {
+    talk.state == .speaking(messageId: message) || live?.state == .speaking(messageId: message)
+  }
+  func stopReading() {
+    if live?.isSpeaking == true { live?.quiet() } else { talk.stopSpeaking() }
+  }
+
   func follow(_ command: TalkCommand, at now: Date = Date()) {
     guard field != nil, let wish = command.take(at: now) else { return }
+    if wish.isLive {
+      if !wish.onlyStarts || live?.isOn != true { toggleLive() }
+      return
+    }
+    if live?.isOn == true { return wish.onlyStarts ? () : toggleLive() }
     if wish.onlyStarts, talk.state.isHearing { return }
     talk.toggle()
   }
@@ -142,8 +198,9 @@ final class Voice {
       ReplyReader.Now(
         messages: model.content.messages, cards: model.content.cards,
         runs: model.workspace.live.runs, waiting: Self.waiting(model.content.outbox),
-        isLive: model.workspace.link.isLive, at: model.workspace.now()))
-    guard !lines.isEmpty else { return }
+        isLive: model.workspace.link.isLive, at: model.workspace.now(), running: running(model)))
+    if let live, live.isOn { return readLive(lines, model, live) }
+    guard !lines.isEmpty, !isAfterLive else { return }
     if !settings.values.hasAsked { asksToRead = true }
     talk.lookAround()
     let own = voice(of: model.content.thread?.bot)
@@ -152,6 +209,40 @@ final class Voice {
     guard talk.unsaid != nil, !talk.isSilenced else { return }
     // Of an older reply nobody wants to hear the rest.
     held = held.filter { $0.messageId == new.last?.messageId } + new
+  }
+
+  private func readLive(_ lines: [ReplyReader.Line], _ model: ThreadModel, _ live: LiveTalk) {
+    let restarts = model.workspace.live.restarts[model.id, default: 0]
+    if restarts != self.restarts {
+      self.restarts = restarts
+      live.takeBack()
+    }
+    live.link(isLive: model.workspace.link.isLive)
+    let own = voice(of: model.content.thread?.bot)
+    live.read(lines.map { spoken($0.text, of: $0.messageId, by: own) })
+    live.look(isOver: isAnswered(model))
+  }
+
+  /// The answer as it comes in. Only a live talk is read from it.
+  private func running(_ model: ThreadModel) -> ReplyReader.Running? {
+    guard live?.isOn == true else { return nil }
+    let texts = model.workspace.live
+    let now = texts.byThread[model.id]
+    return ReplyReader.Running(
+      run: model.content.run?.id, messageId: now?.id, blocks: now?.clean ?? [:],
+      restarts: texts.restarts[model.id, default: 0])
+  }
+
+  /// The run of the owner's last message is known here and works no more.
+  private func isAnswered(_ model: ThreadModel) -> Bool {
+    let asked = model.content.messages.last { $0.role == .owner && $0.beside != true }
+    // What was said last is not here yet, and the message before it is long answered.
+    guard let asked, asked.id != field?.askedBefore,
+      !model.content.outbox.contains(where: { $0.mutation.kind == .message }),
+      let run = asked.runId ?? asked.clientOpId.flatMap({ model.workspace.live.runs[$0] }),
+      let now = model.content.run
+    else { return false }
+    return now.id == run && !now.isActive
   }
 
   /// When each message was written that has not gone yet.

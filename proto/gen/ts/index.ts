@@ -2459,6 +2459,7 @@ export interface MessageDelta {
   blockIndex: number;
   text: string;
   restart?: boolean;
+  cleanFrom?: number;
 }
 
 export interface MessageBlockDone {

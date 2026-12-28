@@ -233,6 +233,18 @@ On a Mac a call in another app changes nothing unless the input device is lost, 
     line. The settings are also one sentence with pills under "Talking" (DESIGN.md section 9), not a list of
     switches.
 
+### Live talk (R-679)
+40. `LiveTalk` is beside `Talk` and uses the same `SpeechInput`, `SpeechOutput`, `AudioSessionController` and `TurnSink`.
+    Only one of the two has the microphone. The button of rules 1 to 13 works as before while no live talk is on.
+41. A sentence of the owner is over after 700 ms without a word, or after 2 seconds while it is loud around them. Its last
+    words are made certain first, for at most 4 seconds.
+42. `SoundRoom` listens and speaks with one engine, so that the system takes the voice of the bot out of what is heard.
+    Speech is made into memory and never into a file.
+43. After 4 seconds without an answer it says "One moment.", and after 45 seconds that it goes on also when the talk is
+    closed. Three minutes in which nobody speaks end it.
+44. `LiveTalk.firstWord` is the time from the last word of the owner to the first one of the answer. It has the pause of
+    rule 41 in it.
+
 ## Files
 | Path | Holds |
 |---|---|

@@ -35,7 +35,12 @@ interface Part {
 interface OpenBlock {
   text: string;
   told: number;
+  /** So much of it was looked through, and whether the store would take it as it is. */
+  looked: number;
+  isClean: boolean;
 }
+/** So much of what was looked through is looked at once more, for what only a longer text shows. */
+const AGAIN = 1000;
 
 /** Cuts at a line where there is one near the end, and never inside a character. */
 function pieces(text: string, most: number): string[] {
@@ -110,7 +115,7 @@ export class Screen {
   /** `held`: the block is finished, and nothing of it is stored before `end`. */
   text(index: number, piece: string, done: boolean, held = false): void {
     let block = this.#open.get(index);
-    if (block === undefined) this.#open.set(index, (block = { text: '', told: 0 }));
+    if (block === undefined) this.#open.set(index, (block = { text: '', told: 0, looked: 0, isClean: true }));
     block.text += piece;
     // One without a word in it is no block, and has no index.
     if (block.text.trim() !== '') this.#tell(block);
@@ -187,13 +192,29 @@ export class Screen {
   }
   #tell(block: OpenBlock): void {
     const { threadId } = this.#ctx.run;
-    const text = block.text.slice(block.told);
+    const from = block.told;
+    const text = block.text.slice(from);
     block.told = block.text.length;
     if (text === '') return;
     const at = Math.max(0, this.#parts.length - 1);
     const blockIndex = this.#parts[at]?.blocks.length ?? 0;
     this.#isLive = true;
-    this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text });
+    const isClean = (): boolean => this.#isClean(block);
+    this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text, at: from, isClean });
+  }
+  /** Whether nothing would be taken out of the block or put into it. Once there was something, the rest waits too. */
+  #isClean(block: OpenBlock): boolean {
+    if (block.isClean && block.looked < block.text.length) {
+      const part = block.text.slice(block.text.lastIndexOf(' ', Math.max(0, block.looked - AGAIN)) + 1);
+      block.looked = block.text.length;
+      block.isClean = this.#clean(part) === part;
+    }
+    return block.isClean;
+  }
+  #clean(text: string): string {
+    const { id, threadId } = this.#ctx.run;
+    const cited = this.#p.citations?.()?.render(id, text) ?? text;
+    return this.#p.redactor().redact(cited, 'store', { thread: threadId }).text;
   }
   /**
    * Puts a finished text behind what is there, as blocks. Cleaning can make it longer, so it is cut afterwards, and
@@ -201,9 +222,7 @@ export class Screen {
    */
   #settle(text: string): Settled[] {
     if (text.trim() === '') return [];
-    const cited = this.#p.citations?.()?.render(this.#ctx.run.id, text) ?? text;
-    const clean = this.#p.redactor().redact(cited, 'store', { thread: this.#ctx.run.threadId }).text;
-    return pieces(clean, BLOCK).map((piece) => {
+    return pieces(this.#clean(text), BLOCK).map((piece) => {
       const block: MessageBlock = { type: 'text', text: piece };
       const bytes = sizeOf(block);
       let part = this.#parts.at(-1);

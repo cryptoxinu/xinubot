@@ -82,12 +82,15 @@
       let id = await daemon.id("msg")
       var rest = Substring(text)
       while !rest.isEmpty, !Task.isCancelled {
+        let from = text.utf16.count - rest.utf16.count
         let piece = rest.prefix(17)
         rest = rest.dropFirst(17)
         await daemon.say(
           LiveFrame(
             threadId: thread,
-            payload: .messageDelta(MessageDelta(messageId: id, blockIndex: 0, text: String(piece))))
+            payload: .messageDelta(
+              MessageDelta(
+                messageId: id, blockIndex: 0, text: String(piece), cleanFrom: from)))
         )
         try? await Task.sleep(for: pace)
       }

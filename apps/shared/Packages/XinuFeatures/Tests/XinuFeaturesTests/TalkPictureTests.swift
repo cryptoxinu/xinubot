@@ -17,6 +17,7 @@ import XinuSpeechTesting
     case idle, listening, long, leaving, microphone, denied, download, language, speakers,
       headphones
     case readAloud, unfinished, call
+    case live, liveOffline, livePaused
   }
 
   private func looks(_ view: some View, _ name: String, _ size: DynamicTypeSize) {
@@ -80,6 +81,15 @@ import XinuSpeechTesting
       try await ends("it is heard") { $0 == .hearing("Book two seats on the") }
       talk.toggle()
       try await ends("it says so") { $0 == .failed(.unfinished) }
+    case .live, .liveOffline, .livePaused:
+      let live = try #require(booth.voice.live)
+      booth.voice.toggleLive()
+      try await eventually("it listens") { live.state == .listening }
+      if state == .livePaused { live.hold(.byOwner) }
+      if state == .liveOffline {
+        live.link(isLive: false)
+        try await eventually("it says so") { live.note == .noConnection }
+      }
     case .call:
       audio.call(true)
       try await ends("it says so") { $0 == .inCall }

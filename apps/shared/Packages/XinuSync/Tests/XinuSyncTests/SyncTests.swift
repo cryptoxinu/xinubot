@@ -1333,6 +1333,31 @@ func botMessage(
     #expect(live.byThread[thread] == nil)
   }
 
+  /// Only what is whole and clean is there to be read aloud, and it is there before it is drawn.
+  @Test func whatHasAGapOrASecretIsNotOfferedToBeRead() throws {
+    let live = LiveTexts(frame: .seconds(60))
+    func add(_ text: String, _ from: Int?, of id: String = "msg_1", block: Int = 0) {
+      live.add(
+        MessageDelta(messageId: id, blockIndex: block, text: text, cleanFrom: from), thread: thread)
+    }
+    add("Größe 👩‍🚀. ", 0)
+    add("Two.", "Größe 👩‍🚀. ".utf16.count)
+    let view = try #require(live.byThread[thread])
+    #expect(view.clean == [0: "Größe 👩‍🚀. Two."] && live.steps == 2)
+    add("The key is", 0, block: 1)
+    add(" hidden", nil, block: 1)
+    #expect(view.clean.keys.sorted() == [0])
+    // It joined in the middle, or a piece was dropped on the way.
+    add("at noon.", 9, of: "msg_2")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    // An older daemon says nothing about it.
+    add("At noon.", nil, of: "msg_3")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    live.add(
+      MessageDelta(messageId: "msg_3", blockIndex: 0, text: "", restart: true), thread: thread)
+    #expect(live.restarts[thread] == 1)
+  }
+
   @Test func wordsThatDoNotCountGoAtOnce() async throws {
     let live = LiveTexts(frame: .milliseconds(1))
     let taken = MessageDelta(messageId: "msg_1", blockIndex: 0, text: "", restart: true)

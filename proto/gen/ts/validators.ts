@@ -40571,7 +40571,7 @@ return errors === 0;
 }
 
 const checkMessageDelta = validate880;
-const schema345 = {"type":"object","additionalProperties":false,"required":["messageId","blockIndex","text"],"properties":{"messageId":{"$ref":"#/$defs/MessageId"},"blockIndex":{"type":"integer","minimum":0,"maximum":9007199254740991},"text":{"type":"string"},"restart":{"type":"boolean"}}};
+const schema345 = {"type":"object","additionalProperties":false,"required":["messageId","blockIndex","text"],"properties":{"messageId":{"$ref":"#/$defs/MessageId"},"blockIndex":{"type":"integer","minimum":0,"maximum":9007199254740991},"text":{"type":"string"},"restart":{"type":"boolean"},"cleanFrom":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
 
 function validate880(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -40586,7 +40586,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "messageId") || (key0 === "blockIndex")) || (key0 === "text")) || (key0 === "restart"))){
+if(!(((((key0 === "messageId") || (key0 === "blockIndex")) || (key0 === "text")) || (key0 === "restart")) || (key0 === "cleanFrom"))){
 validate880.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -40654,6 +40654,34 @@ var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.cleanFrom !== undefined){
+let data4 = data.cleanFrom;
+const _errs9 = errors;
+if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
+validate880.errors = [{instancePath:instancePath+"/cleanFrom",schemaPath:"#/properties/cleanFrom/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs9){
+if((typeof data4 == "number") && (isFinite(data4))){
+if(data4 > 9007199254740991 || isNaN(data4)){
+validate880.errors = [{instancePath:instancePath+"/cleanFrom",schemaPath:"#/properties/cleanFrom/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data4 < 0 || isNaN(data4)){
+validate880.errors = [{instancePath:instancePath+"/cleanFrom",schemaPath:"#/properties/cleanFrom/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

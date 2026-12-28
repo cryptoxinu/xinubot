@@ -40,6 +40,27 @@ test('screen: long and blank texts: what is told block by block is what the mess
   assert.deepEqual([...new Set(x.deltas.map((d) => d.blockIndex))], [0, 1]);
 });
 
+test('screen.clean: running text says of itself whether the store would take it as it is', async (t) => {
+  const x = await loopLab(t, [
+    says('', [{ text: 'The boat leaves at noon.', chunks: 3 }]),
+    says('', [{ text: 'All is well. ', chunks: 2 }, { text: 'password: hunter2x\nGood night.' }]),
+  ]);
+  const thread = x.thread();
+  await x.ask(thread, 'when?');
+  const first = x.deltas.splice(0);
+  assert.ok(first.length > 1);
+  let length = 0;
+  for (const d of first) {
+    assert.equal(d.at, length, 'each piece says where it begins');
+    assert.equal(d.isClean?.(), true);
+    length += d.text.length;
+  }
+  await x.ask(thread, 'and the rest?');
+  assert.match(x.deltas.map((d) => d.text).join(''), /hunter/);
+  assert.equal(x.deltas.at(-1)?.isClean?.(), false);
+  assert.equal(x.deltas[0]?.isClean?.(), false, 'and it stays so for the whole block');
+});
+
 const bytesOf = (blocks: readonly MessageBlock[]): number => Buffer.byteLength(JSON.stringify(blocks));
 const written = (x: Awaited<ReturnType<typeof loopLab>>) =>
   x

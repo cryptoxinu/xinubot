@@ -10493,3 +10493,25 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-679. A live talk by voice speaks from the text that is being written, and only from what is clean (W7).** It changes
+rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The button in the field stays as it was.
+
+1. **One tap opens it, and it goes on until the owner ends it.** What they say goes at a pause as an ordinary spoken
+   message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone (R-707).
+2. **Whoever speaks silences the bot.** At the first sound of a voice it holds its breath, and with the first word it
+   stops, and the rest of that answer stays on the screen. Its own voice is taken out by the system, and words that are
+   those being spoken at this moment are nobody's message.
+3. **The first word counts most.** An answer is read sentence by sentence while it is written. The daemon says of each
+   piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
+   gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
+4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
+   answer, the rest of that answer is not said in the room.
+5. **Nothing is lost.** A call, another app or the lock ends the listening, and what was being said stands in the field.
+   Without a connection the talk says so once, and what is said waits in the outbox. A page over the talk holds it.
+6. **It is always seen that somebody listens:** a bar in the place of the field, and on a Mac a sign in the menu bar too.
+   There is no background audio, and no sound leaves the device.
+7. **No voice of a real person.** A Personal Voice is neither offered nor used, also when it is the owner's own.
+
+*Tests:* `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
+`theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `screen.clean`, `daemon.spoken`.

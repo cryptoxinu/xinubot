@@ -59,6 +59,10 @@ struct TalkingPage: View {
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .fixedSize(horizontal: false, vertical: true)
+      if voice.live != nil {
+        Text(verbatim: TalkWords.aboutLive).font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       if voice.talk.note == .noVoice {
         Text(TalkWords.note(.noVoice)).font(Letters.small).foregroundStyle(Tint.text2)
       }

@@ -108,6 +108,7 @@ struct MacCommands: Commands {
     case .rooms: desk.go(to: .rooms)
     case .write: desk.write()
     case .talk: TalkCommand.shared.startOrStop()
+    case .liveTalk: TalkCommand.shared.startOrStopLive()
     case .nextBot: desk.step(1)
     case .previousBot: desk.step(-1)
     case .bigger, .smaller, .usualSize, .newWindow: break

@@ -17,6 +17,9 @@ final class VoiceField: TurnSink {
   var didSend: () -> Void = {}
   var didBegin: () -> Void = {}
 
+  /// The owner's newest message when the last one went from here.
+  private(set) var askedBefore: MessageId?
+
   private var wasEmpty = false
   private var editsBefore = 0
   private let place: ThreadId
@@ -63,6 +66,7 @@ final class VoiceField: TurnSink {
   /// In one step with emptying the place, and with nothing of what is in the field.
   func send(_ words: String) async -> Bool {
     guard !composer.isLocked else { return false }
+    askedBefore = model.content.messages.last { $0.role == .owner && $0.beside != true }?.id
     let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken))]
     let (id, place, isBeside) = (model.id, place, composer.isBeside)
     let isKept = await withCheckedContinuation { answer in

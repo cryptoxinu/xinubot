@@ -11,6 +11,10 @@ public final class LiveText: Identifiable {
   /// What is drawn. It follows `received` in even steps.
   public private(set) var shown = ""
   @ObservationIgnored private var received: [Int: String] = [:]
+  /// Blocks of which a part is missing here, or holds something that the daemon will take out before it stores them.
+  @ObservationIgnored private var unclean: Set<Int> = []
+  /// What may be read aloud before the message is stored, by its place in it: ahead of what is drawn.
+  public var clean: [Int: String] { received.filter { !unclean.contains($0.key) } }
   @ObservationIgnored private var pending: [Character] = []
   @ObservationIgnored private var pacing: Task<Void, Never>?
   @ObservationIgnored private let frame: Duration
@@ -23,7 +27,8 @@ public final class LiveText: Identifiable {
     self.frame = frame
   }
 
-  func add(_ text: String, block: Int) {
+  func add(_ text: String, block: Int, cleanFrom: Int? = nil) {
+    if cleanFrom != received[block, default: ""].utf16.count { unclean.insert(block) }
     if received[block] == nil, !received.isEmpty { pending += Array("\n\n") }
     received[block, default: ""] += text
     pending += Array(text)
@@ -62,6 +67,10 @@ public final class LiveTexts {
   public private(set) var byThread: [ThreadId: LiveText] = [:]
   /// The run that came of each message that went from here since the app began. The record of the message does not say.
   public private(set) var runs: [ClientOpId: RunId] = [:]
+  /// Grows with every piece that comes in, for whoever reads along.
+  public private(set) var steps = 0
+  /// How often an answer was taken back, by its talk.
+  public private(set) var restarts: [ThreadId: Int] = [:]
   @ObservationIgnored private let frame: Duration
 
   public init(frame: Duration = .milliseconds(33)) { self.frame = frame }
@@ -69,7 +78,9 @@ public final class LiveTexts {
   func began(_ run: RunId, by message: ClientOpId) { runs[message] = run }
 
   func add(_ delta: MessageDelta, thread: ThreadId) {
+    steps += 1
     if delta.restart == true {
+      restarts[thread, default: 0] += 1
       // It was turned down or broke off: its words go at once, and do not flow out first.
       if let live = byThread[thread], live.id == delta.messageId { remove(live) }
       return
@@ -78,7 +89,8 @@ public final class LiveTexts {
       byThread[thread]?.stop()
       byThread[thread] = LiveText(id: delta.messageId, threadId: thread, frame: frame)
     }
-    byThread[thread]?.add(delta.text, block: delta.blockIndex)
+    byThread[thread]?.add(
+      delta.text, block: delta.blockIndex, cleanFrom: delta.cleanFrom)
   }
 
   /// The complete message is in the store, or its run has ended.

@@ -46,12 +46,14 @@ public struct MessageDelta: Codable, Sendable, Equatable {
   public var blockIndex: Int
   public var text: String
   public var restart: Bool?
+  public var cleanFrom: Int?
 
-  public init(messageId: MessageId, blockIndex: Int, text: String, restart: Bool? = nil) {
+  public init(messageId: MessageId, blockIndex: Int, text: String, restart: Bool? = nil, cleanFrom: Int? = nil) {
     self.messageId = messageId
     self.blockIndex = blockIndex
     self.text = text
     self.restart = restart
+    self.cleanFrom = cleanFrom
   }
 }
 

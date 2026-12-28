@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, MessageBlock } from '@xinu/proto';
 import { item } from '../support/capture-lab.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { says } from '../support/teach-day.ts';
@@ -172,4 +173,53 @@ test('daemon.spoken: a spoken "remember that" is kept as the owner\'s word, and 
     umbrella,
     { value: 'dark green', origin: 'owner' },
   ]);
+});
+
+test('daemon.spoken: the first sentence of an answer is there to be read while the model still writes', async (t) => {
+  const answer: Turn = {
+    events: [
+      { text: 'At noon. ', chunks: 3 },
+      { stall_ms: 1000 },
+      { text: 'It leaves from pier two.' },
+      { stop: 'end' },
+    ],
+  };
+  const modelClock = new FakeClock();
+  const d = await wholeDaemon(t, [answer], { modelClock });
+  await d.phone.sync();
+  await d.phone.connect();
+  const threadId = await d.thread();
+  const pieces = (): string =>
+    d.phone
+      .frames('message.delta')
+      .map(({ frame }) => (frame['payload'] as { text: string }).text)
+      .join('');
+  const from = performance.now();
+  const run = await say(d, threadId, 'When does the ferry leave?');
+  await until('the first sentence', () => pieces().startsWith('At noon.'));
+  const took = Math.round(performance.now() - from);
+  t.diagnostic(`first sentence after ${took} ms with a model that answers at once`);
+  assert.deepEqual(d.rows("SELECT id FROM messages WHERE role = 'bot'"), [], 'the answer is not over');
+  await modelClock.advance(1000);
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+  await until('the rest', () => pieces().endsWith('pier two.'));
+  // Without a gap, and with the word that the store would take it as it is: only then does an app read it.
+  let length = 0;
+  for (const { frame } of d.phone.frames('message.delta')) {
+    const { text, cleanFrom } = frame['payload'] as { text: string; cleanFrom?: number };
+    assert.equal(cleanFrom, length);
+    length += text.length;
+  }
+  assert.ok(took < 5000, `${took} ms`);
+});
+
+test('daemon.spoken: running text that holds a secret is not offered to be read aloud', async (t) => {
+  const d = await wholeDaemon(t, [says('It is here. password: hunter2x\nGood night.')]);
+  await d.phone.sync();
+  await d.phone.connect();
+  assert.equal(await d.settled(await say(d, await d.thread(), 'What is it?')), 'succeeded');
+  const told = d.phone.frames('message.delta').map(({ frame }) => frame['payload'] as { cleanFrom?: number });
+  assert.ok(told.every((p) => p.cleanFrom === undefined));
+  const [kept] = d.rows("SELECT blocks FROM messages WHERE role = 'bot'");
+  assert.doesNotMatch(String(kept?.['blocks']), /hunter/);
 });

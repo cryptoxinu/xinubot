@@ -403,6 +403,112 @@ import XinuSync
   }
 }
 
+/// A live talk goes the way of every other message.
+@MainActor @Suite struct LiveVoiceTests {
+  private func begin(_ booth: Booth) async throws -> LiveTalk {
+    let live = try #require(booth.voice.live)
+    booth.voice.toggleLive()
+    try await eventually("it listens") { live.state == .listening }
+    return live
+  }
+
+  @Test func whatIsSaidIsAnOrdinarySpokenMessageAndItsAnswerIsHeard() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.said().count
+    let live = try await begin(booth)
+    booth.room.hears("The boat", " at noon")
+    try await eventually("it is shown") { live.said == "The boat at noon" }
+    #expect(booth.model.text.isEmpty, "other devices see the field")
+    try await eventually("it went") { await booth.said().count == before + 1 }
+    #expect(
+      await booth.said().last?.blocks == [
+        .text(TextBlock(text: "The boat at noon", inputKind: .spoken))
+      ])
+    try await eventually("it is read") {
+      booth.voice.hear()
+      return booth.aloud.said.joined(separator: " ").contains("Noted: The boat at noon")
+    }
+    #expect(live.firstWord != nil && booth.output.said.isEmpty)
+    #expect(!booth.voice.asksToRead, "whoever talks live has said that they want to hear it")
+    booth.voice.toggleLive()
+    #expect(!live.isOn)
+    try await eventually("the microphone is free") {
+      !booth.room.isOn && booth.audio.speaksInCall == nil
+    }
+  }
+
+  @Test func afterTheEndTheWorkGoesOnInSilence() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    booth.voice.reads(.always)
+    let live = try await begin(booth)
+    booth.room.hears("The boat at noon")
+    try await eventually("it is heard") { live.said == "The boat at noon" }
+    booth.voice.toggleLive()
+    try await eventually("it is over") { !live.isOn }
+    try await eventually("it is answered") { booth.reply("Noted: The boat at noon") }
+    booth.voice.hear()
+    #expect(booth.aloud.said.isEmpty && booth.output.said.isEmpty)
+    // The next turn by the button is read as the owner has it.
+    try await booth.say("And back")
+    await booth.model.send()
+    try await eventually("it is read") {
+      booth.voice.hear()
+      return booth.output.said.joined(separator: " ").contains("Noted: And back")
+    }
+  }
+
+  @Test func aPageOverTheTalkHoldsItAndLeavingEndsIt() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let live = try await begin(booth)
+    booth.voice.cover(booth.model)
+    #expect(live.state == .held(.covered) && booth.voice.field != nil)
+    booth.voice.open(booth.model)
+    try await eventually("it goes on") { live.state == .listening }
+    booth.room.hears("half a sen")
+    try await eventually("it is heard") { !live.said.isEmpty }
+    booth.voice.close(booth.model)
+    #expect(!live.isOn && booth.voice.field == nil)
+    try await eventually("it is in the field") { booth.model.text == "half a sen" }
+  }
+
+  @Test func theLockTakesNoLiveTalk() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    booth.model.composer.isLocked = true
+    booth.voice.toggleLive()
+    #expect(booth.voice.live?.isOn == false && booth.room.starts == 0)
+  }
+
+  @Test func theSystemStartsItAndTheMenuEndsIt() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let command = TalkCommand()
+    command.startLive()
+    booth.voice.follow(command)
+    try await eventually("it listens") { booth.voice.live?.state == .listening }
+    command.startLive()
+    booth.voice.follow(command)
+    command.start()
+    booth.voice.follow(command)
+    #expect(booth.voice.live?.state == .listening && !booth.voice.talk.state.isHearing)
+    command.startOrStopLive()
+    booth.voice.follow(command)
+    #expect(booth.voice.live?.isOn == false)
+  }
+
+  @Test func theSignNamesWhoeverSaysMost() {
+    let sign = EarSign()
+    #expect(sign.first == nil)
+    sign.set(.live, true)
+    #expect(sign.first == .live)
+    sign.set(.live, false)
+    #expect(sign.first == nil)
+  }
+}
+
 @MainActor @Suite struct TalkCommandTests {
   @Test func aWishIsTakenOnceAndGrowsOld() {
     let (command, now) = (TalkCommand(), Date(timeIntervalSince1970: 1_800_000_000))

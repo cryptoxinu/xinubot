@@ -10,11 +10,13 @@ public struct TalkGear: Sendable {
   public let microphone: any Microphone
   /// Where the owner allows the microphone after a no.
   public let openSettings: @MainActor @Sendable () -> Void
+  /// Listening and speaking at once. Without it there is no live talk.
+  public let live: LiveGear?
 
   public init(
     input: any SpeechInput, output: any SpeechOutput, voices: any SystemVoices,
     audio: any AudioSessionController, microphone: any Microphone,
-    openSettings: @escaping @MainActor @Sendable () -> Void
+    openSettings: @escaping @MainActor @Sendable () -> Void, live: LiveGear? = nil
   ) {
     self.input = input
     self.output = output
@@ -22,6 +24,22 @@ public struct TalkGear: Sendable {
     self.audio = audio
     self.microphone = microphone
     self.openSettings = openSettings
+    self.live = live
+  }
+}
+
+/// A microphone that does not hear what the loudspeaker beside it says.
+public struct LiveGear: Sendable {
+  public let input: any SpeechInput
+  public let output: any SpeechOutput
+  /// The screen stays on while the owner talks and touches nothing.
+  public let keepsAwake: @MainActor @Sendable (Bool) -> Void
+
+  public init(
+    input: any SpeechInput, output: any SpeechOutput,
+    keepsAwake: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+  ) {
+    (self.input, self.output, self.keepsAwake) = (input, output, keepsAwake)
   }
 }
 

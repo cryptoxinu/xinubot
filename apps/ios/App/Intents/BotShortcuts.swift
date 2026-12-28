@@ -22,5 +22,9 @@ struct BotShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: StartTalking(), phrases: ["Start talking in \(.applicationName)"],
       shortTitle: "Start Talking", systemImageName: "mic")
+    AppShortcut(
+      intent: StartLiveTalk(),
+      phrases: ["Talk live in \(.applicationName)", "Talk to \(.applicationName)"],
+      shortTitle: "Talk Live", systemImageName: "waveform")
   }
 }

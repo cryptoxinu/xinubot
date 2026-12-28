@@ -229,6 +229,7 @@ public struct ThreadScreen: View {
         if let live, !model.stored.contains(live.id) {
           LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
         }
+        LiveSaid(thread: model, space: space(.owner)).id("live said")
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)

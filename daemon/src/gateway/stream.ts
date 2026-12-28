@@ -3,10 +3,10 @@ import type { HouseNow, JsonObject, NotesAsked, PlaceAsked } from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
-import { Coalescer, type Delta } from './coalesce.ts';
+import { Coalescer } from './coalesce.ts';
 import type { Device, Devices } from './devices.ts';
 import { isApp } from './permissions.ts';
-import type { DeltaSink } from './ports.ts';
+import type { Delta, DeltaSink } from './ports.ts';
 import type { PresenceBook } from './presence.ts';
 import { Visibility, frameFor } from './private.ts';
 import { stateEntry } from './state.ts';
@@ -340,15 +340,17 @@ export class Streams implements DeltaSink {
 
   #delta(d: Delta, late: ReadonlyMap<object, number>): void {
     const { threadId, messageId, blockIndex } = d;
-    const frame = (text: string): string => {
-      const payload = { messageId, blockIndex, text };
+    // Only what says so may be read aloud before it is stored, and only by whoever has all that came before it.
+    const at = d.isClean?.() === true ? d.at : undefined;
+    const frame = (text: string, from = 0): string => {
+      const payload = { messageId, blockIndex, text, ...(at === undefined ? {} : { cleanFrom: at + from }) };
       return JSON.stringify({ type: 'message.delta', threadId, payload, at: this.#h.clock.now() });
     };
     const whole = frame(d.text);
     this.#each((client, seen) => {
       if (!seen.thread(threadId)) return;
       const from = late.get(client) ?? 0;
-      if (from < d.text.length) client.delta(from === 0 ? whole : frame(d.text.slice(from)));
+      if (from < d.text.length) client.delta(from === 0 ? whole : frame(d.text.slice(from), from));
     });
   }
 

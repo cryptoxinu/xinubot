@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuSpeech
 import XinuSync
 
 /// Where the owner writes. The field, the files that go with it, and one button that sends or stops.
@@ -63,7 +64,7 @@ struct Composer: View {
       if let voice { TalkLine(voice: voice) }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          AddMenu(composer: composer, lock: lock)
+          if live == nil { AddMenu(composer: composer, lock: lock) }
           VStack(alignment: .leading, spacing: Space.s) {
             if composer.isLocked {
               LockedEntry(returns: returns) { secret in
@@ -74,12 +75,14 @@ struct Composer: View {
                 composer.isLocked = false
               }
             }
-            field
+            if let live { LiveBar(live: live) } else { field }
           }
         }
       }
     }
-    .onEscape(while: voice?.talk.canTakeBack == true) { voice?.talk.cancel() }
+    .onEscape(while: live != nil || voice?.talk.canTakeBack == true) {
+      if let live { live.end() } else { voice?.talk.cancel() }
+    }
     .padding(.horizontal, Compat.isPhone ? Space.composer : Space.xl)
     .padding(.top, Space.s)
     .padding(.bottom, gap)
@@ -252,6 +255,9 @@ struct Composer: View {
             && (!composer.holdsSend || composer.isSpoken && !isCrowded)
       {
         TalkButton(talk: voice.talk)
+        if voice.live != nil, !isHearing, !composer.holdsSend, !isCrowded {
+          LiveButton(voice: voice)
+        }
       }
       // Under the lock the words go together with what is secret, by the button up there.
       if !composer.isLocked, voice == nil ? model.offersSend : composer.holdsSend && !isHearing {
@@ -262,6 +268,8 @@ struct Composer: View {
   }
 
   private var isHearing: Bool { voice?.talk.state.isHearing == true }
+  /// The live talk that goes on now.
+  private var live: LiveTalk? { voice?.live.flatMap { $0.isOn ? $0 : nil } }
 
   /// With the largest letters three buttons leave no room for a word. Stop and Send are then worth more than going on by
   /// voice.
