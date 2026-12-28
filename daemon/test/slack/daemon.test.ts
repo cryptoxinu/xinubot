@@ -328,13 +328,15 @@ test('daemon.reading_health: three unavailable checks appear in Health until Sla
   await x.sign('starts_work', true);
   there.refuse({ status: 429, retryAfter: 90 }, { times: 3, when: /^users\.conversations$/ });
   const app = automationApp(d.phone);
-  const made = await app.put(automation({
-    ...{ slug: 'watch', name: 'When named', prompt: 'Read Slack.', tools: ['slack'] },
-    trigger: {
-      ...{ kind: 'message', account },
-      filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
-    },
-  }));
+  const made = await app.put(
+    automation({
+      ...{ slug: 'watch', name: 'When named', prompt: 'Read Slack.', tools: ['slack'] },
+      trigger: {
+        ...{ kind: 'message', account },
+        filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
+      },
+    }),
+  );
   if (!made.free) await app.enable(made.ref);
   const watch = () => d.rows("SELECT failures, next_at FROM watches WHERE source = 'message:slack'")[0];
   const health = async () => {

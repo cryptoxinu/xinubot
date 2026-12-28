@@ -163,7 +163,12 @@ export class WaitingMail {
       return {
         ...quiet,
         card: { kind: 'digest', body },
-        labels: { spaces: [space], private: true, untrusted: true, privateSources: accounts.map((a) => a.id) },
+        labels: {
+          spaces: [space],
+          private: true,
+          untrusted: true,
+          privateSources: accounts.map((a) => a.id),
+        },
       };
     }
     const labels: Labels = {
