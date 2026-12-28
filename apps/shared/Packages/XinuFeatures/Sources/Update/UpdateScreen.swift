@@ -178,7 +178,9 @@ final class UpdateModel {
   /// The one that the owner was asked about. Another device may have made a new one meanwhile, and that one stays.
   func deleteTryOut(_ id: String?) async {
     let answer = await ask("DELETE /try", id.map { ["id": .string($0)] } ?? [:])
-    if answer?["deleted"] == .bool(false) { problem = Self.anotherIsThere }
+    if case .object(let fields)? = answer, fields["deleted"] == .bool(false) {
+      problem = Self.anotherIsThere
+    }
   }
   static let anotherIsThere =
     "That try-out was gone already. The one that is there now is another one, and it stays."
