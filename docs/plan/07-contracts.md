@@ -818,7 +818,8 @@ type Subject =                                                               // 
   | { kind: 'people'; account: string; handles: string[] } | { kind: 'domain'; account: string; domain: string }
   // contacts_group: a group of the owner's own address book. Whoever joins later is reached once the owner was told (R-630)
   | { kind: 'contacts_group'; account: string; group: string } | { kind: 'wrote_first'; account: string };
-type Attachment = { name: string; sha256: string; size?: number };           // size in bytes, signed with the rest (entry 346)
+type Attachment = { name: string; sha256: string; size?: number;            // size in bytes, signed with the rest (entry 346)
+  xPicture?: { description: string; madeWithAi: boolean } };                 // for each picture on X, also signed (entry 1428)
 type MailRef = { account: string; threadId: string; messageId: string };     // the service's ids are unique per account
 type ThreadRef = ({ channel: 'mail' } & MailRef)                             // what a reply answers, R-138
   | { channel: 'slack'; account: string; conversation: string; threadTs?: string; ts: string }
@@ -2595,14 +2596,23 @@ read on 2026-12-27; the rows of `prices` count, not this table.
 | Operation | Unit | How often |
 |---|---|---|
 | Who is signed in | `x_user_read` ($0.010) | 1 |
-| `mine`, `replies` | `x_own_read` ($0.001); `x_read` where the app is not registered by the owner | `limit` |
+| `mine`, `replies` | `x_read` ($0.005) unless the app is known to belong to this account. Sign-in alone leaves ownership unknown. Only a verified owner could use `x_own_read` ($0.001) here | `limit`, plus `x_user_read` for each author when names are requested |
 | `conversation` | `x_read` ($0.005) | `limit`; with `x_user_read` for each author when names are asked for |
 | A post; each post of a series | `x_post_create` ($0.015), with a link `x_post_create_link` ($0.20) | 1 each |
 | An answer to somebody who called the owner | `x_reply_called` ($0.010); with a link `x_post_create_link`, as the list does not say which of the two counts | 1 |
-| A correction | `x_own_read` for each of the two looks, before the card and right before sending (`x_read` where the app is not registered by the owner); then the same as a new post, as the list names no price for it | each look by itself, then 1 |
+| Checking an answer | `x_read` and `x_user_read` for the post and its author | On the card, before signing and right before posting. Each lookup of a newer version is paid for separately. A changed version requires another review |
+| A correction | `x_read` ($0.005) for every lookup by post id, including the last check before sending. The correction itself costs as much as a new post | each look by itself, then 1 |
 | A picture | `x_media`: the list names no price for the upload, so it is `price_unknown` until the owner enters one or accepts "up to" (SEC-119); `x_media_note` ($0.005) for its description | 1 each |
 | `delete_own` | `x_delete` ($0.010); the first one as rule 10 of L44 says | 1 |
 | A hand-off | none | |
+
+The card shows the description of each picture (up to 1,000 characters) and marks those made by a bot.
+The daemon takes the origin from the stored file. It sends the description after upload and marks the post
+`made_with_ai` if any picture came from a bot. A picture without a known origin or description needs a new draft.
+
+On request the sampler reads one page of up to 50 of the account's posts. It charges the run of the last draft
+on that account, so it needs a first draft. It offers only the owner's own recent words to the configured
+`public` voice. Without such a voice the report says so and offers nothing.
 
 **And at the phone service** (L97). `mostMicro` covers what is paid from the signature on, and all of it is reserved
 together before dialling: `number_lookup` for the look-ups right before dialling, `call_minute` times the signed longest
