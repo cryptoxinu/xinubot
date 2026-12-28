@@ -170,7 +170,8 @@ private let makers: [String: [String]] = {
     #expect(shown(.docx) == ["Version 2 · Finished", "Lease for the boathouse v2.docx"])
     #expect(shown(.pptx) == ["Version 2 · Finished", "Lease for the boathouse v2.pptx"])
     #expect(shown(.unknown("odt")) == ["Version 2 · Finished", "Lease for the boathouse v2.file"])
-    #expect(shown(.pdf, 1) == ["Given back · compared with version 1", "Lease for the boathouse v2.pdf"])
+    #expect(
+      shown(.pdf, 1) == ["Given back · compared with version 1", "Lease for the boathouse v2.pdf"])
   }
 
   @Test func aPlaceIsMarkedInPartsOfItsPage() {
