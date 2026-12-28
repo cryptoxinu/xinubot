@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { DraftCard } from '@xinu/proto';
 import { Gate } from '../../src/gateway/push/gate.ts';
 import type { AttentionItem } from '../../src/gateway/push/types.ts';
 import { putCard, question } from '../support/cards.ts';
 import { pushLab } from '../support/push-lab.ts';
+import { sample } from '../support/routes.ts';
 
 const item = (kind: string, more: Partial<AttentionItem> = {}): AttentionItem => ({
   ...{ id: 'x', bot: 'primary', space: 'work', kind, subject: 'card:x', asked: true },
@@ -80,4 +82,43 @@ test('attention.single_path: nothing outside the folder of the sender sends a pu
       /\bPushSender\b|push\/sender\.ts|\b(?:port|optional)\('push'\)/.test(readFileSync(f, 'utf8')),
     );
   assert.deepEqual(others, []);
+});
+
+test('attention: a draft that comes to wait for the owner’s word on who writes is told of then, and once', async (t) => {
+  let waits = false;
+  const x = await pushLab(t, {
+    wire: (h) =>
+      h.extend('attention', (a) =>
+        a.install((i, level) => (i.kind === 'draft' && waits ? { as: 'send', level } : { as: 'card' })),
+      ),
+  });
+  const threadId = x.g.thread();
+  const body = sample<DraftCard>('DraftCard');
+  const card = putCard(x.g, threadId, { kind: 'draft', body });
+  const context = (c: object): void =>
+    x.g.host.store.tx((tx) => {
+      tx.prepare('UPDATE drafts SET context = ? WHERE card_id = ?').run([JSON.stringify(c), card]);
+      tx.updateCard(card, { body: { ...body, notSent: JSON.stringify(c).slice(0, 80) } });
+    });
+  x.g.host.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO drafts (id, card_id, thread_id, run_id, intent_id, bot, space, channel, account_id, target, text_blob,
+           with_signature, language, claims, voice, voice_version, voice_reason, exemplar_ids, model, model_revision,
+           lint_version, lint, state, edited_at, rev, created_at)
+         VALUES (?, ?, ?, 'run', 'msg', 'primary', 'work', 'mail', 'acc', '{}', 'b', 0, 'en', '[]', 'v', 1, 'r', '[]', 'm',
+           '1', 1, '[]', 'open', 0, 1, 0)`,
+      )
+      .run([`drf_${'0'.repeat(26)}`, card, threadId]),
+  );
+  waits = true;
+  context({ toGo: { since: 1 } });
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0, 'it is on its way as any other');
+  context({ toGo: { since: 1 }, takenOver: true });
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0, 'they have taken the talk over themself');
+  for (const asksWho of ['Are you a bot?', 'Are you a robot?']) context({ toGo: { since: 1 }, asksWho });
+  const [said, ...more] = await x.told(1);
+  assert.deepEqual([said?.kind, said?.cardId, more], ['draft', card, []]);
 });
