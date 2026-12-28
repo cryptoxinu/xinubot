@@ -43,6 +43,16 @@ final class TodayUITests: DemoCase {
     seeText("It comes tomorrow at 21:00.")
   }
 
+  func testTheHoursOfTheOwnersDay() {
+    start("scene.day")
+    tap("roster.you")
+    goDown(to: "you.day_hours")
+    tap("you.day_hours")
+    see("day_hours.morning")
+    see("day_hours.evening")
+    picture("day-hours")
+  }
+
   func testAQuietDay() {
     start("scene.still", ["XINU_OPEN": "today"])
     see("today.quiet")

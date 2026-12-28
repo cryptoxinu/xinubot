@@ -33,6 +33,7 @@ public let registrations: [Registration] = [
   .card(ErrandModule.self),
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
+  .surface(DayHoursSurface.self),
   .notices(ApprovalNotices.self),
   .notices(ReminderNotices.self),
   .wake(HeldReminders.self),
