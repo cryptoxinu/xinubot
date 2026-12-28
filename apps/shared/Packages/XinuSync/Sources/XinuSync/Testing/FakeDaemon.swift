@@ -912,7 +912,7 @@
       let asked = { (name: String) in query?.queryItems?.first { $0.name == name }?.value }
       let number = { (name: String) in asked(name).flatMap(Int.init) }
       let words = parts[0].split(separator: "/").map(String.init)
-      if let answer = try words.isEmpty ? nil : answerPlugIns(method, words, fields) { return answer }
+      if !words.isEmpty, let answer = try answerPlugIns(method, words, fields) { return answer }
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
