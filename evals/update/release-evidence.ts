@@ -38,6 +38,7 @@ import {
   type App,
   BUILDS,
   BY_HAND,
+  FOR_NOTES,
   LOGS,
   PLACES,
   PROGRAMS,
@@ -87,6 +88,7 @@ export interface Result {
 }
 
 interface Case {
+  notes?: boolean;
   commit: string;
   now: number;
   tree: Tree;
@@ -201,14 +203,24 @@ const looked =
         ended(given[part], `${part === 'app' ? '' : 'the image of '}${APP_NAMES[app]} ${why}`);
   };
 
+/** The signed rights and the client’s permission text must tell the same story, in either order. */
+function notes(c: Case, present: boolean): void {
+  if (c.notes !== undefined && c.notes !== present)
+    throw new Refused('the rights and permission text for Notes do not agree');
+  c.notes = present;
+}
+
 /** { team, apps }, each { programs: { <path>: <its entitlements as JSON, {} without any> } }. */
 function entitlements(c: Case, id: string): void {
   const record = c.record(id);
   const [team, prefix] = [teamOf(record['team']), prefixOf(c)];
   for (const [app, given] of ofApps(record))
-    for (const [path, program, seen] of programsOf(app, given))
+    for (const [path, program, seen] of programsOf(app, given)) {
       if (!rightsOf(program.rights, team, prefix).some((all) => isDeepStrictEqual({ ...seen }, { ...all })))
         throw new Refused(`${path} of ${APP_NAMES[app]} has other rights than the fixed list`);
+      if (program.rights === 'Release.entitlements')
+        notes(c, Object.keys(FOR_NOTES.rights).every((key) => Object.hasOwn(seen, key)));
+    }
 }
 
 /** { apps }, each { texts: { <key>: <text> } }: every key of Info.plist that ends with UsageDescription. */
@@ -218,6 +230,7 @@ function permissions(c: Case, id: string): void {
     if (!textsOf(app).some((all) => same(Object.keys(texts), all)))
       throw new Refused(`${APP_NAMES[app]} has a permission text too many or too few`);
     Object.values(texts).forEach(textOf);
+    if (app === 'client') notes(c, Object.hasOwn(texts, FOR_NOTES.text));
   }
 }
 
