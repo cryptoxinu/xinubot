@@ -129,10 +129,13 @@ async function answer(
   type: string,
   text: string,
   fallback?: string | JsonObject,
-  remembered: boolean | 'flight' | 'hotel' = true,
+  remembered: boolean | 'flight' | 'hotel' | 'passengers' = true,
   choices = type === 'choice' ? ['Hertz', 'Sixt'] : [],
 ) {
   const requests: string[] = [];
+  const counts = remembered === 'passengers';
+  const [older, newer] = counts ? (['four', 'five'] as const) : (['120 euros', '150 euros'] as const);
+  const predicate = counts ? 'passengers' : remembered === 'flight' ? 'flight_budget' : 'hotel_budget';
   const field = choices.length === 0 ? name : `${name} (${choices.join(' or ')})`;
   const d = await teachDay(t, {
     writes: () =>
@@ -157,16 +160,8 @@ async function answer(
       if (over !== null) return over;
       const said = /<owner_said>\n([^]*)\n<\/owner_said>/.exec(request)?.[1];
       if (said === undefined) return undefined;
-      const items = ['120 euros', '150 euros'].flatMap((value) =>
-        said.includes(value)
-          ? [
-              item({
-                predicate: remembered === 'flight' ? 'flight_budget' : 'hotel_budget',
-                value,
-                ...(value === '150 euros' ? { updates: row('120 euros') } : {}),
-              }),
-            ]
-          : [],
+      const items = [older, newer].flatMap((value) =>
+        said.includes(value) ? [item({ predicate, value, updates: value === newer ? row(older) : null })] : [],
       );
       return { items: namedIn(request, items) };
     },
@@ -181,7 +176,8 @@ async function answer(
   for (const said of [
     `Whenever I ask for a flight, look at Wayline, with a ${field} and hotel budget.`,
     ...(remembered === true ? ['My hotel budget is 120 euros.', 'My hotel budget is 150 euros.'] : []),
-    ...(typeof remembered === 'string' ? [`My ${remembered} budget is 120 euros.`] : []),
+    ...(counts ? ['My passengers are four.', 'My passengers are five.'] : []),
+    ...(typeof remembered === 'string' && !counts ? [`My ${remembered} budget is 120 euros.`] : []),
   ]) {
     assert.equal(await d.ask(await d.thread(), said), 'succeeded', tail(d));
     await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
@@ -192,7 +188,8 @@ async function answer(
   assert.ok(card !== null);
   if (type === 'choice') assert.ok(card.prompt.includes(choices.join(' or ')));
   if (remembered === true) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
-  if (typeof remembered === 'string') assert.ok(!card.prompt.includes(`${remembered} budget`));
+  if (counts) assert.match(card.prompt, /passengers \(is it five\?\)/);
+  else if (typeof remembered === 'string') assert.ok(!card.prompt.includes(`${remembered} budget`));
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
   await d.phone.answer(card.id, { text });
   assert.equal(await d.settled(String(run?.['run_id']), 'needs_owner'), 'succeeded', tail(d));
@@ -734,6 +731,87 @@ for (const words of ['Passengers: 2, 180 EUR or 220 EUR', 'Passengers:2, 180 or 
   test(`tasks.ownership: a count beside two prices in "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, undefined, false);
     checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+function checkDispute(
+  plan: Awaited<ReturnType<typeof answer>>,
+  inputs: { name: string; value: string; from: string; isOpen?: boolean }[],
+  missing: string[],
+) {
+  assert.deepEqual(plan.inputs, inputs);
+  assert.deepEqual(plan.missing, missing);
+  const { task, labels } = plan.result();
+  assert.deepEqual(task['inputs'], Object.fromEntries(inputs.map((i) => [i.name, i.value])));
+  assert.deepEqual(task['leftOpen'], missing);
+  assert.deepEqual(
+    task['provenance'],
+    Object.fromEntries(inputs.map((i) => [i.name, i.isOpen ? { from: i.from, notSettled: true } : { from: i.from }])),
+  );
+  assert.equal(labels['private'], true);
+  assert.deepEqual(labels['privateSources'], ['memory:personal']);
+}
+
+const passengers = { name: 'passengers', value: '2', from: 'answer' };
+for (const words of [
+  '2 passengers. Hotel budget: 180 EUR or maybe 220 EUR.',
+  '2 passengers. Hotel budget: 180, or\nperhaps EUR 220.',
+  '150 euros? 2 passengers.',
+  '2 passengers. 150 euros?',
+  'Hotel budget: 150 euros? 2 passengers.',
+]) {
+  test(`tasks.uncertain: keep the disputed hotel and take the count in ${JSON.stringify(words)}`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '180 EUR');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.uncertain: a plain repetition confirms the disputed amount', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', '150 euros. 2 passengers.');
+  checkReply(plan, { passengers: '2', 'hotel budget': '150 euros' }, []);
+  assert.deepEqual(plan.requests, []);
+});
+
+for (const remembered of [false, 'passengers'] as const) {
+  test(`tasks.uncertain: a count with a second possibility (memory ${remembered})`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', 'Passengers: 2 or maybe 3', '2', remembered);
+    if (remembered) {
+      const count = { name: 'passengers', value: 'five', from: 'memory', isOpen: true };
+      checkDispute(plan, [count], ['hotel budget']);
+    } else checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const remembered of [false, true]) {
+  test(`tasks.uncertain: a wrapped refusal and replacement (memory ${remembered})`, async (t) => {
+    const words = 'Hotel budget:\nnot EUR 180, EUR 200 instead.';
+    const plan = await answer(t, 'flight budget', 'money', words, 'EUR 180', remembered);
+    checkReply(plan, { 'hotel budget': '200 EUR' }, ['flight budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+
+  for (const proposal of ['180 EUR', '150 EUR']) {
+    test(`tasks.uncertain: wrapped hotel correction, writer offers ${proposal} (memory ${remembered})`, async (t) => {
+      const words = 'Hotel budget:\nnow 180 EUR instead of 150 EUR.';
+      const plan = await answer(t, 'flight budget', 'money', words, proposal, remembered);
+      if (proposal === '180 EUR') checkReply(plan, { 'hotel budget': proposal }, ['flight budget']);
+      else if (remembered) checkDispute(plan, [hotel], ['flight budget']);
+      else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+      assert.equal(plan.requests.length, 1);
+      assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+      assert.ok(plan.requests[0]?.includes(words.slice(0, -1)));
+    });
+  }
+}
+
+for (const words of ['2 passengers — 180 EUR', 'two passengers – EUR 180', '2 passengers — 180 EUR or 220 EUR']) {
+  test(`tasks.uncertain: a count noun before a dash in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '180 EUR', false);
+    if (words.includes(' or ')) checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    else checkReply(plan, { passengers: '2', 'hotel budget': '180 EUR' }, []);
     assert.deepEqual(plan.requests, []);
   });
 }
