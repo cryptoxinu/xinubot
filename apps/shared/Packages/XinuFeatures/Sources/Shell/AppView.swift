@@ -180,6 +180,15 @@ struct LockScreen: View {
   }
 }
 
+extension AppLink {
+  fileprivate var followedThread: ThreadId? {
+    switch self {
+    case .run(_, let thread), .activityThread(let thread): thread
+    default: nil
+    }
+  }
+}
+
 /// The open app, and the layer above it for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
@@ -258,26 +267,12 @@ struct WorkspaceView: View {
   /// After unlock the first roster can still be empty, or from before the phone caught up. Keep the tap in the
   /// usual place until then, so a newer address can replace it and no lookup outlives this workspace.
   private var destination: AppLink? {
-    guard case .run? = client.destination else { return client.destination }
+    guard client.destination?.followedThread != nil else { return client.destination }
     guard !workspace.isTryOut, !client.isCovered, case .open(let current) = client.phase,
       current === workspace, roster.isLoaded, workspace.link != .connecting,
       !workspace.link.isLive || roster.isKnown
     else { return nil }
     return client.destination
-  }
-
-  private func waitingCard(for run: RunId, in thread: ThreadId) -> CardId? {
-    guard workspace.link.isLive else { return nil }
-    // The roster names only one run per talk. Another run can also be waiting there.
-    if let known = roster.threads[thread]?.run, known.id == run, known.state != .needsOwner {
-      return nil
-    }
-    // A card can run out before its change arrives. Never guess between two requests in one run.
-    let now = workspace.now().millis
-    let waiting = roster.needs.filter {
-      $0.threadId == thread && $0.runId == run && $0.state == .open && ($0.endsAt ?? .max) > now
-    }
-    return waiting.count == 1 ? waiting.first?.id : nil
   }
 
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
@@ -286,7 +281,7 @@ struct WorkspaceView: View {
     // They are of the real bots, and the app leaves the try-out for them.
     guard let link, !workspace.isTryOut else { return }
     client.destination = nil
-    if case .run(_, let thread) = link, roster.threads[thread] == nil { return }
+    if let thread = link.followedThread, roster.threads[thread] == nil { return }
     stage.endSigning()
     stage.surface = nil
     stage.open(nil)
@@ -296,11 +291,12 @@ struct WorkspaceView: View {
     case .card(let id, let thread):
       jump = .thread(thread)
       stage.open(id, in: thread)
-    case .run(let run, let thread):
+    case .run(_, let thread), .activityThread(let thread):
       jump = .thread(thread)
-      if let card = waitingCard(for: run, in: thread) {
+      if case .run(let run, _) = link, let card = roster.waitingApproval(for: run, in: thread) {
         stage.open(card, in: thread)
       } else if desk.panel?.surface == Stage.cardSurface {
+        desk.fill(false)
         desk.closePanel()
       }
     case .device, .phone: jump = .device

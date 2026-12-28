@@ -31,8 +31,9 @@ struct TaskActivityWidget: Widget {
 
   private static func link(_ context: ActivityViewContext<TaskActivityAttributes>) -> URL? {
     let run = context.attributes
-    let talk = "xinubot://thread/\(run.threadId)"
-    guard !context.isStale, context.state.state == "needs_owner" else { return URL(string: talk) }
-    return URL(string: "\(talk)/run/\(run.runId)")
+    guard !context.isStale, context.state.state == "needs_owner" else {
+      return URL(string: "xinubot://activity/\(run.threadId)")
+    }
+    return URL(string: "xinubot://thread/\(run.threadId)/run/\(run.runId)")
   }
 }
