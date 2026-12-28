@@ -5,7 +5,7 @@ import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
-import { labelOf, numericText, prefixOf } from './labels.ts';
+import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
 
@@ -27,7 +27,7 @@ function besideBudget(part: string, named: { input: TaskInput }[]): string {
 interface ReplySpan {
   start: number;
   end: number;
-  kind: 'label' | 'amount' | 'question' | 'stop';
+  kind: 'label' | 'amount' | 'stop';
 }
 
 /** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
@@ -42,22 +42,22 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   }
   const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
   for (const m of separators) {
-    if (/^[,\n]/u.test(m[0])) continue;
-    const kind = /^[?？]/u.test(m[0]) ? 'question' : 'stop';
-    spans.push({ start: m.index, end: m.index + m[0].length, kind });
+    const end = m.index + m[0].length;
+    if (/^[,\n]/u.test(m[0]) && !startsField(text.slice(end))) continue;
+    spans.push({ start: m.index, end, kind: 'stop' });
   }
   // Bind only neighbours. Another label, value or sentence starts its own answer.
   spans.sort((a, b) => a.start - b.start);
   for (const [index, span] of spans.entries()) {
     const next = spans[index + 1];
-    if (span.kind === 'stop' || span.kind === 'question' || !next) continue;
-    if (next.kind === 'question' || (next.kind === 'amount' && prefixes.has(span.start))) {
+    if (span.kind === 'label' && prefixes.has(span.start) && next?.kind === 'amount') {
       span.end = Math.max(span.end, next.start);
     }
   }
-  // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
-  const parts: string[] = [];
-  let start = 0;
+  // A comma can introduce a question about the preceding answer. A number inside that question
+  // doesn't start an answer, but a number immediately after the comma does ("2 passengers, 150 euros?").
+  const cuts: RegExpExecArray[] = [];
+  let subject: number | undefined;
   let index = 0;
   let through = 0;
   for (const m of separators) {
@@ -65,6 +65,21 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       through = Math.max(through, spans[index++]!.end);
     }
     if (m.index < through) continue;
+    if (subject !== undefined && /^[?？]/u.test(m[0])) cuts.length = subject;
+    const previous = spans[index - 1];
+    const next = spans[index];
+    const newAnswer = next?.start === m.index || next?.start === m.index + m[0].length;
+    if (!m[0].startsWith(',') || newAnswer) {
+      subject = undefined;
+    } else if (previous && previous.kind !== 'stop') {
+      subject ??= cuts.length;
+    }
+    cuts.push(m);
+  }
+  // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
+  const parts: string[] = [];
+  let start = 0;
+  for (const m of cuts) {
     parts.push(answer.slice(start, m.index), answer.slice(m.index, m.index + m[0].length));
     start = m.index + m[0].length;
   }

@@ -15,6 +15,10 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
+/** A heading can start another field even when it abbreviates the task's name for it. */
+export const startsField = (words: string): boolean =>
+  /^\s*\p{L}[\p{L}\p{M}\p{Zs}\t'’-]*(?:[:–—]|\s-)/u.test(words);
+
 const COUNT_BEFORE = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:\d+|${[...COUNT.keys()].join('|')})[\p{Zs}\t-]+$`,
   'iu',

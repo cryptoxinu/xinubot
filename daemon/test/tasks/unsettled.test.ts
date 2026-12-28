@@ -891,13 +891,14 @@ for (const words of [
 
 for (const remembered of [false, true]) {
   for (const proposal of ['900 EUR', '800 EUR', '900']) {
-    test(`tasks.phrases: a new field after an open hotel, writer ${proposal} (memory ${remembered})`, async (t) => {
+    test(`tasks.phrases: flight correction, writer ${proposal} (memory ${remembered})`, async (t) => {
       const words = 'Hotel budget: undecided\nFlights: 900 EUR instead of 800 EUR.';
       const plan = await answer(t, 'flight budget', 'money', words, proposal, remembered);
       const flight = { name: 'flight budget', value: '900 EUR', from: 'answer' };
       const accepted = proposal === '900 EUR';
-      if (remembered) checkDispute(plan, accepted ? [flight, hotel] : [hotel], accepted ? [] : [flight.name]);
-      else if (accepted) checkReply(plan, { 'flight budget': flight.value }, [hotel.name]);
+      if (remembered) {
+        checkDispute(plan, accepted ? [flight, hotel] : [hotel], accepted ? [] : [flight.name]);
+      } else if (accepted) checkReply(plan, { 'flight budget': flight.value }, [hotel.name]);
       else checkReply(plan, {}, [flight.name, hotel.name]);
       assert.equal(plan.requests.length, 1);
       const request = plan.requests[0] ?? '';
@@ -920,6 +921,14 @@ for (const words of [
     assert.deepEqual(plan.requests, []);
   });
 }
+
+test('tasks.phrases: alternatives leave a remembered count private', async (t) => {
+  const words = 'Passengers: 3, or if necessary, 2';
+  const plan = await answer(t, 'passengers', 'number', words, '2', 'passengers');
+  const count = { name: 'passengers', value: 'five', from: 'memory', isOpen: true };
+  checkDispute(plan, [count], ['hotel budget']);
+  assert.deepEqual(plan.requests, []);
+});
 
 for (const question of ['What is the cancellation policy?', 'Does it cost 200 EUR?']) {
   test(`tasks.phrases: keep the count on the line before "${question}"`, async (t) => {
