@@ -1,5 +1,6 @@
 #if DEBUG
   import Foundation
+  import XinuFeatures
   import XinuProtocol
   import XinuSync
 
@@ -8,7 +9,7 @@
     let daemon: FakeDaemon
     let now: Date
 
-    public init(_ daemon: FakeDaemon, now: Date = Date()) {
+    public init(_ daemon: FakeDaemon, now: Date = SampleTime.now()) {
       self.daemon = daemon
       self.now = now
     }

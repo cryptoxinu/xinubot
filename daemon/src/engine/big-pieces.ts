@@ -108,8 +108,8 @@ export class HostPieces implements BigPieces {
 
   #refuseFull(sample: HostSample | null, need: Need): void {
     const growth = need.diskBytes ?? 0;
-    // What a volume holds it takes from the start disk too.
-    const all = growth + (need.besideBytes ?? 0);
+    // What a volume holds beyond its reserve it takes from the start disk too.
+    const all = growth - (need.keptBytes ?? 0) + (need.besideBytes ?? 0);
     // On a volume of its own it takes nothing from the data, so there only its growth has to fit.
     const fits =
       sample !== null &&

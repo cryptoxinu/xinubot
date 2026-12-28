@@ -112,6 +112,10 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   picture_refs: { state: 'described', blob: 'a-picture' },
   blob_notes: { blob: 'a-picture', hides: '[]' },
   picture_reads: { kind: 'turn' },
+  made_pictures: {
+    ...{ op: 'make', shape: 'wide', state: 'made', card_id: ulid('crd', 9) },
+    ...{ blob: 'a-picture', source_blob: 'a-picture' },
+  },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
@@ -166,6 +170,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     recall_log: 'rcl',
     doc_files: 'dfl',
     picture_refs: 'pic',
+    made_pictures: 'mpc',
     task_runs: 'trn',
     sessions: 'ses',
     house_rooms: 'rm',

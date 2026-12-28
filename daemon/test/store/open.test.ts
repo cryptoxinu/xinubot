@@ -32,6 +32,8 @@ test('store.full_at_start: a start on a full disk says so, and any other trouble
   first.release();
   writeFileSync(dir.lock, 'this is no database, and it is long enough to be read as one. '.repeat(20));
   assert.throws(() => takeWriterLock(dir, () => 0), codeIs('disk_low'));
+  // What a full volume of APFS says that it has free, measured with macOS 27.0. Nobody gets any of it.
+  assert.throws(() => takeWriterLock(dir, () => 33_600_000), codeIs('disk_low'));
   assert.throws(() => takeWriterLock(dir, () => 1024 ** 3), codeIs('tool_failed'));
 });
 

@@ -1232,15 +1232,18 @@ public final class Workspace {
   /// soon as Xinu Host answers.
   @discardableResult
   public func submit(
-    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
+    _ body: OwnerBody, reason: String, from card: CardId? = nil,
+    ifStill isAsked: StillAsked = { true }
   ) async throws -> Bool {
-    try await submit([body], reason: reason, ifStill: isAsked)
+    try await submit([body], reason: reason, from: card, ifStill: isAsked)
   }
 
   /// Several requests under one look at the face. They go one after the other, and the first that is refused ends it.
+  /// `card`: whose button asked for them. An amount from there only raises, whatever the owner has allowed meanwhile.
   @discardableResult
   public func submit(
-    _ bodies: [OwnerBody], reason: String, ifStill isAsked: StillAsked = { true }
+    _ bodies: [OwnerBody], reason: String, from card: CardId? = nil,
+    ifStill isAsked: StillAsked = { true }
   ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try bodies.map { try fill($0, epoch: epoch) }
@@ -1252,6 +1255,7 @@ public final class Workspace {
     for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
+      if case .limit = asked, let card { fields["card"] = .string(card) }
       do {
         let answer = try await now(
           Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
