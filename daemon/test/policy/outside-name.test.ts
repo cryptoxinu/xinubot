@@ -126,7 +126,6 @@ const KNOWN: Record<string, readonly string[]> = {
     'tools/calendar/card.ts line(aim.calendar)',
     'tools/calendar/card.ts line(aim.title)',
     'tools/tracker/extract.ts plainName(n)',
-    "tools/tracker/extract.ts plainName(names[0] ?? '')",
   ],
   'letters, digits and a few signs are all that it can hold': [
     'house/describe/own.ts legacy ? id : outsideName(id)',
