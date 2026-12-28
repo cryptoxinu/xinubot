@@ -191,7 +191,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     card.lastSigned = nil
     #expect(
       TurnOnView.line(card, \.capitalized)
-        == "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again.")
+        == "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again."
+    )
   }
 
   /// "Open" of the two notices leads to their page, and the notice is not answered by it.
@@ -254,12 +255,17 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   @Test(arguments: Self.sizes) func turnOn(size: DynamicTypeSize) {
     var items = DemoVault.items(now: now).filter { $0.choice == .always || $0.kind == .wifi }
     for index in items.indices { items[index].choice = .ask }
+    let review = TurnOnView(
+      items: items, left: [], unticked: [items[1].id], name: \.capitalized,
+      keepAsking: { _ in }
+    ) { _ in }
+    #expect(review.picked.map(\.id) == [items[0].id])
     expectAlike(
       "turn-on", size,
-      TurnOnView(
-        items: items, left: [], unticked: [items[1].id], name: \.capitalized,
-        keepAsking: { _ in }
-      ) { _ in })
+      VStack(spacing: Space.page) {
+        review
+        review.confirmation {}
+      })
   }
 
   @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {

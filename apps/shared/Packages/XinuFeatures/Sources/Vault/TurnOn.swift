@@ -32,26 +32,19 @@ private struct TurnOnSheet: View {
   private var why: VaultCall.Why {
     VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
   }
-  private var picked: [VaultItem] {
-    items.filter {
-      $0.lastSigned != nil && !unticked.contains($0.id) && !left.contains($0.id)
-    }
+  private var review: TurnOnView {
+    TurnOnView(
+      items: items, left: left, unticked: unticked, why: why, problem: problem,
+      name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking
+    ) { item in unticked.formSymmetricDifference([item]) }
   }
 
   var body: some View {
     FittedSheet(id: VaultTurnOn.id) {
-      TurnOnView(
-        items: items, left: left, unticked: unticked, why: why, problem: problem,
-        name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking
-      ) { item in unticked.formSymmetricDifference([item]) }
-      .disabled(isBusy || desk?.content.opens != true)
+      review.disabled(isBusy || desk?.content.opens != true)
     } foot: { _ in
       if desk?.content.opens == true, !items.isEmpty {
-        Pill(
-          "Turn on again", symbol: Compat.isPhone ? "faceid" : "touchid", size: .large,
-          id: "turn_on.allow", action: turnOn
-        )
-        .disabled(isBusy || picked.isEmpty).padding(.top, Space.page)
+        review.confirmation(turnOn).disabled(isBusy).padding(.top, Space.page)
       }
     }
     .onChange(of: items.isEmpty) { _, empty in
@@ -60,7 +53,7 @@ private struct TurnOnSheet: View {
   }
 
   private func turnOn() {
-    let all = picked
+    let all = review.picked
     guard !all.isEmpty else { return }
     decide { desk in
       let changed = try await desk.turnOn(
@@ -72,7 +65,7 @@ private struct TurnOnSheet: View {
   private func keepAsking(_ item: VaultItem) {
     decide { desk in
       try await desk.keepAsking(item)
-      // Until the list catches up, “Turn on again” must leave this one alone.
+      // Until the list catches up, leave this item out of the selection.
       unticked.insert(item.id)
     }
   }
@@ -100,12 +93,29 @@ struct TurnOnView: View {
   let tick: (ItemId) -> Void
   @Environment(\.dynamicTypeSize) private var letters
 
-  static func counted(_ count: Int) -> String { count == 1 ? "1 thing" : "\(count) things" }
+  static func counted(_ count: Int) -> String { count == 1 ? "1 item" : "\(count) items" }
+
+  var picked: [VaultItem] {
+    items.filter {
+      $0.lastSigned != nil && !unticked.contains($0.id) && !left.contains($0.id)
+    }
+  }
+
+  func confirmation(_ turnOn: @escaping () -> Void) -> some View {
+    let count = picked.count
+    return Pill(size: .large, id: "turn_on.allow", action: turnOn) {
+      PillWords(
+        title: Text(verbatim: "Turn on “Always” for \(Self.counted(count))"),
+        symbol: Compat.isPhone ? "faceid" : "touchid")
+    }
+    .disabled(count == 0)
+  }
 
   /// All that is signed again: each bot and each place by name (VK-7).
   static func line(_ item: VaultItem, _ name: (Slug) -> String) -> String {
     guard let signed = item.lastSigned else {
-      return "Nobody knows any more what you had allowed. You can set up “Always” on its page."
+      return
+        "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again."
     }
     let bots = signed.everyBot ? ["Every bot, later ones too"] : signed.bots.map(name)
     let places = signed.places.map(VaultWords.name)
@@ -123,7 +133,9 @@ struct TurnOnView: View {
     VStack(alignment: .leading, spacing: Space.l) {
       CardHead(
         Text("Turn on “Always” again?"),
-        line: Text(verbatim: "\(why.line(items.count)) Only checked items go back to “Always”."))
+        line: Text(
+          verbatim: "\(why.line(items.count)) Only checked items go back to “Always”. "
+            + "Keep “Ask me” to clear a reminder without changing access."))
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("turn_on.problem")

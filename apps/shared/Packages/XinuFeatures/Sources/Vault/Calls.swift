@@ -99,13 +99,14 @@ enum VaultCall: Equatable, Identifiable {
       )
     case .turnOn(let count, let why):
       (
-        "\(TurnOnView.counted(count)) had “Always”", why.line(count), "Review",
+        "\(TurnOnView.counted(count)) previously had “Always”", why.line(count), "Review",
         "arrow.uturn.backward"
       )
     case .paper:
       (
         "Your recovery key can’t open the vault yet",
-        "Without it, losing your devices would close the vault for good.", "Let it in",
+        "Enable it now so you can open the vault if you lose all your devices.",
+        "Review recovery key",
         "key.horizontal"
       )
     case .removed(let title, let backups):
