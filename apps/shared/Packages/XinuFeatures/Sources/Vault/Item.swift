@@ -26,7 +26,8 @@ struct InTheWay: Equatable {
     if !content.isSetUp, content.isRead, !setsUp {
       (words, stops) = (Words.problem(VaultProblem.notYet), true)
     } else if content.isSetUp, !content.opens {
-      (words, stops) = (Words.problem(VaultProblem.cannotOpen), true)
+      let problem: VaultProblem = content.isClosed ? .closed : .cannotOpen
+      (words, stops) = (Words.problem(problem), true)
     } else if content.isSetUp, item.isProvisional {
       // Before the set-up every item is, and the first one that is shown sets the vault up.
       (words, stops) = ("Your Mac is still locking this. It takes a moment.", true)
@@ -92,7 +93,10 @@ struct VaultItemPage: View {
     .background(Compat.isPhone ? Tint.canvas : Tint.side)
     .accessibilityElement(children: .contain).accessibilityIdentifier("vault.page")
     .task(id: desk.content.changes) {
-      if let found = try? await desk.log(of: id) { log = found }
+      if let found = try? await desk.log(of: id) {
+        log = found
+        chooser.used(found)
+      }
     }
     .onChange(of: desk.item(id)?.version) { chooser.back() }
     .confirmationDialog(
@@ -101,7 +105,9 @@ struct VaultItemPage: View {
     ) {
       Button("Remove", role: .destructive, action: remove)
     } message: {
-      Text("It is deleted here and on your Mac. Older backups can hold it for about a week more.")
+      Text(
+        "It is deleted here and on your Mac. Older backups hold it until newer ones have taken their place, which takes a week at least."
+      )
     }
   }
 
@@ -278,6 +284,11 @@ struct VaultItemView: View {
         }, signs: chooser.signs
       ) {
         TappedSentence(parts: chooser.parts) { pill($0) }
+        if item.kind == .card, chooser.shown.choice == .always {
+          Text(verbatim: VaultWords.repeating).font(Letters.small).foregroundStyle(Tint.text2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("vault.limit.repeating")
+        }
         if isAddingPlace, chooser.shown.choice == .always { entry }
       }
       if chooser.isClosing, !chooser.asks {
@@ -320,15 +331,14 @@ struct VaultItemView: View {
       InlinePill(title, id: "vault.limit") {
         limits("One purchase", \.perPurchase, [50, 100, 200, 500])
         limits("A month", \.perMonth, [200, 500, 1000, 2000])
+        shops
       }
     case .place(let title):
       let places = chooser.shown.places
       InlinePill(title, id: "vault.place") {
         ForEach(places.indices, id: \.self) { index in
           Button("Remove \(VaultWords.name(places[index]))", systemImage: "minus.circle") {
-            var next = chooser.shown
-            next.places.remove(at: index)
-            chooser.change(next)
+            chooser.remove(place: index)
           }
         }
         Button("Add a place", systemImage: "plus") {
@@ -365,6 +375,31 @@ struct VaultItemView: View {
     }
   }
 
+  /// The third limit of a card: the shops where it holds at all (R-323).
+  private var shops: some View {
+    let picked = chooser.shown.limit?.shops
+    return Menu("Shops") {
+      Toggle(
+        "Any shop it can be used at",
+        isOn: Binding {
+          picked == nil
+        } set: { _ in
+          chooser.anyShop()
+        }
+      )
+      Divider()
+      ForEach(chooser.shops, id: \.self) { shop in
+        Toggle(
+          isOn: Binding {
+            picked?.contains(shop) == true
+          } set: { _ in
+            chooser.tick(shop: shop)
+          }
+        ) { Text(verbatim: VaultWords.name(.site(SitePlace(origin: shop)))) }
+      }
+    }
+  }
+
   private var entry: some View {
     VStack(alignment: .leading, spacing: Space.s) {
       HStack(spacing: Space.s) {
@@ -381,11 +416,8 @@ struct VaultItemView: View {
 
   private func addPlace() {
     guard let origin = VaultWords.origin(place) else { return }
-    let new = VaultPlace.site(SitePlace(origin: origin))
-    var next = chooser.shown
-    if !next.places.contains(new) { next.places.append(new) }
     (place, isAddingPlace) = ("", false)
-    chooser.change(next)
+    chooser.add(site: origin)
   }
 
   // MARK: What bots did

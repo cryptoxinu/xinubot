@@ -96,7 +96,7 @@ extension VaultDesk {
   /// A device that approves and opens nothing asks by itself: it was paired just now, or the faces on it changed. True:
   /// the recovery key at the Mac let it in at once.
   func askToBeLetIn(_ answer: VaultItemsAnswer) async throws -> Bool {
-    guard answer.ownerPub != nil, let workspace, workspace.canApprove,
+    guard answer.ownerPub != nil, answer.closed != true, let workspace, workspace.canApprove,
       let pub = try? workspace.vaultPub(), keyId(of: pub) != answer.key,
       askedWith != pub || answer.asks?.contains(workspace.deviceId) != true
     else { return false }
@@ -152,8 +152,8 @@ extension VaultDesk {
 
   // MARK: Another key
 
-  /// Nobody opens the vault: no device, and no recovery key either.
-  public func isClosedForGood() async throws -> Bool { try await keys().0.holders.isEmpty }
+  /// Whether this build may begin a vault, for the first time or again.
+  public var mayBegin: Bool { workspace?.setsUpVault == true }
 
   /// A device is lost: it is removed at once, and then the vault gets a key that it never had. Whoever does not sign the
   /// second has still done the first.
@@ -225,15 +225,16 @@ extension VaultDesk {
   }
 
   /// Nobody opens the vault any more, and there is no recovery key: a new key for what comes from now on. What is in the
-  /// vault stays there, closed.
+  /// vault stays there, closed. What was never set up is not begun again: it is set up, and the owner is told so.
   public func startOver(reason: String) async throws {
     guard let workspace else { throw VaultProblem.needsLink }
+    let next = try workspace.beginKey()
+    // As it is now, and not as it was when the page was drawn.
+    let list: VaultItemsAnswer = try await get("/vault/items")
+    guard list.setUp else { throw VaultProblem.notYet }
+    guard list.closed == true else { throw VaultProblem.changed }
     let (answer, said) = try await keys()
-    guard !answer.holders.contains(where: { $0.recipient == Self.paperName }) else {
-      throw VaultProblem.changed
-    }
     guard answer.afterUpdate != true else { throw VaultProblem.updateFirst }
-    let next = OwnerKey()
     var wraps = [try next.letIn(workspace.deviceId, try workspace.vaultPub())]
     if let paper = said?.recoveryPub { wraps.append(try next.letIn(Self.paperName, paper)) }
     let gesture = try await workspace.gesture(.openAndSign, reason: reason)
@@ -241,17 +242,18 @@ extension VaultDesk {
       .vaultRekey(
         OwnerVaultRekey(
           expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: next.pub, wraps: wraps,
-          items: 0, former: said?.ownerPub ?? "", digest: VaultNewLock.digest([]))), with: gesture)
+          items: 0, former: said?.ownerPub ?? list.ownerPub ?? "", digest: VaultNewLock.digest([]))),
+      with: gesture)
     await read()
   }
 
   // MARK: After a restore
 
-  /// Turns items on again that were on "Always" before a restore, as the owner signed them then, under one gesture. Answers
-  /// with those that need a look of their own: they changed, or nobody knows any more what was signed.
+  /// Turns items on again that were on "Always" before a restore or before a new value, as the owner signed them then, under
+  /// one gesture. Answers with those that need a look of their own: they changed, or nobody knows any more what was signed.
   public func turnOn(_ items: [VaultItem], reason: String) async throws -> [ItemId] {
     guard let workspace else { throw VaultProblem.needsLink }
-    guard content.opens else { throw VaultProblem.cannotOpen }
+    try mustOpen()
     let hostPub = try await heard().said.hostPub
     var left: [ItemId] = []
     var ready: [(VaultItem, VaultEnvelopeAnswer)] = []

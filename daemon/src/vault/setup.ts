@@ -1,4 +1,4 @@
-import type { OwnerBody, OwnerKeyWrap, VaultHolder } from '@xinu/proto';
+import type { OwnerBody, OwnerKeyWrap, VaultHolder, VaultOpeners } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { metaOf } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
@@ -13,6 +13,10 @@ interface Parts {
   audit: AuditSink;
 }
 
+/** Tells every device that who opens the vault, or asks to, has changed: nothing else makes them read the list again. */
+export const tellOpeners = (t: Tx, change: VaultOpeners['change']): void =>
+  void t.append({ type: 'vault.openers', payload: { change } });
+
 /** The public half of the owner's key that is in force, and its count. */
 export function ownerKeyOf(r: Reader): { pub: string; generation: number } | null {
   const row = r
@@ -26,6 +30,11 @@ export function ownerKeyOf(r: Reader): { pub: string; generation: number } | nul
 /** Whether the vault was ever set up here, also once nobody opens it any more. */
 export const wasSetUp = (r: Reader): boolean =>
   r.prepare("SELECT 1 FROM vault_keys WHERE state <> 'waiting' LIMIT 1").get() !== undefined;
+
+/** Whether a set-up was handed to Xinu Host and nobody wrote down what became of it. */
+export const setupWaits = (r: Reader): boolean =>
+  metaOf(r, 'vault_rekey') === null &&
+  r.prepare("SELECT 1 FROM vault_keys WHERE state = 'waiting' LIMIT 1").get() !== undefined;
 
 /** The name of the paper key among those who open the vault. */
 export const PAPER = 'recovery';
@@ -172,6 +181,7 @@ export function inUse(t: Tx, ownerPub: string, o: Parts & { by: string }): 'new'
   if (changes === 0) return 'lost';
   t.prepare("DELETE FROM vault_keys WHERE state = 'waiting'").run([]);
   o.audit.append(t, { kind: 'vault', body: { what: 'set_up', by: o.by } });
+  tellOpeners(t, 'new_key');
   return 'new';
 }
 
@@ -194,6 +204,7 @@ export function addDevice(t: Tx, body: Further, o: Parts): void {
     kind: 'vault',
     body: { what: 'device_added', by: body.deviceId, device: body.forDevice },
   });
+  tellOpeners(t, 'let_in');
 }
 
 /** Xinu Host has opened the owner's key with the paper key, for this one device. */
@@ -207,6 +218,7 @@ export function letInByPaper(t: Tx, ownerPub: string, wrap: OwnerKeyWrap, o: Par
   addWrap(t, wrap, { pub: ownerPub, generation, state: 'in_force', clock: o.clock });
   t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([wrap.deviceId]);
   o.audit.append(t, { kind: 'vault', body: { what: 'device_added', by: PAPER, device: wrap.deviceId } });
+  tellOpeners(t, 'let_in');
 }
 
 /** The device opens nothing more here, in the step that revokes it, and what it asked for is asked no more. */
@@ -215,9 +227,12 @@ export function dropDevice(t: Tx, deviceId: string, at: number): void {
   t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([deviceId]);
 }
 export function dropWrap(t: Tx, deviceId: string, at: number): void {
-  t.prepare(
-    "UPDATE vault_keys SET state = 'revoked', wrap = '', revoked_at = ? WHERE recipient = ? AND state <> 'revoked'",
-  ).run([at, deviceId]);
+  const { changes } = t
+    .prepare(
+      "UPDATE vault_keys SET state = 'revoked', wrap = '', revoked_at = ? WHERE recipient = ? AND state <> 'revoked'",
+    )
+    .run([at, deviceId]);
+  if (changes > 0) tellOpeners(t, 'left');
 }
 
 /** A point of P-256 as it travels: 65 bytes, the first of them 4. */

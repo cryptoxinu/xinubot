@@ -22,6 +22,7 @@ import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
+import { tellRenewed } from './restore.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -371,8 +372,17 @@ export function writeItems(
   return items.map((s) => chip(t, s.item) ?? moved());
 }
 
-/** Makes a version the one in force, with what it showed. */
+/**
+ * Makes a version the one in force, with what it showed. "Always" was signed for one version (R-316), so with another one
+ * the item is at "Ask me", also at Xinu Host as soon as that is told, and the owner reads that it is.
+ */
 export function inForce(t: Tx, item: string, version: number): void {
+  const { changes } = t
+    .prepare(
+      `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+         choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always' AND version <> ?`,
+    )
+    .run([item, version]);
   t.prepare(
     `UPDATE vault_items SET version = v.version, hint = v.hint, plain = v.plain,
        state = CASE WHEN json_extract(v.envelope, '$.owner') IS NULL THEN 'provisional'
@@ -381,6 +391,7 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
+  if (changes > 0) tellRenewed(t, item);
 }
 
 /** Makes the version in force of an item the newest of these, and tells the clients. */
@@ -685,8 +696,7 @@ export function putBack(
 /**
  * With the owner's own value gone nothing is left that one beside it could replace, so the newest of those holds, as if it
  * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere. One of
- * a device that the owner is still asked about comes last. "Always" was said for the value that is gone, so the item is at
- * "Ask me", also at Xinu Host as soon as that is told.
+ * a device that the owner is still asked about comes last.
  */
 function aloneNow(t: Tx, item: string): number | null {
   const newest = t
@@ -699,10 +709,6 @@ function aloneNow(t: Tx, item: string): number | null {
   t.prepare('UPDATE vault_versions SET offered = NULL, held_by = NULL WHERE item_id = ? AND version = ?').run(
     [item, newest],
   );
-  t.prepare(
-    `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
-       choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always'`,
-  ).run([item]);
   t.prepare("UPDATE vault_takes SET how = 'new' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
     ...[item, newest],
   ]);

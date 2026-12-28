@@ -95,6 +95,43 @@ import XinuProtocol
     #expect(try await store.thread(thread).messages.first?.chips == [])
   }
 
+  /// What is on its way here counts only for an item that is still in the vault, and a newer form of it only where the
+  /// owner still wants one here.
+  @Test func nothingIsKeptOfWhatIsGone() async throws {
+    let item = VaultItem(
+      id: "itm_1", space: "personal", kind: .login, title: "Shop", hint: VaultHint(), fields: [],
+      places: [], everyBot: true, bots: [], version: 1, choice: .ask, count: 0,
+      isProvisional: false, uses: 0, createdAt: 1, updatedAt: 1)
+    let sealed = VaultEnvelopeAnswer(
+      envelope: VaultEnvelope(
+        installation: "one", item: item.id, version: 1, space: "personal", kind: .login,
+        title: "Shop", fields: [], sealed: "made up"), ownerPub: "made up", ownerWrap: "made up")
+    #expect(try await !store.keepOffline(sealed))
+    try await store.replaceVault(VaultItemsAnswer(items: [item], setUp: true, opens: true))
+    #expect(try await !store.keepOffline(sealed, ifStillKept: true))
+    #expect(try await store.keepOffline(sealed))
+    #expect(try await store.keepOffline(sealed, ifStillKept: true))
+    #expect(try await store.vault().kept == [item.id])
+
+    try await store.apply([
+      event(1, .vaultRemoved(VaultRemoved(item: item.id, why: .forgotten)), in: nil)
+    ])
+    #expect(try await !store.keepOffline(sealed))
+    #expect(try await store.vault().kept.isEmpty)
+    // This device opens nothing any more.
+    try await store.replaceVault(
+      VaultItemsAnswer(items: [item], setUp: true, closed: true, opens: false))
+    #expect(try await !store.keepOffline(sealed))
+    #expect(try await store.vault().isClosed)
+  }
+
+  /// A device asks to open the vault, or is let in: every other one reads the list again.
+  @Test func whoOpensTheVaultIsNews() async throws {
+    let before = try await store.vault().changes
+    try await store.apply([event(1, .vaultOpeners(VaultOpeners(change: .asked)), in: nil)])
+    #expect(try await store.vault().changes == before + 1)
+  }
+
   /// The log of the Mac names tasks and acts by their ids. What they were stands on this device, as far as it has them.
   @Test func aTaskAndAnActAreKnownByTheirIds() async throws {
     let approval = CardRecord.Body.approval(

@@ -799,6 +799,45 @@ public struct VaultChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed.
+public struct VaultOpeners: Codable, Sendable, Equatable {
+  public var change: Change
+
+  public init(change: Change) {
+    self.change = change
+  }
+
+  public enum Change: OpenEnum {
+    case asked
+    case letIn
+    case left
+    case newKey
+    case unknown(String)
+
+    public static let known: [Self] = [.asked, .letIn, .left, .newKey]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "asked": self = .asked
+      case "let_in": self = .letIn
+      case "left": self = .left
+      case "new_key": self = .newKey
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .asked: "asked"
+      case .letIn: "let_in"
+      case .left: "left"
+      case .newKey: "new_key"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct VaultRemoved: Codable, Sendable, Equatable {
   public var item: ItemId
   public var why: Why
@@ -1063,6 +1102,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
+    case vaultOpeners(VaultOpeners)
     case vaultRemoved(VaultRemoved)
     case unknown(String, JSONValue)
 
@@ -1121,6 +1161,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
+      case .vaultOpeners: "vault.openers"
       case .vaultRemoved: "vault.removed"
       case .unknown(let tag, _): tag
       }
@@ -1200,6 +1241,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
+    case "vault.openers": self.payload = .vaultOpeners(try values.decode(VaultOpeners.self, forKey: .payload))
     case "vault.removed": self.payload = .vaultRemoved(try values.decode(VaultRemoved.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
@@ -1266,6 +1308,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)
+    case .vaultOpeners(let value): try values.encode(value, forKey: .payload)
     case .vaultRemoved(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }

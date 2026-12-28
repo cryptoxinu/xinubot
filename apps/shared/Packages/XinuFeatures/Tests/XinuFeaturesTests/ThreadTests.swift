@@ -200,6 +200,34 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     }
   }
 
+  /// Under the lock the words belong to what is secret. Neither Return, nor a turn by voice, nor another thread takes them
+  /// away from it.
+  @Test func underTheLockTheWordsGoWithTheSecretAlone() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("poppy", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let task = running(model)
+    defer { task.cancel() }
+    try await eventually("loaded") { model.isLoaded && model.content.thread != nil }
+    let (talks, before) = await (demo.daemon.threads.count, demo.daemon.messages.count)
+    model.text = "The Wi-Fi is"
+    model.composer.isLocked = true
+    #expect(!model.canSend)
+    #expect(await !model.sendMessage())
+    #expect(await model.askInNewThread() == nil)
+    #expect(model.text == "The Wi-Fi is" && model.problem == nil)
+    #expect(await demo.daemon.messages.count == before)
+    #expect(await demo.daemon.threads.count == talks)
+
+    try await model.composer.say(secret: "Heron#Mast77 ")
+    #expect(model.text.isEmpty)
+    let sent = await demo.daemon.seen.last { $0.path == "/secrets/vault" }
+    #expect(String(decoding: try #require(sent).body, as: UTF8.self).contains("Heron#Mast77 \""))
+    model.composer.isLocked = false
+    model.text = "Thanks"
+    #expect(model.canSend)
+  }
+
   @Test func aLongRunOffersAnotherThread() async throws {
     let (demo, workspace) = try await open()
     let id = try #require(try await first("post", workspace))

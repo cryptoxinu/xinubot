@@ -27,7 +27,7 @@ import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
-import { asksIn, hostHas, paperIs } from '../../vault/asks.ts';
+import { asksIn, hostHas, isClosed, paperIs, wasBegun } from '../../vault/asks.ts';
 import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
@@ -35,7 +35,7 @@ import type { Taken } from '../../vault/intake.ts';
 import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
 import { withoutSecrets } from '../../vault/left-out.ts';
-import { envelopeOf, listItems, readItem } from '../../vault/list.ts';
+import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.ts';
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
@@ -103,13 +103,15 @@ export function mountVaultItems(p: Parts): void {
       return {
         status: 200,
         response: {
-          ...{ items, setUp: owner !== null, opens: lock !== null },
+          ...{ items, setUp: wasBegun(t), opens: lock !== null },
+          ...(isClosed(t) ? { closed: true } : {}),
           ...(owner === null ? {} : { ownerPub: owner.pub }),
           ...(lock === null ? {} : { key: lock.key }),
           ...(host === null ? {} : { host }),
           ...(paper === null ? {} : { paper }),
           ...(asks.length === 0 ? {} : { asks }),
-          ...(were.length === 0 ? {} : { wereAlways: were }),
+          ...(were.all.length === 0 ? {} : { wereAlways: were.all }),
+          ...(were.renewed.length === 0 ? {} : { renewed: were.renewed }),
         },
       };
     },
@@ -156,7 +158,10 @@ export function mountVaultItems(p: Parts): void {
       shown(t, item, c);
       const hostPub = prepared as string | undefined;
       const open = openFor(t, c, envelopeOf(t, item));
-      return { status: 200, response: { ...open, ...(hostPub === undefined ? {} : { hostPub }) } };
+      return {
+        status: 200,
+        response: { ...open, at: sinceVersion(t, item), ...(hostPub === undefined ? {} : { hostPub }) },
+      };
     },
   });
 

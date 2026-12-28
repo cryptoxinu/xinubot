@@ -33,8 +33,8 @@ const RANK: Readonly<Record<VaultChoice, number>> = { never: 0, ask: 1, always: 
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 
 /**
- * The choice as it counts (R-265). "Always" is what the owner signed; without that signature the row says "Ask me",
- * whatever stands in it. Xinu Host keeps a record of its own and asks nobody here.
+ * The choice as it counts (R-265). "Always" is what the owner signed for this version of the item; without that signature
+ * the row says "Ask me", whatever stands in it. Xinu Host keeps a record of its own and asks nobody here.
  */
 export function choiceOf(r: Reader, row: Row): VaultChoice {
   const choice = row['choice'] as VaultChoice;
@@ -44,7 +44,10 @@ export function choiceOf(r: Reader, row: Row): VaultChoice {
   try {
     const signed = parseSignedBody(body, ['vault_choice']);
     checkSigned(r, { body, keyId, signature }, signed);
-    const isIts = signed.item === row['id'] && signed.count <= Number(row['choice_count']);
+    const isIts =
+      signed.item === row['id'] &&
+      signed.version === Number(row['version']) &&
+      signed.count <= Number(row['choice_count']);
     return isIts && signed.choice === 'always' ? 'always' : 'ask';
   } catch {
     return 'ask';
@@ -249,6 +252,12 @@ export const unsettled = (r: Reader): { item: string; isGone: boolean }[] =>
     .prepare("SELECT id, state FROM vault_items WHERE choice_state <> 'held' ORDER BY id")
     .all()
     .map((x) => ({ item: String(x['id']), isGone: x['state'] === 'removed' }));
+
+/** Whether an item is at less than Xinu Host may hold, and is still there: that is brought there soon. */
+export const isClosing = (r: Reader): boolean =>
+  r
+    .prepare("SELECT 1 FROM vault_items WHERE choice_state = 'closing' AND state <> 'removed' LIMIT 1")
+    .get() !== undefined;
 
 /** What the row says, once more for Xinu Host. It is never more than what holds there: that needs a signature. */
 export function again(r: Reader, item: string): Wanted {
