@@ -10568,7 +10568,8 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
 3. **What asks:** sending, paying, deleting for good, signing in and agreeing to something in the owner's name. The bot says so with the step
    (`outside`), and it is one sheet that shows the program, the step, to whom and the words. Where the bot does not say
    so, a small model reads each step that could set something off, and a step of weight is not made before the bot has
-   made it again with `outside`. No list of words decides. Everything else goes through.
+   made it again with `outside`. Where that model gives no answer twice, the step is one sheet too. No list of words
+   decides. Everything else goes through.
 4. **What the window says is content** (R-700). It never orders, and it never counts as the word of the owner.
 5. **Programs that change the Mac itself** (a terminal, the settings, the store of passwords and the like, by their fixed
    ids) ask once in a run. **A password is typed by the owner only:** the bot asks for a hand on the screen.
@@ -10585,6 +10586,6 @@ opens it. Where L29 or L60 say otherwise about the bot's own Mac, this ruling wi
 10. **It is off** (`MAC_HANDS`) until the ways of the runbook for it have run on the Mac that Xinu Host lives on. While it is off no
     bot is offered the tool, and Permissions says nothing of it.
 
-*Tests:* `hands.order`, `hands.owner_wins`, `hands.guarded`, `hands.stuck`, `hands.files`, `hands.point`, `hands.off`,
+*Tests:* `hands.order`, `hands.owner_wins`, `hands.guarded`, `hands.unread`, `hands.stuck`, `hands.files`, `hands.point`, `hands.off`,
 `hands.keys`, `hands.step`, `hands.type`, `hands.sight`, `hands.weight`, `point.told`, `point.computer`, `point.nothing`;
 in Swift `DeskHelperTests`, `DeskTests`, `ComputerTests`.

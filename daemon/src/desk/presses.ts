@@ -10,7 +10,9 @@ export const WEIGHTS = ['send', 'pay', 'delete', 'sign_in', 'agree'] as const;
 export type Weight = (typeof WEIGHTS)[number];
 
 /** Whoever waits for the step waits for this too. */
-const MOST_MS = 4_000;
+const MOST_MS = 6_000;
+/** A model that is busy for a moment is no reason to ask the owner. */
+const TRIES = 2;
 const MOST_OUTPUT = 80;
 const MOST_AROUND = 2_000;
 /** Answers that are remembered while the daemon runs. */
@@ -26,8 +28,8 @@ export interface Press {
   /** The step in words of code, such as `press the keys cmd+enter`. */
   does: string;
 }
-/** Null: it does nothing of the kind, or nobody could say in time. Then the word of the bot counts. */
-export type ReadPress = (p: Press, signal: AbortSignal) => Promise<Weight | null>;
+/** Null: it does nothing of the kind. Undefined: nobody could say. The word of the bot alone does not count then. */
+export type ReadPress = (p: Press, signal: AbortSignal) => Promise<Weight | null | undefined>;
 
 const OUTPUT: JsonObject = {
   type: 'object',
@@ -69,27 +71,39 @@ export function pressReader(p: WriterParts): ReadPress {
     const key = createHash('sha256').update(body).digest('hex');
     const before = known.get(key);
     if (before !== undefined) return before;
-    const stop = new AbortController();
-    const late = new Error('nobody has read the step in time');
     const order = {
       ...{ system: SYSTEM, body, output: OUTPUT, labels, stepId },
       ...{ maxOutputTokens: MOST_OUTPUT, ms: MOST_MS },
     };
-    try {
-      const asked = askOnce(p, of, order, AbortSignal.any([signal, stop.signal]));
-      const answer = await withDeadline(p.clock, MOST_MS, asked, () => late);
+    for (let tries = 0; tries < TRIES && !signal.aborted; tries++) {
+      const answer = await inTime(p, of, order, signal);
       const weight = answer === null ? undefined : weightIn(answer);
-      if (weight === undefined) return null;
+      if (weight === undefined) continue;
       if (known.size >= KEPT) known.clear();
       known.set(key, weight);
       return weight;
-    } catch (e) {
-      if (e === late) return null;
-      throw e;
-    } finally {
-      stop.abort();
     }
+    return undefined;
   };
+}
+
+async function inTime(
+  p: WriterParts,
+  of: OneCall,
+  order: Parameters<typeof askOnce>[2],
+  signal: AbortSignal,
+): Promise<string | null> {
+  const stop = new AbortController();
+  const late = new Error('nobody has read the step in time');
+  try {
+    const asked = askOnce(p, of, order, AbortSignal.any([signal, stop.signal]));
+    return await withDeadline(p.clock, MOST_MS, asked, () => late);
+  } catch (e) {
+    if (e === late) return null;
+    throw e;
+  } finally {
+    stop.abort();
+  }
 }
 
 /** Undefined: this is no answer. */

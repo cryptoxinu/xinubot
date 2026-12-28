@@ -251,9 +251,11 @@ export function computerTool(p: ComputerToolParts): Tool {
       },
       ctx.signal,
     );
-    return weight === null
-      ? null
-      : `this step ${WEIGHT_WORDS[weight]}. Make it again with \`outside\`: its \`kind\` (${weight}), \`what\` in a few words, and \`to\` and \`text\` where there are any`;
+    if (weight === null) return null;
+    // Without a reader only the owner can say so: one sheet, and no refusal.
+    if (weight === undefined)
+      return 'nobody could check what this step sets off. Make it again with `outside`, with the `kind` that is nearest and in `what` what the step does; the owner is asked once';
+    return `this step ${WEIGHT_WORDS[weight]}. Make it again with \`outside\`: its \`kind\` (${weight}), \`what\` in a few words, and \`to\` and \`text\` where there are any`;
   }
 
   // -- Files

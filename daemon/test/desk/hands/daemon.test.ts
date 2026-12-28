@@ -226,6 +226,25 @@ test('hands.guarded: a program that changes the Mac itself asks once in a task, 
   assert.match(lastAnswer(d), /only the owner types/);
 });
 
+test('hands.unread: a press that nobody could check is not made on the word of the bot, and the owner is asked once', async (t) => {
+  const outside = { kind: 'send', what: 'Send the message to Ilse Brandt' };
+  const x = await lab(
+    t,
+    [() => mac('see'), act('click', 'Send'), act('click', 'Send', { outside }), () => says('It is sent.')],
+    { weight: 'dance' },
+  );
+  const { d, guest, read } = x;
+  writes(guest);
+  const { runId } = await d.phone.send(await d.thread(), 'Send what stands in Post on your Mac.');
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.deepEqual([guest.steps, read.length], [[], 2]);
+  assert.match(lastAnswer(d), /nobody could check/);
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'done');
+  assert.deepEqual(guest.steps, ['click Send']);
+});
+
 test('hands.stuck: a press that does nothing is made twice and no third time', async (t) => {
   const x = await lab(t, [
     () => mac('see'),
