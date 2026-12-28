@@ -57,14 +57,19 @@ declare module '../host.ts' {
   }
 }
 
-/** What the code of a firing found. `later`: of these keys nobody can say yet whether they hold, and they wait. */
-export type Found = Answer & { later?: readonly string[] };
+interface WorkKeys {
+  /** These wait for confirmation. A key already known to be gone belongs to neither list. */
+  later?: readonly string[];
+  /** The keys the work depended on, once it began. */
+  worked?: readonly string[];
+}
+export type Found = Answer & WorkKeys;
 export type WorkResult =
   | Found
   /** A hold during confirmation stopped the work before any gate, script or job ran. */
   | { is: 'held' }
   /** A failure belongs only to the keys that went on to the work. */
-  | { is: 'failed'; error: unknown; later?: readonly string[] };
+  | ({ is: 'failed'; error: unknown } & WorkKeys);
 /** Without code before it a prompt is always wanted. */
 type Answer =
   // Nothing of what fired it holds any more.
@@ -191,18 +196,23 @@ export async function doWork(
     events,
     ...(prior === undefined ? {} : { retryOf: prior }),
   };
-  // The first of those that hold stands for all of them, as it will once the others wait by themselves.
-  const now = all.filter((x) => asked.later?.includes(x.key) !== true);
+  // A replacement event without a key stands for the inputs to that check. A booking retry
+  // has its own key, separate from those it confirmed.
+  const confirmedKeys = still.events?.length ? asked.keys : still.keys;
+  const now = all.filter(({ key }) =>
+    prior !== undefined || asked.events?.length ? !asked.later?.includes(key) : confirmedKeys.includes(key),
+  );
+  const batch = { ...later, worked: now.map((x) => x.key) };
   const forJob: JobInput = { ...input, missed: now.length - 1, key: (now[0] ?? o).key };
   let found: Extract<Answer, { is: 'gate' | 'job' }>;
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);
   } catch (error) {
-    return { is: 'failed', error, ...later };
+    return { is: 'failed', error, ...batch };
   }
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
-  if (labels.length === 0) return { ...found, ...later };
-  return { ...found, ...later, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
+  if (labels.length === 0) return { ...found, ...batch };
+  return { ...found, ...batch, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
 }
 /** Null: nobody knows. */
 async function confirmed(

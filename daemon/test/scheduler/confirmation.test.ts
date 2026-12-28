@@ -163,6 +163,51 @@ test('confirmation.retire: retiring a deleted head preserves the live result and
   assert.deepEqual(lab.states('waiting'), ['nothing_to_do', 'gated_out', 'nothing_to_do']);
 });
 
+test('confirmation.retire: a key ruled out at start cannot cause a failed script to repeat', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  feed.holds = (keys) => ({ keys: keys.filter((key) => key !== 'gone') });
+  lab.scripts.answer = () => {
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'gone', b.clock.now()));
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    throw new Error('script failed');
+  };
+  feed.add('live');
+  feed.add('gone');
+  await lab.tell('message:slack');
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'live' }]],
+  );
+  assert.deepEqual(lab.states('waiting'), ['failed', 'gated_out']);
+});
+
+test('confirmation.retire: losing a live input invalidates the result before deferred work runs', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  feed.confirm = () => Promise.resolve({ keys: ['live'], later: ['deferred'] });
+  lab.scripts.answer = () => {
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'live', b.clock.now()));
+    feed.confirm = (_, keys) => Promise.resolve({ keys });
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    return { result: 'nothing', state: 'stale' };
+  };
+  feed.add('live');
+  feed.add('deferred');
+  await lab.tell('message:slack');
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => [j.input.events, j.input.state]),
+    [
+      [[{ key: 'live' }], null],
+      [[{ key: 'deferred' }], null],
+    ],
+  );
+});
+
 test('confirmation.retire: a failed script leaves only the surviving deferred key to run', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'message:slack': feed });

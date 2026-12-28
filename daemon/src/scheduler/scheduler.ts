@@ -677,15 +677,14 @@ function remaining(
   if (found.is === 'held') return null;
   if (stillTogether(r, f.all)) return { f, found };
   const [first] = f.all;
-  if (first === undefined || found.is === 'unknown' || found.is === 'gone' || !found.later?.length)
-    return null;
+  if (first === undefined || !found.worked?.length) return null;
   const head = readOccurrence(r, first.id);
   if (head.state !== 'due') return null;
   const all = foldedIn(r, head);
   const keys = new Set(all.map((o) => o.key));
-  const later = found.later.filter((key) => keys.has(key));
-  const worked = f.all.filter((o) => !found.later?.includes(o.key));
-  if (worked.length + later.length !== all.length || worked.some((o) => !keys.has(o.key))) return null;
+  if (found.worked.some((key) => !keys.has(key))) return null;
+  if (!keys.isSubsetOf(new Set(f.all.map((o) => o.key)))) return null;
+  const later = found.later?.filter((key) => keys.has(key)) ?? [];
   return { f: { ...f, all }, found: { ...found, later } };
 }
 
