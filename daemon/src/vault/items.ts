@@ -22,8 +22,8 @@ import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
-import { tellRenewed } from './restore.ts';
-import { showsVault, vaultChanged, vaultTalk } from './visibility.ts';
+import { chosenSince, tellRenewed } from './restore.ts';
+import { chipFits, showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -300,6 +300,8 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
 export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultHint } {
   // The text goes on to others as it stands, so it says nothing that it did not say itself.
   if (isOffered(s)) return { title: s.titleSaid || KINDS[s.kind].title, hint: s.hint };
+  // A stand-in can also be copied to another message before the new take is committed.
+  if (s.how !== 'new' && vaultTalk(r, s.item) !== '') return { title: KINDS[s.kind].title, hint: {} };
   const { title, hint } = learnt(r, s);
   // A pending value may turn out to be the one that is there, so its item shows what it showed.
   return s.how === 'pending'
@@ -394,7 +396,7 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
-  if (changes > 0) tellRenewed(t, item);
+  tellRenewed(t, item, changes > 0);
 }
 
 /** Makes the version in force of an item the newest of these, and tells the clients. */
@@ -539,8 +541,11 @@ export function noteTakes(
 ): void {
   writeTakes(t, { source: sourceId(o.source), items: o.items, clock: o.clock });
   for (const s of o.items) {
+    if (s.how === 'same') tellRenewed(t, s.item, false);
+    const talk = vaultTalk(t, s.item);
+    if (talk === null) continue;
     t.append({
-      ...{ type: 'vault.saved', threadId: o.threadId },
+      ...{ type: 'vault.saved', threadId: o.threadId, vaultChipThread: talk },
       payload: {
         ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: cameAs(t, s) },
         ...{ ...o.source, ...s.at },
@@ -668,14 +673,24 @@ export function putBack(
   t.prepare('DELETE FROM vault_takes WHERE source = ? AND item_id = ?').run([sourceId(source), item]);
   if (take['how'] !== 'same') {
     const other = t
-      .prepare('SELECT source FROM vault_takes WHERE item_id = ? AND version = ? ORDER BY created_at LIMIT 1')
+      .prepare(
+        `SELECT k.source, coalesce(m.thread_id, c.thread_id, iif(f.source IS NULL, NULL, '')) AS thread
+         FROM vault_takes k LEFT JOIN messages m ON m.id = k.source LEFT JOIN cards c ON c.id = k.source
+         LEFT JOIN vault_files f ON f.source = k.source AND f.item_id = k.item_id
+         WHERE k.item_id = ? AND k.version = ? ORDER BY k.created_at, k.rowid LIMIT 1`,
+      )
       .get([item, version]);
-    // The version belongs to the next place that gave the same value.
-    if (other !== undefined)
+    // The version belongs to the next place that gave the same value, including its visibility.
+    if (other !== undefined) {
       t.prepare('UPDATE vault_takes SET how = ? WHERE source = ? AND item_id = ?').run([
         ...[String(take['how']), String(other['source']), item],
       ]);
-    else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
+      t.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ? AND version = ?').run([
+        typeof other['thread'] === 'string' ? other['thread'] : null,
+        item,
+        version,
+      ]);
+    } else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
   }
   const kind = its['kind'] as Kind;
   const own = t
@@ -687,7 +702,10 @@ export function putBack(
     .get([item, Number(its['version'])])?.['n'];
   const last = typeof own === 'number' ? own : aloneNow(t, item);
   if (last !== null) inForce(t, item, last);
-  else drop(t, item);
+  else {
+    chosenSince(t, item, null);
+    drop(t, item);
+  }
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
@@ -793,7 +811,9 @@ export function useOffered(
       'It came from a device that I asked you about. Say first whether it is yours.',
     );
   t.prepare('UPDATE vault_versions SET offered = 0 WHERE item_id = ? AND version = ?').run([item, version]);
-  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ?").run([item, version]);
+  t.prepare("UPDATE vault_takes SET how = 'version' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
+    ...[item, version],
+  ]);
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = its['kind'] as Kind;
@@ -1005,7 +1025,12 @@ export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): V
        WHERE d.disowned_at IS NULL AND m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
     )
     .get([o.messageId, o.threadId, String(its?.['space'])]);
-  if (its === undefined || said === undefined || !stoodIn(t, o.item, o.threadId))
+  if (
+    its === undefined ||
+    said === undefined ||
+    !stoodIn(t, o.item, o.threadId) ||
+    !chipFits(t, o.item, o.threadId)
+  )
     throw new XinuError('not_found', 'no such item or message in this thread');
   if (its['title_by'] === 'owner') throw new XinuError('policy_blocked', 'the owner has named this item');
   const words = ownWords(parsed<MessageBlock[]>(said['blocks']));

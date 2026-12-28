@@ -34,5 +34,50 @@ export const showsVault = (talk: unknown, shows: (threadId: string) => boolean):
 export function vaultChanged(t: Tx, chip: VaultChip, version: number): void {
   const talk = vaultTalk(t, chip.item);
   if (talk === null) return;
-  t.append({ type: 'vault.changed', payload: { chip, version }, ...(talk === '' ? {} : { threadId: talk }) });
+  t.append({
+    type: 'vault.changed',
+    payload: { chip, version },
+    vaultChipThread: talk,
+    ...(talk === '' ? {} : { threadId: talk }),
+  });
+}
+
+/** A message or card can be read by everyone in its talk, even if the device writing it sees more. */
+export function chipFits(r: Reader, item: string, thread: string): boolean {
+  const talk = vaultTalk(r, item);
+  return talk === '' || talk === thread;
+}
+
+/** Before the chip's own audience was recorded, a pending save could show any earlier version.
+ * Require every possible origin, even if the same value was later repeated in a shared talk. */
+export function showsVaultEvent(
+  r: Reader,
+  seq: number,
+  item: string,
+  version: number,
+  how: unknown,
+  shows: (thread: string) => boolean,
+): boolean {
+  const saved = r.prepare('SELECT vault_chip_thread FROM events WHERE seq = ?').get([seq]);
+  const talk = saved?.['vault_chip_thread'];
+  if (typeof talk === 'string') {
+    if (talk === '') return true;
+    return r.prepare('SELECT 1 FROM threads WHERE id = ?').get([talk]) !== undefined && shows(talk);
+  }
+  const versions = r
+    .prepare(
+      `SELECT v.source_thread, h.id AS thread FROM vault_versions v
+       LEFT JOIN threads h ON h.id = v.source_thread WHERE v.item_id = ? AND v.version <= ? ORDER BY v.version`,
+    )
+    .all([item, version]);
+  const named = versions.at(-1);
+  if (named === undefined) return false;
+  if (how === 'new' || how === 'version') return true;
+  if (how === undefined && named['source_thread'] !== '')
+    return typeof named['thread'] === 'string' && shows(named['thread']);
+  if (versions.length !== version) return false;
+  return versions.every((v) => {
+    const thread = v['thread'];
+    return v['source_thread'] === '' || (typeof thread === 'string' && shows(thread));
+  });
 }

@@ -1,5 +1,5 @@
 import type { NoticeCard, VaultChip, VaultItem } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { forgetHost } from './asks.ts';
 import { chip } from './chip.ts';
@@ -69,9 +69,25 @@ function tell(t: Tx, code: Code, items: readonly string[]): void {
   }
 }
 
-/** An item left "Always" because its value is another one now. */
-export function tellRenewed(t: Tx, item: string): void {
-  if (!openCards(t).some((c) => itemsOn(c).includes(item))) tell(t, RENEWED, [item]);
+/** Undo can change the audience of a reminder while the item is already at Ask.
+ * Move only a reminder that is still open. Acknowledging one remains final. */
+export function tellRenewed(t: Tx, item: string, leftAlways: boolean): void {
+  const open = openCards(t).find((c) => itemsOn(c).includes(item));
+  if (open === undefined) {
+    if (leftAlways) tell(t, RENEWED, [item]);
+    return;
+  }
+  const talk = vaultTalk(t, item);
+  const thread = talk === '' ? noticeThread(t) : talk;
+  const now = chip(t, item);
+  if (open.threadId === thread && now !== null) {
+    const chips = (open.body.chips ?? []).map((c) => (c.item === item ? now : c));
+    if (JSON.stringify(chips) !== JSON.stringify(open.body.chips))
+      t.updateCard(open.id, { body: { ...open.body, chips } });
+    return;
+  }
+  chosenSince(t, item, null);
+  tell(t, open.body.code as Code, [item]);
 }
 
 const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard }[] =>
@@ -112,7 +128,7 @@ export function wereAlways(
 }
 
 /** The owner has chosen for this item since the restore, so it is listed no more. With the last one the card is done. */
-export function chosenSince(t: Tx, item: string, by: string): void {
+export function chosenSince(t: Tx, item: string, by: string | null): void {
   t.prepare('UPDATE vault_items SET choice_reminder = NULL WHERE id = ? AND choice_reminder IS NOT NULL').run(
     [item],
   );

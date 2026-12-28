@@ -39,7 +39,7 @@ import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
-import { vaultChanged } from '../../vault/visibility.ts';
+import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
 import { Visibility } from '../private.ts';
@@ -337,7 +337,7 @@ export function mountVaultItems(p: Parts): void {
       if (card !== null) {
         words.note(t, { cardId: card.id }, card.threadId, taken);
         t.updateCard(card.id, {
-          body: { ...card.body, saved: its },
+          body: chipFits(t, its.item, card.threadId) ? { ...card.body, saved: its } : card.body,
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
       } else vaultChanged(t, its, saved.version);
