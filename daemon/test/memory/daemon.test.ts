@@ -177,7 +177,7 @@ test('daemon.changed: a debt that may be paid back is told with what was said of
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 0, 'and nothing was asked');
 });
 
-test('daemon.unsettled: a dose that the owner was asked about is told with both its days until they have answered', async (t) => {
+test('daemon.unsettled: a new dose counts at once, and one that the owner has taken back is told with both its days until they have answered', async (t) => {
   const d = await withReader(t);
   const DAYS = 86_400_000;
   const question = (state = 'open'): { id: string; options: string[] } => {
@@ -214,8 +214,20 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
     d.later(25 * DAYS);
     await say(d, `The doctor changed my ${name} to 10 mg.`);
   };
+  /** The one line about the last change, and its undo: both hold again, and the owner is asked. */
+  const line = (): { id: string; text: string } => {
+    const [last] = d.rows(
+      "SELECT id, body ->> 'text' AS text FROM cards WHERE body ->> 'code' = 'memory_settled' ORDER BY rowid DESC LIMIT 1",
+    );
+    return { id: String(last?.['id']), text: String(last?.['text']) };
+  };
+  const takeBack = (): Promise<unknown> => d.phone.answer(line().id, { action: 'undo' });
 
   await change('ramipril');
+  assert.equal(line().text, 'Ramipril: 5 mg before, 10 mg now.');
+  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 0, 'and nothing was asked');
+  assert.deepEqual((await dose('ramipril')).open, [false]);
+  await takeBack();
   const before = await dose('ramipril');
   assert.deepEqual(before.open, [true], 'both in one line');
   assert.match(before.lines.join(), /The owner is asked on a card/);
@@ -228,10 +240,12 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.match(after.lines.join(), /earlier: (?:medication )?"5 mg ramipril every day" said on /);
 
   await change('metformin');
+  await takeBack();
   await tap(-1);
   assert.deepEqual((await dose('metformin')).open, [false, false], 'the owner takes both');
 
   await change('lisinopril');
+  await takeBack();
   const { id } = question();
   d.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
   const [once, twice] = [await dose('lisinopril'), await dose('lisinopril')];
@@ -239,21 +253,16 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.match(once.lines.join(), /has not answered: ask once more, here/);
   assert.doesNotMatch(twice.lines.join(), /ask once more/);
 
-  // The owner says it in the talk: the question stands there again, for one tap.
+  // The owner says it in the talk, and that settles it.
   await say(d, 'It is 10 mg lisinopril.');
-  assert.notEqual(question().id, id);
-  assert.deepEqual((await dose('lisinopril')).open, [true]);
-  await tap(0);
+  assert.equal(question('expired').id, id);
   const settled = await dose('lisinopril');
   assert.deepEqual(settled.open, [false]);
   assert.match(settled.lines.join(), /earlier: (?:medication )?"5 mg lisinopril every day" said on /);
 
   // The line about it has an undo: both hold again, and the question is back.
-  const [line] = d.rows(
-    "SELECT id, body FROM cards WHERE body ->> 'code' = 'memory_settled' ORDER BY rowid DESC LIMIT 1",
-  );
-  assert.match(String(line?.['body']), /Lisinopril is now 10 mg, not 5 mg\./);
-  await d.phone.answer(String(line?.['id']), { action: 'undo' });
+  assert.equal(line().text, 'Lisinopril: 5 mg before, 10 mg now.');
+  await takeBack();
   assert.deepEqual((await dose('lisinopril')).open, [true]);
   assert.deepEqual(question().options, ['Yes, 10 mg instead of 5 mg', 'Keep both']);
 });

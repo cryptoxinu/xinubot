@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { unsettle } from '../../src/memory/pass/apply.ts';
 import { blockOf, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallQuery } from '../../src/memory/types.ts';
 import { type CaptureLab, asksToReplace, captureLab, forget, item, row } from '../support/capture-lab.ts';
@@ -16,6 +17,9 @@ const given = async (
   q: Partial<RecallQuery> = {},
 ): Promise<string> => blockOf((await s.find(text, { ctx: contextOf({ bot }), ...q })).items, 'UTC');
 const MARK = /not settled/;
+/** The owner takes the last change back: both sides stand, and they are asked. */
+const takenBack = (s: CaptureLab): void =>
+  s.store.tx((tx) => unsettle(tx, s.ledger, s.notices().at(-1)?.id ?? ''));
 const ASKS = 'What is my Quokkaril dose?';
 
 test('unsettled.who: a side that a bot may not know is not told to it, and that there is a doubt is', async (t) => {
@@ -24,6 +28,7 @@ test('unsettled.who: a side that a bot may not know is not told to it, and that 
   await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril');
   s.writer = () => [dose('30 mg')];
   await s.say(s.chat({ bot: 'two' }), 'My Quokkaril is 30 mg now');
+  takenBack(s);
   for (const [bot, own, other] of [
     ['one', '5 mg', '30 mg'],
     ['two', '30 mg', '5 mg'],
@@ -58,13 +63,14 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
     dose('', { stance: 'denied', span: 'I stopped the Quokkaril', updates: row('5 mg Quokkaril') }),
   ];
   await s.say(s.chat(), 'I stopped the Quokkaril');
-  assert.match(await given(s, ASKS), /not settled: it may have changed or be over/);
+  assert.match(await given(s, ASKS), /not settled: [^|]*I stopped the Quokkaril/);
 
   const forgets = captureLab(t);
   forgets.writer = () => [dose('5 mg Quokkaril')];
   await forgets.say(forgets.chat(), 'I take 5 mg Quokkaril');
   forgets.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })];
   await forgets.say(forgets.chat(), 'My Quokkaril was changed to 10 mg Quokkaril');
+  takenBack(forgets);
   assert.match(await given(forgets, ASKS), MARK);
   forgets.writer = () => [forget('5 mg Quokkaril', row('5 mg Quokkaril'))];
   await forgets.say(forgets.chat(), 'Forget that I take 5 mg Quokkaril');
@@ -79,6 +85,7 @@ test('unsettled.cost: the mark costs few tokens, a tool gives it too, and only a
   const plain = tokensOf(await given(s, ASKS));
   s.writer = () => [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })];
   await s.say(s.chat(), 'My Quokkaril was changed to 10 mg Quokkaril');
+  takenBack(s);
   assert.ok(tokensOf(await given(s, ASKS)) - plain < 220);
 
   s.store.tx((tx) => tx.updateCard(s.cards()[0]?.id ?? '', { state: 'dismissed' }));

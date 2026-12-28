@@ -2983,12 +2983,15 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
    which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
    error leave them rivals.
-4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
-   is every kind that `predicates.yaml` marks so. What holds one at a time, a doctor of one kind or a blood type, is the
-   exception where the owner says it of themself: point 3 settles it, and one line tells it with an undo (1742). Of medicines,
-   allergies and illnesses several hold at once, so a new amount can be another medicine, and one that ended by mistake
-   would be missed. There the one card of before asks, once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
-   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+4. **Their own health holds as the owner says it**, at once, with one line and an undo (R-699, 1742). Health is every kind
+   that `predicates.yaml` marks so. Several medicines, allergies and illnesses hold at once, so a new one is added and never
+   ends another. The same medicine named with another dose takes the place of that dose, unless the answer of point 3 is
+   that it is so for a time, beside the first or of somebody else, and the line says both: "Ramipril: 5 mg before, 10 mg
+   now". Anything is over only where the words name it and point 3 finds that they say so. Only where they do not say which one is meant
+   and several fit ("10 mg now", "I no longer take it") is there one short question. The health of somebody else is asked
+   about on the one card of before.
+   **Money**, and what is protected and of a kind that code does not know, is never settled by an answer: nothing asks, and
+   both sides are told until the owner corrects one by hand or has it forgotten.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
@@ -3004,7 +3007,7 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `settled.together`, `now.*`,
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.own_health`, `settled.health`, `own_health.*`, `settled.together`, `now.*`,
 `tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
