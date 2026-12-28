@@ -297,6 +297,7 @@ const ambiguous = [
 const statements = [
   'We agreed on approval criteria',
   'We agreed on the budget and received approval',
+  'We agreed on the budget and have received approval',
   'We agreed on the budget, and received approval',
   'We agreed on the budget, then got approval',
   'Thanks, email will work',
