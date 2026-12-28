@@ -138,7 +138,8 @@ function ordersIn(
     return withLink(text, whole, l) ?? whole;
   });
   const all = [...things, ...linked, verb, ...details];
-  if (out.isSent && !things.every((x) => coversDictation(text, x, all))) return null;
+  if (out.isSent && !things.every((x) => coversDictation(text, x, all, isRow && x !== things.at(-1))))
+    return null;
   const isKnown = isKnownIn(text, things, out, l, isRow);
   if (!saysNoMore(text, all, l, { bot, isKnown, says: [l.today] })) return null;
   if (!isAllowedBy(without(text, [...things, ...linked]), verb, out)) return null;
@@ -191,7 +192,7 @@ export function withMarks(text: string, at: Span): Span {
 
 /** After a colon the reader cannot leave "Thanks," before the text or "!" after it for
  * saysNoMore to treat as courtesy. The subject, receiver and other items have their own bounds. */
-function coversDictation(text: string, x: Quoted, all: readonly Span[]): boolean {
+function coversDictation(text: string, x: Quoted, all: readonly Span[], anotherItem: boolean): boolean {
   if (x.isMarked) return true;
   let from = 0;
   let to = text.length;
@@ -203,8 +204,11 @@ function coversDictation(text: string, x: Quoted, all: readonly Span[]): boolean
   if (/:\s*\S/u.test(before)) return false;
   const after = text.slice(x.to, to);
   if (/^[.!?…]/u.test(after)) return false;
-  if (!x.isLed && !x.isPoint) return true;
-  return (to < text.length && !after.includes('\n')) || /^[^\S\n]*(?:\n|$)/u.test(after);
+  // isList already checked every separator between items. Before a different field
+  // only its punctuation can remain. "With" in "with subject" belongs to that field.
+  if (anotherItem || (!x.isLed && !x.isPoint)) return true;
+  if (to < text.length) return /^[,;:]?$/u.test(after.trim());
+  return /^[^\S\n]*(?:\n|$)/u.test(after);
 }
 
 /** Compare sends and marked text before folding case, apostrophes, spaces or punctuation. The reader

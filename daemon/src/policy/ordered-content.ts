@@ -148,9 +148,17 @@ const SENDER_ROLE =
   /(?<!\p{L})as\s+(?:(?:the|my|our|a)\s+)?(?:default\s+)?(?:sender|(?:sending|from)\s+(?:address|account|mailbox|alias))(?!\p{L})/iu;
 const REQUEST = words('please pls plz kindly then also bitte dann');
 const REFERENCE = words('it this that these those them es das sie');
-const STATEMENT = words(`
-  i we you they i'll we'll you'll they'll will can could would should may might must to
-`);
+const STATEMENT = words("you you'll will can could would should may might must");
+/** Follow a stated subject through its own verbs, up to the act being checked. In "I often
+ * use my work account to send it" this covers both verbs. A new instruction, even in the
+ * same clause, breaks the match. "Remember to" on its own has no stated subject. */
+const DESCRIBES = new RegExp(
+  String.raw`(?:^| )(?:i|we|they)(?:'ll|'d)?(?: (?:will|can|could|would|should|may|might|must))?` +
+    String.raw`(?: (?:often|sometimes|always|seldom))?` +
+    String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure) to)?` +
+    String.raw`(?: use ${MAILBOX} to)?$`,
+  'u',
+);
 
 /** In "your work email" and "one message" the act is a noun, even with "this" right after it. */
 function isSending(all: readonly string[], i: number, l: Language): boolean {
@@ -172,15 +180,13 @@ export function isDispatch(raw: string, l: Language): boolean {
       const chooses = word === 'use' && USE_SENDER.test(all.slice(i, i + 4).join(' '));
       if (!chooses && !isSending(all, i, l)) return false;
       if (REQUEST.has(before) || l.asking.includes(`${all[i - 2] ?? ''} ${before}`)) return true;
-      // In "I want you to send it" the infinitive is directed at the bot.
-      if (before === 'to' && all[i - 2] === 'you') return true;
-      if (STATEMENT.has(before)) return false;
-      // "Use my work account" chooses a sender. "I use my work account" describes one.
-      if (chooses) return true;
+      if (STATEMENT.has(before) || DESCRIBES.test(all.slice(0, i).join(' '))) return false;
+      // "I want you to email" directs even a word that could also be a noun.
+      if (chooses || (before === 'to' && all[i - 2] === 'you')) return true;
       const next = all[i + 1] ?? '';
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
       // "Email is working" can begin a clause too.
-      return !l.things.has(word) && (l.joins.has(before) || (index > 0 && i === 0));
+      return !l.things.has(word) && (before === 'to' || l.joins.has(before) || (index > 0 && i === 0));
     });
   });
 }
