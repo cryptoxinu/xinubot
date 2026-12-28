@@ -263,19 +263,20 @@ export class Imports implements Importers {
   tidy(kind: ImportKind): void {
     if (importers.get(kind)?.readOnce !== true) return;
     const { store, clock, blobs } = this.#o;
+    const sweepBefore = clock.now() - SWEEP_AGE_MS;
     const old = store().readTx((r) =>
       r
         .prepare(
           `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND created_at <= ?
              AND (source_blob IS NOT NULL OR archive IS NOT NULL)`,
         )
-        .all([kind, clock.now() - SWEEP_AGE_MS]),
+        .all([kind, sweepBefore]),
     );
     store().tx((t) => {
       const ids = old.map(({ id }) => String(id));
       for (const id of ids) forgetInput(t, blobs(), id);
       // The blob sweep uses the time of the most recent upload.
-      if (ids.length > 0) clearArchives(t, ids);
+      if (ids.length > 0) clearArchives(t, ids, sweepBefore);
       settleArchives(t, blobs());
     });
   }

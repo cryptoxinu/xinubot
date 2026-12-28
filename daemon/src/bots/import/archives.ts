@@ -2,6 +2,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
+import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isOneOf, namesByKey, namesOf } from './chats/begins.ts';
 import { countedIn } from './chats/counted.ts';
@@ -25,9 +26,13 @@ function dropArchive(t: Tx, blobs: Blobs, sha256: string): void {
   blobs.dropNow(t, sha256);
 }
 
-/** Close the whole batch before checking which uploads are still shared. A fresh
- * upload of identical bytes can outlive a preview even after its day is over. */
-export function clearArchives(t: Tx, imports: readonly string[]): Set<string> {
+/** Close the whole batch before checking which uploads survive. At expiry the
+ * sweep ages the bytes from their latest upload, even before another import. */
+export function clearArchives(
+  t: Tx,
+  imports: readonly string[],
+  sweepBefore: number | null = null,
+): Set<string> {
   const ids = JSON.stringify(imports);
   const rows = t
     .prepare(
@@ -41,14 +46,18 @@ export function clearArchives(t: Tx, imports: readonly string[]): Set<string> {
   for (const { id, archive, preview } of rows) {
     if (preview !== 1 || typeof archive !== 'string') continue;
     t.prepare(
-      `UPDATE imports SET known_by = json_object('root', ?) WHERE id = ? AND known_by IS NULL
-         AND EXISTS (SELECT 1 FROM imports WHERE archive = ?)`,
-    ).run([digests(t)(sha256Hex(archive)), String(id), archive]);
+      `UPDATE imports SET known_by = json_object('root', ?1) WHERE id = ?2 AND known_by IS NULL
+         AND (EXISTS (SELECT 1 FROM imports WHERE archive = ?3)
+           OR EXISTS (SELECT 1 FROM blobs WHERE sha256 = ?3
+             AND (refs > 0 OR max(created_at, ifnull(let_go_at, 0)) >= ?4)))`,
+    ).run([digests(t)(sha256Hex(archive)), String(id), archive, sweepBefore]);
   }
   return new Set(rows.map(({ archive }) => String(archive)));
 }
-function letGo(t: Tx, blobs: Blobs, imports: readonly string[]): void {
-  for (const archive of clearArchives(t, imports)) dropArchive(t, blobs, archive);
+function letGo(t: Tx, blobs: Blobs, imports: readonly string[], matched: readonly string[] = []): void {
+  const archives = clearArchives(t, imports);
+  for (const archive of matched) archives.add(archive);
+  for (const archive of archives) dropArchive(t, blobs, archive);
 }
 
 /**
@@ -315,8 +324,13 @@ export const withPickAgain = (items: readonly ReportItem[]): ReportItem[] =>
  */
 export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tombstoneId: string): void {
   fillArchives(t, blobs);
+  // A refreshed upload can have only its device receipt. Only an exact match
+  // in archivesWith can take those bytes without a list that names them.
   const uploads = t
-    .prepare('SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL')
+    .prepare(
+      `SELECT archive FROM imports WHERE archive IS NOT NULL
+       UNION SELECT sha256 FROM blobs WHERE refs = 0 AND sha256 IN (${UPLOADED})`,
+    )
     .all()
     .map((x) => String(x['archive']));
   const { keys, spaces } = conversationsOf(t, refs, tombstoneId);
@@ -335,6 +349,7 @@ export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[], tomb
     t,
     blobs,
     rows.map((x) => String(x['id'])),
+    archives,
   );
   for (const row of rows) {
     const id = String(row['id']);
