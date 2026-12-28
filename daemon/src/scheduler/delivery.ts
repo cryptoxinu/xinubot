@@ -7,6 +7,7 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
 import type { Automation, AutomationId } from './automation.ts';
+import { freeTalks, isTaken } from './beside.ts';
 import { askIfWanted } from './goes-on.ts';
 import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
@@ -27,12 +28,27 @@ function isFor(r: Reader, threadId: string, its: Audience): boolean {
 }
 /**
  * The thread of an automation: the one it has, unless the owner has put that away or others see it too, else a new one for
- * the same devices as the talk that asked. Reminders that were made in no chat share one.
+ * the same devices as the talk that asked. Reminders that were made in no chat share one. `isRun`: a run is to begin there,
+ * and one whose question still stands has its talk for itself.
  */
-export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name' | 'job'>): string {
+export function threadFor(
+  p: Parts,
+  t: Tx,
+  s: Stored,
+  a: Pick<Automation, 'name' | 'job'>,
+  { isRun = false }: { isRun?: boolean } = {},
+): string {
   const now = readStored(t, s);
   const [own, its] = [now.threadId, audienceOf(t, now)];
-  if (own !== null && isOpenThread(t, own) && isFor(t, own, its)) return own;
+  const isMine = (id: string): boolean => isOpenThread(t, id) && isFor(t, id, its);
+  if (own !== null && isMine(own)) {
+    if (!isRun || !isTaken(t, own)) return own;
+    const free = freeTalks(t, s).find(isMine);
+    if (free !== undefined) {
+      patchStored(t, s, { threadId: free });
+      return free;
+    }
+  }
   const privateTo = its === 'space' ? null : its === 'nobody' ? NOBODY : its.device;
   const whose = privateTo === null ? '' : `/${privateTo}`;
   const shared = a.job?.runner === REMINDER ? `reminders_thread:${s.bot}/${s.space}${whose}` : null;
@@ -162,11 +178,7 @@ export function openedIn(
     .map((x) => ({ bot: String(x['bot']), slug: String(x['slug']) }));
   return { ids, cards };
 }
-export function opened(
-  p: Parts,
-  t: Tx,
-  found: { ids: AutomationId[]; cards: string[] },
-): void {
+export function opened(p: Parts, t: Tx, found: { ids: AutomationId[]; cards: string[] }): void {
   t.prepare(
     'UPDATE deliveries SET seen_at = ? WHERE seen_at IS NULL AND card_id IN (SELECT value FROM json_each(?))',
   ).run([p.clock.now(), JSON.stringify(found.cards)]);

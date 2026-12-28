@@ -11,7 +11,7 @@ import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { plain } from '../../voices/normalise.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
-import { forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 

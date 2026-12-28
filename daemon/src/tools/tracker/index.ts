@@ -83,7 +83,7 @@ import {
 import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
-import { forAnswer } from '../cards/ask-owner.ts';
+import { forAnswer } from '../cards/answer-time.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';

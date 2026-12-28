@@ -12,6 +12,7 @@ import { Contexts } from '../runtime/context.ts';
 import type { EventRow, OwnerStateRow, Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, isTimed, nameOf } from './automation.ts';
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
+import { NEWER, isAtWork, isBusy, overtakenAsks } from './beside.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
@@ -47,7 +48,7 @@ import {
   readOccurrence,
 } from './rows.ts';
 import type { RunLog } from './run-log.ts';
-import { type Ended, endedRuns, isWithoutTools } from './runs.ts';
+import { type Ended, endedRuns, isWithoutTools, keepAsked } from './runs.ts';
 import type { Versions } from './versions.ts';
 import { LIMITS } from './view.ts';
 import { type WorkParts, type WorkResult, doWork } from './works.ts';
@@ -79,6 +80,7 @@ const WAKES_IT = new Set([
 export interface SchedulerParts extends WorkParts {
   probe: () => HostProbe;
   notify: (threadId: string) => void;
+  cancel: (runId: string, by: string) => void;
   firstCost: () => FirstCost | null;
   runLog: Pick<RunLog, 'open' | 'more' | 'close'>;
 }
@@ -206,6 +208,8 @@ export class Scheduler {
     this.#wakeAt = null;
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
     store.tx((t) => noteWrongClock(t, now));
+    const triggerOf = (r: Reader) => (id: AutomationId) => inForce(this.#p, r, id)?.trigger;
+    for (const runId of store.readTx((r) => overtakenAsks(r, triggerOf(r)))) this.#p.cancel(runId, NEWER);
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.
       const more = await this.#askedFor(e).catch((error: unknown): Asked => {
@@ -349,9 +353,7 @@ export class Scheduler {
       r
         .prepare(
           `SELECT o.*, min(o.due_at) FROM occurrences o
-           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT EXISTS (
-             SELECT 1 FROM occurrences b WHERE b.bot = o.bot AND b.automation = o.automation
-               AND (b.state = 'running' OR (b.state = 'due' AND b.started_at IS NOT NULL)))
+           WHERE o.state = 'due' AND o.started_at IS NULL AND o.due_at <= ? AND NOT ${isBusy('o')}
            GROUP BY o.bot, o.automation ORDER BY o.due_at, o.id`,
         )
         .all([this.#p.clock.now()])
@@ -562,7 +564,9 @@ export class Scheduler {
     // Judged again: the look at the host took its time.
     const f = store.tx((t) => {
       const v = this.#look(t, occurrence);
-      return v.go && begin(this.#p, t, occurrence) ? v.f : null;
+      if (!v.go) return null;
+      keepAsked(this.#p, t, v.f.s);
+      return begin(this.#p, t, occurrence) ? v.f : null;
     });
     FAULT: fault('after_occ_start');
     if (f === null) return;
@@ -696,13 +700,6 @@ function remaining(
 /** Code may wait a little for a quieter Mac (rule 59). */
 const mayWaitForRoom = (a: Automation): boolean =>
   (a.prompt === undefined || a.gate !== undefined) && !isOnTime(a) && !isImmediate(a.trigger);
-/** One of them has begun, and the next waits until it has ended. */
-const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
-  occurrencesWhere(
-    r,
-    "bot = ? AND automation = ? AND (state = 'running' OR (state = 'due' AND started_at IS NOT NULL))",
-    [bot, slug],
-  ).length > 0;
 const limitWords = (limit: LimitName | 'clock'): string =>
   `It waits for ${limit === 'clock' ? '' : 'room under '}${LIMITS[limit]}.`;
 

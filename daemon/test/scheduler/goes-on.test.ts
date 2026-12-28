@@ -121,7 +121,9 @@ test('goes_on.missed: the Mac was off over its time, and it is made up for once 
   lab.scripts.answer = () => report('Here it is.');
   // Each Friday at nine. It is Monday.
   await lab.make(automation({ name: 'Report', trigger: every('0 9 * * 5') }));
-  await lab.b.crash(() => Promise.resolve(lab.b.clock.set(17 * DAY)));
+  await lab.b.crash(() => {
+    lab.b.clock.set(17 * DAY);
+  });
   await lab.pass(5 * MINUTE, MINUTE);
   assert.equal(lab.scripts.seen.length, 1, 'two Fridays, one run');
   assert.deepEqual(lab.states(), ['coalesced', 'done']);

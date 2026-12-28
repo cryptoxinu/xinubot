@@ -53,7 +53,7 @@ const refuse = ({ x }: Waiting): void => {
 const ENDINGS: [string, (w: Waiting) => unknown, boolean, RegExp][] = [
   ['approved', ({ x }) => x.approve(newest(x)), true, /did it/],
   ['refused', refuse, false, /refused|said no|not allowed/i],
-  ['expired', ({ x }) => x.clock.advance(HOUR + 1), false, /expired|time/i],
+  ['expired', ({ x }) => x.clock.advance(7 * 24 * HOUR + 1), false, /expired|time/i],
   [
     'approved after a restart',
     async ({ x }) => {

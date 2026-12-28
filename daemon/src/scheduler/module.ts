@@ -313,7 +313,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       // A restore ends devices while nothing of this runs.
       lookAtLeft = () =>
         h.store.tx((t) => {
-          endOldHolds(p, t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
+          endOldHolds(t, holds, (s) => inForce(p, t, s)?.name ?? s.slug);
           pauseLeft(t, holds, p.clock.now());
         });
       h.extend('devices', (d) => {
@@ -397,6 +397,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
+    cancel: (runId, by) => h.port('engine').cancel(runId, by),
     firstCost: () => h.optional('firstCost'),
   };
 }

@@ -39,7 +39,9 @@ export function restsUntil(r: Reader, s: Pick<Stored, keyof AutomationId | 'fail
   const pause = pauseAfter(s.failures);
   if (pause === 0) return 0;
   const last = r
-    .prepare("SELECT max(ended_at) AS at FROM occurrences WHERE bot = ? AND automation = ? AND state = 'failed'")
+    .prepare(
+      "SELECT max(ended_at) AS at FROM occurrences WHERE bot = ? AND automation = ? AND state = 'failed'",
+    )
     .get([s.bot, s.slug])?.['at'];
   return typeof last === 'number' ? last + pause : 0;
 }
@@ -84,7 +86,7 @@ const MOST_NAMES = 5;
  * At a start: those holds end by themselves. Each automation waits for its next time, so nothing of the time it stood still
  * is made up for, and the owner is told once for all of them.
  */
-export function endOldHolds(p: Parts, t: Tx, h: StoredHolds, nameOf: (s: Stored) => string): void {
+export function endOldHolds(t: Tx, h: StoredHolds, nameOf: (s: Stored) => string): void {
   const freed: Stored[] = [];
   for (const s of automationsWhere(t, "holds <> '[]'")) {
     const over = s.holds.filter(({ cause }) => OVER.includes(cause));
