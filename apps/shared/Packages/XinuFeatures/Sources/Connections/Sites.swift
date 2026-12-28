@@ -23,9 +23,9 @@ struct AddSite: View {
       VStack(spacing: Space.ten) {
         TextField(text: $address, prompt: hint("shop.example")) { Text("Address of the site") }
           .plainEntry().entryLook().onSubmit { Task { await add(to: flow.spaces[0]) } }
-          .accessibilityIdentifier("site.address")
+          .accessibilityLabel("Address of the site").accessibilityIdentifier("site.address")
         TextField(text: $name, prompt: hint("Name, if you like")) { Text("Name, if you like") }
-          .entryLook().accessibilityIdentifier("site.name")
+          .entryLook().accessibilityLabel("Name, if you like").accessibilityIdentifier("site.name")
       }
       if let missing = flow.missing {
         Say(missing, font: Letters.second, colour: Tint.danger)

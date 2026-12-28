@@ -52,6 +52,8 @@ struct TalkingPage: View {
         sounding
       }
       .font(Letters.lead.medium).foregroundStyle(Tint.ink)
+      // One step larger, and "headphones" no longer fits into its pill: it would be broken before its last letter.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility4)
       Text(
         "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. \(TalkWords.overBluetooth) \(TalkWords.inEnglish)"
       )

@@ -161,23 +161,20 @@ import Testing
   {
     // Each of them is a way out of the guest, so another one needs a reason and a line here.
     let rules = running.profile(program: "/bin/x", data: "/y").split(separator: "\n")
-    #expect(
-      rules.filter { $0.contains("mach-lookup") } == [
-        "(allow mach-lookup (xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
-          + " (global-name \"com.apple.system.logger\")"
-          + " (global-name \"com.apple.system.notification_center\")"
-          + " (global-name \"com.apple.windowserver.active\")"
-          + " (global-name \"com.apple.CARenderServer\")"
-          + " (global-name \"com.apple.window_proxies\")"
-          + " (global-name \"com.apple.coreservices.launchservicesd\")"
-          + " (global-name \"com.apple.lsd.mapdb\") (global-name \"com.apple.fonts\")"
-          + " (global-name \"com.apple.FontObjectsServer\"))"
-      ])
-    #expect(
-      rules.filter { $0.contains("iokit") } == [
-        "(allow iokit-open (iokit-user-client-class \"IOSurfaceRootUserClient\")"
-          + " (iokit-user-client-class \"AGXDeviceUserClient\"))"
-      ])
+    let services: [String] = [
+      "com.apple.system.logger", "com.apple.system.notification_center",
+      "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
+      "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
+      "com.apple.FontObjectsServer",
+    ]
+    let names: String = services.map { " (global-name \"\($0)\")" }.joined()
+    let machine = "(xpc-service-name \"com.apple.Virtualization.VirtualMachine\")"
+    let lookups: [String] = rules.filter { $0.contains("mach-lookup") }.map(String.init)
+    #expect(lookups == ["(allow mach-lookup \(machine)\(names))"])
+    let clients: String = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
+      .map { " (iokit-user-client-class \"\($0)\")" }.joined()
+    let opened: [String] = rules.filter { $0.contains("iokit") }.map(String.init)
+    #expect(opened == ["(allow iokit-open\(clients))"])
   }
 
   @Test("the one that makes a guest opens nothing of the home folder and starts no other program")

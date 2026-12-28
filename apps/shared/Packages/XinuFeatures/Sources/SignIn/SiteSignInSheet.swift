@@ -84,7 +84,8 @@ struct SiteSignInParts {
       SiteFields(flow: flow, fields: flow.fields)
       if flow.canKeep {
         CheckLine(Text("Keep it in my vault for the next time"), isOn: $flow.keep)
-          .font(Letters.second).accessibilityIdentifier("site.keep")
+          .font(Letters.second).multilineTextAlignment(.leading)
+          .accessibilityIdentifier("site.keep")
       }
       time
     case .signature:
@@ -251,13 +252,14 @@ private struct SiteFields: View {
     case "username":
       // It can be read while it is typed, because a wrong letter is seen nowhere else. No voice says it aloud.
       TextField(text: $flow.username, prompt: hint("Email or name")) { Text("Email or name") }
-        .loginEntry(.username)
+        .loginEntry(.username).accessibilityLabel("Email or name")
         .accessibilityValue(flow.username.isEmpty ? Text("Empty") : Text("Filled in"))
     case "password":
       SecureField(text: $flow.password, prompt: hint("Password")) { Text("Password") }
-        .loginEntry(.password)
+        .loginEntry(.password).accessibilityLabel("Password")
     default:
-      SecureField(text: $flow.code, prompt: hint("Code")) { Text("Code") }.loginEntry(.code)
+      SecureField(text: $flow.code, prompt: hint("Code")) { Text("Code") }
+        .loginEntry(.code).accessibilityLabel("Code")
     }
   }
 
