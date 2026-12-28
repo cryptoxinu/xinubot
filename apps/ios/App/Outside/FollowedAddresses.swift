@@ -132,13 +132,17 @@ final class FollowedAddresses {
     let work = Task { [last] in
       if let last, last.pairing == pairing { await last.task.value }
       guard isCurrent(pairing), wanted() else { return }
-      await self.work(live(), mac, pairing)
+      await self.work(live(), mac, pairing, while: wanted)
     }
     last = (pairing, work)
     await work.value
   }
 
-  private func work(_ live: [Live], _ mac: Mac, _ pairing: Pairing) async {
+  // A retry can be superseded during either call. Keep its reply for this pairing, then check
+  // again before sending the next address.
+  private func work(
+    _ live: [Live], _ mac: Mac, _ pairing: Pairing, while wanted: @MainActor () -> Bool
+  ) async {
     for old in book(pairing).given {
       let isLive = live.contains { one in
         guard one.run == old.run else { return false }
@@ -146,8 +150,9 @@ final class FollowedAddresses {
         // Another tap on the same run may still be waiting for its own token.
         return one.id == old.activity
       }
-      guard isCurrent(pairing) else { return }
-      guard !isLive, (try? await mac.unfollow(old.token)) != nil else { continue }
+      if isLive { continue }
+      guard isCurrent(pairing), wanted() else { return }
+      guard (try? await mac.unfollow(old.token)) != nil else { continue }
       guard save(book(pairing).given.filter { $0.token != old.token }, for: pairing) else { return }
     }
     for one in live {
@@ -155,6 +160,7 @@ final class FollowedAddresses {
       let given = book(pairing).given
       let confirmed = Given(token: token, run: one.run, activity: one.id, isThere: true)
       if given.contains(confirmed) { continue }
+      guard isCurrent(pairing), wanted() else { return }
       let others = given.filter { $0.token != token }
       // A matching token on an owned activity identifies an older device-scoped registration.
       if given.contains(where: { $0.token == token && $0.run == one.run && $0.isThere }) {
