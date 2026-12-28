@@ -91,15 +91,16 @@ import Testing
     }
   }
 
-  /// The reader rests on one line all the while, so no step of theirs says that the page before is in its place.
+  /// A page of a few short rows leaves the reader near the top, and the next one comes at once. They rest on one line all
+  /// the while, so no step of theirs says that the page before is in its place.
   @Test(arguments: [false, true], [0, 1, 2])
   func pagesAndNewWordsMayComeTogether(rowsFirst: Bool, between: Int) {
     for seed in 1...12 {
       let talk = talk(seed)
       talk.tellsRowsFirst = rowsFirst
-      for page in 1...4 {
+      for page in 1...5 {
         expectStill(talk) {
-          talk.add(FakeTalk.page(page, Self.heights(seed + page * 7)))
+          talk.add(FakeTalk.page(page, page == 5 ? Self.heights(seed) : [40, 25, 60]))
           talk.append([.init(id: "at once \(page)", height: 400)])
         }
         for index in 0..<between {

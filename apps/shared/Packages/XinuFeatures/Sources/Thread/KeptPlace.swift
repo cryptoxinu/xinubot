@@ -102,13 +102,9 @@ import CoreGraphics
     }
     if isDue, grew >= 1 {
       let wasTold = isTold
-      (isDue, isTold) = (false, false)
+      (isDue, isTold, hasLanded, repairs) = (false, false, false, 0)
       let isFirst = !waits
-      // An earlier page has long been in its place, and nothing has moved since. This one begins anew.
-      if isHolding, isFirst, !wasTold, !hasNews, hasLanded, abs(rest) < 1 {
-        (isHolding, before, since) = (false, inView(), [:])
-      }
-      (hasLanded, repairs) = (false, 0)
+      // One that is still held goes on from where it began: both places are of the same moment.
       if !isHolding { (isHolding, start, left, moved) = (true, scroller.y, scroller.y, 0) }
       // The rows may have told of the page before the talk did.
       if isFirst, wasTold {
