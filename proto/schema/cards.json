@@ -27,7 +27,8 @@
         "reminder",
         "errand",
         "files",
-        "screen_help"
+        "screen_help",
+        "call"
       ]
     },
     "CardState": {
@@ -1674,6 +1675,118 @@
         { "$ref": "#/$defs/ErrandClose" }
       ]
     },
+    "CallStep": {
+      "description": "number: the owner says where they are reached. code: the code that went there is asked for. sheet: it can be signed. checking, calling: signed, and nothing can be added. over: outcome says how.",
+      "type": "string",
+      "enum": ["number", "code", "sheet", "checking", "calling", "over"]
+    },
+    "CallOutcome": {
+      "description": "not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.",
+      "type": "string",
+      "enum": ["done", "busy", "no_answer", "failed", "not_called", "closed", "unknown"]
+    },
+    "CallLookUps": {
+      "description": "What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "micro"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "micro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallCard": {
+      "description": "One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "step", "business", "number", "site", "asks", "lookUps"],
+      "properties": {
+        "callId": { "$ref": "common.json#/$defs/ActionId" },
+        "step": { "$ref": "#/$defs/CallStep" },
+        "business": { "type": "string", "maxLength": 120 },
+        "number": { "type": "string", "maxLength": 16 },
+        "site": { "description": "Whose page has the number.", "type": "string", "maxLength": 300 },
+        "asks": { "type": "string", "maxLength": 400 },
+        "ordered": { "description": "The owner's own words that asked for it.", "type": "string", "maxLength": 300 },
+        "sheet": { "$ref": "signing.json#/$defs/CallSheet" },
+        "lookUps": { "$ref": "#/$defs/CallLookUps" },
+        "changes": {
+          "description": "What is another now than on the sheet that was signed before.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "maxItems": 10
+        },
+        "callback": { "description": "Where the code went.", "type": "string", "maxLength": 16 },
+        "problem": { "type": "string", "maxLength": 300 },
+        "outcome": { "$ref": "#/$defs/CallOutcome" },
+        "said": { "description": "The note: what came of it, or why nothing was dialled.", "type": "string", "maxLength": 1000 },
+        "seconds": { "type": "integer", "minimum": 0 },
+        "costMicro": { "type": "integer", "minimum": 0 },
+        "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
+        "stopped": { "description": "This number is never called again.", "type": "boolean" }
+      }
+    },
+    "CallNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "number"],
+      "properties": {
+        "kind": { "const": "number" },
+        "name": { "type": "string", "maxLength": 60 },
+        "number": { "type": "string", "maxLength": 30 }
+      }
+    },
+    "CallCode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code"],
+      "properties": {
+        "kind": { "const": "code" },
+        "code": { "type": "string", "maxLength": 12 }
+      }
+    },
+    "CallOtherNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "other_number" } }
+    },
+    "CallAgain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "again" } }
+    },
+    "CallHangUp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "hang_up" } }
+    },
+    "CallNever": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "never" } }
+    },
+    "CallClose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "close" } }
+    },
+    "CallAnswer": {
+      "description": "number: who calls and where the owner is reached. never: this number is not to be called again, for good.",
+      "oneOf": [
+        { "$ref": "#/$defs/CallNumber" },
+        { "$ref": "#/$defs/CallCode" },
+        { "$ref": "#/$defs/CallOtherNumber" },
+        { "$ref": "#/$defs/CallAgain" },
+        { "$ref": "#/$defs/CallHangUp" },
+        { "$ref": "#/$defs/CallNever" },
+        { "$ref": "#/$defs/CallClose" }
+      ]
+    },
     "FileWhy": {
       "description": "Why a file was meant. `picked_before`: the owner chose it for words like these.",
       "type": "string",
@@ -1841,6 +1954,7 @@
     "reminder": { "$ref": "#/$defs/ReminderCard" },
     "errand": { "$ref": "#/$defs/ErrandCard" },
     "files": { "$ref": "#/$defs/FilesCard" },
-    "screen_help": { "$ref": "#/$defs/ScreenHelpCard" }
+    "screen_help": { "$ref": "#/$defs/ScreenHelpCard" },
+    "call": { "$ref": "#/$defs/CallCard" }
   }
 }

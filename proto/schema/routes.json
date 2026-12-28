@@ -6503,6 +6503,13 @@
       "query": { "$ref": "#/$defs/ErrandsQuery" },
       "response": { "$ref": "#/$defs/ErrandsAnswer" }
     },
+    "POST /calls/{id}/sign": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["call"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
     "GET /mandates": {
       "auth": "device",
       "mutation": false,

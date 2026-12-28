@@ -405,7 +405,7 @@ export class ProfileFolder {
 
 /** The number, the account and the exact start are those of one process, whatever program it runs by now. */
 const hasSameBirth = (a: Proc, b: Proc): boolean =>
-  identifiable(b) && sameProcess({ ...a, executable: b.executable }, b);
+  identifiable(b) && b.executable !== undefined && sameProcess({ ...a, executable: b.executable }, b);
 
 /** An answer about processes, for as long as there can be one of this launch. */
 function untilEmptied<T>(work: Promise<T>, launch: Launch | null): Promise<T> {

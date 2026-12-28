@@ -37,6 +37,7 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
   ern_: ['threadId', 'SELECT thread_id AS id FROM errands WHERE id = ?'],
   // `erl:<errand>:<rev>:<field>`
   'erl:': ['threadId', 'SELECT thread_id AS id FROM errands WHERE id = substr(?, 5, 30)'],
+  'cll:': ['threadId', 'SELECT thread_id AS id FROM calls WHERE action_id = substr(?, 5)'],
   vw_: ['threadId', 'SELECT thread_id AS id FROM views WHERE id = ?'],
   'vwr:': [
     'threadId',

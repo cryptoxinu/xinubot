@@ -12,9 +12,13 @@
   /// What the daemon of the demo saw, as one line for UI tests: `messages=3 decisions=1 …`. Nobody else asks for it.
   public struct DemoFacts: View {
     private let demo: Demo
+    /// Whether the files of the app are looked through for sound.
+    private let looksForSound: Bool
     @State private var line = ""
 
-    public init(_ demo: Demo) { self.demo = demo }
+    public init(_ demo: Demo, looksForSound: Bool = false) {
+      (self.demo, self.looksForSound) = (demo, looksForSound)
+    }
 
     public var body: some View {
       Text(verbatim: line).font(.caption2).foregroundStyle(.clear).lineLimit(1)
@@ -41,6 +45,7 @@
       let compared = await compare()
       let keys = demo.vault.state.withLock { Array($0.device.keys) }
       let present = try? demo.identities.identity()?.keys
+      let files = looksForSound ? await SoundFiles.look() : nil
       let facts: [(String, Int)] = [
         ("messages", owner.count), ("different", Set(owner.compactMap(\.clientOpId)).count),
         ("numbered", Self.numbered(owner)), ("waiting", await waiting()),
@@ -61,6 +66,7 @@
         ("signins", demo.connections.turn { $0.open == nil ? 0 : 1 }),
         ("faces", demo.vault.state.withLock { $0.prompts.count }),
         ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
+        ("sounds", files?.sounds.count ?? -1), ("files", files?.looked ?? -1),
       ]
       return facts.map { "\($0)=\($1)" }.joined(separator: " ")
     }

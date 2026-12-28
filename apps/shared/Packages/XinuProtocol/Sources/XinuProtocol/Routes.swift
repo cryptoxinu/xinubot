@@ -11941,6 +11941,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/errands", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/calls/{id}/sign", auth: .device, approvalKey: ["call"], mutation: true, transient: false),
     Route(method: "GET", path: "/mandates", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/mandates/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),

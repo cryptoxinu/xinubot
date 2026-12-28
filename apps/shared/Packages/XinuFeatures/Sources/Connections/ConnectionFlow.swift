@@ -21,6 +21,8 @@ final class ConnectionFlow {
     case key
     /// The tools of a connector, and what bots may do with each.
     case tools
+    /// Which bots may use the account of a site.
+    case bots
     /// The conversations of an account, and what bots may do in each.
     case conversations
     case notes
@@ -407,11 +409,14 @@ final class ConnectionFlow {
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
 
   /// A server that no list has. What the Mac refuses of it is said on the same page, so that nothing is typed twice.
-  func add(_ definition: JSONValue, named name: String?, to space: Slug) async {
+  func add(
+    _ definition: JSONValue, named name: String?, to space: Slug,
+    of service: String = AddByAddress.service
+  ) async {
     missing = nil
     await run {
       var body: JSONObject = [
-        "service": .string(AddByAddress.service), "space": .string(space), "definition": definition,
+        "service": .string(service), "space": .string(space), "definition": definition,
       ]
       if let name { body["label"] = .string(name) }
       do {
@@ -439,6 +444,16 @@ final class ConnectionFlow {
     guard let row, row.address != nil else { return }
     changing = row
     show(.service(AddByAddress.service))
+  }
+
+  /// The bots that may use the account of a site. Fewer of them count at once, and more take the owner's signature.
+  func allow(bots: [Slug]) async {
+    guard let key = row?.botsKey else { return }
+    await run {
+      try await self.sign([
+        PolicyNow.Item(kind: "thing_setting", key: key, value: .array(bots.map(JSONValue.string)))
+      ])
+    }
   }
 
   /// Without a key it is what waits for a signature of this connection.
@@ -581,6 +596,7 @@ final class ConnectionFlow {
   private func go(on row: ConnectionView) async throws {
     // Whatever waits for a signature comes before the sign-in that needs it.
     if row.pendingId != nil { return try await lookAtWhatWaits() }
+    if row.isSite { return try await openSite() }
     let service = model.service(of: row)
     switch row.next {
     // What macOS allows on the owner's own Mac is found out there, so nobody has to press "Check" first.
@@ -595,6 +611,7 @@ final class ConnectionFlow {
       }
     case .key: show(.key)
     case .resume: show(.detail)
+    // A page of a site is opened above. Nothing else is signed in there.
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
     // A choice of an earlier sheet is gone with it, so the owner signs in again.
     case .signIn, .choose, nil:
@@ -608,6 +625,7 @@ final class ConnectionFlow {
 
   private func signIn(_ id: AccountId?, use: OAuthStartRequest.Use?) async throws {
     guard let id, let service else { return }
+    if row?.isSite == true { return try await openSite() }
     last = (id, use)
     // The way back is open before anything starts (rule 5).
     let back = service.redirect == .loopback ? await Loopback.open(on: ports) : nil
@@ -648,6 +666,18 @@ final class ConnectionFlow {
     }
     settle(try await finish(fields))
   }
+
+  /// The Mac opens the page of the site, and the sheet that signs in there comes when this one is gone. The same page
+  /// comes back when it waits already.
+  private func openSite() async throws {
+    guard let id else { return }
+    show(.waiting)
+    let answer = try await host.openSite(id)
+    // The owner did not want to wait. The card is in the talk, and nothing opens by itself any more.
+    guard !isDone else { return }
+    settle(answer)
+  }
+  var isOpeningSite: Bool { page == .waiting && row?.isSite == true }
 
   private static func redirect(_ back: Loopback?) -> JSONObject {
     back.map { ["kind": .string("loopback"), "port": .integer(Int64($0.port))] }
@@ -745,8 +775,11 @@ final class ConnectionFlow {
     case .connected:
       guard let proof = answer.proof else { return row == nil ? close() : show(.detail) }
       show(.connected(account: proof.account, item: proof.item))
-    // The sheet for a page of a site takes this over.
-    case .onPage, .unknown: show(.detail)
+    case .onPage:
+      guard let card = answer.card, let site = answer.site, let id else { return show(.detail) }
+      after = SiteAsk(card: card, account: id, site: site).sheet
+      close()
+    case .unknown: show(.detail)
     }
   }
 
@@ -827,6 +860,10 @@ final class ConnectionFlow {
         let sentence = error is NotHeard ? ConnectionWords.notHeard : Words.problem(error)
         return show(.trouble(Trouble(sentence: sentence, act: row.map { _ in .tryAgain })))
       }
+      // Only the Mac knows why a page of a site cannot open now, and it says so in a sentence.
+      if row?.isSite == true, SiteWords.saidByTheMac.contains(reason), !body.message.isEmpty {
+        return show(.trouble(Trouble(sentence: body.message)))
+      }
       refused(reason, body.details ?? [:])
     }
     wanted = nil
@@ -863,6 +900,7 @@ final class ConnectionFlow {
   }
 
   func sentence(_ reason: String, _ details: JSONObject = [:]) -> String {
+    if row?.isSite == true, let own = SiteWords.connection(reason, name) { return own }
     let known = details["accountId"]?.text.flatMap { model.row($0) }
     var about = ConnectionWords.About(service: name)
     about.isOnMac = service?.signIn == .macPermission
@@ -899,7 +937,7 @@ final class ConnectionFlow {
     case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed": .tryNow
     case "no_server", "moved": row?.address == nil ? .remove : .changeAddress
     case "files_changed": .remove
-    case "key_missing", "key_rejected": .enterKey
+    case "key_missing", "key_rejected": row?.isSite == true ? .signIn : .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
     case "host_permission" where service?.signIn == .macPermission: .checkAgain
     case "not_supported", "not_available", "host_permission", "issuer_changed": nil

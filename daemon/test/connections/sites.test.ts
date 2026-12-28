@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ConnectionView, JsonObject, SignInAnswer, SignInCard } from '@xinu/proto';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { computerOf } from '../../src/browser/tabs.ts';
 import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { ConnectionReason } from '../../src/connections/types.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
@@ -504,7 +505,7 @@ test(
       assert.deepEqual(site, {
         ...{ label, address: addressOf(account), computer: 'cmp_browser_personal', tab, until: end },
       });
-      assert.equal(d.host.port('browserComputers').shown('cmp_browser_personal', tab)?.tab, tab);
+      assert.equal(d.host.port('browserComputers').shown(computerOf('personal'), tab)?.tab, tab);
       await done(card);
       const run = String(d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
       assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));

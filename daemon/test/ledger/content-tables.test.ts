@@ -74,6 +74,9 @@ const GOES: Record<string, Record<string, string>> = {
     errands: 'address purpose for_id origin proposed_by plan record outcome reference proof',
     errand_lines: 'label value source',
   },
+  'the calls to businesses (L97, their own rows in the list of L12)': {
+    ...{ calls: 'request sheet authority looked note', call_callbacks: 'name number' },
+  },
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
   },
