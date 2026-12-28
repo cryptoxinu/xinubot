@@ -85,18 +85,25 @@ function sinceOf(r: Reader, message: string, root: string): [works: string, done
 
 /**
  * Whether something has gone out by this message, in whichever work, or the same kind of act since it came by another yes of
- * theirs. Of an order with several things only the same one is used, where both say which they were.
+ * theirs. A different part is still available only under the same division into things. Otherwise "Red and Blue"
+ * and "Blue and Green" could each pass as unused. The order in which a model lists the quotations does not matter.
  */
 export function isUsed(c: Case, { id }: OwnersWords, part?: string): boolean {
+  const list = c.a.order?.content.toSorted();
   return c.t
     .prepare(
-      `SELECT facts ->> '$.order.message' AS message, facts ->> '$.order.part' AS part FROM actions
+      `SELECT facts ->> '$.order.message' AS message, facts ->> '$.order.part' AS part,
+              facts -> '$.order.content' AS content FROM actions
        WHERE id <> ?3 AND state IN ('dispatched', 'confirmed', 'unconfirmed')
          AND ((instr(facts, ?4) > 0 AND facts ->> '$.order.message' = ?4)
            OR (tool = ?5 AND operation = ?6 AND ${SINCE} AND ${OF_WORK}))`,
     )
     .all([...sinceOf(c.t, id, c.run.rootId), c.a.actionId ?? '', id, c.a.tool, c.a.operation])
-    .some((a) => part === undefined || a['message'] !== id || a['part'] === null || a['part'] === part);
+    .some((a) => {
+      if (part === undefined || a['message'] !== id || a['part'] === null || a['part'] === part) return true;
+      const earlier: unknown = JSON.parse(String(a['content']));
+      return !Array.isArray(earlier) || !sameJson(earlier.toSorted(), list);
+    });
 }
 
 /**
