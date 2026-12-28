@@ -130,6 +130,8 @@ export interface StoredFacts extends EffectFacts {
   order?: OrderRead;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /** The sign-in under which this send was prepared, including the revision of a suite's root account. */
+  sendSignIn?: string;
   /**
    * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
    * How the owner writes is then nothing private to whoever gets it.
@@ -262,6 +264,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.sendSignIn === undefined ? {} : { sendSignIn: p.sendSignIn }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),

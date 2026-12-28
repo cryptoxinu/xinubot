@@ -23,7 +23,7 @@ export const isReply = (target: JsonObject): boolean => target['replyTo'] !== un
 
 export async function factsOf(
   d: Draft,
-  account: { id: string; kind: AccountKind },
+  account: { id: string; kind: AccountKind; signIn: string },
   target: SendTarget,
   payload: Uint8Array,
 ): Promise<Omit<ProposedAction, 'runId' | 'stepId' | 'payload' | 'labels' | 'intentId'>> {
@@ -42,6 +42,7 @@ export async function factsOf(
     ...given,
     repliedTo,
     destination: given?.destination ?? null,
+    sendSignIn: account.signIn,
     draftHolds: untouched && grantMaySend(d) === null,
     // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.
     ...(untouched && neverQuoted(d) ? { ownVoice: d.voice } : {}),
