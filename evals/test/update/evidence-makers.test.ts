@@ -13,16 +13,15 @@ import {
   APP_NAMES,
   type App,
   BUILDS,
-  LOGS,
   PLACES,
   PROGRAMS,
   STAND_INS,
   TRIES,
 } from '../../update/evidence-lists.ts';
 import { type Known, type Run, makersOf, privateIn, signedAs } from '../../update/evidence-mac.ts';
-import { ourTree } from '../../update/evidence-tree.ts';
+import { ourTree, swiftParts } from '../../update/evidence-tree.ts';
 import { aboutOf, writeAll } from '../../update/evidence-write.ts';
-import { PREFIX, TEAM, stepsOf } from './evidence-fixture.ts';
+import { LOGS, PREFIX, TEAM, stepsOf } from './evidence-fixture.ts';
 
 const MACHO = Buffer.from('cffaedfe', 'hex');
 const COMMIT = 'c0'.repeat(20);
@@ -254,10 +253,10 @@ test('evidence_asked: the gates and the logs are those that GitHub names, and a 
         JSON.stringify({ check_runs: [{ ...one, app: { slug: 'x', id: 1 }, output: {} }] }),
       );
     };
-  const { logs } = (await logsSeen(ask(jobs), '77')) as { logs: Record<string, object> };
+  const { logs } = (await logsSeen(ask(jobs), '77', LOGS)) as { logs: Record<string, object> };
   assert.deepEqual(Object.keys(logs), [...LOGS]);
   assert.deepEqual(logs['host_app'], { steps: stepsOf(flow, 'host_app'), ended: true, findings: 0 });
-  await assert.rejects(logsSeen(ask(jobs.slice(1)), '77'), /the run has no job host_app_build/);
+  await assert.rejects(logsSeen(ask(jobs.slice(1)), '77', LOGS), /the run has no job host_app_build/);
 
   const { checks } = (await gatesSeen(ask([]), COMMIT)) as { checks: Record<string, object[]> };
   assert.deepEqual(checks['ci'], [
@@ -303,6 +302,30 @@ test('evidence_list: it names every package and part of this commit, each with a
     assert.ok(keys.has(`${name}@${version}`), name);
   const today = new Date().toISOString().slice(0, 10);
   assert.deepEqual(checkLicences(packages, ourTree.licenceExceptions(), today), []);
+});
+
+test('evidence_list: a part of others has its source and digest, and one that no lock file has is an error', (t) => {
+  for (const { name, source, digest } of ourTree.parts()) {
+    assert.match(source, /^https:\/\//, name);
+    assert.match(digest, /^[0-9a-f]{40}([0-9a-f]{24})?$/, name);
+  }
+  const root = scratch(t);
+  const url = 'https://example.com/one.git';
+  const manifest = (...lines: string[]): void =>
+    put(
+      join(root, 'apps/a/Package.swift'),
+      ['// .package(url: "https://example.com/not")', ...lines].join('\n'),
+    );
+  const wrong = (words: RegExp): void => assert.throws(() => swiftParts(root), words);
+  manifest(`.package(url: "${url}", exact: "1.0.0"),`);
+  wrong(/no Swift package is locked/);
+  const pin = { identity: 'one', location: url, state: { version: '1.0.0', revision: 'c1' } };
+  put(join(root, 'apps/a/Package.resolved'), JSON.stringify({ pins: [pin] }));
+  assert.deepEqual(swiftParts(root), [{ name: 'one', version: '1.0.0', source: url, digest: 'c1' }]);
+  manifest('.package(name: "two", url: "https://example.com/two.git", exact: "1.0.0"),');
+  wrong(/named and not locked/);
+  manifest('.binaryTarget(name: "Two", url: "https://example.com/two.zip", checksum: "d2"),');
+  wrong(/an archive that no list names/);
 });
 
 test('evidence_list: the sheet of the owner has the words that the check asks for', () => {

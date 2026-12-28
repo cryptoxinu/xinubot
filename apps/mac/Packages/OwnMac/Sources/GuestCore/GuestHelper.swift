@@ -1,6 +1,6 @@
 import Darwin
 import Foundation
-import HelperCore
+import HostLine
 import MacCore
 
 /// What the helper reads and does in the macOS around it.

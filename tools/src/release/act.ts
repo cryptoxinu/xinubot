@@ -7,7 +7,7 @@ import { keep } from './keep.ts';
 import type { Remote } from './remote.ts';
 import { refusals, repair } from './repair.ts';
 import { BUILD, PHONE, read, wanted } from './state.ts';
-import { type Step, branchOf, canLeave, decide, draftLine, tagOf } from './steps.ts';
+import { type Step, branchOf, decide, draftLine, isStuck, tagOf } from './steps.ts';
 
 export interface Desk {
   repo: string;
@@ -80,6 +80,8 @@ async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
         () => remote.run(PHONE, wanted.phone(step.version)),
         () => remote.start(PHONE, 'main', { tag: tagOf(step.version) }),
       );
+    case 'end':
+      return remote.end(tagOf(step.version));
     case 'wait':
     case 'refuse':
       return;
@@ -105,13 +107,16 @@ async function starts({ pause }: Desk, look: () => unknown, start: () => void): 
 
 /** Begins a repair of what is offered now. From there it goes on like any release. */
 export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
-  const { offered, underWay, used } = read(repo, remote);
+  const { offered, underWay, unproven, used } = read(repo, remote);
   const no = (...says: string[]): Said => ({ says: ['No repair can begin:', ...says], isRefused: true });
   if (offered === undefined) return no('- No version is offered yet, so there is nothing to repair.');
   const against = [
-    ...(underWay === undefined || canLeave(underWay)
+    ...(unproven === undefined
       ? []
-      : [`${underWay.version} is under way. Bring it to its end first.`]),
+      : [`${unproven.version} is published, not proven. Where it stands: pnpm release state`]),
+    ...(underWay === undefined || isStuck(underWay)
+      ? []
+      : [`${underWay.version} is under way. Offer it first, or let go of it: pnpm release anew.`]),
     ...refusals(repo, commits),
   ];
   if (against.length > 0) return no(...against.map((a) => `- ${a}`));
