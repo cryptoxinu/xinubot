@@ -16,14 +16,27 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
+const CLAUSE_END = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu;
+
 /** A contrast ends an exclusion. Keep the positive subject on either side of it. */
 function subjectPhrase(words: string): string {
-  const clause = words.split(/[;!?？\r\n]|[.,](?!\d)|\b(?:and|und)\b/iu, 1)[0]!;
+  const clause = words.split(CLAUSE_END, 1)[0]!;
   const modifier = /\b(?:excluding|including|without|except|minus|not|neither|ohne|nicht)\b/iu;
   return clause
-    .split(/\b(?:but|sondern)\b/iu)
+    .split(/[—–]|\s-\s|\b(?:but|sondern)\b/iu)
     .map((part) => part.split(modifier, 1)[0])
     .join(' ');
+}
+
+/** A lone trailing label can apply to a whole list. Two distinct labels give separate answers. */
+export function anotherField(fields: readonly Field[], before: string, between: string, after: string) {
+  const prefix = before.trimEnd().split(CLAUSE_END).at(-1) ?? '';
+  const first = fields.find((field) => labelOf(field).test(prefix));
+  const second = fields.find((field) => labelOf(field).test(between));
+  if (second) return second !== first;
+  if (!first) return false;
+  const suffix = subjectPhrase(after);
+  return fields.some((field) => field !== first && labelOf(field).test(suffix));
 }
 
 /** Only a correction about the same subject can continue an empty field. */
@@ -43,7 +56,7 @@ export function startsField(words: string, previous: Field | undefined, fields: 
   return false;
 }
 
-const COUNT_BEFORE = new RegExp(
+export const COUNT_BEFORE = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:\d+|${[...COUNT.keys()].join('|')})[\p{Zs}\t-]+$`,
   'iu',
 );

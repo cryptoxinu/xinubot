@@ -5,7 +5,7 @@ import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
-import { labelOf, numericText, prefixOf, startsField } from './labels.ts';
+import { COUNT_BEFORE, labelOf, numericText, prefixOf, startsField } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
 
@@ -28,12 +28,23 @@ interface ReplySpan {
   start: number;
   end: number;
   kind: 'label' | 'amount' | 'stop';
+  field?: TaskInput;
   counted?: boolean;
   priced?: boolean;
 }
 
 const QUESTION =
   /^\s*(?:\p{L}+n['’]t|is|are|was|were|do|does|did|can|could|would|should|will|may|might|shall|must|have|has|had|what|when|where|why|which|how|ist|sind|kann|können|wäre|wie)(?!\p{L})/iu;
+
+/** Look past counted modifiers ("for 2 passengers", "would 2 nights fit ...") to the field in question. */
+function asksAboutAnother(previous: ReplySpan[], current: ReplySpan[]): boolean {
+  const prior = previous.find((span) => span.field)?.field;
+  const named = current.find((span) => span.field && !span.counted)?.field;
+  if (prior && named) return prior !== named;
+  const type = prior?.type ?? (previous.some((span) => span.priced) ? 'money' : 'number');
+  if (named) return named.type !== type;
+  return type !== 'money' && current.some((span) => span.priced);
+}
 
 /** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
@@ -43,7 +54,9 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
-      spans.push({ start: match.index, end: match.index + match[0].length, kind: 'label' });
+      const counted = input.type === 'number' && COUNT_BEFORE.test(answer.slice(0, match.index));
+      const start = match.index;
+      spans.push({ start, end: start + match[0].length, kind: 'label', field: input, counted });
     }
   }
   const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
@@ -67,7 +80,7 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
   // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
   let question: number | undefined;
-  let subject: number | undefined;
+  let subject: { cut: number; spans: ReplySpan[] } | undefined;
   let clauseStart = 0;
   let first = 0;
   let index = 0;
@@ -80,23 +93,20 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     const clause = text.slice(clauseStart, m.index);
     const lead = QUESTION.exec(clause);
     if (question === undefined && lead) {
-      // A price can introduce its own question even without the full field name. A
-      // count inside a follow-up can describe the previous answer, even in first position.
       const body = clause.slice(lead[0].length).trimStart();
       const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
-      const head = first < index ? spans[first] : undefined;
-      const namesField = spans.slice(first, index).some((span) => span.kind === 'label');
-      const independent =
-        head && !head.counted && (head.priced || namesField || head.start === m.index - body.length);
-      question = !refersBack && independent ? cuts.length : (subject ?? cuts.length);
+      question =
+        subject && (refersBack || !asksAboutAnother(subject.spans, spans.slice(first, index)))
+          ? subject.cut
+          : cuts.length;
     }
-    if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject ?? cuts.length;
+    if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject?.cut ?? cuts.length;
     if (/^[.!?？;]/u.test(m[0])) question = undefined;
     const stop = spans[index]?.start === m.index;
     const next = spans[stop ? index + 1 : index];
     const atStart = next?.start === m.index + m[0].length;
     if (m[0].startsWith(',') && !stop && !atStart) {
-      if (first < index) subject ??= cuts.length;
+      if (first < index) subject ??= { cut: cuts.length, spans: spans.slice(first, index) };
     } else if (!/^\s+(?:and|und)\s+$/iu.test(m[0]) || atStart) subject = undefined;
     cuts.push(m);
     first = stop ? index + 1 : index;
