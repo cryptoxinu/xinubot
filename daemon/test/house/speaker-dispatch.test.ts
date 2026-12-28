@@ -104,7 +104,10 @@ test('daemon.speaker_dispatch: a follower swaps sides during a queued join', asy
   };
   const answer = await tap({ with: id(study) });
   assert.equal(hall.lead, study.ref);
-  assert.equal(kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')), false);
+  assert.equal(
+    kitchen.asked.some((a) => a.startsWith('SetAVTransportURI')),
+    false,
+  );
   assert.equal(answer?.result, 'refused');
   assert.match(answer.words ?? '', /group changed/);
 });

@@ -270,7 +270,7 @@ export class ByNear implements NearWay {
   }
 }
 
-function request(q: NearQuestion, what: NearAsk, address: string, on: string | undefined): Asked {
+function request(q: NearQuestion, what: NearAsk, address: string, on: Spot['interface']): Asked {
   const text = q.soap?.body ?? (q.json === undefined ? undefined : JSON.stringify(q.json));
   const said = text === undefined ? null : Buffer.from(text);
   const url = new URL(q.url);
