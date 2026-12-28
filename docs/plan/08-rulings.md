@@ -7050,8 +7050,8 @@ that keeps the list. The first import has gone through the folder by then and le
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
-6. A JSON file is read whole, up to its 20 MB, as no part of it means anything alone; one with an entry on each line is
-   read line by line, with a turn for the others in between. The shapes are those that public documents of such programs
+6. A JSON file is read whole, up to its 100 MB, and a long list in it is taken apart entry by entry; one with an entry on
+   each line is read line by line. Both leave a turn for the others in between (CHANGES 1760). The shapes are those that public documents of such programs
    show: a role or a sender, a text, a time. A shape that is none of them is `unsupported_format`.
 
 ## 31. More briefs, read against what is built (round B)

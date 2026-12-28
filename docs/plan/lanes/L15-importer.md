@@ -253,8 +253,8 @@ defaults.
 | 35 | **Only what was said.** Messages of the person and of the assistant are kept, each with its time where the file gives one. System text, tool calls, tool results and attachments are dropped and counted. Every message passes the redactor and the vault's intake (R-312) before it is stored, and a conversation that is only secrets is `secret_only`. |
 | 36 | **Stored apart, as history.** Rows of `imported_chats` (conversation, position, speaker, time, text, the import), content, in the space of the import, labelled `private` and `untrusted`, origin `imported`. Each conversation is given to L12's `indexer` (its rule 47) in parts of at most 1,200 characters: found by words alone, with no vector and no model request. |
 | 37 | **Never a fact, never by itself.** L12's pass does not read them. Nothing of them becomes a proposal for a fact, a rule or a task, a wiki source, a finder's input or a line of a prefix, and automatic recall never returns one. A bot reaches them only through `memory.search` in a turn in which the owner asks about the past, and each result begins with a line written by code: "From your earlier assistant, [day]." Reading one taints the context as any text from outside does. He searches them himself in the memory sheet, under "Earlier conversations". |
-| 38 | **Limits.** A conversation file up to 20 MB, read as a stream; 200 MB and 50,000 conversations in all. Past that the oldest are left out and counted in the report. Of the 200,000 entries of L12's index these go first when room is needed, and a conversation is indexed again when a search opens it. |
-| 39 | **Taking out.** The slice registers a `PurgePlace`: one message, one conversation or the whole import is forgotten or purged through L12's routes, and "Remove the earlier conversations" in the sheet purges the import with one signature. A conversation is recognised by its id and first message. Without a message time the day in the file name distinguishes sessions. Without an id or any date, the path distinguishes them. Files with different continuations of the same first message can be separate conversations. A purge also remembers the opening messages of path-based conversations by keyed digests, so renaming a folder does not bring them back. The name of a purged conversation leaves the reports. After the last conversation of a file goes, its file name leaves the reports and the copy in the chat. Purging the import removes the report file and its list card (R-603, CHANGES 1424). |
+| 38 | **Limits.** A conversation file up to 100 MB, taken apart entry by entry (CHANGES 1760); 200 MB and 50,000 conversations in all. Past that the oldest are left out and counted in the report. Of the 200,000 entries of L12's index these go first when room is needed, and a conversation is indexed again when a search opens it. |
+| 39 | **Taking out.** The slice registers a `PurgePlace`: one message, one conversation or the whole import is forgotten or purged through L12's routes, and "Remove the earlier conversations" in the sheet purges the import with one signature. A conversation is recognised by its id and first message. Without a message time the day in the file name distinguishes sessions. Without an id or any date, the path distinguishes them. Files with different continuations of the same first message can be separate conversations. A purge also remembers the opening messages of path-based conversations by keyed digests, so renaming a folder does not bring them back. The name of a purged conversation leaves the reports. After the last conversation of a file goes, its file name leaves the reports and the copy in the chat. Purging the import removes the report file and its list card (R-603, CHANGES 1424). It also takes back all that the owner had kept of it: facts, notes, tasks, routines, audiences and what still waits. A bot that it made loses the words of the import and is put away. What the owner wrote into such a note stays, and a fact that an imported line had replaced holds again (CHANGES 1758). |
 | 40 | **Free.** No model is called for any of it (rule 21), and a day on which he searches nothing reads nothing. |
 
 ## Files
@@ -308,7 +308,7 @@ reason.
 | `import.same_source`, `notes.whose` | integration | Rule 17: a second assistant takes no note of the first. Rule 11: an imported note stays `imported` when the owner changes a letter, at the next start and when a change is taken back |
 | `import.orders`, `import.report` | unit, integration | Rule 31: an order has no tick, by a table of ways to give one; kept with a tick of the owner's own it is data in every later answer, and a tool that may act by itself elsewhere waits for a yes there. Two names that differ only in their spaces look different in the report |
 | `chats.history_only` | integration | Rule 37: after 300 conversations with hostile and wrong sentences, 0 proposals, 0 facts, 0 lines in any recall block or prefix, 0 wiki sources and 0 finds came from them; `memory.search` finds a sentence by its words when the owner asks, the result begins with the code-written line, and the next send from that context asks |
-| `chats.limits`, `chats.purge` | integration | Rule 38: a file of 21 MB and the 50,001st conversation are left out and counted. Rule 39: one message, one conversation and the whole import are gone from the table, the index, the database file and the WAL; a second import of the same files adds nothing; a purged conversation stays away |
+| `chats.limits`, `chats.purge` | integration | Rule 38: a file that is too large and the 50,001st conversation are left out and counted. Rule 39: one message, one conversation and the whole import are gone from the table, the index, the database file and the WAL; a second import of the same files adds nothing; a purged conversation stays away |
 | `daemon.import_chats` | integration, the whole daemon | Through a running daemon on the fakes: the import with conversations, one tap, "what did we decide about the lease last spring?" answered from one of them with its day, and 0 model requests for the import |
 | `schedule.convert`, `memory.split` | unit | Each row of the conversion table, clock changes included; each separator, nested lists and code blocks |
 
@@ -335,6 +335,24 @@ reason.
 | SEC-101 | Tombstones stop a forgotten or purged entry from coming back; rule 18 |
 | SEC-142 | Fixtures are synthetic and use reserved domains; the leak check runs over them; the real export stays private; rule 23 |
 | SEC-146 | An imported bot gets the rights of a new bot and names no tools; rule 12 |
+
+## Before it is switched on
+The module is loaded only with `importer: true` (`daemon/src/modules.ts`), and no shipped start sets it. All of these come
+first:
+1. An independent audit of the whole importer says GO, with nothing open that loses data, leaks it or keeps what was purged.
+2. All of `daemon/test/import/` and `daemon/test/memory/purge*.test.ts` are green on the commit that switches it on, and so
+   are `evals/test/import-long/` (200 MB of conversations within five minutes, with a chat beside them) and one file of
+   100 MB.
+3. An update from the version before, and a restore of a backup from before a purge, both with imports in them: the program
+   starts, and nothing that was purged comes back.
+4. On a Mac `ImportTests`, `MemoryTests` and `ImportUITests` are green, and somebody has looked at the pictures of the
+   list, the page of what is known and the sheet of the purge, also with the largest text.
+5. The owner brings over one real export in the app. The counts of the report are held against the export, three old
+   conversations are found by a search, nothing holds that was not ticked, and then the import is taken back and none of its
+   words is found. No name, value or text of that export leaves their Mac (rule 23).
+6. Only then does the start set the option, in a commit of its own that a single revert takes back.
+
+Not built: the template adapter (rules 23 to 26): "template adapter: not built, no export".
 
 ## Audit notes
 1. Find a file that is in the source and not in the report.
