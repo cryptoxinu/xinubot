@@ -9,14 +9,14 @@ import type { WholeDaemon } from './whole-daemon.ts';
 export const asksFor = (address: string): string => `Fill in the form at ${address} for me.`;
 export const VALUES = { 'Full name': 'Robin Lark', 'Why do you write?': 'I like birds.' };
 
-const lastIn = (seen: Seen | undefined, name: string): string =>
+export const lastIn = (seen: Seen | undefined, name: string): string =>
   [
     ...JSON.stringify(seen?.blocks ?? [])
       .replaceAll('\\', '')
       // Of an earlier form with the same request the tool names the time next, and of this one what it is about.
       .matchAll(new RegExp(`"${name}":"([^"]+)"(?!,"at":)`, 'g')),
   ].at(-1)?.[1] ?? assert.fail(`the tool has not said ${name}`);
-const goes =
+export const goes =
   (op: string, more: (seen: Seen) => JsonObject = () => ({})) =>
   (seen: Seen): Turn =>
     finds('errand', op, { errandId: lastIn(seen, 'errandId'), ...more(seen) });
@@ -28,8 +28,9 @@ export const goesThrough = (address: string): ((seen: Seen) => Turn)[] => [
   () => says('That is how it stands.'),
 ];
 /** The same for a script that is played in its order. */
-export const turnsFor = (d: () => WholeDaemon, address: string): Turn[] =>
-  goesThrough(address).map((turn) => ({
+export const turnsFor = (d: () => WholeDaemon, address: string): Turn[] => inOrder(d, goesThrough(address));
+export const inOrder = (d: () => WholeDaemon, turns: readonly ((seen: Seen) => Turn)[]): Turn[] =>
+  turns.map((turn) => ({
     get events() {
       return turn(d().script.seen.at(-1) ?? assert.fail('nobody has asked')).events;
     },

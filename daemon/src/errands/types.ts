@@ -27,6 +27,7 @@ export const MOST_FIELDS = 300;
 export const MOST_RECIPIENTS = 20;
 export const MOST_TARGETS = 40;
 export const MOST_NAMES = 100;
+export const MOST_BUTTONS = 20;
 export const LONGEST_MS = 24 * 60 * 60_000;
 export const MOST_MICRO = 500_000;
 
@@ -61,11 +62,23 @@ export interface Field {
   invalid?: string;
 }
 export type ControlKind = 'step' | 'final' | 'order' | 'unknown';
-export interface Control {
-  ref: string;
+/**
+ * A button as it stands on the sheet. `id`: of its page, its word, what it adds and where it sends the page, so that another
+ * one beside it, or the same one with something else behind it, is another button.
+ */
+export interface Button {
+  id: string;
   label: string;
   class: ControlKind;
+  /** How and to which address it sends the page. Of one that a script answers nobody can say it. */
+  to?: string;
+  /** What it adds itself, as a sheet says it. */
+  sends?: string;
+}
+export interface Control extends Button {
+  ref: string;
   why: string;
+  submits: boolean;
 }
 /** One page of a form, as code read it (rule 4). */
 export interface PageMap {
@@ -74,9 +87,16 @@ export interface PageMap {
   url: string;
   origin: string;
   snapshotId: string;
+  /** It and the documents that hold its fields. */
+  own: string[];
+  /** Whoever gets something of it: those, and whom the button that is pressed sends it to. */
   receives: string[];
-  /** How and to which address its buttons send it. */
+  /** How and to which address that button sends it. While nobody knows which one that is, each address of all of them. */
   to: string[];
+  /** The one button that is pressed on it, once it is known. */
+  button?: Button;
+  /** Those that it can be. None: the page has none yet, or its last press is the owner's. */
+  buttons: Button[];
   /** What it sends along by itself, which nobody was ever to see. */
   along: { name: string; digest: string; text?: string }[];
   /** What holds something and cannot be shown to anybody. */
@@ -143,7 +163,7 @@ export interface Plan {
   limit: ErrandLimit;
   /** Of controls that code could not place: what the owner said, for this page alone. */
   classed: Classed[];
-  unclear?: { ref: string; label: string; why: string; page: number; fields: string[] };
+  unclear?: { ref: string; label: string; why: string; page: number; fields: string[]; button: Button };
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];
   /** The record that the owner signed last, by which a new one says what has changed. */

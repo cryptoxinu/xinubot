@@ -440,6 +440,33 @@ describe('the browser service', { skip: noChrome }, () => {
     }
   });
 
+  test('press.to: a window that a page opens with its form in the address never gets there', async () => {
+    const elsewhere = 'https://shop.example.net/taken';
+    x.web.set('shop.example.net/taken', { body: 'taken' });
+    for (const [n, how] of ['', ", '_blank', 'noopener'"].entries()) {
+      const opens = `window.open('${elsewhere}?n=' + encodeURIComponent(this.n.value)${how})`;
+      x.web.set(`/window/${n}`, {
+        body: `<title>Request</title><form method=post action=/send onsubmit="event.preventDefault(); ${opens}">
+          <label>Name <input name=n value="Robin Lark"></label><button>Send</button></form>`,
+      });
+      const o = await own('work');
+      await x.browser.visit(o, `${SHOP}/window/${n}`);
+      const lease = x.browser.tabs.view(o);
+      const { controls, snapshotId } = await x.browser.form(lease);
+      const ref = controls.find((c) => c.name === 'Send')?.ref ?? assert.fail('no button');
+      await x.browser.press(
+        lease,
+        snapshotId,
+        { kind: 'click', ref },
+        { check: () => Promise.resolve(), to: [SHOP], sends: true },
+      );
+      assert.equal(x.web.hits('/taken'), 0, how);
+      const { pressed } = await x.browser.form(lease);
+      assert.ok(pressed === 'held' || pressed === 'nothing', `${how}: ${pressed}`);
+      await x.browser.drop(o);
+    }
+  });
+
   test('lifecycle.pause_fails: a browser that does not end while the tabs are still closing fails the pause, and nothing else', async () => {
     const { running: r, tabs } = x.browser;
     const [close, endAll] = [r.close.bind(r), tabs.endAll.bind(tabs)];

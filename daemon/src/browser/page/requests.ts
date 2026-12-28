@@ -158,6 +158,19 @@ export class Finder {
     return this.#codes.some((c) => (/^[0-9a-f]+$/.test(c) ? small.includes(c) : plain.includes(c)));
   }
 }
-/** Whether an address has one of these values as a whole behind its question mark, as a form has that is sent so. */
-export const asks = (url: string, values: ReadonlySet<string>): boolean =>
-  [...(URL.parse(url)?.searchParams.values() ?? [])].some((v) => v !== '' && values.has(flat(v)));
+/** What an address says, piece by piece: the parts of its path, and the values behind its question mark. */
+const piecesOf = (url: string): string[] => {
+  const at = URL.parse(url);
+  if (at === null) return [];
+  return [...at.pathname.split('/').map(decoded), ...at.searchParams.values()]
+    .map(flat)
+    .filter((v) => v !== '');
+};
+/**
+ * Whether an address has one of these values in it, or the beginning of one: a page that goes on by itself does so with
+ * each key that is typed. What stands in the address of the page already says nothing.
+ */
+export function tells(url: string, values: ReadonlySet<string>, from: string): boolean {
+  const known = new Set(piecesOf(from));
+  return piecesOf(url).some((x) => !known.has(x) && [...values].some((v) => v.startsWith(x)));
+}

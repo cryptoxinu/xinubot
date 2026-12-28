@@ -411,6 +411,12 @@ export class Browser implements BrowserService {
     if (this.#frozen.has(o.space))
       throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
   }
+  /** The same for this one tab: whoever takes it waits for an act that is under way, which then does nothing more in it. */
+  #requireUntaken(o: OpenTab): void {
+    this.#requireFree(o);
+    if (o.hold !== null)
+      throw new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+  }
   async #identify(o: OpenTab, site: Site, page: PageView): Promise<void> {
     try {
       await this.sites.identify(site, page);
@@ -530,10 +536,10 @@ export class Browser implements BrowserService {
         // Once before the page is touched at all, and once more when the pointer is there.
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(id, act);
-          this.#requireFree(o);
+          this.#requireUntaken(o);
           await order.check(now, page);
           // The owner can have taken over while it was looked at.
-          this.#requireFree(o);
+          this.#requireUntaken(o);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()

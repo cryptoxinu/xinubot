@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  type Proc,
   familyOf,
   faultsIn,
   footprintIn,
   footprintOf,
+  identifiedBy,
   processesIn,
   socketsIn,
 } from '../../src/browser/chrome/system.ts';
@@ -43,6 +45,58 @@ test('chrome.family: the processes of one profile and no other', () => {
     processesIn('  100     1   100 Ss   Thu Dec 24 09:15:02 2026 /Apps/Chrome\nps: no memory'),
   );
   assert.throws(() => processesIn('  100     1   100 Ss   Thu Foo 99 09:15:02 2026 /Apps/Chrome'));
+});
+
+/** A Mac whose table and whose kernel say what a test wants, look by look. The last word of each stays. */
+function macOf(tables: readonly Proc[][], kernel: (pid: number, look: number) => Proc | null) {
+  const looks = { kernel: 0, table: 0 };
+  return {
+    looks,
+    table: () => Promise.resolve(tables[Math.min(looks.table++, tables.length - 1)] ?? []),
+    kernel(pids: readonly number[]) {
+      const look = looks.kernel++;
+      const row = (p: Proc | null) => p && [p.pid, p.pgid, p.ppid, 501, p.startedAt, 7, '/Apps/Chrome'];
+      return Promise.resolve(pids.map((pid) => row(kernel(pid, look))));
+    },
+  };
+}
+const proc = (pid: number, more: Partial<Proc> = {}): Proc => ({
+  ...{ pid, ppid: 1, pgid: 100, startedAt: 1000, command: '/Apps/Chrome' },
+  ...more,
+});
+const [MAIN, HELPER, TAB] = [proc(100), proc(101, { ppid: 100 }), proc(102, { ppid: 101 })];
+const pidsOf = (ps: readonly Proc[]): number[] => ps.map((p) => p.pid);
+
+test('chrome.identities: a process that ends while it is looked at does not make the look fail', async () => {
+  // The helper ends, and its child gets another parent.
+  const child = { ...TAB, ppid: 1 };
+  const mac = macOf([[MAIN, child]], (pid) => ({ 100: MAIN, 102: child })[pid] ?? null);
+  const found = await identifiedBy(mac, [MAIN, HELPER, TAB]);
+  assert.deepEqual(pidsOf(found), [100, 102]);
+  assert.deepEqual([found[1]?.ppid, found[1]?.uid, found[1]?.executable], [1, 501, '/Apps/Chrome']);
+  assert.deepEqual(mac.looks, { kernel: 2, table: 1 }, 'only what is open is looked at again');
+  // Its number belongs to another one now.
+  const other = { ...HELPER, startedAt: 2000 };
+  assert.deepEqual(
+    pidsOf(
+      await identifiedBy(
+        macOf([[MAIN, other]], (pid) => (pid === 100 ? MAIN : other)),
+        [MAIN, HELPER],
+      ),
+    ),
+    [100],
+  );
+});
+
+test('chrome.identities: a process that is there and that nobody can identify never counts as gone', async () => {
+  const late = macOf([[MAIN, HELPER]], (pid, look) => (pid === 100 ? MAIN : look < 3 ? null : HELPER));
+  assert.deepEqual(pidsOf(await identifiedBy(late, [MAIN, HELPER])), [100, 101]);
+  const never = macOf([[MAIN, HELPER]], (pid) => (pid === 100 ? MAIN : null));
+  await assert.rejects(identifiedBy(never, [MAIN, HELPER]), /incomplete process identities/);
+  // Nor when the Mac gives no whole table to compare it with.
+  const silent = { ...never, table: () => Promise.reject(new Error('/bin/ps gave no whole answer')) };
+  await assert.rejects(identifiedBy(silent, [MAIN, HELPER]), /no whole answer/);
+  assert.deepEqual(await identifiedBy(never, []), []);
 });
 
 test('launch.memory_sum: the memory of these processes and no others', () => {

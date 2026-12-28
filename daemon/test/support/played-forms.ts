@@ -6,9 +6,10 @@ import type {
   BrowserService,
   FormFacts,
   FormField,
+  Sent,
   TabLease,
 } from '../../src/browser/types.ts';
-import { XinuError } from '../../src/errors.ts';
+import { XinuError, withMore } from '../../src/errors.ts';
 
 export const FORMS = 'https://forms.example.com';
 /** What was sent to the form at `/lost` nobody can tell: no answer to it is seen. */
@@ -28,14 +29,50 @@ const [ASKS, SAYS, THANKS] = [
   'Thank you for your application. Reference number: AB-20417',
 ];
 
+const FREE: FormFacts['payment'] = {
+  ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, chargeWords: [] },
+  freeWords: ['free of charge'],
+};
 const ALONG: Readonly<Record<string, [name: string, text: string][]>> = {
   [KEEPS]: [['known', KEPT]],
   [KEYED]: [['access_key', MAILBOX]],
 };
 
+/** One page of a site that a test makes up. What it leaves out is as on every other form here. */
+export interface PlayedPage {
+  text: string;
+  /** `type`: `file` or `number`. What is typed can stand there in another way than it was typed. */
+  fields?: readonly { ref: string; label: string; type?: string; shows?: (typed: string) => string }[];
+  controls?: FormFacts['controls'];
+}
+export interface PlayedSite {
+  pages: readonly PlayedPage[];
+  /**
+   * Which page the press of this control leads to, and how the site answered it. Without a status nobody saw an answer.
+   * `wanted`: whom the page wanted to send it to instead. It was not let, and the site got nothing.
+   */
+  press(ref: string, page: number): { page: number; status?: number; wanted?: readonly string[] };
+  /** What becomes of each file, by how many there were before it. */
+  upload?(n: number): Sent;
+}
+export const THANKED: PlayedPage = { text: THANKS, fields: [], controls: [] };
+/** A button that sends its page to this address of the site. */
+export const sends = (
+  ref: string,
+  name: string,
+  to: string,
+  adds?: [name: string, value: string],
+): FormFacts['controls'][number] => ({
+  ...{ ref, name, class: 'write', submits: true, to: `POST ${FORMS}${to}` },
+  ...(adds === undefined ? {} : { sends: { name: adds[0], text: adds[1], digest: sha256Hex(adds[1]) } }),
+});
+
 interface Page {
   lease: TabLease;
   url: string;
+  /** Of a site that a test made up: the page that is open, and the answer to the last press. */
+  at: number;
+  answer: 'none' | 'unseen' | number | readonly string[];
   look: number;
   typed: Map<string, string>;
   /** Whatever the button did. */
@@ -47,15 +84,21 @@ type Played = Pick<
 >;
 export interface PlayedForms {
   /** What the site got, one entry for each time that the form was sent. */
-  sent: { url: string; values: string[] }[];
+  sent: { url: string; values: string[]; ref: string }[];
+  /** Each file that was given to it, by its field. */
+  files: { ref: string; sha256: string }[];
+  /** The tabs that were let go. */
+  unpinned: string[];
+  /** The site shows this page now, with this answer to the last press, wherever its address is open. */
+  shows(url: string, page: number, status: number): void;
   /** The part of the browser that the forms use, for a machine without Chrome. */
   browser: Played;
 }
 
 /** One form of two questions at every address of an invented site, as the browser would tell of it. */
-export function playedForms(): PlayedForms {
+export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): PlayedForms {
   const pages = new Map<string, Page>();
-  const sent: PlayedForms['sent'] = [];
+  const [sent, files, unpinned]: [PlayedForms['sent'], PlayedForms['files'], string[]] = [[], [], []];
   const at = ({ id }: TabLease): Page => {
     const page = pages.get(id);
     if (page === undefined) throw new XinuError('not_found', 'this tab is closed');
@@ -65,8 +108,43 @@ export function playedForms(): PlayedForms {
     ...{ ref, key: `${FORMS}//${name}//0`, frameOrigin: FORMS, label, tag: 'input', inputType: 'text' },
     ...{ required: true, visible: true, value },
   });
+  const pressedIn = ({ answer }: Page): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted'> =>
+    answer === 'none'
+      ? { pressed: 'nothing' }
+      : answer === 'unseen'
+        ? { pressed: 'unsure' }
+        : typeof answer !== 'number'
+          ? { pressed: 'held', strayed: URL.parse(answer[0] ?? '')?.host ?? '', wanted: [...answer] }
+          : { pressed: 'seen', lastRequest: { status: answer, method: 'POST' } };
+  const madeUp = (p: Page, site: PlayedSite): FormFacts => {
+    const { text, ...page } = site.pages[p.at] ?? { text: '' };
+    const controls = page.controls ?? [sends(SEND, 'Send application', '/sent')];
+    const fields = (
+      page.fields ?? [
+        { ref: NAME, label: 'Full name' },
+        { ref: WHY, label: 'Why do you write?' },
+      ]
+    ).map(({ ref, label, type = 'text', shows = (x: string) => x }) => ({
+      ...field(ref, label, label, shows(p.typed.get(ref) ?? '')),
+      inputType: type,
+    }));
+    const to = controls.map((c) => URL.parse(c.to?.replace('POST ', '') ?? '')?.origin ?? FORMS);
+    return {
+      ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields, controls },
+      ...{
+        sendsTo: [...new Set([FORMS, ...to])].sort(),
+        sendsAt: controls.flatMap((c) => c.to ?? []),
+        documents: [FORMS],
+        scripts: [],
+      },
+      ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
+      ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
+    };
+  };
   const factsOf = (p: Page): FormFacts => {
     p.look += 1;
+    const site = sites[p.url];
+    if (site !== undefined) return madeUp(p, site);
     const isLost = p.isSent && p.url === LOST;
     const text = p.isSent ? (isLost ? '' : THANKS) : `${SAYS}\n${ASKS}`;
     const fields = p.isSent
@@ -81,11 +159,8 @@ export function playedForms(): PlayedForms {
       ...{ sendsTo: [FORMS], sendsAt: [`POST ${p.url}/sent`], documents: [FORMS], scripts: [] },
       along: (ALONG[p.url] ?? []).map(([name, text]) => ({ name, text, digest: sha256Hex(text) })),
       ...{ loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
-      controls: p.isSent ? [] : [{ ref: SEND, name: 'Send application', class: 'write', submits: true }],
-      payment: {
-        ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, chargeWords: [] },
-        freeWords: ['free of charge'],
-      },
+      controls: p.isSent ? [] : [{ ...sends(SEND, 'Send application', ''), to: `POST ${p.url}/sent` }],
+      payment: FREE,
       money: moneyLines([text]),
       ...(!p.isSent
         ? { pressed: 'nothing' as const }
@@ -94,16 +169,30 @@ export function playedForms(): PlayedForms {
           : { pressed: 'seen' as const, lastRequest: { status: 200, method: 'POST' } }),
     };
   };
-  const does = (p: Page, act: BrowserAct): void => {
+  const does = (p: Page, act: BrowserAct, names: readonly string[]): { sent?: Sent } => {
+    const site = sites[p.url];
     if (act.kind === 'type') p.typed.set(act.ref, act.text);
-    else if (act.kind === 'click' && act.ref === SEND) {
-      p.isSent = true;
-      sent.push({ url: p.url, values: [...p.typed.values()] });
+    else if (act.kind === 'upload') {
+      p.typed.set(act.ref, names[0] ?? '');
+      files.push({ ref: act.ref, sha256: act.files[0] ?? '' });
+      return { sent: site?.upload?.(files.length - 1) ?? { is: 'nothing' } };
+    } else if (act.kind === 'click' && (act.ref === SEND || site !== undefined)) {
+      const led = site?.press(act.ref, p.at);
+      if (led?.wanted === undefined) sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
+      if (led === undefined) p.isSent = true;
+      else {
+        if (led.page !== p.at) p.typed = new Map();
+        Object.assign(p, { at: led.page, answer: led.wanted ?? led.status ?? 'unseen' });
+      }
     } else throw new Error(`nobody plays ${act.kind}`);
+    return {};
   };
   let n = 0;
   return {
-    sent,
+    ...{ sent, files, unpinned },
+    shows(url, page, status) {
+      for (const p of pages.values()) if (p.url === url) Object.assign(p, { at: page, answer: status });
+    },
     browser: {
       lease(runId, as, o = {}) {
         n += 1;
@@ -111,26 +200,31 @@ export function playedForms(): PlayedForms {
           ...{ id: `tab_${n}`, runId, space: o.space ?? 'personal', as, url: '', title: '' },
           ...{ pinned: false, expiresAt: Date.now() + 3_600_000 },
         };
-        pages.set(lease.id, { lease, url: '', look: 0, typed: new Map(), isSent: false });
+        pages.set(lease.id, {
+          ...{ lease, url: '', look: 0, typed: new Map(), isSent: false, at: 0, answer: 'none' },
+        });
         return Promise.resolve(lease);
       },
       release: ({ length }: string) => Promise.resolve(void length),
       open(l, url) {
-        Object.assign(at(l), { url, typed: new Map(), isSent: false });
+        Object.assign(at(l), { url, typed: new Map(), isSent: false, at: 0, answer: 'none' });
         return Promise.resolve({} as Awaited<ReturnType<Played['open']>>);
       },
       form: (l) => Promise.resolve(factsOf(at(l))),
       async press(l, _snapshotId, act, o) {
         const p = at(l);
-        // As the real one: before the act, and when the pointer is there.
-        for (let i = 0; i < 2; i++)
-          await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
-        does(p, act);
-        return {} as ActResult;
+        // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
+        try {
+          for (let i = 0; i < 2; i++)
+            await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
+        } catch (e) {
+          throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
+        }
+        return does(p, act, o.files?.map((f) => f.name) ?? []) as ActResult;
       },
       capture: () => Promise.reject(new XinuError('unsupported', 'nobody takes a picture here')),
       pin: () => undefined,
-      unpin: () => undefined,
+      unpin: (id) => void unpinned.push(id),
       letGo: () => Promise.resolve(),
     },
   };

@@ -129,8 +129,8 @@ export interface FormFacts {
   /** How and to which address each button that sends one sends its form. */
   sendsAt: string[];
   /**
-   * What the page sends along by fields that nobody was ever to see, and what its buttons add. `digest`: of the value.
-   * `text`: the value, when it is short enough to be compared with what the owner has signed.
+   * What the page sends along by fields that nobody was ever to see. `digest`: of the value. `text`: the value, when it is
+   * short enough to be compared with what the owner has signed. What a button adds stands beside that button.
    */
   along: { name: string; digest: string; text?: string }[];
   /** Why nobody can say what is sent, or whether it can be watched: it is the owner's. */
@@ -147,7 +147,15 @@ export interface FormFacts {
   /** Origins of the other scripts that are loaded in those documents. */
   scripts: string[];
   fields: FormField[];
-  controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
+  /** `to`: how and to which address this one sends its form. `sends`: what it adds itself, and only when it is the one pressed. */
+  controls: {
+    ref: string;
+    name: string;
+    class: ControlClass;
+    submits: boolean;
+    to?: string;
+    sends?: { name: string; digest: string; text?: string };
+  }[];
   payment: PaymentFacts;
   /** What stands there about money. */
   money: MoneyLines;
