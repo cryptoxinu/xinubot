@@ -56,21 +56,35 @@ const REFERENCE = new RegExp(
   `\\b(?:booking|reservation) confirmation\\b|\\b${DECISION} (?:number|code|id|link|receipt|pdf|file|document|form)\\b`,
   'giu',
 );
-// The recipient owns the request from “ask her to” or “ask Mira for” through the end of this part.
+// “Ask her to” can introduce several infinitives. “Ask Mira for” names just the thing requested.
 const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
-const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:to|for)\\b.*`, 'u');
+const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b`, 'u');
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
-const MINE = new RegExp(`\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}`, 'iu');
+const MINE = new RegExp(
+  `\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}|\\b${DECISION} from me\\b`,
+  'iu',
+);
+
+function ownerDecision(clause: string): boolean {
+  let toReader = false;
+  for (const item of clause.split(/,|\b(?:and|but|or|then)\b/iu)) {
+    const part = item.trim();
+    if (!part || (toReader && /^to\b/iu.test(part))) continue;
+    const request = TO_READER.exec(part);
+    if (ASSENT.test(part.slice(0, request?.index))) return true;
+    toReader = request?.[1] !== undefined;
+  }
+  return false;
+}
 
 function givesApproval(sentence: string): boolean {
   const words = sentence.replace(REFERENCE, ' ');
   if (MINE.test(words)) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
-  // A list item, a coordinated verb or a return to the first person can carry the owner's decision again.
+  // A break in the sentence or a return to the first person ends any request to the recipient.
   const rest = words.slice(giving.index + giving[0].length);
-  const parts = rest.split(/,|\b(?:and|but|or|then|i|my|me to|let me)\b/iu);
-  return parts.some((part) => ASSENT.test(part.replace(TO_READER, '')));
+  return rest.split(/[–—]|\s-+\s|\b(?:i|my|me to|let me)\b/iu).some(ownerDecision);
 }
 
 const LOOKS = [
