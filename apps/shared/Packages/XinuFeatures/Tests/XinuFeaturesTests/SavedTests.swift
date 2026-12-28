@@ -127,7 +127,8 @@ import XinuSync
   @Test func theChipLeadsToItsItem() {
     #expect(Catalog(registrations).hasSurface(VaultItemSurface.id))
     guard case .open(let surface, let parameters) = VaultItemSurface.open("itm_3") else {
-      return Issue.record("it opens nothing")
+      Issue.record("it opens nothing")
+      return
     }
     #expect(surface == VaultItemSurface.id && parameters == ["id": "itm_3"])
     #expect(VaultWords.field("longer") != VaultWords.field("password"))
