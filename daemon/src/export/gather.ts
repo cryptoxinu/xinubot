@@ -6,7 +6,9 @@ import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
+import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
+import { visibleBlocks } from '../vault/chip.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
@@ -105,6 +107,7 @@ export class Content {
   readonly counts: Counts;
   readonly leftOut: LeftOut[];
   readonly #r: Reader;
+  readonly #seen: Visibility;
   readonly #who: { space: string; device: string };
   readonly #left = new Map<LeftOutKind, number>();
   /** What the owner has had forgotten: its words are in no text of the export. */
@@ -126,6 +129,7 @@ export class Content {
     },
   ) {
     this.#r = r;
+    this.#seen = new Visibility(r, o.device);
     this.#who = { space: o.space, device: o.device };
     this.#blobs = o.blobs;
     this.#lost = o.lost ?? new Set();
@@ -251,7 +255,8 @@ export class Content {
     };
     const named: string[] = [];
     if (Number(m['hidden']) === 1) return this.#gone(id);
-    const blocks = JSON.parse(text(m['blocks'])) as MessageBlock[];
+    const stored = JSON.parse(text(m['blocks'])) as MessageBlock[];
+    const blocks = visibleBlocks(stored, (item, source = id) => this.#seen.standIn(item, source));
     const attached = blocks.flatMap((b) => (b.type === 'attachment' ? [b] : []));
     for (const b of blocks) {
       if (b.type === 'attachment') continue;
@@ -284,10 +289,11 @@ export class Content {
         const id = text(c['id']);
         const at = Number(c['created_at']);
         const card = {
+          id,
           ...{ kind: c['kind'], state: c['state'], body: JSON.parse(text(c['body'])) as unknown },
           ...(c['fallback'] === null ? {} : { fallback: c['fallback'] }),
         } as CardRecord;
-        const words = wordsOf(card);
+        const words = wordsOf(this.#seen.cardForDevice(card));
         if (words === null) return [];
         if (Number(c['mixed']) === 1) {
           this.#skip('other_spaces', id);

@@ -228,7 +228,7 @@ function sectionOf(t: Tx, i: Item, o: About): string | null {
   if (i.what === 'card.created') {
     const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([i.id]);
     const card = row === undefined ? null : shownCard(row);
-    const said = card !== null && o.seen.card(card) ? cardWords(card) : null;
+    const said = card !== null && o.seen.card(card) ? cardWords(o.seen.cardForDevice(card)) : null;
     return said === null ? null : `${head(said.title)}\n\n${said.words}`;
   }
   const m = t.prepare(MESSAGE).get([i.id]);

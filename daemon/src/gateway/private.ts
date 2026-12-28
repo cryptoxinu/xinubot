@@ -62,6 +62,24 @@ export class Visibility {
     return this.thread(c.threadId) && !this.#isKept(c as unknown as Json);
   }
 
+  /** Project the stored copy for this reader only. Undo still needs the original ranges on disk. */
+  cardForDevice(card: CardRecord): CardRecord {
+    if (card.kind === 'secret_form' && card.body.saved !== undefined) {
+      if (this.standIn(card.body.saved.item, card.id)) return card;
+      const body = { ...card.body };
+      delete body.saved;
+      return { ...card, body };
+    }
+    if (card.kind !== 'question') return card;
+    const { answer, answerRanges } = card.body;
+    if (answer === undefined || answerRanges === undefined) return card;
+    const [block] = visibleBlocks([{ type: 'text', text: answer, ranges: answerRanges }], (item) =>
+      this.standIn(item, card.id),
+    );
+    if (block?.type !== 'text' || block.ranges === undefined) return card;
+    return { ...card, body: { ...card.body, answer: block.text, answerRanges: block.ranges } };
+  }
+
   /** A notice about a device that was let in is for those that were there before it, and for no other (R-333). */
   #isKept(card: Json | undefined): boolean {
     const body = isObject(card) ? card['body'] : undefined;
@@ -181,6 +199,13 @@ export const hidden = (what: string): never => {
 /** An event as this device gets it: whole, or `withheld` under the same `seq`. */
 export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: string): Json {
   if (!v.event(e)) return { seq: e.seq, type: 'withheld', payload: {}, at: e.at };
+  if ((e.type === 'card.created' || e.type === 'card.updated') && isObject(e.payload)) {
+    const stored = e.payload['card'];
+    if (isObject(stored) && isObject(stored['body'])) {
+      const card = v.cardForDevice(stored as unknown as CardRecord);
+      return { ...e, payload: { ...e.payload, card: card as unknown as Json } };
+    }
+  }
   // On disk an owner event with a run id means Stop. Add the side run id only on the way to the apps,
   // for both live delivery and replay. Its original blocks stay in order with later edits.
   if (e.type === 'message.created' && e.threadId !== undefined && isObject(e.payload)) {

@@ -60,7 +60,10 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
     for (const id of ids) assert.ok(part.includes(id));
   }
   assert.ok(owner.at(-1)?.includes('Hemlock'));
-  assert.deepEqual(guest.map((s) => s.includes('Hemlock')), guest.map(() => false));
+  assert.deepEqual(
+    guest.map((s) => s.includes('Hemlock')),
+    guest.map(() => false),
+  );
   assert.deepEqual(
     guest.map((s) => [s.includes('Juniper'), s.includes('Spruce'), /Before .* after/u.test(s)]),
     guest.map(() => [false, false, true]),
