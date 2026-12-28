@@ -928,7 +928,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 40 | Voice memos | Should | On-device transcription arrives with push-to-talk | Lane L26: transcript follows the typed-text path |
 | 41 | Read a reply aloud | Should | On-device speech arrives with push-to-talk | Lane L26 |
 | 42 | Live voice chat | Later | Hands-free mode comes after push-to-talk; owner question 11 | None yet |
-| 43 | Phone calls made by a bot | Later, to businesses alone | One signature for each call; the program says what it is; nothing is recorded; a lawyer looks before the first real call | R-643, lane L97; after the voice lane |
+| 43 | Phone calls made by a bot | Built, switched off; to businesses alone | One signature for each call; the bot speaks as it writes, and the owner reads along and can take over; no sound is kept | R-643, R-697, lane L97; it waits for a phone service of the owner's |
 | 44 | Bot joins online meetings | Skip | Needs a meeting service | None |
 | 45 | Local meeting notes with consent | Later | Useful for fundraising after the core is stable | None yet |
 | 46 | Saved instructions per meeting | Later | Depends on row 45 | None yet |

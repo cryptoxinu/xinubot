@@ -218,7 +218,7 @@ Ends with the milestone "Extended".
 | L95d | Keep growing: the try-out on the host | in_audit | | lane/L95d-build | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | todo | | | | | | | | After L13b, L36a and L42c. Posts and replies as sends to the public (R-159). The auditor reads the brief before the first test is written. Whether the account is connected is question 25 of `01-product.md` |
-| L97 | Calls to businesses | todo | | | | | | | | After L26. R-643; brief `lanes/L97-calls-to-businesses.md`. Its first half, on a fake line, can come before L26. A lawyer looks before the first real call |
+| L97 | Calls to businesses | todo | | | | | | | | R-643, R-697, R-698; brief `lanes/L97-calls-to-businesses.md`. Built on a fake line with the real adapters switched off (CHANGES 1329, 2017 to 2024). Open: a phone service of the owner's, the listening test, the first real call |
 | L60a | The bot's Mac: the machine | open | | t3/own-mac-host-e11-l60a | | | | | | Begun beside E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
 
 ## Phase 6: reach

@@ -7840,12 +7840,12 @@ L42e builds and measures it; every lane holds it.
    hides that a program is at work. A technical refusal of a site ends that source for the run; the bot goes on with
    the others and says what happened. After three refusals in 7 days it says so once and asks whether to go on.
 5. **It writes for the owner, as the owner.** Told to deal with a support chat, a form or a mailbox, a bot writes in the
-   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message. A
-   phone call is the exception: there the program says what it is in its first sentence (R-643). It states only facts it
+   first person under the owner's name, in the voice for that reader, and adds no line about itself below a message. On
+   the telephone it speaks in the same way (R-697). It states only facts it
    was given or has read, and makes none up. Order numbers and what a desk asks to check who is speaking come from what it
    knows or from the vault, under the choice for that item. What is missing is asked of the owner while the chat stays
    open.
-6. **Asked outright whether a person or a program is writing** (on a phone call it says yes, R-643), the bot never denies
+6. **Asked outright whether a person or a program is writing** (on the telephone too, R-697), the bot never denies
    being a program and makes no claim of its own. The question goes to the owner at once, with a field for an answer that
    is sent as written, and "Take over" beside it. Until then the bot goes on with the matter. If the other side will not
    go on without an answer, it waits for the owner.
@@ -10323,6 +10323,7 @@ and restored, and the number is in no table, file, history of `home/` or log, wh
 the date under the new revision: nothing is stored), `health.no_reimport`, `health.restored`.
 
 **R-643. A bot may call a business, one signature for one call (W53).** Changes R-154, R-159 and points 5 and 6 of R-547.
+Points 8, 9 and 10, the end of point 6 and the lawyer's look before the first call are changed by R-697.
 Joining meetings stays out.
 
 What the law of the United States says, as read: an artificial voice needs the called person's consent beforehand for an
@@ -10384,8 +10385,7 @@ California's refused; so nothing is claimed about them here, and nothing rests o
     restore and no purge loses it. Calls go out inside the opening hours alone.
 12. **United States first.** Another country is opened after a look at its law.
 
-It is built on the voice lane (L26). **Before the first real call a lawyer looks at points 3, 4 and 8;** until then it
-runs against a fake line only. *Tests:* `call.each_signed`, `call.line_kind`, `call.us_only`, `call.called_side_pays`,
+It is built on the voice lane (L26). What the first real call waits for stands in R-697. *Tests:* `call.each_signed`, `call.line_kind`, `call.us_only`, `call.called_side_pays`,
 `call.proofs_age`, `call.same_facts` (looked up again at another time, with another page around the same facts: exactly
 one connected call and its note), `call.stale_sheet` (each fact of point 5 changed between the signature and the
 dialling: 0 calls), `call.callback_changed`, `call.once` (a kill at every step), `call.cut_off` (the daemon is killed in
@@ -10493,3 +10493,73 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-697. On the telephone the bot speaks as it writes, and the owner reads along and can take the call over at any
+moment.** Changes points 8, 9 and 10 of R-643, by point 9 below its point 2, its last paragraph, and the exception for phone calls in points 5 and 6
+of R-547. The rest of R-643 stays: businesses only, one signature for one call, once and never again by itself, both
+proofs, and every limit held by code outside the model. The wording and the legal risk of it are the owner's own
+decision of 2026-12-28.
+
+1. **The first words.** The bot speaks in the first person under the owner's name, as it writes (R-547, point 5): the
+   matter, then "The name is [name], my number is [number]", then that notes are taken. Code speaks them as they stand
+   on the signed sheet, before the model says a word. The voice does not bring up an assistant or a program, and does
+   not say that it calls for somebody. Everything it says has to be true: "The name is", never "I am" somebody.
+2. **Another opening is a setting.** "Automated call for [name]" instead of it is one tap on the page of calls; the
+   wording of point 1 is the default. What the rules of the phone service want of a call stands once, in one sentence,
+   on the sheet that connects the service. The signature there is the owner's choice, and nobody reminds them again.
+   Nothing is hidden from the service, nothing false is told to it at a registration, and none of its checks is got
+   round. When it closes the account the calls end, the owner is told once, and everything else goes on.
+3. **Asked outright whether a person or a machine is speaking, nobody claims to be a human being,** neither code nor
+   the model, and nobody denies being a machine. The owner is rung at once, with the text of the call open and one
+   button to take over; the other side hears "One moment, please". When nobody comes within about 20 seconds the bot
+   says that it will get back to them about that, says goodbye, and the owner has the number and how things stand.
+   Code reads what is asked, the model is the second reader, and code holds back every sentence that would claim or
+   deny it.
+4. **The owner reads along.** Both sides stand line by line on the iPhone and the Mac while the call runs, with what
+   is just being heard set apart, and what was agreed beside the line of the sheet that allows it. A lost connection
+   or a closed app leaves no gap and no line twice. The owner can whisper to the bot, hang up, or take the call over
+   at any moment and give it back, in the app or by telephone. The lock screen shows with whom the call is and how it
+   stands, and none of what is said.
+5. **No sound is ever kept,** here, at the phone service or at the voice, as far as each lets that be chosen. The text
+   is there while the call runs. Keeping it afterwards is a setting, off at first; then purge, export and backup reach
+   it like every other word. That notes are taken is said at the start of every call, as it concerns the other side;
+   it is no setting.
+6. **The signature decides what may be said and agreed to.** No list of words refuses a call. Secrets and the numbers
+   of cards and identities are never spoken, and a payment, a deposit or a contract that is not on the sheet is never
+   promised.
+7. **Silence is no "no".** When the answer to a dialling is lost, or the service cannot say what became of it, code
+   asks for the call by our own name of it until the longest call that was signed would be over, and hangs up whatever
+   shows. This replaces the last sentence of point 6 of R-643. "There is no such call" is believed after half a
+   minute.
+8. **An orderly stop says goodbye and hangs up.** No update begins while somebody is on the telephone. A call that was
+   broken off and one that a machine took are told as that, and never as one that went through or in which nobody was
+   spoken to.
+9. **An order in the open app is the signature** when everything on the sheet follows from the owner's own words,
+   under the lock and its rules. Anything beyond the words puts up the sheet.
+10. **A made voice only,** of the service or of the system, never one made after a person.
+
+The switch waits for four things: a phone service, a number, the signed limit a month, and the proof on the fake line.
+It does not wait for a lawyer. *What stays open in law is listed for the owner in the brief of L97.* *Tests:*
+`talk.*`, `says.*`, `voice.*`, `lines.*`, `call.followed*`, `call.stopped`, `call.shows_late`, `call.quiet`.
+
+**R-698. The bot answers the owner's telephone, once they have signed for it.** Changes point 2 of R-643 for calls
+that come in, and the row of R-159. It has a switch and a sheet of its own (`answering`), off at first.
+
+1. **The greeting** is "Hi, [name]'s phone, how can I help?", and that notes are taken. After that the manner of R-697
+   holds, with its points 3 to 6 and 10. It gives no reason why the owner is not there and does not say where they
+   are: nobody told it.
+2. **Whoever calls is a stranger,** also with a number and a name that are known: both can be made up. A caller gives
+   no orders. Codes, payments, purchases and changes to anything but an appointment are not to be had on this line,
+   and nothing about the owner is told.
+3. **What it can do:** take a message, promise a call back, offer free times that code has looked up, and make or move
+   an appointment inside what the sheet allows. The caller never hears when an appointment is; they have to name it
+   themselves to have it moved.
+4. **The owner on the line:** asked for them, asked outright who is speaking, or for an emergency or somebody who is
+   upset, the owner is rung at once.
+5. **Afterwards the owner has a short note** with everything that was promised, each with one tap that undoes it.
+   Somebody who sells or deceives is sent off politely, and that is one line.
+6. **What one call and one month may cost stands on the sheet,** and beyond it nobody is answered. Of a call that is
+   answered the longest time is kept here and not by the phone service, as Telnyx takes no such limit with an answer.
+   It is hung up at that time, and again at the next start if the Mac was gone meanwhile.
+
+*Tests:* `answer.*`, `lines.answered`, `lines.answering_closed`, `lines.stop`.
