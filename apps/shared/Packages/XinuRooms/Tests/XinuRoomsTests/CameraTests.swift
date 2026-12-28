@@ -49,7 +49,7 @@ import XinuSync
     #expect(look.picture != nil)
     host.show(HouseFrame(look: id, n: 2, sound: "AAAB"))
     try await eventually("it is heard") { speaker.played.count == 1 }
-    try await eventually("it waits to say that it is open") { clock.waits == [CameraLook.beat] }
+    try await eventually("it waits to say that it is open") { clock.waits.contains(CameraLook.beat) }
     clock.pass(CameraLook.beat)
     try await eventually("it has said it") { host.kepts == [id] }
     look.end()
@@ -82,10 +82,45 @@ import XinuSync
     let (host, part, look) = open()
     _ = try await shows(host, part, look)
     host.keeping = .notSent
-    try await eventually("it waits") { clock.waits == [CameraLook.beat] }
+    try await eventually("it waits") { clock.waits.contains(CameraLook.beat) }
     clock.pass(CameraLook.beat)
     try await eventually("it is over") { !look.isOn }
     #expect(look.picture == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func aPendingHeartbeatCannotKeepPictureOrSoundAlive(expired: Bool) async throws {
+    let (host, part, look) = open()
+    host.lookUntil = SampleHouse.evening + 4_000
+    host.holdsKeep = true
+    defer {
+      host.keepWait?.resume()
+      look.end()
+    }
+    let id = try await shows(host, part, look)
+    host.show(HouseFrame(look: id, n: 2, sound: "AAAB"))
+    try await eventually("the camera is heard") { speaker.played.count == 1 }
+    try await eventually("it waits") { clock.waits.contains(CameraLook.beat) }
+    clock.pass(CameraLook.beat)
+    try await eventually("the heartbeat is outstanding") { host.keepWait != nil }
+    if expired {
+      try await eventually("the returned deadline is armed") { clock.waits.contains(.seconds(4)) }
+      clock.pass(.seconds(4))
+    } else {
+      host.feed.endLooks()
+    }
+    try await eventually("the look ends without a reply") { !look.isOn }
+    #expect(look.picture == nil && speaker.stops == 1)
+    #expect(look.state == CameraLook.state(after: expired ? .time : .unseen))
+    #expect(host.kepts == [id])
+  }
+
+  @Test func anAlreadyExpiredAnswerEndsAtOnce() async throws {
+    let (host, part, look) = open()
+    host.lookUntil = SampleHouse.evening
+    look.begin(part)
+    try await eventually("it is over") { look.state == CameraLook.state(after: .time) }
+    #expect(look.picture == nil && speaker.stops == 1 && host.kepts.isEmpty)
   }
 
   @Test func whatIsRefusedSaysWhy() async throws {
