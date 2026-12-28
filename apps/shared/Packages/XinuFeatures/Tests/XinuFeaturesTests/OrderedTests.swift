@@ -6,6 +6,7 @@ import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuStore
+import XinuVerify
 
 @testable import XinuFeatures
 @testable import XinuSync
@@ -106,6 +107,37 @@ import XinuStore
     #expect(model.sought == nil)
     model.seek(OwnersOrder(action: "act_2", at: 1, text: "", message: nil, back: 0))
     #expect(model.sought == nil, "a message that is gone leads nowhere")
+  }
+
+  @Test func aTapReachesAnOrderSeveralPagesBack() async throws {
+    let (demo, id, model) = try await talk()
+    let start = Date(timeIntervalSinceNow: -180)
+    let asked = MessageRecord(
+      id: await demo.daemon.id("msg", at: start), threadId: id, role: .owner, source: .owner,
+      blocks: [.text(TextBlock(text: "First"))], clientOpId: UUID().uuidString.lowercased(),
+      origin: .owner, createdAt: start.millis)
+    await demo.daemon.turn { daemon in
+      daemon.add(message: asked)
+      for index in 1...120 {
+        let date = start + Double(index)
+        daemon.add(
+          message: MessageRecord(
+            id: daemon.id("msg", at: date), threadId: id, role: .bot, source: .bot,
+            blocks: [.text(TextBlock(text: "Answer"))], origin: .agent, createdAt: date.millis))
+      }
+    }
+    await demo.daemon.append(done(by: asked.id), in: id)
+    let follow = Task { await model.follow() }
+    defer { follow.cancel() }
+    try await eventually("the order is shown") { says(model) }
+    let order = try #require(model.content.orders.first { $0.message?.id == asked.id })
+    #expect(!model.stored.contains(asked.id))
+    model.seek(order)
+    try await eventually("the jump is ready") { model.sought != nil }
+    let hit = try #require(model.sought)
+    #expect(hit.row == asked.clientOpId)
+    #expect(hit.back == 121)
+    #expect(model.items.contains { $0.id == hit.row })
   }
 
   nonisolated private static let sizes: [DynamicTypeSize] =

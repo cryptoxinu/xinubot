@@ -236,6 +236,7 @@ import XinuProtocol
     try await store.apply([event(5, .purgeApplied(purge), in: nil)])
     let after = try await store.thread(thread).orders
     #expect(after.map(\.text) == ["You ordered this"] && after.first?.message == nil)
+    #expect(try await store.messagesBack(to: id, in: thread) == 0)
   }
 
   /// Every part of long work comes with its thread, and a wait says until when.
@@ -408,6 +409,37 @@ import XinuProtocol
     // The whole thread is read once more, and beside it a page and a message.
     #expect(steps.take() < whole + 10_000)
     #expect(cache.decodes.withLock { $0 } == known + 1)
+  }
+
+  /// The order stays linked even when its message is thousands of rows above the page.
+  @Test func anOldOrderKeepsTheLastPageBounded() async throws {
+    let first = message(1, "First", role: .owner)
+    let by = OrderedBy(messageId: first.id, text: "Ordered")
+    let act = ActionStateChanged(actionId: ulid("act", 2), state: .confirmed, ordered: by)
+    try await store.apply([
+      event(1, .messageCreated(MessageCreated(message: first))), event(2, .actionState(act)),
+    ])
+    try await store.apply((3...10_001).map { said($0) })
+    let link = try await store.link()
+    let steps = try await store.countSteps()
+    let page = try await store.thread(thread, limit: 60)
+    #expect(steps.take() < 5_000)
+    #expect(page.more && page.messages.count == 60)
+    #expect(page.orders.compactMap(\.message) == [first])
+    #expect(try await store.link() == link)
+
+    let cache = ThreadCache()
+    var pages = store.observeThread(thread, limit: 60, cache: cache).makeAsyncIterator()
+    #expect(await pages.next() == page)
+    #expect(steps.take() < 5_000)
+    let known = cache.decodes.withLock { $0 }
+    try await store.apply([said(10_002)])
+    let later = try #require(await pages.next())
+    #expect(steps.take() < 5_000)
+    #expect(later.messages.last?.id == ulid("msg", 10_002))
+    #expect(later.orders.compactMap(\.message) == [first])
+    #expect(cache.decodes.withLock { $0 } == known + 1)
+    #expect(try await store.messagesBack(to: first.id, in: thread) == 10_001)
   }
 
   /// A ping comes every fifteen seconds and changes nothing that the list of the bots shows.

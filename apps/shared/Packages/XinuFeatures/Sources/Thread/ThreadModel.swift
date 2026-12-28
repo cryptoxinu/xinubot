@@ -27,8 +27,12 @@ public final class ThreadModel {
   var models: ModelPickerAnswer?
   var changingStrong = false
   private(set) var latestOffer: MessageId?
-  /// The message that a tap goes to, until the owner has seen which one it is.
-  private(set) var sought: TalkFind.Hit?
+  /// Start scrolling only once the page with the requested row has arrived.
+  var sought: TalkFind.Hit? {
+    guard let destination, stored.contains(destination.message) else { return nil }
+    return destination.hit
+  }
+  private var destination: (message: MessageId, hit: TalkFind.Hit)?
   @ObservationIgnored private var soughtBefore = 0
   private(set) var isLoaded = false
   var hasSecondOpinion = false
@@ -168,13 +172,32 @@ public final class ThreadModel {
 
   /// Goes to the message that ordered an act.
   func seek(_ order: OwnersOrder) {
-    guard let message = order.message else { return }
-    soughtBefore += 1
-    sought = TalkFind.Hit(
-      row: TimelineRow.message(message).id, back: order.back, step: soughtBefore)
+    guard let message = order.message, message.threadId == id else { return }
+    endSeeking()
+    let step = soughtBefore
+    func go(_ back: Int) {
+      guard step == soughtBefore, back > 0 else { return }
+      reach(back: back)
+      let hit = TalkFind.Hit(row: TimelineRow.message(message).id, back: back, step: step)
+      destination = (message.id, hit)
+    }
+    if let back = order.back {
+      go(back)
+    } else {
+      Task {
+        do {
+          go(try await workspace.store.messagesBack(to: message.id, in: id))
+        } catch {
+          if step == soughtBefore { composer.problem = Words.problem(error) }
+        }
+      }
+    }
   }
 
-  func endSeeking() { sought = nil }
+  func endSeeking() {
+    soughtBefore += 1
+    destination = nil
+  }
 
   private func fetchOlder() async -> Bool {
     guard workspace.link.isLive else { return false }

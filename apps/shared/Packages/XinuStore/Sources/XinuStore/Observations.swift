@@ -110,10 +110,11 @@ public struct OwnersOrder: Sendable, Equatable {
   public let text: String
   /// Nil when it is not on this device, or not any more.
   public let message: MessageRecord?
-  /// So many messages from that one to the end of the talk.
-  public let back: Int
+  /// Messages from that one to the end, zero when gone. Beyond the page and its lookahead,
+  /// nil until the caller asks the store on a tap.
+  public let back: Int?
 
-  public init(action: ActionId, at: Millis, text: String, message: MessageRecord?, back: Int) {
+  public init(action: ActionId, at: Millis, text: String, message: MessageRecord?, back: Int?) {
     (self.action, self.at, self.text, self.message, self.back) = (action, at, text, message, back)
   }
 }
@@ -264,6 +265,19 @@ extension Store {
 
   public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
     try await db.read { try content(id, limit: limit, $0) }
+  }
+
+  /// Only a jump to an older order needs to count past the page. A message removed since
+  /// the tap or belonging to another thread gives zero.
+  public func messagesBack(to message: MessageId, in thread: ThreadId) async throws -> Int {
+    try await db.read { db in
+      try Int.fetchOne(
+        db,
+        sql: """
+          SELECT count(*) FROM messages WHERE thread_id = ?1 AND position >= (
+            SELECT position FROM messages WHERE id = ?2 AND thread_id = ?1)
+          """, arguments: [thread, message]) ?? 0
+    }
   }
 
   public func card(_ id: CardId) async throws -> CardRecord? {
@@ -542,7 +556,7 @@ private func content(
     WHERE thread_id = ? AND type = 'run.leg' AND json IS NOT NULL ORDER BY seq DESC LIMIT \(mostLegs)
     """, [id])
   content.legs = legs.reversed()
-  content.orders = try orders(id, db, cache)
+  content.orders = try orders(id, newest: messages, db, cache)
   if !notes.isEmpty {
     content.notes = try rows(
       """
@@ -561,32 +575,39 @@ private let mostLegs = 200
 /// An act has up to four events, so these are the last hundred or more. Each has to be opened to see what it says.
 private let mostActEvents = 400
 
-private func orders(_ id: ThreadId, _ db: Database, _ cache: ThreadCache) throws -> [OwnersOrder] {
+private func orders(
+  _ id: ThreadId, newest: [MessageRecord], _ db: Database, _ cache: ThreadCache
+) throws -> [OwnersOrder] {
   let done: [EventFrame] = try Row.fetchAll(
     db,
     sql: """
-      SELECT 'event ' || seq AS id, json FROM (
-        SELECT seq, opened(json) AS json FROM events
+      SELECT 'event ' || seq AS id, decoded FROM (
+        SELECT seq, opened(json) AS decoded FROM events
         WHERE thread_id = ? AND type = 'action.state' AND json IS NOT NULL
         ORDER BY seq DESC LIMIT \(mostActEvents))
-      WHERE json ->> '$.payload.state' = 'confirmed' AND json ->> '$.payload.ordered.text' IS NOT NULL
+      WHERE decoded ->> '$.payload.state' = 'confirmed'
+        AND decoded ->> '$.payload.ordered.text' IS NOT NULL
       ORDER BY seq
       """, arguments: [id]
-  ).map { try cache.record($0["id"], $0["json"]) }
+  ).map { try cache.record($0["id"], $0["decoded"]) }
+  guard !done.isEmpty else { return [] }
+  // The page query already read one extra message to decide whether there is more.
+  var offsets: [MessageId: Int] = [:]
+  for (index, message) in newest.enumerated() { offsets[message.id] = index }
   return try done.compactMap { event in
     guard case .actionState(let act) = event.payload, let ordered = act.ordered else { return nil }
+    if let index = offsets[ordered.messageId] {
+      return OwnersOrder(
+        action: act.actionId, at: event.at, text: ordered.text, message: newest[index],
+        back: index + 1)
+    }
     let message: MessageRecord? = try Row.fetchOne(
       db, sql: "SELECT id, opened(json) AS json FROM messages WHERE id = ? AND thread_id = ?",
       arguments: [ordered.messageId, id]
     ).map { try cache.record($0["id"], $0["json"]) }
-    let back =
-      try message.map {
-        try Int.fetchOne(
-          db, sql: "SELECT count(*) FROM messages WHERE thread_id = ? AND position >= ?",
-          arguments: [id, position($0.id)]) ?? 0
-      } ?? 0
     return OwnersOrder(
-      action: act.actionId, at: event.at, text: ordered.text, message: message, back: back)
+      action: act.actionId, at: event.at, text: ordered.text, message: message,
+      back: message == nil ? 0 : nil)
   }
 }
 
