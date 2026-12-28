@@ -255,23 +255,20 @@ function targetIn(before: Json, thread: ThreadRef, to: readonly Recipient[]): Js
  * Whether the newest message there is what the owner has typed on the card of that question. It answers that alone, so the
  * bot may go on with its own.
  */
-export function isTypedThere(
-  r: Reader,
-  drafts: StoredDrafts,
-  thread: ThreadRef,
-  newest: Excerpt['newest'],
-): boolean {
+export function isTypedThere(r: Reader, thread: ThreadRef, newest: Excerpt['newest']): boolean {
   if (!newest.own) return false;
   const row = r
     .prepare(
-      `SELECT id FROM drafts WHERE account_id = ? AND state IN ('sent', 'sending')
-         AND context ->> '$.ownAnswer.place' = ? ORDER BY rowid DESC LIMIT 1`,
+      `SELECT k.body ->> 'text' AS text FROM drafts d JOIN cards k ON k.id = d.card_id
+       WHERE d.account_id = ? AND d.state IN ('sent', 'sending') AND d.context ->> '$.ownAnswer.place' = ?
+       ORDER BY d.rowid DESC LIMIT 1`,
     )
     .get([thread.account, placeOf(thread)]);
-  if (row === undefined) return false;
+  // Its words can be purged by now.
+  if (typeof row?.['text'] !== 'string') return false;
   // A mail breaks its lines anew.
   const inOne = (text: string): string => text.replace(/\s+/g, ' ').trim();
-  return inOne(newest.text) === inOne(drafts.textOf(r, drafts.read(r, String(row['id']))));
+  return inOne(newest.text) === inOne(row['text']);
 }
 /** Answers that a stop has kept from going. */
 export const answersDue = (r: Reader): string[] =>

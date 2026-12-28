@@ -399,7 +399,7 @@ export class Pipeline {
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
     const isAfterOwn =
       excerpt?.newest.own === true &&
-      !(a.thread !== undefined && isTypedThere(t, drafts, a.thread, excerpt.newest));
+      !(a.thread !== undefined && isTypedThere(t, a.thread, excerpt.newest));
     const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
@@ -675,8 +675,7 @@ export class Pipeline {
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
       const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
       const { asks, isRead } = askedSince(there.context, excerpt, waiting);
-      const isTyped =
-        thread !== undefined && excerpt != null && isTypedThere(t, drafts, thread, excerpt.newest);
+      const isTyped = thread !== undefined && excerpt != null && isTypedThere(t, thread, excerpt.newest);
       const rest = isTyped ? without(read, 'afterOwn') : read;
       const context = { ...without(rest, 'asksWho', 'askedIn', 'unread'), ...asks };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
