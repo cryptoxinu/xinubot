@@ -344,10 +344,11 @@ describe('the browser service', { skip: noChrome }, () => {
   });
 
   test('lifecycle.pause_in_page: a pause ends also when the library forgets the page that it was to open', async () => {
-    // One with the pages of nobody, and one with those of the profile.
+    // One with the pages of nobody, and one with those of an account, which has a profile of its own.
     const club = { account: x.site('club', 'shop.example.com') };
     for (const as of ['public', club] as const) {
-      const { profile } = await x.browser.running.need('work');
+      const key = as === 'public' ? 'work' : `work/${as.account}`;
+      const { profile } = await x.browser.running.need(key);
       const asked = Promise.withResolvers<void>();
       const forgets = (c: BrowserContext): BrowserContext => {
         c.newPage = () => {

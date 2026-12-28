@@ -1,4 +1,5 @@
 import type { Browser } from '../../browser/service.ts';
+import type { NamedAccount } from '../../browser/new-site.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
@@ -67,17 +68,20 @@ export function signInTool(p: SignInParts): Tool {
       .filter((o) => o.as !== 'public' && o.as.account === account);
     if (open !== undefined && browser.challenges.isWaiting(open.id)) {
       if (!(await browser.challenges.look(open.id, { asked: 'run' })))
-        return waits(open, site, browser.challenges.signIn(open, account), ctx);
+        return waits(open, site, browser.challenges.signIn(open, site), ctx);
       await browser.signedIn(open);
       return answer({ ok: true, how: 'owner' }, open);
     }
     if (open !== undefined) await browser.drop(open);
+    await browser.doorOver(account, signal);
     const tab = await browser.take({ runId, space, as: { account }, signingIn: true }, { signal });
     try {
       if (await browser.isSignedIn(tab, site, signal))
         return answer({ ok: true, how: 'already_signed_in' }, tab);
       // Code sends a login once in a run, whatever the bot asks for (L18, rule 27). After that it is the owner's own turn.
       const tried = `${runId} ${account}`;
+      // From here on nobody counts as signed in there, also when a way of code comes before the owner's hand.
+      if (p.tiers().length > 0) browser.sites.begins(account);
       const isOut = sent.has(tried) || isSent(p.outcome({ run: runId, account }));
       for (const t of isOut ? [] : p.tiers()) {
         const r = await t.run({ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account });
@@ -99,7 +103,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`.',
+      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`, or `accounts` to ask about.',
     load: 'always',
     operations: {
       sign_in: {
@@ -140,9 +144,10 @@ export function signInTool(p: SignInParts): Tool {
         );
       const { space, runId } = ctx;
       const { account: given, site } = asked(args);
-      const account = given ?? browser.ensureSite(space, site, { runId });
-      if (account === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
-      return signIn(browser.siteFor(account, { runId, space, signingIn: true }), ctx);
+      const chosen = given === null ? browser.chooseSite(space, site, { runId }) : { account: given };
+      if (chosen === null) return answer({ ok: false, reason: 'needs_owner' }, null, UNNAMED);
+      if ('which' in chosen) return severalAt(chosen.which);
+      return signIn(browser.siteFor(chosen.account, { runId, space, signingIn: true }), ctx);
     },
     async resume(_op, _args, ctx, end) {
       const h = held.get(end.stepId);
@@ -175,6 +180,11 @@ export function signInTool(p: SignInParts): Tool {
     },
   };
 }
+/** Only the owner can say which one. The names are those that they gave, and all are of this bot. */
+const severalAt = (accounts: readonly NamedAccount[]): ToolResult => ({
+  ...{ content: [{ type: 'text', text: JSON.stringify({ ...ASK_WHICH, accounts }) }], origin: 'system' },
+  ...{ labels: NONE, isError: true, applied: false },
+});
 /** One of the two. Of an address only its site counts. */
 function asked(args: unknown): { account: string | null; site: string } {
   const { account, site } = args as { account?: string; site?: string };
@@ -184,6 +194,10 @@ function asked(args: unknown): { account: string | null; site: string } {
 }
 const UNNAMED =
   'the owner has not named this site and keeps no login for it: ask them for its address, or whether you should sign in there';
+const ASK_WHICH = {
+  ...{ ok: false, reason: 'needs_owner' },
+  note: 'the owner has several accounts there: ask them once in the chat which one, by these names, then call again with `account`',
+};
 const LOST = 'the browser ended while the owner was signing in: ask once more';
 const NO_TAB = 'the owner is signed in, and the page is closed: open the site with its account';
 const SENT =

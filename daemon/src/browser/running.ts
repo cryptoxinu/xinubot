@@ -43,6 +43,8 @@ export interface RunningParts {
   profiles: string;
   downloads: string;
   refuses(host: string): boolean;
+  /** Whether there is still somebody whose profile this is. */
+  mayOpen?(key: string): boolean;
   /** Which build of ours has tried which Chrome. */
   build: string;
   /** A tab has a place, a pin stands or the owner looks. */
@@ -152,7 +154,8 @@ export class Running {
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
       withDeadline(clock, Math.max(0, end - clock.elapsed()), this.#shutdown.wait(work), why);
     for (;;) {
-      if (this.#purging.has(key.split('/')[0] ?? '')) throw occupied();
+      if ([...this.#purging].some((k) => isWithin(key, k))) throw occupied();
+      if (this.#p.mayOpen?.(key) === false) throw new XinuError('not_found', 'this account is gone');
       if (!isWanted()) throw new XinuError('tool_failed', 'the browser was closed');
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
@@ -478,19 +481,24 @@ export class Running {
     if (this.#leaving === last) this.#leaving = null;
   }
 
-  /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
-  async clear(space: string): Promise<void> {
-    if (this.#purging.has(space)) throw occupied();
-    this.#purging.add(space);
+  /**
+   * Forgets who is signed in there: in a whole space, in whose folder those of its accounts lie, or in one account
+   * (`space/account`), and then no other one is touched. `shared`: only what the accounts of a space do not have for themselves.
+   */
+  async clear(key: string, { shared = false }: { shared?: boolean } = {}): Promise<void> {
+    if ([...this.#purging].some((k) => isWithin(k, key) || isWithin(key, k))) throw occupied();
+    this.#purging.add(key);
     try {
       // One that was not seen to end can be on any of them.
-      const isInUse = [this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space);
+      const isInUse = [this.key, this.#starting?.key].some((k) => k != null && isWithin(k, key));
       if (isInUse || this.#leaving !== null) await this.close();
-      const profile = join(this.#p.profiles, space);
+      const profile = join(this.#p.profiles, key);
       if (!(await this.#available(profile, 'tree'))) throw occupied();
-      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      const parts = shared ? (await readdir(profile)).filter((name) => !name.startsWith('acc_')) : [''];
+      for (const part of parts)
+        await rm(join(profile, part), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } finally {
-      this.#purging.delete(space);
+      this.#purging.delete(key);
     }
   }
   async #available(profile: string, scope: 'profile' | 'tree' = 'profile'): Promise<boolean> {
@@ -528,6 +536,7 @@ export class Running {
   }
 }
 
+const isWithin = (key: string, folder: string): boolean => key === folder || key.startsWith(`${folder}/`);
 const isOccupied = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'beside';
 class Late extends Error {}
 /** Nothing that it began can still be there, or come. */

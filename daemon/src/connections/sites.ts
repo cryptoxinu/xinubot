@@ -6,14 +6,23 @@ import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { siteKey } from '../policy/named-sites.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { identityKey, plain } from './identity.ts';
+import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { type RowPatch, changeRow, findRow, holderOf, stateOf } from './rows.ts';
-import type { Account, Begun, ConnectionDescriptor, ConnectionReason, ConnectionSource } from './types.ts';
+import { type RowPatch, allRows, changeRow, findRow, holderOf, insertRow, stateOf } from './rows.ts';
+import { heldBack } from './take.ts';
+import type {
+  Account,
+  Begun,
+  ConnectionDescriptor,
+  ConnectionReason,
+  ConnectionSource,
+  PageOpened,
+} from './types.ts';
 
 /**
  * The one switch of the sites where the owner signs in (L36a, L18a). While it is off nobody provides `siteConnections`, so
  * no site can be claimed, `sign_in` says that this is not there yet, and Connections offers no site. It goes on once the
- * apps have the sheet of L18a and the browser clears away the pages of an account that is removed.
+ * apps have the sheet of L18a.
  */
 export const SITES: { open: boolean } = { open: false };
 
@@ -22,14 +31,16 @@ const KIND = 'site';
 export const SITE = 'site.address';
 const REMOVE_BY = 'sign out there, or change the password of that account';
 
+type SitesParts = Pick<Parts, 'clock' | 'store' | 'signals' | 'grants' | 'holds' | 'audit' | 'newId'>;
+
 /**
  * Whose account a site is (rule 10). It keeps no password and no cookie: those are in the browser's own folder. Each
  * account of a site is one row, and each row is one person.
  */
 export class SiteAccounts implements SiteConnections {
-  readonly #p: Pick<Parts, 'clock' | 'store' | 'signals' | 'grants' | 'holds' | 'audit'>;
+  readonly #p: SitesParts;
 
-  constructor(p: Pick<Parts, 'clock' | 'store' | 'signals' | 'grants' | 'holds' | 'audit'>) {
+  constructor(p: SitesParts) {
     this.#p = p;
   }
 
@@ -40,17 +51,54 @@ export class SiteAccounts implements SiteConnections {
     });
   }
 
-  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null {
+  add(
+    t: Tx,
+    { space, origin, namedTo: bots }: { space: string; origin: string; namedTo: readonly string[] },
+  ): string {
+    guard(space);
+    const { clock, newId } = this.#p;
+    const isMine = (a: Account): boolean =>
+      (listOf(t, a.id) ?? namedTo(t, a.id)).some((b) => bots.includes(b));
+    const last = t.prepare('SELECT max(n) AS n FROM messages').get();
+    const a = insertRow(t, clock, {
+      ...{ id: newId('acc'), space, kind: KIND, label: freeLabel(t, space, origin, isMine) },
+      // For which message of the owner it was made says this number (`browser/new-site.ts`).
+      config: { namedTo: [...bots], afterMessage: Number(last?.['n'] ?? 0) },
+      connection: { service: SITE, inForce: 0, since: clock.now(), deadlines: [] },
+    });
+    placeAt(t, a, origin);
+    return a.id;
+  }
+
+  begins(t: Tx, account: string): void {
     const a = siteRow(t, account);
-    if (a === null || a.binding !== from) return null;
+    if (a === null) throw new XinuError('not_found', 'there is no such site');
+    if (a.paused) throw new XinuError('paused', 'the owner has paused this site');
+    if (a.state === 'ok' || stateOf(a).inForce > 0) return this.reportFailure(t, account, 'expired');
+    guard(a.space);
+    // Somebody goes on with it, so it is not cleared away as one that nobody finished.
+    this.#change(t, a, {});
+  }
+
+  signedIn(
+    t: Tx,
+    account: string,
+    who: SiteIdentity | null,
+    from: number,
+    { same = false }: { same?: boolean } = {},
+  ): number | null {
+    const a = siteRow(t, account);
+    if (a === null || a.paused || a.binding !== from) return null;
     const key = who === null ? null : siteIdentityKey(t, who);
     if (key !== null && belongs(t, a, key) === false) return null;
     const { inForce } = stateOf(a);
-    // Somebody was signed in here, and nobody can tell whether it is the same person.
-    const isUnsure = inForce > 0 && (key === null || a.identityKey !== key);
+    if (inForce === 0 && heldBack(a.space, SITE) !== null) return null;
+    // Where the site names nobody the owner has the word, and without it nobody can tell whether it is the same person.
+    const isTheirWord = key === null && a.identityKey === null && inForce > 0 && same;
+    const isUnsure = inForce > 0 && !isTheirWord && (key === null || a.identityKey !== key);
     const { binding } = this.#change(t, a, {
       ...{ state: 'ok', identityKey: key, ends: true },
-      binding: key === null || isUnsure ? from + 1 : from,
+      binding: isUnsure || (key === null && !isTheirWord) ? from + 1 : from,
       connection: {
         ...{ inForce: inForce + 1, reason: undefined, lastCheck: this.#p.clock.now() },
         shown: who === null ? undefined : plain(who.shown),
@@ -60,7 +108,7 @@ export class SiteAccounts implements SiteConnections {
       this.#p.signals()?.bindingChanged(t, a.id);
       this.#p.grants()?.suspendAccount(t, a.id);
     }
-    if (!a.paused) this.#p.holds()?.release(t, a.id);
+    this.#p.holds()?.release(t, a.id);
     this.#p.audit()?.append(t, { kind: 'sign_in', body: { account: a.id, service: SITE } });
     // Runs that waited for this account are looked at.
     openOf(t).afterCommit.push(() => this.#p.signals()?.limitChanged());
@@ -73,7 +121,7 @@ export class SiteAccounts implements SiteConnections {
     if (a === null) return;
     const why: ConnectionReason = reason === 'rejected' ? 'key_rejected' : 'expired';
     // Where nobody has signed in yet nothing is lost, and the card of the run says how its try went.
-    if (a.state === 'needs_sign_in' && (a.connection === null || stateOf(a).reason === why)) return;
+    if (a.state === 'needs_sign_in' && (stateOf(a).inForce === 0 || stateOf(a).reason === why)) return;
     this.#change(t, a, { state: 'needs_sign_in', connection: { reason: why } });
     this.#p.holds()?.hold(t, a.id);
   }
@@ -81,6 +129,12 @@ export class SiteAccounts implements SiteConnections {
   #change(t: Tx, a: Account, p: RowPatch): Account {
     return changeRow(t, this.#p.clock, a.id, { ...p, connection: { ...p.connection, service: SITE } });
   }
+}
+
+/** Asked where a row is made and where the first one signs in: after a restore none is let in before the backup is proven. */
+function guard(space: string): void {
+  const reason = heldBack(space, SITE);
+  if (reason !== null) throw new ConnectionError(reason);
 }
 
 /** Where the site shows a name. The two spellings of a site are one, so one person there has one key in all spaces. */
@@ -102,6 +156,14 @@ function belongs(r: Reader, a: Account, key: string): boolean | null {
   return holderOf(r, key) === null ? null : false;
 }
 
+/** What the browser does for a site. Without it nothing of an account can be cleared away, and its removal waits. */
+export interface SitePages {
+  endAccount(account: string): Promise<void>;
+  forgetAccount(account: string, space: string): Promise<void>;
+  openDoor(account: string, space: string): Promise<PageOpened>;
+  atDoor(account: string): PageOpened | null;
+}
+
 const common: Omit<ConnectionDescriptor, 'id' | 'name'> = {
   ...{ group: 'other', accountKind: KIND, route: 'browser', signIn: 'live_view', removeBy: REMOVE_BY },
   can: { reads: ['what you see there when you are signed in'], asks: ['sends, orders or changes something'] },
@@ -112,7 +174,9 @@ const common: Omit<ConnectionDescriptor, 'id' | 'name'> = {
   // A helper that is silent for an hour says nothing of the site.
   isOftenOff: true,
   settings: (a) => listKey(a.id),
+  botsKey: (a) => listKey(a.id),
   mayUse: (r, a, bot) => (listOf(r, a.id) ?? namedTo(r, a.id)).includes(bot),
+  keepsApart: true,
 };
 
 /** The way to any site, and to a second account of one (R-377, point 6). */
@@ -122,9 +186,9 @@ const BY_ADDRESS: ConnectionDescriptor = {
 };
 
 /** How Connections lists these rows, and how the owner adds one there with `{ address }`. */
-export const siteSource: ConnectionSource = {
+export const siteSource = (pages: () => SitePages | null): ConnectionSource => ({
   list: () => [BY_ADDRESS],
-  get: (a) => (isOfSite(a) ? { ...common, id: SITE, name: a.label } : null),
+  get: (a) => (isOfSite(a) ? { ...common, ...onPages(pages), id: SITE, name: a.label } : null),
   begin(definition, { service, space, label }) {
     if (service !== SITE)
       throw new XinuError('invalid_argument', 'this service is not described by hand', {
@@ -132,14 +196,28 @@ export const siteSource: ConnectionSource = {
       });
     const origin = originIn(definition);
     return Promise.resolve({
-      ...{ service: SITE, label: label ?? new URL(siteKey(origin)).host, config: {} },
+      ...{ service: SITE, label: label ?? hostOf(origin), config: {} },
       made: (t, a) => {
-        placeAt(t, a, space, origin);
+        const name = label ?? freeLabel(t, space, origin, (x) => x.id !== a.id);
+        t.prepare('UPDATE accounts SET label = ? WHERE id = ?').run([t.clean(name, null), a.id]);
+        placeAt(t, a, origin);
       },
       undo: () => Promise.resolve(),
     } satisfies Begun);
   },
-};
+});
+function onPages(pages: () => SitePages | null): Partial<ConnectionDescriptor> {
+  const need = (): SitePages => {
+    const there = pages();
+    if (there === null) throw new XinuError('tool_failed', 'the browser is not there now');
+    return there;
+  };
+  return {
+    stop: async (a) => pages()?.endAccount(a.id),
+    forget: async (a) => need().forgetAccount(a.id, a.space),
+    page: { open: async (a) => need().openDoor(a.id, a.space), now: (a) => pages()?.atDoor(a.id) ?? null },
+  };
+}
 
 /** The address that the owner gave. Only its site counts. */
 function originIn(definition: Json | null): string {
@@ -157,22 +235,25 @@ function originIn(definition: Json | null): string {
   if (isControlSite(url)) return bad('what controls Xinu Bot or this Mac is for the owner alone');
   return url.origin;
 }
-/**
- * All accounts of a site in a space stand under the address of the first, however the owner wrote it this time: by that
- * the browser knows them for one site and keeps a folder for each.
- */
-function placeAt(t: Tx, a: Account, space: string, given: string): void {
-  const first = t
-    .prepare(
-      "SELECT origin_url FROM accounts WHERE space = ? AND kind = 'site' AND origin_url IS NOT NULL ORDER BY id",
-    )
-    .all([space])
-    .map((row) => String(row['origin_url']))
-    .find((o) => siteKey(o) === siteKey(given));
-  const origin = first ?? given;
-  const { host } = new URL(siteKey(origin));
+const hostOf = (origin: string): string => new URL(siteKey(origin)).host;
+/** An account keeps the address as it was asked for. The other spelling is the same site, and no password goes there by code. */
+function placeAt(t: Tx, a: Account, origin: string): void {
+  const host = hostOf(origin);
   const others = [`https://${host}`, `https://www.${host}`].filter((o) => o !== origin);
   t.prepare(
     "UPDATE accounts SET origin_url = ?, config = json_set(config, '$.origins', json(?)) WHERE id = ?",
   ).run([origin, JSON.stringify(others), a.id]);
+}
+/** The name of the site, with a number where one of `those` is called so already, so that the owner can say which one. */
+function freeLabel(t: Tx, space: string, origin: string, those: (a: Account) => boolean): string {
+  const host = hostOf(origin);
+  const taken = new Set(
+    allRows(t)
+      .filter((a) => a.kind === KIND && a.space === space && a.state !== 'removing' && those(a))
+      .map((a) => a.label),
+  );
+  for (let n = 1; ; n++) {
+    const label = n === 1 ? host : `${host} ${String(n)}`;
+    if (!taken.has(label)) return label;
+  }
 }

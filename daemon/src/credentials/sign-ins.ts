@@ -24,7 +24,7 @@ import {
   endedBy,
   insertAttempt,
 } from './rows.ts';
-import { CODES_SPENT, SIGNED_IN, wordsOf } from './words.ts';
+import { CODES_SPENT, SIGNED_IN, nextOf, wordsOf } from './words.ts';
 
 /** So long the owner has from the tap to their signature, and the helper holds a stage. */
 const STAGE_MS = 120_000;
@@ -306,7 +306,7 @@ export class SignIns {
     const a = this.#open.get(account);
     if (a === undefined || a.device !== device || body.attempt !== a.id) {
       const row = attemptOf(t, body.attempt);
-      throw new XinuError('conflict', wordsOf('expired'), { reason: endOf(row) ?? 'expired' });
+      throw refusal(endOf(row) ?? 'expired');
     }
     if (a.phase !== 'waiting' || a.yields) throw busy();
     const at = this.#p.clock.now();
@@ -319,6 +319,9 @@ export class SignIns {
     if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     if (linkOf(t, account).binding !== a.binding)
       throw new XinuError('superseded', 'the account is another one since');
+    // The page belongs to the account no more: its rights, its place or the page itself changed while the sheet was open.
+    if (this.#p.tabOf(a.card) !== a.tab || this.#p.siteOf(a.tab)?.account !== account)
+      throw refusal('challenge_lost');
     this.#p
       .audit()
       .append(t, { kind: 'sign_in', body: { account, deviceId: device, origin: a.site.origin } });
@@ -474,7 +477,7 @@ export class SignIns {
       why = endedBy(phase, 'expired');
     else if (phase === 'code' || phase === 'confirm') why = waits[phase];
     const isSpent = why === 'unconfirmed' && row?.codes === MOST_CODES;
-    return { ok: false, why, words: isSpent ? CODES_SPENT : wordsOf(why) };
+    return { ok: false, why, words: isSpent ? CODES_SPENT : wordsOf(why), next: nextOf(why) };
   }
   /** The same for a code that was sent before, by the stage that it was typed into. Null: it is still under way. */
   answerOf(stage: string, device: string): FillAnswer | null {
@@ -621,6 +624,8 @@ const isTaken = (a: Attempt): boolean =>
 /** Why it ended, when that was not well. */
 const endOf = (row: AttemptRow | null): SignInFailure | null =>
   row === null || row.outcome === null || row.outcome === 'ok' ? null : row.outcome;
-const busy = (): XinuError => new XinuError('conflict', 'a sign-in to this site is under way');
-const refusal = (why: SignInFailure): XinuError => new XinuError('conflict', wordsOf(why), { reason: why });
-const gone = (why: SignInFailure): XinuError => new XinuError('not_found', wordsOf(why), { reason: why });
+const busy = (): XinuError =>
+  new XinuError('conflict', 'A sign-in to this site is under way.', { reason: 'under_way' });
+const saying = (reason: SignInFailure) => ({ reason, next: nextOf(reason) });
+const refusal = (why: SignInFailure): XinuError => new XinuError('conflict', wordsOf(why), saying(why));
+const gone = (why: SignInFailure): XinuError => new XinuError('not_found', wordsOf(why), saying(why));

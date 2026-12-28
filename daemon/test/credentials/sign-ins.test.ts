@@ -9,7 +9,7 @@ import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
-import { CODES_SPENT } from '../../src/credentials/words.ts';
+import { CODES_SPENT, nextOf } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { FakeStage, StageRefusal } from '../support/fake-stage.ts';
@@ -71,14 +71,20 @@ function bench(t: TestContext) {
       return assert.fail(m);
     },
   } as unknown as Pick<Helper, 'call'>;
-  const site = { account: ACCOUNT, space: 'work', origin: 'https://shop.example.org' } as unknown as Site;
-  const tab = { id: 'lse_1', runId: null, hold: 'owner_sign_in', covered: null } as unknown as OpenTab;
+  const site = {
+    ...{ account: ACCOUNT, space: 'work', label: 'Shop', origin: 'https://shop.example.org' },
+  } as unknown as Site;
+  const tab = {
+    ...{ id: 'lse_01JZ0000000000000000000001', runId: null, hold: 'owner_sign_in', covered: null },
+  } as unknown as OpenTab;
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
-    ...{ clock, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
+    ...{ clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
+    /** Whether the page still belongs to the account, and its bot may use it. */
+    isTheirs: true,
     /** What the page makes of the login. */
     page: (): Filled => ok,
     cover: null as (() => Promise<void>) | null,
@@ -144,16 +150,20 @@ function bench(t: TestContext) {
       },
     },
     tabOf: (card) => (card === x.cardId && x.cards?.isWaiting(tab.id) !== false ? tab : null),
-    siteOf: () => site,
+    siteOf: () => (x.isTheirs ? site : null),
     lighten: light,
     signedIn(tx) {
       x.answered += 1;
       x.cards?.signedIn(tx, tab.id);
     },
+    // As the provider of the sites does it.
     claim(tx, { binding: from, who }) {
       const to = who === null ? from + 1 : from;
       const { changes } = tx
-        .prepare("UPDATE accounts SET binding = ?, state = 'ok' WHERE id = ? AND binding = ?")
+        .prepare(
+          `UPDATE accounts SET binding = ?, state = 'ok'
+           WHERE id = ? AND binding = ? AND paused = 0 AND state <> 'removing'`,
+        )
         .run([to, ACCOUNT, from]);
       return Number(changes) === 0 ? null : { from, to };
     },
@@ -338,6 +348,19 @@ void test('fill.superseded: an account that became another one, or a pause, gets
   assert.deepEqual(x.typed, []);
 });
 
+void test('fill.no_right: a signature that comes after a pause, or after the bot lost its right, signs in nobody', async (t) => {
+  const x = bench(t);
+  const a = await x.begin();
+  const token = await x.enter(a.stageId);
+  x.change('UPDATE accounts SET paused = 1');
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('paused'));
+  await assert.rejects(x.begin(), codeIs('paused'));
+  x.change('UPDATE accounts SET paused = 0');
+  x.isTheirs = false;
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('conflict'));
+  assert.deepEqual([x.typed, x.audits], [[], []]);
+});
+
 void test('stage.ends: after two minutes, a cancel or a stop nothing is left', async (t) => {
   const x = bench(t);
   const late = await x.begin();
@@ -372,6 +395,18 @@ const CAUSES: Record<string, [SignInFailure, (x: Bench, stage: string) => unknow
     },
   ],
   'its time is over': ['expired', (x) => x.clock.advance(300_000)],
+  'the owner pauses the account': [
+    'account_changed',
+    (x) => {
+      x.change('UPDATE accounts SET paused = 1');
+    },
+  ],
+  'the account is removed': [
+    'account_changed',
+    (x) => {
+      x.change("UPDATE accounts SET state = 'removing'");
+    },
+  ],
   'the account is another one': [
     'account_changed',
     (x) => {
@@ -415,14 +450,15 @@ void test('attempt.sent: what was sent cannot be taken back, and the page says h
 });
 
 void test('attempt.out: whatever ends it after it was sent, nobody says that nothing was typed, whatever comes later', async (t) => {
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
     if (name === 'the owner closes the sheet') continue;
     const x = bench(t);
     const a = await x.begin();
     const b = x.body(a, await x.enter(a.stageId));
     x.at.sent = async () => {
       await go(x, a.stageId);
-      if (name !== 'the account is another one') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
+      // A row that changed is seen at the next step.
+      if (outcome !== 'account_changed') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
     };
     const done = await x.fill(b);
     assert.deepEqual([done.ok, done.why], [false, 'unconfirmed'], name);
@@ -430,8 +466,8 @@ void test('attempt.out: whatever ends it after it was sent, nobody says that not
     isOver(x);
   }
   // The same while the site waits for a code.
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
-    if (name === 'the account is another one') continue;
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
+    if (outcome === 'account_changed') continue;
     const x = bench(t);
     x.page = () => x.asksCode();
     const a = await x.begin();
@@ -536,6 +572,7 @@ void test('fill.refused_once: every end has its own sentence and leaves no stage
     const done = await x.whole();
     assert.deepEqual([done.ok, done.why], [false, reason]);
     said.add(done.words);
+    assert.equal(done.next, nextOf(done.why as SignInFailure));
     isOver(x);
   }
   x.lock();
@@ -659,7 +696,7 @@ void test('attempt.one_end_in_time: two minutes from the tap, however long the p
 });
 
 void test('stage.second_device: while one takes the place of another, that one is given nothing and takes nothing', async (t) => {
-  const taken = (e: XinuError): boolean => e.code === 'conflict' && e.details === undefined;
+  const taken = (e: XinuError): boolean => e.code === 'conflict' && e.details?.['reason'] === 'under_way';
   // The first one has signed before the second one is looked at whole: that one is refused, and nothing of the first ends.
   const x = bench(t);
   const first = await x.begin();
@@ -830,7 +867,7 @@ void test('fill.durable: once the row says that it was sent, no end says that no
 });
 
 void test('stage.code_twice: while a code is on its way no other stage takes its place, in either order', async (t) => {
-  const isBusy = (e: XinuError): boolean => e.code === 'conflict' && e.details === undefined;
+  const isBusy = (e: XinuError): boolean => e.code === 'conflict' && e.details?.['reason'] === 'under_way';
   const x = bench(t);
   x.page = () => x.asksCode();
   await x.whole();
@@ -887,7 +924,7 @@ function withCard(t: TestContext) {
     return decided;
   });
   x.cards = cards;
-  x.cardId = cards.signIn(x.tab, ACCOUNT).cardId;
+  x.cardId = cards.signIn(x.tab, x.site).cardId;
   return {
     ...{ x, cards, sees: (fn: typeof looks) => void (looks = fn) },
     /** From here on nothing that is decided with a card can be written. */

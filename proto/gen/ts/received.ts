@@ -2246,6 +2246,18 @@ export interface SignInCard {
   reason: string;
   name?: string;
   ahead?: Millis;
+  of?: "connection" | "model_plan" | "site" | "unknown";
+  site?: SitePage;
+}
+
+/** A page of the bot's browser that waits until until for the owner to sign in there. label: the account as the owner calls it. address: its site, as https://name. computer and tab open the page itself in the view. */
+export interface SitePage {
+  label: string;
+  address: string;
+  computer: ComputerId;
+  tab: LeaseId;
+  until: Millis;
+  asksSame?: boolean;
 }
 
 export interface ProposalCard {
@@ -5560,6 +5572,7 @@ export interface ConnectionView {
   checkedLongAgo?: boolean;
   own?: ServiceView;
   settings?: string;
+  botsKey?: string;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];
@@ -5704,9 +5717,9 @@ export interface SignInProof {
   item: string;
 }
 
-/** proof comes with connected, the rest with pending_identity. */
+/** proof comes with connected, card and site with on_page, the rest with pending_identity. on_page: a page of that site waits for the owner, and card is its sign-in card, which POST /accounts/{id}/stage takes. */
 export interface SignInAnswer {
-  status: "connected" | "pending_identity" | "unknown";
+  status: "connected" | "pending_identity" | "on_page" | "unknown";
   proof?: SignInProof;
   choiceId?: string;
   why?: "space" | "other_account" | "unknown";
@@ -5714,8 +5727,11 @@ export interface SignInAnswer {
   takenIn?: Slug;
   until?: Millis;
   choices?: SignInChoice[];
+  card?: CardId;
+  site?: SitePage;
 }
 
+/** sign_in of a site needs no redirect: it opens the page for the owner, also where no bot asked for it. */
 export interface ReauthRequest {
   clientOpId: ClientOpId;
   mode: "check" | "sign_in" | "unknown";
@@ -6138,6 +6154,7 @@ export interface StageAnswer {
   isNew: boolean;
   fields: string[];
   until: Millis;
+  canKeep?: boolean;
 }
 
 /** One field of a login, for one stage. It is stored nowhere. */
@@ -6155,8 +6172,9 @@ export interface StageFieldAnswer {
 /** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
-  why?: string;
+  why?: SignInWhy;
   words: string;
+  next?: SignInNext;
   kept?: boolean;
 }
 
@@ -6316,6 +6334,12 @@ export interface VaultAddAnswer {
   runId?: RunId;
   leftOut?: string[];
 }
+
+/** Why a login did not sign the owner in. An error of the routes of a stage has it in details.reason, with details.next, and its message is the sentence. */
+export type SignInWhy = "denied" | "expired" | "needs_owner" | "challenge_lost" | "wrong_page" | "unsafe_page" | "no_form" | "rejected" | "unconfirmed" | "flow_changed" | "needs_code" | "host_locked" | "cancelled" | "replaced" | "page_changed" | "account_changed" | "new_account" | "to_confirm" | "not_kept_yet" | "unknown";
+
+/** What the sheet offers after it. code: one field for the code. done: the page, and Done on the card. again: the fields once more, for a new stage on the same card. page: the page itself, where the owner signs in by hand. anew: this card is over, and a new sign-in begins from the chat or from Connections. leave: nothing here. */
+export type SignInNext = "code" | "done" | "again" | "page" | "anew" | "leave" | "unknown";
 
 /** entry names one value inside a bundle. */
 export interface SecretRequest {
@@ -8589,6 +8613,7 @@ export interface ReceivedTypes {
   "DigestCard": DigestCard;
   "ChallengeCard": ChallengeCard;
   "SignInCard": SignInCard;
+  "SitePage": SitePage;
   "ProposalCard": ProposalCard;
   "ProposedRule": ProposedRule;
   "RuleSpan": RuleSpan;
@@ -9137,6 +9162,8 @@ export interface ReceivedTypes {
   "VaultGivenWords": VaultGivenWords;
   "VaultAddRequest": VaultAddRequest;
   "VaultAddAnswer": VaultAddAnswer;
+  "SignInWhy": SignInWhy;
+  "SignInNext": SignInNext;
   "SecretRequest": SecretRequest;
   "DevicesAnswer": DevicesAnswer;
   "NotByYou": NotByYou;

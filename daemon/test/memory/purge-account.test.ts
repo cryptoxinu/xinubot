@@ -65,9 +65,9 @@ async function begun(
   await x.tell(x.chat(), 'And at the other place?', reads(OTHER), says('The pottery opens.'));
   return { x, ledger, thread };
 }
-async function forgetAll(x: MemoryTest): Promise<string> {
+async function forgetAll(x: MemoryTest, refs = [FROM]): Promise<string> {
   const p = x.port('purger');
-  const g = await p.gather([FROM]);
+  const g = await p.gather(refs);
   const id = x.tx((t) => p.begin(t, g, false));
   await p.written(id);
   await p.idle();
@@ -221,6 +221,39 @@ test('purge.account: what was made of it goes as well after a night has taken th
     x.count('SELECT count(*) FROM messages WHERE instr(blocks, ?) > 0', words);
   assert.deepEqual([said('What is new?'), said('The pottery opens.')], [1, 1]);
 });
+
+for (const isLate of [false, true])
+  test(`purge.account: a site is found by the name that the browser wrote before 1340${isLate ? ', also after a night' : ''}`, async (t) => {
+    const site = `acc_${'0'.repeat(25)}3`;
+    const labels = { spaces: [], private: true, untrusted: true, privateSources: [`account:${site}`] };
+    const page: Tool = {
+      ...{ ...mail, name: 'fixture_page', description: 'Reads a page of the club.' },
+      run: () =>
+        Promise.resolve({
+          ...{
+            content: [{ type: 'text', text: `The club writes: ${CANARY} is open.` }],
+            origin: 'untrusted',
+          },
+          labels,
+        }),
+    };
+    const { x } = await begun(t, [page], isLate ? withNights : []);
+    const thread = x.chat();
+    const call = calls({ name: 'fixture_page', args: { op: 'newest', account: site } });
+    await x.tell(thread, 'What does the club say?', call, says(`It says: ${CANARY}.`));
+    if (isLate) {
+      await x.away(DAY_MS);
+      await x.tell(thread, 'Good morning.');
+      await x.away(31 * DAY_MS);
+      await night(x);
+      assert.equal(x.count("SELECT count(*) FROM steps WHERE tool = 'fixture_page'"), 0);
+    }
+    await forgetAll(x);
+    assert.ok(columnsWith(x).length > 0, 'the other account says nothing of the site');
+    await forgetAll(x, [`from:${site}`]);
+    assert.deepEqual(columnsWith(x), []);
+    assert.deepEqual(traces(x.dir.root), []);
+  });
 
 test('purge.account: a note loses the line of a fact from there, and none that only has a word of the chat', async (t) => {
   const { x, thread } = await begun(t);

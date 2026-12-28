@@ -528,6 +528,32 @@
         "ahead": {
           "description": "It still works, and ends at this time.",
           "$ref": "common.json#/$defs/Millis"
+        },
+        "of": {
+          "description": "What one signs in to: a connection, the plan of a company of models, or a site. A daemon that does not say it yet leaves it out.",
+          "type": "string",
+          "enum": ["connection", "model_plan", "site"]
+        },
+        "site": {
+          "description": "With of site, and only then.",
+          "$ref": "#/$defs/SitePage"
+        }
+      }
+    },
+    "SitePage": {
+      "description": "A page of the bot's browser that waits until until for the owner to sign in there. label: the account as the owner calls it. address: its site, as https://name. computer and tab open the page itself in the view.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "address", "computer", "tab", "until"],
+      "properties": {
+        "label": { "type": "string" },
+        "address": { "type": "string" },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" },
+        "tab": { "$ref": "common.json#/$defs/LeaseId" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "asksSame": {
+          "description": "True: somebody was signed in to this account before, and the site shows no name. Beside Done the owner says whether it is the same account: the answer of the card is { action: done, same: true or false }. Without same it counts as another one, and what was allowed for the old one ends.",
+          "type": "boolean"
         }
       }
     },

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -49,6 +49,8 @@ function lab(t: TestContext) {
   };
   const [log, open, told]: [string[], Set<string>, string[]] = [[], new Set(), []];
   const starts: ChromeStart[] = [];
+  /** Profiles whose account is gone. */
+  const isGone = new Set<string>();
   const system: BrowserSystem = {
     ...{ version: () => Promise.resolve(s.version), isSafe: () => Promise.resolve(s.safe) },
     ...{ isGenuine: () => Promise.resolve(s.genuine), boot: () => Promise.resolve('') },
@@ -121,11 +123,12 @@ function lab(t: TestContext) {
       return s.answers;
     },
     refuses: () => false,
+    mayOpen: (key) => !isGone.has(key),
     ...{ inUse: () => s.inUse, isCalm: () => s.calm },
     lost: (why) => void log.push(`lost ${why}`),
     tell: (state, text) => void told.push(`${state} ${text}`.trim()),
   });
-  return { clock, s, log, open, told, running, starts, profiles };
+  return { clock, s, log, open, told, running, starts, profiles, isGone };
 }
 
 test('lifecycle.states: it starts at the first use, rests for two minutes and is gone', async (t) => {
@@ -543,6 +546,24 @@ test('chrome.purge: unknown occupants protect the whole space until it is known 
   const purge = running.clear('work');
   await assert.rejects(running.need('work/account'), codeIs('conflict'));
   await purge;
+  assert.deepEqual(readdirSync(profiles), []);
+});
+
+test('chrome.account_gone: what goes with one account touches no other, and its folder does not come back', async (t) => {
+  const { running, profiles, open, isGone } = lab(t);
+  for (const id of ['acc_a', 'acc_b']) await running.need(`work/${id}`);
+  mkdirSync(join(profiles, 'work', 'Default'));
+  await running.clear('work/acc_a');
+  assert.deepEqual(readdirSync(join(profiles, 'work')).sort(), ['Default', 'acc_b']);
+  assert.deepEqual([...open], ['work/acc_b'], 'the browser of the other one goes on');
+  isGone.add('work/acc_a');
+  await assert.rejects(running.need('work/acc_a'), codeIs('not_found'));
+  assert.equal(existsSync(join(profiles, 'work', 'acc_a')), false);
+
+  // What the accounts of a space shared goes without them.
+  await running.clear('work', { shared: true });
+  assert.deepEqual(readdirSync(join(profiles, 'work')), ['acc_b']);
+  await running.clear('work');
   assert.deepEqual(readdirSync(profiles), []);
 });
 

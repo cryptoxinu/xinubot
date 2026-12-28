@@ -745,7 +745,8 @@ final class ConnectionFlow {
     case .connected:
       guard let proof = answer.proof else { return row == nil ? close() : show(.detail) }
       show(.connected(account: proof.account, item: proof.item))
-    case .unknown: show(.detail)
+    // The sheet for a page of a site takes this over.
+    case .onPage, .unknown: show(.detail)
     }
   }
 

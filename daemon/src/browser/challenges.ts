@@ -1,9 +1,10 @@
 import type { Json, Labels } from '@xinu/proto';
+import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
-import type { Seen } from './sites.ts';
-import type { OpenTab } from './tabs.ts';
+import type { Seen, Site } from './sites.ts';
+import { type OpenTab, computerOf } from './tabs.ts';
 import type { ChallengeEnd } from './types.ts';
 
 /** Rule 11: so long a tab waits for the owner. */
@@ -33,6 +34,8 @@ interface Waiting {
   busy: { asked: Asker } | null;
   /** The owner said "Done" meanwhile: it is looked at once more for them. */
   again: boolean;
+  /** The owner said with "Done" that it is the person who was signed in there before. */
+  same: boolean;
   timer: { cancel(): void } | null;
   end: PromiseWithResolvers<ChallengeEnd>;
 }
@@ -93,8 +96,14 @@ export class Challenges {
       }),
     );
   }
-  signIn(tab: OpenTab, account: string): Waiting {
-    return this.#raise(tab, 'sign_in', {}, (t) => {
+  signIn(
+    tab: OpenTab,
+    { account, label, origin, asksSame }: Pick<Site, 'account' | 'label' | 'origin' | 'asksSame'>,
+  ): Waiting {
+    // A page that was opened in Connections gives way to the run that needs the same account.
+    for (const w of this.#open.values())
+      if (w.tab !== tab && w.tab.runId === null && isAt(w, account)) this.lost(w.tab.id, 'superseded');
+    return this.#raise(tab, 'sign_in', {}, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
         .prepare(
@@ -102,7 +111,9 @@ export class Challenges {
         )
         .all([account]);
       for (const { id } of old) t.updateCard(String(id), { state: 'superseded' });
-      return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired' });
+      const at = { label, address: origin, computer: computerOf(tab.space), tab: tab.id, until };
+      const site = asksSame ? { ...at, asksSame } : at;
+      return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired', of: 'site', site });
     });
   }
 
@@ -135,7 +146,7 @@ export class Challenges {
       throw e;
     }
     const mine: Waiting = {
-      ...{ kind, tab, cardId, until, busy: null, again: false, timer: null },
+      ...{ kind, tab, cardId, until, busy: null, again: false, same: false, timer: null },
       end: Promise.withResolvers<ChallengeEnd>(),
     };
     mine.end.promise.catch(() => undefined);
@@ -145,11 +156,19 @@ export class Challenges {
   }
 
   #card(t: Tx, tab: OpenTab, kind: Kind, body: Json): string {
+    const { runId, space } = tab;
     const run =
-      tab.runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([tab.runId]);
-    if (run === undefined) throw new XinuError('conflict', 'nobody waits for this page');
+      runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
+    // The owner began it in Connections: the card stands where they read of everything else.
+    const threadId =
+      runId === null && kind === 'sign_in' ? noticeThread(t, [space]) : String(run?.['thread_id'] ?? '');
+    if (threadId === null)
+      throw new XinuError('conflict', 'write to a bot of this space once, then sign in', {
+        reason: 'no_chat',
+      });
+    if (threadId === '') throw new XinuError('conflict', 'nobody waits for this page');
     return t.putCard({
-      ...{ createdBy: 'engine', threadId: String(run['thread_id']), runId: tab.runId ?? '' },
+      ...{ createdBy: 'engine', threadId, ...(runId === null ? {} : { runId }) },
       ...{ labels: { ...NONE, spaces: [tab.space] } },
       ...({ kind, body } as { kind: 'challenge'; body: never }),
     });
@@ -164,9 +183,13 @@ export class Challenges {
   }
 
   /** Looks once. */
-  async look(tab: string, { asked = null }: { asked?: Asker } = {}): Promise<boolean> {
+  async look(
+    tab: string,
+    { asked = null, same = false }: { asked?: Asker; same?: boolean } = {},
+  ): Promise<boolean> {
     const w = this.#open.get(tab);
     if (w === undefined) return true;
+    if (asked === 'owner') w.same = same;
     if (this.#p.clock.now() >= w.until) {
       this.#settle(w, { end: 'expired', by: 'clock' });
       return false;
@@ -179,7 +202,7 @@ export class Challenges {
     try {
       const over = await this.#p.isOver(w.tab, w.kind, asked);
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
-      const seen = over === true ? null : over;
+      const seen = typeof over === 'boolean' ? (over ? null : false) : { ...over, same: w.same };
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
     } catch {
@@ -190,7 +213,7 @@ export class Challenges {
     if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
     if (w.again) {
       w.again = false;
-      return this.look(tab, { asked: 'owner' });
+      return this.look(tab, { asked: 'owner', same: w.same });
     }
     this.#arm(w);
     return false;
@@ -210,6 +233,10 @@ export class Challenges {
   }
   ofCard(cardId: string): string | null {
     return [...this.#open.values()].find((w) => w.cardId === cardId)?.tab.id ?? null;
+  }
+  /** The sign-in to this account that waits for the owner, whoever asked for it. */
+  atAccount(account: string): Pick<Waiting, 'tab' | 'cardId' | 'until' | 'end'> | null {
+    return [...this.#open.values()].find((w) => isAt(w, account)) ?? null;
   }
   endOf(cardId: string): ChallengeEnd | null {
     return this.#ends.get(cardId) ?? null;
@@ -255,7 +282,8 @@ export class Challenges {
       const left = t
         .prepare(
           `SELECT id FROM cards WHERE state = 'open' AND (kind = 'challenge'
-             OR (kind = 'sign_in' AND run_id IS NOT NULL AND json_extract(body, '$.reason') = 'expired'))`,
+             OR (kind = 'sign_in' AND json_extract(body, '$.reason') = 'expired'
+               AND (run_id IS NOT NULL OR json_extract(body, '$.of') = 'site')))`,
         )
         .all();
       for (const { id } of left) settle(t, String(id), 'lost');
@@ -265,6 +293,9 @@ export class Challenges {
     for (const w of this.#open.values()) w.timer?.cancel();
   }
 }
+
+const isAt = ({ kind, tab: { as } }: Waiting, account: string): boolean =>
+  kind === 'sign_in' && as !== 'public' && as.account === account;
 
 interface HowItEnds extends Pick<CardEnd, 'end' | 'by'> {
   seen?: Seen | null;

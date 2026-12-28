@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 
 import type { BrowserAct, ControlClass, MoneyLines, PaymentFacts, SiteRule } from './classify.ts';
+import type { SiteChoice } from './new-site.ts';
 import type { RefusalSeen } from './page/refusals.ts';
 
 export type { BrowserAct, ControlClass, SiteRule };
@@ -265,9 +266,10 @@ export interface BrowserService {
   text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
   line(runId: string): { place: number; since: number } | null;
   /**
-   * The connection of a site, made where there is none, for a run whose owner wrote an address of it or keeps a login
-   * for it (R-498). Null: neither holds. It is never signed in by this.
+   * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner
+   * said, or a new one where they named the site or keep a login for it. `which`: only the owner can say it. Null: there is
+   * none for this bot, and nothing lets it make one. It is never signed in by this.
    */
-  ensureSite(space: string, origin: string, by: { runId: string }): string | null;
+  chooseSite(space: string, origin: string, by: { runId: string }): SiteChoice;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }
