@@ -41,6 +41,9 @@ written down and fails nothing.
 | Try                                                                   | Passes when                                                                     | Result |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
 | Share a page, a picture and a file of 10 MB, the phone in flight mode | the app shows each one later and sends nothing before the tap                   |        |
+| Lock while a share loads, shows an error or has a comment in progress | The cover hides the content. VoiceOver cannot read it and Save does nothing     |        |
+| Switch away from the host while editing, then return with it locked   | No preview or comment appears before both unlock and host activation            |        |
+| Unlock and return to the same share sheet                             | Editing and VoiceOver resume with the comment intact. Save adds one item        |        |
 | Share, and force-quit the app before it opens                         | the next start shows it, and the talk has it once                               |        |
 | Share a file of more than 50 MB                                       | the page says that it is too large                                              |        |
 | Place each widget, then lock the phone                                | no name, no place and no title can be read; at most "Open Xinu Bot to see this" |        |
