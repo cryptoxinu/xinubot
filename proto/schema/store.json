@@ -2834,7 +2834,8 @@
         },
         "left_out": { "type": "integer", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "after_silence": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
