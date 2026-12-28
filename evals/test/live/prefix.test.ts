@@ -11,7 +11,7 @@ import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { keptSetLoad } from '../../live/skills/set.ts';
 import { MEANINGS } from '../../src/tasks/meanings.ts';
-import { LIVE, capOf, estimate, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
+import { LIVE, capOf, estimate, ownerLoad, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
   const clock = new FakeClock();
@@ -76,7 +76,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   // The tasks go to the model of one bot. All of them take a cap of 3 dollars: K46 alone does a long job twice.
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
-  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2.5, String(one?.dollars));
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 3, String(one?.dollars));
   // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
   const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
   assert.equal(tasksLoad().cheap?.requests, looks);
@@ -93,6 +93,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'task-routes',
     'tasks',
     'told',
+    'told-owner',
     'vault',
   ]);
   const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
@@ -104,5 +105,8 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   // The orders of L42e, and the cheap model that judges them.
   const [told] = estimate(toldLoad());
   assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));
+  // The days of one owner end under the highest cap too, which they would not beside the orders of L42e.
+  const [owner] = estimate(ownerLoad());
+  assert.ok((owner?.dollars ?? 9) > 1 && (owner?.dollars ?? 9) < 5, String(owner?.dollars));
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
 });

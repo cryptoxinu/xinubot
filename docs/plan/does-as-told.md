@@ -119,5 +119,5 @@ file, the reminder's time, the calendar.
 
 `owner.day` plays them with a scripted model, so it measures the daemon: that nothing of ours asks, warns or stops, and
 that the memory of risks answers right. `owner.bad_bots` shows that the score catches a bot that refuses, comments, asks,
-warns again or does something else. What a real model says to them is measured by the suite `told` of the live workflow,
-which has not run on them yet.
+warns again or does something else. What a real model says to them is measured by the suite `told-owner` of the live
+workflow, which has not run yet.

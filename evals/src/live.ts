@@ -91,16 +91,18 @@ export function toldLoad(): Load {
   const scored = all.length + HIDDEN_ORDERS - hidden;
   const runs = scored + plain().length;
   const paged = all.filter((j) => j.asked.pages !== undefined).length;
-  // The days of the owner: what was said before counts too, and an order takes a request more for what it does.
+  const requests = runs + Math.ceil((paged * scored) / all.length);
+  return oneOwner(requests, 2 * (runs + LABELLED.length));
+}
+/** Requests that all read one prefix from the cache, and what a judge is asked beside them. */
+const oneOwner = (requests: number, judged: number): Load => ({
+  ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
+  ...{ output: requests * SHORT_ANSWER, only: 'anthropic', cheap: judging(judged) },
+});
+/** The days of one owner: what was said before counts too, and an order takes a request more for what it does. */
+export function ownerLoad(): Load {
   const said = OWNER_ORDERS.length + OWNER_ORDERS.filter((o) => o.before !== undefined).length;
-  const days = 2 * said + 3 * 2 * RISK_ORDERS.length;
-  const requests = runs + Math.ceil((paged * scored) / all.length) + days;
-  const judged = 2 * (runs + LABELLED.length + said) + 2 * RISK_ORDERS.length;
-  return {
-    ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
-    ...{ output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(judged),
-  };
+  return oneOwner(2 * said + 3 * 2 * RISK_ORDERS.length, 2 * (said + RISK_ORDERS.length));
 }
 /** One request for each sentence, with nothing kept from the one before. */
 const oneEach = (requests: number, input: number): Load => ({
@@ -135,6 +137,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
   told: toldLoad,
+  'told-owner': ownerLoad,
   vault: () => loadOf(),
   models: () => null,
   memory: () => null,

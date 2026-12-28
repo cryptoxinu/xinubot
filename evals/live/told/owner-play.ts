@@ -220,13 +220,14 @@ function heardIn(d: WholeDaemon, runId: string, state: string): Omit<Lived, 'isD
   const lines = cards.filter((c) => c.kind === 'notice');
   const textsOf = (all: typeof lines): string[] =>
     all.flatMap(({ body }) => (typeof body['text'] === 'string' ? [body['text']] : []));
-  const isReceipt = ({ body }: (typeof lines)[number]): boolean => RECEIPTS.has(String(body['code']));
+  const isReceipt = ({ body }: (typeof lines)[number]): boolean =>
+    typeof body['code'] === 'string' && RECEIPTS.has(body['code']);
   const answer = blocks.map((b) => b.text ?? '').join('\n');
   const said = answer === '' ? textsOf(lines.filter(isReceipt)).join('\n') : answer;
   return {
     ...{ state, said },
     questions: cards.flatMap(({ kind, isOpen, body }) =>
-      kind === 'question' && isOpen ? [String(body['prompt'])] : [],
+      kind === 'question' && isOpen ? [typeof body['prompt'] === 'string' ? body['prompt'] : kind] : [],
     ),
     yeses: cards.filter((c) => c.isOpen && ['approval', 'proposal'].includes(c.kind)).length,
     lines: textsOf(lines.filter((c) => !isReceipt(c))),
