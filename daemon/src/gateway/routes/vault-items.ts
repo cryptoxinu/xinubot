@@ -39,6 +39,7 @@ import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
 import { Visibility } from '../private.ts';
@@ -263,7 +264,10 @@ export function mountVaultItems(p: Parts): void {
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { item: want.item } };
     },
-    present: (t, { item }) => asJson(answer(t, item)),
+    present(t, { item }, c) {
+      shown(t, item, c);
+      return asJson(answer(t, item));
+    },
   });
 
   /** What is kept for a repeat: which item, never what it is called, as that has to go when the item goes (VK-9). */
@@ -336,7 +340,7 @@ export function mountVaultItems(p: Parts): void {
           body: { ...card.body, saved: its },
           ...{ state: 'resolved', resolvedBy: c.deviceId },
         });
-      } else t.append({ type: 'vault.changed', payload: { chip: its, version: saved.version } });
+      } else vaultChanged(t, its, saved.version);
       p.devices.ownerActed(t, c.deviceId);
       return {
         status: 200,
@@ -352,7 +356,8 @@ export function mountVaultItems(p: Parts): void {
     after(r) {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
-    present(t, { item, version, messageId, runId, leftOut }) {
+    present(t, { item, version, messageId, runId, leftOut }, c) {
+      shown(t, item, c);
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
       return asJson({

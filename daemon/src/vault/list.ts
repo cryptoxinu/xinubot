@@ -10,6 +10,7 @@ import type {
 import type { Row, SqlDriver } from '../store/index.ts';
 import { choiceOf, scopeOf } from './choice.ts';
 import { noItem } from './items.ts';
+import { VERSION_TALK, showsVault } from './visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -39,23 +40,15 @@ function record(r: Reader, row: Row): VaultItem {
   };
 }
 
-const ITEMS = `SELECT i.*, v.fields FROM vault_items i
+const ITEMS = `SELECT i.*, v.fields, ${VERSION_TALK} AS talk FROM vault_items i
   JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version WHERE i.state <> 'removed'`;
 
 /** What this device may know of, the title first in each kind. `shows`: whether it sees the thread. */
 export function listItems(r: Reader, shows: (threadId: string) => boolean): VaultItem[] {
-  const threads = new Map<string, string[]>();
-  for (const x of r
-    .prepare(
-      `SELECT DISTINCT t.item_id AS item, ifnull(m.thread_id, c.thread_id) AS thread FROM vault_takes t
-       LEFT JOIN messages m ON m.id = t.source LEFT JOIN cards c ON c.id = t.source`,
-    )
-    .all())
-    threads.set(String(x['item']), [...(threads.get(String(x['item'])) ?? []), String(x['thread'])]);
   return r
     .prepare(`${ITEMS} ORDER BY i.kind, i.title COLLATE NOCASE, i.id`)
     .all()
-    .filter((row) => threads.get(String(row['id']))?.some(shows) ?? true)
+    .filter((row) => showsVault(row['talk'], shows))
     .map((row) => record(r, row));
 }
 

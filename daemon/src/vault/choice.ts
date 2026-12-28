@@ -23,6 +23,7 @@ import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
 import { chosenSince } from './restore.ts';
+import { vaultChanged } from './visibility.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
@@ -199,8 +200,7 @@ function write(t: Tx, w: Wanted, state: 'held' | 'closing', o: Parts): void {
 }
 function tell(t: Tx, item: string): void {
   const [shown, row] = [chip(t, item), itemRow(t, item)];
-  if (shown !== null)
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row['version']) } });
+  if (shown !== null) vaultChanged(t, shown, Number(row['version']));
 }
 
 /**

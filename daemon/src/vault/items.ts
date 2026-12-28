@@ -23,6 +23,7 @@ import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
 import { tellRenewed } from './restore.ts';
+import { showsVault, vaultChanged, vaultTalk } from './visibility.ts';
 import { atMost } from './text.ts';
 import type { Whose } from './theirs.ts';
 
@@ -352,17 +353,17 @@ export function writeItems(
       if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
         `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, offered, created_at,
-           held_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           held_by, source_thread)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
         ...[JSON.stringify(s.envelope.fields), ...shows, isOffered(s) ? 1 : null, at],
-        ...[s.how === 'new' ? null : (heldBy ?? null)],
+        ...[s.how === 'new' ? null : (heldBy ?? null), o.threadId ?? ''],
       ]);
     }
     const what = cameAs(t, s);
-    if (what === 'version') inForce(t, s.item, s.version, o.threadId);
+    if (what === 'version') inForce(t, s.item, s.version);
     if (what === 'pending')
       t.prepare("UPDATE vault_items SET state = 'pending_same' WHERE id = ?").run([s.item]);
     prune(t, s.item);
@@ -377,7 +378,7 @@ export function writeItems(
  * Makes a version the one in force, with what it showed. "Always" was signed for one version (R-316), so with another one
  * the item is at "Ask me", also at Xinu Host as soon as that is told, and the owner reads that it is.
  */
-export function inForce(t: Tx, item: string, version: number, threadId?: string): void {
+export function inForce(t: Tx, item: string, version: number): void {
   const { changes } = t
     .prepare(
       `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
@@ -392,14 +393,14 @@ export function inForce(t: Tx, item: string, version: number, threadId?: string)
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
-  if (changes > 0) tellRenewed(t, item, threadId);
+  if (changes > 0) tellRenewed(t, item);
 }
 
 /** Makes the version in force of an item the newest of these, and tells the clients. */
 function putInForce(t: Tx, item: string, version: number, clock: Clock): void {
   inForce(t, item, version);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([clock.now(), item]);
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+  vaultChanged(t, chip(t, item) ?? moved(), version);
 }
 
 /**
@@ -508,7 +509,7 @@ function nameIt(
   keepNames(t, item, Object.fromEntries(waiting) as HeldNames);
   const shown = chip(t, item) ?? moved();
   const version = Number(row(t, item)?.['version']);
-  t.append({ type: 'vault.changed', payload: { chip: shown, version } });
+  vaultChanged(t, shown, version);
   return shown;
 }
 
@@ -690,8 +691,7 @@ export function putBack(
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
   const shown = chip(t, item);
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
-  else
-    t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
+  else vaultChanged(t, shown, Number(row(t, item)?.['version']));
 }
 
 /**
@@ -760,7 +760,7 @@ export function takeValueBack(
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = row(t, item)?.['kind'] as Kind;
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'offered', version } });
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version: own } });
+  vaultChanged(t, chip(t, item) ?? moved(), own);
   return true;
 }
 
@@ -797,7 +797,7 @@ export function useOffered(
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   const kind = its['kind'] as Kind;
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'used', version } });
-  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+  vaultChanged(t, chip(t, item) ?? moved(), version);
   return { item, kind, how: 'version' };
 }
 
@@ -815,16 +815,9 @@ function drop(t: Tx, item: string): void {
 
 export const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
 
-/** Whether this device may know of the item: one that was given only in a thread that it does not see is not there. */
+/** The same version that the list shows is the one this device may open or choose for. */
 export function mustShow(r: Reader, item: string, shows: (threadId: string) => boolean): void {
-  const threads = r
-    .prepare(
-      `SELECT ifnull(m.thread_id, c.thread_id) AS thread FROM vault_takes t LEFT JOIN messages m ON m.id = t.source
-       LEFT JOIN cards c ON c.id = t.source WHERE t.item_id = ?`,
-    )
-    .all([item])
-    .map((x) => String(x['thread']));
-  if (row(r, item) === undefined || (threads.length > 0 && !threads.some(shows))) throw noItem();
+  if (!showsVault(vaultTalk(r, item), shows)) throw noItem();
 }
 
 const noteForgotten = (t: Tx, tombstoneId: string, item: string, at: number): void =>
@@ -974,7 +967,7 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
     inForce(t, o.item, o.version);
     // The apps showed it as not closed yet, and nothing else would tell them.
     const shown = now['state'] === 'provisional' ? chip(t, o.item) : null;
-    if (shown !== null) t.append({ type: 'vault.changed', payload: { chip: shown, version: o.version } });
+    if (shown !== null) vaultChanged(t, shown, o.version);
   }
   return closed;
 }

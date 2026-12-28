@@ -1,0 +1,28 @@
+import type { VaultChip } from '@xinu/proto';
+import type { SqlDriver, Tx } from '../store/index.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+
+/** For version v: the private talk, '' for all devices, NULL for an unknown or missing talk. */
+export const VERSION_TALK = `CASE WHEN v.source_thread = '' THEN '' ELSE
+  (SELECT iif(h.private_to IS NULL, '', h.id) FROM threads h WHERE h.id = v.source_thread) END`;
+
+export function vaultTalk(r: Reader, item: string, version?: number): string | null {
+  const row = r
+    .prepare(
+      `SELECT ${VERSION_TALK} AS talk FROM vault_items i JOIN vault_versions v
+       ON v.item_id = i.id AND v.version = ifnull(?, i.version) WHERE i.id = ? AND i.state <> 'removed'`,
+    )
+    .get([version ?? null, item]);
+  return typeof row?.['talk'] === 'string' ? row['talk'] : null;
+}
+
+export const showsVault = (talk: unknown, shows: (threadId: string) => boolean): boolean =>
+  typeof talk === 'string' && (talk === '' || shows(talk));
+
+/** Keep the private talk on the event itself, even if Undo later frees its version number. */
+export function vaultChanged(t: Tx, chip: VaultChip, version: number): void {
+  const talk = vaultTalk(t, chip.item, version);
+  if (talk === null) return;
+  t.append({ type: 'vault.changed', payload: { chip, version }, ...(talk === '' ? {} : { threadId: talk }) });
+}

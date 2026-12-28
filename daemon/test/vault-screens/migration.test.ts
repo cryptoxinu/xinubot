@@ -116,3 +116,41 @@ test('migration.vault_form: the table of the cards is as it was, with every inde
     assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%cards_next%'"), []);
   });
 });
+
+test('migration.vault_version_thread: a repeated value keeps its origin and a lost card stays unknown', (t) => {
+  const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version < 197) });
+  const [shared, own] = [old.thread(), old.thread()];
+  const item = old.newId('itm');
+  old.raw((db) => {
+    db.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(old.newId('dev'), own);
+    putCard(db, 1, shared, 'secret_form');
+    putCard(db, 2, own, 'secret_form');
+    putCard(db, 3, shared, 'secret_form');
+    db.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at)
+       VALUES (?, 'work', 'wifi', 'The cabin', '[]', '[]', '{}', '{}', 2, 'ask', 'provisional', 'owner', 5, 5)`,
+    ).run(item);
+    for (const version of [1, 2, 3, 4])
+      db.prepare(
+        `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at)
+         VALUES (?, ?, '{}', '[]', '{}', '{}', 5)`,
+      ).run(item, version);
+    const take = db.prepare(
+      `INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, '', 5)`,
+    );
+    const cards = all(db, 'SELECT id FROM cards ORDER BY rowid').map((c) => String(c['id']));
+    take.run(cards[0] ?? '', item, 1, 'new');
+    take.run(cards[1] ?? '', item, 2, 'version');
+    take.run(cards[2] ?? '', item, 2, 'same');
+    take.run('missing', item, 3, 'version');
+    // Version four was added directly in the vault.
+  });
+  const now = tempStore(t, { dir: old.dir });
+  now.raw((db) => {
+    assert.deepEqual(
+      all(db, 'SELECT source_thread FROM vault_versions ORDER BY version').map((v) => v['source_thread']),
+      [shared, own, null, ''],
+    );
+  });
+});

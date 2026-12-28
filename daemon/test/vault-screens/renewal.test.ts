@@ -75,9 +75,11 @@ test('choice.version_events: live and replay keep each choice with its own versi
   const head = x.g.host.store.head().seq;
   await until(() => mac.cursor >= head);
   await x.phone.sync();
-  const changes = x.phone.applied().flatMap((e) =>
-    e.type === 'vault.changed' && e.payload.chip.item === id ? [{ seq: e.seq, version: e.payload.version }] : [],
-  );
+  const changes = x.phone.applied().flatMap((e) => {
+    if (e.type !== 'vault.changed' || e.payload.chip.item !== id) return [];
+    if (e.payload.version === 2) assert.equal(e.threadId, own);
+    return [{ seq: e.seq, version: e.payload.version }];
+  });
   assert.deepEqual([...new Set(changes.map((e) => e.version))], [1, 2, 3]);
   const replay = (await mac.call('GET', `/sync?after=${after}&epoch=${mac.epoch}`)) as unknown as SyncPage;
   for (const events of [mac.applied(), replay.events]) {
@@ -102,10 +104,16 @@ test('choice.missing_source: a missing private message does not make the replace
   const own = x.g.thread({ privateTo: x.phone.id });
   const { messageId } = await x.say(own, 'netflix.com sam@example.com / Salmon88!y');
   await x.choose(id, 'always');
+  await x.phone.sync();
+  const change = x.phone.applied().find((e) => e.type === 'vault.changed' && e.payload.version === 2);
+  assert.ok(change?.type === 'vault.changed');
   x.g.host.store.tx((tx) => {
     tx.prepare("UPDATE vault_takes SET source = 'missing' WHERE source = ?").run([messageId]);
+    // A change from an earlier build had no thread on the event.
+    tx.append({ type: 'vault.changed', payload: change.payload });
     restoreVault(tx, 'restore', x.g.clock.now());
   });
+  assert.deepEqual(await waiting(x.phone), [[id], undefined]);
   assert.deepEqual(await view(mac, id), [undefined, 404, 404]);
   assert.deepEqual(await waiting(mac), [undefined, undefined]);
   await mac.sync();

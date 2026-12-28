@@ -3,6 +3,7 @@ import { showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
+import { showsVault, vaultTalk } from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -143,6 +144,14 @@ export class Visibility {
     )
       return false;
     if (isObject(e.payload) && this.#isKept(e.payload['card'])) return false;
+    // Older changes have no thread on the event. Use the version it named, even after a later edit.
+    if (e.type === 'vault.changed') {
+      if (!isObject(e.payload)) return false;
+      const item = idIn(e.payload['chip'], 'item');
+      const version = e.payload['version'];
+      if (item === null || typeof version !== 'number') return false;
+      if (!showsVault(vaultTalk(this.#r, item, version), (id) => this.thread(id))) return false;
+    }
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
