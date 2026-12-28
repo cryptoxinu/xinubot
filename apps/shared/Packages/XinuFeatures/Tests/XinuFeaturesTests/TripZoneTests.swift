@@ -167,7 +167,8 @@ import XinuProtocol
         && above.contains(KitHour.words(9 * 60 + 20)))
     let landed = try #require(TripKit.next(trip, at: moment("2027-03-27T10:00", Self.london)))
     #expect(landed.hasPrefix("Next: Pension Alder. From ") && !landed.contains(KitHour.words(0)))
-    #expect(landed.hasSuffix(try #require(TrackerWords.tag(.untrusted))), "a word from outside")
+    let mark = try #require(TrackerWords.tag(.untrusted))
+    #expect(landed.hasSuffix(mark), "a word from outside is marked here too")
     #expect(try TripKit.next(trip, at: moment("2027-04-02T00:00", Self.london)) == nil)
   }
 
