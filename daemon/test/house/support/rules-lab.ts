@@ -3,6 +3,7 @@ import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
 import type { DaemonModule, Host } from '../../../src/host.ts';
 import type { UpRecord } from '../../../src/host/up.ts';
+import { approvalsOf } from '../../../src/house/approvals.ts';
 import { Authorities } from '../../../src/house/local/authority.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import type { Ability, Value } from '../../../src/house/model.ts';
@@ -121,6 +122,8 @@ export async function rulesLab(
       const by = owner.signsChoice(n, name, choice);
       b.tx((x) => b.port('house').edits.choose(x, parseSignedBody(by.body, ['house_choice']), by));
     },
+    /** Xinu Host says to the program at home which keys of the owner are in force. */
+    tellsKeys: (): void => the(authorities).hear({ approvals: b.read(approvalsOf) }),
     /** A talk that this device alone sees. */
     privateTalk(device: string): string {
       const id = b.thread('personal');

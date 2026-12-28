@@ -90,17 +90,17 @@ test('house.rules.check: nothing that needs a signature is taken, whatever holds
       assert.equal(fault?.refused, true);
       assert.match(fault.what, words);
     }
-  const [arrival] = checkRule(
-    { when: { presence: 'i_arrive' }, do: [{ part: ID.DOOR, ability: 'lock', value: 'unlocked' }] },
-    h,
-  );
-  assert.match(arrival?.what ?? '', /opens “?Front door”? only when you set it to Always/);
-  // Set to Always, and only as the owner arrives: not later, not as one of many, and not by anything else that happens.
-  const front = h.parts.map((p) => (p.id === ID.DOOR ? { ...p, choice: 'always' as const } : p));
-  const open: RuleHouse = { ...h, parts: front };
+  // Only as the owner arrives: not later, not as one of many, and not by anything else that happens. "Always" is not needed.
   const unlock = { part: ID.DOOR, ability: 'lock', value: 'unlocked' };
-  const what = (rule: unknown): string | undefined => checkRule(rule, open)[0]?.what;
-  assert.equal(what({ when: { presence: 'i_arrive' }, do: [unlock] }), undefined);
+  const set = (choice: 'ask' | 'always' | 'never'): RuleHouse => ({
+    ...h,
+    parts: h.parts.map((p) => (p.id === ID.DOOR ? { ...p, choice } : p)),
+  });
+  const what = (rule: unknown, choice: 'ask' | 'always' | 'never' = 'ask'): string | undefined =>
+    checkRule(rule, set(choice))[0]?.what;
+  const arrives = { when: { presence: 'i_arrive' }, do: [unlock] };
+  assert.deepEqual([what(arrives), what(arrives, 'always')], [undefined, undefined]);
+  assert.match(what(arrives, 'never') ?? '', /to Never/);
   for (const rule of [
     { when: { presence: 'first_arrives' }, do: [unlock] },
     { when: SET, do: [unlock] },

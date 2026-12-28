@@ -30,6 +30,7 @@ import { proposedOf } from './proposed.ts';
 import { isArrival } from './presence.ts';
 import { allTargets, openedBy, openings } from './reach.ts';
 import { sentence } from './sentence.ts';
+import { keepSigned, signedFor } from './signed.ts';
 import { nextSun } from './sun.ts';
 import { NO_ANSWER } from './still.ts';
 import { ruleIn } from './triggers.ts';
@@ -81,6 +82,10 @@ export class Runs {
         .length > 0
         ? 'asks'
         : 'tap',
+    signed: (t, id, params, by) => {
+      const isOpening = openings(params as unknown as HouseRule, houseOf(this.#p.house, t)).length > 0;
+      if (isOpening) keepSigned(t, id, by, this.#p.clock.now());
+    },
     // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
     mayPropose: (params, { by, labels, runId }, r) => {
       if (by === 'owner' || !labels.untrusted) return;
@@ -158,7 +163,7 @@ export class Runs {
         failed.push(...unsure.flatMap((x) => this.#unsure(t, i, x)));
         const s = house.start(
           t,
-          open.filter((x) => !unsure.includes(x)),
+          open.filter((x) => !unsure.includes(x)).map((x) => this.#carried(t, i, x)),
           cause,
           undefined,
           request,
@@ -243,6 +248,11 @@ export class Runs {
     });
   }
 
+  /** What a rule opens goes with the signature on that rule, unless the thing stands on "Never" or on "Always" itself. */
+  #carried(r: Reader, i: JobInput, x: Target): Target {
+    const signed = isOpening(r, x) && readPart(r, x.part)?.choice === 'ask' ? signedFor(r, idIn(i)) : null;
+    return signed === null ? x : { ...x, ...signed };
+  }
   /** It was to open something, and nobody can say that the owner is there. */
   #unsure(r: Reader, i: JobInput, { part: id, ability, value }: Target): Happened[] {
     const part = readPart(r, id);

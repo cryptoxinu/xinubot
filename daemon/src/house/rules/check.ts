@@ -3,7 +3,7 @@ import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
 import { hasChoice } from '../classes.ts';
 import { isAct, isPassing, isTold } from '../model.ts';
-import { isNeverOpened, notByProgram, refusal, sayWhat, setToAlways, showsOnly, tryFirst } from '../words.ts';
+import { isNeverOpened, notByProgram, refusal, sayWhat, showsOnly, tryFirst } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
   ACTS,
@@ -178,7 +178,7 @@ function refused(p: HousePart, field: string, rule: HouseRule, value: unknown): 
   return { field, what: isUnlock && !isArrival(rule) ? ONLY_ON_ARRIVAL : refusal(p.kind), refused: true };
 }
 /**
- * One thing by its name is opened by a rule in one case (R-478, point 4): the owner arrives, and has set it to Always. Not
+ * One thing by its name is opened by a rule in one case (R-478, point 4): the owner arrives, and has signed that rule. Not
  * by its later step, when that arrival is long over.
  */
 function opens(p: HousePart, field: string, rule: HouseRule): Fault[] {
@@ -187,8 +187,7 @@ function opens(p: HousePart, field: string, rule: HouseRule): Fault[] {
   if (!hasChoice(p)) return no(refusal(p.kind));
   if (!isArrival(rule) || !field.startsWith('do.'))
     return no(p.kind === 'lock' ? ONLY_ON_ARRIVAL : OPENS_ON_ARRIVAL);
-  if (p.choice === 'never') return no(isNeverOpened(p.name));
-  return p.choice === 'always' ? [] : no(setToAlways(p.name));
+  return p.choice === 'never' ? no(isNeverOpened(p.name)) : [];
 }
 
 /** What is wrong with it, or nothing. Every part is there, every act fits its part, and none opens what it may not (R-479). */

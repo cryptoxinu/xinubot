@@ -178,7 +178,7 @@ export class House {
         const via = store().readTx((r) => readPart(r, m.part))?.via;
         if (via === undefined) return this.keeper.client.ask('act', m, m.deadlineMs + 200);
         // A maker is asked by this process, which has looked at the signature itself. It is no business of theirs.
-        return this.#throughMaker(via, omit(m, 'authority'));
+        return this.#throughMaker(via, omit(m, 'authority', 'sheet'));
       },
       moved: (part) => this.#say(part),
       again: (t, a) => this.#heardAgain(t, a),

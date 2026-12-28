@@ -130,9 +130,6 @@ const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
 /** R-488: the choice of the owner for bots and rules. */
 export const isNeverOpened = (name: string): string =>
   `You set ${outsideName(name)} to Never. Only your own tap opens it.`;
-/** A rule opens only what the owner has signed that for. */
-export const setToAlways = (name: string): string =>
-  `A routine opens ${outsideName(name)} only when you set it to Always, on its own page in Rooms.`;
 /** For the owner, the moment a rule of theirs has opened something. */
 export const isOpenedBy = (
   { name, kind }: Pick<Wish, 'name' | 'kind'>,

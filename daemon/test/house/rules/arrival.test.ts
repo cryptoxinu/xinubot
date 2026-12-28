@@ -24,7 +24,7 @@ const UNLOCK: HouseRule = {
 
 async function lab(t: TestContext) {
   const l = await rulesLab(t, things);
-  l.chooses(DOOR, 'Front door', { choice: 'always' });
+  l.tellsKeys();
   const phone = l.enrolled('My phone');
   const says = async (state: 'home' | 'away', at = l.b.clock.now()): Promise<void> => {
     await l.b.route('POST /house/presence', { body: { clientOpId: `op-${l.b.clock.now()}`, state, at } }, {
@@ -37,7 +37,7 @@ async function lab(t: TestContext) {
   return { ...l, says, opened: () => l.acts().filter((a) => a.startsWith('act lock "unlocked"')) };
 }
 
-test('house.rules.arrival: a rule that opens takes a signature, and then opens as its owner comes home, once, and tells them', async (t) => {
+test('house.rules.arrival: a rule that opens takes one signature, on itself, and then opens as its owner comes home and tells them', async (t) => {
   const l = await lab(t);
   const { id, shown } = l.wishes('Coming home', UNLOCK);
   assert.equal(shown.isTapEnough, false);
@@ -72,6 +72,24 @@ test('house.rules.arrival: an old word of the phone, or none, opens nothing, and
   const last = l.houseCards().at(-1);
   assert.equal(last?.line, '“Coming home” did not unlock: I could not be sure it was you.');
   assert.equal(last.ask, undefined, 'words, and no button');
+});
+
+test('house.rules.arrival: a key that is out of force opens nothing any more, and says so', async (t) => {
+  const l = await lab(t);
+  await l.b.accept(l.wishes('Coming home', UNLOCK).id);
+  l.b.tx((x) =>
+    x
+      .prepare(
+        `UPDATE approval_keys SET state = 'retired' WHERE key_id IN
+           (SELECT value ->> '$.authority.keyId' FROM meta WHERE key GLOB 'house_rule:*')`,
+      )
+      .run([]),
+  );
+  await l.says('away');
+  await l.passes(MINUTE);
+  await l.says('home');
+  assert.deepEqual([l.opened(), l.is(DOOR, 'lock'), l.is(HALL, 'power')], [[], 'locked', 'on']);
+  assert.match(l.houseCards().at(-1)?.line ?? '', /Only you unlock it/);
 });
 
 test('house.rules.arrival: what the owner takes back holds for the rule that they signed before', async (t) => {

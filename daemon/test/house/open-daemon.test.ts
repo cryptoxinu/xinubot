@@ -89,7 +89,9 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
   }
   assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
 
-  // A rule opens it as the owner arrives, and at no other time.
+  // A rule opens it as the owner arrives, and at no other time. Its own signature is all that it needs (R-709).
+  await d.phone.change('PATCH', `/house/parts/${id}`, { choice: 'ask' });
+  assert.equal(door().choice, 'ask');
   await d.host.need('houseRules');
   const rule = (when: JsonObject | null, more: JsonObject = {}) =>
     finds('house', 'rule', { name: 'Coming home', rule: { when, do: [UNLOCK] }, ...more });

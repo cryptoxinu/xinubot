@@ -168,7 +168,7 @@ export class HouseProgram {
         this.#finder.again();
         return { unanswered };
       }),
-    act: ({ part, ability, value, deadlineMs, quiet = false, authority }) => {
+    act: ({ part, ability, value, deadlineMs, quiet = false, authority, sheet }) => {
       const { clock } = this.#o;
       const since = clock.elapsed();
       return this.#inTurn(part, () => {
@@ -178,7 +178,7 @@ export class HouseProgram {
         // Looked at when it goes out: a signature may have waited behind another act, and its time is short.
         const isSigned =
           authority !== undefined &&
-          this.#o.authorities?.allows({ part, ability, value }, authority) === true;
+          this.#o.authorities?.allows({ part, ability, value }, authority, sheet) === true;
         return this.#within(deadlineMs, (signal) =>
           this.#ofPart(part).act(part, ability, value, { signal, quiet, isSigned }),
         );

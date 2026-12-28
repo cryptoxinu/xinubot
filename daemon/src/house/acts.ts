@@ -101,6 +101,8 @@ export interface Target {
   quiet?: true;
   /** What the owner has signed for this one act (R-477). It goes with it to whoever speaks with the thing. */
   authority?: OwnerSigned;
+  /** Of a rule: the text that they signed, in which the program at home reads what it may open (R-709). */
+  sheet?: string;
   /** Undo restores volume only in the confirmed group. A speaker reference means together, null means alone. */
   requireGroup?: string | null;
 }
@@ -500,7 +502,7 @@ export class Acts {
     let why: string | undefined;
     let also: readonly Setting[] = [];
     try {
-      const { part, ability, value, quiet, most, isNight, authority } = p;
+      const { part, ability, value, quiet, most, isNight, authority, sheet } = p;
       const deadlineMs = p.waitMs - REST_MS;
       ({
         result,
@@ -513,6 +515,7 @@ export class Acts {
         ...(p.requireGroup === undefined ? {} : { requireGroup: p.requireGroup }),
         ...(quiet === undefined ? {} : { quiet }),
         ...(authority === undefined ? {} : { authority }),
+        ...(sheet === undefined ? {} : { sheet }),
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),
       }));

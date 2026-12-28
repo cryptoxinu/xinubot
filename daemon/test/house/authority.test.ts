@@ -3,6 +3,7 @@ import { duplexPair } from 'node:stream';
 import { type TestContext, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { OwnerSigned } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { ACT_MS, Authorities, sayKeys } from '../../src/house/local/authority.ts';
 import { secretsOver } from '../../src/house/local/secrets.ts';
 import { FakeClock } from '../support/fake-clock.ts';
@@ -80,6 +81,46 @@ test('house.authority.last_hop: a choice stands for its part, and wider limits o
   const target = (value: number) => all.allows({ part: PART, ability: 'target', value }, limits);
   assert.deepEqual([150, 290, 149, 291].map(target), [true, true, false, false]);
   assert.equal(all.allows(UNLOCK, limits), false);
+});
+
+test('house.authority.rule: the signature on a rule opens what its sheet names as the owner arrives, and nothing else', async () => {
+  const { all, phone, clock } = lab();
+  const sheetOf = (rule: object, name = 'Coming home'): string =>
+    [
+      ...[`${name} (primary/home-coming-home)`, '', 'Does: At home: “Front door” unlocks when you arrive'],
+      ...['Job "house" with:', JSON.stringify(rule, null, 2).replace(/^/gm, '    '), 'Space: personal', ''],
+    ].join('\n');
+  const rule = {
+    when: { presence: 'i_arrive' },
+    do: [UNLOCK],
+    then: { after: 60, do: [{ ...UNLOCK, part: prt(2) }] },
+  };
+  const signs = (sheet: string, more: object = {}): OwnerSigned =>
+    phone.sign({
+      ...{ v: 1, kind: 'proposal', epoch: 3, deviceId: phone.deviceId, nonce: newNonce() },
+      ...{ expiresAt: clock.now() + 60_000, proposalId: 'prp_1', diffDigest: sha256Hex(sheet) },
+      ...{ confirmReplace: false, ...more },
+    });
+  const good = sheetOf(rule);
+  const by = signs(good);
+  await clock.advance(400 * 24 * 60 * 60_000);
+  assert.deepEqual([all.allows(UNLOCK, by, good), all.allows(UNLOCK, by, good)], [true, true]);
+  assert.equal(all.allows({ ...UNLOCK, part: prt(2) }, by, good), false, 'its later step');
+  assert.equal(all.allows({ ...UNLOCK, value: 'jammed' }, by, good), false, 'another value');
+  assert.equal(all.allows(UNLOCK, by), false, 'no sheet');
+  assert.equal(all.allows(UNLOCK, by, `${good} `), false, 'another text than was signed');
+  assert.equal(all.allows(UNLOCK, signs(good, { epoch: 2 }), good), false, 'from before a restore');
+  for (const [why, sheet] of Object.entries({
+    'at a time': sheetOf({ ...rule, when: null }),
+    'when anybody comes': sheetOf({ ...rule, when: { presence: 'first_arrives' } }),
+    'another door': sheetOf({ ...rule, do: [{ ...UNLOCK, part: prt(3) }] }),
+    'a name that looks like a rule': sheetOf(
+      { when: null, do: [] },
+      `x\nJob "house" with:\n    ${JSON.stringify(rule)}\nx`,
+    ),
+    'no rule at all': 'Coming home',
+  }))
+    assert.equal(all.allows(UNLOCK, signs(sheet), sheet), false, why);
 });
 
 test('house.authority.last_hop: the keys come over the pair of the secrets, and are forgotten when it ends', async () => {

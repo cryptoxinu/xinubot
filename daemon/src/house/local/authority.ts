@@ -1,10 +1,11 @@
 import type { Duplex } from 'node:stream';
-import type { Json, OwnerHouseAct, OwnerHouseChoice, OwnerSigned } from '@xinu/proto';
-import { canonicalJson, parseCanonical, verifySignature } from '@xinu/proto/canonical';
+import type { Json, OwnerHouseAct, OwnerHouseChoice, OwnerProposal, OwnerSigned } from '@xinu/proto';
+import { canonicalJson, parseCanonical, sha256Hex, verifySignature } from '@xinu/proto/canonical';
 import type { Clock } from '../../ports.ts';
 import type { Ability, Value } from '../model.ts';
 import type { ApprovalKey, SaidKeys } from '../ports.ts';
 import type { Ear } from './secrets.ts';
+import { opensOnArrival } from './rule-sheet.ts';
 
 /** One signature is one act inside this time (R-477). */
 export const ACT_MS = 30_000;
@@ -44,14 +45,20 @@ export class Authorities implements Ear {
     this.#known = null;
   }
 
-  /** Whether the owner has signed this act, or lets this part be set to it by itself. A signed act is spent by the asking. */
-  allows(w: Wished, signed: OwnerSigned): boolean {
+  /**
+   * Whether the owner has signed this act, or lets this part be set to it by itself. A signed act is spent by the asking.
+   * `sheet`: what they read when they signed a rule, which opens what stands in it for as long as it is a rule (R-709).
+   */
+  allows(w: Wished, signed: OwnerSigned, sheet?: string): boolean {
     const known = this.#known;
     const key = known?.keys.get(signed.keyId);
     if (known === null || key === undefined) return false;
     const body = bodyIn(signed.body);
     if (body === null || !verifySignature(signed.body, signed.signature, key.pub)) return false;
-    if (body.deviceId !== key.device || body.epoch !== known.epoch || body.part !== w.part) return false;
+    if (body.deviceId !== key.device || body.epoch !== known.epoch) return false;
+    if (body.kind === 'proposal')
+      return sheet !== undefined && body.diffDigest === sha256Hex(sheet) && opensOnArrival(sheet, w);
+    if (body.part !== w.part) return false;
     return body.kind === 'house_act' ? this.#isOfNow(body, w) : lets(body, w);
   }
 
@@ -69,17 +76,23 @@ export class Authorities implements Ear {
   }
 }
 
-const COMMON = ['v', 'kind', 'expiresAt', 'epoch', 'deviceId', 'nonce', 'part', 'name'];
-const FIELDS: Readonly<Record<string, readonly string[]>> = {
-  house_act: [...COMMON, 'ability', 'value', 'at'],
-  house_choice: [...COMMON, 'choice', 'min', 'max'],
+const COMMON = ['v', 'kind', 'expiresAt', 'epoch', 'deviceId', 'nonce'];
+const OF_PART = [...COMMON, 'part', 'name'];
+/** Of each body: what it has to have, and what it may have beside that. */
+const FIELDS: Readonly<Record<string, readonly [needed: readonly string[], more: readonly string[]]>> = {
+  house_act: [[...OF_PART, 'ability', 'value', 'at'], []],
+  house_choice: [OF_PART, ['choice', 'min', 'max']],
+  proposal: [[...COMMON, 'proposalId', 'diffDigest', 'confirmReplace'], ['automations']],
 };
 const NUMBERS: ReadonlySet<string> = new Set(['v', 'expiresAt', 'epoch', 'at', 'min', 'max']);
+const OTHERS: Readonly<Record<string, string>> = { confirmReplace: 'boolean', automations: 'object' };
+const typeOf = (field: string): string => OTHERS[field] ?? (NUMBERS.has(field) ? 'number' : 'string');
+type Body = OwnerHouseAct | OwnerHouseChoice | OwnerProposal;
 /**
- * The two bodies that count here, or null. Read by hand: `xinud` has held them against the schema, and the validators of
+ * The bodies that count here, or null. Read by hand: `xinud` has held them against the schema, and the validators of
  * the whole protocol would take more memory than all else in this program that rests.
  */
-function bodyIn(text: string): OwnerHouseAct | OwnerHouseChoice | null {
+function bodyIn(text: string): Body | null {
   let v: Json;
   try {
     v = parseCanonical(text);
@@ -89,13 +102,12 @@ function bodyIn(text: string): OwnerHouseAct | OwnerHouseChoice | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v) || v['v'] !== 1) return null;
   const kind = v['kind'];
   const fields = typeof kind === 'string' && Object.hasOwn(FIELDS, kind) ? FIELDS[kind] : undefined;
-  if (fields === undefined || Object.keys(v).some((k) => !fields.includes(k))) return null;
-  const needed = kind === 'house_act' ? fields : COMMON;
-  const isGood = Object.entries(v).every(
-    ([k, x]) => k === 'value' || typeof x === (NUMBERS.has(k) ? 'number' : 'string'),
-  );
+  if (fields === undefined) return null;
+  const [needed, more] = fields;
+  if (Object.keys(v).some((k) => !needed.includes(k) && !more.includes(k))) return null;
+  const isGood = Object.entries(v).every(([k, x]) => k === 'value' || typeof x === typeOf(k));
   if (!isGood || needed.some((k) => !Object.hasOwn(v, k))) return null;
-  return v as unknown as OwnerHouseAct | OwnerHouseChoice;
+  return v as unknown as Body;
 }
 
 /** A choice stands until it is taken back, so the time of its signing says nothing. */

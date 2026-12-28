@@ -96,6 +96,7 @@ export interface Requests {
   /**
    * `quiet`: a lamp that is off takes the value and stays off. `authority`: what the owner has signed, for an act that opens
    * a way or lets something heat. Without it, or when it does not fit, such an act is `refused` here whatever `xinud` says.
+   * `sheet`: of a rule, all of the text that the owner has signed. What the rule may open is read in it.
    */
   act: {
     params: {
@@ -105,6 +106,7 @@ export interface Requests {
       deadlineMs: number;
       quiet?: true;
       authority?: OwnerSigned;
+      sheet?: string;
     };
     result: { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
   };

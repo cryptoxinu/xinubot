@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels, ProposedRule } from '@xinu/proto';
+import type { Json, JsonObject, Labels, OwnerSigned, ProposedRule } from '@xinu/proto';
 import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -95,6 +95,8 @@ export interface JobParts {
   ): ProposedRule;
   /** The owner said no to what this job had offered by itself. `about`: as the offer named it. */
   offerRefused?(t: Tx, about: string): void;
+  /** In the transaction in which the owner turns it on with their signature. `sheet`: all of the text that they signed. */
+  signed?(t: Tx, id: AutomationId, params: JsonObject, by: { authority: OwnerSigned; sheet: string }): void;
   /** Throws when whoever wants it may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */

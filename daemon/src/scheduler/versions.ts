@@ -783,6 +783,10 @@ export class Versions implements Automations, AutomationDigests {
     this.put(t, a, from, isTap ? { by: 'free' } : why, {
       ...{ version: w.version, proposalId: p.id, turnsOn: isTap },
     });
+    if (a.job !== undefined && o.authority !== undefined)
+      findJob(a.job.runner)?.signed?.(t, { bot, slug: w.slug }, a.job.params, {
+        ...{ authority: o.authority, sheet: p.diff },
+      });
     return { commit: readStored(t, { bot, slug: w.slug }).fileSha };
   }
 
