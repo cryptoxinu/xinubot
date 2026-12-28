@@ -1101,6 +1101,7 @@ for (const words of [
 
 for (const words of [
   'Hotel budget: 150 euros, did you mean for 2 nights? Passengers: 2.',
+  'Hotel budget: 150 euros, did you mean for 2 passengers? Passengers: 2.',
   'Hotel budget: 150 euros, would that cover 3 days? Passengers: 2.',
   '150 euros, could you include 2 meals? Passengers: 2.',
 ]) {
@@ -1121,6 +1122,7 @@ for (const [correction, field, replacement, old] of [
   ['Correction: 900 EUR instead of 800 EUR for flights.', 'flight budget', '900 EUR', '800 EUR'],
   ['Update: Flights without hotel are 900 EUR instead of 800 EUR.', 'flight budget', '900 EUR', '800 EUR'],
   ['Update: 180 EUR instead of 150 EUR for the hotel.', 'hotel budget', '180 EUR', '150 EUR'],
+  ['Update: 180 EUR instead of 150 EUR not for flights.', 'hotel budget', '180 EUR', '150 EUR'],
 ] as const) {
   for (const offer of [replacement, old, replacement.split(' ')[0]]) {
     test(`tasks.subject: writer offers ${offer} for "${correction}"`, async (t) => {
@@ -1148,3 +1150,10 @@ for (const words of [
     assert.deepEqual(plan.requests, []);
   });
 }
+
+test('tasks.subject: a repeated count noun still qualifies both alternatives', async (t) => {
+  const words = 'Passengers: 3 or if cheaper and available 2 passengers.';
+  const plan = await answer(t, 'passengers', 'number', words, '2', false);
+  checkReply(plan, {}, bothMissing);
+  assert.deepEqual(plan.requests, []);
+});
