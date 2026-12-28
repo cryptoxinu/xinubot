@@ -73,12 +73,14 @@ struct RoutineDraft: Equatable {
   private(set) var fields: JSONObject
   /// The version that the owner saw when they began.
   var version: Int
+  /// Which routine, and which state of it, that was. A Mac from before the tags names none.
+  var tag: String?
   /// How the Mac says when it starts. It holds until the owner chooses other hours.
   let when: String
   private let start: JSONValue?
 
-  init(_ fields: JSONObject, version: Int, when: String) {
-    (self.fields, self.version, self.when) = (fields, version, when)
+  init(_ fields: JSONObject, version: Int, tag: String? = nil, when: String) {
+    (self.fields, self.version, self.tag, self.when) = (fields, version, tag, when)
     start = fields["trigger"]
   }
 

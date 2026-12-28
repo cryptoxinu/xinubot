@@ -27,6 +27,7 @@ const LOOKUPS =
 const MAIL = 'Search and read the mail of the accounts you connected';
 const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
+const NOTES = "Search and read the notes in Apple's Notes on the Mac you connected";
 const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
@@ -42,6 +43,10 @@ const TRACKERS =
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_RULE =
+  'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
+const HOME_PLACE =
+  'Keep the town you name as the place of your home, for sunrise and sunset. A routine you turned on that goes by the sun follows it at once';
 /**
  * Full access leaves these to the mode of the bot, which can let them go. A press on a site is none of them: whatever a
  * tab shows is text from outside, and after that no mode answers.
@@ -149,6 +154,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'telegram.history': TELEGRAM,
   'telegram.search': TELEGRAM,
   'telegram.save': TELEGRAM,
+  'notes.find': NOTES,
+  'notes.get': NOTES,
+  'notes.folders': NOTES,
+  'notes.choose': 'Ask you to sign which folders in Notes your bots may read',
+  'notes.hand_over': 'Hand you a text that you save in Notes yourself',
   'slack.channels': SLACK,
   'slack.history': SLACK,
   'slack.thread': SLACK,
@@ -207,6 +217,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'house.rule': HOME_RULE,
+  'house.place': HOME_PLACE,
   'schedule.list': PLANS,
   'schedule.guide': PLANS,
   'schedule.try': PLANS,

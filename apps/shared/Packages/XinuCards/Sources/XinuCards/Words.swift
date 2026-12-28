@@ -191,6 +191,8 @@ public enum Words {
       "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
     case .cannotOpen:
       "This \(Compat.deviceWord) cannot open the vault yet. Let it in on another device that can."
+    case .closed:
+      "Nothing opens your vault any more: no device and no recovery key. “Who can open it” in the vault says how to go on."
     case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
     case .needsLink: "This needs a connection to your Mac. Nothing was done."
     case .changed: "This changed since you opened it. Look at it again."

@@ -28,7 +28,6 @@ import type { OrderRead } from './types.ts';
 export interface OwnersWords {
   id: string;
   text: string;
-  at: number;
 }
 
 /** Whether there is anything to ask a model about: what goes out stands in the owner's newest message, and so does who gets it. */
@@ -62,21 +61,25 @@ export function orderOf(c: Case): OrderRead | null {
   return { message, act, receivers, content, time, ...read };
 }
 
-/** Every run of the work that the owner's message began. */
+/**
+ * Every run of the work that the owner's message began. What came first in it is asked of no clock, which can be put back, and
+ * a message, a card and an act share no number. So whatever happened anywhere in the work counts, also from before a newer
+ * message of theirs: at worst that is one question more.
+ */
 const OF_WORK = 'run_id IN (SELECT id FROM runs WHERE root_id = ?)';
 
 /**
- * Whether something has gone out by this message, or the same kind of act since it by another yes of theirs. Of an order with
- * several things only the same one is used, where both say which they were.
+ * Whether something has gone out by this message, or the same kind of act in this work by another yes of theirs. Of an order
+ * with several things only the same one is used, where both say which they were.
  */
-function isUsed(c: Case, { id, at }: OwnersWords, part: string | undefined): boolean {
+function isUsed(c: Case, { id }: OwnersWords, part: string | undefined): boolean {
   return c.t
     .prepare(
       `SELECT facts ->> '$.order.message' AS message, facts ->> '$.order.part' AS part FROM actions
        WHERE ${OF_WORK} AND id <> ? AND state IN ('dispatched', 'confirmed', 'unconfirmed')
-         AND (facts ->> '$.order.message' = ? OR (tool = ? AND operation = ? AND created_at >= ?))`,
+         AND (facts ->> '$.order.message' = ? OR (tool = ? AND operation = ?))`,
     )
-    .all([c.run.rootId, c.a.actionId ?? '', id, c.a.tool, c.a.operation, at])
+    .all([c.run.rootId, c.a.actionId ?? '', id, c.a.tool, c.a.operation])
     .some((a) => part === undefined || a['message'] !== id || a['part'] === null || a['part'] === part);
 }
 
@@ -88,7 +91,7 @@ function saidInRun(c: Case): OwnersWords[] | null {
   const runs = [c.run.id, c.run.rootId] as const;
   const rows = c.t
     .prepare(
-      `SELECT m.id, m.n, m.run_id, m.blocks, m.created_at,
+      `SELECT m.id, m.n, m.run_id, m.blocks,
          m.source = 'owner' AND ifnull(d.kind, '') IN ('phone', 'mac') AND ifnull(d.is_owners, 0) = 1 AS is_theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = (SELECT thread_id FROM runs WHERE id = ?2)
@@ -97,29 +100,29 @@ function saidInRun(c: Case): OwnersWords[] | null {
     .all([...runs]);
   const last = rows.at(-1);
   if (last?.['is_theirs'] !== 1 || !runs.includes(String(last['run_id']))) return null;
-  if (hasAnswered(c.t, c.run.rootId, Number(last['created_at']))) return null;
+  if (hasAnswered(c.t, c.run.rootId)) return null;
   const said = rows.flatMap((m) => {
     const parts = saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[]));
-    return [{ id: String(m['id']), at: Number(m['created_at']), parts }];
+    return [{ id: String(m['id']), parts }];
   });
   if (said.at(-1)?.parts.some(({ by }) => by !== 'owner') !== false) return null;
-  return said.map(({ id, at, parts }) => ({
-    ...{ id, at },
+  return said.map(({ id, parts }) => ({
+    id,
     text: parts.flatMap(({ by, text }) => (by === 'owner' ? [text] : [])).join('\n'),
   }));
 }
 /**
- * What the owner has answered on a card since is a word of theirs too, and it may take the order back. A refusal of any act in
- * this work does: the same thing, tried again, is not ordered any more.
+ * What the owner has answered on a card of this work is a word of theirs too, and it may take the order back. A refusal of any
+ * act in it does: the same thing, tried again, is not ordered any more.
  */
-const hasAnswered = (r: Reader, root: string, since: number): boolean =>
+const hasAnswered = (r: Reader, root: string): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM cards WHERE ${OF_WORK} AND kind IN ('question', 'draft') AND resolved_by IS NOT NULL AND resolved_at >= ?
-       UNION ALL SELECT 1 FROM approvals WHERE decision IN ('deny', 'never') AND created_at >= ?
+      `SELECT 1 FROM cards WHERE ${OF_WORK} AND kind IN ('question', 'draft') AND resolved_by IS NOT NULL
+       UNION ALL SELECT 1 FROM approvals WHERE decision IN ('deny', 'never')
          AND action_id IN (SELECT id FROM actions WHERE ${OF_WORK}) LIMIT 1`,
     )
-    .get([root, since, since, root]) !== undefined;
+    .get([root, root]) !== undefined;
 
 // -- What the act takes out
 

@@ -1,48 +1,37 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { TryStatus } from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { onMac } from '../../../tools/src/skips.ts';
 import { systemClock } from '../../src/clock.ts';
-import { TryChild, programOf } from '../../src/try/child.ts';
+import { TryChild, programOf, wayIn } from '../../src/try/child.ts';
 import { TryFolder } from '../../src/try/folder.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { TRIES, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { type Updating, takesPhone, updating } from '../support/updating.ts';
 import { says } from '../support/used-daemon.ts';
 
-/** A daemon of 1.0.0 that is offered 1.1.0. `laid`: the apps that a try-out was started from. */
+/** A daemon of 1.0.0 that is offered 1.1.0. `laid`: the programs that a try-out was started from. */
 async function offered(t: TestContext): Promise<{ u: Updating; laid: string[] }> {
   const laid: string[] = [];
   const tries = {
     ...TRIES,
-    laid(app: string) {
-      assert.ok(existsSync(app));
-      laid.push(app);
+    laid(program: string) {
+      assert.ok(existsSync(program));
+      laid.push(program);
       return TRIES.laid();
     },
   };
   return { u: await updating(t, [says('Yes.')], { tries }), laid };
 }
-const left = (u: Updating): string[] => {
-  const folder = join(u.d.root, 'try');
-  return existsSync(folder) ? readdirSync(folder) : [];
-};
+const left = (u: Updating): string[] => readdirSync(join(u.d.root, 'try'));
 const ID = '0a1b2c3d';
 /** The versions as which programs run on the copy of this daemon. */
 const running = (u: Updating, program = ''): string[] =>
@@ -69,14 +58,15 @@ test('try.newer: a release is tried on the copy before anybody signs for it, and
   const on = await tryOut(d, false, '1.1.0');
   assert.equal(on.version, '1.1.0');
   assert.deepEqual(running(u), ['1.1.0']);
-  assert.deepEqual(laid, [join(d.root, 'try', 'build', 'staged.app')]);
+  assert.deepEqual(laid, [join(d.root, 'try', 'build', 'daemon')]);
   // The real daemon asked for this one thing, stayed what it was, and works on.
   assert.deepEqual(u.asked, ['lay 1.1.0']);
   assert.equal(u.state(), undefined);
   assert.equal((await u.status()).current.version, '1.0.0');
   assert.equal(existsSync(join(d.root, 'update', 'staging', u.entry.sha256)), false);
-  assert.deepEqual(readdirSync(join(d.root, 'try', 'build')), ['staged.app']);
-  await d.phone.call('GET', '/try/on/snapshot');
+  // A whole app that lies there could be opened by macOS itself, outside of the walls and as if it were installed.
+  assert.deepEqual(readdirSync(join(d.root, 'try', 'build')), ['daemon']);
+  await d.phone.call('GET', inTry(d, '/snapshot'));
 
   // Another one while it is there would have to end it first.
   await refused(d.phone.change('POST', '/try', { model: false, version: '1.2.0' }), 'conflict', 'try_there');
@@ -91,8 +81,8 @@ test('try.newer: a release is tried on the copy before anybody signs for it, and
   takesPhone(updated, d);
   // Its parts begin one after another.
   assert.equal(await updated.host.need('try'), 'ready');
-  await until('it is gone', () => left(u).length === 0);
-  assert.equal((await tryStatus(updated.phone)).state, 'none');
+  await tryIsGone(updated);
+  assert.deepEqual(left(u), []);
 });
 
 /** The runtime of this test stands alone, as the one that ships. That of a package manager has libraries beside it. */
@@ -104,18 +94,18 @@ const ALONE = {
 };
 
 test('try.newer: the program in the app of a release comes up in its walls', ALONE, async (t) => {
-  const { program, free } = TRIES;
-  const u = await updating(t, [says('Yes.')], { tries: { program, free } });
-  u.check.lays = async (app) => {
-    const { folder, starts = '' } = programOf(app);
-    mkdirSync(folder, { recursive: true });
+  // Without `laid`: it is started as each one is that ships.
+  const { open, program, free, reserve } = TRIES;
+  const u = await updating(t, [says('Yes.')], { tries: { open, program, free, reserve } });
+  u.check.lays = async (folder) => {
+    const { starts = '' } = programOf(folder);
     await buildBundles({ kind: 'release', outDir: folder });
     copyFileSync(process.execPath, starts);
   };
   await tryOut(u.d, false, '1.1.0');
-  const app = realpathSync(join(u.d.root, 'try', 'build', 'staged.app'));
-  assert.equal(running(u, join(app, 'Contents', 'Resources', 'daemon', 'xinud')).length, 1);
-  await u.d.phone.call('GET', '/try/on/snapshot');
+  const laid = realpathSync(join(u.d.root, 'try', 'build', 'daemon'));
+  assert.equal(running(u, join(laid, 'xinud')).length, 1);
+  await u.d.phone.call('GET', inTry(u.d, '/snapshot'));
 });
 
 test('try.newer: only the release that is offered now is fetched', async (t) => {
@@ -156,17 +146,17 @@ test('try.newer: a build that is not ours is never started, and the owner reads 
 
 test('try.newer: the app of a release is started again only while it is still the one that was checked', async (t) => {
   const { u, laid } = await offered(t);
-  u.check.lays = (app) => Promise.resolve(writeFileSync(join(app, 'xinud.mjs'), 'as it was checked'));
+  u.check.lays = (folder) => Promise.resolve(writeFileSync(join(folder, 'xinud.mjs'), 'as it was checked'));
   await tryOut(u.d, false, '1.1.0');
   assert.equal(laid.length, 1);
   await u.d.stop();
   // As long as before, so that no size tells.
-  writeFileSync(join(u.d.root, 'try', 'build', 'staged.app', 'xinud.mjs'), 'as it was CHECKED');
+  writeFileSync(join(u.d.root, 'try', 'build', 'daemon', 'xinud.mjs'), 'as it was CHECKED');
   const next = await u.asBefore(Promise.resolve());
   takesPhone(next, u.d);
   assert.equal(await next.host.need('try'), 'ready');
-  await until('it is gone', () => left(u).length === 0);
   const { state, fault } = await tryIsGone(next);
+  assert.deepEqual(left(u), []);
   assert.deepEqual([state, fault], ['none', 'not_ours']);
   assert.deepEqual([laid.length, running(u)], [1, []]);
 });
@@ -194,7 +184,7 @@ test('try.newer: "Delete" while the build is being checked leaves nothing, and s
  */
 test('try.newer: an older Xinu Bot starts a newer one with these words, for ever', async (t) => {
   const folder = new TryFolder(tempRoot(t));
-  const data = realpathSync(folder.begin(ID));
+  const data = realpathSync(await folder.begin(ID));
   const support = join(import.meta.dirname, '..', 'support');
   const child = new TryChild({
     ...{ data, door: folder.door, key: 'ab12', version: '9.9.9', clock: systemClock },
@@ -205,8 +195,9 @@ test('try.newer: an older Xinu Bot starts a newer one with these words, for ever
     ...['--data', data, '--door', join(data, '..', 'model.sock')],
     ...['--key', 'ab12', '--as', '9.9.9', '--try'],
   ]);
-  const daemon = '/a/staged.app/Contents/Resources/daemon';
-  assert.deepEqual(programOf('/a/staged.app'), {
+  assert.equal(wayIn('/a/try/model.sock'), '/a/try/gateway.sock');
+  const daemon = '/a/build/daemon';
+  assert.deepEqual(programOf(daemon), {
     ...{ folder: daemon, main: `${daemon}/xinud.mjs`, starts: `${daemon}/xinud` },
     runtime: ['--disable-sigusr1'],
   });

@@ -9,6 +9,7 @@ import { XinuError } from '../errors.ts';
 import { plainName } from '../file-jobs/folder.ts';
 import { originOf } from '../file-jobs/job.ts';
 import type { JSONSchema } from '../models/types.ts';
+import { outsideName } from '../policy/outside-name.ts';
 import { joined } from '../tools/files/parts.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
@@ -113,7 +114,7 @@ export async function proposeTemplate(
       ...draftOfFiles(t, { home, roster: p.roster() }, [{ path: target, text: body }]),
       ...{ kind: 'home_edit', origin: originOf(labels), tainted: labels.untrusted, labels },
       source: { bot: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, document: tag } satisfies Json,
-      oneLine: `Use ${plainName(file.name, tag)} as the template "${slug}"?`.slice(0, 200),
+      oneLine: `Use ${outsideName(plainName(file.name, tag))} as the template "${slug}"?`.slice(0, 200),
     });
     return { template: slug, state: 'proposed', proposalId, digest: digestOf(body) };
   });

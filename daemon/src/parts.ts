@@ -34,6 +34,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   extensions: 'Plug-ins',
   mail: 'Your mail',
   telegram: 'Your Telegram chats',
+  'apple-notes': "Your notes in Apple's Notes",
   'calendar-contacts': 'Your calendar and contacts',
   'github-notices': 'News from GitHub',
   slack: 'Your Slack',

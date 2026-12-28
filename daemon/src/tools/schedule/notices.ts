@@ -16,6 +16,8 @@ export const AUTOMATION_REPLACED = 'automation_replaced';
 export const AUTOMATION_STARTED = 'automation_started';
 /** Work for one time that did not run, or failed. */
 export const AUTOMATION_MISSED = 'automation_missed';
+/** Work that was started by hand, and did not run, for it has another version by now. */
+export const AUTOMATION_CHANGED_SINCE = 'automation_changed_since';
 
 /** Which automation the button of a card is about, and what the button needs. It is kept with it and gone with it. */
 const stream = (cardId: string): string => `card:${cardId}`;

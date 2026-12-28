@@ -1,8 +1,9 @@
 import { join } from 'node:path';
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { JsonObject, Labels, Origin } from '@xinu/proto';
 import { indexAgain } from '../bots/import/chats/index.ts';
 import { chatPlace } from '../bots/import/chats/purge.ts';
 import { readSharing } from '../bots/space-files.ts';
+import { originOfPart } from '../bots/text-origin.ts';
 import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
 import { Strangers } from '../engine/in-question.ts';
@@ -387,7 +388,9 @@ function build(h: Host, o: MemoryOptions) {
   for (const tool of ['memory', 'session_search']) registerFacts(tool, '*', []);
   h.extend('homeRepo', (repo) => {
     repo.onChange((t, change) => {
-      for (const { path, text } of change.files) indexFile(t, index, path, text, change.origin);
+      const originOf = (path: string, piece: string): Origin =>
+        originOfPart(t, repo, path, piece, change.origin);
+      for (const { path, text } of change.files) indexFile(t, index, path, text, originOf);
     });
     for (const file of ['owner/PROFILE.md', 'owner/STANDING.md', 'bots/*/memory/*/MEMORY.md'])
       repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
@@ -596,7 +599,10 @@ function build(h: Host, o: MemoryOptions) {
   /** Brings the index to what the files say, where it has not followed each change. */
   function readFiles(t: Tx): void {
     const view = home().view(t);
-    if (view !== null) indexAll(t, index, view, (path) => home().lastChange(t, path)?.origin ?? 'untrusted');
+    if (view === null) return;
+    indexAll(t, index, view, (path, piece) =>
+      originOfPart(t, home(), path, piece, home().lastChange(t, path)?.origin ?? 'untrusted'),
+    );
   }
 
   let unfollow: (() => void) | null = null;

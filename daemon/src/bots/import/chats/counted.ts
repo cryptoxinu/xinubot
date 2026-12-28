@@ -45,26 +45,30 @@ export function countedIn({ counted }: JsonObject): Counted | null {
 export const keysIn = (counted: Counted): string[] =>
   [...counted.values()].flatMap((f) => f.chats.map((c) => c.key));
 
-const MOST_NAME = 60;
-export const nameOf = ({ id = '' }: OldChat): string =>
-  id.length <= MOST_NAME ? id : `${id.slice(0, MOST_NAME)}…`;
 /** So many conversations of one file are named beside each other. */
 const MOST_NAMES = 20;
+type WithName = Pick<SeenChat, 'key' | 'name'>;
+/** Those of them that `named` names. */
+export const shownOf = <C extends WithName>(all: readonly C[]): C[] =>
+  all.filter((c) => c.name !== '').slice(0, MOST_NAMES);
 /** `: "a", "b" and 3 more`, or nothing when the file has no names for them. */
-function named(names: readonly string[]): string {
-  const known = names.filter((n) => n !== '');
-  if (known.length === 0) return '';
-  const more = names.length - Math.min(known.length, MOST_NAMES);
-  const some = known.slice(0, MOST_NAMES).map((n) => JSON.stringify(n));
-  return `: ${some.join(', ')}${more === 0 ? '' : ` and ${more} more`}`;
+export function named(all: readonly WithName[]): string {
+  const shown = shownOf(all).map((c) => JSON.stringify(c.name));
+  const more = all.length - shown.length;
+  return shown.length === 0 ? '' : `: ${shown.join(', ')}${more === 0 ? '' : ` and ${more} more`}`;
 }
 export const several = (n: number): string => (n === 1 ? 'one conversation' : `${n} conversations`);
+/** An older or another state of what is here. Nothing of it can be put behind that. */
+export const notAsHere = (n: number): string =>
+  `${several(n)} left out, not the same as what is here of ${n === 1 ? 'it' : 'them'}`;
 
 export interface Matched<C> {
   /** Those that were counted, up to where they went then, and those of which nothing is to be kept. */
   keep: C[];
   /** What the report says of the others. */
   notes: string[];
+  /** The conversations that these notes name. */
+  named: WithName[];
   /** So many are new, are not what they were, or have gone on. Only a new look at the folder brings those. */
   since: number;
   /** So many of them stayed out. */
@@ -74,57 +78,62 @@ export interface Matched<C> {
 }
 /**
  * Holds what a file has now against what was counted in it. `lacks`: whether something of the first `count` messages is
- * still to be kept. What is here already, or was removed, is no loss, whatever has become of the file.
+ * still to be kept. What is here already, or was removed, is no loss, whatever has become of the file. `isOther`: whether
+ * something else is here than what the file has at the same places.
  */
-export function matched<C extends OldChat & { key: string }>(
+export function matched<C extends OldChat & WithName>(
   seen: SeenFile,
   now: readonly C[],
-  o: { digestOf: (said: readonly OldMessage[]) => string; lacks: (key: string, count: number) => boolean },
+  o: {
+    digestOf: (said: readonly OldMessage[]) => string;
+    lacks: (key: string, count: number) => boolean;
+    isOther: (c: C) => boolean;
+  },
 ): Matched<C> {
   const left = new Map(seen.chats.map((c) => [c.key, c]));
   const keep: C[] = [];
-  const [later, other, longer]: [string[], string[], string[]] = [[], [], []];
+  const [apart, later, other, longer]: [C[], C[], C[], C[]] = [[], [], [], []];
   for (const c of now) {
     const was = left.get(c.key);
     left.delete(c.key);
+    if (o.isOther(c)) {
+      apart.push(c);
+      continue;
+    }
     if (was === undefined) {
-      if (o.lacks(c.key, c.said.length)) later.push(nameOf(c));
+      if (o.lacks(c.key, c.said.length)) later.push(c);
       else keep.push(c);
       continue;
     }
     const said = c.said.slice(0, was.count);
     const isSame = said.length === was.count && o.digestOf(said) === was.digest;
     if (!isSame && o.lacks(was.key, was.count)) {
-      other.push(nameOf(c));
+      other.push(c);
       continue;
     }
-    if (isSame && c.said.length > was.count) longer.push(nameOf(c));
+    if (isSame && c.said.length > was.count) longer.push(c);
     keep.push({ ...c, said });
   }
   // The oldest ones, which had no room when they were counted either.
   const fresh = later.slice(0, Math.max(0, later.length - seen.beyond));
-  const missing = [...left.values()].filter((c) => o.lacks(c.key, c.count)).map((c) => c.name);
+  const missing = [...left.values()].filter((c) => o.lacks(c.key, c.count));
   const total = seen.chats.length;
+  const note = (some: readonly WithName[], words: string): string[] =>
+    some.length === 0 ? [] : [`${words}${named(some)}`];
   const notes = [
-    ...(missing.length === 0
-      ? []
-      : [
-          `there were ${total} in it when they were counted, and it lacks ${missing.length}${named(missing)}`,
-        ]),
-    ...(other.length === 0
-      ? []
-      : [`${several(other.length)} left out, not the same as when they were counted${named(other)}`]),
-    ...(fresh.length === 0
-      ? []
-      : [`${several(fresh.length)} left out, new since they were counted${named(fresh)}`]),
-    ...(longer.length === 0
-      ? []
-      : [
-          `more has come in ${several(longer.length)} since they were counted, and a new import brings it${named(longer)}`,
-        ]),
+    ...note(missing, `there were ${total} in it when they were counted, and it lacks ${missing.length}`),
+    ...note(apart, notAsHere(apart.length)),
+    ...note(other, `${several(other.length)} left out, not the same as when they were counted`),
+    ...note(fresh, `${several(fresh.length)} left out, new since they were counted`),
+    ...note(
+      longer,
+      `more has come in ${several(longer.length)} since they were counted, and a new import brings it`,
+    ),
   ];
   return {
     ...{ keep, notes, missing: missing.length },
-    ...{ since: other.length + fresh.length + longer.length, leftOut: other.length + fresh.length },
+    named: [missing, apart, other, fresh, longer].flatMap((some: readonly WithName[]) => shownOf(some)),
+    since: other.length + fresh.length + longer.length,
+    leftOut: apart.length + other.length + fresh.length,
   };
 }

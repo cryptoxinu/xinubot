@@ -3,9 +3,25 @@ import { test } from 'node:test';
 import { validateEventFrame } from '@xinu/proto/validators';
 import { XinuError } from '../../src/errors.ts';
 import { type EventRow, type NewEvent, openOf } from '../../src/store/index.ts';
+import { shippedMigrations } from '../../src/store/migrate.ts';
 import { codeIs, randomFrom, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
+
+test('events.upgrade: an ordinary event survives adding the Vault audience column', (t) => {
+  const shipped = shippedMigrations();
+  const chip = shipped.findIndex((m) => m.name.endsWith('_vault_event_chip.sql'));
+  assert.ok(chip > 0);
+  const old = tempStore(t, { migrations: shipped.slice(0, chip) });
+  const before = old.store.tx((tx) => tx.append(paused));
+  old.close();
+  const now = tempStore(t, { dir: old.dir });
+  assert.deepEqual(now.store.readEvents({ after: before.seq - 1, limit: 1 }), [before]);
+  now.raw((db) => {
+    const row = db.prepare('SELECT vault_chip_thread FROM events WHERE seq = ?').get(before.seq);
+    assert.equal(row?.['vault_chip_thread'], null);
+  });
+});
 
 test('events.gap_free_property: any mix of appends, rollbacks and threads leaves 1..n and 1..m', (t) => {
   const seed = Number(process.env['XINU_SEED'] ?? Date.now() % 1_000_000);
@@ -107,7 +123,7 @@ test('events.append_only: the database refuses a delete and every update but tha
   assert.throws(() => s.store.tx((tx) => tx.prepare('DELETE FROM events')), codeIs('invalid_argument'));
   s.raw((db) => {
     assert.throws(() => db.exec('DELETE FROM events'), /append-only/);
-    for (const c of ['seq', 'thread_id', 'tseq', 'type', 'at', 'created_at']) {
+    for (const c of ['seq', 'thread_id', 'tseq', 'type', 'at', 'created_at', 'vault_chip_thread']) {
       assert.throws(() => db.exec(`UPDATE events SET ${c} = ${c}`), /append-only/, c);
     }
     db.exec(`UPDATE events SET payload = '{"withheld":true}'`);

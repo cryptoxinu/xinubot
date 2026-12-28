@@ -59,7 +59,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["markdown"],
-      "properties": { "markdown": { "type": "string" } }
+      "properties": {
+        "markdown": { "type": "string" },
+        "saveIn": {
+          "description": "The card has a button that hands its text to the share sheet, for this app. Whether it was saved nobody knows.",
+          "type": "string",
+          "enum": ["notes"]
+        }
+      }
     },
     "QuestionCard": {
       "type": "object",
@@ -182,6 +189,28 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
+    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFact": {
+      "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/DraftFactKind" },
+        "text": { "type": "string" },
+        "count": {
+          "description": "Of `readers`, how many people beside the owner read it. Of `other_company`, how many of them are from another company, and without it nobody is there yet.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "place": { "description": "What the conversation is called there.", "type": "string" },
+        "words": {
+          "description": "Of `calls_everyone`: the words in the text that call them, such as `@channel`.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
     "DraftAudience": {
       "description": "Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.",
       "type": "object",
@@ -270,6 +299,7 @@
         "byHand": { "$ref": "#/$defs/ByHand" },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
+        "facts": { "type": "array", "items": { "$ref": "#/$defs/DraftFact" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
         "samePerson": { "$ref": "#/$defs/SamePerson" },
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } }

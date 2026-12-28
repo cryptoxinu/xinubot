@@ -40,7 +40,9 @@ struct ConnectionSheet: View {
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
-    case .waiting: WaitingPage(name: flow.name)
+    case .conversations: ConversationsPage(flow: flow)
+    case .notes: NotesPage(flow: flow)
+    case .waiting: WaitingPage(name: flow.name, words: flow.waitingWords)
     case .strange(let site):
       LookAlikeSheet([site]) {
         flow.close()
@@ -91,7 +93,7 @@ private struct ServicePage: View {
       } else if let can = service.can {
         Say(ConnectionWords.reads(can), colour: Tint.ink)
       }
-      ForEach(before, id: \.self) { Say($0, font: Letters.second) }
+      ForEach(ConnectionWords.before(service), id: \.self) { Say($0, font: Letters.second) }
     } buttons: {
       ForEach(flow.spaces, id: \.self) { space in
         BigPill(
@@ -103,12 +105,6 @@ private struct ServicePage: View {
         WordButton("Remove", .danger, id: "service.remove") { Task { await flow.removeService() } }
       }
     }
-  }
-
-  /// Said before the first tap, whenever there is more to it than a sign-in.
-  private var before: [String] {
-    [ConnectionWords.setup(service), service.note, ConnectionWords.lasts(service)]
-      .compactMap(\.self)
   }
 }
 
@@ -149,12 +145,13 @@ private struct UnansweredPage: View {
 
 private struct WaitingPage: View {
   let name: String
+  let words: String
 
   var body: some View {
     AskSheet {
       Avatar(.app, state: .working, size: Size.Avatar.sheet)
       HeroWords(title: Text(verbatim: name).exactly(), line: nil)
-      Say("Sign in at \(name). Xinu Bot looks whether it works as soon as you are back.")
+      Say(words)
     } buttons: {
       EmptyView()
     }
@@ -172,10 +169,13 @@ private struct ConnectedPage: View {
       VaultFace(service: flow.name)
       VStack(spacing: Space.m) {
         HeroWords(title: Text("Connected"), line: Text(address: account))
-        if !item.isEmpty { Say("Latest: \(item)", colour: Tint.ink) }
+        if !item.isEmpty {
+          Say(ConnectionWords.latest(item, of: flow.service), colour: Tint.ink)
+        }
       }
       .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
-      .accessibilityLabel(Text(verbatim: ConnectionWords.connected(account, item)))
+      .accessibilityLabel(
+        Text(verbatim: ConnectionWords.connected(account, item, of: flow.service)))
       ForEach(PartTrouble.all(flow), id: \.part.id) { trouble in
         Say(trouble.sentence, font: Letters.second)
         WordButton(.ink, id: "allow.\(trouble.part.id)") {

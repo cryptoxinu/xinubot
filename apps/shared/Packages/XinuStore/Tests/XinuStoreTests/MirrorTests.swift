@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -92,6 +93,43 @@ import XinuProtocol
       event(next + 2, .vaultRemoved(VaultRemoved(item: "itm_1", why: .forgotten)), in: nil),
     ])
     #expect(try await store.thread(thread).messages.first?.chips == [])
+  }
+
+  /// What is on its way here counts only for an item that is still in the vault, and a newer form of it only where the
+  /// owner still wants one here.
+  @Test func nothingIsKeptOfWhatIsGone() async throws {
+    let item = VaultItem(
+      id: "itm_1", space: "personal", kind: .login, title: "Shop", hint: VaultHint(), fields: [],
+      places: [], everyBot: true, bots: [], version: 1, choice: .ask, count: 0,
+      isProvisional: false, uses: 0, createdAt: 1, updatedAt: 1)
+    let sealed = VaultEnvelopeAnswer(
+      envelope: VaultEnvelope(
+        installation: "one", item: item.id, version: 1, space: "personal", kind: .login,
+        title: "Shop", fields: [], sealed: "made up"), ownerPub: "made up", ownerWrap: "made up")
+    #expect(try await !store.keepOffline(sealed))
+    try await store.replaceVault(VaultItemsAnswer(items: [item], setUp: true, opens: true))
+    #expect(try await !store.keepOffline(sealed, ifStillKept: true))
+    #expect(try await store.keepOffline(sealed))
+    #expect(try await store.keepOffline(sealed, ifStillKept: true))
+    #expect(try await store.vault().kept == [item.id])
+
+    try await store.apply([
+      event(1, .vaultRemoved(VaultRemoved(item: item.id, why: .forgotten)), in: nil)
+    ])
+    #expect(try await !store.keepOffline(sealed))
+    #expect(try await store.vault().kept.isEmpty)
+    // This device opens nothing any more.
+    try await store.replaceVault(
+      VaultItemsAnswer(items: [item], setUp: true, closed: true, opens: false))
+    #expect(try await !store.keepOffline(sealed))
+    #expect(try await store.vault().isClosed)
+  }
+
+  /// A device asks to open the vault, or is let in: every other one reads the list again.
+  @Test func whoOpensTheVaultIsNews() async throws {
+    let before = try await store.vault().changes
+    try await store.apply([event(1, .vaultOpeners(VaultOpeners(change: .asked)), in: nil)])
+    #expect(try await store.vault().changes == before + 1)
   }
 
   /// The log of the Mac names tasks and acts by their ids. What they were stands on this device, as far as it has them.
@@ -215,6 +253,27 @@ import XinuProtocol
     #expect(await shown.next()?.notes.map(\.seq) == [-1, 1])
     var plain = store.observeThread(thread, limit: 5).makeAsyncIterator()
     #expect(await plain.next()?.notes.isEmpty == true)
+  }
+
+  /// An act that is done names the message that ordered it. When that message is purged the act stays, and names none.
+  @Test func anActKeepsItsOrderWhenTheMessageIsGone() async throws {
+    let id = ulid("msg", 1)
+    func act(_ seq: Int, _ state: ActionState) -> EventFrame {
+      let by = OrderedBy(messageId: id, text: "You ordered this")
+      return event(
+        seq, .actionState(ActionStateChanged(actionId: "act_1", state: state, ordered: by)))
+    }
+    try await store.apply([said(1), act(2, .dispatched)])
+    #expect(try await store.thread(thread).orders.isEmpty, "it is not done yet")
+    try await store.apply([act(3, .confirmed), said(4)])
+    let order = try #require(try await store.thread(thread).orders.first)
+    #expect(order.message?.id == id && order.back == 2 && order.at == 3)
+    let purge = XinuProtocol.PurgeApplied(
+      n: 1, tombstoneId: "tmb_1", refs: [id], seqs: [1], proof: proof)
+    try await store.apply([event(5, .purgeApplied(purge), in: nil)])
+    let after = try await store.thread(thread).orders
+    #expect(after.map(\.text) == ["You ordered this"] && after.first?.message == nil)
+    #expect(try await store.messagesBack(to: id, in: thread) == 0)
   }
 
   /// Every part of long work comes with its thread, and a wait says until when.
@@ -389,6 +448,37 @@ import XinuProtocol
     #expect(cache.decodes.withLock { $0 } == known + 1)
   }
 
+  /// The order stays linked even when its message is thousands of rows above the page.
+  @Test func anOldOrderKeepsTheLastPageBounded() async throws {
+    let first = message(1, "First", role: .owner)
+    let by = OrderedBy(messageId: first.id, text: "Ordered")
+    let act = ActionStateChanged(actionId: ulid("act", 2), state: .confirmed, ordered: by)
+    try await store.apply([
+      event(1, .messageCreated(MessageCreated(message: first))), event(2, .actionState(act)),
+    ])
+    try await store.apply((3...10_001).map { said($0) })
+    let link = try await store.link()
+    let steps = try await store.countSteps()
+    let page = try await store.thread(thread, limit: 60)
+    #expect(steps.take() < 5_000)
+    #expect(page.more && page.messages.count == 60)
+    #expect(page.orders.compactMap(\.message) == [first])
+    #expect(try await store.link() == link)
+
+    let cache = ThreadCache()
+    var pages = store.observeThread(thread, limit: 60, cache: cache).makeAsyncIterator()
+    #expect(await pages.next() == page)
+    #expect(steps.take() < 5_000)
+    let known = cache.decodes.withLock { $0 }
+    try await store.apply([said(10_002)])
+    let later = try #require(await pages.next())
+    #expect(steps.take() < 5_000)
+    #expect(later.messages.last?.id == ulid("msg", 10_002))
+    #expect(later.orders.compactMap(\.message) == [first])
+    #expect(cache.decodes.withLock { $0 } == known + 1)
+    #expect(try await store.messagesBack(to: first.id, in: thread) == 10_001)
+  }
+
   /// A ping comes every fifteen seconds and changes nothing that the list of the bots shows.
   @Test func aPingDoesNotMakeTheListAnew() async throws {
     let threads = (100..<600).map { threadRecord(ulid("thr", $0)) }
@@ -409,6 +499,49 @@ import XinuProtocol
     try store.close()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
+  }
+}
+
+@Suite struct OrderUpgradeTests {
+  /// A page still names earlier orders, even after more than 400 events of other kinds.
+  @Test func olderOrdersStayInReachAfterUpgrade() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let location = StoreLocation(folder: folder, key: Data(repeating: 7, count: 32))
+    let old = try Store(location, of: "one")
+    try await old.db.write { db in
+      try db.execute(
+        sql: """
+          DROP INDEX IF EXISTS events_actions;
+          DELETE FROM grdb_migrations WHERE identifier = 'thread action events';
+          """)
+    }
+    func act(_ seq: Int, in talk: ThreadId = thread) -> EventFrame {
+      let by = OrderedBy(messageId: ulid("msg", seq - 1), text: "Ordered")
+      let change = ActionStateChanged(actionId: ulid("act", seq), state: .confirmed, ordered: by)
+      return event(seq, .actionState(change), in: talk)
+    }
+    let first = message(1, "First", role: .owner)
+    let second = message(3, "Second", role: .owner)
+    try await old.replace(
+      with: snapshot(
+        seq: 3, threads: [threadRecord(), threadRecord(otherThread)], messages: [first, second]))
+    try await old.backfill([act(2)], of: thread)
+    try await old.apply([act(4), act(5, in: otherThread)])
+    try await old.apply((6...2_000).map { event($0, .unknown("sample.kept", .object([:]))) })
+    let before = try await old.link()
+    try old.close()
+
+    let upgraded = try Store(location, of: "one")
+    #expect(try await upgraded.link() == before)
+    let steps = try await upgraded.countSteps()
+    let page = try await upgraded.thread(thread, limit: 1)
+    #expect(steps.take() < 5_000)
+    #expect(page.messages == [second])
+    #expect(page.orders.map(\.at) == [2, 4])
+    #expect(page.orders.compactMap(\.message) == [first, second])
+    #expect(page.orders.map(\.back) == [2, 1])
+    try upgraded.close()
   }
 }
 

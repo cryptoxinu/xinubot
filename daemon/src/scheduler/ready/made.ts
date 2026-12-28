@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { Automation, Notify, Trigger } from '../automation.ts';
+import type { Automation, Builtin, Notify, Trigger } from '../automation.ts';
 import { wallAt } from '../cron.ts';
 import type { WhenAsked } from '../when.ts';
 
@@ -37,18 +37,21 @@ interface Work {
   /** Why a model is needed each time. Work that begins when code has seen a change needs no reason. */
   why?: string;
   notify?: Notify;
+  /** Code that looks first. With nothing new no model is asked. */
+  gate?: Builtin;
   brief?: true;
   /** The last day on which it looks. */
   until?: string;
 }
 /** Work for a model: at its time, or when code has seen a change. */
 export function work(f: Filled, w: Work): Made {
-  const { name, trigger, prompt, why, brief, until } = w;
+  const { name, trigger, prompt, why, gate, brief, until } = w;
   const automation: Automation = {
     ...common(f, name),
     ...{ prompt, trigger, budget: BUDGET, tools: f.usable(w.tools), missed: 'run_once' },
     delivery: { space: f.space, notify: w.notify ?? 'inbox' },
     ...(why === undefined ? {} : { why }),
+    ...(gate === undefined ? {} : { gate }),
     ...(brief === undefined ? {} : { brief }),
     ...(until === undefined ? {} : { expiresAt: dayAfter(until, f.zone) }),
   };

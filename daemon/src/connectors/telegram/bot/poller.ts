@@ -4,8 +4,9 @@ import type { Connections } from '../../../connections/service.ts';
 import type { Account, ConnectionReason } from '../../../connections/types.ts';
 import { type Reader, isPaused } from '../../../engine/rows.ts';
 import { XinuError } from '../../../errors.ts';
+import type { Revocations } from '../../../ledger/port.ts';
 import type { Logger } from '../../../log.ts';
-import type { Clock, RevocationLedger } from '../../../ports.ts';
+import type { Clock } from '../../../ports.ts';
 import type { Store, Tx } from '../../../store/index.ts';
 import type { MaskSecrets } from '../../shared/mask.ts';
 import { TELEGRAM, botOf, hasTooManyRights, isSigned, tokenOf } from '../account.ts';
@@ -16,7 +17,7 @@ import { askedFrom, closeGap, placeOf, setPlace } from './gaps.ts';
 import type { LinkerParts } from './link.ts';
 import { type BotMessage, type Connection, type Update, WANTED } from './methods.ts';
 import { pause } from './pause.ts';
-import { digestsOf, dropMessages, editMessage, keepMessage, keptOf, withholdAll } from './store.ts';
+import { digestsOf, dropMessages, editMessage, keepMessage, withholdAll } from './store.ts';
 
 const MINUTE = 60_000;
 /** Without news the place is written this often. */
@@ -38,7 +39,7 @@ export interface PollerParts {
   client: BotClient;
   connections: () => Pick<Connections, 'use' | 'reportFailure' | 'noteSync'>;
   leave: LinkerParts['leave'];
-  ledger: () => Pick<RevocationLedger, 'append'>;
+  ledger: () => Pick<Revocations, 'serviceDeleted'>;
   bindingChanged: (t: Tx, account: string) => void;
   mask: MaskSecrets;
   /** Something new is there for whatever waits for messages. */
@@ -208,13 +209,17 @@ export class Poller {
     });
     if (isOver) return 'over';
     let hasNews = false;
-    for (const u of all) {
-      if (signal.aborted) return 'over';
-      const came = await this.#one(under, u, signal);
-      if (came === 'over') return 'over';
-      if (came === 'news') hasNews = true;
+    try {
+      for (const u of all) {
+        if (signal.aborted) return 'over';
+        const came = await this.#one(under, u, signal);
+        if (came === 'over') return 'over';
+        if (came === 'news') hasNews = true;
+      }
+    } finally {
+      // Also when a later one has to be asked for again: these are kept, and come no second time.
+      if (hasNews) this.#p.changed();
     }
-    if (hasNews) this.#p.changed();
     if (all.length > 0) this.#p.connections().noteSync(under.id);
     return 'went_on';
   }
@@ -229,7 +234,6 @@ export class Poller {
   async #one(under: Under, u: Update, signal: AbortSignal): Promise<'over' | 'news' | 'went_on'> {
     const { clock, store } = this.#p;
     const { id } = under;
-    if (u.kind === 'deleted' && !(await this.#wroteDown(under, u))) return 'over';
     if (u.kind === 'membership' && u.isIn) await this.#p.leave(id, under.token, u.chat, signal);
     const after: { look: boolean } = { look: false };
     const came = store().tx((t) => {
@@ -255,7 +259,7 @@ export class Poller {
           return keepMessage(t, a, m, { isOwn, mask, now }) && !isOwn ? 'news' : 'went_on';
         }
         case 'deleted':
-          if (u.connectionId === bot.connectionId) dropMessages(t, id, u.chat, u.messageIds);
+          if (bot.connectionId !== '' && u.connectionId === bot.connectionId) this.#deleted(t, id, u);
           return 'went_on';
         case 'membership':
         case 'to_bot':
@@ -267,21 +271,13 @@ export class Poller {
     return came;
   }
   /** The line of the ledger comes before the row goes, so that no older copy brings it back (rule 19). */
-  async #wroteDown(under: Under, u: Extract<Update, { kind: 'deleted' }>): Promise<boolean> {
-    const digests = this.#p.store().tx((t) => {
-      const a = this.#still(t, under);
-      const bot = a === null ? null : botOf(a);
-      if (bot === null) return null;
-      if (u.connectionId !== bot.connectionId) return [];
-      return digestsOf(t, under.id, u.chat, keptOf(t, under.id, u.chat, u.messageIds));
-    });
-    if (digests === null) return false;
-    if (digests.length > 0)
-      await this.#p.ledger().append({
-        ...{ v: 1, kind: 'service_delete', id: `tgd:${under.id}:${u.id}` },
-        ...{ at: this.#p.clock.now(), account: under.id, digests },
-      });
-    return true;
+  #deleted(t: Tx, account: string, u: Extract<Update, { kind: 'deleted' }>): void {
+    if (u.chat === '' || u.messageIds.length === 0) return;
+    // An earlier backup can still hold messages that have aged out or made room for newer ones here.
+    const ids = [...new Set(u.messageIds)];
+    const digests = digestsOf(t, account, u.chat, ids);
+    this.#p.ledger().serviceDeleted(t, { id: `tgd:${account}:${u.id}`, account, digests });
+    dropMessages(t, account, u.chat, ids);
   }
 
   /** Whether the connection has to be looked at after the commit (rules 16 and 22). */

@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Account } from '../../connections/types.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { Handle } from '../shared/handles.ts';
 
 // The one seam (rule 1): the tool, the trigger source and the sender know Telegram by this and by nothing else.
@@ -43,7 +44,7 @@ export interface TelegramHistory {
   complete: boolean;
   /** Since when anything is known of this chat. */
   since: number | null;
-  /** Messages of this account are set aside until their chat writes again. */
+  /** Messages of this chat are set aside until it writes again. */
   withheld: boolean;
 }
 
@@ -55,13 +56,21 @@ export interface TelegramBackend {
   search(
     a: Account,
     query: string,
-    o: { chat?: string; since?: number; limit: number },
+    /** `chat`: in this one, which has to be in reach. `among`: only in those of these that are. */
+    o: { chat?: string; among?: readonly string[]; since?: number; limit: number },
   ): Promise<TelegramMessage[]>;
   /** The oldest first, and where to go on. `more`: there is more than was given. */
   newSince(
     a: Account,
     cursor: string | null,
   ): Promise<{ items: TelegramMessage[]; cursor: string; more: boolean }>;
+  /** For `newSince`: after everything that is known in this transaction. */
+  newest(r: Reader, a: Account): string;
+  /**
+   * What a message says in this transaction. Null: it was deleted or purged, or may not be read now. `gone_words`: only its
+   * words went, because the owner has nothing kept for longer.
+   */
+  now(r: Reader, a: Account, chat: string, id: string): TelegramMessage | 'gone_words' | null;
   /** Throws `not_found` for a chat that is out of reach. */
   describe(a: Account, chat: string): Promise<ChatFacts>;
   /** Of the connection that is in force: an approval given under another one fits no target of this one. */

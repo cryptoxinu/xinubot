@@ -100,11 +100,16 @@ export class Placing {
   }
 }
 
-/** The addresses by which a send is remembered: those of the people, or the room that all of them are in. */
-function rememberedAs(target: Json, recipients: readonly Recipient[]): string[] {
+/** The one room to which a target goes, whoever is in it. Null: it goes to people. */
+export function roomOf(target: Json): string | null {
   const room =
     typeof target === 'object' && target !== null && !Array.isArray(target) ? target['conversation'] : null;
-  return typeof room === 'string' ? [room] : recipients.map((p) => p.handle);
+  return typeof room === 'string' ? room : null;
+}
+/** The addresses by which a send is remembered: those of the people, or the room that all of them are in. */
+function rememberedAs(target: Json, recipients: readonly Recipient[]): string[] {
+  const room = roomOf(target);
+  return room === null ? recipients.map((p) => p.handle) : [room];
 }
 
 /** The flags that follow from who gets it. */

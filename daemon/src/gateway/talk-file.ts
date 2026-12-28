@@ -234,14 +234,14 @@ function sectionOf(t: Tx, i: Item, o: About): string | null {
   if (i.what === 'card.created') {
     const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([i.id]);
     const card = row === undefined ? null : shownCard(row);
-    const said = card !== null && o.seen.card(card) ? cardWords(card) : null;
+    const said = card !== null && o.seen.card(card) ? cardWords(o.seen.cardForDevice(card)) : null;
     return said === null ? null : `${head(said.title)}\n\n${said.words}`;
   }
   const m = t.prepare(MESSAGE).get([i.id]);
   if (m === undefined) return null;
-  const words = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap(blockWords);
+  const { guest, blocks } = messageRecord(t, m, o.seen);
+  const words = blocks.flatMap(blockWords);
   if (words.length === 0) return null;
-  const { guest } = messageRecord(t, m);
   const other = guest === undefined ? 'Another bot' : o.nameOf(guest);
   const who = { owner: 'You', bot: o.bot, peer: other, system: ME }[String(m['role'])] ?? ME;
   return `${head(who)}\n\n${words.join('\n>\n')}`;

@@ -32,9 +32,17 @@
       /// Where a sign-in leads.
       public var signInPage = "https://signin.example.com/authorize"
       public var steps = 0
-      public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
+      /// What the owner has done in Telegram so far.
+      public var telegram = Telegram.nothing
+      /// The owner does there what each step asks for, before the Mac looks.
+      public var telegramGoesOn = false
+      /// What stands in the way in Notes on the Mac.
+      public var missingOnMac: String?
+      public internal(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
+      /// The conversations of an account, by its id. One that is not here has none.
+      public var conversations: [AccountId: [ConnectionChoice]] = [:]
       /// What a connector asks to be signed once it is signed itself, by its key.
       public var toolsAfter: [String: [DemoRule]] = [:]
       public fileprivate(set) var pages = 0
@@ -92,6 +100,9 @@
           state.rows = rows
           Self.withTasks(&state)
           if let last = state.rows.indices.last { state.rows[last].checkedLongAgo = true }
+        case "connections_chat":
+          state.rows = rows
+          Self.withChat(&state)
         // Nothing is connected yet, and the owner closes the window of the service.
         case "connections_closed": state.outcome = .closed
         // A sign-in was lost, and the owner closes the window as well.
@@ -103,6 +114,8 @@
             "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
           state.rows[0].noteWhere =
             "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
+        case "connections_telegram": Self.withTelegram(&state, now: Date())
+        case "connections_telegram_new": state.telegramGoesOn = true
         case "connections_choice":
           state.rows = rows
           state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)
@@ -158,7 +171,12 @@
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
         switch (method, words.first, words.count) {
         case ("GET", "accounts", 1):
-          return (AccountsAnswer(accounts: state.rows, services: Self.shown(state)), nil)
+          let choices = path.split(separator: "?choices=").dropFirst().first.map(String.init)
+          return (
+            AccountsAnswer(
+              accounts: state.rows, services: Self.shown(state),
+              choices: choices.map { state.conversations[$0] ?? [] }), nil
+          )
         case ("POST", "accounts", 1): return try Self.create(&state, body, text)
         case ("DELETE", "accounts", 2): return Self.remove(&state, words[1])
         case ("POST", "accounts", 3) where words[2] == "pause":
@@ -214,7 +232,7 @@
       Refusal(.conflict, nil, more.merging(["reason": .string(reason)]) { $1 })
     }
 
-    private static func change(
+    static func change(
       _ state: inout State, _ id: AccountId, _ work: (inout ConnectionView) -> Void
     ) {
       guard
@@ -362,8 +380,25 @@
         pause(&state, id, false)
         return id
       }
+      if item.key.hasPrefix(chatKey) { return settle(&state, item) }
+      if item.key.hasPrefix("telegram.") {
+        let id = String(item.key.split(separator: ".")[1])
+        state.rules.items.append(item)
+        // The guide still says "signature" until the next check advances the step.
+        change(&state, id) { $0.pendingId = nil }
+        return id
+      }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
+      // The daemon ends the set-up by itself.
+      if item.key.hasPrefix("notes.") {
+        let id = String(item.key.split(separator: ".")[1])
+        change(&state, id) {
+          ($0.words, $0.next, $0.step, $0.pendingId) = (.working, nil, nil, nil)
+          $0.label = "On Desk"
+        }
+        return id
+      }
       guard
         let row = state.rows.first(where: { row in
           row.settings.map { item.key == $0 || item.key.hasPrefix($0 + ":") } == true
@@ -398,17 +433,36 @@
       return (AccountAnswer(accounts: [made]), made.id)
     }
 
-    private struct Step: Encodable {
+    struct Step: Encodable {
       var status = "step"
-      let step: ConnectionStep
+      var step: ConnectionStep
       var missing: String?
+      var found: String?
+      var url: String?
     }
-    private struct Ready: Encodable { let status = "ready" }
+    struct Ready: Encodable { let status = "ready" }
 
     private static func look(_ state: inout State, _ id: AccountId) throws -> any Encodable {
       let row = try row(state, id)
       guard let service = state.services.first(where: { $0.id == row.service }) else {
         throw refusal("not_supported")
+      }
+      if row.service == telegram.id, row.step != nil { return lookAtBot(&state, row) }
+      if let at = row.step, service.signIn == .macPermission {
+        if let missing = state.missingOnMac { return Step(step: at, missing: missing) }
+        let step = ConnectionStep(guide: at.guide, n: at.of, of: at.of)
+        if state.conversations[id] == nil {
+          state.conversations[id] = [
+            ConnectionChoice(id: "desk", title: "Desk", kind: "mac"),
+            ConnectionChoice(id: "cloud", title: "iCloud", kind: "account"),
+            ConnectionChoice(id: "house", title: "House", kind: "folder:cloud"),
+            ConnectionChoice(id: "plain", title: "Notes", kind: "folder:cloud"),
+            ConnectionChoice(id: "office", title: "Office", kind: "account"),
+            ConnectionChoice(id: "work", title: "Work", kind: "folder:office"),
+          ]
+        }
+        Self.change(&state, row.id) { $0.step = step }
+        return Step(step: step, missing: "Allow this first. Nothing is read before that.")
       }
       if let at = row.step, let guide = service.guide {
         var n = at.n
@@ -585,10 +639,27 @@
         available: true, signIn: .oauth, redirect: .appScheme,
         can: ConnectionCan(reads: ["your notes"], asks: ["changes a note"])),
       ServiceView(
+        id: "apple_notes", name: "Apple Notes", aliases: [], group: "apple", route: "built_in",
+        setup: .once, minutes: 1, place: "Your Mac", available: true,
+        note:
+          "Notes are read on your Mac, by the Xinu Bot app there, while it is open. Xinu Bot changes nothing in Notes.",
+        signIn: .macPermission,
+        can: ConnectionCan(reads: ["your notes in Apple's Notes"], asks: []),
+        guide: ServiceGuide(
+          id: "apple_notes", name: "Notes on your Mac", ownedBy: .personalAccount,
+          steps: [
+            GuideStep(
+              say:
+                "Open Xinu Bot on the Mac with your notes. macOS asks there once whether it may use Notes: choose Allow.",
+              kind: .check),
+            GuideStep(say: "Look through what your bots may read, and allow it.", kind: .check),
+          ])),
+      ServiceView(
         id: "lists", name: "Lists", aliases: [], group: "other", route: "built_in", setup: .none,
         available: true, signIn: .key,
         can: ConnectionCan(reads: ["your lists"], asks: ["adds to a list"]),
         keyPage: "https://lists.example.com/keys"),
+      telegram,
       address,
       ServiceView(
         id: "imap", name: "Other mail", aliases: ["imap"], group: "mail", route: "built_in",

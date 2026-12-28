@@ -4,6 +4,7 @@ import type { MemoryLedgerEntry, PurgeEntry } from '../../src/ports.ts';
 /** What the parts beside memory ask of the ledger. */
 export const NOBODY = {
   stopped: () => undefined,
+  serviceDeleted: () => undefined,
   onStopped: () => undefined,
   onPurged: () => undefined,
 };

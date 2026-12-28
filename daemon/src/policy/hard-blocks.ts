@@ -146,10 +146,19 @@ function decoded(text: string): string {
   }
 }
 
+/** The account's own. `HOME` of the daemon lies in the data folder, which would block every path under `~`. */
+function homeOfAccount(): string {
+  try {
+    return userInfo().homedir;
+  } catch {
+    // In the walls of a try-out no service names it. What lies below it is known by the rest of its path all the same.
+    return '/~';
+  }
+}
+
 /** Looks for guarded paths in a path, and in a command line that holds some. */
 function pathBlock(value: string, o: { root: string; runId: string }): string | null {
-  // The account's own. `HOME` of the daemon lies in the data folder, which would block every path under `~`.
-  const home = userInfo().homedir;
+  const home = homeOfAccount();
   const plain = decoded(value.replace(/^file:\/\/(?:localhost)?/i, ''))
     .normalize('NFC')
     .replaceAll(/\\(.)/g, '$1')

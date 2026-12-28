@@ -13,6 +13,7 @@ protocol ConnectionsHost: AnyObject, Sendable {
   var canApprove: Bool { get }
   var now: @Sendable () -> Date { get }
   func connections() async throws -> AccountsAnswer
+  func connections(choicesOf id: AccountId, conversation: String?) async throws -> AccountsAnswer
   func policy() async throws -> PolicyNow
   func connectionChanges() async -> AsyncStream<Void>
   func botNames() async -> [Slug: String]

@@ -4,6 +4,7 @@ import type { DocumentEditor, EditAsk } from '../documents/editor.ts';
 import { XinuError } from '../errors.ts';
 import { originOf } from '../file-jobs/job.ts';
 import type { JSONSchema } from '../models/types.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 import { effectOf, writeFacts, writeOnce } from '../tools/files/document-writes.ts';
 import { facts, joined } from '../tools/files/parts.ts';
 import { requireGoing } from '../tools/limits.ts';
@@ -415,7 +416,7 @@ export function documentTool(p: ComposeParts): Tool {
       ...{ op: 'given', to: withVersion(to, v.n), tag: v.sha256, kind: 'pdf', labels: v.labels },
       ...{ origin: originOf(v.labels), isAltered: false },
       says: [
-        `"${doc.title}", version ${v.n}, as its card showed it`,
+        `"${insideQuotes(doc.title)}", version ${v.n}, as its card showed it`,
         ...Object.entries(v.fields).map(([k, f]) => `- ${k}: ${f.value} (${f.from})`),
       ],
     };

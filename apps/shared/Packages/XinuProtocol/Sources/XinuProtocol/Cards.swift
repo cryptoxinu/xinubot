@@ -181,9 +181,32 @@ public struct CardFields: Codable, Sendable, Equatable {
 
 public struct TextCard: Codable, Sendable, Equatable {
   public var markdown: String
+  public var saveIn: SaveIn?
 
-  public init(markdown: String) {
+  public init(markdown: String, saveIn: SaveIn? = nil) {
     self.markdown = markdown
+    self.saveIn = saveIn
+  }
+
+  public enum SaveIn: OpenEnum {
+    case notes
+    case unknown(String)
+
+    public static let known: [Self] = [.notes]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "notes": self = .notes
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notes: "notes"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -464,6 +487,53 @@ public struct DraftNote: Codable, Sendable, Equatable {
   }
 }
 
+public enum DraftFactKind: OpenEnum {
+  case callsEveryone
+  case otherCompany
+  case firstPost
+  case readers
+  case unknown(String)
+
+  public static let known: [Self] = [.callsEveryone, .otherCompany, .firstPost, .readers]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "calls_everyone": self = .callsEveryone
+    case "other_company": self = .otherCompany
+    case "first_post": self = .firstPost
+    case "readers": self = .readers
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .callsEveryone: "calls_everyone"
+    case .otherCompany: "other_company"
+    case .firstPost: "first_post"
+    case .readers: "readers"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.
+public struct DraftFact: Codable, Sendable, Equatable {
+  public var kind: DraftFactKind
+  public var text: String
+  public var count: Int?
+  public var place: String?
+  public var words: [String]?
+
+  public init(kind: DraftFactKind, text: String, count: Int? = nil, place: String? = nil, words: [String]? = nil) {
+    self.kind = kind
+    self.text = text
+    self.count = count
+    self.place = place
+    self.words = words
+  }
+}
+
 /// Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none.
 public struct DraftAudience: Codable, Sendable, Equatable {
   public var handle: String
@@ -525,11 +595,12 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var byHand: ByHand?
   public var noGrant: NoGrant?
   public var notes: [DraftNote]?
+  public var facts: [DraftFact]?
   public var audience: DraftAudience?
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, facts: [DraftFact]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -558,6 +629,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.byHand = byHand
     self.noGrant = noGrant
     self.notes = notes
+    self.facts = facts
     self.audience = audience
     self.samePerson = samePerson
     self.earlier = earlier

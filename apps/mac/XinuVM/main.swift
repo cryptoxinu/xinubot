@@ -1,5 +1,5 @@
 import AppKit
-import HelperCore
+import HostLine
 import MacCore
 import OwnMac
 

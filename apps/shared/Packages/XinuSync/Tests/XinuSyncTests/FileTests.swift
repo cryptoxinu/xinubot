@@ -9,11 +9,9 @@ import XinuStore
 @testable import XinuSync
 
 /// What waits to be sent owns its files.
-@MainActor @Suite struct FileTests {
+@MainActor @Suite(.closesFirst) struct FileTests {
   let daemon = FakeDaemon()
-  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-
-  private func clean() { try? FileManager.default.removeItem(at: folder) }
+  let folder = Opened.folder()
 
   /// The names of the files that this device keeps for what it has not sent.
   private func kept() -> [String] {
@@ -23,7 +21,6 @@ import XinuStore
   }
 
   @Test func aMessageArrivesWithItsFileAfterThePhotoIsGone() async throws {
-    defer { clean() }
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
@@ -59,7 +56,6 @@ import XinuStore
   }
 
   @Test func aFileStaysWhileAnythingUnsentNamesIt() async throws {
-    defer { clean() }
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
@@ -86,7 +82,6 @@ import XinuStore
 
   /// The same way on a Mac. Neither the copy that waits nor the one that was fetched lies open there.
   @Test func onAMacTheFilesLieSealed() async throws {
-    defer { clean() }
     await daemon.add(thread: plainThread())
     let vault = FolderVault(folder: folder, key: Data(repeating: 5, count: 32))
     let device = try await Device(daemon, id: "dev_1", mirror: vault)
@@ -122,7 +117,6 @@ import XinuStore
 
   /// The way of a large file, which at no point lies in memory as a whole.
   @Test func aFileGoesFromTheDiskToTheDisk() async throws {
-    defer { clean() }
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
@@ -143,7 +137,6 @@ import XinuStore
   }
 
   @Test func whatIsRefusedLeavesNothingBehind() async throws {
-    defer { clean() }
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     await #expect(throws: WorkspaceError.tooLarge) {

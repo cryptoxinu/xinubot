@@ -72,7 +72,8 @@ final class NoticeFaces {
 
   static func png(_ face: BotFace, _ image: Image, _ state: AvatarState) -> Data? {
     let renderer = ImageRenderer(
-      content: AvatarFigure(face, state: state, picture: image).frame(width: 38, height: 38))
+      content: AvatarFigure(face, state: state, picture: image)
+        .frame(width: Size.Avatar.notice, height: Size.Avatar.notice))
     renderer.scale = 2
     let data = NSMutableData()
     guard let drawn = renderer.cgImage,

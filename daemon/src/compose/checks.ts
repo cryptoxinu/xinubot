@@ -1,3 +1,4 @@
+import { insideQuotes } from '../policy/outside-name.ts';
 import type { Printed } from './template.ts';
 import { type Part, type Values, dense, partsOf } from './print.ts';
 import { figuresIn, isSaid } from './figures.ts';
@@ -84,7 +85,7 @@ function placeholders({ printed, values }: Wanted): Finding[] {
         : [
             {
               ...{ check: 'placeholder_left' as const, block: block.id },
-              detail: `"${shortly(PLACEHOLDER.exec(left)?.[0] ?? '')}" stands for something that is still missing`,
+              detail: `"${insideQuotes(shortly(PLACEHOLDER.exec(left)?.[0] ?? ''))}" stands for something that is still missing`,
             },
           ]),
     ];
@@ -189,7 +190,7 @@ function figures({ printed, said }: Wanted): Finding[] {
       : [
           {
             ...{ check: 'unsourced_figure', block: block.id },
-            detail: `"${shortly(without)}" has no source. Make it a field, or leave it out`,
+            detail: `"${insideQuotes(shortly(without))}" has no source. Make it a field, or leave it out`,
           },
         ];
   });

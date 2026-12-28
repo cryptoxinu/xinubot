@@ -140,6 +140,7 @@ private final class Nights {
   }
 
   private let process = Process()
+  private let exit: AsyncStream<Void>
   private var lines: AsyncLineSequence<FileHandle.AsyncBytes>.AsyncIterator
   private let peer: RpcPeer
   private let serving: Task<LineChannel.End, Never>
@@ -151,6 +152,7 @@ private final class Nights {
     try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
     _ = fcntl(ends[0], F_SETFD, FD_CLOEXEC)
     let output = Pipe()
+    exit = process.ending()
     process.executableURL = URL(filePath: "/usr/bin/env")
     process.arguments = command + [disk.root.path]
     process.standardInput = FileHandle(fileDescriptor: ends[1], closeOnDealloc: true)
@@ -198,7 +200,7 @@ private final class Nights {
   func end() async {
     channel.close(.exit)
     _ = await serving.value
-    process.waitUntilExit()
+    for await _ in exit {}
   }
   deinit { if process.isRunning { process.terminate() } }
 
