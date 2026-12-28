@@ -52,9 +52,10 @@ private struct TurnOnSheet: View {
     }
   }
 
-  private func turnOn() {
-    let all = review.picked
-    guard !all.isEmpty else { return }
+  private func turnOn(_ reviewed: [VaultItem]) {
+    guard let all = TurnOnView.submission(reviewed: reviewed, current: review.picked) else {
+      return
+    }
     decide { desk in
       let changed = try await desk.turnOn(
         all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again.")
@@ -101,9 +102,15 @@ struct TurnOnView: View {
     }
   }
 
-  func confirmation(_ turnOn: @escaping () -> Void) -> some View {
-    let count = picked.count
-    return Pill(size: .large, id: "turn_on.allow", action: turnOn) {
+  static func submission(reviewed: [VaultItem], current: [VaultItem]) -> [VaultItem]? {
+    guard !reviewed.isEmpty, !current.isEmpty else { return nil }
+    return current
+  }
+
+  func confirmation(_ turnOn: @escaping ([VaultItem]) -> Void) -> some View {
+    let reviewed = picked
+    let count = reviewed.count
+    return Pill(size: .large, id: "turn_on.allow", action: { turnOn(reviewed) }) {
       PillWords(
         title: Text(verbatim: "Turn on “Always” for \(Self.counted(count))"),
         symbol: Compat.isPhone ? "faceid" : "touchid")

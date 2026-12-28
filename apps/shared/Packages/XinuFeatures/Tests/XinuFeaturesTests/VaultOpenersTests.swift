@@ -195,6 +195,25 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     )
   }
 
+  @Test func aRefreshCannotChangeWhichItemsAreTurnedOn() throws {
+    let items = DemoVault.items(now: now).filter { $0.lastSigned != nil }
+    var login = try #require(items.first { $0.kind == .login })
+    var card = try #require(items.first { $0.kind == .card })
+    login.choice = .ask
+    card.choice = .ask
+    let reviewed = [login]
+    #expect(TurnOnView.submission(reviewed: reviewed, current: reviewed) == reviewed)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [login, card]) == nil)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [card]) == nil)
+    login.version += 1
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [login]) == nil)
+    var changedScope = reviewed[0]
+    changedScope.lastSigned = card.lastSigned
+    #expect(TurnOnView.submission(reviewed: reviewed, current: [changedScope]) == nil)
+    #expect(TurnOnView.submission(reviewed: [], current: [card]) == nil)
+    #expect(TurnOnView.submission(reviewed: reviewed, current: []) == nil)
+  }
+
   /// "Open" of the two notices leads to their page, and the notice is not answered by it.
   @Test func aNoticeOfTheVaultOpensItsPage() throws {
     let lost = NoticeCard(
@@ -264,7 +283,7 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       "turn-on", size,
       VStack(spacing: Space.page) {
         review
-        review.confirmation {}
+        review.confirmation { _ in }
       })
   }
 
