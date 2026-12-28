@@ -259,16 +259,21 @@ function matchKept(
   // One chain of overlapping copies can share that key. Divergent chains or
   // several orphaned keys give no way to tell which one to write.
   if (!unknown.size) return;
-  const remaining = pending.filter((b) => !assigned.has(b));
+  // A branch that disagrees with the restored answer cannot compete for its key.
+  const remaining: Branch[] = [];
+  for (const b of pending) {
+    if (assigned.has(b)) continue;
+    if (restored && !continuations.has(b)) b.omit = true;
+    else remaining.push(b);
+  }
   const [key] = unknown;
   if (key === undefined || unknown.size > 1 || !oneChain(remaining)) {
     for (const b of remaining) b.omit = true;
     return;
   }
   for (const b of remaining) {
-    // A surviving digest on this key must agree too. Never let a spare short
-    // copy establish a new ending before the deletion has been crossed.
-    if (b.said.length < unknownThrough || (restored && !continuations.has(b))) b.omit = true;
+    // A spare short copy cannot establish a new ending before the deletion.
+    if (b.said.length < unknownThrough) b.omit = true;
     else assigned.set(b, only(key));
   }
 }
