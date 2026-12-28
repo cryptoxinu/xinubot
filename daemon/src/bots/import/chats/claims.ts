@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Reader } from '../../../engine/rows.ts';
 import { namesToAsk } from './begins.ts';
 import { isAnyGone, shortOf } from './gone.ts';
-import { asRead } from './reach.ts';
+import { Reach, asRead } from './reach.ts';
 import type { OldMessage } from './recognise.ts';
 
 /** So many bytes of a digest stand for each message. */
@@ -54,8 +54,46 @@ export class Claims {
 interface Branch {
   opening: string;
   begins: readonly string[];
+  said: readonly OldMessage[];
   byId: string | null;
   byPath: string;
+}
+
+type Slot = Pick<Branch, 'byId' | 'byPath'> & { ids: string[] };
+
+/** A new answer may now stand where a surviving one used to be. Reserve the surviving keys before
+ * handing out the remaining positions. Match the longest saved prefix, also when the answer went on. */
+function matchKept(r: Reader, group: Branch[], free: Set<Slot>, assigned: Map<Branch, Slot>): void {
+  const marks = r.prepare(
+    'SELECT said_count, said_digest FROM import_items WHERE key IN (?, ?) AND said_digest IS NOT NULL',
+  );
+  const byDigest = new Map<string, Slot[]>();
+  const lengths = new Set<number>();
+  for (const slot of free) {
+    for (const row of marks.all([slot.byId, slot.byPath])) {
+      const digest = String(row['said_digest']);
+      lengths.add(Number(row['said_count']));
+      const slots = byDigest.get(digest) ?? [];
+      slots.push(slot);
+      byDigest.set(digest, slots);
+    }
+  }
+  if (lengths.size === 0) return;
+  const counts = [...lengths].sort((a, b) => a - b);
+  for (const branch of group) {
+    if (assigned.has(branch)) continue;
+    const read = new Reach(branch.said);
+    let match: Slot | undefined;
+    for (const count of counts) {
+      if (count > branch.said.length) break;
+      const slots = byDigest.get(read.to(count).digest(r));
+      if (slots === undefined) continue;
+      match = slots.find((slot) => free.has(slot)) ?? match;
+    }
+    if (match === undefined) continue;
+    assigned.set(branch, match);
+    free.delete(match);
+  }
 }
 
 /** Put a removed branch back in its original slot when a sibling now comes first in the file. */
@@ -77,7 +115,7 @@ export function matchBranches(r: Reader, branches: Branch[]): void {
     // Keep the original slots intact until every removed branch has claimed one. A swap can move
     // a second removed key into a slot we have already visited.
     const free = new Set(slots);
-    const assigned = new Map<Branch, (typeof slots)[number]>();
+    const assigned = new Map<Branch, Slot>();
     const byPurge = new Map<string, Branch[]>();
     for (const [index, branch] of group.entries()) {
       const ids = purges(namesToAsk(r, branch.begins));
@@ -104,6 +142,7 @@ export function matchBranches(r: Reader, branches: Branch[]): void {
         break;
       }
     }
+    matchKept(r, group, free, assigned);
     for (const [index, branch] of group.entries()) {
       const own = slots[index];
       if (!assigned.has(branch) && own !== undefined && free.delete(own)) assigned.set(branch, own);

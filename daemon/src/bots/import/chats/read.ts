@@ -500,7 +500,7 @@ export class OldChats {
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
           if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
         }
-        return { byPath, byId, opening: begins, begins: beginsOf(r, space, c, lengths, day) };
+        return { byPath, byId, opening: begins, said: c.said, begins: beginsOf(r, space, c, lengths, day) };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
       matchBranches(r, keyed);
