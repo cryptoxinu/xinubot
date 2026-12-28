@@ -290,6 +290,54 @@ import XinuSync
     }
   }
 
+  @Test func aRewriteAfterTheSavedPostStillConflictsDuringRestore() throws {
+    let original = try draft(Samples.onX(["At nine."]))
+    var saved = try draft(Samples.onX(["At ten."]))
+    saved.rev = original.rev + 1
+    var first = DraftTyping(original)
+    first.now.text = saved.text
+    first.submitting(rev: original.rev)
+    let kept = try #require(first.kept)
+    var rewritten = original
+    rewritten.rev = saved.rev + 1
+    let typed = "At Cafe\u{301}."
+
+    for readFirst in [true, false] {
+      var editor = DraftTyping(original)
+      editor.now.text = typed
+      if readFirst { editor.goOn(from: kept) }
+      editor.meet(saved)
+      editor.meet(rewritten)
+      if !readFirst { editor.goOn(from: kept) }
+      #expect(editor.isBehind)
+      #expect(editor.now.text.utf8.elementsEqual(typed.utf8))
+      #expect(editor.needsXReview(rewritten))
+    }
+  }
+
+  @Test func typingAfterAMatchingPostDuringRestoreDoesNotCreateAConflict() throws {
+    let original = try draft(Samples.onX(["At nine."]))
+    var first = DraftTyping(original)
+    first.now.text = "At ten."
+    first.submitting(rev: original.rev)
+    let kept = try #require(first.kept)
+    var matching = try draft(Samples.onX(["At Caf\u{E9}."]))
+    matching.rev = original.rev + 1
+    let later = "At Cafe\u{301}."
+
+    for readFirst in [true, false] {
+      var editor = DraftTyping(original)
+      editor.now.text = matching.text
+      if readFirst { editor.goOn(from: kept) }
+      editor.meet(matching)
+      editor.now.text = later
+      if !readFirst { editor.goOn(from: kept) }
+      #expect(!editor.isBehind)
+      #expect(editor.now.text.utf8.elementsEqual(later.utf8))
+      #expect(editor.needsXReview(matching))
+    }
+  }
+
   @Test func returningToTheOriginalWordsDuringRestoreIsStillAnEdit() throws {
     let card = samples.card(Samples.onX(["Caf\u{E9}"]))
     let model = try DraftModule.model(card)
