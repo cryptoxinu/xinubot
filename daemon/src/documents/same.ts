@@ -23,8 +23,8 @@ export async function sameContent(a: Opened, b: Opened): Promise<Comparison> {
 }
 async function compareBooks(a: Book, b: Book): Promise<Comparison> {
   if (a.kind !== b.kind) return { isSame: false, compared: 'kind' };
-  const names = (book: Book): string => JSON.stringify(book.entries.map((e) => [e.name, e.hidden]));
-  if (names(a) !== names(b)) return { isSame: false, compared: 'sheets' };
+  const sheets = (book: Book): string => JSON.stringify(book.entries.map((e) => [e.name, e.visibility]));
+  if (sheets(a) !== sheets(b)) return { isSame: false, compared: 'sheets' };
   for (const { name } of a.entries) {
     const [x, y] = [await a.sheet(name), await b.sheet(name)];
     if (x === null || y === null) throw broken('a listed sheet could not be opened');
