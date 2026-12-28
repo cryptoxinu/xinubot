@@ -283,29 +283,40 @@ export class Runs {
 /** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
 function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
   const key = `house_next:${occurrence}`;
+  // A follower can keep the queue under a leader that joined later. Its own answer takes precedence.
+  const previous = (r: Reader, target: string, refs: readonly string[]) => {
+    const row = r
+      .prepare(
+        `SELECT room.value AS result FROM meta, json_each(meta.value) AS room
+         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))
+         ORDER BY room.key = ? DESC, room.value = 'no_answer' DESC LIMIT 1`,
+      )
+      .get([key, JSON.stringify(refs), target]);
+    const result = row?.['result'];
+    return result === 'confirmed' || result === 'no_answer' ? result : undefined;
+  };
+  const record = (t: Tx, refs: readonly string[], result: 'confirmed' | 'no_answer'): void => {
+    t.prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
+    ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
+  };
   return new RuleSkips(
-    (leader) =>
-      store().readTx((r) => {
-        const row = r
-          .prepare('SELECT json_extract(value, ?) AS result FROM meta WHERE key = ?')
-          .get([`$.${leader}`, key]);
-        const result = row?.['result'];
-        return result === 'confirmed' || result === 'no_answer' ? result : undefined;
-      }),
-    (refs, result) =>
+    (target, refs) => store().readTx((r) => previous(r, target, refs)),
+    (target, refs) =>
       store().tx((t) => {
-        // A crash can come even between the last act and the scheduler settling the occurrence.
-        if (result === 'no_answer')
-          t.prepare(
-            `DELETE FROM meta WHERE key GLOB 'house_next:*' AND NOT EXISTS (
-               SELECT 1 FROM occurrences WHERE id = substr(meta.key, length('house_next:') + 1) AND state = 'due'
-             )`,
-          ).run();
+        // Leaders have separate queues of commands. Check and reserve the whole group in one transaction.
+        const found = previous(t, target, refs);
+        if (found !== undefined) return found;
         t.prepare(
-          `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-           ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
-        ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
+          `DELETE FROM meta WHERE key GLOB 'house_next:*' AND NOT EXISTS (
+             SELECT 1 FROM occurrences WHERE id = substr(meta.key, length('house_next:') + 1) AND state = 'due'
+           )`,
+        ).run();
+        record(t, refs, 'no_answer');
+        return undefined;
       }),
+    (refs) => store().tx((t) => record(t, refs, 'confirmed')),
   );
 }
 

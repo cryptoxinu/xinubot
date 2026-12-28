@@ -98,14 +98,28 @@ type Skip = { said: Promise<Said>; changes: Changes };
 type CheckedGroup = { refs: string[]; affected: Membership[] };
 const involved = (groups: readonly Membership[]): string[] => groups.flatMap((g) => [g.lead, ...g.refs]);
 
+type SkipResult = 'confirmed' | 'no_answer';
+/** A different leader claimed this queue while we were reading the speakers. */
+class AlreadySkipped extends Error {
+  readonly result: SkipResult;
+
+  constructor(result: SkipResult) {
+    super('Another room has already claimed this skip.');
+    this.result = result;
+  }
+}
+
 /** Only a rule can resume the same request in another daemon. */
 export class RuleSkips {
-  readonly previous: (leader: string) => 'confirmed' | 'no_answer' | undefined;
-  readonly record: (refs: readonly string[], result: 'confirmed' | 'no_answer') => void;
+  readonly previous: (target: string, refs: readonly string[]) => SkipResult | undefined;
+  /** Undefined only for the caller that reserved every member before its first write. */
+  readonly claim: RuleSkips['previous'];
+  readonly confirm: (refs: readonly string[]) => void;
 
-  constructor(previous: RuleSkips['previous'], record: RuleSkips['record']) {
+  constructor(previous: RuleSkips['previous'], claim: RuleSkips['claim'], confirm: RuleSkips['confirm']) {
     this.previous = previous;
-    this.record = record;
+    this.claim = claim;
+    this.confirm = confirm;
   }
 }
 
@@ -476,12 +490,16 @@ export class Sonos {
     }
     const rule = request instanceof RuleSkips ? request : undefined;
     let writing = false;
+    let taken: SkipResult | undefined;
     const beforeWrite = (refs: readonly string[]): void => {
-      if (!writing) rule?.record(refs, 'no_answer');
+      if (writing) return;
+      // Reductions can run in parallel. They must all use the same decision, even on a late reply.
+      taken ??= rule?.claim(p.ref, refs);
+      if (taken !== undefined) throw new AlreadySkipped(taken);
       writing = true;
     };
     const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
-      const previous = rule?.previous(lead.ref);
+      const previous = rule?.previous(p.ref, [p.ref, lead.ref]);
       if (previous !== undefined) {
         // A former follower can inherit the queue. Check its claim to lead before sharing the result.
         if (p.ref === lead.ref) await this.#group(p, lead);
@@ -508,9 +526,10 @@ export class Sonos {
       );
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
       if (result !== 'sent' && result !== 'confirmed') return result;
-      rule?.record(members, 'confirmed');
+      rule?.confirm(members);
       return 'confirmed';
     }).catch((e: unknown) => {
+      if (e instanceof AlreadySkipped) return e.result;
       // Share an in-flight read, but let the next attempt make its own after a timeout.
       if (!writing && isSilent(e)) skips.delete(lead.ref);
       throw e;
