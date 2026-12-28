@@ -9,6 +9,7 @@ import type {
   ConnectionDescriptor,
   ConnectionSource,
   OAuthRequest,
+  Questions,
   SetupGuide,
   Suite,
 } from './types.ts';
@@ -112,6 +113,9 @@ export async function descriptorOf(a: Account): Promise<ConnectionDescriptor | n
   if (own !== undefined) return own;
   return (await sources.get(a.kind)?.get(a)) ?? null;
 }
+
+/** To be called before the key is fetched. */
+export const beginning = (d: ConnectionDescriptor, a: Account): Questions => d.begins?.(a) ?? d;
 
 const builtIn = (): ConnectionDescriptor[] => descriptors.keys().flatMap((k) => descriptors.get(k) ?? []);
 function orphans(): string[] {

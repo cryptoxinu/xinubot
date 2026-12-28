@@ -134,7 +134,20 @@
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "state": { "$ref": "entities.json#/$defs/ActionState" },
         "receipt": { "$ref": "entities.json#/$defs/Receipt" },
-        "receiptLevel": { "$ref": "entities.json#/$defs/ReceiptLevel" }
+        "receiptLevel": { "$ref": "entities.json#/$defs/ReceiptLevel" },
+        "ordered": {
+          "description": "Only once it has gone out, and only where the owner's own words were the yes for it and no card.",
+          "$ref": "#/$defs/OrderedBy"
+        }
+      }
+    },
+    "OrderedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "text"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "text": { "type": "string", "maxLength": 200 }
       }
     },
     "ApprovalRequested": {
@@ -388,6 +401,20 @@
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
       }
     },
+    "SystemChanged": {
+      "description": "A system that a bot has built (L41) has another version, state or health.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "digest", "state", "health"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "state": { "type": "string", "enum": ["on", "paused", "held", "stopped", "removed"] },
+        "health": { "type": "string", "enum": ["ok", "late", "failing", "held", "paused", "stopped"] }
+      }
+    },
     "FileJobChanged": {
       "description": "A job on files of the owner (L50) has another state.",
       "type": "object",
@@ -636,6 +663,7 @@
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },

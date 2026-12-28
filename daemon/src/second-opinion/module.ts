@@ -20,7 +20,8 @@ export function secondOpinionModule(): DaemonModule {
   return {
     name: 'second-opinion',
     core: false,
-    requires: ['modelChoice', 'modelClient', 'allowedChain', 'budget', 'linkedRuns', 'redactor', 'viewCards'],
+    requires: ['budget', 'linkedRuns', 'redactor'],
+    wants: ['modelChoice', 'modelClient', 'allowedChain', 'viewCards'],
     wire(h: Host) {
       const all = new SecondOpinions({
         ...{ clock: h.clock, store: () => h.store, log: () => h.log },

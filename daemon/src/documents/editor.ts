@@ -306,6 +306,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const row = journal.ofAction(actionId);
     // It is written down before the first byte of the file.
     if (row === null) return 'not_applied';
+    // It is too old for anything to be left of it but its days.
+    if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
     if (row.state !== 'staged') return 'applied';
     const now = await digestAt(row);

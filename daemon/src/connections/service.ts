@@ -24,7 +24,15 @@ import { nameables } from './names.ts';
 import { anyOver, endOffersOf, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
-import { beginWith, descriptorNamed, descriptorNow, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import {
+  beginWith,
+  beginning,
+  descriptorNamed,
+  descriptorNow,
+  descriptorOf,
+  partsOf,
+  suiteOf,
+} from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import { heldBack } from './take.ts';
@@ -395,18 +403,15 @@ export class Connections {
     return this.#o.flow.signed(this.#rootId(id));
   }
   /**
-   * At a start: the last process kept what this sign-in brought in its memory alone, and it is gone. What was not given back
-   * is still there at the service, where only the owner can end it now.
+   * Another process kept what this sign-in brought in its memory alone, and it is gone. What was not given back is
+   * still there at the service, where only the owner can end it now. Whoever takes the note of it away calls this in
+   * the same transaction. A row that is removed needs no such call: it says so when it goes.
    */
   cutOff(t: Tx, id: string): void {
     const a = rowOf(t, id);
     const { staged } = stateOf(a);
     const isLeft = staged !== undefined && staged.ended !== true && descriptorNow(a)?.signIn === 'oauth';
-    if (isLeft)
-      putNotice(t, {
-        ...{ code: 'connection_forgotten', actions: ['ack'] },
-        text: forgotten(nameOf(a), removeByOf(a)),
-      });
+    if (isLeft) this.#tellForgotten(t, a);
   }
   pause(t: Tx, id: string): void {
     this.#o.pauses.pause(t, id);
@@ -415,7 +420,16 @@ export class Connections {
     return this.#o.pauses.stopped(id);
   }
 
-  start(id: string, q: { redirect: Redirect; use?: Use }, by: By): Promise<OAuthStart> {
+  /** Whether a sign-in of this row, which is no part, is under way in this process and has access. */
+  isUnderWay(rootId: string): boolean {
+    return this.#o.flow.attempts.sharing.holds(rootId);
+  }
+
+  async start(id: string, q: { redirect: Redirect; use?: Use }, by: By): Promise<OAuthStart> {
+    const root = this.#p.store().readTx((r) => rootOf(r, rowOf(r, id)));
+    // Its note is all that is left of access that may still be at the service, and a new sign-in would write over it.
+    if (stateOf(root).staged !== undefined && !this.isUnderWay(root.id))
+      throw new XinuError('conflict', 'the last sign-in was cut off and is being put in order. Try again');
     return this.#o.flow.start(id, q, by);
   }
   finish(id: string, q: FinishRequest, by: By): Promise<SignInAnswer> {
@@ -459,7 +473,7 @@ export class Connections {
     const { entered } = d?.signIn === 'key' ? await this.#o.bundles.read(root.id) : {};
     if (entered !== undefined) return this.#o.flow.tryEntered(root, by);
     // It works, and only the signature is missing.
-    if (this.#o.flow.attempts.isStaged(root.id)) return { status: 'connected' };
+    if (await this.#o.flow.isStaged(root.id)) return { status: 'connected' };
     if (stateOf(root).inForce === 0)
       throw new ConnectionError(d?.signIn === 'key' ? 'key_missing' : 'expired');
     if (a.paused || root.paused) throw new XinuError('paused', 'the owner has paused this account');
@@ -489,8 +503,10 @@ export class Connections {
     const d = of === undefined ? null : await descriptorOf(of);
     if (of === undefined || d === null) return {};
     const { access, calls, flow } = this.#o;
-    const work = async (s: AbortSignal): Promise<Proof> =>
-      flow.proofOf(d, of, during(s, await access.credentials(of.id)));
+    const work = async (s: AbortSignal): Promise<Proof> => {
+      const asks = beginning(d, of);
+      return flow.proofOf(asks, of, during(s, await access.credentials(of.id)));
+    };
     return { proof: await calls.run([of.id, a.id], work) };
   }
 
@@ -542,6 +558,7 @@ export class Connections {
   }
   async #putInOrder(): Promise<void> {
     this.#o.removals.resume();
+    this.#tellCutOff();
     await this.#forgetLeft();
     const store = this.#p.store();
     for (const a of store.readTx(allRows)) {
@@ -559,6 +576,26 @@ export class Connections {
       }
     }
     this.#p.store().tx((t) => settleCards(t, this.#p.clock));
+  }
+
+  /** Of access that was given up and that the last process could not end any more, the owner reads how to end it. */
+  #tellCutOff(): void {
+    const { sharing } = this.#o.flow.attempts;
+    this.#p.store().tx((t) => {
+      for (const a of allRows(t)) {
+        // One that is going says so when it goes.
+        const { ending } = stateOf(a);
+        if (ending === undefined || a.state === 'removing' || sharing.gaveUp(a.id)) continue;
+        changeRow(t, this.#p.clock, a.id, { connection: { ending: undefined } });
+        this.#tellForgotten(t, a);
+      }
+    });
+  }
+  #tellForgotten(t: Tx, a: Account): void {
+    putNotice(t, {
+      ...{ code: 'connection_forgotten', actions: ['ack'] },
+      text: forgotten(nameOf(a), removeByOf(a)),
+    });
   }
 
   /** Sign-ins without a row. What the helper does not delete now is tried again in an hour. */

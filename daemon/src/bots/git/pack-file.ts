@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { createInflate, deflate } from 'node:zlib';
+import { deflate, inflateSync } from 'node:zlib';
+import { othersFirst } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import { type GitObject, MAX_OBJECT_BYTES, damaged } from './objects.ts';
 import { PACK_TYPES, entryHead } from './packs.ts';
@@ -54,34 +55,52 @@ export async function* readPack(pack: Uint8Array): AsyncGenerator<GitObject> {
     createHash('sha1').update(all.subarray(0, end)).digest().equals(all.subarray(end));
   if (!isWhole) throw damaged('the pack');
   let at = HEAD_BYTES;
+  const turn = givesWay();
   for (let left = all.readUInt32BE(8); left > 0; left--) {
     const head = entryHead(all.subarray(at, end));
     const type = PACK_TYPES[head.type];
     if (type === undefined) throw new XinuError('unsupported', 'the pack was not made by Xinu Bot');
     at += head.end;
-    const { body, used } = await inflated(all.subarray(at, end), head.size);
+    const { body, used } = inflated(all.subarray(at, end), head.size);
     at += used;
+    await turn(used + body.length);
     yield { type, body };
   }
   if (at !== end) throw damaged('the pack');
 }
 
 /** Unpacks what starts here and says how many bytes that took: a pack does not name the packed size. */
-async function inflated(data: Buffer, size: number): Promise<{ body: Buffer; used: number }> {
+export function inflated(data: Buffer, size: number): { body: Buffer; used: number } {
   if (size > MAX_OBJECT_BYTES) throw damaged('the pack');
-  const inflate = createInflate();
-  inflate.end(data);
-  const parts: Buffer[] = [];
-  let length = 0;
+  // One buffer, with room for one byte too many, so that a larger one is seen and nothing is put together from pieces.
+  const how = { info: true, chunkSize: Math.max(size + 1, LEAST_CHUNK), maxOutputLength: Math.max(size, 1) };
   try {
-    for await (const part of inflate as AsyncIterable<Buffer>) {
-      length += part.length;
-      if (length > size) throw damaged('the pack');
-      parts.push(part);
-    }
+    const { buffer, engine } = inflateSync(data, how) as unknown as Unpacked;
+    if (buffer.length === size) return { body: buffer, used: engine.bytesWritten };
   } catch {
-    throw damaged('the pack');
+    // Falls through: whatever went wrong, the pack cannot be used.
   }
-  if (length !== size) throw damaged('the pack');
-  return { body: Buffer.concat(parts), used: inflate.bytesWritten };
+  throw damaged('the pack');
+}
+/** What zlib gives back when it is asked for `info`. */
+interface Unpacked {
+  buffer: Buffer;
+  engine: { bytesWritten: number };
+}
+/** Zlib takes no smaller one. */
+const LEAST_CHUNK = 64;
+
+const [TURN_BYTES, EACH_BYTES] = [5_000_000, 10_000];
+/**
+ * For work on many objects in memory: call it after each with the bytes that it took. Whatever else the daemon has to do
+ * gets its turn after so many bytes, and after some hundreds of objects however small they are.
+ */
+export function givesWay(): (bytes: number) => Promise<void> {
+  let since = 0;
+  return async (bytes) => {
+    since += bytes + EACH_BYTES;
+    if (since < TURN_BYTES) return;
+    since = 0;
+    await othersFirst();
+  };
 }

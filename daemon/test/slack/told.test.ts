@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { DigestCard } from '@xinu/proto';
+import { automationApp } from '../support/automation-app.ts';
+import { automation, every } from '../support/automations.ts';
+import { DANA } from '../support/fake-slack/index.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
+
+test('digest.told: a run that ends without its card has told nothing, and the next one is given the same again', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, account, next } = x;
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'slack', name: 'Slack', prompt: 'Make the digest.', tools: ['slack'] },
+      // Never by itself while this runs: each time is asked for.
+      ...{ trigger: every('25 7 29 2 *'), gate: { builtin: 'slack.unread', params: {} } },
+      delivery: { space: 'personal', notify: 'inbox' },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const states = (): unknown[] =>
+    d.rows("SELECT state FROM occurrences WHERE automation = 'slack' ORDER BY id").map((o) => o['state']);
+  const gathers = async (): Promise<unknown> => {
+    const before = states().length;
+    await app.run('slack');
+    await until('it is over', () => {
+      const now = states();
+      return now.length === before + 1 && !['due', 'running'].includes(String(now.at(-1)));
+    });
+    return states().at(-1);
+  };
+  const reads: Turn = {
+    get events() {
+      const id = [...x.given().matchAll(/"digest":"(dig_[0-9a-f-]+)"/g)].at(-1)?.[1] ?? 'none';
+      return slackCall('history', { digest: id }).events;
+    },
+  };
+  const said = there.say('C0TEAM', DANA, '<@U0SAM>, where is the key?');
+  // It reads all of it, and says to nobody what stands there.
+  next.push(reads, says('Dana asks where the key is.'));
+  assert.equal(await gathers(), 'failed', d.lines.slice(-8).join(''));
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 0);
+
+  const later = there.say('C0TEAM', DANA, '<@U0SAM>, and the lamp?');
+  next.push(
+    reads,
+    call('send_card', {
+      ...{ op: 'digest', title: 'From Slack', range: { from: 1, to: 2 }, leftOut: 0 },
+      items: [
+        {
+          ...{ title: 'Dana asks for a lamp', summary: 'In one line.', asksOwner: true },
+          ...{ source: { kind: 'slack', ref: `${account}/C0TEAM/${later.ts}` } },
+          actions: ['open', 'dismiss'],
+        },
+      ],
+    }),
+    says('Done.'),
+  );
+  assert.equal(await gathers(), 'done', d.lines.slice(-8).join(''));
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  const refs = cards.flatMap((c) =>
+    (JSON.parse(String(c['body'])) as DigestCard).items.map((i) => i.source.ref),
+  );
+  for (const { ts } of [said, later]) assert.ok(refs.includes(`${account}/C0TEAM/${ts}`), refs.join());
+
+  // Told, so there is nothing to do, and no model is asked.
+  const asked = d.script.seen.length;
+  assert.equal(await gathers(), 'gated_out');
+  assert.equal(d.script.seen.length, asked);
+});

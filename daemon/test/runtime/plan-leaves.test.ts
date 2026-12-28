@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setClockRight } from '../../src/engine/periods.ts';
 import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
-import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
+import { PlanLeaves, type Work } from '../../src/runtime/plan-leaves.ts';
 import { tempStore } from '../support/temp-store.ts';
 
 /** A run row, with the few fields a leave cares about; everything else is a harmless default. */
@@ -395,4 +395,27 @@ test('plan-leaves.idle: no reservation is written for an idle look (still day st
   const id = run(s, { automation: 'morning' });
   assert.equal(pl.probe({ id, attended: false }, 'acc'), true);
   assert.equal(turnsOn(s, 'acc', 'all').length, 0, 'look writes nothing');
+});
+
+test('plan-leaves.sheet: work that has no run yet is covered by its narrowest leave, whatever today has used', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  const work: Work = { bot: 'helper', automation: 'morning', mandate: null };
+  const covers = (o: Partial<Work> = {}, account = 'acc'): boolean =>
+    s.store.readTx((r) => pl.coversWork(r, { ...work, ...o }, account));
+  assert.equal(covers(), false, 'nobody has signed one');
+  pl.grant({ account: 'acc', work: 'helper/morning', turnsPerDay: 1 });
+  assert.deepEqual([covers(), covers({ automation: 'evening' }), covers({}, 'other')], [true, false, false]);
+  const id = run(s, { automation: 'morning' });
+  assert.ok(
+    'turn' in pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }),
+  );
+  assert.equal(covers(), true, 'its share of tomorrow is there');
+  pl.grant({ account: 'acc', work: 'mandate:m', mandateId: 'm', turnsPerDay: 1 });
+  assert.deepEqual(
+    [covers({ automation: 'evening', mandate: 'm' }), covers({ automation: 'evening' })],
+    [true, false],
+  );
+  pl.end('acc', 'owner');
+  assert.equal(covers(), false, 'they took it back');
 });

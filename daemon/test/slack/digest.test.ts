@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DigestCard, Json, JsonObject } from '@xinu/proto';
 import { threadOfRef } from '../../src/connectors/slack/digest.ts';
-import { stateAccount } from '../../src/scheduler/occurrences.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
-import { type SlackTest, putDigestAutomation, slackStart, unread } from '../support/slack-start.ts';
+import { type SlackTest, putDigestAutomation, runWith, slackStart, unread } from '../support/slack-start.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -15,23 +14,6 @@ const ready = async (t: TestContext): Promise<{ x: SlackTest; account: string }>
   putDigestAutomation(x);
   return { x, account: await x.link() };
 };
-/** A run that this check has woken, with what it found kept for it as the scheduler keeps it. */
-function runWith(x: SlackTest, state: Json | undefined): string {
-  const occurrence = x.newId('occ');
-  const run = x.child(x.say(x.thread(), 'Go on'));
-  x.tx((t) => {
-    t.prepare(
-      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, created_at)
-       VALUES (?, 'primary', 'missed', ?, 0, 'running', 0)`,
-    ).run([occurrence, occurrence]);
-    t.prepare('UPDATE runs SET occurrence_id = ? WHERE id = ?').run([occurrence, run]);
-    // As the scheduler keeps it until the run has ended well.
-    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)').run([
-      ...[stateAccount({ bot: 'primary', slug: 'missed' }), `pending:${occurrence}`, JSON.stringify(state)],
-    ]);
-  });
-  return run;
-}
 const idOf = (state: Json | undefined): string => (state as { id: string }).id;
 const cardOf = (items: Partial<DigestCard['items'][number]>[], title = 'Slack this morning'): DigestCard =>
   ({

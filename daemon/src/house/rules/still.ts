@@ -1,0 +1,125 @@
+import type { HouseHeld } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { Visibility } from '../../gateway/private.ts';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
+import { inForce } from '../../scheduler/holds.ts';
+import type { TriggerHost } from '../../scheduler/module.ts';
+import { isShown } from '../../scheduler/routes.ts';
+import { type Stored, audienceOf, automationsWhere } from '../../scheduler/rows.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import type { House } from '../house.ts';
+import { readLinks, readPart } from '../rows.ts';
+import { listed } from '../words.ts';
+import { houseOf } from './place.ts';
+import { partsOf } from './reach.ts';
+import { ruleIn } from './triggers.ts';
+import { type HouseRule, WINDOW } from './types.ts';
+
+export const AWAY = 'house_away';
+export const NO_ANSWER = 'house_no_answer';
+const CAUSES = [AWAY, NO_ANSWER] as const;
+type Why = (typeof CAUSES)[number];
+
+/** Holds the rules whose things nobody can reach from here now, so that nothing fires blind (R-482, point 6). */
+export class Still {
+  readonly #p: { house: House; clock: Clock; log: () => Logger; store: () => Store; host: () => TriggerHost };
+  #isAsked = false;
+  #isOver = false;
+
+  constructor(p: {
+    house: House;
+    clock: Clock;
+    log: () => Logger;
+    store: () => Store;
+    host: () => TriggerHost;
+  }) {
+    this.#p = p;
+  }
+
+  close(): void {
+    this.#isOver = true;
+  }
+  /** After the change that it is called in. */
+  look(): void {
+    if (this.#isAsked || this.#isOver) return;
+    this.#isAsked = true;
+    queueMicrotask(() => {
+      this.#isAsked = false;
+      if (this.#isOver) return;
+      try {
+        this.now();
+      } catch (e) {
+        this.#p.log().error('house.rules.hold', e);
+      }
+    });
+  }
+  now(): void {
+    const { store, host } = this.#p;
+    const all = store().readTx((r) =>
+      automationsWhere(r, 'enabled = 1').flatMap((s) => {
+        const rule = ruleIn(inForce(host().p, r, s));
+        const why = rule === null ? 'same' : this.#whyNot(r, rule);
+        const stands = CAUSES.filter((c) => s.holds.some((h) => h.cause === c));
+        const isAsIs = why === 'same' || (why === null ? stands.length === 0 : stands.join() === why);
+        return isAsIs || rule === null ? [] : [{ s, rule, why, stands }];
+      }),
+    );
+    if (all.length === 0) return;
+    store().tx((t) => {
+      for (const x of all) this.#put(t, x);
+    });
+  }
+  #put(t: Tx, x: { s: Stored; rule: HouseRule; why: Why | null; stands: readonly Why[] }): void {
+    const { holds } = this.#p.host();
+    const since = Math.min(...x.s.holds.map((h) => h.since));
+    // What was due in a time that is longer than its window is over, and needs no card for each.
+    const isLong = this.#p.clock.now() - since > (x.rule.window ?? WINDOW) * 1000;
+    if (x.why === null && isLong) holds.fromNow(t, x.s, 'held');
+    if (x.why !== null) holds.add(t, x.s, x.why);
+    for (const cause of x.stands) if (cause !== x.why) holds.end(t, x.s, cause);
+  }
+
+  /** `same`: nobody can say it now, so what was so stays so. */
+  #whyNot(r: Reader, rule: HouseRule): Why | null | 'same' {
+    const { house } = this.#p;
+    const { keeper } = house;
+    // What goes through the account of its maker is reached from anywhere.
+    const local = partsOf(rule, houseOf(house, r))
+      .flatMap((id) => readPart(r, id) ?? [])
+      .filter((p) => p.via === undefined || p.via.isNear === true);
+    if (local.length === 0) return null;
+    if (keeper.place === 'away') return AWAY;
+    if (keeper.place !== 'here') return 'same';
+    const own = local.filter((p) => p.via === undefined);
+    if (own.length < local.length) return null;
+    // It starts anew in a moment, and one act is tried for longer than that.
+    if (keeper.reach === 'lost') return keeper.isReconnecting ? NO_ANSWER : 'same';
+    const silent = new Set(silentBridges(r).map((l) => l.id));
+    return own.every((p) => p.link !== undefined && silent.has(p.link)) ? NO_ANSWER : null;
+  }
+
+  /**
+   * Said once for the whole house, and not on a card for each rule. A device hears of the rules that it can see, and who
+   * asks without one of those that are for all.
+   */
+  readonly held = (r: Reader, deviceId?: string): HouseHeld | null => {
+    const seen = deviceId === undefined ? null : new Visibility(r, deviceId);
+    const held = automationsWhere(r, "enabled = 1 AND holds <> '[]'").filter(
+      (s) =>
+        s.holds.some((h) => h.cause === AWAY || h.cause === NO_ANSWER) &&
+        (seen === null ? audienceOf(r, s) === 'space' : isShown(seen, s)),
+    );
+    if (held.length === 0) return null;
+    const isAway = held.some((s) => s.holds.some((h) => h.cause === AWAY));
+    const silent = silentBridges(r).map((l) => l.name);
+    const who =
+      silent.length === 0 ? 'the house does' : `${listed(silent)} ${silent.length === 1 ? 'does' : 'do'}`;
+    return {
+      rules: held.length,
+      words: isAway ? 'Held: the server is not at home.' : `Held: ${who} not answer.`,
+    };
+  };
+}
+const silentBridges = (r: Reader) =>
+  readLinks(r).filter((l) => l.kind === 'bridge' && l.reach === 'no_answer');

@@ -696,14 +696,23 @@ private func newClient(
   /// Nobody touched it for a while, so another device may be told what happens.
   @Test func withoutATouchTheOwnerIsAway() async throws {
     let daemon = FakeDaemon()
-    let device = try await Device(daemon, id: "dev_1")
+    let clock = HoldingClock()
+    let device = try await Device(daemon, id: "dev_1", clock: clock)
     let workspace = try await device.open()
     try await eventually("away") { await daemon.presence.last?.presence == .idle }
     #expect(await daemon.presence.allSatisfy { $0.kit == 1 })
+    // The next time without a touch is over when the daemon has heard of this one, and not before.
+    clock.holdsNext(Workspace.idleAfter)
     await device.client.take(.input)
-    try await eventually("there, and away again") {
-      await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]
+    try await eventually("there") { await daemon.presence.last?.presence == .active }
+    try await eventually("the time runs") { clock.isHolding }
+    clock.letGo()
+    try await eventually("away again") { await daemon.presence.last?.presence == .idle }
+    // A new connection says once more what holds.
+    let changes = await daemon.presence.map(\.presence).reduce(into: [StreamPresence.Presence]()) {
+      if $0.last != $1 { $0.append($1) }
     }
+    #expect(changes.suffix(3) == [.idle, .active, .idle])
     await workspace.close()
   }
 

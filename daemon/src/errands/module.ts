@@ -23,10 +23,8 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
   return {
     name: 'errands',
     core: false,
-    requires: [
-      ...['browser', 'trackers', 'answers', 'toolRegistry', 'mandates', 'grants', 'signals', 'blobs'],
-      'addressRecord',
-    ] as const,
+    requires: ['toolRegistry', 'mandates', 'grants', 'signals', 'blobs'],
+    wants: ['browser', 'trackers', 'answers', 'addressRecord'],
     wire(h) {
       const { clock } = h;
       const p: ErrandParts = {

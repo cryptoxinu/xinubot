@@ -201,6 +201,36 @@ import XinuSync
     #expect(await scene.imports.kept.last == [])
   }
 
+  /// Without the folder no tap can bring them, so the line has no tick, and says it before anybody taps.
+  @Test(arguments: [ImportedChats.State.open, .failed])
+  func aFolderThatIsNeededAgainIsSaidBeforeTheTap(state: ImportedChats.State) async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn {
+      $0.imports.conversations?.state = state
+      $0.imports.conversations?.pickAgain = true
+    }
+    let model = scene.model()
+    await model.take(pasted: "a line")
+    let chats = try #require(model.list?.conversations)
+    #expect(ImportWords.below(chats).contains("The folder has to be picked once more"))
+    #expect(!model.keepsChats && !chats.canBeKept)
+    model.toggleChats()
+    #expect(!model.keepsChats)
+    await model.keep()
+    #expect(await scene.imports.conversations?.state == state)
+  }
+  @Test func whatHasComeSinceIsNamed() async throws {
+    let scene = try await opened()
+    await scene.demo.daemon.turn {
+      $0.imports.conversations?.state = .kept
+      $0.imports.conversations?.since = 2
+    }
+    let model = scene.model()
+    await model.take(pasted: "a line")
+    let chats = try #require(model.list?.conversations)
+    #expect(ImportWords.below(chats).hasSuffix("Import the folder once more for it."))
+  }
+
   @Test func whatWasCutOffSaysSoAndGoesOn() async throws {
     let scene = try await opened()
     await scene.demo.daemon.turn { $0.imports.conversations?.state = .failed }

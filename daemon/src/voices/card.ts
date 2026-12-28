@@ -1,7 +1,7 @@
 import type { DraftCard, Handoff, Json, JsonObject, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
-import { offerOf } from '../policy/approvals.ts';
+import { copyOf, offerOf } from '../policy/approvals.ts';
 import { oddCharacters } from '../policy/odd-characters.ts';
 import { grantMaySend } from './grant-may-send.ts';
 import { MAY_HAVE_GONE } from './restored.ts';
@@ -57,7 +57,11 @@ type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'handoff' | 'settles' | 'e
 export function sendingOf(r: Reader, d: Draft): Sending {
   const a = d.actionId === null ? null : readAction(r, d.actionId);
   const handoff = handoffOf(r, d);
-  if (a === null || isBlanked(a)) return { ...(handoff === undefined ? {} : { handoff }), earlier: [] };
+  if (a === null || isBlanked(a)) {
+    // A name that stands for many copies is no row, and the first of them are named beside it.
+    const copies = d.state === 'open' ? (d.context.copies ?? []).filter((id) => !id.startsWith('many:')) : [];
+    return { ...(handoff === undefined ? {} : { handoff }), earlier: copies.map((id) => copyOf(r, id)) };
+  }
   const { id: actionId, state, undoUntil } = a;
   const isGoing = state === 'approved' && byOwner(a);
   return {

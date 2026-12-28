@@ -252,7 +252,7 @@ import XinuVerify
     for isFull in [false, true] {
       let message = said("floor.first_contact", isFull: isFull)
       #expect(message.contains("sends no messages in this version"))
-      #expect(message.contains("unless a permission that you signed covers it"))
+      #expect(message.contains("waits for your OK, unless a permission that you signed covers it"))
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
@@ -261,8 +261,7 @@ import XinuVerify
       #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
       #expect(!said(id, isFull: true).contains("more than you signed for"), "that is another rule")
     }
-    #expect(RuleWords.noMessages.contains("another permission that you signed"))
-    #expect(RuleWords.noMessages.contains("the bot’s own mode"))
+    #expect(RuleWords.noMessages.hasPrefix(RuleWords.noneSends))
     #expect(RuleWords.besideFullAccess.contains("its own mode or another permission"))
   }
 
@@ -364,6 +363,33 @@ import XinuVerify
       #expect(!words.contains("shows you these first"))
     }
 
+    /// Before it is signed, while it holds, and when a newer version can do more: each says for whom it changes nothing.
+    @Test func thePageOfFullAccessNamesTheBotsThatOnlyLookThingsUp() async throws {
+      let open = try await opened("poppy")
+      let mode = Rules.Item(kind: "bot_permission", key: "poppy.mode", value: .string("read_only"))
+      await open.daemon.set { $0.items.append(mode) }
+      let roster = RosterModel(workspace: open.workspace)
+      await roster.access.load()
+      let manifest = try #require(roster.access.manifest)
+      let all = "It changes nothing for Poppy, set to only look things up."
+      let own = "full access changes nothing until you give it another mode"
+      func heard(_ bot: Slug?) -> String {
+        let page = AccessContent(
+          bot: bot, roster: roster, stage: open.stage, go: { _ in }, act: { _ in })
+        return Heard(page).words.joined(separator: "\n")
+      }
+      #expect(!roster.access.isFull(nil))
+      #expect(heard(nil).contains(all) && heard("poppy").contains(own), "the offer")
+      for (signed, isNews) in [(manifest, false), ("older", true)] {
+        let on = JSONValue.object(["choice": .string("on"), "manifest": .string(signed)])
+        await open.daemon.set { $0.choices["full_access"] = on }
+        await roster.access.load()
+        #expect(roster.access.isFull(nil) && roster.access.hasNews(nil) == isNews)
+        #expect(heard(nil).contains(all), "\(signed)")
+        #expect(heard("poppy").contains("Poppy only looks things up"))
+      }
+    }
+
     @Test func thePageOfAMessageSaysWhatElseCanLetItGo() async throws {
       let open = try await opened("poppy")
       let roster = RosterModel(workspace: open.workspace)
@@ -373,7 +399,7 @@ import XinuVerify
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Full access sends no messages in this version."))
-      #expect(words.contains("unless a permission that you signed covers it"))
+      #expect(words.contains("Such a message waits for your Send."))
       #expect(!words.contains("Without it you see each message first"))
     }
   #endif

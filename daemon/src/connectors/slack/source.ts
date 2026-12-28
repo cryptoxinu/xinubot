@@ -22,7 +22,7 @@ import { accessOf, startsWork } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
-import { newsOf } from './reading.ts';
+import { newsOf, olderReplies } from './reading.ts';
 import {
   type Conversation,
   type Range,
@@ -31,6 +31,7 @@ import {
   compareTs,
   isConversation,
   isTs,
+  oldestOf,
   tsAt,
 } from './types.ts';
 
@@ -42,6 +43,8 @@ const MOST_LOOKED = 40;
 /** Of the starts of threads, in pages of 200 messages. A digest looks further back. */
 const BACK = 1;
 const PAGES = 5;
+/** Of the starts that lie further back, in one look and of all conversations together. */
+const OLDER_PAGES = 5;
 
 type ByMessage = Trigger & { kind: 'message' };
 /** It goes back and forth as JSON, and holds ids and times alone. */
@@ -60,7 +63,15 @@ interface State extends Armed {
   places: Record<string, string>;
   /** Which conversation is the first of the next look. */
   turn: number;
+  /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
+  older?: Record<string, Older>;
 }
+type Older = {
+  /** Up to here no reply in any of its older threads was missed. */
+  since: string;
+  /** The round that goes on: which starts are still to be looked at, and what `since` is after it. */
+  round?: { before: string; next: string };
+};
 interface Under {
   a: Account;
   binding: number;
@@ -160,6 +171,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const { slack, clock, store } = this.#p;
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
+    const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
     const missed: { name: string; range: Range }[] = [];
     let { turn } = known;
@@ -176,9 +188,28 @@ export class SlackSource implements TriggerSource<ByMessage> {
               ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
             });
             for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
-            if (news.gap !== null) missed.push({ name: of.name, range: news.gap });
+            if (compareTs(news.from, afterTs) > 0)
+              missed.push({ name: of.name, range: { afterTs, untilTs: news.from } });
             // Written down also where nothing came: a conversation that is new to the owner begins with what is new in it.
-            places[of.id] = news.covered?.untilTs ?? afterTs;
+            const place = news.covered?.untilTs ?? news.from;
+            places[of.id] = place;
+            const behind = older.get(of.id);
+            if (news.threadsFrom !== null)
+              older.set(of.id, {
+                round: { before: news.threadsFrom, next: place },
+                ...(behind ?? { since: news.from }),
+              });
+            else if (behind !== undefined) {
+              // Every start is in reach again. What came before that, in those that were not, is read once more.
+              if (compareTs(place, behind.since) > 0) {
+                const window = { afterTs: behind.since, untilTs: place };
+                const rest = await newsOf(slack, c, a, of, {
+                  ...{ window, now: clock.now(), pages: PAGES, back: PAGES },
+                });
+                for (const m of rest.messages) if (!m.isOwn && m.threadTs !== null) found.push({ of, m });
+              }
+              older.delete(of.id);
+            }
           } catch (e) {
             const isShut = e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code);
             // What was read so far counts, and the next look begins with this one.
@@ -188,6 +219,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
           turn += 1;
         }
         if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
+        await this.#goBack(c, a, all, older, found);
       },
       { signal, signIn },
     );
@@ -203,7 +235,41 @@ export class SlackSource implements TriggerSource<ByMessage> {
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);
-    return { firings, state: { ...known, places, turn } };
+    return { firings, state: { ...known, places, turn, older: Object.fromEntries(older) } };
+  }
+  /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
+  async #goBack(
+    c: Credentials,
+    a: Account,
+    all: readonly Conversation[],
+    older: Map<string, Older>,
+    found: { of: Conversation; m: Read }[],
+  ): Promise<void> {
+    const there = new Map(all.map((of) => [of.id, of]));
+    for (const id of [...older.keys()]) if (!there.has(id)) older.delete(id);
+    for (let n = 0; n < OLDER_PAGES; n += 1) {
+      const [first] = [...older]
+        .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
+        .flatMap(([id, x]) => {
+          const of = there.get(id);
+          return of === undefined || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
+        });
+      if (first === undefined) return;
+      const { of, since, round } = first;
+      try {
+        const got = await olderReplies(this.#p.slack, c, a, of, {
+          ...{ before: round.before, since, now: this.#p.clock.now() },
+        });
+        for (const m of got.replies) if (!m.isOwn) found.push({ of, m });
+        const next = got.upTo === null ? round.next : oldestOf(round.next, got.upTo);
+        older.set(of.id, got.next === null ? { since: next } : { since, round: { before: got.next, next } });
+      } catch (e) {
+        // The place stays, and the next look goes on from there.
+        if (e instanceof SlackBusy) return;
+        if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
+        older.set(of.id, { since });
+      }
+    }
   }
   /** Direct messages first. With a conversation named in the filter that one alone is asked for. */
   async #wanted(c: Credentials, a: Account, filter: MessageFilter): Promise<Conversation[]> {

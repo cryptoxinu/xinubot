@@ -128,6 +128,37 @@ test('mandate.daemon: a bot lays a sheet before the owner, and only the owner gi
   d.script.check();
 });
 
+test('mandate.daemon_private: of what a private talk had signed, a shared one and another device learn nothing', async (t) => {
+  const wish = {
+    purpose: 'Keeps the secret board.',
+    add: [{ tool: 'post', operation: 'send', subject: { ...board }, perDay: 3 }],
+  };
+  const { d, app } = await withBoard(t, [
+    ...[mandateCall('propose', wish), says('It waits for you.')],
+    ...[mandateCall('status', {}), says('Nothing is signed.')],
+    ...[mandateCall('status', {}), says('It may post three times a day.')],
+  ]);
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const [own, open] = [await d.thread(), await d.thread()];
+  d.store.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  assert.equal(await d.ask(own, 'Look after the board.'), 'succeeded', d.lines.slice(-8).join(''));
+  await app.confirm(app.sign((await app.all()).waiting[0] ?? assert.fail('no sheet waits')));
+  const told = (): string => textOf(d.script.seen.at(-1) ?? assert.fail());
+  assert.equal(await d.ask(open, 'What may you do?'), 'succeeded');
+  assert.doesNotMatch(told(), /secret board/);
+  assert.equal(await d.ask(own, 'What may you do?'), 'succeeded');
+  assert.match(told(), /secret board/);
+  for (const [device, hears] of [
+    [d.phone, true],
+    [other, false],
+  ] as const) {
+    await device.sync();
+    const all = [device.applied(), await device.snapshot(), await device.call('GET', '/mandates')];
+    assert.equal(JSON.stringify(all).includes('secret board'), hears);
+  }
+  d.script.check();
+});
+
 test('mandate.daemon_killed: a daemon that dies as the owner signs has all of the sheet or none, and never two', async (t) => {
   for (const [point, isThere] of [
     ['before_accept_commit', false],

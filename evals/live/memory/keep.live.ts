@@ -1,5 +1,6 @@
 // Lets the background model of each provider read the invented lines of `evals/memory`, in the workflow `live.yml` alone.
 // It costs money: about 550 requests of 1,500 tokens for each provider, or with `XINU_LIVE_SUITES=said,keep` about 250.
+// `ends` is asked for by its name alone: about 60 requests, whether new words end what is known only where they say so.
 import { passed, table } from '../../memory/measures.ts';
 import { withKeys } from '../models/keys.ts';
 import { type KeepReport, type Suite, playKeep } from './keep.ts';

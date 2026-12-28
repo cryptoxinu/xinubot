@@ -17,6 +17,7 @@ import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { BotUpdates, type StarterOf, shippedStarter } from '../shipped/bots.ts';
+import { owedHolds } from '../scheduler/holds-owed.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { registerFilePreview } from '../tools/files/previews.ts';
@@ -87,8 +88,9 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
   return {
     name: 'bots',
-    core: false,
+    core: true,
     requires: ['policyChanges', 'grants', 'ownerAuthority', 'toolRegistry', 'labels', 'engine', 'blobs'],
+    wants: ['skillApplier', 'automationApplier', 'holds', 'workspace'],
     wire(h) {
       parts = build(h, o);
     },
@@ -174,7 +176,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
   h.extend('devices', (d) => {
     d.onRevoked((t) => stopRuns(t));
-    const holds = () => h.port('holds');
+    const holds = () => h.optional('holds') ?? owedHolds(clock);
     d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
   });
   h.extend('updates', (u) =>
@@ -209,8 +211,8 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   queue.addApplier({
     kind: 'skill',
     // Whoever keeps the skills looks at the whole of one first, and switches one off without a file.
-    apply: (t, p, accepted) =>
-      h.optional('skillApplier')?.accept(t, p, accepted) ?? skills.apply(t, p, accepted),
+    // Without them nothing is taken over: the proposal stays open.
+    apply: (t, p, accepted) => h.port('skillApplier').accept(t, p, accepted) ?? skills.apply(t, p, accepted),
     refused: (t, p) => h.optional('skillApplier')?.refused(t, p),
   });
   const files = applierOfFiles('automation', { home: repo, edits });
@@ -218,7 +220,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     kind: 'automation',
     // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
     apply: (t, p, accepted) =>
-      h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+      h.port('automationApplier').accept(t, p, accepted) ?? files.apply(t, p, accepted),
     refused: (t, p) => h.optional('automationApplier')?.refused(t, p),
     isCovered: (r, p) => h.optional('automationApplier')?.isCovered(r, p) ?? false,
   });

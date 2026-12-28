@@ -246,6 +246,27 @@ test('export.every_fact: the exports of all spaces together hold every fact, and
   assert.equal(countsOf(ofHome.files)['not_known_of_which'], undefined);
 });
 
+test('export.unsettled: two things that may not both hold name each other, and none that is not in the export', async (t) => {
+  const lab = await exportLab(t);
+  const [old, now] = [
+    lab.fact({ value: 'the grey door', space: 'work' }),
+    lab.fact({ value: 'the red door', space: 'work' }),
+  ];
+  const gone = lab.fact({ value: 'the oak door', space: 'work' });
+  insert(lab.store, 'fact_rivals', [
+    { older: old, newer: now, created_at: 1 },
+    { older: old, newer: gone, created_at: 1 },
+  ]);
+  lab.forget(gone);
+  const { files } = await lab.export('work');
+  const facts = dataOf(files)['facts'] as { id: string; unsettledWith?: string[] }[];
+  const of = (id: string) => facts.find((f) => f.id === id)?.unsettledWith;
+  assert.deepEqual([of(old), of(now)], [[now], [old]]);
+  const page = files.get('What I Know.html') ?? '';
+  assert.match(page, /the grey door[^]*Not settled, as you also said: the red door/);
+  assert.ok(!everythingIn(files).includes('oak door'));
+});
+
 test('export.lost: a file that is damaged or gone is named in its chat, and does not stop the export', async (t) => {
   const lab = await exportLab(t);
   const chat = lab.chat('work', 'Pictures');

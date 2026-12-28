@@ -11,6 +11,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { REST_MS, ReaderChild, type ReaderParts, type VaultReader } from '../../src/vault/reader/child.ts';
 import { profileFor } from '../../src/local-model/sandbox.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { macAsks } from '../support/mac-asks.ts';
 import { until } from '../support/model-lab.ts';
 import { killOnEnd } from '../support/on-end.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -268,5 +269,28 @@ test(
     assert.notEqual((await inside('/usr/bin/nc', '-w', '2', '-l', '127.0.0.1', '0')).code, 0);
     assert.notEqual((await inside('/usr/bin/touch', join(dir, 'made'))).code, 0);
     assert.equal(existsSync(join(dir, 'made')), false);
+  },
+);
+
+test(
+  'reader.services: a program in it is answered by no service of the Mac and not by its log, with the graphics part too',
+  ON_MAC,
+  (t) => {
+    const { root, python, library, main, outside, inside } = macAsks(t);
+    const without = outside();
+    t.diagnostic(`outside: ${without.length}`);
+    for (const what of ['com.apple.logd', 'com.apple.trustd.agent', 'com.apple.cfprefsd.daemon', 'a packet'])
+      assert.ok(
+        without.includes(what),
+        `the probe itself is wrong, as this answers without a sandbox: ${what}`,
+      );
+    assert.ok(without.includes('the log of the system'));
+    for (const graphics of [false, true]) {
+      // Python reads its own library, which the program of a model does not have.
+      const rules = `${profileFor({ program: python, file: main, socket: join(root, 'r.sock'), graphics })}
+        (allow file-read* (subpath "${library}")) (allow file-read-metadata (path-ancestors "${library}"))`;
+      const given = inside(rules);
+      assert.deepEqual(given, ['end'], `graphics: ${graphics}`);
+    }
   },
 );

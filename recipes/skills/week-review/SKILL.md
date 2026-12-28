@@ -1,6 +1,6 @@
 ---
 name: week-review
-description: What is open after a week, and three aims at most.
+description: What a week left open, and three aims.
 metadata:
   xinu-when: 'review my week with me; let us do a weekly review; which promises of this week are still open; what should I aim for in the coming week; take stock of the week'
   xinu-not-for: 'what is on today; what is on my calendar on Friday; how many weeks until the trip; review this text; what did you do this week'

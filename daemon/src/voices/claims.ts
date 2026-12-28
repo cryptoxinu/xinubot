@@ -23,7 +23,8 @@ export interface MetricClaims {
     missing?: readonly string[],
   ): {
     open: { text: string; why: 'differs' | 'no_row' | 'changed' }[];
-    needsFigure?: string;
+    /** The figures of which nothing is approved, each by its one name. */
+    needs?: string[];
     /** The approved figures that the text gives, for whoever knows them better than by their digits. */
     stated?: Claim[];
   };
@@ -48,8 +49,11 @@ export function figuresFor(port: MetricClaims | null, space: string, texts: read
     .filter((c) => said.includes(` ${wordsOf(plain(c.metric.replaceAll('_', ' '))).join(' ')} `));
 }
 
+/** Of a figure without a name: the space has no tracker of them, or none for this one. */
+export const THIS_DRAFT = 'this draft';
 export interface ClaimState {
-  needsFigure?: string;
+  /** The figures of which nothing is approved, as the owner is asked for them. */
+  needs: string[];
   /** For `drafts.claims`: the approved figures in the text, and what is still missing. */
   claims: Json[];
   /** A line for each that is open. Empty: nothing keeps a grant from sending it. */
@@ -109,17 +113,20 @@ export function claimsOf(
   const left = q.missing.map((m) => `Not known: ${m}`);
   if (port === null) {
     const found = [...new Set(moneyIn(q.text))].filter((f) => !isGiven(f));
-    return { claims: missing, open: [...left, ...found.map((f) => `Nobody has approved the figure ${f}`)] };
+    return {
+      needs: [],
+      claims: missing,
+      open: [...left, ...found.map((f) => `Nobody has approved the figure ${f}`)],
+    };
   }
   const said = plain(q.text);
   const kept = q.figures.filter((c) => said.includes(plain(String(c.value))));
   const approved = port.approved(q.space).toSorted((a, b) => (a.asOf < b.asOf ? 1 : -1));
-  const { open, stated = kept, needsFigure: named } = port.check(q.space, q.text, kept, q.missing);
+  const { open, stated = kept, needs: named = [] } = port.check(q.space, q.text, kept, q.missing);
   // A first figure may arrive before the space has a tracker or a name for it.
-  const needsFigure =
-    named ?? (q.space === 'work' && open.some((o) => o.why === 'no_row') ? 'this draft' : undefined);
+  const isNameless = named.length === 0 && q.space === 'work' && open.some((o) => o.why === 'no_row');
   return {
-    ...(needsFigure === undefined ? {} : { needsFigure }),
+    needs: isNameless ? [THIS_DRAFT] : named,
     claims: [...stated.map((c) => ({ ...c })), ...missing],
     open: [
       ...left,

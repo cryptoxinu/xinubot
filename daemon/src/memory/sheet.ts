@@ -4,7 +4,8 @@ import type { Clock } from '../ports.ts';
 import { dayIn } from './dates.ts';
 import { knownLines } from './known-lines.ts';
 import { isOldChat, oldChat, oldChatsOf, searchOldChats } from './old-chats.ts';
-import { factOf } from './ledger.ts';
+import { NONE_VALUE, factOf } from './ledger.ts';
+import { lineOf } from './rivals.ts';
 import { spoken } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import { type Stems, isStop, wordsOf } from './retrieve/stems.ts';
@@ -130,6 +131,7 @@ function item(r: Reader, f: Fact): JsonObject {
       `SELECT t.id FROM tombstones t, json_each(t.match, '$.refs') j WHERE t.mode = 'suppress' AND j.value = ? LIMIT 1`,
     )
     .get([f.id])?.['id'];
+  const beside = besideIt(r, f);
   const thread = r.prepare('SELECT thread_id AS id FROM messages WHERE id = ?').get([f.source ?? ''])?.['id'];
   return {
     ...{ ref: f.id, kind: f.kind, subject: f.subject, predicate: spoken(f.predicate), value: f.value },
@@ -142,8 +144,20 @@ function item(r: Reader, f: Fact): JsonObject {
     ...(typeof gone === 'string' ? { forgotten: true, tombstoneId: gone } : {}),
     ...(f.vaultRef === null ? {} : { vaultRef: f.vaultRef }),
     ...(typeof thread === 'string' ? { threadId: thread } : {}),
+    ...(beside.length === 0 ? {} : { unsettledWith: beside }),
   };
 }
+/** The rows in force that say something else of the same thing: nobody has said which of them holds. */
+const besideIt = (r: Reader, f: Fact): JsonObject[] =>
+  f.validTo !== null
+    ? []
+    : r
+        .prepare(
+          `SELECT f.id, f.value FROM json_each(?) j JOIN facts f ON f.id = j.value WHERE f.valid_to IS NULL
+             AND f.open IS NOT 0 AND f.value <> '${NONE_VALUE}' AND f.id <> ? AND f.id NOT IN (${HIDDEN}) ORDER BY f.n DESC`,
+        )
+        .all([JSON.stringify(lineOf(r, f.id)), f.id])
+        .map((x) => ({ ref: String(x['id']), value: String(x['value']) }));
 
 const rounds = (r: Reader, { space, bot }: SheetQuery, match: string): [string, JsonObject][] =>
   r

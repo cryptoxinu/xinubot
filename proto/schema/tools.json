@@ -86,6 +86,18 @@
       "labels": ["per_result", "untrusted"],
       "operations": { "check": { "effect": "read" } }
     },
+    "feeds": {
+      "load": "deferred",
+      "lane": "W41",
+      "labels": ["untrusted"],
+      "operations": { "find": { "effect": "read" } }
+    },
+    "transcript": {
+      "load": "deferred",
+      "lane": "W37",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "link": { "effect": "read" }, "file": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",
@@ -262,6 +274,24 @@
         "enable": { "effect": "external_effect", "floor": "unless the automation is free" }
       }
     },
+    "system": {
+      "load": "deferred",
+      "lane": "L41",
+      "labels": [],
+      "operations": {
+        "list": { "effect": "read" },
+        "status": { "effect": "read", "labels": ["untrusted"] },
+        "logs": { "effect": "read", "labels": ["untrusted"] },
+        "checkout": { "effect": "read", "labels": ["untrusted"] },
+        "guide": { "effect": "read" },
+        "try": { "effect": "internal_write", "labels": ["untrusted"] },
+        "run_step": { "effect": "internal_write" },
+        "pause": { "effect": "internal_write" },
+        "rollback": { "effect": "internal_write" },
+        "remove": { "effect": "internal_write" },
+        "propose": { "effect": "external_effect", "floor": "unless the system is free or covered" }
+      }
+    },
     "mandate": {
       "load": "deferred",
       "lane": "L42",
@@ -351,8 +381,7 @@
       "labels": ["per_result", "private"],
       "operations": {
         "list": { "effect": "read" },
-        "create": { "effect": "external_effect" },
-        "append": { "effect": "external_effect" }
+        "create": { "effect": "external_effect" }
       }
     },
     "bot_admin": {

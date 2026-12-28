@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { type Finder, finderOf } from '../memory/purge/texts.ts';
+import { tiesOf } from '../memory/rivals.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -59,6 +60,8 @@ export interface FactOut {
   /** Until when it held, and what took its place. */
   to: number | null;
   replacedBy: string | null;
+  /** What else was said of the same matter and holds too: nobody has said which of them is so now. */
+  unsettledWith?: string[];
 }
 export interface PersonOut {
   name: string;
@@ -383,10 +386,14 @@ export class Content {
   facts(): FactOut[] {
     const facts = this.#facts(false);
     const there = new Set(facts.map((f) => f.id));
+    const open = new Set(facts.filter((f) => f.to === null).map((f) => f.id));
+    const ties = tiesOf(this.#r, [...open]).filter((x) => open.has(x.older) && open.has(x.newer));
     // What is not in the export is not named in it either.
-    return facts.map((f) =>
-      f.replacedBy === null || there.has(f.replacedBy) ? f : { ...f, replacedBy: null },
-    );
+    return facts.map((f) => {
+      const beside = ties.flatMap((x) => (x.older === f.id ? [x.newer] : x.newer === f.id ? [x.older] : []));
+      const replacedBy = f.replacedBy !== null && there.has(f.replacedBy) ? f.replacedBy : null;
+      return { ...f, replacedBy, ...(beside.length === 0 ? {} : { unsettledWith: beside }) };
+    });
   }
 
   people(): PersonOut[] {

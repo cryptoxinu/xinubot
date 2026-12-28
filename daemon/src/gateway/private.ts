@@ -1,4 +1,5 @@
 import type { CardRecord, Json, JsonObject } from '@xinu/proto';
+import { showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
@@ -103,11 +104,26 @@ export class Visibility {
     return run !== undefined && this.thread(String(run['thread_id'])) ? String(run['id']) : null;
   }
 
+  /** A mandate that a private talk asked for is told of on its device alone. */
+  mandate(id: string): boolean {
+    const row = this.#r
+      .prepare('SELECT 1 FROM mandates WHERE id = ? AND private_to IS NOT NULL AND private_to <> ?')
+      .get([id, this.#deviceId]);
+    return row === undefined;
+  }
+
+  /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
+  file(path: string, o: { before?: boolean } = {}): boolean {
+    return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
   object(o: Json): boolean {
     if (this.all || !isObject(o)) return true;
     const thread = idIn(o, 'threadId');
     if (thread !== null && !this.thread(thread)) return false;
+    const mandate = idIn(o, 'mandateId');
+    if (mandate !== null && !this.mandate(mandate)) return false;
     if (REFS.some((ref) => idIn(o, ref) !== null && !this.shows(ref, idIn(o, ref) ?? ''))) return false;
     return ROWS.every((name) => {
       const row = o[name];
@@ -127,6 +143,7 @@ export class Visibility {
     )
       return false;
     if (isObject(e.payload) && this.#isKept(e.payload['card'])) return false;
+    if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
     return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
   }
 

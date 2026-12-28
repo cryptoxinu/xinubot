@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImportedLine } from '@xinu/proto';
+import { ORDER_NOTE } from '../../src/bots/import/orders.ts';
 import { type ImportLab, importStart, ticked } from '../support/import-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { Refused } from '../support/scripted-client.ts';
@@ -104,6 +105,11 @@ test('import.list: twenty pasted lines are twenty things, and an order among the
   assert.deepEqual(
     list.known.map((k) => k.text.replace(/\.$/, '')),
     lines.map((l) => l.replace(/\.$/, '')),
+  );
+  // The tap keeps none of them by itself, and each says why.
+  assert.deepEqual(
+    list.known.filter((k) => !k.ticked).map((k) => [k.text.replace(/\.$/, ''), k.notes.at(-1)]),
+    orders.map((o) => [o.replace(/\.$/, ''), ORDER_NOTE]),
   );
   await x.keep(id, ticked(list));
   assert.equal(x.count('SELECT count(*) FROM actions'), 0);

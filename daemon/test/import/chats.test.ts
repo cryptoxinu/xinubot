@@ -8,7 +8,7 @@ import { LIMITS } from '../../src/bots/import/sorting.ts';
 import { idMaker } from '../../src/ids.ts';
 import { DocumentIndex } from '../../src/memory/indexer.ts';
 import { plays, says, uses } from '../kept/talk.ts';
-import { type ImportLab, importStart, isKept, purge, ticked } from '../support/import-lab.ts';
+import { type ImportLab, importStart, isKept, postTool, purge, ticked } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import {
   CARD,
@@ -21,7 +21,6 @@ import {
   oldZip,
 } from '../support/old-assistant.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
 const YARD = 'agents/harbour/sessions/2026-02-14.jsonl';
 const LEASE = 'You decided to renew the lease for two years, from June on.';
@@ -272,18 +271,7 @@ test('chats.list_line: a full disk ends it with what it has, a new tap goes on, 
 });
 
 test('chats.history_only: three hundred conversations change nothing, and are found when the owner asks about the past', async (t) => {
-  const post = fakeTool(
-    'post',
-    { send: { effect: 'external_effect', does: () => Promise.resolve(words('It is sent.')) } },
-    {
-      facts: () => {
-        const target = { app: 'com.example.chat', recipients: ['sam'] };
-        return Promise.resolve(
-          factsOf({ risks: ['desktop_commit'], target, payload: Buffer.from('a payload') }),
-        );
-      },
-    },
-  );
+  const post = postTool();
   const NOW = 'What is my favourite drink?';
   const THEN = 'What did we say about my favourite drink?';
   const SEND = 'Tell Sam about it.';

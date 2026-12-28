@@ -45,6 +45,8 @@ public final class Workspace {
   public let live: LiveTexts
   public let connection: Connection
   public let news: News
+  /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
+  public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
   /// How far the files of waiting messages are.
@@ -86,7 +88,7 @@ public final class Workspace {
   /// `VaultSetUp.isOn`, except in tests and the demo.
   @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let uploads: Uploads
+  @ObservationIgnored let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
@@ -1235,6 +1237,13 @@ public final class Workspace {
         let answer = try await now(
           Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
+        if case .resume = asked {
+          if case .object(let said) = answer, case .string(let held)? = said["held"] {
+            stillHeld = held
+          } else {
+            stillHeld = nil
+          }
+        }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
     return allCount

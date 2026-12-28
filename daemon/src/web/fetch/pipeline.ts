@@ -10,6 +10,7 @@ import { FROM_WEB } from '../results.ts';
 import { decoded } from './decode.ts';
 import { MOST_TEXT, type Read } from './extract-job.ts';
 import type { Extractor } from './extractor.ts';
+import type { PageMedia } from './media.ts';
 import { Gate } from './gate.ts';
 import { visible } from './visible.ts';
 import { type Unread, charsetOf, isChallenge, kindOf, refusedBy } from './signals.ts';
@@ -18,6 +19,8 @@ import { type Unread, charsetOf, isChallenge, kindOf, refusedBy } from './signal
 const MOST_HOPS = 5;
 const TOTAL_MS = 30_000;
 const MOST_BYTES = 10_000_000;
+/** For a recording of some hours. */
+const SOUND_MS = 10 * 60_000;
 const ENOUGH = 200;
 const AT_ONCE = { all: 8, run: 5, host: 2 };
 const CUT = `only the first ${MOST_TEXT.toLocaleString('en-US')} characters are kept`;
@@ -51,6 +54,10 @@ export interface Page {
   note?: string;
   /** The places that were asked for. */
   parts?: string[];
+  /** The addresses of feeds that it names. */
+  feeds?: string[];
+  /** The captions and recordings that it offers. */
+  media?: PageMedia[];
   card?: { site: string; icon?: string; picture?: string };
 }
 export type Fetched =
@@ -87,6 +94,11 @@ export interface FetchOrder {
   mayGo?: (next: URL) => void;
 }
 
+export interface SoundOrder extends Pick<FetchOrder, 'space' | 'url' | 'runId' | 'signal' | 'mayGo'> {
+  maxBytes: number;
+  into: (part: Buffer) => Promise<void>;
+}
+
 export interface Follow {
   signal: AbortSignal;
   runId?: string;
@@ -98,6 +110,12 @@ export interface Follow {
   within?: (next: URL) => boolean;
   /** Waited for before a redirect is followed. It throws when nobody is to be asked there now. */
   before?: (next: URL) => Promise<void>;
+  /** For what takes longer than a page: the whole time, and how long the site may be silent. */
+  totalMs?: number;
+  idleMs?: number;
+  /** Takes the answer as it comes, when `wants` says yes to it. */
+  into?: (part: Buffer) => Promise<void>;
+  wants?: (status: number, headers: IncomingHttpHeaders) => boolean;
 }
 
 const no = (code: 'policy_blocked' | 'unsupported' | 'not_found' | 'tool_failed', why: string): XinuError =>
@@ -211,7 +229,7 @@ export class PageFetcher {
   /** One answer after all redirects, each a request of its own to an address that is checked again (rule 19). */
   async follow(start: URL, o: Follow): Promise<{ got: Got; url: URL }> {
     const { http, clock } = this.#p;
-    const end = clock.elapsed() + TOTAL_MS;
+    const end = clock.elapsed() + (o.totalMs ?? TOTAL_MS);
     let url = start;
     for (let hop = 0; ; hop++) {
       const got = await http.ask({
@@ -222,7 +240,9 @@ export class PageFetcher {
           ...(o.runId === undefined ? {} : { runId: o.runId }),
           ...(o.source === undefined ? {} : { source: o.source }),
         },
-        wants: (status) => !isRedirect(status),
+        wants: (status, headers) => !isRedirect(status) && o.wants?.(status, headers) !== false,
+        ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
+        ...(o.into === undefined ? {} : { into: o.into }),
       });
       const { location } = got.headers;
       if (!isRedirect(got.status) || location === undefined) return { got, url };
@@ -232,6 +252,37 @@ export class PageFetcher {
       if (o.within?.(next) === false) throw no('policy_blocked', 'the site sends to another site');
       await o.before?.(next);
       url = next;
+    }
+  }
+
+  /** Brings a recording that a site offers to everybody, piece by piece to `into`. Nothing of it is kept here. */
+  async sound(o: SoundOrder): Promise<{ url: URL; type: string }> {
+    const start = openable(o.url);
+    const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
+    const keys = ['all:', `run:${o.runId ?? 'owner'}`, `host:${start.hostname}`];
+    try {
+      await mayAsk(start);
+      const { got, url } = await this.#gate.in(keys, o.signal, () =>
+        this.follow(start, {
+          ...{ signal: o.signal, accept: 'audio/*, video/*;q=0.8', maxBytes: o.maxBytes, into: o.into },
+          ...(o.runId === undefined ? {} : { runId: o.runId }),
+          ...{ totalMs: SOUND_MS, idleMs: TOTAL_MS },
+          wants: (status, headers) => status === 200 && isSound(headers),
+          async before(next) {
+            o.mayGo?.(next);
+            await mayAsk(next);
+          },
+        }),
+      );
+      const { status, headers } = got;
+      if (status === 404 || status === 410) throw gone(status);
+      if (status === 429 || status >= 500) throw broken(this.#rest(o.space, start, url, got));
+      if (status !== 200) throw no('unsupported', 'the site does not give this recording to a program');
+      if (!isSound(headers)) throw no('unsupported', 'this is no recording');
+      return { url, type: essenceOf(headers) };
+    } catch (e) {
+      if (e instanceof AtRest) throw broken(e.rest);
+      throw e;
     }
   }
 
@@ -293,6 +344,8 @@ export class PageFetcher {
       ...(publishedAt === undefined ? {} : { publishedAt }),
       ...(author === undefined ? {} : { author }),
       ...(read.parts === undefined ? {} : { parts: read.parts }),
+      ...(read.feeds === undefined ? {} : { feeds: read.feeds }),
+      ...(read.media === undefined ? {} : { media: read.media }),
     };
     const noted = (...more: string[]): Page => {
       const notes = [...(cut === undefined ? [] : [cut]), ...more, ...notesOf(read)];
@@ -408,6 +461,11 @@ export function isOnlyLinks(text: string): boolean {
   return false;
 }
 
+const essenceOf = (h: IncomingHttpHeaders): string =>
+  (h['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+/** What a site calls so, or gives no name. What it is in truth is found out in the sandbox. */
+const isSound = (h: IncomingHttpHeaders): boolean =>
+  /^(?:(?:audio|video)\/|application\/(?:octet-stream|mp4|ogg)$|binary\/octet-stream$|$)/.test(essenceOf(h));
 const isRedirect = (status: number): boolean => [301, 302, 303, 307, 308].includes(status);
 const gone = (status: number): XinuError =>
   no('not_found', status === 410 ? 'the site has removed this page' : 'the site has no such page');

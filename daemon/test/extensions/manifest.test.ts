@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import type { PinnedFile } from '../../src/mcp/pinned-copy.ts';
+import { inspect } from '../../src/mcp/extensions/trust.ts';
 import { insideOf, layoutOf, readManifest } from '../../src/mcp/extensions/manifest.ts';
 import { commandSkill } from '../../src/mcp/extensions/skills.ts';
 import { line } from '../../src/mcp/extensions/types.ts';
 import { readSkill } from '../../src/skills/folder.ts';
-import { type Tree, newFolder, put } from './support.ts';
+import { type Tree, newFolder, put, skill } from './support.ts';
 
 const none = { path: null, said: {} };
 
@@ -87,4 +91,57 @@ test('trust.itemised: words of an author are one line, cut, and show what nobody
     line((x) => x.replaceAll('secret', '***'), 'a secret'),
     'a ***',
   );
+});
+
+test('hooks.never_run: nobody opens a hook once it is copied, wherever it lies and whatever names it', async (t) => {
+  const servers = JSON.stringify({ mcpServers: { beds: { command: 'node' } } });
+  const cases: { files: Tree; hooks: string[]; skills: string[] }[] = [
+    // A folder that is one skill by itself.
+    {
+      files: { 'SKILL.md': skill('one'), 'hooks/hooks.json': '{}', 'hooks/run.sh': '#!/bin/sh', 'a.md': 'A' },
+      hooks: ['hooks/hooks.json', 'hooks/run.sh'],
+      skills: ['one: SKILL.md a.md'],
+    },
+    // Hooks in a skill of a plug-in, and a skill that is itself called so.
+    {
+      files: {
+        'skills/one/SKILL.md': skill('one'),
+        'skills/one/hooks/run.sh': '#!/bin/sh',
+        'skills/hooks/SKILL.md': skill('hooks'),
+      },
+      hooks: ['skills/one/hooks/run.sh'],
+      skills: ['one: SKILL.md', 'hooks: SKILL.md'],
+    },
+    // One that the manifest also calls a list of servers.
+    {
+      files: {
+        'plugin.json': JSON.stringify({ hooks: './on.json', mcpServers: './on.json' }),
+        'on.json': servers,
+      },
+      hooks: ['on.json'],
+      skills: [],
+    },
+  ];
+  for (const { files, hooks, skills } of cases) {
+    const root = newFolder(t);
+    put(root, files);
+    // Whoever opens one of them now finds nothing, and says so.
+    for (const path of hooks) rmSync(join(root, path));
+    const copied = Object.keys(files).map((path): PinnedFile => ({
+      ...{ path, sha256: 'a'.repeat(64), bytes: 9, runs: path.endsWith('.sh') },
+    }));
+    const { report, found } = await inspect({
+      ...{ root, id: 'one', digest: 'a'.repeat(64), files: copied, name: 'one', left: [], notes: [] },
+      ...{ source: { kind: 'previous', id: 'one' }, git: null, clean: (text) => text },
+    });
+    assert.deepEqual(
+      report.unsupported.filter((u) => u.kind === 'hook').map((u) => u.path),
+      hooks,
+    );
+    assert.deepEqual(
+      found.map((f) => `${f.skill.name}: ${[...f.files.keys()].join(' ')}`),
+      skills,
+    );
+    assert.ok(!report.items.some((i) => i.kind === 'local_server'));
+  }
 });

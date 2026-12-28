@@ -47,7 +47,8 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
   return {
     name: 'sheet-links',
     core: false,
-    requires: ['trackers', 'ownJobs'],
+    requires: [],
+    wants: ['trackers', 'ownJobs'],
     wire(h) {
       const own = new Starts({
         ...{ clock: h.clock, store: () => h.store, jobs: () => h.port('ownJobs') },

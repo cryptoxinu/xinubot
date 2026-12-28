@@ -173,7 +173,7 @@ private struct ImportListView: View {
         verbatim: ImportWords.conversations(chats.count, from: chats.from, to: chats.to))
       let line = Text(verbatim: ImportWords.below(chats))
       GroupLabel("Earlier conversations")
-      if [.open, .failed].contains(chats.state) {
+      if chats.canBeKept {
         AnswerRow(title, line: line, isPicked: model.keepsChats, id: "import.conversations") {
           model.toggleChats()
         }

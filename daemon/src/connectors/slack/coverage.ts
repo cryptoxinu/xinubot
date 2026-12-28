@@ -16,7 +16,8 @@ export interface Window {
 export interface Outcome {
   window: Window;
   covered: Range | null;
-  gap: (Range & { why: GapWhy }) | null;
+  /** What was not read in this window, and why. */
+  gaps: (Range & { why: GapWhy })[];
 }
 
 /** Up to where a conversation was looked at, read or not. */
@@ -42,7 +43,7 @@ export function after(known: Coverage | undefined, done: readonly Outcome[], now
   const covered = joined([...(known?.covered ?? []), ...done.flatMap((d) => d.covered ?? [])]).filter(
     (r, n, all) => n === all.length - 1 || compareTs(r.untilTs, oldest) > 0,
   );
-  const gaps = done.flatMap((d) => d.gap ?? []).filter((g) => compareTs(g.untilTs, oldest) > 0);
+  const gaps = done.flatMap((d) => d.gaps).filter((g) => compareTs(g.untilTs, oldest) > 0);
   return { covered, gaps };
 }
 function joined(all: readonly Range[]): Range[] {

@@ -26,6 +26,7 @@ import {
   compareTs,
   isConversation,
   isTs,
+  newestOf,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -231,13 +232,44 @@ export class SlackConnector {
     threadTs: string,
     q: { after?: string } & ReadOptions = {},
   ): Promise<Read[]> {
+    const { items } = await this.#replies(c, a, of, threadTs, q);
+    return this.read(c, a, of, items.filter(isSaid), q);
+  }
+  /**
+   * The same for whoever must miss no reply after `after`. `upTo`: more stands there than is read at once, and of what is new
+   * everything up to here is among it. Null: all of it is.
+   */
+  async threadSince(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    threadTs: string,
+    after: string,
+    o: ReadOptions = {},
+  ): Promise<{ all: Read[]; upTo: string | null }> {
+    const first = await this.#replies(c, a, of, threadTs, o);
+    if (first.isWhole) return { all: await this.read(c, a, of, first.items.filter(isSaid), o), upTo: null };
+    // Slack gives the oldest first, so what is new is asked for by itself.
+    const fresh = await this.#replies(c, a, of, threadTs, { ...o, after });
+    const upTo = fresh.isWhole ? null : fresh.items.map((m) => textIn(m, 'ts')).reduce(newestOf, after);
+    if (upTo === after)
+      throw new XinuError('provider_error', 'Slack did not say which replies stand in this thread');
+    const raw = new Map([...first.items, ...fresh.items].map((m) => [textIn(m, 'ts'), m]));
+    return { all: await this.read(c, a, of, [...raw.values()].filter(isSaid), o), upTo };
+  }
+  #replies(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    threadTs: string,
+    q: { after?: string } & ReadOptions,
+  ): Promise<{ items: RawMessage[]; isWhole: boolean }> {
     mustBeTs(threadTs);
-    const { items } = await this.#p.api.all(
+    return this.#p.api.all(
       ...([c, a.id, 'conversations.replies', 'messages'] as const),
       { channel: of.id, ts: threadTs, oldest: q.after },
       { ...q, most: MOST_REPLIES },
     );
-    return this.read(c, a, of, items.filter(isSaid), q);
   }
   /** One message, or null when it is not there. */
   async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {

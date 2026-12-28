@@ -514,6 +514,78 @@ public struct MediaText: Codable, Sendable, Equatable {
   }
 }
 
+/// A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source.
+public struct MediaHearParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var from: Int
+  public var most: Int
+  public var language: String?
+  public var load: Bool?
+
+  public init(blob: Sha256, from: Int, most: Int, language: String? = nil, load: Bool? = nil) {
+    self.blob = blob
+    self.from = from
+    self.most = most
+    self.language = language
+    self.load = load
+  }
+}
+
+/// What was said, and from when to when, in thousandths of a second from the start of the recording.
+public struct MediaLine: Codable, Sendable, Equatable {
+  public var at: Int
+  public var end: Int
+  public var text: String
+
+  public init(at: Int, end: Int, text: String) {
+    self.at = at
+    self.end = end
+    self.text = text
+  }
+}
+
+/// Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none.
+public struct MediaHeard: Codable, Sendable, Equatable {
+  public var state: State
+  public var lines: [MediaLine]
+  public var length: Int
+  public var language: String
+
+  public init(state: State, lines: [MediaLine], length: Int, language: String) {
+    self.state = state
+    self.lines = lines
+    self.length = length
+    self.language = language
+  }
+
+  public enum State: OpenEnum {
+    case heard
+    case noModel
+    case noLanguage
+    case unknown(String)
+
+    public static let known: [Self] = [.heard, .noModel, .noLanguage]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "heard": self = .heard
+      case "no_model": self = .noModel
+      case "no_language": self = .noLanguage
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .heard: "heard"
+      case .noModel: "no_model"
+      case .noLanguage: "no_language"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8).
 public struct ReadinessResult: Codable, Sendable, Equatable {
   public var sleepAfterMinutes: Nullable<Int>
@@ -531,18 +603,20 @@ public struct ReadinessResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Null for what could not be read. percent is null for a Mac without a battery too.
+/// Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
 public struct HostPowerState: Codable, Sendable, Equatable {
   public var onMains: Nullable<Bool>
   public var hasBattery: Nullable<Bool>
   public var percent: Nullable<Int>
   public var minutesLeft: Int?
+  public var n: Int?
 
-  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil) {
+  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil, n: Int? = nil) {
     self.onMains = onMains
     self.hasBattery = hasBattery
     self.percent = percent
     self.minutesLeft = minutesLeft
+    self.n = n
   }
 }
 
@@ -3833,6 +3907,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case mediaConvert = "media.convert"
   case mediaText = "media.text"
   case mediaPage = "media.page"
+  case mediaHear = "media.hear"
   case systemSessionState = "system.session_state"
   case systemFilePlace = "system.file_place"
   case systemFileFind = "system.file_find"

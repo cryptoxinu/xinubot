@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { Credentials } from '../../src/connections/types.ts';
-import type { GitHubChange, GitHubJob, GitHubLimit } from '../../src/connectors/github/client.ts';
+import type {
+  GitHubChange,
+  GitHubJob,
+  GitHubLimit,
+  GitHubRunAbout,
+} from '../../src/connectors/github/client.ts';
 import { type GitHubReadClient, githubRead } from '../../src/connectors/github/reader.ts';
 import type { GitHubWatch } from '../../src/connectors/github/watcher.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -25,6 +30,11 @@ const change: GitHubChange = {
   ...{ title: 'Add a page', description: 'It was missing.', more: false },
   files: [{ name: 'a.ts', status: 'modified', patch: '-one\n+two' }],
 };
+const SHA = 'a'.repeat(40);
+const about: GitHubRunAbout = {
+  ...{ workflow: 'Checks', title: 'Add a page', sha: SHA, branch: 'topic' },
+  pull: { number: 4, base: 'b'.repeat(40) },
+};
 const LOG = [
   '\uFEFF2026-12-27T09:00:00.1234567Z \u001b[36;1mpnpm test\u001b[0m',
   '2026-12-27T09:00:01.1234567Z one is not two',
@@ -32,7 +42,8 @@ const LOG = [
   ...Array.from({ length: 40 }, (_, i) => `2026-12-27T09:00:03.1234567Z cleaning up ${i}`),
 ].join('\r\n');
 
-function setup(more: Partial<GitHubReadClient> = {}) {
+const nameOf = (x: unknown): unknown => (x === about ? SHA : x);
+function setup(more: Partial<GitHubReadClient> = {}, of = watch) {
   const calls: string[] = [];
   const over = new AbortController();
   const limit: GitHubLimit = { signal: over.signal, left: () => (over.signal.aborted ? 0 : 1000) };
@@ -40,22 +51,23 @@ function setup(more: Partial<GitHubReadClient> = {}) {
   const client: GitHubReadClient = {
     within: (_, use) => use(limit),
     failedJobs: () => Promise.resolve(jobs),
-    runAbout: () => Promise.resolve({ workflow: 'Checks', title: 'Add a page', pullNumber: 4 }),
+    runAbout: () => Promise.resolve(about),
+    checked: () => Promise.resolve({ change, isOld: false }),
     change: () => Promise.resolve(change),
     logEnd: () => Promise.resolve(LOG),
     ...more,
   };
-  for (const name of ['failedJobs', 'runAbout', 'change', 'logEnd'] as const) {
+  for (const name of ['failedJobs', 'runAbout', 'change', 'checked', 'logEnd'] as const) {
     const real = client[name] as (...args: unknown[]) => Promise<never>;
     Object.assign(client, {
       [name]: (...args: unknown[]) => {
-        calls.push([name, ...args.slice(1)].join(' '));
+        calls.push([name, ...args.slice(1).map(nameOf)].join(' '));
         return real(...args);
       },
     });
   }
   const readAs = (lent: Credentials, ...keys: string[]) =>
-    githubRead(client, lent, watch, keys, 1000, (text) => text.replaceAll('hunter2', '[a password]'));
+    githubRead(client, lent, of, keys, 1000, (text) => text.replaceAll('hunter2', '[a password]'));
   return { calls, over, readAs, read: (...keys: string[]) => readAs(c, ...keys) };
 }
 
@@ -73,7 +85,7 @@ test('github.reader: a failed check comes with the end of its log up to the erro
           ].join('\n'),
         },
       ],
-      pullRequest: 4,
+      ...{ commit: SHA.slice(0, 12), pullRequest: 4 },
       change: {
         ...{ title: 'Add a page', description: 'It was missing.' },
         files: 'modified a.ts\n\n--- a.ts\n-one\n+two',
@@ -82,8 +94,32 @@ test('github.reader: a failed check comes with the end of its log up to the erro
   });
   assert.deepEqual(calls, [
     ...[`runAbout ${repo} 8`, `failedJobs ${repo} 8 2`, `logEnd ${repo} 1`],
-    `change ${repo} 4`,
+    `checked ${repo} ${SHA}`,
   ]);
+});
+
+test('github.reader: a push without a pull request has its change as well, and one that is old says so', async () => {
+  const { read, calls } = setup({
+    runAbout: () => Promise.resolve({ ...about, pull: null }),
+    checked: () => Promise.resolve({ change, isOld: true }),
+  });
+  const found = (await read(check()))[check()];
+  assert.equal(found?.['commit'], SHA.slice(0, 12));
+  assert.ok(!('pullRequest' in found));
+  assert.deepEqual(found['change'], {
+    note: 'The branch has moved on since. This is what was checked.',
+    ...{ title: 'Add a page', description: 'It was missing.' },
+    files: 'modified a.ts\n\n--- a.ts\n-one\n+two',
+  });
+  assert.equal(calls.length, 4);
+});
+
+test('github.reader: each repository has its turn before one has a second', async () => {
+  const other = { 'sample/other': { id: 12, defaultBranch: 'main' } };
+  const { read } = setup({}, { ...watch, repos: { ...watch.repos, ...other } });
+  const quiet = check(9).replace(':11:', ':12:');
+  const found = await read(...[1, 2, 3, 4, 5].map(check), quiet);
+  assert.deepEqual(Object.keys(found), [check(1), quiet, check(2), check(3)]);
 });
 
 test('github.reader: a request for a review comes with the change alone', async () => {
@@ -95,15 +131,16 @@ test('github.reader: a request for a review comes with the change alone', async 
 });
 
 test('github.reader: a secret in a log, a title or a change is masked before anybody gets it', async () => {
+  const secret: GitHubChange = {
+    ...{ title: 'hunter2', description: 'hunter2', more: false },
+    files: [{ name: 'hunter2', status: 'added', patch: '+hunter2' }],
+  };
   const { read } = setup({
     logEnd: () => Promise.resolve('password hunter2'),
-    runAbout: () => Promise.resolve({ workflow: 'hunter2', title: 'hunter2', pullNumber: 4 }),
+    runAbout: () => Promise.resolve({ ...about, workflow: 'hunter2', title: 'hunter2' }),
     failedJobs: () => Promise.resolve([{ id: 1, name: 'hunter2', steps: ['hunter2'] }]),
-    change: () =>
-      Promise.resolve({
-        ...{ title: 'hunter2', description: 'hunter2', more: false },
-        files: [{ name: 'hunter2', status: 'added', patch: '+hunter2' }],
-      }),
+    change: () => Promise.resolve(secret),
+    checked: () => Promise.resolve({ change: secret, isOld: false }),
   });
   const text = JSON.stringify(await read(check(), review));
   assert.ok(!text.includes('hunter2'));
@@ -111,7 +148,13 @@ test('github.reader: a secret in a log, a title or a change is masked before any
 });
 
 test('github.reader: what cannot be read is said in the event, and the rest goes on', async () => {
-  const none = setup({ failedJobs: silent, runAbout: silent, change: silent, logEnd: silent });
+  const none = setup({
+    failedJobs: silent,
+    runAbout: silent,
+    change: silent,
+    checked: silent,
+    logEnd: silent,
+  });
   assert.deepEqual(await none.read(check(), review), {
     [check()]: { what: 'check_failed', repo, id: 8, attempt: 2, failed: 'could not be read' },
     [review]: {
@@ -156,11 +199,18 @@ test('github.reader: twenty long firings stay within the room of a run, and the 
     logEnd: () => Promise.resolve(`${long('before')}##[error]the reason`),
     failedJobs: () =>
       Promise.resolve([1, 2, 3].map((id) => ({ id, name: long('job'), steps: [long('step')] }))),
-    runAbout: () => Promise.resolve({ workflow: long('flow'), title: long('title'), pullNumber: 4 }),
-    change: () =>
+    runAbout: () => Promise.resolve({ ...about, workflow: long('flow'), title: long('title') }),
+    checked: () =>
       Promise.resolve({
-        ...{ title: long('title'), description: long('words'), more: true },
-        files: Array.from({ length: 100 }, (_, i) => ({ name: `f${i}`, status: 'added', patch: long('+') })),
+        change: {
+          ...{ title: long('title'), description: long('words'), more: true },
+          files: Array.from({ length: 100 }, (_, i) => ({
+            name: `f${i}`,
+            status: 'added',
+            patch: long('+'),
+          })),
+        },
+        isOld: true,
       }),
   });
   const keys = Array.from({ length: 20 }, (_, i) => check(i + 1));

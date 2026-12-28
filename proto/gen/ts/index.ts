@@ -602,6 +602,7 @@ export interface SignedExportLocks {
   recovery?: string;
 }
 
+/** Lets go of the owner's own pause. With only, of the one before a restart of the Mac instead. Whatever else holds everything back stays (CHANGES 1366). */
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -609,6 +610,7 @@ export interface OwnerResume {
   epoch: number;
   deviceId: string;
   nonce: string;
+  only?: "restart";
 }
 
 /** Everything stops, so that the administrator of the Mac can restart it, and goes on by itself afterwards. Nothing of ours restarts it (SEC-340). */
@@ -2236,7 +2238,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -2245,6 +2247,8 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
+  plays?: ("next" | "radio" | "together" | "step")[];
+  loudest?: number;
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
@@ -2350,6 +2354,13 @@ export interface HouseView {
   bare?: HouseDevice[];
   often?: PartId[];
   counts: HouseCounts;
+  held?: HouseHeld;
+}
+
+/** So many rules for the home stand still, and why. Without it none does. */
+export interface HouseHeld {
+  rules: number;
+  words: string;
 }
 
 export interface HouseName {
@@ -2443,6 +2454,12 @@ export interface ActionStateChanged {
   state: ActionState;
   receipt?: Receipt;
   receiptLevel?: ReceiptLevel;
+  ordered?: OrderedBy;
+}
+
+export interface OrderedBy {
+  messageId: MessageId;
+  text: string;
 }
 
 export interface ApprovalRequested {
@@ -2586,6 +2603,16 @@ export interface AutomationChanged {
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
+}
+
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
 }
 
 /** A job on files of the owner (L50) has another state. */
@@ -2979,6 +3006,33 @@ export interface ProposalCard {
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
+  rule?: ProposedRule;
+}
+
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither. */
+export interface ProposedRule {
+  bot: Slug;
+  slug: Slug;
+  version?: number;
+  name: string;
+  spans: RuleSpan[];
+  tested: string;
+  changes: string;
+  overlaps: string[];
+  isTapEnough: boolean;
+}
+
+/** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
+export interface RuleSpan {
+  text: string;
+  field?: string;
+  value?: Json;
+  choices?: RuleChoice[];
+}
+
+export interface RuleChoice {
+  text: string;
+  value: Json;
 }
 
 /** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
@@ -4792,6 +4846,8 @@ export interface ImportedChats {
   importId?: string;
   kept?: number;
   leftOut?: number;
+  pickAgain?: boolean;
+  since?: number;
 }
 
 /** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */
@@ -4820,7 +4876,193 @@ export interface ImportKept {
 }
 
 export interface ExtensionsAnswer {
-  extensions: Json[];
+  extensions: ExtensionShown[];
+}
+
+/** One plug-in, as it is installed, or as it waits for the owner. `since`: when this version came. `files`: how many it has. */
+export interface ExtensionShown {
+  id: string;
+  digest: Sha256;
+  state: "offered" | "installed" | "files_changed";
+  importId: string;
+  since: number;
+  name: string;
+  version?: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  license?: string;
+  source?: ExtensionSource;
+  git?: ExtensionCommit;
+  files?: number;
+  items: ExtensionItem[];
+  unsupported: ExtensionUnsupported[];
+  skipped: ExtensionSkipped[];
+  variables?: ExtensionVariable[];
+  previousDigest?: Sha256;
+  proposalId?: ProposalId;
+  update?: ExtensionUpdate;
+  off?: ExtensionOff;
+}
+
+/** Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed. */
+export interface ExtensionUpdate {
+  way: "update" | "back";
+  proposalId: ProposalId;
+  importId: string;
+  digest: Sha256;
+  name: string;
+  version?: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  license?: string;
+  source?: ExtensionSource;
+  git?: ExtensionCommit;
+  files: number;
+  items: ExtensionItem[];
+  added: string[];
+  changed: string[];
+  gone: string[];
+  unsupported: ExtensionUnsupported[];
+  skipped: ExtensionSkipped[];
+  variables?: ExtensionVariable[];
+  differences?: ExtensionDifference[];
+  moreDifferences?: number;
+}
+
+/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from. */
+export interface ExtensionOff {
+  since: number;
+  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "not_known";
+}
+
+/** Where it came from, in the words of the `source` of its import, so that an app can ask for the same once more. */
+export type ExtensionSource = ExtensionFolder | ExtensionArchive | ExtensionCatalogue | ExtensionRepository;
+
+export type ExtensionFiles = ExtensionFolder | ExtensionArchive;
+
+export interface ExtensionFolder {
+  kind: "folder";
+  place: Place;
+}
+
+export interface ExtensionArchive {
+  kind: "archive";
+  blob: Sha256;
+}
+
+export interface ExtensionCatalogue {
+  kind: "catalogue";
+  in: ExtensionFiles;
+  entry?: string;
+}
+
+/** As it was asked for: at a commit, or at a version, which was looked up once. */
+export interface ExtensionRepository {
+  kind: "git";
+  url: string;
+  commit?: string;
+  version?: string;
+  subdir?: string;
+}
+
+/** The one commit that it was fetched from, also for an entry of a catalogue that names one. */
+export interface ExtensionCommit {
+  url: string;
+  commit: string;
+  version?: string;
+  subdir?: string;
+}
+
+export type ExtensionItem = ExtensionSkill | ExtensionScript | ExtensionLocalServer | ExtensionRemoteServer;
+
+/** `key` and `digest` are those of the setting that turns it on. `scripts`: how many of its files are programs, which stay off. `hidden`: what nobody sees on a screen. `command`: only the owner starts it, by its name. */
+export interface ExtensionSkill {
+  kind: "skill";
+  id: string;
+  text: string;
+  state: "can_enable";
+  name: string;
+  description: string;
+  key: string;
+  digest: Sha256;
+  files: number;
+  scripts: number;
+  hidden: ExtensionHidden;
+  command?: boolean;
+  enabled: boolean;
+}
+
+export interface ExtensionHidden {
+  characters: number;
+  comments: number;
+}
+
+/** What the apps say in the place of a switch. */
+export interface ExtensionNotBuilt {
+  kind: "not_built";
+  lane: string;
+}
+
+export interface ExtensionScript {
+  kind: "script";
+  id: string;
+  text: string;
+  state: "needs_container";
+  path: string;
+  sha256: Sha256;
+  unsupported: ExtensionNotBuilt;
+}
+
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+export interface ExtensionLocalServer {
+  kind: "local_server";
+  id: string;
+  text: string;
+  state: "needs_container";
+  name: string;
+  commandLine: string[];
+  hosts: string[];
+  readPaths: string[];
+  writePaths: string[];
+  secrets: string[];
+  more: string[];
+  unsupported: ExtensionNotBuilt;
+}
+
+/** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
+export interface ExtensionRemoteServer {
+  kind: "remote_server";
+  id: string;
+  text: string;
+  state: "by_address";
+  name: string;
+  origin: string;
+  secrets: string[];
+  more: string[];
+}
+
+/** A part that will never run. */
+export interface ExtensionUnsupported {
+  kind: "hook" | "agent" | "program" | "other";
+  path: string;
+}
+
+export interface ExtensionSkipped {
+  path: string;
+  reason: string;
+}
+
+/** A value that the owner would fill in. Nothing asks for it yet. */
+export interface ExtensionVariable {
+  name: string;
+  text: string;
+}
+
+export interface ExtensionDifference {
+  what: "new" | "changed" | "gone";
+  path: string;
 }
 
 export interface ProposalsQuery {
@@ -5331,11 +5573,116 @@ export interface RecordHistoryQuery {
   after?: number;
 }
 
-/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
+/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
 export interface AutomationPutRequest {
   clientOpId: ClientOpId;
   baseVersion?: number;
+  baseTag?: AutomationTag;
   automation: JsonObject;
+}
+
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
 }
 
 export interface AutomationStateRequest {
@@ -5344,10 +5691,13 @@ export interface AutomationStateRequest {
   seen?: AutomationSeen;
 }
 
-/** The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
+export type AutomationTag = string;
+
+/** The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
 export interface AutomationSeen {
   version: number;
   approvedVersion?: number;
+  tag?: AutomationTag;
 }
 
 export interface AutomationRunRequest {
@@ -5355,10 +5705,10 @@ export interface AutomationRunRequest {
   seen?: AutomationSeen;
 }
 
-/** What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
+/** What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
 export interface AutomationRunAnswer {
   fired: "created" | "folded" | "repeat" | "skipped";
-  state: "started" | "next" | "waits" | "not";
+  state: "started" | "soon" | "next" | "waits" | "not";
   joined?: boolean;
   why?: string;
 }
@@ -5375,10 +5725,11 @@ export interface TaskCancelRequest {
   seen?: TaskSeen;
 }
 
-/** Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
+/** Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
 export interface TaskSeen {
   toBot?: Slug;
   state: TaskState;
+  claimedBy?: string;
 }
 
 /** What an automation costs, worked out by code (R-166). */
@@ -5416,6 +5767,7 @@ export interface AutomationView {
   name: string;
   space: Slug;
   version: number;
+  tag?: AutomationTag;
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
@@ -5457,11 +5809,12 @@ export interface AutomationsAnswer {
   resting?: AutomationSheet[];
 }
 
-/** free: it runs. Without it a version waits, and ref is what to sign. */
+/** free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change. */
 export interface AutomationPutAnswer {
   free: boolean;
   ref: AutomationRef;
   proposalId?: string;
+  tag?: AutomationTag;
 }
 
 /** A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key. */
@@ -6176,7 +6529,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -6186,6 +6539,7 @@ export interface ModelAllowRequest {
   models?: string[];
   automatic?: boolean;
   trainsNot?: boolean;
+  trainsNotIn?: Slug[];
   noExtraUse?: boolean;
 }
 
@@ -6900,6 +7254,7 @@ export interface HousePartPatch {
   runs?: string;
   heats?: boolean;
   notCalled?: string;
+  loudest?: number;
   leaveAlone?: boolean;
   order?: number;
 }
@@ -6914,6 +7269,27 @@ export interface HouseGroupPatch {
   clientOpId: ClientOpId;
   name?: string;
   members?: HouseMember[];
+}
+
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+export interface HousePresenceRequest {
+  clientOpId: ClientOpId;
+  state: "home" | "away";
+  at: Millis;
+}
+
+/** One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`. */
+export interface HouseRulePatch {
+  clientOpId: ClientOpId;
+  version: number;
+  field: string;
+  value: Json;
+}
+
+/** Try it now: the first acts of a rule once. version: as in HouseRulePatch. */
+export interface HouseRuleTry {
+  clientOpId: ClientOpId;
+  version: number;
 }
 
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
@@ -7118,6 +7494,30 @@ export interface MediaText {
   pages?: number;
 }
 
+/** A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source. */
+export interface MediaHearParams {
+  blob: Sha256;
+  from: number;
+  most: number;
+  language?: string;
+  load?: boolean;
+}
+
+/** What was said, and from when to when, in thousandths of a second from the start of the recording. */
+export interface MediaLine {
+  at: number;
+  end: number;
+  text: string;
+}
+
+/** Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none. */
+export interface MediaHeard {
+  state: "heard" | "no_model" | "no_language";
+  lines: MediaLine[];
+  length: number;
+  language: string;
+}
+
 /** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
 export interface ReadinessResult {
   sleepAfterMinutes: number | null;
@@ -7127,12 +7527,13 @@ export interface ReadinessResult {
   loginDoorOpen: boolean | null;
 }
 
-/** Null for what could not be read. percent is null for a Mac without a battery too. */
+/** Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
 export interface HostPowerState {
   onMains: boolean | null;
   hasBattery: boolean | null;
   percent: number | null;
   minutesLeft?: number;
+  n?: number;
 }
 
 export interface KeepAwakeParams {
@@ -8432,6 +8833,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -8520,6 +8922,7 @@ export interface EventPayloads {
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
+  "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
@@ -8549,7 +8952,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -8684,6 +9087,10 @@ export const ROUTES = {
   "PUT /wiki/{space}/pages/{id}/lines/{line}": {"method":"PUT","path":"/wiki/{space}/pages/{id}/lines/{line}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /records/{id}/undo": {"method":"POST","path":"/records/{id}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /records/{id}/history": {"method":"GET","path":"/records/{id}/history","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems": {"method":"GET","path":"/systems","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems/{bot}/{slug}": {"method":"GET","path":"/systems/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8806,6 +9213,9 @@ export const ROUTES = {
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8823,6 +9233,7 @@ export interface HelperParams {
   "media.convert": MediaConvertParams;
   "media.text": MediaTextParams;
   "media.page": MediaPageParams;
+  "media.hear": MediaHearParams;
   "system.session_state": Nothing;
   "system.file_place": FilePlaceParams;
   "system.file_find": FileFindParams;
@@ -8971,6 +9382,7 @@ export interface HelperResults {
   "media.convert": MediaCopy;
   "media.text": MediaText;
   "media.page": MediaCopy;
+  "media.hear": MediaHeard;
   "system.session_state": SessionState;
   "system.file_place": FilePlace;
   "system.file_find": FileFindResult;

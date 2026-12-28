@@ -14,7 +14,7 @@ export interface RuleChange {
   loosens: boolean;
 }
 const TABLES = {
-  policy_items: ['id', 'kind', 'key', 'value', 'state', 'confirmed_by', 'signature', 'created_at'],
+  policy_items: ['id', 'kind', 'key', 'value', 'state', 'confirmed_by', 'signature', 'seq', 'created_at'],
   denials: ['id', 'tool', 'operation', 'subject', 'bot', 'reason', 'created_at'],
 } as const;
 const tableOf = (kind: string): keyof typeof TABLES => (kind === 'denial' ? 'denials' : 'policy_items');

@@ -1,4 +1,4 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { Labels, NoticeAction } from '@xinu/proto';
 import type { AccountHolds } from '../connections/parts.ts';
 import { audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
@@ -8,6 +8,8 @@ import { XinuError } from '../errors.ts';
 import { findMandate } from '../policy/mandates/rows.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
 import {
   type Automation,
   type AutomationId,
@@ -24,6 +26,7 @@ import type { Parts } from './parts.ts';
 import { findTrigger } from './registries.ts';
 import { isOurs } from './right.ts';
 import {
+  DEVICE_REMOVED,
   type Hold,
   type HoldCause,
   type Stored,
@@ -60,6 +63,7 @@ const WORDS: Readonly<Record<string, string>> = {
   check_failed: 'Its check failed, and so did the repair.',
   model: 'The model that was chosen for it is gone.',
   device: 'A device that was never yours made or changed it. Start it again only if you want it.',
+  [DEVICE_REMOVED]: 'The device that it was for was removed.',
   'account:': 'One of its connections does not work or is paused.',
 };
 export function holdWords(cause: string): string {
@@ -75,6 +79,8 @@ export const accountHolds = (holds: Holds): AccountHolds => ({
   release: (t, account) => holds.end(t, { account }, ofAccount(account)),
 });
 
+/** These need no card of their own: the owner did it, or hears of all that it holds at once. */
+const ELSEWHERE: readonly string[] = ['owner', 'device', DEVICE_REMOVED];
 export const HELD = 'automation_held';
 const cardKey = (id: AutomationId): string => `held_card:${nameOf(id)}`;
 
@@ -102,6 +108,11 @@ export function tellIn(p: Parts, t: Tx, s: Stored): string {
   return there ?? threadFor(p, t, s, inForce(p, t, s) ?? { name: s.slug });
 }
 
+/** A rule for the home that set itself off again and again. */
+export const LOOP = 'house_loop';
+/** The house sets and ends these by itself, and says once how many rules stand still by them, and not a card for each. */
+const OF_THE_HOUSE: readonly string[] = ['house_away', 'house_no_answer'];
+
 /** Causes that end by nothing but the owner's word. */
 export const WAITS_FOR_OWNER: readonly string[] = [
   'budget',
@@ -110,6 +121,7 @@ export const WAITS_FOR_OWNER: readonly string[] = [
   'check_failed',
   'model',
   'device',
+  LOOP,
 ];
 /** Those that stand until the owner starts them, and whose card they have put away. */
 export const waitingForOwner = (r: Reader): Stored[] =>
@@ -124,7 +136,8 @@ export const waitingForOwner = (r: Reader): Stored[] =>
 
 const isMandateOver = (r: Reader, s: Stored): boolean => {
   const m = s.mandateId === null ? null : findMandate(r, s.mandateId);
-  return m?.state === 'suspended' && m.why === 'time';
+  // The end of one that is private is told on its device alone, so shared work under it says it for itself.
+  return m?.state === 'suspended' && m.why === 'time' && m.privateTo === undefined;
 };
 
 export class StoredHolds implements Holds {
@@ -170,14 +183,17 @@ export class StoredHolds implements Holds {
     return s === null ? null : (inForce(this.#p, r, s)?.name ?? s.slug);
   }
 
+  /** `labels`: of what the text names beside the automation itself. A purge finds the card by them. */
   tell(
     t: Tx,
     s: Stored,
     code: string,
     text: string,
     actions: NoticeAction[] = ['open', 'ack'],
+    labels: Labels = NONE,
   ): string | null {
-    return putNotice(t, { code, text, actions, threadId: tellIn(this.#p, t, s), labels: s.labels });
+    const own = { threadId: tellIn(this.#p, t, s), labels: unionLabels(s.labels, labels) };
+    return putNotice(t, { code, text, actions, ...own });
   }
 
   /** Leaves out what was due up to now, and waits for the next time. */
@@ -218,7 +234,7 @@ export class StoredHolds implements Holds {
       t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
     const isToldThere = audienceOf(t, s) === 'space' && isMandateOver(t, s);
     const others = s.holds.filter(
-      (h) => h.cause !== 'owner' && h.cause !== 'device' && !(h.cause === 'mandate' && isToldThere),
+      (h) => ![...ELSEWHERE, ...OF_THE_HOUSE].includes(h.cause) && !(h.cause === 'mandate' && isToldThere),
     );
     if (others.length === 0) {
       if (isOpen) t.updateCard(there, { state: 'superseded' });

@@ -142,6 +142,43 @@ test('slack.poll_fallback: with more than can be read the owner is told of which
   assert.match(noticesOf(x)[0] ?? '', /More was written in Slack than could be looked at.*“team”/);
 });
 
+test('slack.poll_fallback: a new reply starts the work once, however much was written after its thread began', async (t) => {
+  const { x, w, account } = await ready(t);
+  const now = x.clock.now();
+  const old = x.there.say('C0TEAM', DANA, 'Who has the key?', { at: now - 6 * DAY });
+  // A look reads the newest 200 of them, and goes back to 1,000 others.
+  for (let n = 0; n < 2000; n += 1)
+    x.there.say('C0TEAM', KIM, `Number ${n}`, { at: now - 5 * DAY + n * MINUTE });
+  assert.deepEqual(await w.look(), [], 'none of them is news');
+  const said = x.there.say('C0TEAM', DANA, 'Still nobody?', { thread: old.ts });
+  const key = `slack:${account}:C0TEAM:${said.ts}`;
+  for (let n = 0; n < 6; n += 1) await w.look();
+  assert.deepEqual([...new Set(w.got.map((f) => f.key))], [key]);
+  // Later there is little enough for one look again, and what was said in the meantime is not lost.
+  const { posts } = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  const next = x.there.say('C0TEAM', KIM, 'I have it.', { thread: old.ts });
+  await w.look();
+  posts.splice(0, posts.length, ...posts.filter((p) => !p.text.startsWith('Number')));
+  await w.look();
+  await w.look();
+  assert.deepEqual([...new Set(w.got.map((f) => f.key))], [key, `slack:${account}:C0TEAM:${next.ts}`]);
+  assert.deepEqual(noticesOf(x), []);
+});
+
+test('slack.poll_fallback: in a thread of more replies than are read at once each new one starts the work', async (t) => {
+  const { x, w } = await ready(t);
+  const now = x.clock.now();
+  const old = x.there.say('C0TEAM', DANA, 'Who has the key?', { at: now - 6 * DAY });
+  const reply = (n: number, at?: number) =>
+    x.there.say('C0TEAM', KIM, `Reply ${n}`, { thread: old.ts, ...(at === undefined ? {} : { at }) });
+  for (let n = 0; n < 1100; n += 1) reply(n, now - 5 * DAY + n * MINUTE);
+  assert.deepEqual(await w.look(), []);
+  for (let n = 0; n < 1100; n += 1) reply(1100 + n);
+  for (let n = 0; n < 4; n += 1) await w.look();
+  assert.equal(new Set(w.got.map((f) => f.key)).size, 1100);
+  assert.deepEqual(noticesOf(x), []);
+});
+
 test('slack.poll_fallback: in a workspace of 90 conversations each one is looked at in turn, direct messages first', async (t) => {
   const x = await slackStart(t);
   for (let n = 0; n < 90; n += 1) x.there.room(`C1${n}`, `room-${n}`, [OWNER, DANA]);

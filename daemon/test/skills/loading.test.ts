@@ -309,7 +309,7 @@ test('operations: teaching says what is missing, and the list tells why one is o
   // The module `tasks` is not in this lab; what it does with the ids is in `test/tasks`.
   assert.equal(teach.code, 'unsupported');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
-  assert.equal(list.length, 20);
+  assert.equal(list.length, 22);
   refusedWith(await x.load(w, 'learn-loop'), 'policy_blocked', /only the owner starts this skill/);
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 

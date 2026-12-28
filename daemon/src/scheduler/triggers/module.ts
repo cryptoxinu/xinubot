@@ -3,6 +3,7 @@ import { networkInterfaces } from 'node:os';
 import type { DaemonModule } from '../../host.ts';
 import { onSpaceOpened } from '../../engine/registry.ts';
 import { PORT } from '../../gateway/loopback.ts';
+import { registerNewsJob } from '../../news/job.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import { registerTrigger } from '../registries.ts';
 import { botSource } from './bot.ts';
@@ -39,7 +40,8 @@ export function triggersModule(o: {
   return {
     name: 'triggers',
     core: false,
-    requires: ['triggerHost', 'fire', 'roster', 'secretSource', 'secretCarrier'],
+    requires: ['roster', 'secretSource', 'secretCarrier'],
+    wants: ['triggerHost', 'fire'],
     wire(h) {
       before = () => Promise.all([h.need('bots'), h.need('scheduler')]);
       const store = () => h.store;
@@ -59,10 +61,9 @@ export function triggersModule(o: {
         o.watchFolder,
       );
       registerTriggerSource('file', files);
-      const events = eventSource({
-        ...{ store, clock: h.clock, places, fetchPage: () => h.optional('fetchPage') },
-        isOffline: o.isOffline ?? hasNoNetwork,
-      });
+      const web = { fetchPage: () => h.optional('fetchPage'), isOffline: o.isOffline ?? hasNoNetwork };
+      const events = eventSource({ store, clock: h.clock, places, ...web });
+      registerNewsJob({ store, ...web });
       registerTriggerSource('event:web', events);
       registerTriggerSource('event:file', events);
       const hooks = new Hooks({

@@ -2,7 +2,7 @@ import type { Json } from '@xinu/proto';
 import { CannotDo } from '../outcome.ts';
 import type { Operation, Tool } from '../types.ts';
 
-const ROW = 'icloud';
+const ROW = 'own_mac';
 const text = (maxLength: number): Json => ({ type: 'string', minLength: 1, maxLength });
 
 function op(effect: Operation['effect'], properties: Record<string, Json>, required: string[]): Operation {
@@ -13,16 +13,17 @@ function op(effect: Operation['effect'], properties: Record<string, Json>, requi
 }
 
 /**
- * Apple's Notes, which no program can reach (R-520). It is here so that a bot finds the answer and does not look for a
- * way round it. No operation is ever judged or run: the executor answers with the row.
+ * Apple's Notes, which are reached through the owner's own Mac (R-640). That way is L91b's, which takes the place of the
+ * row. Until then the tool is here so that a bot finds the answer and does not look for a way round it. No operation is
+ * ever judged or run: the executor answers with the row. A note that is there is never changed, so nothing adds to one.
  */
 export function notesTool(): Tool {
   const never = (): Promise<never> => Promise.reject(new CannotDo(ROW));
   return {
     name: 'notes',
     description:
-      "The owner's notes in Apple's Notes app: read them, write one, add to one. Other programs have no way in, and each operation says so together with what the owner can have instead. Never say that something was saved in Notes.",
-    localSummary: "Apple's Notes app: why notes there cannot be read or written, and what can be done",
+      "The owner's notes in Apple's Notes app: read them, write a new one. It cannot do that yet, and each operation says so together with what the owner can have instead. Never say that something was saved in Notes.",
+    localSummary: "Apple's Notes app: why notes there cannot be read or written yet, and what can be done",
     load: 'deferred',
     operations: {
       list: op(
@@ -39,13 +40,13 @@ export function notesTool(): Tool {
         'title',
         'text',
       ]),
-      append: op('external_effect', { id: text(512), text: text(100_000) }, ['id', 'text']),
     },
     notYet: {
       [ROW]: {
-        kind: 'no_route',
-        what: 'Apple keeps your notes in iCloud and gives other programs no way in.',
+        kind: 'not_built',
+        what: 'I cannot read your notes yet.',
         nearest: 'I can keep the note myself, or hand you the text to save in Notes.',
+        lane: 'L91b',
       },
     },
     facts: never,

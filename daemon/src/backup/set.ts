@@ -50,6 +50,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
   'told_facts',
+  // Which facts may not both hold: without it a restore would give each of them as certain.
+  'fact_rivals',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
@@ -75,12 +77,14 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['sheet_links', 'sheet_base'],
   // Without it work of a bot would start the bot again after a restore, as nobody knew any more that it was its own.
   'work_behind',
+  // What a system is and what it has kept: without the runs nobody can say what a price was last week, and a paper book begins anew.
+  ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
-  ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',

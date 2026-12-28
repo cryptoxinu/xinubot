@@ -19,9 +19,9 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
 import {
   EXPECTED_BACK,
-  OF_AN_UPDATE,
-  PAUSED_BY,
   WAY_BACK,
+  holdsOf,
+  isHeldBy,
   isPaused,
   isPausedForUpdate,
   meta,
@@ -850,12 +850,12 @@ export class Updates {
     forMorning(t, 'update', { title: `Version ${version} of Xinu Bot is in place`, text }, now);
   }
 
-  /** Back to how it was before, unless the owner has paused it meanwhile, or something else speaks against it. */
+  /** The update holds it no longer. What the owner or the Mac holds stays so. */
   #goOn(t: Tx): void {
-    const by = meta(t, PAUSED_BY);
-    if (!isPaused(t) || by === null || !OF_AN_UPDATE.has(by)) return;
+    const own = holdsOf(t).find((h) => h.holder === 'update');
+    if (own === undefined) return;
     try {
-      t.savepoint(() => this.#h.port('pauseSwitch').write(t, false, by));
+      t.savepoint(() => this.#h.port('pauseSwitch').write(t, false, own.by));
     } catch (e) {
       this.#h.log.error('update.resume', e);
     }
@@ -1122,6 +1122,15 @@ export class Updates {
     const { store, clock } = this.#h;
     if (this.#work !== null) return;
     const { files } = this;
+    // Whatever ended an update, nothing stays held in its name once there is none.
+    const isOver = files.journal() === null && files.back() === null;
+    if (this.#p.waits === null && isOver && store.readTx((r) => isHeldBy(r, 'update'))) {
+      store.tx((t) => this.#goOn(t));
+      this.#h
+        .port('pauseSwitch')
+        .after()
+        .catch((e: unknown) => this.#h.log.error('update.resume', e));
+    }
     const isNeeded = [files.kept(), files.journal(), files.back()].some((j) => j !== null);
     if (this.#p.waits === null && !isNeeded) dropSnapshot(files.root);
     const kept = store.readTx((r) => rows.keptIn(r));

@@ -14,7 +14,8 @@ import type { SqlValue, Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
 import { checkGrant, readGrant } from '../grants.ts';
 import { checkMinted, putGrant } from '../minting.ts';
-import { type Draft, closeDraft, openDraft, settleCard } from './drafts.ts';
+import { type For, forDraft } from './audience.ts';
+import { type Draft, closeDraft, draftsWhere, openDraft, settleCard } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
 import { digestOf, findMandate, tellMandate, termRows } from './rows.ts';
 import { redrawFor } from './stage.ts';
@@ -63,7 +64,9 @@ export function commit(
   const terms = signedTerms(t, s, offer, deviceId, now);
   checkDigests(t, sheet, offer, terms, at);
 
-  putMandate(t, s, sheet, revision, now);
+  const there = findMandate(t, sheet.mandateId);
+  const whose = there?.everyday === true ? (there.privateTo ?? null) : forDraft(t, draft);
+  putMandate(t, s, sheet, revision, now, whose);
   const stay = new Set(sheet.grants);
   const gone = [...termRows(t, sheet.mandateId), ...termRows(t, sheet.mandateId, 'suspended')];
   for (const x of terms) signAgain(p, t, x, now);
@@ -91,8 +94,21 @@ export function commit(
     },
   });
   tellMandate(t, sheet.mandateId);
+  if (whose !== null) leaveShared(t, sheet.mandateId, now);
   settled(p, t, draft, sheet, deviceId);
   return { mandateId: sheet.mandateId, revision: revision + 1, state: 'in_force' };
+}
+
+/** What a shared talk still offers of a mandate that is private now goes. It is offered in its own talk when it is due. */
+function leaveShared(t: Tx, mandateId: string, at: number): void {
+  const open = draftsWhere(
+    t,
+    `state = 'open' AND mandate_id = ? AND card_id IN (SELECT c.id FROM cards c JOIN threads h ON h.id = c.thread_id
+       WHERE h.private_to IS NULL)`,
+    [mandateId],
+  );
+  for (const { id } of open) closeDraft(t, id, 'lapsed', { by: null, at });
+  for (const card of new Set(open.flatMap((d) => d.cardId ?? []))) settleCard(t, card, null);
 }
 
 function settled(p: MandateParts, t: Tx, draft: Draft, m: MandateBody, by: string): void {
@@ -159,7 +175,15 @@ function checkDigests(
   }
 }
 
-export function putMandate(t: Tx, s: MandateSelection, m: MandateBody, revision: number, now: number): void {
+/** `whose`: what a private talk makes or changes is of that talk from then on. */
+export function putMandate(
+  t: Tx,
+  s: MandateSelection,
+  m: MandateBody,
+  revision: number,
+  now: number,
+  whose: For = null,
+): void {
   const row: Record<string, SqlValue> = {
     ...{ id: m.mandateId, version: m.version, revision: revision + 1, bot: m.bot, space: m.space },
     ...{
@@ -177,6 +201,7 @@ export function putMandate(t: Tx, s: MandateSelection, m: MandateBody, revision:
       not_after: m.notAfter,
     },
     ...{ device_id: m.deviceId, body: s.sheet.body, key_id: s.sheet.keyId, signature: s.sheet.signature },
+    private_to: whose,
   };
   const columns = Object.keys(row);
   t.prepare(

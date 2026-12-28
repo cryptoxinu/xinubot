@@ -195,9 +195,7 @@ final class ImportModel {
 
   /// The old conversations go with the one tap too, unless they are here or on their way.
   var keepsChats: Bool { wantsChats && canKeepChats }
-  private var canKeepChats: Bool {
-    [.open, .failed].contains(list?.conversations?.state)
-  }
+  private var canKeepChats: Bool { list?.conversations?.canBeKept == true }
   func toggleChats() { if canKeepChats { wantsChats.toggle() } }
   /// How many lines have a tick.
   var count: Int { ticked.count + (keepsChats ? 1 : 0) }
@@ -289,10 +287,16 @@ extension ImportedLine {
   var isPlain: Bool { sensitive != true && contradicts == nil }
 }
 
+extension ImportedChats {
+  /// A tap brings them, or the rest of them. Without the folder none does.
+  var canBeKept: Bool { [.open, .failed].contains(state) && pickAgain != true }
+}
+
 extension ImportList {
-  /// Nothing here waits for an answer.
+  /// Nothing here waits for an answer. Conversations whose folder is needed again have none to give.
   var isDone: Bool {
-    known.isEmpty && [nil, .kept].contains(conversations?.state)
+    known.isEmpty
+      && ([nil, .kept].contains(conversations?.state) || conversations?.pickAgain == true)
       && ![bots.map(\.state), (tasks + routines + people).map(\.state)].joined()
         .contains(.open)
   }

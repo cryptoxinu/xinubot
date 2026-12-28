@@ -934,5 +934,9 @@ test('ready.private: what a talk of the phone alone made is not named to the Mac
   const onOf = async (by: Signer) => (await x.list(undefined, by)).find((i) => i.id === 'disk-full')?.on;
   assert.equal((await onOf(b.phone))?.slug, 'disk-full');
   assert.equal(await onOf(mac), undefined);
-  await assert.rejects(x.act('disk-full', 'on', { at: '50' }, 'primary', mac), codeIs('conflict'));
+  await x.act('disk-full', 'on', { at: '50' }, 'primary', mac);
+  const its = (await onOf(mac))?.slug ?? assert.fail('it is on for the Mac');
+  assert.match(its, /^disk-full-[0-9a-f]{6}$/);
+  assert.equal(lab.stored('disk-full').originThread, talk);
+  assert.equal((await onOf(b.phone))?.slug, 'disk-full');
 });

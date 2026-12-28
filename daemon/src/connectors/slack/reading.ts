@@ -2,11 +2,22 @@ import type { Account, Credentials } from '../../connections/types.ts';
 import { listIn, objectIn, textIn } from '../shared/api-reader.ts';
 import { LONGEST_MS, type Outcome, type Window, isIn } from './coverage.ts';
 import { type SlackConnector, isSaid } from './index.ts';
-import { type Conversation, type RawMessage, type Read, compareTs, isTs, newestOf, tsAt } from './types.ts';
+import {
+  type Conversation,
+  type GapWhy,
+  type RawMessage,
+  type Read,
+  compareTs,
+  isTs,
+  newestOf,
+  oldestOf,
+  tsAt,
+} from './types.ts';
 
 // What is new in one conversation: messages that stand in it, and replies in threads that began in the last 14 days. A
 // reply counts by its own time. Slack says of the start of a thread when its newest reply came, and nothing says it of a
-// thread that is older, so without a socket those stay unread, and whoever asks is told so.
+// thread that is older, so without a socket those stay unread, and whoever asks is told so. Where more was written than is
+// read at once, what is covered ends before that, and what was not looked at is given beside it.
 
 const PAGE = 200;
 
@@ -15,6 +26,10 @@ export interface News extends Outcome {
   messages: Read[];
   /** Of each thread with something new, by its first message: all of it. */
   threads: Map<string, Read[]>;
+  /** Where that which was read begins. Later than the window does: more was new than could be read. */
+  from: string;
+  /** Threads that began before this were not looked at, though they may have new replies. Null: each was. */
+  threadsFrom: string | null;
 }
 export interface HowFar {
   now: number;
@@ -62,9 +77,20 @@ export async function newsOf(
   }
   const times = raw.flatMap((m) => [textIn(m, 'ts'), textIn(m, 'latest_reply')].filter(isTs));
   const upto = untilTs ?? times.reduce(newestOf, afterTs);
+  const threadsFrom = isWhole || compareTs(back, floor) <= 0 ? null : back;
   // The last one that was read is told again with the rest that lies before it, so it counts there alone.
   const from = isWhole || compareTs(back, afterTs) <= 0 ? afterTs : back;
-  const range = { afterTs: from, untilTs: upto };
+  const began: { ts: string; all: Read[] }[] = [];
+  let end = upto;
+  for (const m of raw) {
+    const [ts, latest] = [textIn(m, 'ts'), textIn(m, 'latest_reply')];
+    if (!isTs(latest) || compareTs(latest, from) <= 0) continue;
+    const { all, upTo } = await slack.threadSince(c, a, of, ts, from, wait);
+    // What was not read of one thread is read the next time, with everything that came as late as that.
+    if (upTo !== null && compareTs(upTo, end) < 0) end = upTo;
+    began.push({ ts, all });
+  }
+  const range = { afterTs: from, untilTs: end };
   const isNew = (ts: string): boolean => isIn(ts, range);
 
   const fresh = await slack.read(
@@ -74,18 +100,53 @@ export async function newsOf(
   );
   const found = new Map(fresh.map((m) => [m.ts, m]));
   const threads = new Map<string, Read[]>();
-  for (const m of raw) {
-    const [ts, latest] = [textIn(m, 'ts'), textIn(m, 'latest_reply')];
-    if (!isTs(latest) || compareTs(latest, from) <= 0) continue;
-    const all = await slack.threadOf(c, a, of, ts, wait);
+  for (const { ts, all } of began) {
     const news = all.filter((x) => x.ts !== ts && isNew(x.ts));
     if (news.length > 0 || isNew(ts)) threads.set(ts, all);
     for (const x of news) found.set(x.ts, x);
   }
   return {
-    ...{ window, threads },
+    ...{ window, threads, from, threadsFrom },
     messages: [...found.values()].sort((x, y) => compareTs(x.ts, y.ts)),
-    covered: compareTs(upto, from) > 0 ? range : null,
-    gap: compareTs(from, afterTs) > 0 ? { afterTs, untilTs: from, why: 'limit' } : null,
+    covered: compareTs(end, from) > 0 ? range : null,
+    gaps: [
+      ...gapOf(afterTs, from, 'limit'),
+      ...gapOf(end, upto, 'limit'),
+      ...(threadsFrom === null ? [] : gapOf(from, end, 'old_thread')),
+    ],
   };
+}
+const gapOf = (afterTs: string, untilTs: string, why: GapWhy): News['gaps'] =>
+  compareTs(untilTs, afterTs) > 0 ? [{ afterTs, untilTs, why }] : [];
+
+/** The replies after `since` in the threads that began before `before`, by one page of their starts. */
+export async function olderReplies(
+  slack: SlackConnector,
+  c: Credentials,
+  a: Account,
+  of: Conversation,
+  { before, since, now }: { before: string; since: string; now: number },
+): Promise<{
+  replies: Read[];
+  /** Threads that began before this are still to be looked at. Null: none is left. */
+  next: string | null;
+  /** Of one of these threads the replies were read up to here. Null: of each all. */
+  upTo: string | null;
+}> {
+  const page = await slack.api.read(c, a.id, 'conversations.history', {
+    ...{ channel: of.id, latest: before, oldest: tsAt(now - LONGEST_MS), limit: PAGE },
+  });
+  const starts = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
+  const replies: Read[] = [];
+  let upTo: string | null = null;
+  for (const m of starts) {
+    const [ts, latest] = [textIn(m, 'ts'), textIn(m, 'latest_reply')];
+    if (!isTs(latest) || compareTs(latest, since) <= 0) continue;
+    const thread = await slack.threadSince(c, a, of, ts, since);
+    if (thread.upTo !== null) upTo = upTo === null ? thread.upTo : oldestOf(upTo, thread.upTo);
+    replies.push(...thread.all.filter((x) => x.ts !== ts && compareTs(x.ts, since) > 0));
+  }
+  const last = starts.at(-1);
+  const hasMore = textIn(objectIn(page, 'response_metadata'), 'next_cursor') !== '';
+  return { replies, next: hasMore && last !== undefined ? textIn(last, 'ts') : null, upTo };
 }

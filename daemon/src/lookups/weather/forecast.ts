@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import type { LookupDesk } from '../desk.ts';
+import type { Asker, LookupDesk } from '../desk.ts';
 
 declare module '../../host.ts' {
   interface PortMap {
@@ -58,9 +58,9 @@ export interface ForecastPort {
    * answer may be before the service is asked again; when it is silent the last one is given as long as it is no older
    * than `KEPT_MS`, so whoever acts on it looks at `readAt`.
    */
-  at(place: Point, o: { space: string; signal: AbortSignal; maxAgeMs?: number }): Promise<Forecast>;
+  at(place: Point, o: Asker & { maxAgeMs?: number }): Promise<Forecast>;
   /** The towns of this name, or with this postcode, the best known first. */
-  towns(name: string, o: { space: string; signal: AbortSignal }): Promise<Town[]>;
+  towns(name: string, o: Asker): Promise<Town[]>;
 }
 
 const MINUTE = 60_000;
@@ -176,18 +176,18 @@ const tenth = (n: number): number => Number(n.toFixed(1)) + 0;
 export function forecastPort(desk: LookupDesk, isOn: () => boolean): ForecastPort {
   return {
     isOn,
-    async at({ lat, lon }, { space, signal, maxAgeMs = FRESH_MS }) {
+    async at({ lat, lon }, { maxAgeMs = FRESH_MS, ...who }) {
       const { value, readAt } = await desk.ask({
-        ...{ service: 'weather', row: 'forecast', space, signal, freshMs: maxAgeMs, keepMs: KEPT_MS },
+        ...{ service: 'weather', row: 'forecast', ...who, freshMs: maxAgeMs, keepMs: KEPT_MS },
         values: { latitude: tenth(lat), longitude: tenth(lon) },
         read: (answer) => readForecast(answer) as unknown as JsonObject,
       });
       return { ...(value as unknown as Omit<Forecast, 'readAt'>), readAt };
     },
-    async towns(name, { space, signal }) {
+    async towns(name, who) {
       const { value } = await desk.ask({
         // A town stays where it is.
-        ...{ service: 'weather', row: 'towns', space, signal, freshMs: 30 * DAY, keepMs: 30 * DAY },
+        ...{ service: 'weather', row: 'towns', ...who, freshMs: 30 * DAY, keepMs: 30 * DAY },
         values: { name },
         read: (answer) => readTowns(answer) as unknown as JsonObject[],
       });

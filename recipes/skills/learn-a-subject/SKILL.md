@@ -1,6 +1,6 @@
 ---
 name: learn-a-subject
-description: A small course, with questions that come back in time.
+description: A small course, with questions that come back.
 metadata:
   xinu-when: 'teach me the basics of a subject; quiz me on it; help me study for my exam; I want to understand this properly; explain the whole topic to me from the beginning'
   xinu-not-for: 'teach yourself this; what does this word mean; translate this; remember this for me; what have you learned about me'
@@ -12,11 +12,13 @@ The result is that the owner can explain it without looking. What they have read
 
 ## 1. The goal
 
-Two questions at most: what do they want to be able to do with it, and by when? Find out what is there already with three
-questions from easy to hard, not by asking how much they know.
+Begin at once with what they asked for. If the request does not say what it is for or how deep it should go, take the
+likely answer and say in half a sentence which one you took. Ask only when two answers would lead to two different courses,
+and then one question. When the request is clear, ask none.
 
-Then a plan of five to ten small steps, each one idea, the one that others rest on first. Show it as a list. They may
-strike out what they know.
+For more than one sitting make a plan of five to ten small steps, each one idea, the one that others rest on first. Show it
+as a list and go on with the first step in the same answer. They may strike out what they know. How much is there already
+shows in the first step.
 
 ## 2. One step
 
@@ -58,5 +60,6 @@ that is usually where the hole is. When they stop for a while, begin again with 
 
 ## Never
 
-- Never write work that they hand in as their own. Help them to write it.
+- When they want the thing itself, a summary, a solution, a whole text, they get it as they asked for it. No remark on what
+  it is for, and no lesson in its place.
 - Do not praise everything. "That is right, and the second half better than mine" is worth more than ten stars.

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardKind, DigestCard } from '@xinu/proto';
+import { NEWS_JOB } from '../../src/news/job.ts';
 import { DISK_ROOM } from '../../src/scheduler/ready/free-disk.ts';
 import { type JobOutput, jobNames, registerJob } from '../../src/scheduler/registries.ts';
+import { SYSTEM_JOB } from '../../src/systems/job.ts';
 import { REMINDER } from '../../src/scheduler/reminder-job.ts';
 import { FOLLOW } from '../../src/sheet-links/starts.ts';
 import { isMaker } from '../../src/store/index.ts';
 import { FRIDAY_JOB } from '../../src/trackers/friday.ts';
+import { LIST_JOB } from '../../src/trackers/list-job.ts';
 import { REMIND_JOB } from '../../src/trackers/reminders.ts';
 import { automation, every } from '../support/automations.ts';
 import { sample } from '../support/routes.ts';
@@ -17,9 +20,13 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
   [DISK_ROOM]: [],
   [REMINDER]: ['reminder'],
+  [NEWS_JOB]: [],
   [FOLLOW]: [],
   [FRIDAY_JOB]: ['table'],
+  [LIST_JOB]: ['table'],
   [REMIND_JOB]: ['digest'],
+  [SYSTEM_JOB]: ['text'],
+  house: ['house', 'notice'],
 };
 
 test('job.cards: what any job of the daemon can show is taken from code by the apps', async (t) => {

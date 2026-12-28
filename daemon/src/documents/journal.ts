@@ -76,6 +76,21 @@ export interface EditRow extends Edit {
   state: EditState;
   earlier: string | null;
 }
+/** An edit at a service that has gone out, and of which nobody knows yet what came of it. */
+export type OpenEdit = EditRow & {
+  online: OnlineEdit;
+  actionId: string;
+  /** Its action waits for a look. Until then whoever carried it out has yet to say how it ended. */
+  isLookedUp: boolean;
+};
+
+/**
+ * Whether somebody has read the file again after this edit. Only a word that says so counts: an edit from before there was
+ * one, of which nothing is said, is not known.
+ */
+export const wasSeen = ({ state, online }: Pick<EditRow, 'state' | 'online'>): boolean =>
+  state === 'undone' ||
+  (state === 'settled' && (online?.isUnseen === false || (online?.notWritten ?? []).length > 0));
 
 const DAY_MS = 24 * 60 * 60_000;
 /** As long as the keeper of earlier versions promises (L42a). */
@@ -265,6 +280,25 @@ export class EditJournal {
   }
   ofAction(actionId: string): EditRow | null {
     return this.#one('action_id = ?', actionId);
+  }
+  /** Of this file, but for those of the action `but`. */
+  openAt({ account, fileId }: Pick<OnlineEdit, 'account' | 'fileId'>, but: string | undefined): OpenEdit[] {
+    const rows = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT e.*, a.state = 'unconfirmed' AS is_looked_up FROM doc_edits e JOIN actions a ON a.id = e.action_id
+           WHERE a.state IN ('dispatched', 'unconfirmed') AND a.id <> ?
+             AND e.online ->> '$.account' = ? AND e.online ->> '$.fileId' = ? AND e.online ->> '$.sentAt' IS NOT NULL
+           ORDER BY e.created_at, e.id`,
+        )
+        .all([but ?? '', account, fileId]),
+    );
+    return rows.flatMap((r) => {
+      const row = rowOf(r);
+      const { online, actionId } = row;
+      if (online == null || actionId === null || wasSeen(row)) return [];
+      return [{ ...row, online, actionId, isLookedUp: r['is_looked_up'] === 1 }];
+    });
   }
   /** Whether the flag for a full calculation in the file with this digest is ours alone (rule 9). */
   isOurFlag(tag: string): boolean {

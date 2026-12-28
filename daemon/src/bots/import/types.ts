@@ -18,6 +18,8 @@ export type SkipReason =
   | 'previously_rejected'
   | 'forgotten'
   | 'not_converted'
+  /** It is not what the owner has looked at in the list, or came after it. */
+  | 'changed'
   /** The import ended before it: the disk was full, or the owner stopped it. */
   | 'not_reached';
 export type SourceKind =
@@ -62,6 +64,10 @@ export interface ChatSum {
   dropped: number;
   /** The oldest ones, beyond what may come over. */
   leftOut: number;
+  /** So many have changed, gone on or come since they were counted. A new import of the folder brings that. */
+  since?: number;
+  /** Nothing else is missing, so the same tap once more would bring nothing. */
+  needsFolder?: true;
 }
 /** What the card says that was found, one number for each kind. */
 export interface FoundCounts {

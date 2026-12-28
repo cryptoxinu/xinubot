@@ -45,6 +45,7 @@ import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { InTime } from './retrieve/in-time.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { refsOf } from './retrieve/together.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
 import { keepRound } from './rounds.ts';
@@ -132,12 +133,12 @@ export function memoryModule(o: MemoryOptions): DaemonModule {
       'roster',
       'spaceContext',
       'proposals',
-      'modelClient',
       'budget',
       'promptSources',
       'toolRegistry',
       'labels',
     ],
+    wants: ['modelClient'],
     wire(h) {
       parts = build(h, o);
     },
@@ -398,6 +399,9 @@ function build(h: Host, o: MemoryOptions) {
       }),
     );
     p.onForget((e) => forgetter.again(e));
+    p.onRecord((t, refs) => {
+      ledger.forgotten(t, refs);
+    });
     p.onDone((t) => void readFiles(t));
   });
   const reviewed = (): ReviewParts => ({
@@ -440,7 +444,7 @@ function build(h: Host, o: MemoryOptions) {
       const id = String(run['id']);
       const about = { ctx: contextOf(id), text, limit: LIMITS.items, maxTokens: LIMITS.tokens };
       const items = await retriever.search({ ...about, purpose: 'tool' });
-      const near = store().readTx((r) => items.flatMap((i) => ledger.read(r, i.ref) ?? []));
+      const near = store().readTx((r) => items.flatMap(refsOf).flatMap((ref) => ledger.read(r, ref) ?? []));
       return capture().byHand({ ...given, near, run: { id, threadId: String(run['thread_id']) } });
     },
   });

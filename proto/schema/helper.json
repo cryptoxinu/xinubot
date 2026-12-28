@@ -306,6 +306,47 @@
         "pages": { "type": "integer", "minimum": 1 }
       }
     },
+    "MediaHearParams": {
+      "description": "A piece of a recording, or of the sound of a film. from, most: in thousandths of a second. language: as in BCP 47; without it that of this Mac. load: the owner has said yes to the model of the language, which the system then loads from its own source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "from", "most"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "from": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+        "most": { "type": "integer", "minimum": 1000, "maximum": 300000 },
+        "language": {
+          "type": "string",
+          "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$",
+          "maxLength": 32,
+          "examples": ["de-CH"]
+        },
+        "load": { "type": "boolean" }
+      }
+    },
+    "MediaLine": {
+      "description": "What was said, and from when to when, in thousandths of a second from the start of the recording.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "end", "text"],
+      "properties": {
+        "at": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "MediaHeard": {
+      "description": "Written down by the recogniser of the system on this Mac. length: of the whole recording, in thousandths of a second. state: no_model when the system has a model for the language and it is not on this Mac yet; no_language when it has none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "lines", "length", "language"],
+      "properties": {
+        "state": { "type": "string", "enum": ["heard", "no_model", "no_language"] },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/MediaLine" } },
+        "length": { "type": "integer", "minimum": 0 },
+        "language": { "type": "string", "maxLength": 32 }
+      }
+    },
     "ReadinessResult": {
       "description": "How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8).",
       "type": "object",
@@ -337,7 +378,7 @@
       }
     },
     "HostPowerState": {
-      "description": "Null for what could not be read. percent is null for a Mac without a battery too.",
+      "description": "Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.",
       "type": "object",
       "additionalProperties": false,
       "required": ["onMains", "hasBattery", "percent"],
@@ -345,7 +386,8 @@
         "onMains": { "type": "boolean", "x-nullable": true },
         "hasBattery": { "type": "boolean", "x-nullable": true },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100, "x-nullable": true },
-        "minutesLeft": { "type": "integer", "minimum": 0 }
+        "minutesLeft": { "type": "integer", "minimum": 0 },
+        "n": { "type": "integer", "minimum": 0 }
       }
     },
     "KeepAwakeParams": {
@@ -2125,7 +2167,12 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "most": { "type": "integer", "minimum": 1 }
       }
     },
@@ -2147,7 +2194,12 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "bytes": { "type": "integer", "minimum": 0 },
         "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
@@ -2332,6 +2384,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/MediaPageParams" },
       "result": { "$ref": "#/$defs/MediaCopy" }
+    },
+    "media.hear": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MediaHearParams" },
+      "result": { "$ref": "#/$defs/MediaHeard" }
     },
     "system.session_state": {
       "from": "daemon",

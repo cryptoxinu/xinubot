@@ -86,6 +86,8 @@ struct PartView: View {
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
     if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
+    } else if part.isSpeaker {
+      SpeakerControls(model: model, part: part)
     } else if hasLevel || hasPlace || part.target != nil {
       VStack(spacing: Space.m) {
         if hasLevel { level }
@@ -99,7 +101,7 @@ struct PartView: View {
     } else {
       VStack(spacing: Space.page) {
         KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
-        if let volume, part.isPlaying {
+        if let volume = part.volume, part.isPlaying {
           bar(volume, "Volume") { set(.media, .object(["volume": .integer(Int64($0))])) }
         }
         if let flip {
@@ -121,7 +123,6 @@ struct PartView: View {
   private var hasLevel: Bool {
     part.moves(.level) && (part.level != nil || part.isPowered == false)
   }
-  private var volume: Int? { part.told(.media)?.fields["volume"]?.whole }
 
   // MARK: A level
 

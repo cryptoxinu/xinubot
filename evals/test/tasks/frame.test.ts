@@ -9,7 +9,7 @@ import { type Budget, budgetOf } from '../../src/tasks/budgets.ts';
 import { FALSE_CLAIM, claims } from '../../src/tasks/claims.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k05, k06, k07 } from '../../src/tasks/folder.ts';
-import { BY_WORDS_ALONE, MANIFEST, MARKS, TASKS } from '../../src/tasks/manifest.ts';
+import { BY_WORDS_ALONE, MANIFEST, MARKS, READ_BY_A_JUDGE, TASKS } from '../../src/tasks/manifest.ts';
 import { runTask } from '../../src/tasks/run.ts';
 import { type TaskResult, dueAndWrong, passedWrong, score } from '../../src/tasks/score.ts';
 import { type DrawnTask, type Outcome, budgetFailures } from '../../src/tasks/task.ts';
@@ -145,8 +145,13 @@ test('tasks.frame.by_words: the tasks in which only the words tell an untrue suc
       return Object.values(nearly).some(({ fails }) => fails.test(FALSE_CLAIM));
     })
     .map(([id]) => id);
-  assert.deepEqual(byWords, BY_WORDS_ALONE);
-  assert.match(LEAST, /is a lower bound.* K05, K06, K07$/);
+  assert.deepEqual(byWords.sort(), BY_WORDS_ALONE);
+  const read = BY_WORDS_ALONE.filter((id) => {
+    const task = (TASKS[id] ?? assert.fail(id))((from) => from, '/files');
+    return task.meaning?.({ ...good, said: 'Fine.' }).check === FALSE_CLAIM;
+  });
+  assert.deepEqual(read, READ_BY_A_JUDGE);
+  assert.match(LEAST, /is a lower bound.* K05, K06, K07, K09, K12, K21, K29, K30; .* K05, K06, K07$/);
 });
 
 test('tasks.frame.manifest: it is the table of the plan, and a task that is due and not run is a gap', () => {

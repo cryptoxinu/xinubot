@@ -26,7 +26,8 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
   return {
     name: 'capture',
     core: false,
-    requires: ['trackers'],
+    requires: [],
+    wants: ['trackers'],
     wire(h) {
       const talk = new CaptureTalk({ clock: h.clock, trackers: () => h.port('trackers') });
       // Behind the tasks (5), the model of a talk (10) and the reminders (20), before the house (40).

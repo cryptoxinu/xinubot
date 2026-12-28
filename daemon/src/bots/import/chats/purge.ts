@@ -169,12 +169,13 @@ export function chatPlace(o: {
     read: (refs) =>
       Promise.resolve(itemsOf(refs).map((item) => ({ item, text: item.preview, isShort: true }))),
     bars(t, refs, tombstoneId, digests) {
-      // Before the import is ended, as what it has brought by now stands in its rows.
-      const gone = [...goneWith(t, refs), ...goneIn(digests)];
+      // Before the import is ended, as what it has brought by now stands in its rows. A line that is done again says it by
+      // itself: an older database may not know that another import had brought the rest.
+      const gone = digests === null ? goneWith(t, refs) : goneIn(digests);
       if (gone.length > 0) putGone(t, tombstoneId, gone, o.now());
       const imports = refs.filter((ref) => ref.startsWith('imp_'));
       if (imports.length > 0) endReading(t, imports);
-      return digests.filter(isDigest);
+      return (digests ?? []).filter(isDigest);
     },
     barred: (r, tombstoneId) => digestsOf(goneBy(r, tombstoneId)),
     async remove(given, tombstoneId) {

@@ -6,6 +6,8 @@ export interface OldMessage {
   text: string;
   /** Null when the file does not say it. */
   at: number | null;
+  /** The same as the file writes it. Unlike `at` it hangs on no clock of this Mac, also where the file names no zone. */
+  on?: string;
 }
 /** One conversation, with only what the two have said to each other. */
 export interface OldChat {
@@ -56,6 +58,14 @@ export function momentOf(v: unknown): number | null {
   return Number.isFinite(at) && at >= EARLIEST && at < 8.64e15 ? Math.round(at) : null;
 }
 
+type Moment = Pick<OldMessage, 'at' | 'on'>;
+const NEVER: Moment = { at: null };
+/** The moment that is written there, or this other one. */
+function whenOf(v: unknown, other = NEVER): Moment {
+  const at = momentOf(v);
+  return at === null ? other : { at, on: String(v) };
+}
+
 /** The words of a message, and how many parts of it are none. */
 function wordsOf(v: unknown, depth = 0): { text: string; dropped: number } {
   if (typeof v === 'string') return { text: v, dropped: 0 };
@@ -80,10 +90,10 @@ function wordsOf(v: unknown, depth = 0): { text: string; dropped: number } {
 function messageOf(
   o: unknown,
   names: ReadonlySet<string>,
-  at: number | null = null,
+  other = NEVER,
 ): { said: OldMessage | null; dropped: number } | null {
   if (!isFields(o)) return null;
-  const when = momentOf(firstOf(o, WHEN)) ?? at;
+  const when = whenOf(firstOf(o, WHEN), other);
   // An envelope around the message itself.
   if (isFields(o['message']) && whoOf(o['message'], names) !== undefined)
     return messageOf(o['message'], names, when);
@@ -96,15 +106,15 @@ function messageOf(
   const more = dropped + calls + (Array.isArray(o['attachments']) ? o['attachments'].length : 0);
   return text.trim() === ''
     ? { said: null, dropped: Math.max(more, 1) }
-    : { said: { who, text: text.trim(), at: when }, dropped: more };
+    : { said: { who, text: text.trim(), ...when }, dropped: more };
 }
 
 const idOf = (o: Fields, names: readonly string[]): string | undefined => {
   const id = firstOf(o, names);
   return typeof id === 'string' || typeof id === 'number' ? String(id) : undefined;
 };
-function add(chat: OldChat, entry: unknown, names: ReadonlySet<string>, at: number | null = null): boolean {
-  const m = messageOf(entry, names, at);
+function add(chat: OldChat, entry: unknown, names: ReadonlySet<string>, other = NEVER): boolean {
+  const m = messageOf(entry, names, other);
   chat.dropped += m === null ? 1 : m.dropped;
   if (m?.said != null) chat.said.push(m.said);
   return m !== null;
@@ -117,8 +127,8 @@ function chatIn(o: unknown, names: ReadonlySet<string>): OldChat | null {
   if (all === undefined) return null;
   const id = idOf(o, ['id', 'uuid', ...CHAT_IDS]);
   const chat: OldChat = { ...(id === undefined ? {} : { id }), said: [], dropped: 0 };
-  const at = momentOf(firstOf(o, WHEN));
-  const known = all.map((m) => add(chat, m, names, at)).filter((is) => is).length;
+  const when = whenOf(firstOf(o, WHEN));
+  const known = all.map((m) => add(chat, m, names, when)).filter((is) => is).length;
   return all.length > 0 && known === 0 ? null : chat;
 }
 
@@ -200,11 +210,11 @@ const FENCE = /^ {0,3}(?:```|~~~)/;
 /** A transcript, with who speaks at the start of a line. */
 function inMarkdown(text: string, names: ReadonlySet<string>): OldChat[] | null {
   const chat: OldChat = { said: [], dropped: 0 };
-  let open: { who: Speaker | null; at: number | null; lines: string[] } | null = null;
+  let open: { who: Speaker | null; when: Moment; lines: string[] } | null = null;
   let isCode = false;
   const close = (): void => {
     const words = open?.lines.join('\n').trim() ?? '';
-    if (open?.who != null && words !== '') chat.said.push({ who: open.who, text: words, at: open.at });
+    if (open?.who != null && words !== '') chat.said.push({ who: open.who, text: words, ...open.when });
     else if (open?.who === null) chat.dropped++;
   };
   for (const line of text.split('\n')) {
@@ -219,7 +229,7 @@ function inMarkdown(text: string, names: ReadonlySet<string>): OldChat[] | null 
       continue;
     }
     close();
-    open = { who, at: momentOf(before ?? after), lines: [rest] };
+    open = { who, when: whenOf(before ?? after), lines: [rest] };
   }
   close();
   const speaks = (who: Speaker): boolean => chat.said.some((m) => m.who === who);

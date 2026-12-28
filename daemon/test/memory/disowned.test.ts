@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { item, namedIn, row } from '../support/capture-lab.ts';
+import { isOver, item, namedIn, row, settledIn } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
@@ -21,6 +21,8 @@ const FINDS: Record<string, JsonObject> = {
 const textOf = (seen: Seen): string => seen.blocks.map((b) => b.text ?? '').join('\n');
 const answers = (seen: Seen): Turn => {
   if (seen.model !== BACKGROUND) return says('Fine.');
+  const over = settledIn(textOf(seen), (_, words) => isOver(words));
+  if (over !== null) return says(JSON.stringify(over));
   const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(textOf(seen))?.[1] ?? '';
   const found = Object.entries(FINDS).flatMap(([words, i]) => (said.includes(words) ? [i] : []));
   return says(JSON.stringify({ items: namedIn(textOf(seen), found) }));

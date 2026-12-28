@@ -6,17 +6,17 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { NOTICE_RUNS, type Trigger, isNoticeRuns } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
-import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { Confirmed, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import { openKeys } from '../../scheduler/occurrences.ts';
 import { prefixOf } from '../../scheduler/triggers/kinds.ts';
 import { findWatched, placeOf } from '../../scheduler/triggers/rows.ts';
 import type { Store } from '../../store/index.ts';
 import type { GitHubClient } from './client.ts';
-import { type GitHubTurn, type githubConfirm, githubOpen, githubRecheck } from './confirm.ts';
+import { type GitHubTurn, firingOf, type githubConfirm, githubOpen, githubRecheck } from './confirm.ts';
 import { githubPoll } from './poll.ts';
 import type { GitHubDetails } from './reader.ts';
 import { type GitHubChoices, type GitHubSelection, githubSelection } from './selection.ts';
-import type { Open } from './watcher-state.ts';
+import { type Open, withdraw } from './watcher-state.ts';
 import { type GitHubLook, type GitHubWatch, githubCarry } from './watcher.ts';
 
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
@@ -70,7 +70,7 @@ const LEAST_READ_MS = 2000;
 
 interface GitHubSource extends TriggerSource<ByEvent> {
   poll(w: GitHubEventWatch, state: Json, signal: AbortSignal): Promise<GitHubLook>;
-  confirm(w: GitHubEventWatch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  confirm(w: GitHubEventWatch, keys: readonly string[], signal: AbortSignal): Promise<Confirmed>;
   recheck(r: Reader, w: GitHubEventWatch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
 }
 
@@ -254,7 +254,22 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
         const place = placeOf(w);
         const turn = turns.get(place) ?? {};
         turns.set(place, turn);
-        const found = await parts.confirm(client, credentials, watch, keys, position, parts.clock, turn);
+        const { clock } = parts;
+        const answer = await parts.confirm(client, credentials, watch, keys, position, clock, turn);
+        const { withdrawn, ...still } = answer;
+        const found: Confirmed =
+          withdrawn === undefined
+            ? still
+            : {
+                ...still,
+                learned: (state) => {
+                  const checkpoint = state as { position?: Json };
+                  return {
+                    ...checkpoint,
+                    position: withdraw(checkpoint.position ?? null, watch.account, withdrawn),
+                  };
+                },
+              };
         const ms = READ_UNTIL_MS - (parts.clock.elapsed() - began);
         if (parts.read === undefined || found.keys.length === 0 || ms < LEAST_READ_MS) return found;
         const as = await parts.read(client, credentials, watch, found.keys, ms);
@@ -262,6 +277,20 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
           ...{ spaces: [w.space], private: true, untrusted: true, privateSources: [watch.account] },
         };
         return { ...found, as, labels };
+      });
+    },
+    /** Made of the signed names and of numbers alone. */
+    names(_, w, keys) {
+      const signed = readable(w.trigger);
+      if (signed === null) return [];
+      const repos = Object.entries(signed.selection.repos);
+      return keys.flatMap((key) => {
+        const firing = firingOf(signed.account, key);
+        const name = repos.find(([, repo]) => repo.id === firing?.repo)?.[0];
+        if (firing === null || name === undefined) return [];
+        return firing.kind === 'run'
+          ? [`https://github.com/${name}/actions/runs/${firing.id}/attempts/${firing.attempt}`]
+          : [`https://github.com/${name}/pull/${firing.number}`];
       });
     },
     recheck(r, w, keys) {

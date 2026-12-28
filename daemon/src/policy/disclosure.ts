@@ -48,19 +48,28 @@ export function takesPrivate(c: Case): boolean {
   if (kind === 'send') return isFromElsewhere(c);
   return kind === 'other' && isOutward(c) && !isItsOwn(c);
 }
-const isOutward = (c: Case): boolean =>
-  mcpServer(c.a.tool) !== null ||
-  c.a.typed !== undefined ||
-  c.a.sink !== undefined ||
-  (c.account !== null && c.a.reach !== 'own' && c.a.store?.access !== 'only_owner');
+/**
+ * Whether anybody but the owner can read what comes of it. Who else reads the place and who is told of it are looked at
+ * apart: guests hear of an event in a calendar that nobody shares, and those who share a calendar see one without guests.
+ */
+const isOutward = ({ a, account, recipients }: Case): boolean =>
+  mcpServer(a.tool) !== null ||
+  a.typed !== undefined ||
+  a.sink !== undefined ||
+  recipients.length > 0 ||
+  a.audience !== undefined ||
+  (a.store !== undefined && a.store.access !== 'only_owner') ||
+  (account !== null && a.reach !== 'own');
 
 /**
- * Whether anything private here is from outside this conversation, the record of its reader and the everyday facts of
- * this space. Private content of which nobody said where it came from is.
+ * Whether anything private here is from outside this conversation, the record of its reader, the everyday facts of this
+ * space and the voice that a drafted message is written in. Private content of which nobody said where it came from is.
  */
 function isFromElsewhere({ a }: Case): boolean {
   const known = new Set([...(a.ownRecords ?? []), `memory:${a.run.space}`]);
   if (typeof a.destination === 'string') known.add(a.destination);
+  if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
+    known.add(`voice:${a.ownVoice}`);
   const { privateSources } = a.labels;
   return privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
 }

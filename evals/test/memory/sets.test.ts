@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { spoken } from '../../../daemon/src/memory/predicates.ts';
 import { Stems, isStop, wordsOf } from '../../../daemon/src/memory/retrieve/stems.ts';
 import { plain } from '../../../daemon/src/memory/tombstones.ts';
-import { keep, questions, said, scope, world } from '../../memory/lab.ts';
+import { ends, keep, questions, said, scope, world } from '../../memory/lab.ts';
 
 test('memory.sets: the sets have the sizes that the gate counts with', () => {
   const [w, q] = [world(), questions()];
@@ -23,6 +23,7 @@ test('memory.sets: the sets have the sizes that the gate counts with', () => {
   assert.equal(q.paraphrase.filter((p) => p.apart).length, 15);
   assert.equal(q.own_subject.openings.length * q.own_subject.subjects.length, 100);
   assert.equal(said().length, 20);
+  assert.deepEqual([ends().length, ends().filter((e) => e.over).length], [20, 7]);
   const { expected, chatter } = keep();
   assert.deepEqual([expected.length, chatter.length], [100, 100]);
   const things = [...expected, ...scope().things];

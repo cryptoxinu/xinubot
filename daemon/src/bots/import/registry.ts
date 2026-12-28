@@ -59,6 +59,8 @@ export interface Importers {
   /** Forgets what names the folder or the archive of an import that has been over for a day, whoever still wants it. */
   tidy(kind: ImportKind): void;
 }
+/** So often one that takes long begins without having come to an end or to a stop in good order. */
+const MOST_STARTS = 2;
 /** The reason of a signal that a stop of the program has aborted, and not the owner. */
 export const CLOSING = 'closing';
 declare module '../../host.ts' {
@@ -183,7 +185,7 @@ export class Imports implements Importers {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
-        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items'), report) AS report
+        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items', '$.starts'), report) AS report
          FROM imports WHERE id = ?`,
       )
       .get([id]);
@@ -310,6 +312,38 @@ export class Imports implements Importers {
     void this.go(id);
   }
 
+  /**
+   * Counts a start in the row, where a crash leaves it. What may have ended the program twice does not get a third try by
+   * itself: Xinu Bot would never come up again.
+   */
+  #begins(id: string, signal: AbortSignal): void {
+    const starts = this.#o.store().tx((t) =>
+      t
+        .prepare(
+          `UPDATE imports SET report = json_set(report, '$.starts', ifnull(report ->> '$.starts', 0) + 1)
+           WHERE id = ? AND state = 'reading' RETURNING report ->> '$.starts' AS starts`,
+        )
+        .get([id]),
+    );
+    if (Number(starts?.['starts'] ?? 0) <= MOST_STARTS || signal.aborted) return;
+    throw new XinuError(
+      'conflict',
+      'Xinu Bot has ended twice while it read this, so it does not go on with it by itself. Import it again to try once more',
+      { reason: 'ended_twice' },
+    );
+  }
+  /** A stop of the program in good order is no crash. */
+  #endsInOrder(id: string): void {
+    this.#o.store().tx((t) =>
+      t
+        .prepare(
+          `UPDATE imports SET report = json_set(report, '$.starts', (report ->> '$.starts') - 1)
+           WHERE id = ? AND state = 'reading' AND report ->> '$.starts' > 0`,
+        )
+        .run([id]),
+    );
+  }
+
   async #read(id: string, signal: AbortSignal): Promise<void> {
     const row = this.#o
       .store()
@@ -340,10 +374,11 @@ export class Imports implements Importers {
         throw new XinuError('unsupported', 'this version cannot import this any more');
       handed = await this.inputOf(id);
       if (handed === null) throw folderGone();
+      if (importer.isLong === true) this.#begins(id, signal);
       const { input, deviceId, more = {} } = handed;
       await importer.start(input, { importId: id, deviceId, more, report, signal });
     } catch (e) {
-      if (signal.reason === CLOSING) return;
+      if (signal.reason === CLOSING) return this.#endsInOrder(id);
       if (!(e instanceof XinuError)) this.#o.log().error('bots.import', e, { importId: id });
       // What it has asked for waits all the same, so its list stays.
       const items = this.#o.store().readTx((r) => savedOf(r, id).items);

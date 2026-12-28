@@ -1,6 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { readRun } from './rows.ts';
+import { PARKING, readRun } from './rows.ts';
 import { type Gen, LeaseLost, type Run } from './types.ts';
 
 /** `state_reason` of a run that was cancelled while it worked and has a moment to end. It survives a crash. */
@@ -33,7 +33,9 @@ export class Fence {
   run(t: Pick<Tx, 'prepare'>, id: string, gen: number, o: { ending?: true } = {}): Run {
     const run = readRun(t, id);
     const owner = t.prepare('SELECT lease_owner FROM runs WHERE id = ?').get([id])?.['lease_owner'];
-    if (run.state !== 'running' || run.generation !== gen || owner !== this.#e.self) throw new LeaseLost();
+    // One that is to be put down is still ours, for as long as its worker has something on its way.
+    const isOurs = owner === this.#e.self || (owner === PARKING && this.#e.workers.has(id));
+    if (run.state !== 'running' || run.generation !== gen || !isOurs) throw new LeaseLost();
     if (o.ending !== true && (cancelledBy(run) !== null || this.#e.workers.isStopped(id, gen)))
       throw new LeaseLost();
     return run;

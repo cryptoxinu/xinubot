@@ -17,22 +17,21 @@ test('notes.says_why: each operation answers with the one reason, and nothing is
     call('tool_search', { op: 'search', query: 'read my notes in the Notes app' }),
     notes('list', { text: 'packing list' }),
     notes('create', { title: 'Packing list', text: 'A tent.' }),
-    notes('append', { id: 'one', text: 'A stove.' }),
-    { events: [{ text: 'Notes lets no program in. Here is the text to save there.' }, { stop: 'end' }] },
+    { events: [{ text: 'I cannot write there yet. Here is the text to save.' }, { stop: 'end' }] },
   ]);
   const thread = await d.thread();
   assert.equal(await d.ask(thread, 'Put a packing list into Notes'), 'succeeded', d.lines.slice(-8).join(''));
   d.script.check();
   const [, found = '', ...answers] = d.script.seen.map(textOf);
-  assert.match(found, /Apple's Notes app: why notes there cannot be read or written/);
-  assert.equal(answers.length, 3);
+  assert.match(found, /Apple's Notes app: why notes there cannot be read or written yet/);
+  assert.equal(answers.length, 2);
   for (const said of answers) {
-    assert.match(said, /unsupported \(no_route\): Apple keeps your notes in iCloud/);
+    assert.match(said, /unsupported \(not_built\): I cannot read your notes yet\./);
     assert.match(said, /I can keep the note myself, or hand you the text to save in Notes\./);
   }
   assert.deepEqual(
     d.rows("SELECT tool, status FROM steps WHERE kind = 'tool' ORDER BY n").map((s) => Object.values(s)),
-    [['tool_search', 'done'], ...['notes', 'notes', 'notes'].map((tool) => [tool, 'failed'])],
+    [['tool_search', 'done'], ...['notes', 'notes'].map((tool) => [tool, 'failed'])],
   );
   assert.deepEqual(d.rows('SELECT id FROM actions'), [], 'no yes is asked for what cannot be done');
 });

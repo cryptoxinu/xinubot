@@ -20,10 +20,23 @@ function directoryGitHub(): Nameable {
   return { id: listedId(entry.id), name: entry.name, aliases: entry.aliases, kinds: [], available: true };
 }
 
-async function start(t: TestContext, ...answers: number[]) {
+/** `answers`: the owner of each sign-in that is looked up, 0 for one that ended. What else is read, GitHub gives or `refuses`. */
+async function start(t: TestContext, answers: number[] = [], refuses: readonly string[] = [], repos = 1) {
   const sent: Ask[] = [];
+  const reached: string[] = [];
   const http = {
     ask(q: Ask): Promise<Got> {
+      const { pathname } = q.url;
+      if (pathname !== '/user') {
+        reached.push(pathname);
+        const all = Array.from({ length: repos }, () => ({
+          full_name: 'sample/outside-text',
+          private: true,
+        }));
+        const body = Buffer.from(JSON.stringify(pathname === '/user/repos' ? all : []));
+        const isRefused = refuses.some((end) => pathname.endsWith(end));
+        return Promise.resolve({ status: isRefused ? 403 : 200, headers: {}, body });
+      }
       sent.push(q);
       const id = answers.shift();
       assert.ok(id !== undefined, 'unexpected request');
@@ -38,7 +51,7 @@ async function start(t: TestContext, ...answers: number[]) {
     },
   });
   const row = (id: string) => x.read((r) => rowOf(r, id));
-  return { x, row, sent };
+  return { x, row, sent, reached };
 }
 
 test('github.discovery: notices are off by default and never direct the owner to the MCP key', async (t) => {
@@ -67,6 +80,7 @@ test('github.discovery: only the full name offers the separate read-only key', a
   assert.equal(page.origin + page.pathname, 'https://github.com/settings/personal-access-tokens/new');
   assert.equal(page.searchParams.get('actions'), 'read');
   assert.equal(page.searchParams.get('pull_requests'), 'read');
+  assert.equal(page.searchParams.get('contents'), 'read');
   assert.deepEqual(faultsOf([service]), { faults: [], orphans: [] });
   const mcp = directoryGitHub();
   const [notices] = nameables([d]);
@@ -105,7 +119,7 @@ test('github.identity: no MCP or suite credential can be used, even with a token
 });
 
 test('github.identity: one owner read per sign-in, with a separate key and no provider text', async (t) => {
-  const { x, row, sent } = await start(t, 7, 7, 0);
+  const { x, row, sent } = await start(t, [7, 7, 0]);
   const { id } = await x.add(service);
   assert.equal(row(id).kind, service);
   await assert.rejects(x.check(id), refused('key_missing'));
@@ -136,7 +150,7 @@ test('github.identity: one owner read per sign-in, with a separate key and no pr
 });
 
 test('github.identity: a health check cannot switch the connected owner', async (t) => {
-  const { x, row } = await start(t, 7, 9);
+  const { x, row } = await start(t, [7, 9]);
   const { id } = await x.add(service);
   await x.enter(id, { token });
   await x.check(id);
@@ -146,7 +160,7 @@ test('github.identity: a health check cannot switch the connected owner', async 
 });
 
 test('github.identity: another owner gets a separate row only after the choice', async (t) => {
-  const { x, row, sent } = await start(t, 7, 9);
+  const { x, row, sent } = await start(t, [7, 9]);
   const { id } = await x.add(service);
   await x.enter(id, { token });
   await x.check(id);
@@ -160,4 +174,27 @@ test('github.identity: another owner gets a separate row only after the choice',
   assert.equal(row(id).config['ownerId'], 7);
   assert.equal(row(other.id).config['ownerId'], 9);
   assert.equal(sent.length, 2);
+});
+
+test('github.reach: the connection test reads one thing of each kind, and says in plain words what the token lacks', async (t) => {
+  const itemOf = async (...given: [string[]?, number?]) => {
+    const { x, reached } = await start(t, [7], ...given);
+    const { id } = await x.add(service);
+    await x.enter(id, { token });
+    const answer = await x.check(id);
+    assert.ok(answer.status === 'connected');
+    assert.ok(!x.written().includes('outside-text'));
+    return { item: answer.proof?.item, reached };
+  };
+  const all = await itemOf();
+  assert.equal(all.item, 'GitHub lets it read checks, pull requests and commits.');
+  const at = '/repos/sample/outside-text';
+  assert.deepEqual(all.reached, ['/user/repos', `${at}/actions/runs`, `${at}/pulls`, `${at}/commits`]);
+  assert.equal((await itemOf(['/commits'])).item, 'At GitHub, let its token read: Contents.');
+  // The longest line comes whole.
+  assert.equal(
+    (await itemOf(['/runs', '/pulls', '/commits'])).item,
+    'At GitHub, let its token read: Actions, Pull requests, Contents.',
+  );
+  assert.equal((await itemOf([], 0)).item, 'Its token shows no repository. Choose some for it at GitHub.');
 });

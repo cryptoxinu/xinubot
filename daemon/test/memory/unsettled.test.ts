@@ -50,12 +50,13 @@ test('unsettled.kinds: what waits for a yes and what may be over are marked, and
     s.writer = () => [role('chair', 'partner')];
     await s.say(s.chat({ labels: { untrusted: true } }), 'Ilse is chair now');
     const asks = "What is Ilse's role?";
-    assert.match(await given(s, asks), /not settled: "chair" since \S+ or "partner" since /);
+    assert.match(await given(s, asks), /not settled: "chair" said on \S+ .*?or "partner" said on /);
     const [card] = s.cards();
     await s.tap(card?.id ?? '', answer);
     const block = await given(s, asks);
     assert.doesNotMatch(block, MARK);
-    assert.ok(block.includes(answer === 'Replace' ? 'chair' : 'partner'));
+    assert.ok(block.includes(answer === 'Replace' ? '"chair"' : '"partner"'));
+    assert.equal(block.includes('earlier: "partner"'), answer === 'Replace');
   }
 
   const s = captureLab(t);

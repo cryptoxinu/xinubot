@@ -33,6 +33,7 @@ import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn }
 import { type OldFile, skillOf } from './convert/skill.ts';
 import type { PastedLine } from './pasted.ts';
 import { CLOSING, isReading } from './registry.ts';
+import type { Counted } from './chats/counted.ts';
 import { OldChats } from './chats/read.ts';
 import { ChatStore } from './chats/store.ts';
 import { Sealing } from './sealing.ts';
@@ -80,8 +81,8 @@ export interface RunMade {
   items: ReportItem[];
   partial: boolean;
   chats?: ChatSum;
-  /** The files with conversations that are not kept yet, each with how many it holds. */
-  counted?: ReadonlyMap<string, number>;
+  /** What there is of conversations in each file. */
+  counted?: Counted;
 }
 /** One thing that was known, and its place in the report. */
 interface Entry {
@@ -149,10 +150,10 @@ export class Run {
   }
 
   /**
-   * The old conversations alone, after the owner's tap (R-603). `counted`: how many each file had when the first import
-   * looked. Null: it did not write that down.
+   * The old conversations alone, after the owner's tap (R-603). `counted`: what the first import has seen of them, which
+   * is all that is kept.
    */
-  async conversations(counted: ReadonlyMap<string, number> | null): Promise<RunMade> {
+  async conversations(counted: Counted): Promise<RunMade> {
     const { files, bots } = sorted(this.#source.entries);
     const chats = this.#oldChats(bots, counted);
     try {
@@ -163,7 +164,13 @@ export class Run {
       return { items: chats.items, partial: true, chats: chats.whole() };
     }
   }
-  #oldChats(bots: readonly OldBot[], counted: ReadonlyMap<string, number> | null = null): OldChats {
+  /** The report of the same when nobody opens the folder any more: how far each file has come over. */
+  unread(counted: Counted, why: string): RunMade {
+    const chats = this.#oldChats([], counted);
+    chats.unread(why);
+    return { items: chats.items, partial: true, chats: chats.whole() };
+  }
+  #oldChats(bots: readonly OldBot[], counted: Counted | null = null): OldChats {
     const { store, clock, newId, indexer } = this.#p;
     const { space, importId, ownerZone } = this.#o;
     return new OldChats({

@@ -10,7 +10,7 @@ const MAX_DEPTH = 32;
 /** What the disk of a Mac takes for one name, and for a whole path with the folder that it goes into. */
 const [MAX_NAME, MAX_PATH] = [255, 700];
 /** Entries for folders count too. */
-const MAX_ENTRIES = COPY_LIMITS.files * 2;
+export const MAX_ENTRIES = COPY_LIMITS.files * 2;
 
 const refuse = (why: string, path?: string): never => {
   throw new XinuError('invalid_argument', why, path === undefined ? undefined : { path: path.slice(0, 200) });
@@ -70,7 +70,7 @@ async function unpacked(bytes: Buffer, entry: Packed, path: string): Promise<Uin
   }
 }
 
-function requireSound(path: string): void {
+export function requireSound(path: string): void {
   const parts = path.split('/');
   if (path.startsWith('/') || /^[a-z]:/i.test(path))
     refuse('a path in it does not begin in the archive', path);
@@ -84,7 +84,7 @@ function requireSound(path: string): void {
 }
 
 /** Every name of the archive, with the folders on the way to it. The disk of a Mac takes some different names for one. */
-class Names {
+export class Names {
   readonly #all = new Map<string, { name: string; isFile: boolean }>();
 
   take(path: string, isFile: boolean): void {

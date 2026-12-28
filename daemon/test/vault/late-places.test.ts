@@ -52,6 +52,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   record_history: ['before', 'after', 'evidence'],
   sheet_links: ['rel_path', 'place', 'columns'],
   sheet_base: ['key', 'data', 'was', 'sent', 'marks'],
+  system_versions: ['manifest', 'files', 'given'],
+  system_runs: ['as_of', 'because', 'rows', 'log'],
   entities: ['name', 'handles', 'card_names'],
   contacts_sent: ['handle'],
   contact_times: ['address'],
@@ -85,6 +87,7 @@ const HOME = 'read again out of its file in `home/`, in which the vault looks fo
 const FILE = 'names a file of the owner, which is still called so, until its Undo has ended';
 const SIGNED =
   'the owner signed it, so it stays word for word, and they are told where the value still stands';
+const PAPER = 'a price or an order on paper, checked by code against a short list, and no words of anybody';
 const TOOL = 'out of the table of the tool itself, and no words of anybody';
 /** Nothing is taken out of these, and why that is right. */
 const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -100,6 +103,12 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },
+  systems: { authority: SIGNED },
+  system_orders: {
+    ...{ intent: PAPER, instrument: PAPER, quantity: PAPER, limit_micro: PAPER, fill_micro: PAPER },
+    cost_micro: PAPER,
+  },
+  system_marks: { instrument: PAPER, micro: PAPER },
   sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },

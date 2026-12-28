@@ -172,8 +172,14 @@ extension Store {
     case .messageBlock(let change): try put(change, event, db)
     case .vaultSaved(let saved):
       if let message = saved.messageId { try show(saved.chip, in: message, db) }
-    case .vaultChanged(let change): try rename(change.chip.item, to: change.chip, db)
-    case .vaultRemoved(let gone): try rename(gone.item, to: nil, db)
+      try vaultChanged(db)
+    case .vaultChanged(let change):
+      try rename(change.chip.item, to: change.chip, db)
+      try vaultChanged(db)
+    case .vaultRemoved(let gone):
+      try rename(gone.item, to: nil, db)
+      try dropFromVault(gone.item, db)
+      try vaultChanged(db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -232,10 +238,6 @@ extension Store {
         try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [change.viewId])
         try db.execute(sql: "UPDATE link SET view_generation = view_generation + 1")
       }
-    case .vaultSaved, .vaultChanged: try vaultChanged(db)
-    case .vaultRemoved(let change):
-      try dropFromVault(change.item, db)
-      try vaultChanged(db)
     default: break
     }
   }

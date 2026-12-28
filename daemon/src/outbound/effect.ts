@@ -93,7 +93,9 @@ export function sendEffect(o: {
     async lookup(a) {
       const found = await senderOf(kindOf(a))?.readBack?.(a);
       // That a service does not show it is no proof that it did not take it.
-      return found === undefined || found === null ? 'unknown' : 'applied';
+      if (found === undefined || found === null) return 'unknown';
+      // By what the service calls it the owner can open it and take it back, as if the first answer had come.
+      return { state: 'applied', ref: found.ref };
     },
   };
 }

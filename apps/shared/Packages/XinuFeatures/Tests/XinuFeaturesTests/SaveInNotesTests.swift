@@ -1,9 +1,13 @@
+import Look
+import SwiftUI
 import Testing
+import XinuCards
+import XinuCardsTesting
 import XinuProtocol
 
 @testable import XinuFeatures
 
-/// "Save in Notes" hands the words of a bot to the share sheet (R-520). It sends nothing and keeps no record.
+/// "Save in Notes" hands the words of a bot to the share sheet (R-640). It sends nothing and keeps no record.
 @Suite struct SaveInNotesTests {
   private func message(
     _ role: MessageRecord.Role, _ blocks: [MessageBlock], guest: String? = nil
@@ -40,4 +44,54 @@ import XinuProtocol
     #expect(others(message(.owner, words)) == [.copy, .goOn, .save, .forget])
     #expect(others(message(.system, words)) == [.copy])
   }
+
+  // MARK: What is drawn
+
+  #if os(macOS)
+    private static let saves = "Save in Notes"
+
+    @MainActor private func isHeard(_ view: some View) -> Bool {
+      Heard(view).words.contains { $0.contains(Self.saves) }
+    }
+
+    @MainActor private func menu(_ message: MessageRecord) -> some View {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      return VStack { MessageMenu(message: message, stage: stage, quote: { _ in }) }
+    }
+
+    @MainActor @Test func theMenuOfAMessageOfABotHasIt() async throws {
+      let ofBot = Heard(menu(message(.bot, words)))
+      try await eventually("Save in Notes is in the menu: \(ofBot.all)") {
+        ofBot.words.contains { $0.contains(Self.saves) }
+      }
+      // The other acts are heard, so what is missing is not there.
+      let ofOwner = Heard(menu(message(.owner, words)))
+      try await eventually("the menu of the owner's words is read") {
+        ofOwner.words.contains { $0.contains("Copy") }
+      }
+      #expect(!ofOwner.words.contains { $0.contains(Self.saves) }, "\(ofOwner.all)")
+    }
+
+    @MainActor @Test func aTextCardHasItInItsMenuAndOnItsPage() async throws {
+      let samples = Samples()
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      func page(_ words: String) -> Heard {
+        Heard(
+          CardFrame(
+            card: samples.card(Samples.text(words)), status: CardStatus(state: .open),
+            bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage,
+            fullScreen: true))
+      }
+      let opened = page("A tent and a stove.")
+      try await eventually("Save in Notes is on the page: \(opened.all)") {
+        opened.words.contains { $0.contains(Self.saves) }
+      }
+      let empty = page(" \n")
+      try await eventually("the empty card is read") {
+        empty.words.contains { $0.contains("Nothing in it") }
+      }
+      #expect(!empty.words.contains { $0.contains(Self.saves) }, "\(empty.all)")
+      #expect(isHeard(VStack { TextModule.menu("A tent and a stove.") }))
+    }
+  #endif
 }

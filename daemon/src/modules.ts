@@ -41,9 +41,12 @@ import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { houseRulesModule } from './house/rules/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
+import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
+import { transcriptsModule } from './transcripts/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
@@ -63,6 +66,7 @@ import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { tasksModule } from './tasks/module.ts';
+import { taskRulesModule } from './tasks/rules/module.ts';
 import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
@@ -159,6 +163,8 @@ export const modules = (o: {
     // OpenAI's models on the owner's ChatGPT plan (L32), in the same lane.
     ...(o.waits === undefined ? [{ module: codexPlanModule({ folder: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
+    // What the owner has said of how a work is done, which holds without the part that learns it.
+    { module: taskRulesModule() },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.
@@ -178,9 +184,13 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: captureModule() }] : []),
     // Trackers that stay in step with a sheet that the owner keeps (L94).
     ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
+    // Systems that a bot builds, on paper alone: code with tests, whose steps the clock starts (L41a).
+    ...(o.waits === undefined ? [{ module: systemsModule({ dir: o.dir }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
+    ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
@@ -228,7 +238,13 @@ export const modules = (o: {
             }),
           },
           // Plug-ins of somebody else (L28b): their instructions alone are used, and nothing in them is run.
-          { module: extensionsModule({ folder: o.dir.root }), whenPaused: true as const },
+          {
+            module: extensionsModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
@@ -288,6 +304,8 @@ export const modules = (o: {
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
+          // What the owner says that his home does by itself (L92b).
+          { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
         ]

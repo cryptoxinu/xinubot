@@ -14,8 +14,9 @@ import { OLD_CHAT, fromEarlier, ownerAsksOfThePast } from '../../memory/old-chat
 import { placeOf } from '../../memory/place.ts';
 import { holdsSecret } from '../../memory/secrets.ts';
 import { predicateKey, predicateOf, short, slug, spoken } from '../../memory/predicates.ts';
-import { doubtOf } from '../../memory/retrieve/block.ts';
+import { MORE, doubtOf, earlierOf } from '../../memory/retrieve/block.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
+import { refsOf } from '../../memory/retrieve/together.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { RecallItem, RecallKind, SpaceContext } from '../../memory/types.ts';
 import type { Clock } from '../../ports.ts';
@@ -34,7 +35,7 @@ const MOST_NOTE = 1_500;
 export interface MemoryToolParts {
   clock: Clock;
   store: () => Store;
-  retriever: Pick<HybridRetriever, 'search' | 'itemsOf' | 'stems'>;
+  retriever: Pick<HybridRetriever, 'find' | 'itemsOf' | 'stems'>;
   ledger: Ledger;
   contextOf: (runId: string) => SpaceContext;
   labels: () => Pick<LabelStore, 'read'>;
@@ -109,7 +110,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
       const its = ownerZone(r);
       return { zone: its, past: ownerAsksOfThePast(r, ctx.runId, dayIn(clock.now(), its)) };
     });
-    const items = await o.retriever.search({
+    const { items, isCut } = await o.retriever.find({
       ...{ ctx: from, text: a.query, limit: a.limit ?? MOST_ITEMS, maxTokens: MOST_TOKENS, purpose: 'tool' },
       ...(a.kinds === undefined ? {} : { kinds: a.kinds }),
       // The end of that day.
@@ -119,7 +120,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
     });
     const outside = items.some((i) => i.origin === 'untrusted' || i.labels.untrusted);
     return answer(
-      { items: items.map((i) => shown(i, zone)) },
+      { items: items.map((i) => shown(i, zone)), ...(isCut ? { more: MORE } : {}) },
       items.reduce((l, i) => unionLabels(l, i.labels), ofMemory(ctx.space)),
       outside ? 'untrusted' : 'system',
     );
@@ -280,11 +281,14 @@ function shown(i: RecallItem, zone: string): JsonObject {
     ...(i.reason === undefined ? [] : [`, because ${i.reason}`]),
     ...(i.due === undefined ? [] : [`, due ${i.due}`]),
   ].join('');
+  const beside = refsOf(i).filter((ref) => ref !== i.ref);
   return {
     ...{ ref: i.ref, kind: i.kind },
+    ...(beside.length === 0 ? {} : { beside }),
     // Before the text, as in a block (rule 17).
     ...(i.unsettled === undefined ? {} : { unsettled: doubtOf(i.unsettled, zone) }),
     ...{ text: said, ...(isOld ? {} : { since: dayIn(i.validFrom, zone) }) },
+    ...(i.earlier === undefined ? {} : { earlier: earlierOf(i.earlier, zone) }),
     ...(i.validTo === undefined ? {} : { until: dayIn(i.validTo, zone) }),
     ...{ origin: i.origin, source: i.sourceId, knownTo: i.knownTo },
     ...(i.unsure === true ? { unsure: true } : {}),

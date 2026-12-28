@@ -78,5 +78,10 @@ export function patchWatched(
     ...[w.bot, w.slug, w.member],
   ]);
 }
+/** What was learned between two looks. A look that is at work is thereby one of an older state, and is taken once more. */
+export const patchState = (t: Tx, w: Place, state: Json): void =>
+  void t
+    .prepare('UPDATE watches SET state = ? WHERE bot = ? AND automation = ? AND member = ?')
+    .run([t.clean(JSON.stringify(state), null), w.bot, w.slug, w.member]);
 export const dropWatched = (t: Tx, id: AutomationId): void =>
   void t.prepare('DELETE FROM watches WHERE bot = ? AND automation = ?').run([id.bot, id.slug]);

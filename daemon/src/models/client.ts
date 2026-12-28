@@ -90,6 +90,8 @@ interface FallbackClientOptions {
   load: AdapterLoader;
   /** Counts what was taken out of a request, by kind. */
   redacted: (hits: RedactHit[]) => void;
+  /** The time that a provider gives with an answer over TLS, and when its request had left. */
+  dated?: (who: string, date: string | null, askedAt: number) => void;
 }
 
 export class FallbackClient implements ModelClient {
@@ -381,6 +383,7 @@ export class FallbackClient implements ModelClient {
     let call: WireCall | null = null;
     let ticket: Ticket | null = null;
     let finish: Finish | null = null;
+    let leftAt = began;
     const transport: Transport = new Transport({
       ...{ clock, baseUrl: profile.baseUrl, signal },
       ...(profile.socket === undefined ? {} : { socket: profile.socket }),
@@ -391,8 +394,13 @@ export class FallbackClient implements ModelClient {
         // The budget can take longer than everybody who waited for it.
         if (transport.signal.aborted) await settle();
       },
-      leaving: () => ticket?.check(),
+      leaving: () => {
+        ticket?.check();
+        leftAt = clock.now();
+      },
       onHeaders: (h) => {
+        if (profile.baseUrl.startsWith('https:'))
+          this.#o.dated?.(new URL(profile.baseUrl).hostname, h.get('date'), leftAt);
         const seen = quotaIn(h, clock.now());
         if (seen !== null && req.aside !== true) this.quota.set(profileKey(profile), seen);
       },

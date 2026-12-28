@@ -48,6 +48,13 @@ export function offerPlugIn(
 export function dropOffered(t: Tx, id: string, but = ''): void {
   t.prepare("DELETE FROM extensions WHERE id = ? AND digest <> ? AND state = 'offered'").run([id, but]);
 }
+export function dropVersion(t: Tx, p: Pick<PlugIn, 'id' | 'digest' | 'state'>): void {
+  t.prepare('DELETE FROM extensions WHERE id = ? AND digest = ? AND state = ?').run([
+    p.id,
+    p.digest,
+    p.state,
+  ]);
+}
 export function dropPlugIn(t: Tx, id: string): void {
   t.prepare('DELETE FROM extensions WHERE id = ?').run([id]);
 }

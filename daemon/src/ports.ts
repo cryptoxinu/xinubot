@@ -163,9 +163,10 @@ export interface PurgePlace {
   derived?(refs: string[]): Promise<{ items: PlaceItem[]; digests: string[] }>;
   /**
    * For rows that can come in once more from outside: keeps what may not, by where it came from, in the transaction that
-   * writes the tombstone. `digests` are those of a line that is done again. Gives the ones among them that it has kept.
+   * writes the tombstone. `digests` are those of a line that is done again, and null for a new purge: an older copy of
+   * the data knows less than the line does, so then the line alone counts. Gives the ones among them that it has kept.
    */
-  bars?(t: Tx, refs: string[], tombstoneId: string, digests: string[]): string[];
+  bars?(t: Tx, refs: string[], tombstoneId: string, digests: string[] | null): string[];
   /** The digests by which the line of the ledger says the same. */
   barred?(r: Pick<Tx, 'prepare'>, tombstoneId: string): string[];
   /**

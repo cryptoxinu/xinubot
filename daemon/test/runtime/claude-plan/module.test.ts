@@ -85,7 +85,9 @@ test('the module is non-core and needs the shared ports it reads', () => {
   const m = claudePlanModule();
   assert.equal(m.name, 'claude-plan');
   assert.equal(m.core, false);
-  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain', 'judging']);
+  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'judging']);
+  // Which model may do what stands with the models, a part that may be out (CHANGES 1361).
+  assert.deepEqual(m.wants, ['allowedChain']);
 });
 
 test('with no transport the lane maker refuses and the module is not ready', () => {

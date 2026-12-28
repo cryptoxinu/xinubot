@@ -9,6 +9,7 @@ import { FIRST_BOT } from '../policy/settings.ts';
 import type { Grants } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import { keepNumbers } from '../scheduler/tag.ts';
 import type { Tx } from '../store/index.ts';
 import type { idMaker } from '../ids.ts';
 import { readBot, withRights } from './bot-file.ts';
@@ -123,6 +124,7 @@ export class Ends {
         },
       );
     keepAutomationAudience(t, slug);
+    keepNumbers(t, slug, this.#o.clock.now());
     t.prepare('DELETE FROM automations WHERE bot = ?').run([slug]);
     for (const k of listeners.keys()) listeners.get(k)?.(t, { slug, spaces });
     return info;
