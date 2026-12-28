@@ -465,6 +465,8 @@ private struct DraftEditor: View {
   }
 
   private func save() {
+    typing.submitting(rev: model.draft.rev)
+    if case .x = model.draft.target, !isChanged || typing.now.text.isEmpty { return }
     var fields: JSONObject = [
       "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
     ]
@@ -475,7 +477,6 @@ private struct DraftEditor: View {
       fields["target"] = value
       if let mail, mail.replyTo == nil { fields["subject"] = .string(typing.now.subject) }
     }
-    typing.submitting(rev: model.draft.rev)
     context.perform(model.card.answer("edit", fields))
   }
 }

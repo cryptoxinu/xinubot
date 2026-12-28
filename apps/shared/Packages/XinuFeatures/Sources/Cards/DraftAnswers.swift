@@ -1,6 +1,7 @@
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuVerify
 
 /// What the owner can say about a draft with one tap: who somebody is, and whether two addresses are one person. Code
 /// has picked an answer already, so nothing waits for either.
@@ -113,8 +114,11 @@ struct DraftTyping: Equatable {
 
   private var submitted: Submission?
   private var revision: Int
+  private let isX: Bool
 
   mutating func submitting(rev: Int) {
+    // Save the same bytes as the daemon. Trimming alone need not produce a new card.
+    if isX { now.text = cutEnds(now.text) }
     // A spelling change alone produces no new revision on the daemon.
     for field in [\Fields.to, \Fields.copies, \Fields.hidden] {
       if Self.readers(now[keyPath: field]) == Self.list(card[keyPath: field]) {
@@ -137,6 +141,7 @@ struct DraftTyping: Equatable {
 
   init(_ draft: DraftCard) {
     revision = draft.rev
+    if case .x = draft.target { isX = true } else { isX = false }
     now = Fields(draft)
     card = now
     files = Addressed(draft.target).attachments
