@@ -452,13 +452,27 @@ final class TestWindow {
       guard let height = talk.documentView?.frame.height else { return false }
       return height + talk.contentInsets.bottom - talk.documentVisibleRect.maxY >= 12 * step
     }
-    for _ in 0..<60 where !awayFromEnd() {
+    // A talk that still follows its end can take the move back on a later frame. Stop driving
+    // the scroll and require it to stay put, still twelve steps away, for the full 300 ms.
+    var departure: (top: CGFloat, since: ContinuousClock.Instant)?
+    var stays = false
+    for _ in 0..<120 {
       let top = talk.contentView.bounds.minY
-      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
-      talk.reflectScrolledClipView(talk.contentView)
+      if !awayFromEnd() {
+        departure = nil
+        talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
+        talk.reflectScrolledClipView(talk.contentView)
+      } else if let departure, abs(top - departure.top) < 2 {
+        if ContinuousClock.now - departure.since >= .milliseconds(300) {
+          stays = true
+          break
+        }
+      } else {
+        departure = (top, .now)
+      }
       try await app.settle(.milliseconds(16))
     }
-    try #require(awayFromEnd(), "the talk never lets go of its end")
+    try #require(stays && awayFromEnd(), "the talk never lets go of its end")
   }
 
   /// Scrolls up until older words came in a few times. At each look the words have gone as far as the scroll, or have
@@ -514,11 +528,14 @@ final class TestWindow {
     }
     let before = length()
     try #require(before > 0)
+    // Keep the last reading from before the insertion. On the first frame with the new
+    // height, go straight to Home while the page can still have a correction pending.
+    var last: Int?
     for _ in 0..<120 where length() < before + 1000 {
+      last = first()
       try await go(to: max(0, talk.contentView.bounds.minY - 60))
     }
-    try await app.settle()
-    let read = try #require(first())
+    let read = try #require(last)
     let pages = Int(((length() - before) / before).rounded())
     #expect(pages > 0, "no page came from \(before) to \(length()), first visible \(read)")
     try await go(to: -talk.contentInsets.top)

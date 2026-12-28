@@ -102,6 +102,33 @@ import XinuCardsTesting
 
   @MainActor private final class Told { var times = 0 }
 
+  /// A row can report its new height between touch-down and the first movement of the finger.
+  @Test func aRowCallbackAtTouchDownCannotMoveTheTalk() {
+    let rows = RowsInView()
+    let told = Told()
+    var place = KeptPlace()
+    let before = KeptPlace.Look(y: 700, length: 4000)
+    let grown = KeptPlace.Look(y: 700, length: 7900)
+    let landed = KeptPlace.Look(y: 4600, length: 7900)
+    _ = place.move(before, before, oldest: "m2", isAtEnd: false)
+    _ = place.move(before, grown, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    _ = place.move(grown, landed, oldest: "m1", isAtEnd: false, isRunning: true)
+    rows.offset = landed.y
+    #expect(place.row?.id == "read")
+    rows.watch("read") {
+      told.times += 1
+      if let now = rows.settled("read") { #expect(place.correct(now) == nil) }
+    }
+    defer { rows.unwatch() }
+    #expect(place.endCoasting(atRest: false) == nil)
+    rows.moved("read", to: .init(top: 134, bottom: 234, at: 4734))
+    #expect(told.times == 1)
+    #expect(place.row == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
   /// A page can replace the first date and recycle the old rows before the scroll view reports its new size.
   @Test func aPageUsesTheLayoutFromBeforeTheRowsWereRecycled() {
     let rows = RowsInView()

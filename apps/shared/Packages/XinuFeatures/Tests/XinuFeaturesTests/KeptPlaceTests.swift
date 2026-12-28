@@ -89,6 +89,51 @@ import XinuProtocol
       #expect(moves([(Self.grown, "m1"), (partway, "m1"), (Self.landed, "m1")]) == [4600, 4600, nil])
     }
 
+    @Test func aStepAsTheSecondPageArrivesCountsOnce() {
+      var place = KeptPlace()
+      _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+      let first = KeptPlace.Look(y: 700, length: 7900)
+      let next = place.move(Self.before, first, oldest: "m2", isAtEnd: false) {
+        KeptPlace.Row(id: "read", at: 800)
+      }
+      #expect(next == 4600)
+      let second = KeptPlace.Look(y: 756, length: 10_900)
+      let both = place.move(first, second, oldest: "m1", isAtEnd: false) {
+        KeptPlace.Row(id: "other", at: 780)
+      }
+      #expect(both == 7600)
+      let landed = KeptPlace.Look(y: 7600, length: 10_900)
+      #expect(place.move(second, landed, oldest: "m1", isAtEnd: false) == nil)
+      #expect(place.row?.id == "read")
+      #expect(place.correct(.init(id: "read", at: 7700)) == nil)
+    }
+
+    @Test(arguments: [1, -1] as [CGFloat])
+    func aPartialCorrectionKeepsTheLineForAnotherMeasurement(direction: CGFloat) {
+      var place = KeptPlace()
+      _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+      _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false) {
+        KeptPlace.Row(id: "read", at: 800)
+      }
+      _ = place.move(Self.grown, Self.landed, oldest: "m1", isAtEnd: false)
+      let measured = KeptPlace.Row(id: "read", at: 4710 + direction * 34)
+      #expect(place.correct(measured) == direction * 34)
+      let part = KeptPlace.Look(y: 4600 + direction * 10, length: 7900)
+      let next = place.move(Self.landed, part, oldest: "m1", isAtEnd: false)
+      #expect(next == part.y + direction * 24)
+      #expect(place.row?.id == "read")
+      #expect(place.correct(measured) == nil)
+      let revised = KeptPlace.Row(id: "read", at: measured.at + direction * 6)
+      #expect(place.correct(revised) == direction * 30)
+      let landed = KeptPlace.Look(y: part.y + direction * 30, length: 7900)
+      #expect(place.move(part, landed, oldest: "m1", isAtEnd: false) == nil)
+      #expect(place.correct(revised) == nil)
+      #expect(place.correct(.init(id: "read", at: revised.at - 4)) == -4)
+      let top = KeptPlace.Look(y: 0, length: 7900)
+      #expect(place.move(landed, top, oldest: "m1", isAtEnd: false) == nil)
+      #expect(place.row == nil)
+    }
+
     /// The first measurement and its correction can both precede the final layout of a long answer.
     @Test func aSecondMeasurementKeepsTheSameLineUntilTheReaderMoves() {
       var place = KeptPlace()
@@ -140,6 +185,20 @@ import XinuProtocol
   }
 
   private static let coasted = KeptPlace.Look(y: 4553, length: 7900)
+
+  @Test func touchDownCancelsAnUnfinishedPageMove() {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+    _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    #expect(place.owed > 0)
+    #expect(place.endCoasting(atRest: false) == nil)
+    #expect(place.owed == 0)
+    #expect(place.row == nil)
+    let next = place.move(Self.grown, Self.grown, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(next == nil)
+  }
 
   @Test func aCorrectionThatACoastingTalkSwallowedIsAskedForAgain() {
     var place = Self.coasting()
