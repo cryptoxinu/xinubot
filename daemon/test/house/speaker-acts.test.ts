@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { HouseActAnswer } from '@xinu/proto';
 import { FakeHousehold } from '../../../fakes/house/index.ts';
-import { ByNear } from '../../src/house/near-way.ts';
-import { settle } from '../support/fake-clock.ts';
+import { FakeClock, settle } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, pair, withHouse } from './support/with-daemon.ts';
@@ -25,16 +24,16 @@ for (const result of ['confirmed', 'refused', 'no_answer'] as const)
     const [part] = now(d).parts;
     assert.ok(part);
 
-    // Hold the reply from the simulated speaker across the usual three-second wait. In the last case
-    // even the speaker's six seconds run out before its reply arrives.
-    const ask = ByNear.prototype.ask;
-    t.mock.method(ByNear.prototype, 'ask', async function (this: ByNear, ...args: Parameters<typeof ask>) {
-      const reply = await ask.call(this, ...args);
-      if (args[2] === 'act') {
-        await d.waited(4_000);
-        await settle();
-        if (result === 'no_answer') await d.waited(2_100);
-      }
+    // The route and act arm their timers before the maker is asked. Give the speaker its own real
+    // timers for checking a skip, then deliver the answer after four seconds or after the act expired.
+    const accounts = d.host.port('house').accounts ?? assert.fail('no maker accounts');
+    const send = accounts.act.bind(accounts);
+    const clock = new FakeClock();
+    const timers = t.mock.method(d.host.clock, 'setTimer', clock.setTimer.bind(clock));
+    t.mock.method(accounts, 'act', async (...args: Parameters<typeof send>) => {
+      timers.mock.restore();
+      const reply = await send(...args);
+      await clock.advance(result === 'no_answer' ? 6_100 : 4_000);
       return reply;
     });
     const tap = { clientOpId: randomUUID(), part: part.id, ability: 'media', value: 'next' };
