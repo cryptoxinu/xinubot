@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Content } from '../../src/export/gather.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { says, withPaired } from '../support/strangers.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
@@ -37,6 +37,14 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
     tx.updateCard(f, { body: form });
     return [q, f];
   });
+  await other.resume(after);
+  for (const id of ids) await d.phone.change('POST', `/cards/${id}/seen`);
+  await until(() => other.frames('card.seen').length === ids.length, 'both seen cards');
+  const seen = JSON.stringify(other.frames('card.seen'));
+  for (const id of ids) assert.ok(seen.includes(id));
+  assert.ok(seen.includes('Before ') && seen.includes(' after'));
+  assert.ok(!seen.includes('Juniper') && !seen.includes('Spruce'));
+  other.drop();
   const read = async (device: ScriptedDevice) => {
     const snapshot = await device.snapshot();
     const history = await device.call('GET', `/threads/${threadId}/events`);
@@ -54,6 +62,7 @@ test('daemon.vault_cards: legacy answers and form chips follow the device in his
   };
   const owner = await read(d.phone);
   const guest = await read(other);
+  for (const part of [...owner.slice(0, 2), ...guest.slice(0, 2)]) assert.ok(part.includes('card.seen'));
   for (const part of owner) assert.ok(part.includes(answer));
   for (const part of owner.slice(0, 4)) assert.ok(part.includes(saved.title));
   for (const part of guest.slice(0, 4)) {
