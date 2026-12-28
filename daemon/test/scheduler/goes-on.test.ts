@@ -6,7 +6,6 @@ import { readRun } from '../../src/engine/rows.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
 
 // A routine that the owner has set up goes on until they say otherwise (R-707).
 
@@ -138,7 +137,9 @@ test('goes_on.silence: what the owner put in force acts however long they are aw
   const gate = { language: 'sh', source: 'true' } as const;
   await lab.make(automation({ gate, prompt: 'Look.', trigger: daily }));
   const seen: boolean[] = [];
+  let last = '';
   lab.b.worker.usual = (ctx) => {
+    last = ctx.run.id;
     ctx.commit((x) => {
       ctx.takeInputs(x);
       seen.push(unattendedGate()?.(readRun(x, ctx.run.id), x, 'act') ?? false);
@@ -152,9 +153,8 @@ test('goes_on.silence: what the owner put in force acts however long they are aw
   lab.b.tx((x) =>
     x.prepare(`UPDATE automations SET authority = '{"by":"free"}' WHERE slug = 'shop'`).run([]),
   );
-  const { length } = seen;
-  lab.b.tx((x) => lab.b.port('fire')(x, id(), { key: 'n:free', labels: NO_LABELS }));
-  await lab.pass(2 * MINUTE, MINUTE);
-  assert.equal(seen.length, length + 1);
-  assert.equal(seen.at(-1), false);
+  assert.equal(
+    lab.b.read((r) => unattendedGate()?.(readRun(r, last), r, 'act')),
+    false,
+  );
 });

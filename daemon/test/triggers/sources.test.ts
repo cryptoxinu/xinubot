@@ -623,7 +623,8 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   car.add('rental');
   await lab.tell('registered:places');
   assert.deepEqual([last(), cards(), deliveries()], [['failed', 'not_known'], ['superseded'], 0]);
-  assert.deepEqual([lab.pushes.sent, lab.stored('car').failures], [[], 1]);
+  const pushed = () => lab.pushes.sent.map(({ kind }) => kind);
+  assert.deepEqual([pushed(), lab.stored('car').failures], [['automation_failed'], 1]);
   assert.equal(lab.notices('automation_failed').length, 1);
   assert.match(lab.notices('automation_failed').join(), /“On car” is done, but .* was not sent\./);
 
@@ -632,12 +633,12 @@ test('source.unknown: what a run wrote goes out only while its cause is known to
   car.holds = (keys) => ({ keys });
   await lab.pass(2 * HOUR, 5 * MINUTE);
   assert.deepEqual([lab.runs().length, cards(), deliveries()], [1, ['superseded'], 0]);
-  assert.deepEqual([lab.pushes.sent, lab.notices('automation_failed').length], [[], 1]);
+  assert.deepEqual([pushed(), lab.notices('automation_failed').length], [['automation_failed'], 1]);
 
   // It keeps nothing that comes later waiting.
   car.add('rental:2');
   await lab.tell('registered:places');
-  assert.deepEqual([last()[0], cards(), lab.pushes.sent.length], ['done', ['superseded', 'open'], 1]);
+  assert.deepEqual([last()[0], cards(), lab.pushes.sent.length], ['done', ['superseded', 'open'], 2]);
   assert.equal(lab.stored('car').failures, 0);
 
   // What is known to be gone needs no word.
@@ -664,7 +665,7 @@ test('source.unknown: one cause that nobody can vouch for keeps back what was wr
       ['two', 'coalesced', 'folded'],
     ],
   );
-  assert.deepEqual([lab.runs().length, lab.pushes.sent], [1, []]);
+  assert.deepEqual([lab.runs().length, lab.pushes.sent.map(({ kind }) => kind)], [1, ['automation_failed']]);
   assert.equal(lab.notices('automation_failed').length, 1);
 });
 

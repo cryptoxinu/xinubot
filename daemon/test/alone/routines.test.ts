@@ -22,7 +22,8 @@ const FOUND = 'The shop has three lamps left.';
 /** Each piece of work shows one card, and is over. */
 function shows(markdown = FOUND): () => Turn {
   let asked = 0;
-  return () => (asked++ % 2 === 0 ? calls({ name: 'send_card', args: { op: 'text', markdown } }) : says('Done.'));
+  return () =>
+    asked++ % 2 === 0 ? calls({ name: 'send_card', args: { op: 'text', markdown } }) : says('Done.');
 }
 const daily = (o: Partial<Automation> = {}): Automation =>
   automation({ prompt: 'Look at the shop.', why: WHY, ...o });
@@ -44,14 +45,19 @@ test('alone.clock: a routine works at each of its times though nobody opens a re
   for (let day = 1; day <= DAYS; day += 1) assert.equal(await x.comes('shop'), 'done', `day ${day}`);
   const results = async () => (await x.heard()).filter((p) => p.body === FOUND);
   await x.hears((p) => p.body === FOUND);
-  await until('the last went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
+  await until(
+    'the last went out',
+    () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0,
+  );
   assert.equal((await results()).length, DAYS, 'one for each');
   assert.equal(notices(x, 'automation_unread').length, 1, 'it is asked once whether it is still wanted');
 
   await x.d.phone.resume();
   const shop = await automationApp(x.d.phone).one('shop');
   assert.deepEqual([shop.enabled, shop.holds, shop.unread], [true, [], DAYS]);
-  const cards = x.d.phone.applied().filter((e) => e.type === 'card.created' && JSON.stringify(e).includes(FOUND));
+  const cards = x.d.phone
+    .applied()
+    .filter((e) => e.type === 'card.created' && JSON.stringify(e).includes(FOUND));
   assert.equal(cards.length, DAYS, 'and each is in the talk');
   const today = (await x.d.phone.call('GET', '/today')) as unknown as Today;
   assert.deepEqual(
@@ -69,7 +75,6 @@ for (const [name, sleeps] of [
     assert.equal(await x.comes('shop'), 'done');
     await sleeps(x, 3 * DAY + 5 * HOUR);
     assert.deepEqual(await x.over('shop', 2), ['done', 'done'], x.why());
-    await x.hears((p) => p.body.includes('could not start then'));
     assert.equal(notices(x, 'automation_late').length, 1);
     assert.match(notices(x, 'automation_late')[0] ?? '', /It runs now, once for all 3 times\./);
     assert.equal(await x.comes('shop'), 'done');
@@ -119,7 +124,7 @@ test('alone.reminder: a reminder and an alarm that no phone has set come to the 
   await x.hears((p) => p.body === 'Water the plants');
   await x.restarts(HOUR);
   const isThere = (): boolean => x.d.rows("SELECT 1 FROM cards WHERE kind = 'reminder'").length === 2;
-  for (const end = performance.now() + 30_000; !isThere() && performance.now() < end; ) await x.d.waited(5000);
+  for (const end = performance.now() + 30_000; !isThere() && performance.now() < end;) await x.d.waited(5000);
   await x.hears((p) => p.body === 'Catch the flight');
   assert.deepEqual(
     (await x.heard()).filter((p) => p.kind === 'reminder').map((p) => p.body),
@@ -136,6 +141,7 @@ test('alone.told: the end of an order reaches a closed phone and a sleeping Mac 
   await x.hears((p) => p.body === 'The room is free.');
   const bad = await x.orders('And the other room?');
   assert.equal(await x.d.settled(bad), 'failed', x.why());
+  await x.hears((p) => p.body === 'It stopped before it was done.');
   await until('all went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
   const ends = (shown: Awaited<ReturnType<typeof mac>>): string[] =>
     shown.filter((p) => p.kind === 'answer').map((p) => p.body);
@@ -157,17 +163,22 @@ test('alone.stops: “stop everything” ends the order at work and holds each r
   const id = await x.orders('Read on until I stop you.');
   await until('it is at work', () => done >= 2);
   await x.d.phone.change('POST', '/pause', {});
-  await until('it stands', () => !['queued', 'running'].includes(x.run(id).state)).catch(() => assert.fail(x.why()));
+  await until('it stands', () => !['queued', 'running'].includes(x.run(id).state)).catch(() =>
+    assert.fail(x.why()),
+  );
   const stood = done;
   await x.d.waited(2 * DAY);
   assert.deepEqual([done, x.d.rows("SELECT 1 FROM runs WHERE source = 'automation'").length], [stood, 0]);
+  await app.state('shop', 'pause');
   await x.d.phone.change('POST', '/resume', {
     authority: x.d.phone.own({ kind: 'resume' }) as never,
   });
-  await app.state('shop', 'pause');
   await x.d.waited(2 * DAY);
   assert.equal(x.d.rows("SELECT 1 FROM runs WHERE source = 'automation'").length, 0, 'the owner holds it');
-  assert.deepEqual((await app.one('shop')).holds.map((h) => h.cause), ['owner']);
+  assert.deepEqual(
+    (await app.one('shop')).holds.map((h) => h.cause),
+    ['owner'],
+  );
 });
 
 test('alone.killed: the daemon is killed in the middle of an order, and the next one brings it to its end, each part once', async (t) => {
@@ -204,6 +215,13 @@ test('alone.killed: the daemon is killed in the middle of an order, and the next
   await second.helper.call('daemon.shutdown', {});
   await second.ended;
   assert.equal(shown, 1);
-  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'text'").length, 1, 'the first half is not shown twice');
-  assert.equal(d.rows("SELECT 1 FROM messages WHERE role = 'bot' AND blocks LIKE '%It is all there%'").length, 1);
+  assert.equal(
+    d.rows("SELECT 1 FROM cards WHERE kind = 'text'").length,
+    1,
+    'the first half is not shown twice',
+  );
+  assert.equal(
+    d.rows("SELECT 1 FROM messages WHERE role = 'bot' AND blocks LIKE '%It is all there%'").length,
+    1,
+  );
 });

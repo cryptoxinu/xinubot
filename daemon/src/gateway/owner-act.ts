@@ -37,8 +37,7 @@ export function lastOwnerAct(r: Pick<Tx, 'prepare'>): number | null {
 export function ownerActed(t: Tx, deviceId: string, now: number): void {
   const last = lastOwnerAct(t);
   t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([now, deviceId]);
-  if (last !== null && now - last >= AWAY_MS && isInHand(t, deviceId))
-    backs.get('back')?.(t, last);
+  if (last !== null && now - last >= AWAY_MS && isInHand(t, deviceId)) backs.get('back')?.(t, last);
 }
 
 /**
