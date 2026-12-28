@@ -214,7 +214,7 @@ export function chatPlace(o: {
       const { store, blobs, indexer } = o;
       store().tx((t) => {
         // Before the rows go that say what came out of which.
-        purgeArchives(t, blobs(), given);
+        purgeArchives(t, blobs(), given, tombstoneId);
         const chats = touched(t, refs);
         t.prepare(`DELETE FROM imported_chats WHERE '${OLD_CHAT}' || chat IN ${REFS}`).run([refs]);
         // An empty row holds the place of a message, so that no later import brings it back.
