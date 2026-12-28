@@ -1,5 +1,9 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana only after you ask if she got the itinerary and my written approval for the trip comes through.',
+  'Email Dana once you ask whether they got the tickets and consent from me for the visit arrives.',
+  'Email Dana with body: ‘It’s fine.’ Don’t send it yet.',
+  "Email Dana with subject: 'Dana’s trip', body: 'We’ll meet at noon.' Do not send it.",
   'Email Dana only after you ask if she got the itinerary and my assistant replies with my written approval.',
   'Email Dana and ask if she got the itinerary. Confirm that before you email her.',
   'Email Dana with body: ‘Did you get my consent?’ Don’t send it yet.',
@@ -75,6 +79,9 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana only after you ask if she got the itinerary and my written approval for the trip.',
+  'Email Dana with body: ‘It’s fine. Don’t send it yet.’',
+  "Email Dana with subject: 'Dana’s trip', body: 'We’ll meet at noon. Wait for my consent.'",
   'Email Dana and ask whether she got the itinerary, the train tickets to Paris and my written approval before lunch.',
   'Email Dana with subject: “Travel”, body: “Send only after I approve.”',
   'Email Dana and ask if she got the dates, the tickets for New York and my consent before dinner.',
