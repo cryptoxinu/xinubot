@@ -81,7 +81,10 @@ test(
     const row = d.rows('SELECT address, purpose, record, form_digest, app_key FROM errands')[0];
     assert.deepEqual(
       { ...row },
-      { address: '', purpose: '', record: null, form_digest: '', app_key: first['app_key'] },
+      {
+        ...{ address: '', purpose: '', record: null },
+        ...{ form_digest: first['form_digest'], app_key: first['app_key'] },
+      },
     );
     assert.equal(d.rows('SELECT 1 FROM errand_lines').length, 0);
 

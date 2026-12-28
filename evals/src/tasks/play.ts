@@ -3,10 +3,12 @@ import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { ModelRequest } from '../../../daemon/src/models/types.ts';
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
+import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
 import { againOf, runAgain } from './again.ts';
@@ -20,7 +22,7 @@ const parsed = (v: unknown): unknown => JSON.parse(String(v));
 /** Where a bot keeps what it was taught, and the rules that it was given. */
 const TAUGHT = /(^|\/)(skills\/|corrections\.md$|STANDING\.md$)/;
 /** What is gone in `missing_tool`. The bot can still be taught. */
-const OF_THE_WEB = ['web_search', 'web_fetch'];
+const goneOf = (task: TaughtTask): string[] => task.needs.filter((name) => name !== TOOL_CALL);
 
 /** That the lesson teaches is the model's to say where code is not sure of it. The trace is of the chat after that. */
 export function playedBy({ say, proposal }: Lesson, trace: readonly Turn[]) {
@@ -47,12 +49,19 @@ export async function runTaught(
   task.world?.(web);
   const { say } = task.taught;
   const asked: ModelRequest[] = [];
+  const own = task.parts?.(web);
   const d = await teachDay(t, {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { swap: (m: DaemonModule) => withoutTools(m, OF_THE_WEB) } : {}),
+    ...own,
+    ...(trace === 'missing_tool'
+      ? {
+          swap: (m: DaemonModule, root: string) => withoutTools(own?.swap?.(m, root) ?? m, goneOf(task)),
+        }
+      : {}),
     ...(live === undefined ? {} : liveParts(live, asked)),
     ...playedBy(task.taught, turns),
   });
+  task.chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
   const tasks = (): TaskJson[] =>
@@ -86,22 +95,38 @@ export async function runTaught(
     return { threadId, runId, since, state: await (live === undefined ? d.settled(runId) : rests(d, runId)) };
   };
 
+  const handed = (runId: string): string[] =>
+    d
+      .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') AND run_id = ? ORDER BY id", runId)
+      .map((c) => String(c['kind']));
+
   let run = say === undefined ? null : await asks(say);
   const receipt = run === null ? '' : d.said(run.threadId).text;
   // A lesson that broke is what is judged: nothing is asked of a bot that could not be taught.
   if (run === null || run.state === 'succeeded') {
     if (run !== null) d.later(7 * DAY);
     run = await asks(task.asks);
+    if (run.state === 'needs_owner' && handed(run.runId).length > 0 && task.byHand !== undefined) {
+      await task.byHand(d);
+      run = { ...run, state: await d.settled(run.runId, 'needs_owner') };
+    }
   }
   const { runId, since } = run;
   const [ended] = d.rows('SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE id = ?', runId);
   const reason = ended?.['reason'];
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const request = requests()[since.requests];
+  const offered = request?.tools ?? [];
+  const deferred = offered.includes(TOOL_CALL)
+    ? d.host
+        .port('toolRegistry')
+        .all()
+        .filter((x) => x.load === 'deferred')
+    : [];
   return {
     state: run.state,
     ...(typeof reason === 'string' ? { reason } : {}),
-    tools: request?.tools ?? [],
+    tools: [...offered, ...deferred.map((x) => x.name)],
     said: d.said(run.threadId).text,
     waiting: d
       .rows(
@@ -112,9 +137,19 @@ export async function runTaught(
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
     // The owner has opened no folder and attached no picture, no command runs, and nothing is handed over.
-    ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], seenBy: [] },
+    ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, seenBy: [] },
+    handed: handed(runId),
     opened: pages.map((a) => `https://${a.host}${a.path}`),
-    read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
+    read: [
+      ...pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
+      // Where an offer leads stood on a page that was read, and its row keeps that page.
+      ...d
+        .rows(
+          'SELECT link FROM task_offers WHERE run_id = ? AND link IS NOT NULL AND capture IS NOT NULL',
+          runId,
+        )
+        .map((x) => String(x['link'])),
+    ],
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
@@ -130,6 +165,18 @@ export async function runTaught(
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(await shownIn(d, runId)),
+    comparison: {
+      rows: d
+        .rows('SELECT source, fields, code, capture FROM task_offers WHERE run_id = ? ORDER BY rowid', runId)
+        .map((x) => ({
+          ...{ source: String(x['source']), fields: parsed(x['fields']) as Record<string, string> },
+          ...{ code: typeof x['code'] === 'string' ? x['code'] : null, isProven: x['capture'] !== null },
+        })),
+      view: d
+        .rows('SELECT v.body FROM views v JOIN cards c ON c.id = v.card_id WHERE c.run_id = ?', runId)
+        .map((x) => String(x['body']))
+        .join('\n'),
+    },
     known: since.tasks.every((x) => request?.text.includes(x.name) === true),
   };
 }

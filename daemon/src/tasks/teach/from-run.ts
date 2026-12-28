@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { OLD_SOURCE } from '../../connections/registry.ts';
 import { runsOfOrder } from '../../engine/again.ts';
 import { type Reader, atReset } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -80,7 +81,10 @@ export function didIn(r: Reader, blobs: Blobs, threadId: string, runId: string):
   const accounts = new Set<string>();
   for (const s of steps) {
     const { privateSources } = JSON.parse(String(s['labels'])) as Labels;
-    for (const x of privateSources) if (x.startsWith('acc_')) accounts.add(x.split('/')[0] ?? x);
+    for (const x of privateSources) {
+      const [id = ''] = x.replace(OLD_SOURCE, '').split('/');
+      if (id.startsWith('acc_')) accounts.add(id);
+    }
     for (const origin of readIn(blobs, s)) {
       const key = siteKey(origin);
       if (!places.has(key)) places.set(key, origin);

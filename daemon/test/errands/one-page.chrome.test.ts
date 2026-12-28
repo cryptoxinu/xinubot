@@ -159,11 +159,10 @@ test(
       says('The last press is yours.'),
     ]);
     const thread = await d.thread();
-    await d.ask(thread, `Fill in ${SITE}/unclear for me`);
-    await d.fills(ANSWERS, true);
-    const run = d.run();
-    await d.signs();
-    assert.equal(await d.ends(run), 'succeeded', why(d));
+    // Nobody has said what it does, so there is no sheet to sign, and without one nothing is typed or pressed.
+    assert.equal(await d.ask(thread, `Fill in ${SITE}/unclear for me`), 'succeeded', why(d));
+    assert.match(why(d), /nobody knows which button sends page 1/);
+    assert.deepEqual([d.rows('SELECT 1 FROM errands WHERE record IS NOT NULL'), d.releases()], [[], []]);
     assert.equal(d.web.hits('/unclear/sent'), 0);
     assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'succeeded', why(d));
     assert.equal(d.errand()['state'], 'handed_over', why(d));

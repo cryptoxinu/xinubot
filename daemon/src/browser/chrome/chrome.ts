@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
+import { pause } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
+import { ChromeGroup } from './group.ts';
 import { type BrowserSystem, type Proc, faultsIn, pinExecutable } from './system.ts';
 
 const PRIME_MS = 15_000;
@@ -150,6 +152,7 @@ export class Chrome {
       const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');
       const pin = pinExecutable(executablePath);
       const marker = `--xinu-launch=${randomUUID()}`;
+      const group = new ChromeGroup(marker);
       const launchAt = p.clock.now();
       const launch = chromium.launchPersistentContext(o.profile, {
         executablePath,
@@ -161,7 +164,7 @@ export class Chrome {
         args: [...OURS, marker, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      folder.begins(launch, pin, marker, launchAt);
+      folder.begins(launch, pin, marker, launchAt, group);
       const context = await Promise.race([launch, ended]);
       c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);
@@ -325,14 +328,25 @@ export class Chrome {
   async #end(atOnce: boolean): Promise<void> {
     this.#folder.stopRecording();
     this.#look?.cancel();
-    if (!atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    if (!atOnce) await this.#closeProfile();
     // The way out ends first, so that nothing goes out while the rest ends.
     for (const c of this.#credentials.values()) this.#p.proxy().revoke(c.id);
     this.#credentials.clear();
     this.#public.clear();
     await this.#folder.clear();
-    if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
+    if (atOnce) await this.#closeProfile();
     this.#o.onGone();
+  }
+  /** Waits for the library and its pages, but not for long, and no longer than there is a Chrome. */
+  #closeProfile(): Promise<void> {
+    const over = new AbortController();
+    void this.profile
+      .close()
+      .catch(() => undefined)
+      .then(() => over.abort());
+    const { emptied } = this.#folder;
+    const signal = emptied === undefined ? over.signal : AbortSignal.any([over.signal, emptied]);
+    return pause(this.#p.clock, GONE_MS / 2, signal);
   }
 }
 
@@ -343,13 +357,6 @@ const isWayOut = (e: unknown): boolean =>
 
 export const after = (clock: Clock, ms: number): Promise<void> =>
   new Promise((resolve) => void clock.setTimer(ms, resolve));
-/** Waits for it, but no longer, and does not mind how it ends. */
-async function within(clock: Clock, ms: number, work: Promise<unknown>): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const timer = clock.setTimer(ms, resolve);
-  await Promise.race([promise, work.catch(() => undefined)]);
-  timer.cancel();
-}
 
 /**
  * Tells Chrome the credential, by one answer to the question of the proxy on a name that only the proxy knows. Chrome

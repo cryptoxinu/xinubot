@@ -1,4 +1,4 @@
-import type { ConnectionChoice, Json, JsonObject } from '@xinu/proto';
+import type { ConnectionChoice, Json, JsonObject, SitePage } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
@@ -227,6 +227,13 @@ export interface ConnectionDescriptor {
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
+  /**
+   * What it keeps on this Mac is of this row alone, also when another one is the same person by now, and it may be there
+   * before the row ever worked. So `forget` is called for each row that goes.
+   */
+  keepsApart?: true;
+  /** Of one where the owner signs in on its own page: opens that, or gives the one that waits (change 1340). */
+  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): PageOpened | null };
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
   choices?(
@@ -333,6 +340,12 @@ export interface SetupGuide {
   check?(entered: Readonly<Record<string, string>>, at: TokenAddress): Promise<string | null>;
 }
 
+/** The page to sign in at waits for the owner, with its card. */
+export interface PageOpened {
+  card: string;
+  site: SitePage;
+  until: number;
+}
 export interface OAuthStart {
   url: string;
   state: string;
@@ -341,6 +354,7 @@ export interface OAuthStart {
 }
 export type SignInAnswer =
   | { status: 'connected'; proof?: Proof }
+  | ({ status: 'on_page' } & PageOpened)
   | {
       status: 'pending_identity';
       choiceId: string;

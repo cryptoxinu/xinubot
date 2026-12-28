@@ -14,7 +14,18 @@ void test('import.only_caller: one file takes a login out of the helper, and one
   assert.deepEqual(naming('cred.release_for_fill'), ['credentials/sign-ins.ts']);
   assert.deepEqual(naming("'cred.").toSorted(), ['credentials/sign-ins.ts']);
   const both = ['credentials/module.ts', 'vault/use/module.ts'];
-  assert.deepEqual(naming("port('signInBrowser')").toSorted(), both);
+  // The lookup of a task hands a sign-in to the owner in the same browser: it neither ends the dark nor says that one worked.
+  assert.deepEqual(naming("port('signInBrowser')").toSorted(), [
+    'credentials/module.ts',
+    'tasks/lookup/module.ts',
+    'vault/use/module.ts',
+  ]);
+  for (const word of ['.lighten(', 'challenges.signedIn(', 'challenges.onEnd('])
+    assert.deepEqual(
+      naming(word).filter((f) => f.startsWith('tasks/')),
+      [],
+      word,
+    );
   assert.deepEqual(naming('new Fill(').toSorted(), both);
   assert.deepEqual(naming("'vault.release'"), ['vault/use/ask-host.ts']);
   assert.deepEqual(naming("'vault.code'"), ['vault/use/sign-in.ts']);

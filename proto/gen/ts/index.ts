@@ -49,6 +49,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type OfferId = string;
+
 export type ErrandId = string;
 
 export type WishId = string;
@@ -3617,10 +3619,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
-/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page. */
 export interface ErrandCarries {
   to: string[];
   names: string[];
+  buttons?: ErrandButton[];
+}
+
+/** The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself. */
+export interface ErrandButton {
+  page: number;
+  label: string;
+  to?: string;
+  sends?: string;
 }
 
 /** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */

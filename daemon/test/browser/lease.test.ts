@@ -58,6 +58,37 @@ test('walk.held: the owner gets a tab whose page fails while it is handed over',
   assert.equal(o.hold, null);
 });
 
+test('walk.held: whoever takes a tab during the last look before a press stops the press', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let [looks, presses] = [0, 0];
+  Object.assign(o.page ?? assert.fail(), {
+    letGo: () => Promise.resolve(),
+    judgedNow: () => Promise.resolve({ class: 'write' }),
+    act: async (...[, , , again]: [string, object, string[], () => Promise<void>]) => {
+      await again();
+      presses += 1;
+    },
+  });
+  const holding = Promise.withResolvers<void>();
+  const check = (): Promise<void> => {
+    looks += 1;
+    // Once the pointer is there somebody takes the tab. It is theirs when this act is over.
+    if (looks === 2) void x.browser.hold(o.id, 'owner_sign_in').then(() => holding.resolve());
+    return Promise.resolve();
+  };
+  const press = x.browser.press(
+    x.tabs.view(o),
+    'snp',
+    { kind: 'click', ref: 'e1' },
+    { check, sends: true, signal },
+  );
+  await assert.rejects(press, codeIs('lease_limit'));
+  assert.deepEqual([looks, presses], [2, 0]);
+  await holding.promise;
+  assert.equal(o.hold, 'owner_sign_in');
+});
+
 test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
   const x = await lab(t);
   const a = await x.lease(false);

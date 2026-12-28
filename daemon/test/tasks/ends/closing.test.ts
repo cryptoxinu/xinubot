@@ -92,6 +92,26 @@ test('closing: every step that was not done has its line, with the reason that c
   ]);
 });
 
+test('closing: a place left at its sign-in is a missing part when another gave rows, and else the run needs the owner', () => {
+  const task = taskOf([]);
+  const endWith = (rows: number): string =>
+    says(
+      task,
+      at(task, {
+        reached: {
+          // The lookup closes the step of such a place together with the place.
+          steps: [{ id: stepIds(task.steps)[1] ?? '', state: 'closed', why: 'sign_in' }],
+          sources: [
+            { id: 'kestrel', state: 'read', rows },
+            { id: 'wayline', state: 'not_checked', why: 'sign_in', rows: 0 },
+          ],
+        },
+      }),
+    )[0];
+  assert.equal(endWith(2), 'partly');
+  assert.equal(endWith(0), 'needs_you');
+});
+
 test('closing: a stop and a break each have an end of their own, and never pass for done', () => {
   const task = taskOf([]);
   const one = at(task, { reached: reachedOf(task, { state: 'done' }) });

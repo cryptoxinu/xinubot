@@ -18,6 +18,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const PLACES =
+  'Look at the places of a task you taught it and compare what they show. It books and pays nothing there';
 const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
@@ -96,6 +98,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
+  'lookup.open': PLACES,
+  'lookup.search': PLACES,
+  'lookup.read': PLACES,
+  'lookup.close': PLACES,
+  'lookup.compare': PLACES,
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.propose':
@@ -180,6 +187,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.chat': MEMORY,
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'vault.find': 'See the names of what is in your vault, never a value',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -241,6 +249,8 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault:
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
+  'vault.use':
+    'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',

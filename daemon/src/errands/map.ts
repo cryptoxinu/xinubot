@@ -3,10 +3,11 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
-import { keptAlong, sealed } from './along.ts';
+import { isOneTime, keptAlong, sealed, shownAlong } from './along.ts';
+import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
-import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
-import { MOST_FIELDS } from './types.ts';
+import type { Button, Classed, Control, Field, KeptPage, PageMap } from './types.ts';
+import { MOST_BUTTONS, MOST_FIELDS } from './types.ts';
 import { isNoChoice, isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 
@@ -154,11 +155,56 @@ function withoutTwins(fields: readonly Field[]): Field[] {
   );
 }
 
+const PRESSED: ReadonlySet<string> = new Set(['step', 'final']);
+export const plainButton = ({ id, label, class: is, to, sends }: Button): Button => ({
+  ...{ id, label, class: is },
+  ...(to === undefined ? {} : { to }),
+  ...(sends === undefined ? {} : { sends }),
+});
+/** Two that say the same, add the same and send to the same address are one. */
+const distinct = (all: readonly Control[]): Button[] =>
+  [...new Map(all.map((c) => [c.id, plainButton(c)])).values()].slice(0, MOST_BUTTONS);
+/**
+ * The one button that is pressed on a page: the only one that goes on or sends, or the one of several that was chosen. What
+ * nobody can place is chosen by the owner alone, before they sign (rule 6). Where the last press orders, there is none.
+ */
+function buttonsOf(
+  controls: readonly Control[],
+  chosen: readonly string[],
+): Pick<PageMap, 'button' | 'buttons'> {
+  const known = distinct(controls.filter((c) => PRESSED.has(c.class)));
+  if (known.length > 0) {
+    const button =
+      chosen.map((id) => known.find((b) => b.id === id)).findLast((b) => b !== undefined) ??
+      (known.length === 1 ? known[0] : undefined);
+    return { buttons: known, ...(button === undefined ? {} : { button }) };
+  }
+  if (controls.some((c) => c.class === 'order')) return { buttons: [] };
+  const unknown = controls.filter((c) => c.class === 'unknown');
+  const sending = unknown.filter((c) => c.submits);
+  return { buttons: distinct(sending.length > 0 ? sending : unknown) };
+}
+const originOf = (to: string): string => URL.parse(to.slice(to.indexOf(' ') + 1))?.origin ?? 'null';
+/** Whom a page goes to by this button alone. Of one that a script answers nobody can say it, so all of them stay. */
+export const goesBy = <P extends Pick<PageMap, 'own' | 'to' | 'receives'>>(
+  page: P,
+  b: Button | undefined,
+): Pick<PageMap, 'to' | 'receives'> =>
+  b?.to === undefined
+    ? { to: page.to, receives: page.receives }
+    : { to: [b.to], receives: [...new Set([...page.own, originOf(b.to)])].sort() };
+
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  /** `key`: of this Mac. */
-  o: { key: string; formDigest: string; page: number; classed: readonly Classed[] },
+  /** `key`: of the digests. `chosen`: the buttons that the sheet has for its pages. */
+  o: {
+    key: string;
+    formDigest: string;
+    page: number;
+    classed: readonly Classed[];
+    chosen: readonly string[];
+  },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
@@ -181,18 +227,32 @@ export function mapOf(
   const asked = new Set(facts.fields.map((f) => f.ref));
   const controls = facts.controls
     .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
-    .map((c): Control => ({
-      ...{ ref: c.ref, label: cut(c.name, 500) },
-      ...classOf(c, { obligation, step, known }),
-    }));
+    .map((c): Control => {
+      const { to = '', sends } = c;
+      const value = sends === undefined || isOneTime(sends.name) ? '' : sends.digest;
+      const what = canonicalJson([page, plainLabel(c.name), to, sends?.name ?? '', value]);
+      return {
+        ...{ ref: c.ref, id: `b${digestOfWords(o.key, what).slice(0, 16)}`, label: cut(c.name, 500) },
+        ...{ ...classOf(c, { obligation, step, known }), submits: c.submits },
+        ...(c.to === undefined ? {} : { to: c.to }),
+        ...(sends === undefined ? {} : { sends: shownAlong(sends) }),
+      };
+    });
+  const { button, buttons } = buttonsOf(controls, o.chosen);
+  const own = [...new Set([facts.origin, ...facts.documents])].sort();
+  const all = {
+    own,
+    to: [...facts.sendsAt].sort(),
+    receives: [...new Set([...own, ...facts.sendsTo])].sort(),
+  };
   const wants = wantsOf(facts, fields, step);
   return {
     page,
     ...(step === null ? {} : { pagesKnown: step.of }),
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
-    receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
+    ...{ own, ...goesBy(all, button), buttons },
+    ...(button === undefined ? {} : { button }),
     ...{
-      to: [...facts.sendsAt].sort(),
       along: sealed(o.key, facts.along),
       loose: facts.loose,
       money: facts.money,

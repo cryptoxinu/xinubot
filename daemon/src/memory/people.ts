@@ -1,5 +1,6 @@
 import type { EntityOther, Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { isSourceOf } from '../connections/registry.ts';
 import { type Handle, partOf } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -741,7 +742,7 @@ function leftOf(
   const isKnown = isOwners || origin === 'imported';
   // Whoever told of them before is still there, or there is nobody who did.
   const isTold =
-    isAgain && labelsIn(row).privateSources.some((s) => !accounts.some((account) => s.startsWith(account)));
+    isAgain && labelsIn(row).privateSources.some((s) => !accounts.some((account) => isSourceOf(s, account)));
   const handles = all.filter((h) => isKnown || isTold || (!isAgain && isOfCard(h)));
   const left = { handles, names, origin, before: isAgain ? null : before };
   const name = String(row['name']);
@@ -771,7 +772,7 @@ export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {
         ...[left.name, textOfEntries(left.handles), JSON.stringify(left.names), left.origin, left.before],
         JSON.stringify({
           ...{ ...labels, untrusted: labels.untrusted || left.origin === 'untrusted' },
-          privateSources: labels.privateSources.filter((s) => !accounts.some((x) => s.startsWith(x))),
+          privateSources: labels.privateSources.filter((s) => !accounts.some((x) => isSourceOf(s, x))),
         }),
         String(row['id']),
       ]);

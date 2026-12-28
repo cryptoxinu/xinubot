@@ -2729,14 +2729,31 @@ public struct ErrandAgain: Codable, Sendable, Equatable {
   }
 }
 
-/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.
+/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.
 public struct ErrandCarries: Codable, Sendable, Equatable {
   public var to: [String]
   public var names: [String]
+  public var buttons: [ErrandButton]?
 
-  public init(to: [String], names: [String]) {
+  public init(to: [String], names: [String], buttons: [ErrandButton]? = nil) {
     self.to = to
     self.names = names
+    self.buttons = buttons
+  }
+}
+
+/// The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.
+public struct ErrandButton: Codable, Sendable, Equatable {
+  public var page: Int
+  public var label: String
+  public var to: String?
+  public var sends: String?
+
+  public init(page: Int, label: String, to: String? = nil, sends: String? = nil) {
+    self.page = page
+    self.label = label
+    self.to = to
+    self.sends = sends
   }
 }
 

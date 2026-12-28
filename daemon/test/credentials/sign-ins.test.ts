@@ -88,6 +88,8 @@ function bench(t: TestContext) {
     ...{ clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
+    /** Whether the page still belongs to the account, and its bot may use it. */
+    isTheirs: true,
     /** What the page makes of the login. */
     page: (): Filled => ok,
     cover: null as (() => Promise<void>) | null,
@@ -161,16 +163,20 @@ function bench(t: TestContext) {
       },
     },
     tabOf: (card) => (card === x.cardId && x.cards?.isWaiting(tab.id) !== false ? tab : null),
-    siteOf: () => site,
+    siteOf: () => (x.isTheirs ? site : null),
     lighten: light,
     signedIn(tx) {
       x.answered += 1;
       x.cards?.signedIn(tx, tab.id);
     },
+    // As the provider of the sites does it.
     claim(tx, { binding: from, who }) {
       const to = who === null ? from + 1 : from;
       const { changes } = tx
-        .prepare("UPDATE accounts SET binding = ?, state = 'ok' WHERE id = ? AND binding = ?")
+        .prepare(
+          `UPDATE accounts SET binding = ?, state = 'ok'
+           WHERE id = ? AND binding = ? AND paused = 0 AND state <> 'removing'`,
+        )
         .run([to, ACCOUNT, from]);
       return Number(changes) === 0 ? null : { from, to };
     },
@@ -355,6 +361,19 @@ void test('fill.superseded: an account that became another one, or a pause, gets
   assert.deepEqual(x.typed, []);
 });
 
+void test('fill.no_right: a signature that comes after a pause, or after the bot lost its right, signs in nobody', async (t) => {
+  const x = bench(t);
+  const a = await x.begin();
+  const token = await x.enter(a.stageId);
+  x.change('UPDATE accounts SET paused = 1');
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('paused'));
+  await assert.rejects(x.begin(), codeIs('paused'));
+  x.change('UPDATE accounts SET paused = 0');
+  x.isTheirs = false;
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('conflict'));
+  assert.deepEqual([x.typed, x.audits], [[], []]);
+});
+
 void test('stage.ends: after two minutes, a cancel or a stop nothing is left', async (t) => {
   const x = bench(t);
   const late = await x.begin();
@@ -389,6 +408,18 @@ const CAUSES: Record<string, [SignInFailure, (x: Bench, stage: string) => unknow
     },
   ],
   'its time is over': ['expired', (x) => x.clock.advance(300_000)],
+  'the owner pauses the account': [
+    'account_changed',
+    (x) => {
+      x.change('UPDATE accounts SET paused = 1');
+    },
+  ],
+  'the account is removed': [
+    'account_changed',
+    (x) => {
+      x.change("UPDATE accounts SET state = 'removing'");
+    },
+  ],
   'the account is another one': [
     'account_changed',
     (x) => {
@@ -432,14 +463,15 @@ void test('attempt.sent: what was sent cannot be taken back, and the page says h
 });
 
 void test('attempt.out: whatever ends it after it was sent, nobody says that nothing was typed, whatever comes later', async (t) => {
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
     if (name === 'the owner closes the sheet') continue;
     const x = bench(t);
     const a = await x.begin();
     const b = x.body(a, await x.enter(a.stageId));
     x.at.sent = async () => {
       await go(x, a.stageId);
-      if (name !== 'the account is another one') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
+      // A row that changed is seen at the next step.
+      if (outcome !== 'account_changed') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
     };
     const done = await x.fill(b);
     assert.deepEqual([done.ok, done.why], [false, 'unconfirmed'], name);
@@ -447,8 +479,8 @@ void test('attempt.out: whatever ends it after it was sent, nobody says that not
     isOver(x);
   }
   // The same while the site waits for a code.
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
-    if (name === 'the account is another one') continue;
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
+    if (outcome === 'account_changed') continue;
     const x = bench(t);
     x.page = () => x.asksCode();
     const a = await x.begin();

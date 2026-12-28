@@ -9355,30 +9355,45 @@ Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources
    form goes out, and the owner is told that nobody knows.
 2. The engine looks again three times and only reads the page that is open. Nothing is reloaded. What stays in doubt is the
    owner's to answer, "It arrived" or "It did not". A new try is a new sheet with "Send again" ticked, which shows the first.
+   The page stays open for these looks and is let go after the last one. A restart loses the page, and with it the looks.
 3. "Sent" takes all of it: an answer below 400 to the very request that took the form along, a page of a site on the sheet
    without the form, an error or a sign-in, and words of receipt or a reference that did not stand there before. Any other
    request beside it proves nothing. A failure of the server, or no answer, is doubt before any mark on the page is looked at,
    since it may have kept the form.
-4. A refusal by the site ends what was signed. The next try needs a new signature.
+4. A refusal by the site ends what was signed, for a page that leads on and for a file as for the last press. The next try
+   needs a new signature. After an answer that nobody knows, nothing more goes out under that signature either.
 5. Where the page speaks of money or could not be read whole, the last press waits for a yes of its own, whatever was ticked.
    An order, a payment, a new account, a sign-in and a puzzle are handed to the owner.
 6. While a form is filled in and sent, code holds back every request of its page that carries what stands in it to a site that
    is not on the sheet: a redirect, a changed address, a request, beacon, picture or frame of a script, a new window. It
    knows a value of four letters or more as it is written, in base64, in hex and by its usual digests. Whoever was wanted
-   is named on the next sheet when nothing had left; after a redirect of the site itself it stays in doubt.
+   is named on the next sheet when nothing had left, with all that the page has changed at the press, so that one signature is
+   enough; after a redirect of the site itself it stays in doubt.
 7. That is all that can be promised. A script of the page can hide a value in a way that nobody knows, and whoever is on the
    sheet can pass on what they got, also while the form is still being filled in. A socket is seen and not held back: a
    value in it makes the press one of which nobody knows. The sheet names who runs on the page for this reason.
-8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's.
+8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's. A page that goes on by
+   itself with the beginning of what is typed in its address, as after the first key, tries it too. (CHANGES 1316)
 9. The verdict is one for each request of the press, over every address that it was led to, for "Next" as for the last press.
-   A page that stands there as before is sent on again only after a plain refusal, or when nothing had left it.
+   A page is the next step only when the one before it is known to have been taken. The same page is sent on again only when
+   nothing had left it.
 10. Words of thanks prove nothing by themselves, and neither does a number. A receipt is one sentence that names what was sent
-   and says that it arrived, with no word of failure on the page.
+   and says that it arrived. A word of failure that still stands on the page speaks against it, also when it stood there
+   before the press, and so does a line that tells somebody to complete or to send it.
 11. "Send again" holds for the newest earlier press that the owner had before them. When another one went out since, it is asked
    anew.
+12. One button of each page is signed for: its word, its own name and value, and where it sends the page. No other one is
+   pressed. With several the bot names one before the sheet; where nobody can say what a button does, the owner is asked
+   before the sheet. A later page that asks for nothing new and has exactly one such button goes on without a new sheet, to
+   a site that the sheet names, when that button adds nothing new. (CHANGES 1316)
+13. A file counts as sent up only when the site has answered its upload with success. Its name on the page proves nothing.
+   What became of each file in each field is kept for the whole errand, so none goes up twice.
+14. A form in a frame that stands inside the form is a part of it, and its button does not send that part: such a page is the
+   owner's. So is one with a field of its own making that does not say what it sends, also when nobody sees that field.
+   Whoever takes the tab during the last look before a press stops the press. (CHANGES 1316)
 
 Tests: `release.once`, `outcome.site_said`, `outcome.request`, `outcome.words`, `press.to`, `fill.quiet`, `sheet.recipients`,
-`release.step`, `again.explicit` (L46a).
+`release.step`, `step.unknown`, `step.refused`, `sheet.button`, `release.file`, `release.lookup`, `again.explicit`, `form.whole`, `walk.held` (L46a).
 
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.

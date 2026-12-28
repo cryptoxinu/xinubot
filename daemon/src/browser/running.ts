@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDeadline } from '../clock.ts';
+import { pause, withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Chrome, ChromeStart } from './chrome/chrome.ts';
@@ -13,6 +13,8 @@ export const MEMORY_LIMIT = 1.2 * GB;
 const REST_MS = 2 * 60_000;
 /** A browser that never rests is started anew when it holds so much without a tab, or after so long (R-062). */
 const EMPTY_LIMIT = 0.5 * GB;
+/** The processes of the last pages end after them. What Chrome holds without a tab is known only then. */
+const EBB_MS = 10_000;
 const OLD_MS = 12 * 3_600_000;
 const WATCH_MS = 30_000;
 const HOUR = 3_600_000;
@@ -29,6 +31,9 @@ export const STUCK_MS = 2 * 60_000;
 export const LEFT_MS = 25_000;
 /** So long does whoever closes it wait for one that is only starting. */
 const END_MS = 30_000;
+/** Of the turn that the end of the daemon gives: the part in which Chrome closes by itself, and that in which its end is seen. */
+const POLITE = 0.5;
+const SEEN = 0.85;
 
 export interface RunningParts {
   clock: Clock;
@@ -42,6 +47,8 @@ export interface RunningParts {
   profiles: string;
   downloads: string;
   refuses(host: string): boolean;
+  /** Whether there is still somebody whose profile this is. */
+  mayOpen?(key: string): boolean;
   /** Which build of ours has tried which Chrome. */
   build: string;
   /** A tab has a place, a pin stands or the owner looks. */
@@ -86,12 +93,15 @@ export class Running {
    * it is at work any more, also when nobody waits for it: until then no other Chrome starts, and no profile is cleared.
    */
   #starting: Starting | null = null;
+  /** Where a Chrome was begun, until it was seen to be over. */
+  readonly #begun = new Set<ProfileFolder>();
   #stuck: { cancel(): void } | null = null;
   /** The look at what such a one has left. It is void as soon as that start ends or goes on. */
   #clearing: object | null = null;
   #off: Off | null = null;
   #rest: { cancel(): void } | null = null;
   #watch: { cancel(): void } | null = null;
+  #ebb: { cancel(): void } | null = null;
   #calm: { cancel(): void } | null = null;
   #stops: number[] = [];
   /** The version that this process has tried out. */
@@ -149,7 +159,8 @@ export class Running {
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
       withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
-      if (this.#purging.has(key.split('/')[0] ?? '')) throw occupied();
+      if ([...this.#purging].some((k) => isWithin(key, k))) throw occupied();
+      if (this.#p.mayOpen?.(key) === false) throw new XinuError('not_found', 'this account is gone');
       if (!isWanted()) throw new XinuError('tool_failed', 'the browser was closed');
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
@@ -280,7 +291,11 @@ export class Running {
     const begun = this.#p.start({
       ...{ app, profile, downloads, signal, refuses: (h: string) => this.#p.refuses(h) },
       onStop: () => this.#told(it),
-      onFolder: (folder) => void it.folders.add(folder),
+      onFolder: (folder) => {
+        it.folders.add(folder);
+        for (const f of this.#begun) if (f.isClear) this.#begun.delete(f);
+        this.#begun.add(folder);
+      },
       onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
       onGone: () => {
         if (mine === null || this.#now?.chrome !== mine) return;
@@ -421,9 +436,14 @@ export class Running {
     this.used();
     const { chrome } = this;
     if (chrome === null || this.#p.inUse()) return;
-    const isOld = this.#p.clock.elapsed() - chrome.startedAt >= OLD_MS;
-    const isLarge = !isOld && (await chrome.memory().catch(() => 0)) > EMPTY_LIMIT;
-    if ((isOld || isLarge) && this.chrome === chrome && !this.#p.inUse()) await this.close();
+    if (this.#p.clock.elapsed() - chrome.startedAt >= OLD_MS) return this.close();
+    this.#ebb?.cancel();
+    this.#ebb = this.#p.clock.setTimer(EBB_MS, () => void this.#shrink(chrome).catch(() => undefined));
+  }
+  /** A sign-in can last only as long as this Chrome, so it is not closed for what a page that is ending still holds. */
+  async #shrink(chrome: Chrome): Promise<void> {
+    const isFree = (): boolean => this.chrome === chrome && !this.#p.inUse();
+    if (isFree() && (await chrome.memory().catch(() => 0)) > EMPTY_LIMIT && isFree()) await this.close();
   }
 
   async #look(): Promise<void> {
@@ -453,7 +473,8 @@ export class Running {
     this.#now = null;
     this.#rest?.cancel();
     this.#watch?.cancel();
-    [this.#rest, this.#watch] = [null, null];
+    this.#ebb?.cancel();
+    [this.#rest, this.#watch, this.#ebb] = [null, null, null];
   }
   /** Closes it, also one that is only starting, and waits until nothing of it is left. Its profile stays. */
   async close(o: { atOnce?: true } = {}): Promise<void> {
@@ -473,19 +494,24 @@ export class Running {
     if (this.#leaving === last) this.#leaving = null;
   }
 
-  /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
-  async clear(space: string): Promise<void> {
-    if (this.#purging.has(space)) throw occupied();
-    this.#purging.add(space);
+  /**
+   * Forgets who is signed in there: in a whole space, in whose folder those of its accounts lie, or in one account
+   * (`space/account`), and then no other one is touched. `shared`: only what the accounts of a space do not have for themselves.
+   */
+  async clear(key: string, { shared = false }: { shared?: boolean } = {}): Promise<void> {
+    if ([...this.#purging].some((k) => isWithin(k, key) || isWithin(key, k))) throw occupied();
+    this.#purging.add(key);
     try {
       // One that was not seen to end can be on any of them.
-      const isInUse = [this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space);
+      const isInUse = [this.key, this.#starting?.key].some((k) => k != null && isWithin(k, key));
       if (isInUse || this.#leaving !== null) await this.close();
-      const profile = join(this.#p.profiles, space);
+      const profile = join(this.#p.profiles, key);
       if (!(await this.#available(profile, 'tree'))) throw occupied();
-      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      const parts = shared ? (await readdir(profile)).filter((name) => !name.startsWith('acc_')) : [''];
+      for (const part of parts)
+        await rm(join(profile, part), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } finally {
-      this.#purging.delete(space);
+      this.#purging.delete(key);
     }
   }
   async #available(profile: string, scope: 'profile' | 'tree' = 'profile'): Promise<boolean> {
@@ -510,13 +536,33 @@ export class Running {
       }
   }
 
-  async stop(): Promise<void> {
+  /**
+   * The end of the daemon, by `deadline`. Chrome has a fixed part of the time to close by itself. Then its group is ended
+   * with one signal, whatever a page, the library or the list of processes is doing, and only that is waited for.
+   */
+  async stop(deadline: number): Promise<void> {
     this.#isStopped = true;
     this.#calm?.cancel();
-    await this.close().finally(() => this.#stuck?.cancel());
+    const { clock } = this.#p;
+    const began = clock.elapsed();
+    const turn = Math.max(0, deadline - clock.now());
+    const left = (part: number): number => Math.max(0, turn * part - (clock.elapsed() - began));
+    const [polite, over] = [new AbortController(), new AbortController()];
+    const closed = this.close().catch(() => undefined);
+    void closed.then(() => polite.abort());
+    try {
+      await pause(clock, left(POLITE), polite.signal);
+      const ends = [...this.#begun].map((f) => f.endGroup(over.signal));
+      const late = (): XinuError => new XinuError('timeout', 'the browser did not finish closing');
+      await withDeadline(clock, left(SEEN), Promise.all([...ends, closed]), late);
+    } finally {
+      over.abort();
+      this.#stuck?.cancel();
+    }
   }
 }
 
+const isWithin = (key: string, folder: string): boolean => key === folder || key.startsWith(`${folder}/`);
 const isOccupied = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'beside';
 class Late extends Error {}
 /** Nothing that it began can still be there, or come. */

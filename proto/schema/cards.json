@@ -1407,13 +1407,26 @@
       }
     },
     "ErrandCarries": {
-      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.",
+      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. buttons: the one that is pressed on each page.",
       "type": "object",
       "additionalProperties": false,
       "required": ["to", "names"],
       "properties": {
         "to": { "type": "array", "items": { "type": "string", "maxLength": 2100 }, "maxItems": 40 },
-        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 }
+        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
+        "buttons": { "type": "array", "items": { "$ref": "#/$defs/ErrandButton" }, "maxItems": 20 }
+      }
+    },
+    "ErrandButton": {
+      "description": "The one button of a page that is pressed. to: how and to which address it sends the page, where that is known. sends: what it adds itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "label"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "maxLength": 2100 },
+        "sends": { "type": "string", "maxLength": 200 }
       }
     },
     "ErrandMoney": {

@@ -145,6 +145,33 @@ test('chrome.start_ends: a Mac that never says which processes there are holds n
 });
 
 test(
+  'lifecycle.shutdown: a page that never rests and a Mac that is silent leave no process of a real Chrome',
+  { skip },
+  async (t) => {
+    let isSilent = false;
+    const x = await chromeLab(t, {
+      system: {
+        processesOf: (...asked) =>
+          isSilent ? new Promise(() => undefined) : macBrowserSystem.processesOf(...asked),
+      },
+    });
+    const { running } = runningOn(x, systemClock);
+    const chrome = await running.need('work');
+    const busy = await chrome.profile.newPage();
+    await busy.evaluate("addEventListener('beforeunload', (e) => e.preventDefault())");
+    void busy.evaluate('for (;;);').catch(() => undefined);
+    const profile = join(x.folder, 'work');
+    assert.ok((await macBrowserSystem.processesOf(profile)).length > 2);
+    isSilent = true;
+    const began = systemClock.elapsed();
+    await running.stop(systemClock.now() + 900);
+    assert.ok(systemClock.elapsed() - began < 900);
+    assert.deepEqual(await macBrowserSystem.processesOf(profile), []);
+    assert.deepEqual(readdirSync(x.parts.records), []);
+  },
+);
+
+test(
   'chrome.late_start: a look that comes back late does nothing to the next Chrome',
   { skip },
   async (t) => {

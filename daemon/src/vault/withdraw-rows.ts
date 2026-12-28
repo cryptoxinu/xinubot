@@ -244,6 +244,25 @@ export class Rows {
           .run([JSON.stringify(next), String(x['id'])]);
     }
     for (const x of this.#rows(
+      `SELECT x.*, r.thread_id AS thread FROM task_offers x JOIN runs r ON r.id = x.run_id WHERE r.thread_id ${inThreads}`,
+    )) {
+      const swaps = this.#reach.at(String(x['thread']), Number(x['seen_at']));
+      const isIn = (c: Json): boolean => !isSame(swapped(c, swaps, { whole: 'all' }), c);
+      const of = (c: string): Json => parsed(x[c] ?? 'null');
+      const [kind, link] = [String(x['kind']), String(x['link'] ?? '')];
+      if (![of('fields'), of('total'), of('cash'), kind, link].some(isIn)) continue;
+      // A sum is whole or not there: half of one would be compared as another.
+      this.#t
+        .prepare(
+          `UPDATE task_offers SET kind = ?, fields = ?, total = iif(?, NULL, total), cash = iif(?, NULL, cash),
+             link = iif(?, NULL, link) WHERE id = ?`,
+        )
+        .run([
+          ...[String(swapped(kind, swaps)), JSON.stringify(swapped(of('fields'), swaps))],
+          ...[isIn(of('total')) ? 1 : 0, isIn(of('cash')) ? 1 : 0, isIn(link) ? 1 : 0, String(x['id'])],
+        ]);
+    }
+    for (const x of this.#rows(
       `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id
        WHERE c.thread_id ${inThreads} AND x.wish IS NOT NULL`,
     )) {

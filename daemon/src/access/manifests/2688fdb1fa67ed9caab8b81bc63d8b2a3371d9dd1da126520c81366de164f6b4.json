@@ -803,6 +803,51 @@
       "lane": "L89b"
     },
     {
+      "rowId": "lookup.open",
+      "kind": "operation",
+      "tool": "lookup",
+      "operation": "open",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L89d"
+    },
+    {
+      "rowId": "lookup.search",
+      "kind": "operation",
+      "tool": "lookup",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L89d"
+    },
+    {
+      "rowId": "lookup.read",
+      "kind": "operation",
+      "tool": "lookup",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L89d"
+    },
+    {
+      "rowId": "lookup.close",
+      "kind": "operation",
+      "tool": "lookup",
+      "operation": "close",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L89d"
+    },
+    {
+      "rowId": "lookup.compare",
+      "kind": "operation",
+      "tool": "lookup",
+      "operation": "compare",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L89d"
+    },
+    {
       "rowId": "skills.list",
       "kind": "operation",
       "tool": "skill_admin",
@@ -927,6 +972,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L80b"
+    },
+    {
+      "rowId": "vault.find",
+      "kind": "operation",
+      "tool": "vault",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L82b"
     },
     {
       "rowId": "connections.state",
@@ -1368,6 +1422,10 @@
     },
     {
       "what": "vault",
+      "rule": "R-195"
+    },
+    {
+      "what": "vault.use",
       "rule": "R-195"
     },
     {

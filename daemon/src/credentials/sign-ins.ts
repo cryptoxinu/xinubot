@@ -338,6 +338,9 @@ export class SignIns {
     if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
     if (linkOf(t, account).binding !== a.binding)
       throw new XinuError('superseded', 'the account is another one since');
+    // The page belongs to the account no more: its rights, its place or the page itself changed while the sheet was open.
+    if (this.#p.tabOf(a.card) !== a.tab || this.#p.siteOf(a.tab)?.account !== account)
+      throw refusal('challenge_lost');
     this.#p
       .audit()
       .append(t, { kind: 'sign_in', body: { account, deviceId: device, origin: a.site.origin } });

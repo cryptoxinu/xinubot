@@ -1,5 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
+import { OLD_SOURCE, isSourceOf } from '../../connections/registry.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
@@ -20,8 +21,11 @@ export const accountsIn = (refs: readonly string[]): string[] =>
   refs.flatMap((ref) => FROM.exec(ref)?.[1] ?? []);
 
 /** The labels name the account itself or something in it: `acc_…`, `acc_…/<conversation>`. */
-const NAMES = `EXISTS (SELECT 1 FROM json_each(x.labels, '$.privateSources') s, json_each(?1) a
-  WHERE substr(s.value, 1, length(a.value)) = a.value)`;
+const isNamed = (labels: string): string =>
+  `EXISTS (SELECT 1 FROM json_each(${labels}, '$.privateSources') s, json_each(?1) a
+  WHERE substr(s.value, 1, length(a.value)) = a.value
+    OR substr(s.value, 1, length(a.value) + ${String(OLD_SOURCE.length)}) = '${OLD_SOURCE}' || a.value)`;
+const NAMES = isNamed('x.labels');
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
 /** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
@@ -39,8 +43,7 @@ const CAME: Readonly<Record<string, string>> = {
   // A row goes with its last value. What the owner took from a proposal had come from there all the same.
   record_history: NAMES,
   records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
-    AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
-      WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
+    AND NOT ${isNamed('h.labels')}))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
   ...{ contact_times: of('account_id'), extracted_items: of('account_id') },
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
@@ -74,6 +77,7 @@ const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  task_offers: `(${of('account')} OR x.run_id IN ${READ})`,
   // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
   memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
     WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
@@ -149,7 +153,7 @@ export function letGoOfReads(t: Tx, threads: readonly string[]): void {
 /** Nothing in these chats came from there any more. The next session begins without it and says anew what it holds. */
 export function letGoOfThreads(t: Tx, accounts: readonly string[]): void {
   if (accounts.length === 0) return;
-  const mine = (source: string): boolean => accounts.some((id) => source.startsWith(id));
+  const mine = (source: string): boolean => accounts.some((id) => isSourceOf(source, id));
   const put = t.prepare('UPDATE threads SET labels = ?, taint_sources = ? WHERE id = ?');
   for (const row of t.prepare(`SELECT * FROM threads x WHERE ${NAMES}`).all([JSON.stringify(accounts)])) {
     const labels = JSON.parse(String(row['labels'])) as Labels;
