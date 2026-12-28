@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { importStart, isKept, purge } from '../support/import-lab.ts';
+import { bringAgain, importStart, isKept, purge } from '../support/import-lab.ts';
 import { oldFolder, oldZip } from '../support/old-assistant.ts';
 
 const morning = 'Good morning.';
@@ -211,4 +213,81 @@ test('chats.names: the list receives the file name without the internal purge ma
   const { report } = await x.bring({ root });
   assert.equal(report.items[0]?.source, 'sessions/2026-05-02.md');
   assert.equal(report.items[0]?.talks, undefined);
+});
+
+test('chats.repeat: the same opening in front of a removed branch cannot bring it back', async (t) => {
+  const x = await importStart(t);
+  const path = 'sessions/main.json';
+  const file = (...answers: string[]) =>
+    JSON.stringify({ conversations: answers.map((a) => ({ id: 'main', messages: messages(a, start) })) });
+  const root = oldFolder(t, { [path]: file('High tide.') });
+  await bringAgain(x, { root });
+  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  writeFileSync(join(root, path), file('Low tide.', 'High tide.'));
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'High tide.'"), 0);
+});
+
+for (const legacy of [false, true])
+  test('chats.repeat: a moved transcript stays removed ' + (legacy ? 'before 0176' : 'across days'), async (t) => {
+    const x = await importStart(t);
+    const root = oldFolder(t, { '2026-05-02/sessions/first.md': transcript });
+    await bringAgain(x, { root });
+    const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+    assert.ok(row);
+    if (legacy) x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+    await purge(x, 'och:' + String(row['chat']));
+    const other = legacy ? '2026-05-02' : '2026-06-03';
+    const next = await x.bring({ root: oldFolder(t, { [other + '/sessions/next.md']: transcript }) });
+    assert.equal(next.report.bySkip.forgotten, 1);
+    assert.equal((await x.list(next.id)).conversations, undefined);
+  });
+
+test('chats.repeat: the unkept longer copy loses its file name in the report and card', async (t) => {
+  const x = await importStart(t);
+  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  await bringAgain(x, { root: oldFolder(t, { 'sessions/first.md': transcript }) });
+  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  assert.ok(row);
+  const root = oldFolder(t, { 'sessions/Zorvelin.md': transcript + '\n**User:** Thanks.\n' });
+  const { id } = await x.bring({ root });
+  assert.ok(isKept(x, 'Zorvelin').length > 0);
+  await purge(x, 'och:' + String(row['chat']));
+  assert.doesNotMatch(JSON.stringify(await x.d.phone.call('GET', '/imports/' + id)), /Zorvelin/);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
+
+test('chats.repeat: a folder with a summary loses its name with the last file', async (t) => {
+  const x = await importStart(t);
+  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const files = Array.from({ length: 201 }, (_, id) => [
+    'Zorvelin/sessions/' + id + '.json',
+    JSON.stringify({ id, messages: messages('Fine.', start) }),
+  ]);
+  const root = oldFolder(t, Object.fromEntries(files) as Record<string, string>);
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.items[0]?.files, 201);
+  assert.ok(report.items[0]?.notes.includes('and 1 more'));
+  const kept = await x.keepChats(id);
+  assert.equal(x.count('SELECT count(DISTINCT chat) FROM imported_chats'), 201);
+  await purge(x, kept.id);
+  assert.doesNotMatch(JSON.stringify(await x.d.phone.call('GET', '/imports/' + id)), /Zorvelin/);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
+
+test('import.repeat: different assistant histories in the same folder leave both notes waiting', async (t) => {
+  const x = await importStart(t);
+  const path = 'sessions/main.json';
+  const root = oldFolder(t, { [source]: 'Berth four.', [path]: conversation('Fine.', start) });
+  const first = await x.bring({ root });
+  writeFileSync(join(root, source), 'Berth nine.');
+  writeFileSync(join(root, path), conversation('Fine.', '2026-06-02T07:00:00Z'));
+  const second = await x.bring({ root });
+  assert.equal((await x.list(first.id)).known.length, 1);
+  const [line] = (await x.list(second.id)).known;
+  assert.ok(line);
+  assert.equal(line.ticked, false);
+  assert.match(line.notes.join(), /waits.*Berth four/);
 });

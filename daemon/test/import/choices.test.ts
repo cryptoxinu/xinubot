@@ -105,3 +105,18 @@ test('import.orders: the imported line alone asks before sending even without th
   assert.match(String(card?.['body']), /tight\.untrusted/);
   assert.doesNotMatch(String(card?.['body']), /tight\.disclosure/);
 });
+
+test('import.repeat: a stray selector needs a tick even between ordinary letters', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, {
+    'notes/one.md': 'Sail to\uFE00day.',
+    'notes/two.md': 'Sail to\uFE0Fday.',
+    'notes/three.md': 'Sail ☀️\uFE0F today.',
+    'notes/four.md': 'Sail ☀️ with 👩🏽‍💻 and 1️⃣.',
+  });
+  const list = await x.list((await x.bring({ root })).id);
+  assert.equal(list.known.length, 4);
+  assert.deepEqual(list.known.filter((line) => line.ticked).map((line) => line.source), ['notes/four.md']);
+  for (const line of list.known.filter((line) => !line.ticked))
+    assert.match(line.notes.join(), /characters that nobody sees/);
+});
