@@ -195,6 +195,47 @@ both('calendar.late_change, what has not come for ten minutes is still not known
   assert.deepEqual([live(x).length, live(x, 'Dentist').length], [0, 1]);
 });
 
+both('calendar.taken, a later update needs the requested change and a new version', async (x) => {
+  const book = x.book(sam);
+  const e = book.put({ title: 'Dentist', start: at('08:00') });
+  const w = await x.atWork();
+  const target = await named(x, w, 'Dentist');
+  x.calendars.acceptsNext = 'later';
+  const c = await soon(x, x.begin(w, 'update', { ...target, changes: { title: 'Doctor' } }));
+  const { id } = x.actionOf(c);
+  assert.deepEqual([x.action(id).state, e.title, open(x)], ['unconfirmed', 'Dentist', 1], textOf(c));
+  assert.equal(x.changes().length, 0);
+  await w.end();
+  x.calendars.release();
+  await tooLate(x);
+  assert.deepEqual([x.action(id).state, e.title, open(x)], ['confirmed', 'Doctor', 0]);
+  assert.equal(x.calendars.writes().length, 1);
+});
+
+both('calendar.taken, a deletion that is only taken is not done while the event is there', async (x) => {
+  x.book(sam).put({ title: 'Dentist', start: at('08:00') });
+  const before = await x.atWork();
+  const target = await named(x, before, 'Dentist');
+  await before.end();
+  const w = await x.atWork();
+  x.calendars.acceptsNext = 'later';
+  const c = await soon(x, x.begin(w, 'delete', target));
+  const { id } = x.actionOf(c);
+  assert.deepEqual(
+    [x.action(id).state, live(x, 'Dentist').length, open(x), x.changes().length],
+    ['unconfirmed', 1, 1, 0],
+    textOf(c),
+  );
+  assert.match(textOf(c), /nobody knows/);
+  await w.end();
+  // The service gets to it, and nothing was asked of it a second time.
+  x.calendars.release();
+  await tooLate(x);
+  const { state, receiptLevel } = x.action(id);
+  assert.deepEqual([state, receiptLevel, open(x)], ['confirmed', 'read_back', 0]);
+  assert.deepEqual([live(x, 'Dentist').length, x.calendars.writes().length], [0, 1]);
+});
+
 both('calendar.lost_answer, an answer that is looked up says for which time it was', async (x, account) => {
   const guests = [{ address: sam.email, answer: 'none' as const }];
   const e = x.book(sam).put({ title: 'Lunch', start: at('12:00'), by: DANA, guests });

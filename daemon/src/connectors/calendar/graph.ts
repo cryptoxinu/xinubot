@@ -17,6 +17,7 @@ import { type ApiWriter, NotShown, lookAfter, sameVersion } from '../shared/api-
 import { CalledOff, KnownNumber, Unreadable, readable } from './became.ts';
 import { daysOf, finer } from './clock.ts';
 import { type Pages, optional, readAll } from './google.ts';
+import { isLater } from './like.ts';
 import { countOf, graphRule, parseRule, ruleOfGraph, ruleText } from './recurrence.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
@@ -30,6 +31,7 @@ import {
   zoneNamed,
 } from './time.ts';
 import {
+  ACCEPTED,
   type Answered,
   type At,
   type Attendee,
@@ -41,6 +43,7 @@ import {
   type EventDraft,
   type FoundEvent,
   type Listed,
+  type Removed,
   type Response,
   type Seen,
 } from './types.ts';
@@ -263,10 +266,10 @@ export class GraphCalendar implements CalendarBackend {
     if (event !== null) return { event, isOurs: event.version !== '' };
     return { event: await lookAfter('event', () => this.get(c, cal, at.id, zone)), isOurs: false };
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed> {
     await this.#asLooked(c, cal, at);
-    await this.#client.send(c, 'DELETE', eventPath(cal, at.id), { version: at.version });
-    return '';
+    const { status } = await this.#client.send(c, 'DELETE', eventPath(cal, at.id), { version: at.version });
+    return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
   }
   /** Microsoft takes no condition with an answer. So it is read once more right before, and what stands there is told. */
   async respond(
@@ -284,10 +287,12 @@ export class GraphCalendar implements CalendarBackend {
     await this.#client.send(c, 'POST', eventPath(cal, at.id, `/${ACTS[r]}`), {
       body: { sendResponse: true, ...(comment === undefined ? {} : { comment }) },
     });
-    // The answer is given whatever comes of this look. One that was declined is often gone.
+    // A missing invitation may have been cancelled or moved. Only the answer itself confirms a decline.
     const after = await this.get(c, cal, at.id, zone).catch(() => null);
-    const isMoved = after !== null && (after.startUtc !== event.startUtc || after.endUtc !== event.endUtc);
-    return isMoved ? { event, movedTo: after } : { event };
+    if (after === null) return { event, isSeen: false };
+    const isSeen = isLater(after, at.version) && after.myResponse === r;
+    const isMoved = after.startUtc !== event.startUtc || after.endUtc !== event.endUtc;
+    return isMoved ? { event, movedTo: after, isSeen } : { event, isSeen };
   }
 
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void {
@@ -443,6 +448,7 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
     ...optional('notes', notes),
     ...optional('organiser', textIn(objectIn(objectIn(x, 'organizer'), 'emailAddress'), 'address')),
     ...{ isMine, attendees, reminder },
+    ...(Array.isArray(x['attendees']) ? {} : { attendeesAbsent: true as const }),
     attendeesKnown:
       (isMine || x['hideAttendees'] !== true) && invited !== null && attendees.length === guests.length,
     rooms: listIn(x, 'attendees')

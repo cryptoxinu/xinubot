@@ -169,14 +169,17 @@ export function calendarTool(p: CalendarParts): Tool {
     // Whoever sees the calendar now is among those whom the owner, or a permission of theirs, has allowed.
     const o = { ...under, seen: seenIn(aim.seen ?? { audience: 'only_owner', readers: [] }) };
     if (aim.act === 'create') return doneOf(await make(aim, a, key, o));
-    if (aim.act === 'update') return doneOf(await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o));
+    if (aim.act === 'update') {
+      const wrote = await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o);
+      return wrote.isSeen ? doneOf(wrote) : { made: null, left: null, isSeen: false };
+    }
     if (aim.act === 'respond') {
       const { calendarId, response = 'tentative', comment } = aim;
       const answered = await calendar.respond(a, calendarId, at, response, comment, o);
-      return { made: null, left: null, answered };
+      return { made: null, left: null, answered, isSeen: answered.isSeen };
     }
-    const version = await calendar.remove(a, aim.calendarId, at, o);
-    return { made: null, left: version === null ? null : { eventId: at.id, version } };
+    const { left: version, isSeen } = await calendar.remove(a, aim.calendarId, at, o);
+    return { made: null, left: version === null ? null : { eventId: at.id, version }, isSeen };
   };
   /**
    * Under its number, so that an earlier try at the same event and this one can never make two of it. A number whose event
@@ -199,12 +202,13 @@ export function calendarTool(p: CalendarParts): Tool {
   const doneOf = ({ event, isOurs }: Wrote<CalendarEvent>): Done => ({
     made: event,
     left: isOurs ? { eventId: ownId(event), version: event.version } : null,
+    isSeen: true,
   });
   const doneResult = (
     aim: Aim,
     a: Account,
     // `named`: the answer holds nothing that this chat has not written itself, and is said in the words of its call.
-    { made, left, answered, canUndo, named }: Done & { canUndo: boolean; named: string[] | null },
+    { made, left, answered, canUndo, named, isSeen }: Done & { canUndo: boolean; named: string[] | null },
     at: number,
   ): ToolResult => {
     const zone = p.calendar.zone();
@@ -234,9 +238,10 @@ export function calendarTool(p: CalendarParts): Tool {
           : {}),
     };
     const receipt: Receipt = {
-      // What came back is the event as the service keeps it now.
-      ...{ level: made === null ? 'submitted' : 'read_back', at },
+      // What came back is the event as the service keeps it now, or its word that the event is gone.
+      ...{ level: isSeen ? 'read_back' : 'submitted', at },
       ref: {
+        ...(isSeen ? {} : { unseen: true }),
         ...{ account: a.id, event: made === null ? (aim.eventId ?? '') : made.id },
         ...(made === null || named === null ? {} : markOf(made, zone)),
         ...(answered === undefined ? {} : { start: { ...answered.event.start } }),
@@ -416,6 +421,8 @@ interface Done {
   /** Null: nobody can say which version of the event is that of this change. */
   left: Made | null;
   answered?: Answered;
+  /** Whether the service has shown what it made of it. Else it has only taken it, and it is looked up. */
+  isSeen: boolean;
 }
 function toldIn(aim: Aim, named: string[] | null): JsonObject {
   const told = aim.told.map((x) => x.handle);

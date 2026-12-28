@@ -1,20 +1,30 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { documentsModule } from '../../src/documents/module.ts';
-import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeWord, para, table } from '../fixtures/workbooks/docs.ts';
 import type { Typed } from '../support/fake-sheets.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { type SheetsWorld, connectSheets, sheetsWorld } from '../support/sheets-daemon.ts';
+import {
+  type SheetsWorld,
+  connectOneDrive,
+  connectSheets,
+  oneDriveWorld,
+  sheetsWorld,
+} from '../support/sheets-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import {
   BESIDE,
   BOOK,
   DONE,
+  GOOGLE_BOOK,
+  GOOGLE_SHEET,
   LOOKED_FOR,
   NO_UNDO,
+  ONEDRIVE_BOOK,
   PART,
   PRICES,
   type Place,
@@ -26,6 +36,7 @@ import {
 import { ANA, set } from './support/orders.ts';
 import { PlainRunner } from './support/runner.ts';
 import { calls } from './support/talk.ts';
+import { remarked } from './support/workbooks-online.ts';
 
 // What nobody has seen of an edit is not told as done, whenever the daemon stops, and an edit is of the file that this
 // conversation has read, with the people around it who were there when it was allowed.
@@ -121,6 +132,23 @@ const MILK = {
   ...{ op: 'append', table: { sheet: 'Data', range: 'A1:B3', headerRows: 1 } },
   rows: [{ Item: 'Milk', Price: { n: '3' } }],
 };
+
+const addMilk = { ...GOOGLE_SHEET, change: [MILK] };
+for (const [point, place] of [
+  ['online_ended', addMilk],
+  ['before_receipt_commit', addMilk],
+  ['online_copy_ended', GOOGLE_BOOK],
+] as const)
+  test(`online.repeat: after a successful read at ${point} a new conversation cannot repeat it silently`, async (t) => {
+    const x = await killedAt(t, point, place);
+    assert.deepEqual([x.atDeath.times, x.ends()], [1, ['confirmed']]);
+    assert.equal(await x.d.ask(await x.d.thread(), 'Make the same change.'), 'succeeded');
+    const reply = x.told().join(' ').replaceAll('\\', '');
+    assert.equal(x.written().times, 1, reply);
+    assert.match(reply, /it is there.*again: "dce_\w{26}"/);
+    assert.deepEqual(await x.rows(), ['settled']);
+  });
+
 /** Somebody puts a row in at the top in the moment in which a new row goes out for the end. */
 const crossed: Place = {
   ...{ source: { fileId: FILE }, back: NO_UNDO, change: [MILK] },
@@ -148,13 +176,137 @@ for (const point of ['online_sent', 'online_taken', 'online_before_end', 'online
     assert.deepEqual([x.atDeath, x.written()], [{ times: 1, isRight: true }, x.atDeath]);
     assert.deepEqual(x.ends(), ['confirmed']);
     const [told = ''] = x.told();
-    assert.ok(PART.test(told) || LOOKED_FOR.test(told), told);
+    if (!LOOKED_FOR.test(told)) {
+      assert.match(told, /only a part of it is there: .* tell the owner what is missing/);
+      assert.match(told, /The new rows stand between others than they were meant for: .*Bread/);
+    }
     assert.deepEqual(await x.rows(), ['settled']);
-    assert.equal(x.receipt()['part'], true);
+    const { part, misplaced } = x.receipt() as { part?: boolean; misplaced?: string[] };
+    assert.equal(part, true);
+    assert.match(String(misplaced?.[0]), /Bread/, 'the receipt names the place, whoever has looked');
+  });
+
+/** OneDrive writes a mark of its own into the copy, so that its cells alone can be compared with what was sent. */
+const marked: Place = {
+  ...ONEDRIVE_BOOK,
+  put: (web) =>
+    ONEDRIVE_BOOK.put(web, (one) => {
+      one.marks = remarked;
+    }),
+};
+for (const point of ['online_copy_taken', 'online_copy_ended'])
+  test(`online.unseen: at ${point} a copy of which the cells alone were compared is told as that after a stop`, async (t) => {
+    const x = await killedAt(t, point, marked);
+    assert.deepEqual([x.atDeath, x.written()], [{ times: 1, isRight: true }, x.atDeath]);
+    assert.deepEqual(x.ends(), ['confirmed']);
+    const [told = ''] = x.told();
+    assert.ok(/^done: read_back, of its cells alone\. /.test(told) || LOOKED_FOR.test(told), told);
+    assert.deepEqual(await x.rows(), ['settled']);
+    assert.deepEqual([x.receipt()['compared'], x.receipt()['part']], ['cells', undefined]);
   });
 
 const tagIn = (result: string): string =>
   /"tag":"([0-9a-f]{64})"/.exec(result.replaceAll('\\', ''))?.[1] ?? assert.fail(result);
+
+const withArchive = (rows: typeof PRICES, state: 'hidden' | 'veryHidden'): Buffer =>
+  makeBook({
+    sheets: [
+      { name: 'Data', rows },
+      { name: 'Archive', rows: [['Old prices']], state },
+    ],
+  });
+
+for (const [kind, compared] of [
+  ['cells', 'cells'],
+  ['text', 'text'],
+  ['renamed', 'sheets'],
+  ['hidden', 'sheets'],
+  ['veryHidden', 'sheets'],
+  ['kind', 'kind'],
+  ['length', 'length'],
+  ['filled table row', 'length'],
+] as const)
+  test(`online.repeat: the immediate answer names the limit when the copy differs in its ${kind}`, async (t) => {
+    const web = await startFixtureWeb(t);
+    const world = oneDriveWorld(web);
+    const emptyRow = kind === 'filled table row' ? table([['']]) : '';
+    const letter = {
+      id: 'letter',
+      name: 'Letter.docx',
+      body: makeWord({ body: para('The rent is 900.') + emptyRow }),
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+    const isBook = compared !== 'text' && compared !== 'length';
+    const book = kind === 'veryHidden' ? { ...BOOK, body: withArchive(PRICES, 'hidden') } : BOOK;
+    const original = world.one.add(isBook ? book : letter);
+    const before = Buffer.from(original.body);
+    // For a change in the sheet list, even the new price is exactly as sent.
+    const rows = [
+      ['Item', 'Price'],
+      ['Tea', 5],
+      ['Bread', 6],
+    ];
+    world.one.marks = (f) => {
+      if (kind === 'renamed') f.body = oneSheet(rows, { name: 'Spring' });
+      else if (kind === 'hidden') f.body = oneSheet(rows, { state: 'hidden' });
+      else if (kind === 'veryHidden') f.body = withArchive(rows, 'veryHidden');
+      else if (kind === 'kind') f.body = letter.body;
+      else if (kind === 'length') f.body = makeWord({ body: para('The rent is 950.') + para('More.') });
+      else if (kind === 'filled table row')
+        f.body = makeWord({ body: para('The rent is 950.') + table([['Paid']]) });
+      else f.body = original.body;
+    };
+    const source = { fileId: original.id };
+    const script = (seen: Seen): Turn => {
+      const [read, edit] = resultsIn(seen);
+      if (read === undefined)
+        return isBook
+          ? calls('sheet', { op: 'describe', source })
+          : calls('doc', { op: 'read', source, part: 'outline' });
+      if (edit !== undefined) return says('I checked the copy.');
+      const args = { op: 'edit', source, baseTag: tagIn(read) };
+      return isBook
+        ? calls('sheet', { ...args, changes: [set(['B2', { n: '5' }])] })
+        : calls('doc', { ...args, edits: [{ find: '900', replace: '950' }] });
+    };
+    const d = await wholeDaemon(t, script, {
+      ...{ web, rules: mayConnect },
+      swap: (m, folder) =>
+        m.name === 'documents'
+          ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
+          : m,
+    });
+    await connectOneDrive(d, world);
+    assert.equal(await d.ask(await d.thread(), 'Make a changed copy.'), 'succeeded');
+    assert.equal(web.asked.filter((r) => r.host === 'files.1drv.com' && r.method === 'PUT').length, 1);
+    assert.equal(world.one.files.length, 2);
+    assert.ok(world.one.files.includes(original));
+    assert.deepEqual([original.body, original.rev], [before, 1]);
+    const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
+    assert.match(reply, /"state":"partial"/);
+    const saved = d.rows("SELECT online ->> '$.compared' AS scope FROM doc_edits");
+    assert.deepEqual(
+      saved.map((row) => row['scope']),
+      [compared],
+    );
+    if (kind === 'cells' || kind === 'text') {
+      assert.match(
+        reply,
+        kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
+      );
+      assert.match(reply, /Nobody has compared the rest/);
+    } else if (compared === 'length') {
+      assert.match(reply, /different numbers of readable parts/);
+      assert.match(reply, /No text was compared/);
+      assert.doesNotMatch(reply, /number of paragraphs|text that a bot can read.*nothing else/);
+    } else {
+      assert.match(reply, kind === 'kind' ? /file types differ/ : /sheet names, order or visibility differ/);
+      assert.match(reply, /No cells were compared/);
+      assert.doesNotMatch(reply, /cells alone were compared/);
+    }
+    assert.doesNotMatch(reply, /each value and formula is there|That is the same/);
+  });
+
 const describes = (fileId: string): Turn => calls('sheet', { op: 'describe', source: { fileId } });
 const edits = (fileId: string, baseTag: string): Turn =>
   calls('sheet', { op: 'edit', source: { fileId }, baseTag, changes: [set(['B2', { n: '5' }])] });

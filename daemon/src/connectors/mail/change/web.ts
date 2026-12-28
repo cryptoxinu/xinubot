@@ -1,15 +1,26 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../../connections/types.ts';
+import { EffectNotApplied } from '../../../engine/types.ts';
 import type { Http } from '../../../web/http.ts';
-import { idIn, textIn } from '../client.ts';
+import { idIn, namesIn, textIn } from '../client.ts';
 import type { Gmail } from '../gmail.ts';
 import { GRAPH } from '../graph.ts';
 import { askOnce } from '../post/once.ts';
 import { beforeIt } from '../post/types.ts';
-import type { Standing } from '../types.ts';
-import { type Changer, type LabelChange, holds, isSame } from './types.ts';
+import {
+  type Changer,
+  type LabelChange,
+  type LabelPlan,
+  type Moved,
+  type WithLabels,
+  holds,
+  isSame,
+} from './types.ts';
 
 const JSON_TYPE = 'application/json';
+/** Whether the labels in an answer are what they were to become. A missing list shows nothing. */
+const shows = (now: readonly string[] | null, { add, remove }: LabelChange): boolean =>
+  now !== null && add.every((l) => holds(now, l)) && !remove.some((l) => holds(now, l));
 /** The credentials end by themselves with the work that they are for. */
 const NEVER = AbortSignal.any([]);
 
@@ -30,32 +41,71 @@ export class GmailChanger implements Changer {
     return GOOGLES.test(name.trim());
   }
   readonly label = async (
-    ...[c, id, , { add, remove }]: [Credentials, string, Standing, LabelChange]
-  ): Promise<void> => {
-    const known = await beforeIt(() => this.#gmail.labels(c));
-    const idOf = (name: string): string | undefined => [...known].find(([, n]) => isSame(n, name))?.[0];
-    const addLabelIds: string[] = [];
+    ...[c, id, was, plan]: [Credentials, string, WithLabels, LabelPlan]
+  ): Promise<boolean> => {
+    const { add, remove, wanted } = plan;
+    const { ids } = await beforeIt(() => this.#gmail.labels(c));
+    const observed = was.labelIds;
+    if (ids === null || observed === undefined)
+      throw new EffectNotApplied('the mail service did not identify the labels');
+    // Even a label already on the mail must still mean the same thing before any write.
+    for (const name of [...wanted.add, ...wanted.remove]) {
+      const key = name.toLowerCase();
+      if (ids.get(key) !== observed.get(key))
+        throw new EffectNotApplied('the mail service changed a label id');
+    }
+    const idOf = (name: string): string => {
+      const labelId = ids.get(name.toLowerCase());
+      if (labelId === undefined) throw new EffectNotApplied('the mail service did not identify a label');
+      return labelId;
+    };
+    const removeLabelIds = remove.map(idOf);
+    const taken = new Set([...observed.values(), ...ids.values()]);
+    const missing = add.filter((name) => !ids.has(name.toLowerCase()));
     // One that the owner does not have yet is made. When the change itself then fails, an empty label is all that stays.
-    for (const name of add) addLabelIds.push(idOf(name) ?? (await this.#make(c, name)));
-    const removeLabelIds = remove.flatMap((name) => idOf(name) ?? []);
-    await this.#modify(c, id, { addLabelIds, removeLabelIds });
+    for (const name of missing) {
+      const made = await this.#make(c, name, taken);
+      taken.add(made);
+      ids.set(name.toLowerCase(), made);
+    }
+    if (missing.length > 0) await beforeIt(() => plan.rememberCreated(ids));
+    // An id-only reply cannot show whether a previously unknown name appeared during the write.
+    const expected = wanted.remove.every((name) => ids.has(name.toLowerCase()))
+      ? { add: wanted.add.map(idOf), remove: wanted.remove.map(idOf) }
+      : null;
+    return this.#modify(c, id, { add: add.map(idOf), remove: removeLabelIds }, expected);
   };
-  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string> {
-    await this.#modify(c, id, { [to === 'inbox' ? 'addLabelIds' : 'removeLabelIds']: ['INBOX'] });
-    return id;
+  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
+    const [add, remove] = to === 'inbox' ? [['INBOX'], []] : [[], ['INBOX']];
+    return { id, isSeen: await this.#modify(c, id, { add, remove }) };
   }
-  async #make(c: Credentials, name: string): Promise<string> {
+  async #make(c: Credentials, name: string, taken: ReadonlySet<string>): Promise<string> {
     const made = await this.#post(c, '/labels', { name });
     const id = textIn(made, 'id');
     // It is not known whether it was made, and nothing has happened to the mail yet.
     return beforeIt(() => {
-      if (id === '') throw new Error('the new label has no id');
+      if (
+        !isSame(textIn(made, 'name'), name) ||
+        (made['type'] !== undefined && made['type'] !== 'user') ||
+        !/^Label_\S+$/.test(id) ||
+        taken.has(id)
+      )
+        throw new Error('the service did not identify a new label of that name');
       return id;
     });
   }
-  async #modify(c: Credentials, id: string, change: JsonObject): Promise<void> {
+  /** Google answers with the mail and all its labels as they are then. */
+  async #modify(
+    c: Credentials,
+    id: string,
+    change: LabelChange,
+    expected: LabelChange | null = change,
+  ): Promise<boolean> {
     const at = await beforeIt(() => idIn(id));
-    await this.#post(c, `/messages/${at}/modify`, change);
+    const body = { addLabelIds: [...change.add], removeLabelIds: [...change.remove] };
+    const labels = namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds');
+    if (expected === null || labels === null || holds(labels, 'TRASH') || holds(labels, 'SPAM')) return false;
+    return expected.add.every((l) => labels.includes(l)) && !expected.remove.some((l) => labels.includes(l));
   }
   #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
     const url = `${GMAIL_ME}${path}`;
@@ -75,15 +125,15 @@ export class GraphChanger implements Changer {
     return false;
   }
   readonly label = async (
-    ...[c, id, was, { add, remove }]: [Credentials, string, Standing, LabelChange]
-  ): Promise<void> => {
+    ...[c, id, was, { add, remove, wanted }]: [Credentials, string, WithLabels, LabelPlan]
+  ): Promise<boolean> => {
     const at = await beforeIt(() => idIn(id));
     // Microsoft takes the whole list and no single change, so it is told of which state this is the next.
     const categories = [
       ...was.labels.filter((l) => !holds(remove, l)),
       ...add.filter((l) => !holds(was.labels, l)),
     ];
-    await askOnce(
+    const now = await askOnce(
       this.#http,
       c,
       {
@@ -93,12 +143,14 @@ export class GraphChanger implements Changer {
       },
       NEVER,
     );
+    return shows(namesIn(now, 'categories'), wanted);
   };
-  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string> {
+  async move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved> {
     const at = await beforeIt(() => idIn(id));
     const q = { url: `${GRAPH_MAILS}/${at}/move`, type: JSON_TYPE, headers: GRAPH.headers };
     const moved = await askOnce(this.#http, c, { ...q, body: JSON.stringify({ destinationId: to }) }, NEVER);
-    // With the ids that last it keeps the one that it had.
-    return textIn(moved, 'id') || id;
+    // The id stays the same across folders. Check both the mail and the destination read before the move.
+    const isSeen = textIn(moved, 'id') === id && folder !== '' && textIn(moved, 'parentFolderId') === folder;
+    return { id, isSeen };
   }
 }
