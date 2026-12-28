@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
+import { signed } from '../support/engine-start.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -27,7 +28,7 @@ test('reply.openers: every place that opens a thread considers what the earlier 
   for (const [file, code] of openers) assert.match(code, /goesOnThere\(t, /, file);
 });
 
-for (const [kind, request] of [
+for (const [kind, request, expected = 'open'] of [
   ['spawn', null],
   ['handoff', null],
   ['handoff', 'Show me the draft first.'],
@@ -58,8 +59,17 @@ for (const [kind, request] of [
   ],
   ['handoff', 'Email Dana only after I give the revised draft my approval.'],
   ['handoff', 'Email Dana once I’ve granted approval.'],
+  [
+    'handoff',
+    'Email Dana after I give her the code and ask her to wait — send only with written approval from me.',
+  ],
+  [
+    'handoff',
+    'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
+    'sent',
+  ],
 ] as const)
-  test(`daemon.reply_${kind}: a helper keeps review for ${request ?? 'a reply chat'}`, async (t) => {
+  test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';
     let account = '';
     let started = false;
@@ -108,19 +118,22 @@ for (const [kind, request] of [
       text: 'When does the plan come?',
       headers: proofLines('google', 'firm.example'),
     });
-    await mayAnswerDana(d, account, 't-1');
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const parent = (thread as { id: string }).id;
     d.store.tx((tx) => {
-      if (kind === 'handoff')
+      if (kind === 'handoff') {
+        const at = d.host.clock.now();
         putBot(d.host, tx, {
           slug: 'ada',
           spaces: ['work'],
           soul: 'Ada answers letters.',
-          at: d.host.clock.now(),
+          at,
         });
+        signed(tx, { kind: 'bot_permission', key: 'ada.tools.allow', value: ['draft_message'], at });
+      }
       if (request === null) openedFor(tx, parent, ref(), d.host.clock.now());
     });
+    await mayAnswerDana(d, account, 't-1', false, kind === 'handoff' ? 'ada' : 'primary');
     const answer = await d.ask(parent, request ?? 'Get help with this draft.');
     assert.equal(answer, 'succeeded', d.lines.slice(-6).join(''));
     const child = () => d.rows('SELECT thread_id, state FROM runs WHERE link = ?', kind)[0];
@@ -129,18 +142,17 @@ for (const [kind, request] of [
     );
     const id = String(child()?.['thread_id']);
     assert.notEqual(id, parent);
-    assert.deepEqual(
-      d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),
-      [request === null ? ref() : null, true],
-    );
     assert.equal(written, true);
+    const states = d.rows('SELECT state FROM drafts WHERE thread_id = ?', id).map((r) => r['state']);
+    const actions = d.rows('SELECT id FROM actions');
+    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
     assert.deepEqual(
-      d.rows('SELECT state FROM drafts WHERE thread_id = ?', id).map((r) => r['state']),
-      ['open'],
+      [states, mails.taken.length, actions.length, uses],
+      expected === 'sent' ? [['sent'], 1, 1, 1] : [['open'], 0, 0, 0],
       d.lines.slice(-6).join(''),
     );
     assert.deepEqual(
-      [mails.taken, d.rows('SELECT id FROM actions'), d.rows('SELECT uses FROM grants')[0]?.['uses']],
-      [[], [], 0],
+      d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]),
+      [request === null ? ref() : null, expected === 'open'],
     );
   });

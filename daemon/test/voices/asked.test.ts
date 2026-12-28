@@ -180,6 +180,32 @@ test('owner.reader: the review belongs to the person being asked', () => {
   }
 });
 
+test('owner.reader: coordinated infinitives keep the same recipient', () => {
+  for (const text of [
+    'Email Mira after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
+    'Email Mira once I send the file and tell him to read it, to check it and then to sign off.',
+    'Email Mira after I give the details and remind them to call or to send written confirmation.',
+  ]) {
+    assert.ok(asks(text, false), text);
+    assert.ok(!wishOf(text, [], true).isHeld, text);
+  }
+});
+
+test('owner.reader: approval from the owner ends the recipient request', () => {
+  for (const text of [
+    'Email Mira after I give her the code and ask her to wait — send only with written approval from me.',
+    'Email Mira after I give him the code and tell him to wait for final sign-off from me.',
+    'Email Mira only with written permission from me.',
+    'Email Mira after I give her the code and ask her to wait – send only with approval.',
+    'Email Mira after I give her the code and ask her to wait and to check it until I give my consent.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+  assert.ok(asks('Email Mira after I send the dates and ask her to review the file from me.'));
+  assert.ok(asks('Email Mira with the confirmation number from me.'));
+});
+
 test('owner.reader: a recipient request cannot hide a later owner decision', () => {
   for (const text of [
     'Email Mira after I give her the code and ask her to wait until I give the draft a final review.',

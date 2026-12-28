@@ -69,15 +69,17 @@ async function letters(t: TestContext) {
   return { d, mails, draft };
 }
 
-test('daemon.recipient: asking Dana to review leaves her reply grant available', async (t) => {
-  const { d, mails, draft } = await letters(t);
-  const card = await draft(
-    3,
-    'Email Dana after I give her the confirmation number, and ask her to quickly review the itinerary.',
-  );
-  const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
-  assert.deepEqual([card.state, mails.taken.length, uses], ['sent', 1, 1], card.notSent);
-});
+for (const said of [
+  'Email Dana after I give her the confirmation number, and ask her to quickly review the itinerary.',
+  'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
+])
+  test(`daemon.recipient: ${said}`, async (t) => {
+    const { d, mails, draft } = await letters(t);
+    const card = await draft(3, said);
+    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
+    const actions = d.rows('SELECT id FROM actions');
+    assert.deepEqual([card.state, mails.taken.length, actions.length, uses], ['sent', 1, 1, 1], card.notSent);
+  });
 
 for (const said of [
   'Email Dana only with my approval.',
@@ -92,6 +94,7 @@ for (const said of [
   'Email Dana only after I sign off on the revised draft.',
   'Email Dana only after I give the draft a final review.',
   'Email Dana after I give her the code and ask her to wait until I give the draft a final review.',
+  'Email Dana after I give her the code and ask her to wait — send only with written approval from me.',
   'Email Dana only after I give this one my explicit approval.',
   'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
   'Email Dana only after I give the revised draft my approval.',
