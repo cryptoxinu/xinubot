@@ -25,7 +25,7 @@ import { type RulesFile, settleEntries } from './file-state.ts';
 import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
-import { foldersAt } from './host-view.ts';
+import { foldersAt, heardFrom } from './host-view.ts';
 import { notesIn } from './notes-items.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
@@ -346,7 +346,8 @@ export class PolicyChanges {
   /** Whether the change that waits still says what the file does, over the rules of now. */
   #stands(t: Tx, w: FileChange, diff: string, lines: readonly FileLine[]): boolean {
     try {
-      return w.policyVersion === policyVersion(t) && sameJson(w.lines, lines) && fileText(t, w) === diff;
+      if (w.policyVersion !== policyVersion(t) || !sameJson(w.lines, lines)) return false;
+      return fileText(t, w) === diff || (heardFrom(t) === null && itemsOf(w).some(revokesNotes));
     } catch {
       return false; // a grant of it has ended
     }
@@ -543,14 +544,13 @@ export class PolicyChanges {
       )
       .all();
     for (const { id } of rows) this.#settle(t, String(id), 'lapsed', null);
-    // Revocations need no Mac check. Keep them if the owner can still sign the exact sheet shown.
-    // A file's own comparison and replacement happen in proposeFile.
+    // Until Host answers, the signed Mac and account names are missing from the removal text.
+    // Recheck on recovery, including a file's own comparison in proposeFile.
+    const canCompare = heardFrom(t) !== null;
     for (const { id, w, diff } of this.#waitingRows(t)) {
       if (w.of !== 'items') continue;
-      const revokes = w.items.some(
-        (i) => i.kind === 'thing_setting' && i.value === null && notesIn(i.key) !== null,
-      );
-      if (uncheckedNotes(w) || (revokes && textNow(t, w) !== diff)) this.#settle(t, id, 'lapsed', null);
+      if (uncheckedNotes(w) || (canCompare && w.items.some(revokesNotes) && textNow(t, w) !== diff))
+        this.#settle(t, id, 'lapsed', null);
     }
   }
 
@@ -729,6 +729,9 @@ function withOwn(t: Tx, items: readonly SettingItem[]): SettingItem[] {
       .map((key): SettingItem => ({ kind: 'thing_setting', key, value: ASK_FIRST })),
   ];
 }
+const revokesNotes = (i: SettingItem): boolean =>
+  i.kind === 'thing_setting' && i.value === null && notesIn(i.key) !== null;
+
 /** The text over what is there now. Null when something of it is gone, so that nobody can put it into words. */
 function textNow(t: Tx, w: Extract<Waiting, { of: 'items' }>): string | null {
   try {
