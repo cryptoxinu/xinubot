@@ -123,8 +123,14 @@ const ON_EVENT = new RegExp(
 /** "From my email" can choose the sender even though "email" is a noun. */
 const SENDER =
   /(?<!\p{L})(?:from|via|using|through|with)\s+(?:(?:my|our|the|an?)\s+)?(?:(?:work|personal|private|business|other|primary|secondary|shared)\s+)?(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})/iu;
+/** In "help with my account", "with" introduces the topic. Keep looking for a separate sender choice. */
+const TOPIC =
+  /(?<!\p{L})(help(?:\s+(?:me|us))?|assistance|trouble|difficulty|issues?|problems?)\s+with(?=\s)/giu;
 const qualifies = (raw: string): boolean =>
-  hasTime(raw) || CONDITIONAL_PHRASE.test(raw) || ON_EVENT.test(raw) || SENDER.test(raw);
+  hasTime(raw) ||
+  CONDITIONAL_PHRASE.test(raw) ||
+  ON_EVENT.test(raw) ||
+  SENDER.test(raw.replaceAll(TOPIC, '$1'));
 
 /** A condition can follow any number of words of courtesy, even in a short aside. */
 function isAside(clause: string, l: Language): boolean {
