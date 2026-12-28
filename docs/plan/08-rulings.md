@@ -10493,3 +10493,22 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-691. What only one device can see is counted on the others, and shown on them only by signature.** R-127 holds: a
+thing in the vault that came from a talk that is private to one device is shown on that device alone, and a device that
+is removed opens nothing to another. But nobody loses sight of such a thing without being told.
+
+1. **Another device learns a number and no more:** no title, no talk, not which device. `elsewhere` counts what a device
+   that is there can see, `unseen` what none can any more, because that device is removed or the talk is not known.
+2. **Before a device is removed** the app says how many things only that one can see, where the owner chooses it.
+3. **Afterwards** one notice, `vault_unseen`, says how many no device sees. It is said once for the same things, and again
+   when there is another one. The list of the vault says it for as long as it is so.
+4. **Only the owner's Face ID or Touch ID shows them,** as `vault_show`: so many, which a digest names. When they are not
+   the same ones any more nothing is shown, and the owner looks again. While its device is there nothing of it can be shown
+   this way. The talk stays closed, and so does every stand-in in it.
+5. **A save is never answered as if it had failed.** What is saved to a thing that this device may not see is answered as
+   saved, without its chip.
+6. **An event that does not say for whom its chip was is shown to nobody.** Nothing is concluded from older ones.
+
+*Tests:* `daemon.vault_unseen`, `vault.unseen` (three), `migration.vault_lost_source` (from 196 and from 205),
+`vault.repeat` (an event without its talk; a savepoint that is taken back), `choice.outdated`.
