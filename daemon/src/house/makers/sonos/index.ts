@@ -240,6 +240,9 @@ export class Sonos {
         .map(({ ref, name }): Thing => {
           const room = shownText(name);
           const [play, sound] = [plays.get(g.lead), sounds.get(ref) ?? null];
+          // On the leader's tile too, omitting an unconfirmed follower must not imply a separation.
+          const others = withOf(g, ref).filter((r) => r === g.lead || following.has(r));
+          const together = others.length > 0 || g.members.length === 1 ? { with: others } : {};
           // A refresh can settle a pending join. Topology alone cannot say what a follower plays.
           const value =
             play === undefined ||
@@ -249,7 +252,7 @@ export class Sonos {
               ? sound
               : play === null || sound === null
                 ? null
-                : { ...play, ...sound, with: withOf(g, ref) };
+                : { ...play, ...sound, ...together };
           return {
             ...{ ref, name: room === '' ? 'Sonos speaker' : `${room} speaker`, abilities: ['media'] },
             ...(room === '' ? {} : { room }),
