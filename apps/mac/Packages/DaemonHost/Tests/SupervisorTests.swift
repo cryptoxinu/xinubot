@@ -123,7 +123,7 @@ private final class Bench: Sendable {
   }
 
   /// Only a full disk is called one. Everything else has its own words, and its own pauses.
-  @Test func whyItCouldNotBeWrittenDownIsSaidAsItIs() async throws {
+  @Test(.timeLimit(.minutes(1))) func whyItCouldNotBeWrittenDownIsSaidAsItIs() async throws {
     let refused = Unrecorded(code: EACCES)
     #expect(refused.sentence.hasSuffix("This Mac says: Permission denied (13)."))
     let cases: [(Unrecorded, String, [Double])] = [
