@@ -11,7 +11,7 @@ import { type CardParts, type Happened, houseCard, setBackLine } from './cards.t
 import { type Act, type Command, type RunScene, houseCommands } from './commands.ts';
 import { type Doing, Doings, type Group, setBack, spaceOf } from './doing.ts';
 import type { House } from './house.ts';
-import { hasChoice } from './classes.ts';
+import { hasChoice, isEasy } from './classes.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import {
   WHICH,
@@ -26,7 +26,7 @@ import {
   wouldDo,
 } from './words.ts';
 
-/** More parts than this are listed first, and done after a tap (R-475, point 4). */
+/** More parts than this are listed first, and done after a tap (R-475, point 4). What one tap sets back is not counted. */
 export const MOST_AT_ONCE = 8;
 /** A sentence that waited longer than this, behind a restart or a sleep of the Mac, is asked about first. */
 const FRESH_MS = 2 * 60_000;
@@ -100,9 +100,13 @@ export class HouseTalk {
     // On a card that asks stands all that would be asked. Only what is to change makes them too many to do at once.
     const steps = wishes.map((w) => this.#stepOf(t, w)).filter((s) => s.parts.length > 0);
     const parts = new Set(wishes.flatMap((w) => (w.do === 'act' ? w.parts : [])));
+    const others = [...parts].filter((id) => {
+      const row = readPart(t, id);
+      return row === null || !isEasy(row);
+    });
     if (steps.length === 0) this.#put(t, at, { line: `Nothing to do.${also}`, parts: [] });
     else if (isLate) this.#askFirst(t, at, steps, { also, age });
-    else if (parts.size > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
+    else if (others.length > MOST_AT_ONCE && !isFree) this.#askFirst(t, at, steps, { also });
     else this.#do(t, at, { groups: wishes.flatMap((w) => this.#groupsFor(t, w)), cause, also });
   }
 
@@ -210,15 +214,14 @@ export class HouseTalk {
     const ask = { kind: 'which' as const, parts: ids(parts), set: [set] };
     this.#put(t, at, { line: WHICH, parts: ask.parts, ask });
   }
-  /** Does what a sentence of the owner asks, or asks first where any other sentence would. */
+  /** Does what a sentence of the owner asks of speakers. Only one that comes late is asked about first. */
   carry(
     t: Tx,
     at: Place,
     targets: readonly Target[],
-    { cause, age, isFree, also }: { cause: Cause; age: number; isFree: boolean; also: string },
+    { cause, age, also }: { cause: Cause; age: number; also: string },
   ): undefined {
-    const isLate = age > FRESH_MS;
-    if (isLate || (targets.length > MOST_AT_ONCE && !isFree)) {
+    if (age > FRESH_MS) {
       const wishes = [...new Map(targets.map((x) => [JSON.stringify(x.value), x])).values()];
       const steps = wishes.map(({ ability, value }) => ({
         parts: ids(
@@ -226,7 +229,7 @@ export class HouseTalk {
         ),
         set: [{ ability, value }],
       }));
-      this.#askFirst(t, at, steps, { also, ...(isLate ? { age } : {}) });
+      this.#askFirst(t, at, steps, { also, age });
     } else this.#do(t, at, { groups: [{ targets }], cause, also });
   }
 

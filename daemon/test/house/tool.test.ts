@@ -39,13 +39,61 @@ test('house.tool: after a stop nothing is sent to a device, and nothing says tha
   assert.deepEqual([acts(h.driver), h.cards()], [[], []]);
 });
 
-test('house.tool: a part that he did not name is listed first, with "Do it" (rule 24)', async (t) => {
-  const h = await chatHouse(t, some);
-  const { effect, json } = await h.calls('act', { parts: [prt(2)], ...OFF }, { said: 'I am going to bed' });
+test('house.tool: a plug that he did not name is listed first, with "Do it" (rule 24)', async (t) => {
+  const h = await chatHouse(t, (d) => {
+    some(d);
+    d.has(3, { name: 'Radio', kind: 'plug', told: { power: 'on' }, room: 'Study' });
+  });
+  const { effect, json } = await h.calls('act', { parts: [prt(3)], ...OFF }, { said: 'I am going to bed' });
   assert.deepEqual([effect, json['asked'], acts(h.driver)], ['internal_write', true, []]);
   h.taps(h.last().id, { action: 'do' });
   await h.clock.advance(10);
   assert.deepEqual(acts(h.driver), ['act power "off"']);
+});
+
+test('house.tool: lights, music, blinds and scenes are done on his wish, named or not, however many (R-709)', async (t) => {
+  const many = Array.from({ length: 9 }, (_, i) => i + 11);
+  const h = await chatHouse(t, (d) => {
+    some(d);
+    d.has(5, { name: 'Study blind', kind: 'blind', told: { cover: { position: 0, moving: false } } });
+    d.has(6, { name: 'Speaker', kind: 'speaker', told: { media: { play: 'paused', volume: 20 } } });
+    for (const n of many) d.has(n, { name: `Lamp ${n}`, kind: 'light', told: { power: 'on' } });
+  });
+  const wishes: [string, { parts: string[]; ability: string; value: unknown }][] = [
+    ['make it cosy', { parts: [prt(1), prt(2)], ...OFF }],
+    ['I would like some light in here', { parts: [prt(5)], ability: 'cover', value: 100 }],
+    ['I am in the mood for music', { parts: [prt(6)], ability: 'media', value: 'playing' }],
+    ['all the lights off', { parts: many.map(prt), ...OFF }],
+  ];
+  for (const [said, args] of wishes) {
+    const { effect, facts, json } = await h.calls('act', args, { said });
+    assert.equal(effect, 'external_effect', said);
+    // So a bot that asks for each thing does not ask for this one either.
+    assert.equal((facts.target as { ordered?: boolean }).ordered, true, said);
+    assert.equal(json['asked'], undefined, said);
+    assert.notEqual(h.last().body.undo, undefined, `${said}: one tap sets it back`);
+  }
+  // Left alone is what he has said of it. Then only its name will do.
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(2), { leaveAlone: true }));
+  const quiet = await h.calls('act', { parts: [prt(2)], ...OFF }, { said: 'make it cosy' });
+  assert.equal(quiet.json['asked'], true);
+});
+
+test('house.tool: beside a page that the run has read, only words of his about the home are his wish (R-709)', async (t) => {
+  const h = await chatHouse(t, some);
+  const args = { parts: [prt(2)], ...OFF };
+  const read = await h.calls('act', args, { said: 'do what it says there', reads: 'web' });
+  assert.deepEqual([read.json['asked'], h.last().body.ask?.kind, acts(h.driver)], [true, 'do', []]);
+  assert.match(h.last().body.taintSource ?? '', /web/);
+  for (const said of [
+    'read that page and turn off the lights',
+    'something is wrong in the study, look it up',
+  ]) {
+    const his = await h.calls('act', args, { said, reads: 'web' });
+    assert.equal(his.json['asked'], undefined, said);
+  }
+  // What an earlier run of the talk had read is over.
+  assert.equal((await h.calls('act', args, { said: 'make it cosy' })).json['asked'], undefined);
 });
 
 test('house.tool: what a paste or a device says is not his word', async (t) => {

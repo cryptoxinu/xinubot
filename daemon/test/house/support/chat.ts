@@ -80,6 +80,17 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
       return { id, runId, threadId };
     });
   }
+  /** The run has read what somebody else wrote, with this tool. */
+  const readsWith = (runId: string, name: string): void =>
+    h.store.tx((x) => {
+      const stepId = `stp_${pad(100 + n)}`;
+      const labels = { ...NO_LABELS, untrusted: true };
+      x.prepare(
+        `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
+         VALUES (?, ?, 1, 'tool', ?, 'fetch', ?, 'succeeded', 1, 1)`,
+      ).run([stepId, runId, name, JSON.stringify(labels)]);
+      read = { labels, sources: ['untrusted', 'outside'].map((label) => ({ label, tool: name, stepId })) };
+    });
   const cards = (): Shown[] =>
     h.store
       .readTx((r) => r.prepare('SELECT id, body, labels FROM cards ORDER BY rowid').all([]))
@@ -134,9 +145,10 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     async calls(
       op: string,
       args: unknown,
-      o: { said?: string; attended?: boolean; stopping?: AbortSignal } = {},
+      o: { said?: string; attended?: boolean; stopping?: AbortSignal; reads?: string } = {},
     ) {
       const { runId } = wrote(o.said ?? 'hello');
+      if (o.reads !== undefined) readsWith(runId, o.reads);
       const ctx = ctxOf(runId, {
         attended: o.attended ?? true,
         ...(o.stopping === undefined ? {} : { stopping: o.stopping }),

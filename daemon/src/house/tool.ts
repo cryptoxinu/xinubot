@@ -15,7 +15,7 @@ import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../
 import { serviceOf } from './accounts.ts';
 import type { Target } from './acts.ts';
 import { calledIn, hasTitle, labelsOf } from './cards.ts';
-import { classOf, hasChoice, needsItsWord } from './classes.ts';
+import { classOf, hasChoice, isEasy, needsItsWord } from './classes.ts';
 import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
@@ -24,7 +24,7 @@ import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow, loudestOf } from './model.ts';
 import { asWords } from './grammar.ts';
 import { MAX_ALIAS } from './names.ts';
-import { namedIn, orderOf, ownWords } from './orders.ts';
+import { isTheirWish, namedIn, orderOf, ownWords } from './orders.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type Trigger, requireZone } from '../scheduler/automation.ts';
@@ -166,7 +166,10 @@ export function houseTool(p: HouseToolParts): Tool {
     return order === 'ordered' && row.choice === 'always' && row.standing !== undefined ? 'runs' : 'asks';
   }
 
-  /** Whether the parts are listed first, and done after a tap (rule 24), or after a signature. */
+  /**
+   * Whether the parts are listed first, and done after a tap (rule 24), or after a signature. What one tap sets back is
+   * done when the owner wishes for anything at home, whether they named it or not (R-709).
+   */
   function asksFirst(
     r: Reader,
     op: string,
@@ -177,9 +180,27 @@ export function houseTool(p: HouseToolParts): Tool {
     const guard = guardOf(r, op, args, targets, ctx);
     if (guard !== 'none') return guard === 'asks';
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
-    if (targets.length > MOST_AT_ONCE) return true;
+    const isTheirs = isTheirWish(r, { house, runId: ctx.runId });
+    const others = targets.filter((x) => {
+      const row = readPart(r, x.part);
+      return !isTheirs || row === null || !isEasy(row);
+    });
+    if (others.length > MOST_AT_ONCE) return true;
     const named = namedIn(house, r, ownWords(r, ctx.runId));
-    return targets.some((x) => !named.has(x.part));
+    return others.some((x) => !named.has(x.part));
+  }
+  /** Whether it goes on the owner's own order, so that no mode of a bot asks for it a second time. */
+  function isOrdered(
+    r: Reader,
+    op: string,
+    args: unknown,
+    targets: readonly Target[],
+    ctx: ToolContext,
+  ): boolean {
+    const guard = guardOf(r, op, args, targets, ctx);
+    if (guard !== 'none') return guard === 'runs';
+    const isTheirs = ctx.attended && isTheirWish(r, { house, runId: ctx.runId });
+    return isTheirs && !asksFirst(r, op, args, targets, ctx);
   }
 
   function aimOf(r: Reader, targets: readonly Target[]): Aim {
@@ -217,7 +238,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const guard = guardOf(r, op, args, targets, ctx);
     const isGuarded = target.parts.some((x) => x.class === 'guarded');
     return {
-      target: guard === 'runs' ? { ...target, ordered: true } : target,
+      target: isOrdered(r, op, args, targets, ctx) ? { ...target, ordered: true } : target,
       risks: isGuarded && guard === 'none' ? ['house_guarded'] : [],
     };
   }
@@ -544,7 +565,7 @@ export function houseTool(p: HouseToolParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. To unlock, open, disarm or switch on what heats, name one part: the owner signs it on a card, unless they have chosen Always for it. It is never part of a scene or a group.',
+      'The things of the home: lamps, plugs, locks, blinds, heating, sensors. Read it for the ids of parts, rooms and groups, set a part to a value, find devices that can be added, and see what changed and who did it. Keep what the owner says a thing runs or moves, and save the lights as they are now as a scene. Make a rule for what the home does by itself: at a time, at sunset, when somebody comes or goes, when a sensor or a thing changes. For a maker that nothing here knows, describe its documented interface for the owner to sign. To unlock, open, disarm or switch on what heats, name one part: the owner signs it on a card, unless they have chosen Always for it. It is never part of a scene or a group. Lights, music, blinds and scenes one tap sets back: when the owner wishes for something without saying what, as "make it cosy", choose what makes sense, do it, and say in a line what you did. Ask only when two readings lead to clearly different things, and then in a few words.',
     localSummary: 'Lamps, plugs, blinds, heating and sensors of the home: read, set, find, name',
     operations: {
       find: { ...look(form({})), timeoutMs: 30_000 },

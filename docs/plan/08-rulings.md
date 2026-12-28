@@ -6114,7 +6114,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
 4. An act on more than 8 parts, or one that touches a part not named in his own words, lists the parts first on
-   the card, with "Not now" and a button that says the act, unless the bot's mode is `run_everything`.
+   the card, with "Not now" and a button that says the act, unless the bot's mode is `run_everything`. Lights, music,
+   blinds, fans and scenes are not counted among them on his own wish: one tap sets them back (R-709, point 6).
 5. The tool's `act` has the effect `external_effect`. Its facts carry the parts, their classes and their kinds,
    set by code from the house's own rows.
 
@@ -10570,5 +10571,16 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
    condition. That signature is all that the rule needs: the door need not stand on "Always", and bots gain nothing by it. The
    program at home checks it again at each opening, against the text that was signed. "Never" on the door, a changed rule and a
    lost key end it. It runs with the app closed (R-707), and only on a fresh word of the phone (R-478, point 4).
+6. **What one tap sets back never asks first.** Lights, music, blinds, fans and scenes are done on the owner's wish, named or
+   not and however many: "make it cosy" does something sensible, and the bot says what. "Undo" stays. A part that they marked
+   "leave alone" still wants its name. A question comes only where two readings lead to clearly different things. When the
+   run has read a page or a mail, or the message brings a text along, the owner's own words have to speak of something at home;
+   otherwise the parts are listed first. `isTheirWish`, beside `orderOf`, says so.
+7. **"Turn it up"** has no word for sound. It is about the music where music plays, or was just spoken of. Where a lamp or the
+   heating was the last thing at home that the talk was about, and where nothing plays, the bot reads from the talk what is
+   meant. "Louder" is always about the music.
+8. **A rule sets a speaker to a volume,** never a step louder or quieter: a rule asks again when an answer is lost, and a step
+   would then be two.
 
-*Tests:* `house.order`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`.
+*Tests:* `house.order`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`, `house.tool`, `house.talk`,
+`house.media.talk`, `house.rules.check`.

@@ -96,16 +96,55 @@ export function orderOf(r: Reader, at: OrderAt, target: Target): Order {
   return wish.isYes(said) && before(r, at.runId).some((text) => wish.speaksOf(text)) ? 'perhaps' : 'not';
 }
 
+/**
+ * Whether it is the owner whom a bot follows here, for what needs no signature: a light, music, a scene. Their message is
+ * enough, also one that names nothing, as "make it cosy" does. In a run that has read a page or a mail, or whose message
+ * brings a text along, that could be what asks for it: then their own words have to speak of something at home.
+ */
+export function isTheirWish(r: Reader, { house, runId }: Omit<OrderAt, 'isMarked'>): boolean {
+  const { said } = wordsAround(r, runId);
+  if (said.trim() === '') return false;
+  return !hasReadOther(r, runId) || speaksOfHouse(namesOf(house, r), wordsOf(said));
+}
+/** Whether this run, or one above it, has read what somebody else wrote. What a device calls itself does not count. */
+function hasReadOther(r: Reader, runId: string): boolean {
+  const reads = r.prepare(
+    `SELECT 1 AS n FROM steps WHERE run_id = ? AND kind = 'tool' AND tool IS NOT 'house'
+       AND labels ->> '$.untrusted' = 1 AND ifnull(labels ->> '$.ownFiles', 0) = 0 LIMIT 1`,
+  );
+  for (let run = findRun(r, runId); run !== null; run = findRun(r, run.parentId)) {
+    if (reads.get([run.id]) !== undefined || bringsOther(r, run.id)) return true;
+    if (run.parentId === undefined) break;
+  }
+  return false;
+}
+const bringsOther = (r: Reader, runId: string): boolean =>
+  messagesOf(r, runId).some((blocks) => {
+    const said = saidIn(messageParts(JSON.parse(blocks) as MessageBlock[]));
+    return said.some((s) => s.by === 'pasted') || FORWARDED.test(ownIn(blocks));
+  });
+/** Whether words name a thing, a room, a kind or a scene of the house. "Everything" can be anything. */
+function speaksOfHouse(names: Names, said: Words): boolean {
+  const words = said.slice(0, MOST_WORDS);
+  return words.some((_, from) =>
+    Array.from({ length: Math.min(LONGEST_NAME, words.length - from) }, (__, n) =>
+      words.slice(from, from + n + 1),
+    ).some((phrase) => {
+      const m = names.resolve(phrase);
+      return (m !== null && !('how' in m && m.how === 'everything')) || names.scene(phrase) !== null;
+    }),
+  );
+}
+
 /** What the owner typed or spoke in this run. */
-export function ownWords(r: Reader, runId: string): string {
-  return r
+export const ownWords = (r: Reader, runId: string): string => messagesOf(r, runId).map(ownIn).join('\n');
+const messagesOf = (r: Reader, runId: string): string[] =>
+  r
     .prepare(
       `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n`,
     )
     .all([runId])
-    .map((m) => ownIn(String(m['blocks'])))
-    .join('\n');
-}
+    .map((m) => String(m['blocks']));
 function ownIn(blocks: string): string {
   return saidIn(messageParts(JSON.parse(blocks) as MessageBlock[]))
     .filter((s) => s.by === 'owner')

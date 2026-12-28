@@ -86,6 +86,11 @@ export const hasChoice = ({
   built?: boolean;
 }): boolean => built !== true && is === 'guarded' && !['camera', 'thermostat', 'sensor'].includes(kind);
 
+const EASY: ReadonlySet<Kind> = new Set(['light', 'speaker', 'blind', 'fan']);
+/** What one tap sets back, and nobody misses meanwhile. On the owner's order it is done, and nothing is asked first (R-709). */
+export const isEasy = ({ kind, leaveAlone }: { kind: Kind; leaveAlone: boolean }): boolean =>
+  EASY.has(kind) && !leaveAlone;
+
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {
   if (kind === 'sensor') return 'open';

@@ -287,6 +287,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 24. **The tool.** `house.act` and `house.scene` are `external_effect`; their facts hold the parts, kinds and
     classes from the rows. A part id that is not in the house is `invalid_argument`. An act on more than 8 parts,
     or on a part his own message did not name, makes the card of R-475 first unless the mode is `run_everything`.
+    Lights, music, blinds, fans and scenes do so only when a text from outside may have asked for them (R-709, point 6).
 25. **Everything.** "Everything" and "all" resolve to the parts of class `open` that are on (or off, for "on"),
     without parts marked `leave_alone` and without anything `guarded`. The answer names what was left out.
 26. **The grammar.** `HouseCommands.read` accounts for every word or returns null. It reads the owner's own typed

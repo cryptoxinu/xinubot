@@ -182,7 +182,7 @@ test('house.truth: the words for one and for many read like sentences', async (t
     for (let n = 4; n < 13; n++) d.has(n, light(`Lamp ${'abcdefghi'[n - 4]}`, { power: 'off', level: 5 }));
   });
   const asked = async (parts: number[], ability: string, value: unknown): Promise<string> => {
-    await h.calls('act', { parts: parts.map(prt), ability, value }, { said: 'I am home' });
+    await h.calls('act', { parts: parts.map(prt), ability, value }, { said: 'I am home', reads: 'web' });
     return h.last().body.line;
   };
   assert.equal(await asked([1], 'power', 'on'), 'Turn on Coffee corner?');
@@ -213,8 +213,7 @@ test('house.truth: a card says which text from outside led a bot to it', async (
   const off = { parts: [prt(1)], ability: 'power', value: 'off' };
   await h.calls('act', off, { said: 'read that page' });
   assert.equal(h.last().body.taintSource, undefined);
-  h.hasRead([{ label: 'untrusted', tool: 'web.fetch', stepId: 'stp_1' }]);
-  await h.calls('act', off, { said: 'read that page' });
+  await h.calls('act', off, { said: 'read that page', reads: 'web.fetch' });
   const { id, body, labels } = h.last();
   assert.match(body.taintSource ?? '', /web\.fetch/);
   assert.equal(labels.untrusted, true);
