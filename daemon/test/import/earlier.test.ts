@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { countedIn } from '../../src/bots/import/chats/counted.ts';
@@ -145,6 +145,78 @@ const file = (...answers: string[]) =>
       ],
     })),
   });
+
+test('chats.earlier: a four-field count distinguishes equal transcripts with different ids', async (t) => {
+  const x = await importStart(t);
+  const same = file('Noon.');
+  const other = same.replace('"main"', '"harbour"');
+  const archive = await x.upload(oldZip({ 'sessions/Zorvelin.json': same }));
+  const separate = await x.upload(oldZip({ 'sessions/quay.json': other }));
+  const a = await x.bring({ archive });
+  const b = await x.bring({ archive: separate });
+  earlierCount(x, a.id);
+  earlierCount(x, b.id);
+  earlierReports(x);
+  await bringAgain(x, { root: oldFolder(t, { [path]: same }) });
+  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+  assert.deepEqual(hasArchive(x, separate), [1, true]);
+  assert.equal((await ended(x.d, b.id)).report.items[0]?.source, 'sessions/quay.json');
+  assert.equal((await x.keepChats(b.id)).report.partial, false);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 2);
+});
+
+test('chats.earlier: a failed keep without the folder loses its renamed file on purge', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [moved]: talkOf(5) });
+  const { id } = await x.bring({ root });
+  earlierCount(x, id);
+  earlierReports(x);
+  rmSync(root, { recursive: true });
+  const failed = await x.keepChats(id);
+  assert.equal(failed.report.partial, true);
+  assert.equal(failed.report.items[0]?.source, moved);
+  await bringAgain(x, { root: oldFolder(t, { [first]: talkOf(5) }) });
+  const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+  assert.ok(row);
+  await purge(x, 'och:' + String(row['chat']));
+  assert.notEqual((await ended(x.d, failed.id)).report.items[0]?.source, moved);
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
+
+test('chats.earlier: a new answer gets a fresh key when the removed answer is absent', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file('Noon.', 'Dusk.') });
+  await bringAgain(x, { root });
+  const key = (text: string) => {
+    const rows = x.d.rows('SELECT chat FROM imported_chats WHERE text = ?', text);
+    assert.equal(rows.length, 1, text);
+    return String(rows[0]?.['chat']);
+  };
+  const noon = key('Noon.');
+  const dusk = key('Dusk.');
+  await purge(x, 'och:' + noon);
+  writeFileSync(join(root, path), file('Dusk.', 'Dawn.'));
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  breaksAt(t, x, 0);
+  assert.equal((await x.keepChats(id)).report.partial, true);
+  writeFileSync(join(root, path), file('Dawn.', 'Dusk.'));
+  assert.equal((await x.keepChats(id)).report.partial, false);
+  const dawn = key('Dawn.');
+  assert.notEqual(dawn, noon);
+  for (const answers of [['Dusk.', 'Dawn.'], ['Dawn.'], ['Dawn.', 'Noon.', 'Dusk.']]) {
+    writeFileSync(join(root, path), file(...answers));
+    const again = await x.bring({ root });
+    assert.equal((await x.list(again.id)).conversations, undefined);
+    assert.equal(again.report.items[0]?.outcome, 'unchanged');
+    assert.deepEqual([key('Dusk.'), key('Dawn.')], [dusk, dawn]);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
+  }
+});
 
 test('chats.earlier: a third branch before two removed answers keeps only the new answer', async (t) => {
   const x = await importStart(t);
