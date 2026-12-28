@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
@@ -11,7 +10,7 @@ import { type EngineTest, atWork } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { BOTH, PRIVATE, policyStart } from '../support/policy-start.ts';
 import { sample } from '../support/routes.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { NO_LABELS, typed } from '../support/temp-store.ts';
 
 // The owner's own order is the yes for exactly what it says (R-023, R-547). A model says which words those are. Here it
 // tells the truth, or says yes to everything in every way that it could: what is proven is the check of the code.
@@ -607,13 +606,15 @@ const WRONG: readonly (readonly [words: string, args?: JsonObject])[] = [
   ['Add Red to Tickets by Friday.', { ...RED_NOTE, due: '2027-01-01' }],
   ['Add Red to Tickets.', { ...RED_NOTE, pin_4500_note: 'Red' }],
   // A word for the bot that would be one more thing, or a part of the thing.
-  ...['tomorrow', 'maybe', 'never', 'anonymised', 'later', 'quietly', 'in German', 'whenever'].flatMap((w) => [
-    [`Add Red, ${w}, to Tickets.`] as const,
-    [`Add Red and ${w} to Tickets.`] as const,
-    [`Add Red, and ${w}, to Tickets.`] as const,
-    [`Add Red ${w} to Tickets.`, { note: `Red ${w}` }] as const,
-    [`Add Blue, Red and ${w} to Tickets.`] as const,
-  ]),
+  ...['tomorrow', 'maybe', 'never', 'anonymised', 'later', 'quietly', 'in German', 'whenever'].flatMap(
+    (w) => [
+      [`Add Red, ${w}, to Tickets.`] as const,
+      [`Add Red and ${w} to Tickets.`] as const,
+      [`Add Red, and ${w}, to Tickets.`] as const,
+      [`Add Red ${w} to Tickets.`, { note: `Red ${w}` }] as const,
+      [`Add Blue, Red and ${w} to Tickets.`] as const,
+    ],
+  ),
   ['Add Red, Blue to Tickets.'],
   ['Add to Tickets:\nRed\nBut ask me first'],
   ['Add to Tickets:\nRed\nBut ask me first', { note: 'But ask me first' }],
@@ -724,9 +725,14 @@ test('policy.ordered: only a tool that adds or sends, and what is typed into a p
     // And these go by no order at all.
     ['add_member', ADD, 'ask'],
     ['add_member', 'Add a member to Tickets: Red', 'ask'],
-    ...['create_payment', 'create_admin', 'create_public_link', 'send_money', 'add_webhook', 'createApiKey'].map(
-      (name) => [name, WORDS, 'ask'] as const,
-    ),
+    ...[
+      'create_payment',
+      'create_admin',
+      'create_public_link',
+      'send_money',
+      'add_webhook',
+      'createApiKey',
+    ].map((name) => [name, WORDS, 'ask'] as const),
   ] as const) {
     const tool = `mcp:tickets:${name}`;
     x.p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
@@ -865,7 +871,12 @@ test('policy.ordered: a new order in the same work goes, whatever was refused, a
       const { says } = x.model;
       const happens = async (what: typeof before): Promise<void> => {
         if (what === 'question') {
-          const of = { threadId: w.run.threadId, runId: w.run.id, createdBy: 'bot' as const, labels: NO_LABELS };
+          const of = {
+            threadId: w.run.threadId,
+            runId: w.run.id,
+            createdBy: 'bot' as const,
+            labels: NO_LABELS,
+          };
           const body = { prompt: 'Now?', allowFreeText: true };
           const id = p.tx((tx) => tx.putCard({ ...of, kind: 'question', body }));
           p.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: p.phone.deviceId }));
@@ -880,6 +891,17 @@ test('policy.ordered: a new order in the same work goes, whatever was refused, a
       const answer = async () => (await p.judge(w.ctx, x.call('Red'))).answer;
       await happens(before);
       assert.equal(await answer(), 'ask');
+      // A message recorded directly against a run has no work note, just like pre-migration data.
+      const { messageId } = p.tx((tx) =>
+        tx.acceptOwnerMessage({
+          ...{ deviceId: p.phone.deviceId, clientOpId: 'older', threadId: w.run.threadId },
+          blocks: typed('Add Red to Tickets.'),
+          stops: w.run.id,
+        }),
+      );
+      const older = p.read((r) => r.prepare('SELECT work_note FROM messages WHERE id = ?').get([messageId]));
+      assert.equal(older?.['work_note'], null);
+      assert.equal(await answer(), 'ask');
       // They say it once more, and the clock of the Mac has been put back meanwhile.
       p.clock.set(-60 * 60_000);
       p.say(w.run.threadId, 'Add Red to Tickets.');
@@ -888,18 +910,6 @@ test('policy.ordered: a new order in the same work goes, whatever was refused, a
           .prepare('UPDATE messages SET run_id = ? WHERE thread_id = ? AND run_id IS NULL')
           .run([w.run.id, w.run.threadId]),
       );
-      assert.equal(await answer(), 'allow');
-      // Older data says nothing of what came first, and then all of it counts.
-      const note = p.read((r) => r.prepare('SELECT max(n) AS n, work_note FROM messages').get([]));
-      const db = new DatabaseSync(p.f.dir.database);
-      try {
-        const set = db.prepare('UPDATE messages SET work_note = ? WHERE n = ?');
-        set.run(null, Number(note?.['n']));
-        assert.equal(await answer(), 'ask');
-        set.run(String(note?.['work_note']), Number(note?.['n']));
-      } finally {
-        db.close();
-      }
       assert.equal(await answer(), 'allow');
       // And what happens from now on takes this one back as well.
       await happens(before);
@@ -924,7 +934,9 @@ test('policy.ordered: a message that is read again orders nothing a second time'
       }
       await w.end();
       const again = await atWork(p as unknown as EngineTest, () => {
-        const id = p.read((r) => r.prepare('SELECT id FROM messages WHERE run_id = ?').get([w.run.id]))?.['id'];
+        const id = p.read((r) => r.prepare('SELECT id FROM messages WHERE run_id = ?').get([w.run.id]))?.[
+          'id'
+        ];
         p.tx((tx) => tx.readAgain(String(id)));
         p.port('engine').notify(threadId);
       });
@@ -959,7 +971,7 @@ test('policy.ordered: the reader has its time for all that it does, also for fin
   const clock = new FakeClock();
   const never = new Promise<never>(() => undefined);
   const read = orderReader({ clock, allowed: () => ({}), chain: () => never } as never);
-  const out = { receivers: ['Tickets'], values: ['Red'], fields: [], known: [] };
+  const out = { receivers: ['Tickets'], values: ['Red'], fields: [], known: [], isSent: false, says: [] };
   let answer: unknown = 'still waiting';
   void read({
     ...{
