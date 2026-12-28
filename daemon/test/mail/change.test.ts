@@ -389,16 +389,41 @@ test('imap.archive: a server that cannot move, or does not say where the mail is
   imap.instead.push({ when: /^UID MOVE/, say: '{tag} OK done\r\n' });
   assert.equal((await archives(c, 'Lunch')).isError, true);
   assert.equal(states(x).at(-1), 'archive failed');
+});
 
-  imap.tellsPlace = false;
-  assert.equal(factsOf(await archives(c, 'Lunch'))['archived'], true);
-  assert.equal(m.folder, 'archive');
+for (const response of ['EXPUNGE', 'VANISHED', 'unrelated COPYUID'])
+  test(`imap.archive: ${response} alone cannot prove the destination`, async (t) => {
+    const c = await cloud(t);
+    const { x, imap, box } = c;
+    const m = box.put({ subject: 'Lunch', at: x.clock.now() });
+    if (response === 'EXPUNGE') imap.tellsPlace = false;
+    else {
+      const extra = response === 'VANISHED' ? '' : '* OK [COPYUID 100 99999 8] moved\r\n';
+      imap.instead.push({ when: /^UID MOVE/, say: `${extra}* VANISHED 2\r\n{tag} OK done\r\n` });
+    }
+    const call = await archives(c, 'Lunch');
+    assert.equal(m.folder, response === 'EXPUNGE' ? 'archive' : 'inbox');
+    assert.deepEqual([call.isError, states(x), notices(x, MAIL_ARCHIVED)], [true, ['archive unconfirmed'], []]);
+    assert.equal(imap.writes().filter((v) => v.startsWith('UID MOVE')).length, 1);
+  });
+
+test('mail.archive_undo: after a lost Graph reply a restart only looks for the inbox', async (t) => {
+  const x = await mailStart(t);
+  const id = await x.link('microsoft', sam);
+  await allow(x, 'microsoft', id);
+  const m = x.box(sam).put();
+  await putsAway(x, id, [m]);
+  x.mails.refuse({ status: 503, body: '' }, { when: /\/move$/ });
   undo(x);
+  await until('the owner hears about the uncertain move', () => x.cards('notice').length > 1);
+  assert.equal(notices(x, 'outcome_unknown').length, 1);
+  await x.restart();
+  const reads = x.mails.asked.length;
+  await x.clock.advance(61_000);
+  await until('the archive is checked', () => x.mails.asked.length > reads);
+  assert.equal(m.folder, 'archive');
+  m.folder = 'inbox';
+  await x.clock.advance(61_000);
   await undone(x);
-  assert.match(said(x, MAIL_BACK), /^1 mail stayed where it is/);
-
-  // Another way to say that the mail has left the inbox.
-  box.put({ subject: 'Dinner', at: x.clock.now() });
-  imap.instead.push({ when: /^UID MOVE/, say: '* VANISHED 2\r\n{tag} OK done\r\n' });
-  assert.equal(factsOf(await archives(c, 'Dinner'))['archived'], true);
+  assert.equal(x.mails.writes().length, 2);
 });
