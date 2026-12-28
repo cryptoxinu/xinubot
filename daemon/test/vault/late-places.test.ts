@@ -113,7 +113,11 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   system_marks: { instrument: PAPER, micro: PAPER },
   sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
-  documents: { template_body: 'the template as the owner had confirmed it, which stays word for word' },
+  documents: {
+    template_body: 'the template as the owner had confirmed it, which stays word for word',
+    form_body:
+      'the names of the places in a file of the owner, by which they are found when it is filled in again',
+  },
   blob_notes: { taken_at: 'the time at which a picture was taken' },
   chunks: {
     path: 'names a file of `home/`, a document or a picture',

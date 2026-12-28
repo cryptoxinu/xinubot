@@ -28,7 +28,7 @@ CREATE TABLE documents_next (
   spent INTEGER NOT NULL CHECK (spent >= 0),
   created_at INTEGER NOT NULL,
   CHECK ((template IS NULL) = (template_digest IS NULL) AND (template IS NULL) = (template_body IS NULL)),
-  CHECK ((form_sha IS NULL) = (form_body IS NULL) AND (form_sha IS NULL OR template IS NULL))
+  CHECK ((form_sha IS NULL) = (form_body IS NULL))
 ) STRICT;
 INSERT INTO documents_next (rowid, id, thread_id, run_id, bot, space, kind, title, template, template_digest,
   template_body, style_digest, current, state, given_out, rounds, spent, created_at)
