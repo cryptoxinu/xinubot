@@ -136,8 +136,12 @@ export class SlackUnread {
       for (const id of Object.keys(before?.ranges ?? {})) kept[id] = first;
       for (const id of channels ?? []) kept[id] = first;
     }
+    const departed = new Set<string>();
     const onLeft = (left: readonly string[]): void => {
-      for (const id of left) delete kept[id];
+      for (const id of left) {
+        departed.add(id);
+        delete kept[id];
+      }
       this.#saveGate(i, { ...membership, starts: kept });
     };
     const looked: Looked[] = [];
@@ -155,16 +159,16 @@ export class SlackUnread {
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
       const refused = new Set<string>();
+      const joined = new Set(all.map((x) => x.id));
       if (isWhole) {
-        const joined = new Set(all.map((x) => x.id));
         const left = Object.keys(kept).filter((id) => !joined.has(id));
         if (left.length > 0) onLeft(left);
       } else if (channels !== null) {
-        const missing = channels.filter((id) => !all.some((x) => x.id === id));
+        const missing = channels.filter((id) => !joined.has(id));
         all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft })));
       }
-      // A complete list or a direct lookup can establish departure. A refusal cannot.
-      const stays = ([id]: [string, unknown]): boolean => kept[id] !== undefined;
+      // A room can have a place in the rotation even without a recorded opening.
+      const stays = ([id]: [string, unknown]): boolean => !departed.has(id) && (!isWhole || joined.has(id));
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
@@ -176,7 +180,7 @@ export class SlackUnread {
       starts = before?.starts === undefined ? {} : { ...kept };
       // A refusal preserves the initial day's work, but cannot reopen a former room.
       if (before?.starts === undefined)
-        for (const id of refused) if (kept[id] !== undefined) starts[id] = first;
+        for (const id of refused) if (!departed.has(id)) starts[id] = first;
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
@@ -184,7 +188,7 @@ export class SlackUnread {
       for (const of of readable) {
         const id = of.id;
         const opened = configOf(a).reopened?.[id];
-        const initial = before?.starts === undefined && (channels === null || kept[id] !== undefined);
+        const initial = before?.starts === undefined && !departed.has(id);
         const baseline = initial || of.kind === 'dm' || opened !== undefined ? first : tsAt(i.now);
         const start = starts[id] ?? baseline;
         const since = opened === undefined ? start : newestOf(start, tsAt(opened));

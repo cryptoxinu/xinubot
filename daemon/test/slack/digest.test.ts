@@ -633,7 +633,10 @@ for (const answer of ['missing', 'mismatched']) {
     await assert.rejects(read(), /confirm membership/);
     reply({ ok: true, channel: { id: 'C0TEAM', is_member: true } });
     const { digest } = await read();
-    assert.deepEqual(digest.threads.map((th) => th.channelId), ['C0TEAM']);
+    assert.deepEqual(
+      digest.threads.map((th) => th.channelId),
+      ['C0TEAM'],
+    );
     assert.deepEqual(digest.unreadable, []);
   });
 }
