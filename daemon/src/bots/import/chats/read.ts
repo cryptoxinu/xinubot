@@ -17,7 +17,7 @@ import {
   whyEnded,
 } from '../types.ts';
 import { beginsOf, legacyLengths, retainedLengths, talkOf } from './begins.ts';
-import { Claims, matchBranches } from './claims.ts';
+import { type Branch, Claims, matchBranches, withPrefix } from './claims.ts';
 import {
   type Counted,
   NOTHING_SEEN,
@@ -29,10 +29,11 @@ import {
   several,
   shownOf,
 } from './counted.ts';
+import { isAnyGone } from './gone.ts';
 import type { KeptMessage } from './index.ts';
 import { Reach } from './reach.ts';
 import { type OldChat, type OldMessage, chatsIn } from './recognise.ts';
-import { SparseKeys, openingOf } from './sparse.ts';
+import { IdentityLimit, SparseKeys, openingOf } from './sparse.ts';
 import type { ChatStore } from './store.ts';
 
 /** So much text goes into one transaction, and lets the others have their turn. */
@@ -65,8 +66,10 @@ export interface OldChatsParts {
 type Became = 'kept' | 'there' | 'forgotten' | 'secret_only' | 'changed';
 /** `name`: what the file calls it, as a report may say it. */
 type Named = OldChat & Pick<SeenChat, 'key' | 'name' | 'begins'> & { last: number | null };
+const UNCHECKED = 'I could not check all earlier deletions within the search limit, so I left this file out';
+
 /** What becomes of the conversations of one file, the newest first. */
-type Take = (f: Sorted, chats: Named[], beyond: number) => Promise<ReportItem>;
+type Take = (f: Sorted, chats: Named[], beyond: number, omitted: number) => Promise<ReportItem>;
 
 /** The conversations of an earlier assistant (R-518): counted by the first import, and kept by the one after the tap. */
 export class OldChats {
@@ -148,9 +151,9 @@ export class OldChats {
       await othersFirst();
     }
   }
-  #look(f: Sorted, chats: Named[], beyond: number): ReportItem {
-    if (chats.length === 0) return this.#beyond(f, beyond);
-    this.sum.leftOut += beyond;
+  #look(f: Sorted, chats: Named[], beyond: number, omitted: number): ReportItem {
+    if (chats.length === 0) return this.#beyond(f, beyond, omitted);
+    this.sum.leftOut += beyond + omitted;
     const { store, chats: kept } = this.#p;
     const { lacks, seen, other } = store().readTx((r) => ({
       lacks: chats.map((c) => kept.lacks(r, c.key, c.said.length)),
@@ -161,7 +164,11 @@ export class OldChats {
       other: new Set(chats.filter((c) => this.#isOtherHere(r, c)).map((c) => c.key)),
     }));
     // Also of those that are here already: the owner may have one removed that stands in this archive too.
-    this.counted.set(f.entry.path, { chats: seen, beyond });
+    this.counted.set(f.entry.path, {
+      chats: seen,
+      beyond: beyond + omitted,
+      ...(omitted ? { omitted } : {}),
+    });
     if (other.size > 0) this.#apart.set(f, [...other]);
     const isNew = chats.filter((c, n) => (lacks[n] ?? []).length > 0 && !other.has(c.key));
     this.#count(isNew);
@@ -181,16 +188,27 @@ export class OldChats {
     const { chats } = this.#p;
     return chats.lacks(r, key, said.length) !== null && chats.isOther(r, key, said);
   }
-  /** Nothing of it has room, so nobody can keep it. */
-  #beyond(f: Sorted, count: number): ReportItem {
-    this.sum.leftOut += count;
-    this.counted.set(f.entry.path, { chats: [], beyond: count });
-    return this.#overLimit(f, count);
+  /** Nothing in this file could be offered. Keep the reason for the tap. */
+  #beyond(f: Sorted, count: number, omitted = 0): ReportItem {
+    const beyond = count + omitted;
+    this.sum.leftOut += beyond;
+    this.counted.set(f.entry.path, { chats: [], beyond, ...(omitted ? { omitted } : {}) });
+    return omitted ? skip(aboutOf(f), 'not_converted') : this.#overLimit(f, count);
   }
-  #overLimit(f: Sorted, count: number): ReportItem {
-    const note = 'the newest ones come first, and there was no more room';
+  #overLimit(f: Sorted, count: number, unchecked = false): ReportItem {
+    const note = unchecked ? UNCHECKED : 'the newest ones come first, and there was no more room';
     const about = aboutOf(f);
-    return skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
+    const item = skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
+    if (unchecked) this.#inPart.add(item);
+    return item;
+  }
+  #withOmissions(item: ReportItem, omitted: number): ReportItem {
+    if (!omitted) return item;
+    if (this.#keeps) this.#isPartial = true;
+    const note = `I left out ${several(omitted)} because I could not tell which earlier deletions apply`;
+    const explained = { ...item, notes: [...item.notes, note] };
+    this.#inPart.add(explained);
+    return explained;
   }
 
   get marks(): string[] {
@@ -213,13 +231,14 @@ export class OldChats {
     const there = new Map(files.map((f) => [f.entry.path, f]));
     for (const [path, seen] of counted) {
       const f = there.get(path);
-      if ((f !== undefined && f.entry.fault === undefined) || this.#lacking(seen) === 0) continue;
+      if (f !== undefined && f.entry.fault === undefined) continue;
+      if (!seen.omitted && !seen.unchecked && this.#lacking(seen) === 0) continue;
       this.#isPartial = true;
-      this.#items.push(
+      const item =
         f === undefined
           ? skip(aboutPath(path), 'unreadable', 'it is not there any more')
-          : skip(aboutOf(f), f.entry.fault ?? 'unreadable'),
-      );
+          : skip(aboutOf(f), f.entry.fault ?? 'unreadable');
+      this.#items.push(this.#unreadFile(item, seen));
     }
     const open = newestFirst(files.filter((f) => f.entry.fault === undefined));
     // What was counted has the room first, whatever has come since.
@@ -229,12 +248,17 @@ export class OldChats {
       const seen = counted.get(f.entry.path);
       if (seen !== undefined && seen.chats.length === 0 && seen.beyond > 0) {
         this.sum.leftOut += seen.beyond;
-        return Promise.resolve(this.#overLimit(f, seen.beyond));
+        if (seen.omitted) {
+          const item = skip(aboutOf(f), 'not_converted');
+          return Promise.resolve(this.#withOmissions(item, seen.omitted));
+        }
+        return Promise.resolve(this.#overLimit(f, seen.beyond, seen.unchecked));
       }
       bytes += f.entry.size;
-      if (bytes > LIMITS.chats) return Promise.resolve(this.#noRoom(f, seen));
-      return this.#safely(f, Number.POSITIVE_INFINITY, (_, chats) =>
-        this.#keepFile(f, chats, seen ?? NOTHING_SEEN),
+      if (bytes > LIMITS.chats)
+        return Promise.resolve(this.#withOmissions(this.#noRoom(f, seen), seen?.omitted ?? 0));
+      return this.#safely(f, Number.POSITIVE_INFINITY, (_, chats, _beyond, omitted) =>
+        this.#keepFile(f, chats, seen ?? NOTHING_SEEN, omitted),
       );
     });
   }
@@ -252,8 +276,9 @@ export class OldChats {
     return this.#overLimit(f, count);
   }
 
-  async #keepFile(f: Sorted, all: Named[], seen: SeenFile): Promise<ReportItem> {
-    this.sum.leftOut += seen.beyond;
+  async #keepFile(f: Sorted, all: Named[], seen: SeenFile, omitted: number): Promise<ReportItem> {
+    const capacity = seen.beyond - (seen.omitted ?? 0);
+    this.sum.leftOut += capacity + omitted;
     const { store, chats } = this.#p;
     const now = store().readTx((r) =>
       matched(seen, all, {
@@ -266,7 +291,7 @@ export class OldChats {
     if (now.leftOut > 0) this.#isOther = true;
     if (now.missing > 0) this.#isPartial = true;
     this.#count(now.keep);
-    const about = this.#found(f, now.keep, seen.beyond);
+    const about = this.#found(f, now.keep, capacity);
     const became = await this.#keepAll(now.keep);
     const clashed = now.keep.filter((c) => this.#clashed.has(c.key));
     if (clashed.length > 0) this.#isOther = true;
@@ -394,10 +419,9 @@ export class OldChats {
   unread(why: string): void {
     this.#isPartial = true;
     for (const [path, seen] of this.#p.counted ?? []) {
-      if (seen.chats.length === 0) continue;
+      if (seen.chats.length === 0 && !seen.omitted && !seen.unchecked) continue;
       this.sum.count += seen.chats.length;
-      this.sum.leftOut += seen.beyond;
-      this.#items.push(this.#rest(aboutPath(path), why));
+      this.#items.push(this.#unreadFile(this.#rest(aboutPath(path), why), seen));
     }
   }
 
@@ -409,6 +433,12 @@ export class OldChats {
     try {
       return await this.#file(f, room, take);
     } catch (e) {
+      if (e instanceof IdentityLimit) {
+        if (this.#keeps) this.#isPartial = true;
+        this.sum.leftOut += e.count;
+        this.counted.set(f.entry.path, { chats: [], beyond: e.count, unchecked: true });
+        return this.#overLimit(f, e.count, true);
+      }
       const isBroken = this.#isShaping || !this.#keeps;
       this.#isShaping = false;
       // What the vault holds for messages that nobody writes any more goes again.
@@ -417,8 +447,7 @@ export class OldChats {
       await this.#p.sealing.undo(left);
       if (!this.#p.isFault(e)) throw e;
       if (isBroken) {
-        this.#lost(f);
-        return skip(aboutOf(f), 'invalid', 'it could not be taken apart');
+        return this.#lost(f, skip(aboutOf(f), 'invalid', 'it could not be taken apart'));
       }
       this.#isPartial = true;
       const seen = this.#p.counted?.get(f.entry.path) ?? NOTHING_SEEN;
@@ -427,40 +456,49 @@ export class OldChats {
   }
 
   /** Nothing can be read in a file any more. When something was counted in it that is not here, that did not come over. */
-  #lost({ entry }: Sorted): void {
+  #lost({ entry }: Sorted, item: ReportItem): ReportItem {
     const seen = this.#p.counted?.get(entry.path);
-    if (this.#keeps && seen !== undefined && this.#lacking(seen) > 0) this.#isPartial = true;
+    if (!this.#keeps || seen === undefined) return item;
+    if (this.#lacking(seen) > 0) this.#isPartial = true;
+    return this.#unreadFile(item, seen);
+  }
+
+  /** A file that can no longer be read still accounts for what was left out at the first look. */
+  #unreadFile(item: ReportItem, seen: SeenFile): ReportItem {
+    this.sum.leftOut += seen.beyond;
+    if (!seen.unchecked) return this.#withOmissions(item, seen.omitted ?? 0);
+    this.#isPartial = true;
+    const explained = { ...item, notes: [...item.notes, several(seen.beyond), UNCHECKED] };
+    this.#inPart.add(explained);
+    return explained;
   }
 
   async #file(f: Sorted, room: number, take: Take): Promise<ReportItem> {
     const text = await this.#p.read(f);
     const { entry } = f;
-    if (typeof text !== 'string') {
-      this.#lost(f);
-      return text;
-    }
+    if (typeof text !== 'string') return this.#lost(f, text);
     this.#isShaping = true;
     const all = await chatsIn(entry.path, text, this.#p.names);
     this.#isShaping = false;
     if (all === null) {
-      this.#lost(f);
-      return skip(aboutOf(f), 'unsupported_format', 'no conversation that can be read here');
+      return this.#lost(f, skip(aboutOf(f), 'unsupported_format', 'no conversation that can be read here'));
     }
     this.sum.dropped += all.reduce((n, c) => n + c.dropped, 0);
     const talks = all.filter((c) => c.said.length > 0);
     if (talks.length === 0) {
-      this.#lost(f);
-      return skip(aboutOf(f), 'empty', 'nobody says anything in it');
+      return this.#lost(f, skip(aboutOf(f), 'empty', 'nobody says anything in it'));
     }
-    if (room <= 0) return await take(f, [], talks.length);
+    if (room <= 0) return await take(f, [], talks.length, 0);
     this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
     if (!(await this.#sparse.check(talks, entry.path, dayOfName(entry.path), this.#p.space, this.#p.turn))) {
-      if (this.#keeps) this.#isPartial = true;
-      return await take(f, [], talks.length);
+      throw new IdentityLimit(talks.length);
     }
-    const chats = (await this.#named(f, talks)).sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
+    const { chats, omitted } = await this.#named(f, talks);
+    chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     this.#talks.set(entry.path, this.#talksOf(chats));
-    return await take(f, chats.slice(0, room), Math.max(0, chats.length - room));
+    const left = Math.max(omitted, this.#p.counted?.get(entry.path)?.omitted ?? 0);
+    const item = await take(f, chats.slice(0, room), Math.max(0, chats.length - room), left);
+    return this.#withOmissions(item, left);
   }
 
   /**
@@ -469,7 +507,7 @@ export class OldChats {
    * writes it, or without one the day in the name of the file. One without an id, or without any time, is known by where
    * it stood instead. The noon that is made of such a day is only shown: it moves with the clock that the owner lives by.
    */
-  async #named(f: Sorted, all: readonly OldChat[]): Promise<Named[]> {
+  async #named(f: Sorted, all: readonly OldChat[]): Promise<{ chats: Named[]; omitted: number }> {
     const { path, at: written } = f.entry;
     const day = dayOfName(path);
     const ofFile = day === undefined ? null : middayOf(day, this.#p.zone);
@@ -484,49 +522,79 @@ export class OldChats {
     return store().readTx((r) => {
       for (const mark of chatMarks(r, space, all)) this.#marks.add(mark);
       const ordinals = new Map<string, number>();
+      const families = new Map<string, string>();
+      const atOrdinal = (place: string, opening: string, n: number): string => {
+        const key = chats.keyOf(r, place, n === 0 ? opening : opening + n);
+        families.set(key, n === 0 ? key : chats.keyOf(r, place, opening));
+        return key;
+      };
       // Two in one file that begin alike are two.
       const keyOf = (place: string, begins: string): string => {
         const name = JSON.stringify([place, begins]);
         const n = ordinals.get(name) ?? 0;
         ordinals.set(name, n + 1);
-        return chats.keyOf(r, place, n === 0 ? begins : begins + n);
+        return atOrdinal(place, begins, n);
       };
       this.#retained ??= retainedLengths(r, space);
       const lengths = legacyLengths(r, space, this.#retained);
       const recovered = new Map<string, string[]>();
-      const keyed = all.map((c, index) => {
+      const hasDeletions = isAnyGone(r);
+      const counted = this.#p.counted?.get(path)?.chats ?? [];
+      const order = new Map(counted.map((c, i) => [c.key, i]));
+      const keyed: Branch[] = all.map((c, index) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;
         const begins = openingOf(c, day);
         const byPath = keyOf(path, begins);
         let idOpening = c.id === undefined || on === undefined ? null : begins;
         let byId = idOpening === null ? null : keyOf('', idOpening);
+        const sources = [byPath];
+        if (byId !== null) sources.push(byId);
         // An earlier export used the id without the file's day. Honour that key only when it exists.
         if (c.id !== undefined && first.on === undefined) {
           const undated = openingOf(c);
           const old = keyOf('', undated);
-          const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
-          if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
+          sources.push(old);
+          if (order.has(old) || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) {
             byId = old;
             idOpening = undated;
           }
         }
         const marks = beginsOf(r, space, c, names[index] ?? '', lengths, day);
-        const missing = recovered.get(begins) ?? this.#sparse?.keys(path, c, day) ?? [];
-        recovered.set(begins, missing);
+        let missing = recovered.get(begins);
+        if (!missing) {
+          missing = [];
+          if (hasDeletions && this.#sparse) {
+            const heads = sources.map((key) => families.get(key)!);
+            for (const [key, family] of this.#sparse.keys(r, heads, all.length)) {
+              families.set(key, family);
+              missing.push(key);
+            }
+          }
+          recovered.set(begins, missing);
+        }
         return { byPath, byId, opening: begins, idOpening, said: c.said, begins: marks, missing };
       });
       // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
-      matchBranches(r, keyed, this.#p.counted?.get(path)?.chats ?? [], ({ opening, idOpening }, n) => ({
-        byPath: chats.keyOf(r, path, opening + n),
-        byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
+      const protectedPrefixes = matchBranches(r, keyed, counted, ({ opening, idOpening }, n) => ({
+        byPath: atOrdinal(path, opening, n),
+        byId: idOpening === null ? null : atOrdinal('', idOpening, n),
       }));
-      const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
-      for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
-      chats.open(openings);
-      const named = all.map((c, n) => {
+      const openings = new Map<string, readonly string[]>();
+      for (const { byId, byPath, begins, omit } of keyed) {
+        if (omit) continue;
+        openings.set(byPath, begins);
+        if (byId !== null) openings.set(byId, begins);
+      }
+      chats.open(openings, families);
+      let omitted = 0;
+      const named = all.flatMap<Named>((c, n) => {
+        if (keyed[n]?.omit) {
+          omitted++;
+          return [];
+        }
         const { byPath, byId, begins } = keyed[n] as (typeof keyed)[number];
-        const key = byId === null ? byPath : this.#keyFor(r, path, { byId, byPath, said: c.said });
+        const key = byId === null ? byPath : this.#keyFor(r, order, { byId, byPath, said: c.said });
         this.#met.add(key);
         const said = c.said.map((m) => (m.at === null && ofFile !== null ? { ...m, at: ofFile } : m));
         const last = said.reduce<number | null>((l, m) => (m.at === null ? l : Math.max(l ?? 0, m.at)), null);
@@ -541,7 +609,10 @@ export class OldChats {
       for (const c of named) {
         if (c.said.length > (longest.get(c.key)?.said.length ?? 0)) longest.set(c.key, c);
       }
-      return [...longest.values()];
+      for (const { key, begins } of longest.values()) {
+        if (begins) openings.set(key, withPrefix(begins, protectedPrefixes.get(key)));
+      }
+      return { chats: [...longest.values()], omitted };
     });
   }
   /**
@@ -551,12 +622,14 @@ export class OldChats {
    */
   #keyFor(
     r: Reader,
-    path: string,
+    order: ReadonlyMap<string, number>,
     { byId, byPath, said }: { byId: string; byPath: string; said: readonly OldMessage[] },
   ): string {
-    const { chats, counted } = this.#p;
-    const seen = counted?.get(path)?.chats.find((c) => c.key === byPath || c.key === byId);
-    if (seen !== undefined) return seen.key;
+    const { chats } = this.#p;
+    const pathIndex = order.get(byPath) ?? Infinity;
+    const idIndex = order.get(byId) ?? Infinity;
+    if (pathIndex < idIndex) return byPath;
+    if (idIndex < Infinity) return byId;
     const isThere = chats.isKnown(r, byPath);
     if (chats.isKnown(r, byId)) {
       // The owner had it removed, and nobody can say any more what it was.

@@ -46,6 +46,7 @@ export class ChatStore {
   readonly #p: ChatStoreParts;
   /** How the conversations of the file at hand begin. */
   #begins: Beginnings = new Map();
+  #families: ReadonlyMap<string, string> = new Map();
 
   constructor(p: ChatStoreParts) {
     this.#p = p;
@@ -63,8 +64,9 @@ export class ChatStore {
     return this.#p.keys.before(r, chat).was !== 'new' || goneOf(r, chat).length > 0;
   }
   /** From here on these are the ones that are looked at, each by its key. */
-  open(begins: Beginnings): void {
+  open(begins: Beginnings, families: ReadonlyMap<string, string>): void {
     this.#begins = begins;
+    this.#families = families;
   }
   /** Only future writes consult these spans. Existing rows of another copy stay where they are. */
   #goneOf(r: Reader, chat: string, given?: readonly string[]): Span[] {
@@ -187,6 +189,12 @@ export class ChatStore {
       if (read === undefined || read.count <= (keys.markOf(t, chat)?.count ?? 0)) continue;
       read.agreed = read.digest(t);
       keys.mark(t, chat, read.count, read.agreed);
+      const family = this.#families.get(chat);
+      if (family !== undefined)
+        t.prepare('UPDATE import_items SET said_family = ? WHERE key = ? AND said_family IS NULL').run([
+          family,
+          chat,
+        ]);
       const begins = this.#begins.get(chat);
       if (begins !== undefined) keys.putBegins(t, chat, begins.slice(0, stepsIn(read.count)));
     }

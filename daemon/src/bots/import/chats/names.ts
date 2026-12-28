@@ -222,7 +222,8 @@ function unnamed(
   if (gone.size === 0) return null;
   const names = new Set(gone.keys());
   let isChanged = false;
-  const all = [...counted].flatMap(([path, { chats, beyond }]) => {
+  const all = [...counted].flatMap(([path, file]) => {
+    const { chats, beyond } = file;
     const talks = chats.map((c) => {
       const talk = talkOf(r, c, space);
       // An earlier purge may have cleared the label used to form the last alias.
@@ -238,7 +239,7 @@ function unnamed(
       isChanged = true;
       return { ...c, name: '' };
     });
-    return [[path, { chats: left, beyond }] as const];
+    return [[path, { ...file, chats: left }] as const];
   });
   return isChanged ? new Map(all) : null;
 }

@@ -13,6 +13,15 @@ import type { OldChat, OldMessage } from './recognise.ts';
 const STEPS = [1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512, 1_024];
 export const stepsIn = (count: number): number => STEPS.filter((n) => n <= count).length;
 
+export function earlierOf(first: unknown): { count: number; digest: string } | undefined {
+  if (typeof first !== 'string') return;
+  const field = first.split(':')[3];
+  if (!field) return;
+  const [count, digest] = field.split('.');
+  if (digest && Number.isSafeInteger(Number(count)) && Number(count) > 0)
+    return { count: Number(count), digest };
+}
+
 type Keyed = (text: string) => string;
 /** The digest from 0162 covers even a message that was later blanked or had a value taken out. */
 const original = (keyed: Keyed, space: string, digest: string): string =>
@@ -27,12 +36,14 @@ const lengthsOf = (keyed: Keyed, space: string): string => shortOf(keyed(`origin
 export function retainedLengths(r: Reader, space: string): number[] {
   return r
     .prepare(
-      `SELECT DISTINCT said_count FROM import_items i WHERE said_digest IS NOT NULL AND said_count IS NOT NULL
-         AND (said_begins IS NULL OR instr(said_begins, ':') = 0)
+      `SELECT DISTINCT said_count, json_extract(said_begins, '$[0]') AS first FROM import_items i
+       WHERE said_digest IS NOT NULL AND said_count IS NOT NULL
+         AND (said_begins IS NULL OR instr(said_begins, ':') = 0
+           OR json_extract(said_begins, '$[0]') LIKE '%:%:%:%')
          AND EXISTS (SELECT 1 FROM imported_chats c WHERE c.chat = i.key AND c.space = ?)`,
     )
     .all([space])
-    .map((row) => Number(row['said_count']))
+    .map((row) => earlierOf(row['first'])?.count ?? Number(row['said_count']))
     .filter((count) => !STEPS.includes(count));
 }
 export function legacyLengths(r: Reader, space: string, retained: readonly number[]): number[] {
@@ -42,6 +53,11 @@ export function legacyLengths(r: Reader, space: string, retained: readonly numbe
     .map((row) => Number(row['from_position']));
   return [...new Set([...removed, ...retained])].sort((a, b) => a - b);
 }
+
+/** Between checkpoints a protected prefix has its own exact digest. Scope it to the
+ * first mark, which includes the conversation id and space but survives a rename. */
+const protectedName = (keyed: Keyed, first: string, digest: string): string =>
+  shortOf(keyed(`prefix ${first} ${digest}`));
 
 /** The rows kept before 0176 have the speakers and words but neither the id nor the original timestamp strings. */
 function wordsOf(keyed: Keyed, space: string, said: readonly OldMessage[]): (count: number) => string {
@@ -68,20 +84,26 @@ export function beginsOf(
   const steps = STEPS.slice(0, stepsIn(said.length));
   const days = day !== undefined && said[0]?.on === undefined ? [null, day] : [null];
   const places = days.map((d) => JSON.stringify([space, id ?? null, d]));
+  let first = '';
   let at = 0;
   return steps.map((n, index) => {
     const digest = read.to(n).plain;
     const marks = places.map((place) => shortOf(keyed(`begins ${place} ${n} ${digest}`)));
+    if (index === 0) first = marks[0]!;
     const aliases = [words(n), original(keyed, space, keyed(digest))];
+    const between = (count: number): void => {
+      const at = keyed(read.to(count).plain);
+      aliases.push(original(keyed, space, at), protectedName(keyed, first, at));
+    };
     const next = Math.min(STEPS[index + 1] ?? said.length, said.length);
     while (at < lengths.length && (lengths[at] ?? next) < next) {
       const count = lengths[at++];
-      if (count !== undefined && count > n) aliases.push(original(keyed, space, keyed(read.to(count).plain)));
+      if (count !== undefined && count > n) between(count);
     }
     // A final length between two steps has a digest of its own too.
     if (index === steps.length - 1) {
       aliases.push(shorter(keyed, words(said.length)));
-      if (n < said.length) aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
+      if (n < said.length) between(said.length);
     }
     const label = index === 0 ? ':' + labelOf(keyed, space, name) : '';
     return marks.join('.') + ':' + aliases.join('.') + label;
@@ -185,7 +207,8 @@ function survivingNames(
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
 export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]): Map<string, string[]> {
   const row = r.prepare(
-    `SELECT key, said_begins, said_digest, said_count
+    `SELECT key, said_begins, said_digest, said_count,
+       (SELECT space FROM imported_chats WHERE chat = import_items.key LIMIT 1) AS space
      FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1`,
   );
   const keyed = digests(r);
@@ -200,6 +223,18 @@ export function namesByKey(r: Reader, chats: readonly string[], lengths?: Gone[]
           ...survivingNames(r, keyed, String(item['key']), item['said_digest'], item['said_count'], lengths),
         );
       else if (typeof item?.['said_digest'] === 'string') {
+        // A later whole purge clears said_begins. Carry the earlier end into the
+        // same ledger entry before that happens, even if the chat has since grown.
+        const prior = earlierOf(marks[0]);
+        if (prior && prior.count < Number(item['said_count'])) {
+          const index = STEPS.indexOf(prior.count);
+          if (index >= 0) names.push(...namesOfGone(keyed, marks.slice(index, index + 1)));
+          else if (typeof item['space'] === 'string') {
+            const first = marks[0]!.split(':')[0]!.split('.')[0]!;
+            names.push(ended(keyed, protectedName(keyed, first, prior.digest)));
+            lengths?.push({ chat: lengthsOf(keyed, item['space']), from: prior.count, to: prior.count });
+          }
+        }
         const label = marks[0]?.split(':')[2];
         if (label !== undefined) names.push(counted(keyed, label, item['said_digest']));
       }
