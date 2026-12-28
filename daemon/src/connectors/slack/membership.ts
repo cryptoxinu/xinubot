@@ -6,8 +6,15 @@ export class Membership {
   readonly #present = new Map<string, number>();
   readonly #absent = new Map<string, number>();
 
-  begin(): number {
-    return ++this.#next;
+  /** Only the attempt that supplied the answer counts. A retry can follow another room check. */
+  request(): { order: number; onLine: () => void } {
+    const request = {
+      order: 0,
+      onLine: () => {
+        request.order = ++this.#next;
+      },
+    };
+    return request;
   }
 
   /** A late positive cannot bring a departed room back into a list. */
