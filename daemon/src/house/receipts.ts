@@ -23,7 +23,10 @@ function counted(
 ): Receipt {
   const result = r.prepare('SELECT result FROM house_log WHERE id = ?');
   const ends = sent.map((id) => ({ id, is: result.get([id])?.['result'] }));
-  const awaits = ends.filter(({ is }) => is === 'sent' || is === 'no_answer').map(({ id }) => id);
+  // A jammed lock or a stuck vacuum can still reach the requested state and correct this same log row.
+  const awaits = ends
+    .filter(({ is }) => is === 'sent' || is === 'no_answer' || is === 'failed')
+    .map(({ id }) => id);
   const confirmed = was.confirmed + ends.filter(({ is }) => is === 'confirmed').length;
   const isAll = confirmed === was.of;
   const ref: JsonObject = {

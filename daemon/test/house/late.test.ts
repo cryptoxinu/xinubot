@@ -100,7 +100,10 @@ test('daemon.house_late: a jam followed by a locked bolt corrects the receipt', 
   const { d, lock, door, locks, bolts } = await slowDoor(t);
   d.script.add(locks, says('The door is jammed.'));
   const { runId } = await d.phone.send(await d.thread(), 'Lock the front door.');
-  await until('the order is out', () => d.rows('SELECT 1 FROM house_log WHERE t_out IS NOT NULL').length === 1);
+  await until(
+    'the order is out',
+    () => d.rows('SELECT 1 FROM house_log WHERE t_out IS NOT NULL').length === 1,
+  );
   await lock.set('doorLock', { lockState: 0 });
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal(door().state[0]?.value, 'jammed');
@@ -111,7 +114,8 @@ test('daemon.house_late: a jam followed by a locked bolt corrects the receipt', 
   const calls = d.server.calls().length;
   await bolts();
   await until('the lock has recovered', () => door().state[0]?.value === 'locked');
-  assert.equal(d.rows('SELECT result FROM house_log WHERE id = ?', row['id'])[0]?.['result'], 'confirmed');
+  const result = d.rows('SELECT result FROM house_log WHERE id = ?', Number(row['id']))[0];
+  assert.equal(result?.['result'], 'confirmed');
   assert.deepEqual(kept(d), [{ state: 'confirmed', level: 'read_back', ref: { confirmed: 1, of: 1 } }]);
   assert.equal(d.server.calls().length, calls);
 });
