@@ -16,8 +16,7 @@ const [NORA, KIM, LEE] = ['+12125550101', '+12125550102', '+12125550103'];
 const fails = (code: ErrorCode) => (e: unknown) => e instanceof XinuError && e.code === code;
 const parts = (x: TextParts) => ({ clock: x.clock, store: x.store, texts: x.connector, mask: x.mask });
 const at = (x: TextParts): Account => ({ id: x.account }) as Account;
-const threadOf = (x: TextParts, chat: string): ThreadRef =>
-  ({ channel: 'text', account: x.account, chat }) as ThreadRef;
+const threadOf = (x: TextParts, chat: string): ThreadRef => ({ channel: 'text', account: x.account, chat });
 
 test('texts.uncertain: the one chat that is meant is found, or it is refused in words that say what to ask', async (t) => {
   const x = await textParts(t);

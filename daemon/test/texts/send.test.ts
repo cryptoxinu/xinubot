@@ -45,7 +45,7 @@ test('texts.can_send: each thing that stands in the way has its own word', async
   );
   const file = { ...target, attachments: [{ name: 'a.pdf', sha256: 'x', size: 1 }] } as SendTarget;
   assert.equal(await sender.canSend(file), 'unsupported');
-  assert.equal(await sender.canSend({ ...target, chat: newChat(KIM) } as SendTarget), 'unsupported');
+  assert.equal(await sender.canSend({ ...target, chat: newChat(KIM) }), 'unsupported');
   const table: [TextState, string][] = [
     [{ reading: 'ok', sending: 'host_locked' }, 'host_locked'],
     [{ reading: 'ok', sending: 'cannot_read' }, 'permission_missing'],

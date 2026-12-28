@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { digestOf } from '../../src/access/manifest.ts';
+import { PRESENT } from '../../src/access/rows.ts';
 import { cardOf, signs } from '../support/fake-telegram/desk.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { tapSend } from '../support/mail-daemon.ts';
@@ -45,6 +47,8 @@ test('texts.floor: whatever was allowed before, each text asks, and the phone is
   const account = await connectTexts(x);
   await signs(x, { kind: 'thing_setting', key: '*/*/draft_message.send', value: 'allow' });
   await signs(x, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' });
+  const on = { choice: 'on', manifest: digestOf(PRESENT) };
+  await signs(x, { kind: 'thing_setting', key: 'full_access', value: on });
   const card = await drafts(x, account, [SAM], 'Six.', { intent: 'send_if_allowed' });
   await d.waited(60_000);
   assert.deepEqual([cardOf(d, 'id = ?', card.cardId).state, texts.taken], ['open', []]);

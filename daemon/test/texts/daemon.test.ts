@@ -51,8 +51,9 @@ test('daemon.text: without the right it says what is missing; with it the door c
   texts.state = { reading: 'permission_missing', sending: 'cannot_read' };
   const search = { op: 'call', name: 'messages', operation: 'search', args: { text: 'door code' } };
   x.next.push(call('tool_call', search), says('It is 4821.'));
-  const { runId } = await d.phone.send(await d.thread(), 'What was the door code?');
-  const waits = await d.settled(String(runId));
+  const asked = await d.phone.send(await d.thread(), 'What was the door code?');
+  const runId = asked['runId'] as string;
+  const waits = await d.settled(runId);
   assert.ok(!['succeeded', 'failed'].includes(waits), waits);
   const now = await phone.view(id);
   assert.deepEqual([now?.words, now?.reason], ['needs_you', 'host_permission']);
@@ -61,7 +62,7 @@ test('daemon.text: without the right it says what is missing; with it the door c
   x.next.push(answer ?? assert.fail('it went on without the right'));
   texts.state = { reading: 'ok', sending: 'ok' };
   assert.equal((await phone.check(id))['status'], 'connected');
-  assert.equal(await d.settled(String(runId), waits), 'succeeded');
+  assert.equal(await d.settled(runId, waits), 'succeeded');
   assert.match(textOf(d.script.seen.at(-1)), /come up/);
 });
 

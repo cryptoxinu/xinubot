@@ -166,10 +166,8 @@ export class InventedTexts {
   /** For a part of the daemon alone, with the errors as the client of the daemon gives them. */
   readonly helper: Pick<Helper, 'call'> = {
     call: (method, params) =>
-      new Promise((resolve) => resolve(this.#answer(method as Method, params) as never)).catch(
-        (e: unknown) => {
-          throw e instanceof Says ? new XinuError(e.code, 'as Xinu Host says', e.details) : e;
-        },
-      ) as never,
+      new Promise((resolve) => resolve(this.#answer(method as Method, params))).catch((e: unknown) => {
+        throw e instanceof Says ? new XinuError(e.code, 'as Xinu Host says', e.details) : e;
+      }) as never,
   };
 }
