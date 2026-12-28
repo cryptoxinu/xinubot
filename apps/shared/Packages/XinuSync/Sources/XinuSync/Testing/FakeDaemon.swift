@@ -295,6 +295,7 @@
     /// A try-out is on, of which each device knows that is paired now.
     public func tries(on other: FakeDaemon, model: Bool = false, version: String? = nil) async {
       await other.knows(devices)
+      let ended = tryOut
       tryOut = other
       copies += 1
       tryStatus = TryStatus(
@@ -302,6 +303,8 @@
         endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis,
         version: version ?? update.current.version,
         model: model, spentMicro: 0)
+      // Replacing a copy closes its streams just as deleting it does.
+      await ended?.cut(TransportError.closed(1001))
     }
     private func knows(_ devices: [String: String]) { self.devices = devices }
     /// It was paired after the copy was made.

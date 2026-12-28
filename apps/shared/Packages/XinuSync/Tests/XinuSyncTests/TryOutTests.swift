@@ -8,7 +8,7 @@ import XinuStore
 @testable import XinuSync
 
 /// The app in a try-out: it sees the copy, and nothing that happens there reaches the bots or this device (R-569).
-@MainActor @Suite struct TryOutTests {
+@MainActor @Suite(.closesFirst) struct TryOutTests {
   private let mac = FakeDaemon()
   private let copy = FakeDaemon()
 
@@ -108,12 +108,27 @@ import XinuStore
     #expect(try device.identities.identity() != nil)
   }
 
+  @Test func replacingACopyEndsAnIdleVisit() async throws {
+    let (device, real) = try await open()
+    _ = try await openTryOut(device)
+    #expect(await copy.isWatched)
+    await mac.tries(on: FakeDaemon())
+    #expect(await copy.cuts == 1)
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .gone)
+    #expect(try opened(device.client) === real)
+    #expect(real.link.isLive)
+  }
+
   /// Another device has deleted it and made a new one at once, and this one has heard of neither.
   @Test func whatWasWrittenForOneCopyNeverGoesIntoTheNext() async throws {
     let (device, real) = try await open()
     let tryOut = try await openTryOut(device)
     let next = FakeDaemon()
     await next.turn { $0.add(thread: plainThread("thr_copy")) }
+    let id = try #require(device.client.tryOutStatus?.id)
+    // The stream's end cannot reach the phone. The first word of it is the answer to the message.
+    await copy.loseStreams()
     await mac.tries(on: next)
     try await tryOut.outbox.enqueue(
       Mutation(
@@ -122,11 +137,15 @@ import XinuStore
         threadId: "thr_copy"))
     try await eventually("it closed") { device.client.tryOut == nil }
     #expect(device.client.tryOutEnd == .gone)
+    #expect(await mac.seen.contains {
+      $0.method == "POST" && $0.path == "/try/on/\(id)/threads/thr_copy/messages"
+    })
     #expect(await next.seen.isEmpty)
     #expect(try await real.store.outbox().isEmpty)
     // The next visit is of the new one, and brings nothing along.
     try await device.client.openTryOut()
     let second = try #require(device.client.tryOut)
+    #expect(second !== tryOut)
     try await eventually("live") { second.link.isLive }
     #expect(try await second.store.outbox().isEmpty)
     #expect(await !next.seen.contains { $0.method == "POST" })

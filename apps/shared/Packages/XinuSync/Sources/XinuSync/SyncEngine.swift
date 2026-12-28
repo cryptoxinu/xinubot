@@ -869,6 +869,12 @@ public actor SyncEngine {
 
   /// Returns true when this lane stops for now.
   private func refused(_ item: OutboxItem, _ body: ErrorBody, _ lane: Lane) async -> Bool {
+    if daemon.isTryOut, body.tryOutEnd != nil {
+      // The stream may not have heard of the end. Let the connection loop see it on
+      // this copy's own sync route, even if another copy has taken its place.
+      reconnect()
+      return true
+    }
     if let side = body.tooOld {
       // Nothing is wrong with the item. It waits until the two understand each other again.
       try? await store.settle(item.id, .queued)
