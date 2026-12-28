@@ -22,8 +22,11 @@ async function letters(t: TestContext) {
   const x = await mailDaemon(
     t,
     (seen) => {
-      if (/^BRIEF /m.test(textOf(seen)))
-        return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
+      if (/^BRIEF /m.test(textOf(seen))) {
+        const text =
+          number === 3 ? 'The plan comes tomorrow, and I will send it to you then.' : 'The plan comes tomorrow.';
+        return says(JSON.stringify({ text, missing: [] }));
+      }
       if (seen.tools.length === 0 || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');
       const args = {
         op: 'draft',
@@ -57,7 +60,9 @@ async function letters(t: TestContext) {
     const state = await d.ask(id, said);
     const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     assert.ok(row, `${state} ${d.lines.slice(-6).join('')}`);
-    return { ...(JSON.parse(String(row['body'])) as DraftCard), cardId: String(row['id']) };
+    const card = JSON.parse(String(row['body'])) as DraftCard;
+    if (number === 3) assert.ok(card.grantMaySend, JSON.stringify([card.noGrant, card.flags, card.notes]));
+    return { ...card, cardId: String(row['id']) };
   };
   return { d, mails, draft };
 }
@@ -72,6 +77,7 @@ for (const said of [
     const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
     const actions = d.rows('SELECT id FROM actions');
     assert.deepEqual([card.state, mails.taken.length, actions, uses], ['open', 0, [], 0]);
+    assert.match(card.notSent ?? '', /wanted to see it first/);
   });
 
 // Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
@@ -158,6 +164,10 @@ for (const later of ['signature', 'discard'] as const)
     const expected = held ? [b.draftId] : [];
     const after = upgraded(d.root, next, held);
     assert.deepEqual({ live, after }, { live: expected, after: expected });
-    assert.deepEqual([next.state, mails.taken.length, uses], held ? ['open', 1, 0] : ['sent', 2, 1]);
+    assert.deepEqual(
+      [next.state, mails.taken.length, uses],
+      held ? ['open', 1, 0] : ['sent', 2, 1],
+      next.context.notSent,
+    );
     if (held) assert.deepEqual(upgraded(d.root, next, true, true), expected);
   });
