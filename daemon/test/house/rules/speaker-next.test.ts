@@ -18,7 +18,7 @@ import { wholeDaemon } from '../../support/whole-daemon.ts';
 import { nearHere } from '../support/near-here.ts';
 import { act, now } from '../support/with-daemon.ts';
 
-async function rooms(t: TestContext) {
+async function rooms(t: TestContext, together = true) {
   const turns: Turn[] = [];
   // The same house stays up while the daemon stops and reopens its store.
   const root = tempRoot(t);
@@ -41,7 +41,7 @@ async function rooms(t: TestContext) {
   const tracks = Array.from({ length: 6 }, () => ({ title: 'Interlude' }));
   const lead = speakers.speaker('Kitchen', { play: 'PLAYING', tracks });
   const member = speakers.speaker('Bath');
-  speakers.joins(member, lead);
+  if (together) speakers.joins(member, lead);
   let silent = false;
   const lost = new Set<string>();
   t.mock.method(ByNear.prototype, 'ask', (thing: string, { soap }: NearQuestion) => {
@@ -113,24 +113,35 @@ for (const uncertain of [false, true]) {
       [uncertain ? 'no_answer' : 'confirmed', 'no_answer'],
     );
     assert.equal(skips(), 1);
-    const cause = log()[0]?.['cause'];
+    const cause = String(log()[0]?.['cause']);
     await d.stop();
     setSilent(false);
     lost.clear();
     const again = await start(false);
     await again.host.need('houseRules');
-    await again.waited(10_001);
-    const retry = () =>
-      log(again)
-        .slice(2)
-        .findLast((r) => r['part_id'] === follower);
-    await until('the follower retries', () => retry() !== undefined && retry()?.['result'] !== 'sent');
-    assert.equal(retry()?.['cause'], cause);
+    // At startup the scheduler can be ahead of the house. Let its retries finish before counting writes.
+    await until(
+      'the restarted occurrence finishes',
+      () =>
+        again.rows("SELECT 1 FROM occurrences WHERE 'rule:' || id = ? AND state <> 'due'", cause).length > 0,
+      40_000,
+    );
+    const retry = log(again)
+      .slice(2)
+      .findLast((r) => r['part_id'] === follower);
+    assert.equal(retry?.['cause'], cause);
     assert.equal(skips(), 1, 'one physical Next across daemon restart');
     assert.equal(lead.at, 1);
-    assert.equal(retry()?.['result'], uncertain ? 'no_answer' : 'confirmed');
+    assert.equal(retry?.['result'], uncertain ? 'no_answer' : 'confirmed');
   });
 }
+
+test('daemon.rule_next: two different groups advance independently in one occurrence', async (t) => {
+  const { lead, member, make, run, log } = await rooms(t, false);
+  await run(await make('Arrival music', 'i_arrive'));
+  await until('both groups answer', () => log().filter((r) => r['result'] === 'confirmed').length === 2);
+  assert.deepEqual([lead.at, member.at], [1, 1]);
+});
 
 test('daemon.rule_next: a transient transport read can recover before the first write', async (t) => {
   const { d, make, run, log, skips, lost } = await rooms(t);
