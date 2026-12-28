@@ -38,7 +38,7 @@ gives({ result: 'report', text: 'Started ' + n + ' times', state: { n, club: ['H
   assert.deepEqual(saved(), { n: 1, club: VALUE });
 
   assert.equal(await d.ask(await d.thread(), `my netflix password is ${VALUE}`), 'succeeded', logOf(d));
-  await until('it is out of what was saved', () => GONE.test(String(saved()['club'])), 60_000);
+  await until('it is out of what was saved', () => GONE.test(JSON.stringify(saved())), 60_000);
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
   await y.start('counter', 'count');
   await y.kept(2);
