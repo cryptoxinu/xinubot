@@ -14,6 +14,10 @@ const STEPS = [1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512, 1_024];
 export const stepsIn = (count: number): number => STEPS.filter((n) => n <= count).length;
 
 type Keyed = (text: string) => string;
+/** The digest from 0162 covers even a message that was later blanked or had a value taken out. */
+const original = (keyed: Keyed, space: string, digest: string): string =>
+  shortOf(keyed(`original ${space} ${digest}`));
+
 /** The rows kept before 0176 have the speakers and words but neither the id nor the original timestamp strings. */
 function fromWords(keyed: Keyed, space: string, said: readonly OldMessage[]): string[] {
   const words = new Reach(said.slice(0, STEPS.at(-1)).map(({ who, text }) => ({ who, text, at: null })));
@@ -35,7 +39,11 @@ export function beginsOf(r: Reader, space: string, { id, said }: OldChat, day?: 
   return STEPS.slice(0, stepsIn(said.length)).map((n, index) => {
     const digest = read.to(n).plain;
     const marks = places.map((place) => shortOf(keyed(`begins ${place} ${n} ${digest}`)));
-    return marks.join('.') + ':' + words[index];
+    const aliases = [words[index], original(keyed, space, keyed(digest))];
+    // A final length between two steps has a digest of its own too.
+    if (index === words.length - 1 && n < said.length)
+      aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
+    return marks.join('.') + ':' + aliases.join('.');
   });
 }
 
@@ -75,7 +83,7 @@ export const isOneOf = (names: ReadonlySet<string>, talk: string): boolean =>
   talk.split('.').some((name) => names.has(name));
 
 /** Only a contiguous opening is evidence. Already erased words cannot be reconstructed from a key or a date. */
-function survivingOpening(r: Reader, keyed: Keyed, key: string): string[] {
+function survivingNames(r: Reader, keyed: Keyed, key: string, digest: unknown): string[] {
   const rows = r
     .prepare(
       'SELECT space, position, speaker, text FROM imported_chats WHERE chat = ? AND position < ? ORDER BY position',
@@ -86,13 +94,17 @@ function survivingOpening(r: Reader, keyed: Keyed, key: string): string[] {
     if (row['position'] !== said.length || row['text'] === '') break;
     said.push({ who: row['speaker'] as OldMessage['who'], text: String(row['text']), at: null });
   }
-  return said.length === 0 ? [] : fromWords(keyed, String(rows[0]?.['space']), said);
+  const space = rows[0]?.['space'];
+  if (typeof space !== 'string') return [];
+  const names = namesOfGone(keyed, fromWords(keyed, space, said));
+  if (typeof digest === 'string') names.push(ended(keyed, original(keyed, space, digest)));
+  return names;
 }
 
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
 export function namesByKey(r: Reader, chats: readonly string[]): Map<string, string[]> {
   const row = r.prepare(
-    "SELECT key, said_begins FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
+    "SELECT key, said_begins, said_digest FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
   );
   const keyed = digests(r);
   return new Map(
@@ -102,7 +114,7 @@ export function namesByKey(r: Reader, chats: readonly string[]): Map<string, str
       const marks = typeof saved === 'string' ? (JSON.parse(saved) as string[]) : [];
       const names = namesOfGone(keyed, marks);
       if (item !== undefined && !marks[0]?.includes(':'))
-        names.push(...namesOfGone(keyed, survivingOpening(r, keyed, String(item['key']))));
+        names.push(...survivingNames(r, keyed, String(item['key']), item['said_digest']));
       return [chat, names];
     }),
   );
