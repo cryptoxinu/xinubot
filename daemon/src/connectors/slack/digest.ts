@@ -131,13 +131,15 @@ export class SlackUnread {
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
+      const refused = new Set<string>();
       if (!isWhole && channels !== null) {
         const missing = channels.filter((id) => !all.some((x) => x.id === id));
-        all.push(...(await this.#p.slack.byId(c, a, missing)));
+        all.push(...(await this.#p.slack.byId(c, a, missing, refused)));
       }
-      // Whatever is not reached this time keeps its place. The owner has left what a whole list does not name.
+      // A complete list or a direct lookup can establish departure. A refusal cannot.
       const there = new Set(all.map((x) => x.id));
-      const stays = ([id]: [string, unknown]): boolean => !isWhole || there.has(id);
+      const stays = ([id]: [string, unknown]): boolean =>
+        there.has(id) || refused.has(id) || (!isWhole && !channels?.includes(id));
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
@@ -147,6 +149,7 @@ export class SlackUnread {
           .map(([id, item]) => [id, { before: item.before }]),
       );
       starts = Object.fromEntries(Object.entries(before?.starts ?? {}).filter(stays));
+      for (const id of refused) starts[id] ??= before?.starts === undefined ? first : tsAt(i.now);
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
@@ -332,7 +335,11 @@ export class SlackUnread {
         const ids = new Set(all.map((of) => of.id));
         if (!isWhole) {
           const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
-          for (const of of await slack.byId(c, a, missing)) ids.add(of.id);
+          const refused = new Set<string>();
+          for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
+          // No card may settle this range while its audience is still in doubt.
+          if (refused.size > 0)
+            throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
         }
         return ids;
       });
