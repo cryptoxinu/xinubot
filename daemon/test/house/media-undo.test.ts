@@ -1,12 +1,60 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { HouseCard } from '@xinu/proto';
+import { FakeHousehold } from '../../../fakes/house/index.ts';
 import { quietUntil } from '../../src/attention/quiet.ts';
 import type { Value } from '../../src/house/model.ts';
 import type { ActResult } from '../../src/house/ports.ts';
+import { until } from '../support/model-lab.ts';
 import { chatHouse } from './support/chat.ts';
 import { prt } from './support/fake-house.ts';
+import { nearHere } from './support/near-here.ts';
+import { now, withHouse } from './support/with-daemon.ts';
 
 type First = 'alone' | 'paused';
+
+test('daemon.house_speakers: Undo from the phone leaves a room that failed to separate at 25', async (t) => {
+  const { d, home } = await withHouse(t, [], nearHere());
+  const sonos = new FakeHousehold();
+  t.after(sonos.close);
+  const kitchen = sonos.speaker('Kitchen', { volume: 40 });
+  const hall = sonos.speaker('Hall', { play: 'PLAYING' });
+  for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
+  const house = d.host.port('house');
+  await house.find();
+  const candidate = `sonos:${kitchen.ref}`;
+  await until(
+    'both speakers are heard',
+    () => now(d).candidates.filter((c) => c.driver === 'sonos').length === 2,
+  );
+  await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
+  await until('both speakers are in Rooms', () => now(d).parts.length === 2);
+  const id = (name: string) => now(d).parts.find((p) => p.name.startsWith(name))?.id ?? assert.fail(name);
+  const threadId = await d.thread();
+  const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
+  for (let i = 0; i < 24 && !night(); i++) d.setClock(60 * 60_000);
+  assert.ok(night());
+  const targets = [{ part: id('Kitchen'), ability: 'media' as const, value: { with: id('Hall') } }];
+  const started = d.store.tx((x) => d.host.port('houseTalk').do(x, { threadId }, targets, 'rule:night'));
+  assert.equal((await house.ended(started))[0]?.result, 'confirmed');
+  assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
+  const cardId = String(card?.['id']);
+  const line = () => {
+    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
+    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
+  };
+  Object.assign(kitchen, { lies: true, losesNext: true });
+  await d.phone.change('POST', `/cards/${cardId}/answer`, {
+    answer: { action: 'undo' },
+    until: d.host.clock.now() + 60_000,
+  });
+  await until('the card reports the lost answer', () => line().includes('did not answer'));
+  assert.ok(kitchen.asked.includes('BecomeCoordinatorOfStandaloneGroup'));
+  const volumes = kitchen.asked.filter((a) => a.startsWith('SetVolume '));
+  assert.deepEqual(volumes, ['SetVolume 25']);
+  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25]);
+});
 
 /** A bot has started music by night. The speaker reports the level it took before it began to play. */
 async function byNight(t: TestContext, first: First, answer: ActResult['result']) {
