@@ -97,18 +97,19 @@ import XinuProtocol
 
   /// Long tables can make the guess wrong by more than a window, and then the row is not drawn where the talk went.
   @Test func aRowThatWasMissedIsFoundByItsName() {
-    let still = StillTalk(y: 500)
+    let still = StillTalk(y: 440)
     let line = KeptPlace(still)
     let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
-    #expect(!line.looked(oldest: "b", grew: 0, room: 700, isHeld: true) { ["read": read] })
+    #expect(
+      !line.looked(oldest: "b", grew: 0, room: 700, inset: 60, isHeld: true) { ["read": read] })
     #expect(line.missing() == nil)
-    #expect(line.looked(oldest: "a", grew: 4000, room: 700, isHeld: true) { [:] })
-    #expect(still.y == 4500)
+    #expect(line.looked(oldest: "a", grew: 4000, room: 700, inset: 60, isHeld: true) { [:] })
+    #expect(still.y == 4440)
     #expect(line.missing() == "read")
     // It is found a good deal further down, at the top of the window.
-    still.y = 6600
+    still.y = 6540
     line.heard("read", .init(top: 0, bottom: 200, at: 6600, oldest: "a"))
-    #expect(still.y == 6500)
+    #expect(still.y == 6440)
     #expect(line.missing() == nil)
   }
 
@@ -116,8 +117,8 @@ import XinuProtocol
     let still = StillTalk(y: 500)
     let line = KeptPlace(still)
     let read = RowsInView.Span(top: 100, bottom: 300, at: 600, oldest: "b")
-    _ = line.looked(oldest: "b", grew: 0, room: 700, isHeld: true) { ["read": read] }
-    _ = line.looked(oldest: "a", grew: 4000, room: 700, isHeld: true) { [:] }
+    _ = line.looked(oldest: "b", grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    _ = line.looked(oldest: "a", grew: 4000, room: 700, inset: 0, isHeld: true) { [:] }
     still.y = 0
     #expect(line.missing() == nil)
     line.heard("read", .init(top: 4600, bottom: 4800, at: 4600, oldest: "a"))

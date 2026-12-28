@@ -32,8 +32,11 @@ import XinuProtocol
   private(set) var waits = false
   /// The talk goes to a row by its name, however far that is.
   private var isSought = false
-  /// The height of what is in view.
+  /// The height of what is in view, and what the header covers above it.
   private var room: CGFloat = 0
+  private var inset: CGFloat = 0
+  /// Where the talk lay before the last move from here.
+  private var left: CGFloat = 0
   private var isMoving = false
   /// What the scroll did not take of the last move.
   private var rest: CGFloat = 0
@@ -61,8 +64,7 @@ import XinuProtocol
       return
     }
     guard let old = before[id] else { return }
-    // The list can keep a row that it no longer lays out. That one still says where it lay before the page.
-    if waits, abs(span.at - old.at) < 1, !span.isInView(room) { return }
+    guard isTrue(span) else { return }
     if abs(span.at - (since[id] ?? old).at) >= 0.5 { hasNews = true }
     since[id] = span
     guard isHolding else { return }
@@ -70,12 +72,20 @@ import XinuProtocol
     catchUp()
   }
 
+  /// A row that is out of view lies anywhere: the list lays it out no more. And right after a page each row says once more
+  /// where it lay before. Such a word was laid out where the talk was before the last move, and not where it is now.
+  private func isTrue(_ span: RowsInView.Span) -> Bool {
+    let laid = span.at - span.top - inset
+    let off = abs(laid - scroller.y)
+    return span.isInView(room) && off < room && off <= abs(laid - left)
+  }
+
   /// The whole talk has another length or lies elsewhere. True when a row has to be waited for from now on.
   func looked(
-    oldest first: MessageId?, grew: CGFloat, room: CGFloat, isHeld: Bool,
+    oldest first: MessageId?, grew: CGFloat, room: CGFloat, inset: CGFloat, isHeld: Bool,
     inView: () -> [String: RowsInView.Span]
   ) -> Bool {
-    self.room = room
+    (self.room, self.inset) = (room, inset)
     if oldest != nil, first != oldest { isDue = true }
     oldest = first
     guard isHeld else {
@@ -85,7 +95,7 @@ import XinuProtocol
     if isDue, grew >= 1 {
       (isDue, hasLanded, repairs) = (false, false, 0)
       let isFirst = !waits
-      if !isHolding { (isHolding, start, moved) = (true, scroller.y, 0) }
+      if !isHolding { (isHolding, start, left, moved) = (true, scroller.y, scroller.y, 0) }
       // The rows may have told of the page before the talk did.
       if isFirst, abs(owed) >= 1 {
         catchUp()
@@ -102,7 +112,14 @@ import XinuProtocol
       return false
     }
     if isHolding, hasNews || grew != 0 || abs(rest) >= 1 {
-      catchUp()
+      if hasLeft {
+        letGo()
+      } else if hasNews {
+        catchUp()
+      } else if abs(rest) >= 1 {
+        move(by: rest)
+      }
+      // Else the rows have not said yet where they lie in this layout, and what they said before no longer counts.
       return false
     }
     // The talk moved and nothing in it did. That was the reader, and the page is in its place.
@@ -158,9 +175,11 @@ import XinuProtocol
     let y = scroller.y
     // The move can bring the next word of a row with it, before it is counted.
     isMoving = true
+    left = y
     scroller.move(by: way)
     isMoving = false
     moved += scroller.y - y
-    rest = way - (scroller.y - y)
+    // Where the talk ends, it takes nothing more.
+    rest = abs(scroller.y - y) < 0.5 ? 0 : way - (scroller.y - y)
   }
 }

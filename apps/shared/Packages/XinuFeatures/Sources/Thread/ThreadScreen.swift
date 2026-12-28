@@ -315,7 +315,7 @@ public struct ThreadScreen: View {
         top: geometry.contentInsets.top)
     } action: { old, edges in
       let hasToWait = inView.line.looked(
-        oldest: oldest, grew: edges.length - old.length, room: edges.room,
+        oldest: oldest, grew: edges.length - old.length, room: edges.room, inset: edges.top,
         isHeld: wanted == nil && seeks == 0 && !follows && scroll != .animating
       ) { inView.inView(room: edges.room) }
       if hasToWait { find(reader) }
