@@ -232,7 +232,7 @@ export class Starts {
     const { when, s, state } = w;
     const is = standsNow(when, n.value);
     if (is === false) {
-      if ('state' in when) this.#endWait(t, s);
+      if ('state' in when) endWait(this.#p.host().p, t, s, 'changed');
       if (state.begun !== undefined) this.#note(t, w, undefined);
       return;
     }
@@ -242,7 +242,7 @@ export class Starts {
       (isDanger(when) && n.before !== undefined && standsNow(when, n.before) !== true);
     if (!isNew && n.since === undefined) return;
     // A silence breaks the evidence for a continuous wait, even if the old deadline is still ahead.
-    if ('state' in when && n.since !== undefined) this.#endWait(t, s);
+    if ('state' in when && n.since !== undefined) endWait(this.#p.host().p, t, s, 'changed');
     if (this.#hasBegun(t, w)) return;
     const at = n.since === undefined ? event.at : this.#p.clock.now();
     const key = n.since === undefined ? event.key : `t${at}:back`;
@@ -291,16 +291,6 @@ export class Starts {
       }
     });
   }
-  /** It did not stay so for as long as the rule says. A later step of an earlier start is none of this. */
-  #endWait(t: Tx, s: Stored): void {
-    const waits = `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB 'h:*'`;
-    for (const o of occurrencesWhere(t, waits, [s.bot, s.slug])) {
-      // A restart puts interrupted work back among the due rows. An act already in the log is no wait.
-      if (t.prepare('SELECT 1 FROM house_log WHERE cause = ?').get([`rule:${o.id}`]) !== undefined) continue;
-      move(this.#p.host().p, t, o.id, 'skipped', { reason: 'changed' });
-    }
-  }
-
   /** A phone of the owner said that it is home or away. `before`: what each phone had said until then. */
   presence(t: Tx, row: PresenceRow, before: Phones): void {
     const means = meansOf(before, row.device, row.state);
@@ -380,6 +370,16 @@ export class Starts {
     } catch (e) {
       this.#p.log().error('house.rules.start', e);
     }
+  }
+}
+
+/** Only an unstarted house firing can be a wait. A later step belongs to a start that already happened. */
+export function endWait(p: TriggerHost['p'], t: Tx, s: Stored, reason: 'changed' | 'held'): void {
+  const waits = `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB 'h:*'`;
+  for (const o of occurrencesWhere(t, waits, [s.bot, s.slug])) {
+    // A restart puts interrupted work back among the due rows. An act already in the log is no wait.
+    if (t.prepare('SELECT 1 FROM house_log WHERE cause = ?').get([`rule:${o.id}`]) !== undefined) continue;
+    move(p, t, o.id, 'skipped', { reason });
   }
 }
 

@@ -5,7 +5,6 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import type { TriggerHost } from '../../scheduler/module.ts';
-import { skipWaiting } from '../../scheduler/occurrences.ts';
 import { isShown } from '../../scheduler/routes.ts';
 import { type Stored, audienceOf, automationsWhere, findAutomation } from '../../scheduler/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -14,7 +13,7 @@ import { readLinks, readPart } from '../rows.ts';
 import { listed } from '../words.ts';
 import { houseOf } from './place.ts';
 import { partsOf } from './reach.ts';
-import { ruleIn } from './triggers.ts';
+import { endWait, ruleIn } from './triggers.ts';
 import { type HouseRule, WINDOW } from './types.ts';
 import { isDanger } from './when.ts';
 
@@ -85,7 +84,7 @@ export class Still {
       const { when } = x.rule;
       // These watches keep hearing changes even while held. Keep the start of an ongoing condition, if any.
       if (when !== null && (isDanger(when) || ('state' in when && when.for !== undefined)))
-        skipWaiting(p, t, x.s, 'held');
+        endWait(p, t, x.s, 'held');
       else holds.fromNow(t, x.s, 'held');
     }
     if (x.why !== null) holds.add(t, x.s, x.why);
