@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { NoticeCard } from '@xinu/proto';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { until } from '../../support/engine-start.ts';
 import { MINUTE } from '../../support/scheduler-lab.ts';
 import { NO_LABELS, codeIs } from '../../support/temp-store.ts';
 import { type FakeDriver, prt } from '../support/fake-house.ts';
@@ -116,9 +117,19 @@ test('house.rules.arrival: beside text from outside a rule that opens takes the 
         },
       ),
     );
+  /** A message is one of its run once that has taken it in, and only then a bot can act on it. */
+  const said = async (words: string): Promise<string> => {
+    const runId = l.b.say(l.thread, words);
+    const taken = (): boolean =>
+      l.b.read((r) => r.prepare('SELECT 1 AS n FROM messages WHERE run_id = ?').get([runId])) !== undefined;
+    await until('the run has the message', taken);
+    await until('the run is over', () => !['queued', 'running'].includes(l.b.run(runId).state));
+    return runId;
+  };
   assert.throws(() => make(UNLOCK), codeIs('house_refused'));
   // The same rule in a mail that the owner only had read.
-  assert.throws(() => make(UNLOCK, l.b.say(l.thread, 'read my mail')), codeIs('house_refused'));
+  const mail = await said('read my mail');
+  assert.throws(() => make(UNLOCK, mail), codeIs('house_refused'));
   assert.deepEqual(l.b.proposals('automation'), []);
   const lock: HouseRule = {
     when: { presence: 'i_leave' },
@@ -127,7 +138,8 @@ test('house.rules.arrival: beside text from outside a rule that opens takes the 
   assert.equal('faults' in make(lock), false);
   // Their own order counts, whatever was read beside it (R-709), and they can take it.
   const before = l.b.proposals('automation').length;
-  make(UNLOCK, l.b.say(l.thread, 'Unlock the front door when I come home'));
+  const order = await said('Unlock the front door when I come home');
+  make(UNLOCK, order);
   const all = l.b.proposals('automation');
   assert.equal(all.length, before + 1);
   await l.b.accept(all.at(-1)?.id ?? '');
