@@ -158,12 +158,15 @@ export class SlackConnector {
           : await this.joined(c, a);
         const wanted = id.toLowerCase();
         const named = await this.named(c, a, all);
-        const items = named
+        // A direct check can confirm a departure while a DM waits for its name.
+        const rooms = this.#membership(a);
+        const current = named.filter((x) => rooms.isPresent(x.id));
+        const items = current
           .filter((x) => wanted === '' || x.name.toLowerCase().includes(wanted) || x.id === text.trim())
           .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
           .slice(0, limit)
           .map((x) => this.#channelOf(a, x));
-        return { items, isWhole };
+        return { items, isWhole: isWhole && current.length === named.length };
       },
       o,
     );
@@ -717,10 +720,12 @@ function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversa
         ? 'private'
         : 'public';
   // Direct messages and the owner's own list can establish membership without a flag.
+  const archived = x['is_archived'];
+  if (archived !== undefined && typeof archived !== 'boolean') return null;
   const member = x['is_member'];
   const implicit = isListed || kind.endsWith('dm');
   if (member !== undefined && typeof member !== 'boolean') return null;
-  if (member === undefined && !implicit && !is('is_archived')) return null;
+  if (member === undefined && !implicit && !archived) return null;
   const teams = ['connected_team_ids', 'shared_team_ids'].flatMap((k) => {
     const v = x[k];
     return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string' && t !== own) : [];
@@ -734,7 +739,7 @@ function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversa
     },
     user: kind === 'dm' ? textIn(x, 'user') || null : null,
     isMember: member ?? implicit,
-    isArchived: is('is_archived'),
+    isArchived: archived ?? false,
     external: is('is_ext_shared') || (is('is_shared') && !is('is_org_shared')),
     memberCount: typeof count === 'number' ? count : null,
     teams: [...new Set(teams)].sort(),

@@ -166,7 +166,10 @@ test('daemon.slack_answer: a DM left while its name loads stays out of the picke
   const a = d.store.readTx((r) => rowOf(r, account));
   const name = Promise.withResolvers<void>();
   let naming = false;
-  const channels = [{ id: 'D0DANA', is_im: true, user: DANA }, { id: 'C0TEAM', name: 'team' }];
+  const channels = [
+    { id: 'D0DANA', is_im: true, user: DANA },
+    { id: 'C0TEAM', name: 'team' },
+  ];
   web.set('slack.com/api/users.conversations', {
     type: 'application/json',
     body: JSON.stringify({ ok: true, channels }),
