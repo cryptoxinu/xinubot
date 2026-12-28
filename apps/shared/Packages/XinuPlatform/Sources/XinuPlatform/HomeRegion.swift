@@ -51,7 +51,7 @@ public enum HomePermission: Sendable, Equatable {
   case unasked
   /// Only while the app is open, and nobody opens it on the doorstep.
   case whileOpen
-  /// Always, but only roughly: that tells no house from the next.
+  /// Only roughly: that tells no house from the next.
   case rough
   case always
   case refused

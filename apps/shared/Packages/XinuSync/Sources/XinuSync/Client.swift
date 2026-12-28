@@ -910,6 +910,7 @@ public final class Client {
       try identities.save(.paired(identity))
     }
     await begin(identity, former: former)
+    home?.tellAnew()
   }
 
   /// The identity counts already. What is left can be done again at the next start.

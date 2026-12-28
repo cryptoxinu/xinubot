@@ -28,10 +28,11 @@ final class PhoneRegion: NSObject, HomeRegion, CLLocationManagerDelegate {
   }
 
   var permission: HomePermission {
-    switch manager.authorizationStatus {
+    let isPrecise = manager.accuracyAuthorization == .fullAccuracy
+    return switch manager.authorizationStatus {
     case .notDetermined: .unasked
-    case .authorizedWhenInUse: .whileOpen
-    case .authorizedAlways: manager.accuracyAuthorization == .fullAccuracy ? .always : .rough
+    case .authorizedWhenInUse: isPrecise ? .whileOpen : .rough
+    case .authorizedAlways: isPrecise ? .always : .rough
     case .denied, .restricted: .refused
     @unknown default: .refused
     }

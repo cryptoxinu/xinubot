@@ -78,7 +78,7 @@ public final class HomeDesk {
     defer { isBusy = false }
     trouble = nil
     permission = await watch.region.ask()
-    guard permission != .refused, permission != .unasked else { return }
+    guard permission == .always || permission == .whileOpen else { return }
     guard let here = await watch.region.find() else {
       trouble = .notFound
       return
@@ -106,6 +106,12 @@ public final class HomeDesk {
   }
 
   public func openSettings() { watch.region.openSettings() }
+
+  /// Another server, or the same one with this phone as a new device: it has heard nothing yet.
+  func tellAnew() {
+    change { $0.told = nil }
+    tell()
+  }
 
   /// The pairing is over.
   func forget() {
@@ -158,6 +164,7 @@ public final class HomeDesk {
   }
 
   /// One after the other: an "away" that is overtaken by the "home" after it would be the last word.
+  @discardableResult
   private func tell() -> Task<Void, Never> {
     guard next() != nil else { return telling ?? Task {} }
     let before = telling

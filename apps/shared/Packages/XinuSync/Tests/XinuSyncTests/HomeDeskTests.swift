@@ -163,12 +163,24 @@ import XinuSecurity
     #expect(server.tries == 0)
   }
 
+  @Test func aRoughPlaceTurnsNothingOn() async {
+    let desk = desk(TestRegion(.unasked, answers: .rough))
+    await desk.turnOn()
+    #expect(!desk.isOn && desk.permission == .rough && desk.trouble == nil)
+  }
+
+  @Test func anotherServerHearsItAtOnce() async throws {
+    let desk = desk()
+    await desk.turnOn()
+    desk.tellAnew()
+    try await eventually("it is told again") { server.words == [.home, .home] }
+  }
+
   // MARK: Over the wire
 
   private final class Heard: Sendable { let bodies = Mutex<[JSONObject]>([]) }
 
-  /// In a pocket the phone is locked, and its store cannot be opened.
-  @Test func aLockedPhoneTellsItWithoutItsStore() async throws {
+  private func listening() async -> (FakeDaemon, Heard) {
     let (daemon, heard) = (FakeDaemon(), Heard())
     await daemon.turn {
       $0.beside = { method, path, fields in
@@ -177,6 +189,26 @@ import XinuSecurity
         return Data(#"{"ok":true}"#.utf8)
       }
     }
+    return (daemon, heard)
+  }
+
+  /// The server knows this phone as a new device then, which has said nothing.
+  @Test func aNewPairingIsToldWithoutWaitingForTheNextDay() async throws {
+    let (daemon, heard) = await listening()
+    let phone = Phone(
+      [daemon], folder: Opened.folder(), home: HomeWatch(region: region, records: records))
+    _ = try await phone.pair(.first, daemon)
+    await phone.client.home?.turnOn()
+    #expect(heard.bodies.withLock { $0.count } == 1)
+    _ = try await phone.pair(.newKeys, daemon)
+    try await eventually("the new device says it") { heard.bodies.withLock { $0.count == 2 } }
+    #expect(heard.bodies.withLock { $0.last?["state"] } == .string("home"))
+    await phone.client.wipe()
+  }
+
+  /// In a pocket the phone is locked, and its store cannot be opened.
+  @Test func aLockedPhoneTellsItWithoutItsStore() async throws {
+    let (daemon, heard) = await listening()
     let phone = try await Device(
       daemon, id: "dev_01JZ0000000000000000000001", mirror: LockedVault(),
       home: HomeWatch(region: region, records: records))
