@@ -312,11 +312,10 @@ public struct LevelBar: View {
             .foregroundStyle(filled > Self.foot ? Tint.onInk : Tint.ink)
             .padding(.bottom, filled > Self.foot ? Space.l : filled + Space.l)
         case .volume:
-          let y = min(size.height - Space.m, max(Space.m, size.height - filled))
           Capsule().fill(Tint.ink)
             .overlay { Capsule().strokeBorder(Tint.onInk, lineWidth: Space.hair) }
             .frame(width: size.width / 3, height: Space.ten)
-            .position(x: size.width / 2, y: y)
+            .position(x: size.width / 2, y: handleY(for: shown))
             .allowsHitTesting(false)
         }
       }
@@ -326,15 +325,21 @@ public struct LevelBar: View {
       .animation(Motion.unless(reduceMotion || moved != nil), value: shown)
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)
-          .updating($moved) { touch, moved, _ in moved = Self.level(at: touch.location.y) }
-          .onEnded { pick(Self.level(at: $0.location.y)) }
+          .updating($moved) { touch, moved, _ in moved = pickedLevel(at: touch.location.y) }
+          .onEnded { pick(pickedLevel(at: $0.location.y)) }
       )
       .sensoryFeedback(.selection, trigger: shown) { $1 == 0 || $1 == 100 }
       .goesUpAndDown(name, value, at: shown, pick: pick)
       .accessibilityIdentifier(id)
   }
 
-  static func level(at y: CGFloat) -> Int {
+  func handleY(for level: Int) -> CGFloat {
+    let height = Size.House.level.height
+    let filled = height * CGFloat(level) / 100
+    return min(height - Space.m, max(Space.m, height - filled))
+  }
+
+  func pickedLevel(at y: CGFloat) -> Int {
     Int((100 * (1 - min(1, max(0, y / Size.House.level.height)))).rounded())
   }
 
