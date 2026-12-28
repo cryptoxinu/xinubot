@@ -141,7 +141,7 @@ for (const [kind, id, restart] of [
   });
 }
 
-for (const answer of ['departure', 'older departure', 'temporary refusal']) {
+for (const answer of ['departure', 'late departure', 'temporary refusal']) {
   test(`daemon.slack_left: history reports a ${answer} during a retry`, async (t) => {
     const x = await watching(t);
     const { d, account, there } = x;
@@ -168,7 +168,7 @@ for (const answer of ['departure', 'older departure', 'temporary refusal']) {
     try {
       await d.waited(LOOK);
       await until('history after the inventory', () => asked);
-      if (answer === 'older departure') {
+      if (answer === 'late departure') {
         there.mends();
         assert.equal(await picker('C0TEAM'), 'write');
       }
@@ -196,6 +196,31 @@ for (const answer of ['departure', 'older departure', 'temporary refusal']) {
     );
   });
 }
+
+test('daemon.slack_left: a room still listed after a history departure lets other mentions run', async (t) => {
+  const x = await watching(t);
+  const { d, there, account } = x;
+  await x.sign({ in: 'C0TEAM' }, 'write');
+  const fresh = there.say('C0PLAN', DANA, '<@U0SAM> Still here', { at: d.host.clock.now() + 5000 });
+  let denied = 0;
+  there.before = (method) => {
+    if (method !== 'conversations.history' || there.asked.at(-1)?.args['channel'] !== 'C0TEAM') return;
+    denied++;
+    there.refuse({ error: 'channel_not_found' }, { when: /conversations\.history/ });
+  };
+  await d.waited(LOOK);
+  await until('a surviving mention', () => rows(d)[0]?.['state'] === 'done');
+  assert.equal(rows(d)[0]?.['trigger_key'], `slack:${account}:C0PLAN:${fresh.ts}`);
+  assert.equal(denied, 1);
+  const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+  const back = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+  assert.equal(back.choices?.[0]?.access, 'read');
+  there.mends();
+  const next = there.say('C0TEAM', DANA, '<@U0SAM> Back again', { at: d.host.clock.now() + 1000 });
+  await d.waited(LOOK);
+  await until('a fresh mention in the rejoined room', () => rows(d)[1]?.['state'] === 'done');
+  assert.equal(rows(d)[1]?.['trigger_key'], `slack:${account}:C0TEAM:${next.ts}`);
+});
 
 test('daemon.slack_left: an older inventory cannot retire the new membership', async (t) => {
   const x = await watching(t);
