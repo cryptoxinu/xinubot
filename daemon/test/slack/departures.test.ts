@@ -84,7 +84,10 @@ for (const picker of [true, false]) {
     assert.equal((await list()).choicesIncomplete, undefined);
     assert.equal(rows(d)[0]?.['state'], 'gated_out');
     status = true;
-    const back = (await d.phone.call('GET', `/accounts?choices=${account}&conversation=C0TEAM`)) as unknown as AccountsAnswer;
+    const back = (await d.phone.call(
+      'GET',
+      `/accounts?choices=${account}&conversation=C0TEAM`,
+    )) as unknown as AccountsAnswer;
     assert.equal(back.choices?.[0]?.access, 'read');
     await d.waited(LOOK);
     assert.deepEqual(
@@ -94,8 +97,9 @@ for (const picker of [true, false]) {
   });
 }
 
-for (const slow of [0, 1]) {
-  test(`daemon.slack_left: watch ${slow} returns after the other confirms departure`, async (t) => {
+for (const [slow, restart] of [[0, false], [1, false], [1, true]] as const) {
+  const when = restart ? 'after restart' : 'after a departure';
+  test(`daemon.slack_left: watch ${slow} returns ${when}`, async (t) => {
     const { d, there, web, account, next } = await watching(t, true);
     const old = there.say('C0TEAM', DANA, '<@U0SAM> Old question', { at: d.host.clock.now() + 5000 });
     const source = findSource('message:slack') ?? assert.fail();
@@ -122,28 +126,39 @@ for (const slow of [0, 1]) {
       await d.waited(LOOK);
       await until('the first departure', () => rows(d)[0]?.['state'] === 'gated_out');
       back = true;
-      if (slow === 1) await d.stop();
+      if (restart) await d.stop();
     } finally {
       resume.resolve();
     }
     const fresh = there.say('C0TEAM', DANA, 'New question', { at: d.host.clock.now() + 1000 });
-    const live =
-      slow === 0
-        ? d
-        : await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
-            ...{ root: d.root, web, secrets: Object.fromEntries(d.mac.secrets) },
-            ...{ rules: mayConnect, clockOff: 3 * LOOK, spaces: ['personal', 'work'] },
-          });
-    if (slow === 0) {
-      await until('the delayed watch to finish', () =>
-        d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at <= ?", d.host.clock.now())
-          .length === 0,
+    let live = d;
+    if (restart) {
+      live = await wholeDaemon(t, () => next.shift() ?? says('Done.'), {
+        again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), mac: d.mac },
+        ...{ web, rules: mayConnect, clockOff: 3 * LOOK, spaces: ['personal', 'work'] },
+      });
+      for (const part of ['scheduler', 'triggers', 'slack', 'connections'])
+        assert.equal(await live.host.need(part), 'ready', live.lines.slice(-8).join('\n'));
+    } else {
+      await until(
+        'the delayed watch to finish',
+        () =>
+          d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at <= ?", d.host.clock.now())
+            .length === 0,
       );
       await d.waited(LOOK);
     }
-    await until('the fresh question', () => rows(live).some((r) => r['trigger_key'] === `m1:slack:${account}:C0TEAM:${fresh.ts}`));
+    await until('both watches to check Slack', () => {
+      const due = live.rows(
+        "SELECT member FROM watches WHERE automation = 'watch' AND next_at <= ?",
+        live.host.clock.now(),
+      );
+      return due.length === 0;
+    });
     assert.deepEqual(
-      rows(live).map((r) => r['trigger_key']).sort(),
+      rows(live)
+        .map((r) => r['trigger_key'])
+        .sort(),
       [`m${1 - slow}:slack:${account}:C0TEAM:${old.ts}`, `m1:slack:${account}:C0TEAM:${fresh.ts}`].sort(),
     );
     await until('a single answer', () => rows(live).some((r) => r['state'] === 'done'));
@@ -172,7 +187,9 @@ test('daemon.slack_left: departure between batches stops the rest of the old pol
     return result;
   });
   await d.waited(LOOK);
-  await until('the other room', () => rows(d).some((r) => r['trigger_key'] === `slack:${account}:C0PLAN:${other.ts}`));
+  await until('the other room', () =>
+    rows(d).some((r) => r['trigger_key'] === `slack:${account}:C0PLAN:${other.ts}`),
+  );
   assert.equal(left, true);
   assert.equal(rows(d).length, 101);
   assert.equal(rows(d).filter((r) => r['state'] === 'gated_out').length, 100);
