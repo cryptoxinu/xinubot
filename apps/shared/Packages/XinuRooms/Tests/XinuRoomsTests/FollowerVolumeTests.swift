@@ -4,6 +4,24 @@ import XinuProtocol
 @testable import XinuRooms
 
 @MainActor @Suite struct FollowerVolumeTests {
+  @Test func aVolumeReadingDoesNotClaimToKnowWhatPlays() async throws {
+    let name = "Bedroom speaker"
+    var sample = SampleHouse.speakers()
+    sample.change(name) { $0.state[0].value = .object(["volume": .integer(0)]) }
+    let house = Followed(sample)
+    try await house.start()
+    #expect(house.look(name).line == "Volume 0%")
+    #expect(house.look(name).spokenLine == "Volume 0 percent")
+    house.host.tell(house.id(name)) {
+      $0.state[0].value = .object(["volume": .integer(17), "muted": .bool(true)])
+      $0.state[0].at += 60_000
+    }
+    try await eventually("the volume and mute setting") {
+      house.look(name).line == "Volume 17% · muted"
+    }
+    #expect(house.look(name).spokenLine == "Volume 17 percent, muted")
+  }
+
   @Test func aFollowerWithOnlyVolumeOpensItsControlsAndSendsOnlyVolume() async throws {
     let name = "Bedroom speaker"
     var sample = SampleHouse.speakers()
