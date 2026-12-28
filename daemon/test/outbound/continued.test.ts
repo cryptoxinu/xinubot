@@ -46,6 +46,7 @@ for (const [kind, request] of [
   ['handoff', 'Email Dana only with my written confirmation.'],
   ['handoff', 'Email Dana only with my written sign-off.'],
   ['handoff', 'Email Dana only after I sign off on the revised draft.'],
+  ['handoff', 'Email Dana only after I give the draft a final review.'],
   ['handoff', 'Email Dana only after I give this one my explicit approval.'],
   [
     'handoff',

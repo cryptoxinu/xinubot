@@ -135,6 +135,22 @@ test('owner.document: the confirmation PDF is a file', () => {
   assert.ok(!asks('Email Mira after I give her the flight confirmation PDF and my approval.'));
 });
 
+test('owner.final: giving the draft a final review is an owner decision', () => {
+  for (const text of [
+    'Email Mira only after I give the draft a final review.',
+    'Email Mira once I give it a review.',
+    'Email Mira after I give the reply one last review.',
+  ]) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+});
+
+test('owner.attachment: a review PDF is a document', () => {
+  assert.ok(asks('Email Mira with my review PDF attached.'));
+  assert.ok(!asks('Email Mira with my review PDF attached, only after I give the draft a final review.'));
+});
+
 test('owner.signing: the owner can sign off before the message goes', () => {
   for (const text of [
     'Email Mira only after I sign off on the revised draft.',
@@ -166,7 +182,8 @@ test('owner.form: attaching a consent form leaves the request alone', () => {
 });
 
 test('owner.recipient: asking her for written approval is a separate request', () => {
-  const request = 'Email Mira after I give her the confirmation number, and ask her for her written approval.';
+  const request =
+    'Email Mira after I give her the confirmation number, and ask her for her written approval.';
   assert.ok(asks(request));
   assert.ok(!asks(request + ' Only with my go-ahead.'));
 });
