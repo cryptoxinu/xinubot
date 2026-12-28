@@ -16,6 +16,7 @@ import {
 } from '../../policy/slack-items.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Access, SlackConfig } from './types.ts';
+import { retireMentions } from './watch-state.ts';
 
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
@@ -50,6 +51,7 @@ export function endLeft(
   isThere: (id: string) => boolean,
   beforeEnd?: (r: Reader) => void,
 ): void {
+  beforeEnd?.(t);
   // Signing a room while Slack answers changes the account revision but keeps this sign-in.
   const a = findRow(t, started.id);
   if (
@@ -60,13 +62,12 @@ export function endLeft(
     signInOf(t, a) !== signInOf(t, started)
   )
     return;
+  retireMentions(t, a.id, isThere, clock.now());
   // Read access has no entry in conversations, but can still have an opening time.
   const { conversations = [], reopened = {} } = configOf(a);
   const opened = Object.entries(reopened);
   const kept = opened.filter(([id]) => isThere(id));
   const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
-  if (kept.length === opened.length && writes.length === 0) return;
-  beforeEnd?.(t);
   if (kept.length !== opened.length)
     changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
   for (const { id } of writes) {

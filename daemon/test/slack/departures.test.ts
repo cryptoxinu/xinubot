@@ -97,7 +97,11 @@ for (const picker of [true, false]) {
   });
 }
 
-for (const [slow, restart] of [[0, false], [1, false], [1, true]] as const) {
+for (const [slow, restart] of [
+  [0, false],
+  [1, false],
+  [1, true],
+] as const) {
   const when = restart ? 'after restart' : 'after a departure';
   test(`daemon.slack_left: watch ${slow} returns ${when}`, async (t) => {
     const { d, there, web, account, next } = await watching(t, true);

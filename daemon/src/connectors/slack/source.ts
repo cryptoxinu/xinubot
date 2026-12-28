@@ -9,7 +9,6 @@ import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
-import { retireQueued } from '../../scheduler/triggers/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import {
@@ -32,10 +31,10 @@ import {
   atOf,
   compareTs,
   isConversation,
-  isTs,
   newestOf,
   tsAt,
 } from './types.ts';
+import { type Armed, type State, namedIn } from './watch-state.ts';
 
 // A new Slack message as something that starts work (rules 5 to 8). Without a socket it is looked for once a minute, direct
 // messages first. The place of a conversation moves only when its messages and the replies in its threads were read.
@@ -49,31 +48,6 @@ const PAGES = 5;
 const OLDER_PAGES = 5;
 
 type ByMessage = Trigger & { kind: 'message' };
-/** It goes back and forth as JSON, and holds ids and times alone. */
-interface Armed {
-  armed: number;
-  /** New messages may start no work here, so nobody waits for a look. */
-  isOff?: true;
-}
-interface State extends Armed {
-  /** Under which signature and which sign-in. What came under another one is no news. */
-  activation: string;
-  binding: number;
-  /** From here on a message is news. */
-  began: string;
-  /** Up to where each conversation was read. */
-  places: Record<string, string>;
-  /** When each was read last, whether or not anything new stood there. A state from before this was kept has none. */
-  looked?: Record<string, number>;
-  /** Which conversation is the first of the next look. */
-  turn: number;
-  incomplete?: boolean;
-  refused?: string[];
-  /** Bursts are read from newest to oldest in bounded slices. Never move the live place backwards. */
-  pending?: Record<string, Range[]>;
-  /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
-  older?: Record<string, ReplyPlace>;
-}
 interface Under {
   a: Account;
   binding: number;
@@ -87,12 +61,6 @@ export interface SlackSourceParts {
 }
 
 const keyOf = (account: string, channel: string, ts: string): string => `slack:${account}:${channel}:${ts}`;
-function namedIn(key: string): { account: string; channel: string; ts: string } | null {
-  const [kind, account = '', channel = '', ts = '', ...more] = key.split(':');
-  return kind === 'slack' && more.length === 0 && isConversation(channel) && isTs(ts)
-    ? { account, channel, ts }
-    : null;
-}
 const armedOf = (armed: number): JsonObject => ({ armed });
 const unreachable = (): XinuError =>
   new XinuError('tool_failed', 'Slack cannot be reached now', { reason: 'offline' });
@@ -174,6 +142,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
     let looked = known.looked;
+    const left = { ...known.left };
     const pending = new Map(Object.entries(known.pending ?? {}));
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
@@ -196,13 +165,17 @@ export class SlackSource implements TriggerSource<ByMessage> {
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
-        if (!incomplete)
+        if (!incomplete) {
+          // After a whole look without the room, a channel starts at discovery. DMs go back to arming.
+          for (const id of Object.keys(left))
+            if (!wanted.joined.has(id) && !id.startsWith('D')) delete left[id];
           for (const id of Object.keys(places))
             if (!wanted.joined.has(id)) {
               delete places[id];
               pending.delete(id);
               older.delete(id);
             }
+        }
         for (const of of all) {
           const { id } = of;
           names.set(id, of.name);
@@ -213,7 +186,8 @@ export class SlackSource implements TriggerSource<ByMessage> {
             known.looked === undefined || of.kind === 'dm' || opened !== undefined
               ? known.began
               : tsAt(since);
-          const last = places[id] ?? start;
+          const last = places[id] ?? left[id] ?? start;
+          delete left[id];
           places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
           if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
           if (opened !== undefined && atOf(pending.get(id)?.[0]?.afterTs ?? places[id]) < opened)
@@ -301,6 +275,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
       firings,
       state: {
         ...known,
+        left,
         places,
         ...(looked === undefined ? {} : { looked }),
         turn,
@@ -444,10 +419,6 @@ export class SlackSource implements TriggerSource<ByMessage> {
             const n = namedIn(key);
             return n?.account === a.id && ids.includes(n.channel);
           };
-          store().tx((t) => {
-            beforeEnd(t);
-            retireQueued(t, 'message:slack', a.id, left, this.#p.clock.now());
-          });
           for (const key of keys) {
             if (!left(key)) continue;
             gone.add(key);
@@ -525,7 +496,11 @@ function placesIn(known: Armed | State | null, u: Under, armed: number, now: num
   const place = known !== null && 'places' in known && known.activation === u.activation.id ? known : null;
   if (place?.binding === u.binding) return place;
   const began = tsAt(place === null ? Math.max(armed, u.activation.at) : now);
-  return { armed, activation: u.activation.id, binding: u.binding, began, places: {}, turn: 0 };
+  const left = known !== null && !('places' in known) ? known.left : undefined;
+  return {
+    ...{ armed, activation: u.activation.id, binding: u.binding, began, places: {}, turn: 0 },
+    ...(left === undefined ? {} : { left }),
+  };
 }
 const plain = (s: string): string => s.trim().replace(/^#/, '').toLowerCase();
 /** The owner writes the name of a channel, and Slack knows it by its id. */

@@ -384,6 +384,7 @@ export class SlackUnread {
     const current = (recheck = false) => store().readTx((r) => check(r, recheck));
     const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
+    const beforeEnd = (r: Reader) => check(r, true);
     const retire = (left: readonly string[]): void => {
       current(true);
       for (const id of left) if (state.made[id] !== undefined) closed.add(id);
@@ -395,7 +396,7 @@ export class SlackUnread {
     const uncertain = await slack.at(a, async (c) => {
       const { all, isWhole } = await slack.joined(c, a, {
         mostWaitMs: MOST_WAIT_MS,
-        beforeEnd: (r) => check(r, true),
+        beforeEnd,
       });
       const ids = new Set(all.map((of) => of.id));
       if (isWhole) {
@@ -405,7 +406,7 @@ export class SlackUnread {
       }
       const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
       const refused = new Set<string>();
-      await slack.byId(c, a, missing, refused, { onLeft: retire });
+      await slack.byId(c, a, missing, refused, { onLeft: retire, beforeEnd });
       return refused.size > 0;
     });
     for (const id of current(true).closed) closed.add(id);
@@ -436,7 +437,11 @@ export class SlackUnread {
       for (const [id, ranges] of Object.entries(state.made)) {
         if (closed.has(id)) continue;
         slack.mustBeOn(a, id);
-        const [of] = await slack.byId(c, a, [id], undefined, { mostWaitMs: MOST_WAIT_MS, onLeft: retire });
+        const [of] = await slack.byId(c, a, [id], undefined, {
+          mostWaitMs: MOST_WAIT_MS,
+          onLeft: retire,
+          beforeEnd,
+        });
         if (of === undefined) {
           if (!closed.has(id)) throw new MembershipUncertain();
           continue;
