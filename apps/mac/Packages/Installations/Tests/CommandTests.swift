@@ -1,0 +1,249 @@
+import Foundation
+import Testing
+
+@testable import Installations
+
+private let confirmed = { (record: HostedRecord) in
+  [record.account, String(record.volumeUUID.prefix(8)), String(record.generation)]
+}
+
+@Test("lifecycle.add_remove: one act makes all of it, one act takes all of it, and the operator's own is as before")
+func addRemove() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let own = host.own
+  let record = try host.hosted()
+  #expect(host.did.contains("makeVolume XinuHosted1 30"))
+  #expect(FileManager.default.fileExists(atPath: host.paths.heavyLock))
+  let opener = try #require(FileManager.default.contents(atPath: host.paths.opener(record.account)))
+  #expect(!String(decoding: opener, as: UTF8.self).contains("secret"))
+
+  let one = Operator(host)
+  one.answers = confirmed(record) + [Command.discardWords, "yes"]
+  #expect(one.run("remove", "--discard", "1") == 0, "\(one.text)")
+  #expect(host.all.count == 2 && host.disks.count == 1)
+  let left = [
+    host.paths.home(ofVolume: record.account), host.paths.openerJob(record.account),
+    host.paths.releases(1), host.paths.drop(1), host.paths.statusFolder(1),
+  ].filter { FileManager.default.fileExists(atPath: $0) }
+  #expect(left == [])
+  #expect(host.own == own)
+  #expect(host.touchedOwn == [])
+}
+
+@Test("operator.own_refused: no act reaches the operator's own, by a number, a name or a changed record")
+func ownRefused() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let own = host.own
+  let one = Operator(host)
+  #expect(Asked.read(["remove", "xinubot"]) == nil && Asked.read(["stop", "0"]) == nil)
+  #expect(Asked.read(["remove", "--discard", "/Users/owner"]) == nil)
+
+  // A record that somebody has led to the operator's own account, or to its volume.
+  let forged: [(inout HostedRecord) -> Void] = [
+    { $0.uid = 21_000; $0.accountUUID = host.all[1].uuid },
+    { $0.uid = 501; $0.accountUUID = host.all[0].uuid },
+    { $0.volumeUUID = host.disks[0].uuid },
+  ]
+  for (n, change) in forged.enumerated() {
+    var other = record
+    change(&other)
+    try Registry(host.paths).write(other)
+    for act in [["remove", "--discard", "1"], ["place", "1", host.ownApp], ["start", "1"]] {
+      one.answers = confirmed(other) + [Command.discardWords, "yes"]
+      let asked = try #require(Asked.read(act))
+      #expect(Command(
+        host, host.paths, ownApp: host.ownApp, operatorUid: 501,
+        talk: .init(say: { _ in }, ask: { _ in one.answers.isEmpty ? nil : one.answers.removeFirst() }, wait: { _ in })
+      ).run(asked) == 1, "\(act) with forged record \(n)")
+    }
+    if n < 2 { #expect(one.run("stop", "1") == 1) }
+  }
+  #expect(host.own == own)
+  #expect(host.touchedOwn == [])
+}
+
+@Test("remove.asks: a wrong word, or none, changes nothing")
+func removeAsks() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let before = host.did
+  let one = Operator(host)
+  let right = confirmed(record)
+  let wrong: [[String]] = [
+    [], ["xinubot"] + right.dropFirst(), [right[0], "00000000", right[2]], [right[0], right[1], "2"],
+    right + ["yes"],
+  ]
+  for answers in wrong {
+    one.answers = answers
+    #expect(one.run("remove", "--discard", "1") == 1)
+    #expect(one.text.hasSuffix("Nothing was changed"))
+  }
+  // Without the person's word, and without the operator's.
+  one.answers = right
+  #expect(one.run("remove", "1") == 1)
+  #expect(host.did == before && host.record(1) != nil)
+}
+
+@Test("add.undo: whatever fails, what was made before it is taken away, and the number is spent")
+func addUndo() throws {
+  for step in [
+    "makeAccount", "makeKey", "makeVolume", "openVolume", "copy", "give", "letRead", "startAtSignIn",
+  ] {
+    let host = try FakeHost()
+    defer { host.clean() }
+    try host.measured()
+    let own = host.own
+    let one = Operator(host)
+    host.fails = step
+    #expect(one.run("add", "--name", "Sam") == 1, "\(step)")
+    #expect(host.all.count == 2 && host.disks.count == 1, "\(step)")
+    #expect(host.record(1) == nil && host.own == own, "\(step)")
+    for path in [host.paths.home(ofVolume: "xinuhosted1"), host.paths.releases(1), host.paths.drop(1)] {
+      #expect(!FileManager.default.fileExists(atPath: path), "\(step): \(path)")
+    }
+    #expect(try Registry(host.paths).nextGeneration() == 2, "\(step)")
+  }
+}
+
+@Test("add.refuses_second, add.waits_for_measurement, and a host without the room")
+func admission() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let one = Operator(host)
+  // The first call only begins to measure.
+  #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("measured from now on"))
+  #expect(host.did == ["startJob \(HostPaths.wardenLabel)"])
+  #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("come back after"))
+  try host.measured(freeMB: 7_999)
+  #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("8000 MB are needed"))
+  try host.measured(freeDiskGB: 129)
+  #expect(one.run("add", "--name", "Sam") == 1 && one.text.contains("have to stay free"))
+  #expect(host.all.count == 2)
+  _ = try host.hosted()
+  #expect(one.run("add", "--name", "Kim") == 1)
+  #expect(one.text == "This computer has room for one hosted bot.")
+}
+
+@Test("limits.admission, and a disk limit under what is used")
+func limits() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try host.hosted()
+  let one = Operator(host)
+  #expect(one.run("limits", "1", "--peak-mb", "3000", "--runs", "1") == 0, "\(one.text)")
+  #expect(host.record(1)?.limits == .init(diskGB: 30, peakMB: 3000, runs: 1))
+  #expect(one.run("limits", "1", "--peak-mb", "7500") == 1 && one.text.contains("are needed for both"))
+  host.disks[1].usedGB = 20
+  #expect(one.run("limits", "1", "--disk-gb", "10") == 1 && one.text.contains("uses 20 GB already"))
+}
+
+@Test("stop.one_account: everything of that account ends but its session, and nobody else's")
+func stopOne() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let own = host.own
+  host.isStubborn = true
+  let one = Operator(host)
+  #expect(one.run("stop", "1") == 0, "\(one.text)")
+  #expect(host.running[record.uid]?.map(\.pid) == [100])
+  #expect(host.record(1)?.off?.why == .operator)
+  #expect(host.signedIn.contains(record.uid))
+  #expect(host.did.filter { $0.hasPrefix("end") } == [
+    "end \(record.uid) 101,102,103 asked", "end \(record.uid) 101,102,103 by force",
+  ])
+  #expect(host.own == own)
+  let lines = ActLog(host.paths).all().filter { $0.kind == .stop }
+  #expect(lines.count == 1 && lines[0].appliedAt != nil && lines[0].result == "done")
+  #expect(one.run("start", "1") == 0 && host.record(1)?.off == nil)
+}
+
+@Test("list.hostile_status and list.old_status: nothing that an installation wrote is printed but words of the lists")
+func hostileStatus() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let one = Operator(host)
+  let mark = "QX7MARKZ"
+  for hostile in ["\(mark)", "\u{1B}[2J\(mark)", "$(touch \(mark))", "fault:\(mark)", "1.0.0-\(mark)", "../\(mark)"] {
+    let all: [String: Any] = [
+      "v": 1, "at": host.clock, "state": hostile, "appVersion": hostile, "installId": hostile,
+      "daemonKeyHash": hostile, "linkId": hostile, "startedAt": hostile, "carriedAt": hostile,
+      "ready": ["version": hostile, "digest": hostile], "retire": ["choice": hostile, "set": hostile],
+      "restoredFrom": hostile, hostile: hostile,
+    ]
+    try JSONSerialization.data(withJSONObject: all).write(to: URL(fileURLWithPath: host.paths.status(1)))
+    for act in [["list"], ["invite", "1"], ["stop", "1"], ["start", "1"], ["remove", "1"]] {
+      let asked = try #require(Asked.read(act))
+      var said: [String] = []
+      let command = Command(
+        host, host.paths, ownApp: host.ownApp, operatorUid: 501,
+        talk: .init(say: { said.append($0) }, ask: { _ in nil }, wait: { host.clock += $0 }))
+      _ = command.run(asked)
+      #expect(!said.joined().contains(mark), "\(act): \(said)")
+    }
+    host.running[record.uid] = [.init(pid: 100, memoryMB: 1, cpuMs: 0, isSession: true)]
+  }
+  for file in try FileManager.default.subpathsOfDirectory(atPath: host.paths.root)
+  where !file.hasPrefix("status/") {
+    let bytes = FileManager.default.contents(atPath: "\(host.paths.root)/\(file)") ?? Data()
+    #expect(!String(decoding: bytes, as: UTF8.self).contains(mark), "\(file)")
+  }
+
+  // An old one says nothing of now, and a volume that is closed is seen from the system.
+  try host.says(1) { $0.appVersion = "9.8.7" }
+  one.run("list")
+  #expect(one.text.contains("running") && one.text.contains("9.8.7"))
+  host.clock += SeenStatus.freshMs + 1
+  one.run("list")
+  #expect(!one.text.contains("running") && !one.text.contains("9.8.7"))
+  host.disks[1].openAt = nil
+  one.run("list")
+  #expect(one.text.contains("number 1, account xinuhosted1: locked"))
+}
+
+@Test("an installation in the place of another one: only list and stop work on it")
+func mismatch() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  let record = try host.hosted()
+  let one = Operator(host)
+  try host.says(1) { _ in }
+  #expect(one.run("stop", "1") == 0 && host.record(1)?.installId == "ins_0123456789abcdef01")
+  try host.says(1) { $0.installId = "ins_ffffffffffffffffff" }
+  one.answers = confirmed(record) + [Command.discardWords]
+  #expect(one.run("remove", "--discard", "1") == 1 && one.text.hasPrefix("identity_mismatch"))
+  #expect(one.run("start", "1") == 1)
+  #expect(one.run("stop", "1") == 0)
+  one.run("list")
+  #expect(one.text.contains("identity_mismatch"))
+  // After a restore it names the one it came from.
+  try host.says(1) {
+    $0.installId = "ins_ffffffffffffffffff"
+    $0.restoredFrom = "ins_0123456789abcdef01"
+  }
+  #expect(one.run("start", "1") == 0, "\(one.text)")
+  #expect(host.record(1)?.installId == "ins_ffffffffffffffffff")
+}
+
+@Test("invite.fields: the link, the daemon's hash and the operator's name, and no secret")
+func invite() throws {
+  let host = try FakeHost()
+  defer { host.clean() }
+  _ = try host.hosted()
+  let one = Operator(host)
+  #expect(one.run("invite", "1") == 1)
+  try host.says(1) { _ in }
+  #expect(one.run("invite", "1") == 0, "\(one.text)")
+  let body = one.text.replacingOccurrences(of: "xinubot://join/", with: "")
+    .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+  let bytes = try #require(Data(base64Encoded: body + String(repeating: "=", count: (4 - body.count % 4) % 4)))
+  let sent = try JSONDecoder().decode(Invitation.self, from: bytes)
+  #expect(sent.hosted && sent.generation == 1 && sent.operatorName == "Sam")
+  #expect(sent.link.id == String(repeating: "e", count: 64))
+  #expect(sent.daemonKeyHash == String(repeating: "d", count: 43))
+}

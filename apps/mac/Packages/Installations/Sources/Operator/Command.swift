@@ -262,6 +262,8 @@ public final class Command {
   func logged(
     _ kind: ActKind, _ generation: Int, shows: Bool = true, _ work: () throws -> Void
   ) throws {
+    // A removal that goes on after its folders are gone does not make them anew.
+    let shows = shows && FileManager.default.fileExists(atPath: paths.drop(generation))
     var line = ActLine(
       op: UUID().uuidString.lowercased(), generation: generation, kind: kind,
       askedAt: system.now())
