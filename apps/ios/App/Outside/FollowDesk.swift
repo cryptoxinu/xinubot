@@ -15,11 +15,7 @@ import XinuSync
 final class FollowDesk {
   private(set) var followed: Set<RunId> = []
 
-  struct Shown {
-    let id: String
-    let run: RunId
-    let token: String?
-  }
+  typealias Shown = FollowedAddresses.Live
   typealias Change = @MainActor @Sendable () async -> Void
   struct Screen: Sendable {
     let shown: @MainActor @Sendable () -> [Shown]
@@ -87,8 +83,10 @@ final class FollowDesk {
       && ActivityAuthorizationInfo().areActivitiesEnabled
   }
 
+  var openDevice: DeviceId? { open()?.0 }
+
   var follower: RunFollower? {
-    guard Self.isPossible, let (device, _) = open() else { return nil }
+    guard Self.isPossible, let device = openDevice else { return nil }
     return RunFollower(
       isFollowing: { [weak self] run in
         guard let self, self.owner?.device == device else { return false }
@@ -137,7 +135,7 @@ final class FollowDesk {
   }
 
   func follow(_ run: RunId, on device: DeviceId, start: () -> String?) {
-    guard open()?.0 == device else { return }
+    guard openDevice == device else { return }
     let pairing = begin(device)
     guard !followed.contains(run), let id = start() else { return }
     let ids = addresses.activities(for: pairing).union([id])
@@ -208,22 +206,21 @@ final class FollowDesk {
     await addresses.settle(
       { [addresses, screen] in
         let ours = addresses.activities(for: pairing)
-        return screen.shown().filter { ours.contains($0.id) }.map {
-          FollowedAddresses.Live(run: $0.run, token: $0.token)
-        }
+        return screen.shown().filter { ours.contains($0.id) }
       }, with: mac, for: pairing)
   }
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.
-  private func stop(_ run: RunId, on device: DeviceId) async {
-    guard open()?.0 == device else { return }
+  func stop(_ run: RunId, on device: DeviceId) async {
+    guard openDevice == device else { return }
     let pairing = begin(device)
     let ids = Set(watches.filter { $0.value.run == run }.keys)
     for id in ids { watches.removeValue(forKey: id)?.task.cancel() }
     followed.remove(run)
     addresses.keep(addresses.activities(for: pairing).subtracting(ids), for: pairing)
+    async let sending: Void = send(pairing)
     await screen.remove(ids)
-    await send(pairing)
+    await sending
   }
 }
 

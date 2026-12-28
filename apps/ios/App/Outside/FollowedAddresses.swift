@@ -8,6 +8,7 @@ import XinuProtocol
 final class FollowedAddresses {
   /// An activity on the lock screen now. Its address comes from Apple a moment after it, and can become another one.
   struct Live: Equatable {
+    let id: String
     let run: RunId
     let token: String?
   }
@@ -19,6 +20,8 @@ final class FollowedAddresses {
   private struct Given: Codable, Equatable {
     let token: String
     let run: RunId
+    /// Earlier books named the device but did not tie each address to its activity.
+    let activity: String?
     /// The Mac has said so. Else it may have heard it all the same.
     let isThere: Bool
   }
@@ -44,7 +47,18 @@ final class FollowedAddresses {
   private let defaults: UserDefaults
   private var last: (pairing: Pairing, task: Task<Void, Never>)?
 
-  init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    Self.pairings.withLock { _ in
+      // The original [Given] has no pairing. Even a withdrawal would disclose the token to a
+      // possibly different Mac. Retire it locally and let the original daemon expire it on its
+      // next sweep after 7 h 45 min from registration (LONGEST_MS + FAREWELL_MS).
+      guard let data = defaults.data(forKey: Self.key),
+        (try? JSONDecoder().decode([Given].self, from: data)) != nil
+      else { return }
+      defaults.removeObject(forKey: Self.key)
+    }
+  }
 
   private nonisolated static func read(_ defaults: UserDefaults) -> Book? {
     defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Book.self, from: $0) }
@@ -125,25 +139,33 @@ final class FollowedAddresses {
 
   private func work(_ live: [Live], _ mac: Mac, _ pairing: Pairing) async {
     for old in book(pairing).given {
-      let isLive = live.contains { $0.run == old.run && ($0.token ?? old.token) == old.token }
+      let isLive = live.contains { one in
+        guard one.run == old.run else { return false }
+        if let token = one.token { return token == old.token }
+        // Another tap on the same run may still be waiting for its own token.
+        return one.id == old.activity
+      }
       guard isCurrent(pairing) else { return }
       guard !isLive, (try? await mac.unfollow(old.token)) != nil else { continue }
       guard save(book(pairing).given.filter { $0.token != old.token }, for: pairing) else { return }
     }
     for one in live {
-      guard let token = one.token,
-        !book(pairing).given.contains(where: { $0.token == token && $0.isThere })
-      else { continue }
+      guard let token = one.token else { continue }
+      let given = book(pairing).given
+      let confirmed = Given(token: token, run: one.run, activity: one.id, isThere: true)
+      if given.contains(confirmed) { continue }
+      let others = given.filter { $0.token != token }
+      // A matching token on an owned activity identifies an older device-scoped registration.
+      if given.contains(where: { $0.token == token && $0.run == one.run && $0.isThere }) {
+        guard save(others + [confirmed], for: pairing) else { return }
+        continue
+      }
       // Written down before it is said: the answer can get lost.
-      let pending = Given(token: token, run: one.run, isThere: false)
-      guard save(book(pairing).given.filter { $0.token != token } + [pending], for: pairing) else {
-        return
-      }
+      let pending = Given(token: token, run: one.run, activity: one.id, isThere: false)
+      guard save(others + [pending], for: pairing) else { return }
       guard (try? await mac.follow(one.run, token)) != nil else { continue }
-      let confirmed = book(pairing).given.map {
-        $0 == pending ? Given(token: token, run: one.run, isThere: true) : $0
-      }
-      guard save(confirmed, for: pairing) else { return }
+      let updated = book(pairing).given.map { $0 == pending ? confirmed : $0 }
+      guard save(updated, for: pairing) else { return }
     }
   }
 }

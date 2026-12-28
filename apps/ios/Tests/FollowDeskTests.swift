@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import XinuProtocol
 
@@ -10,7 +11,7 @@ import XinuProtocol
   private func clean() { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
   /// The system may still show an activity after it has been asked to end it.
-  @MainActor private final class Phone {
+  @MainActor @Observable private final class Phone {
     var device = "first"
     var shown: [FollowDesk.Shown] = []
     var messages: [String] = []
@@ -96,6 +97,76 @@ import XinuProtocol
     await next.look().value
     #expect(next.followed == ["run_1"])
     #expect(phone.messages == ["first follow run_1 aa", "first unfollow aa"])
+  }
+
+  @Test func stopWithdrawsWhileDismissalWaitsAndTheNextFollowHasNoToken() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.follow(desk, id: "old", token: "aa")
+    let token = try #require(phone.tokens["old"])
+    let end = try #require(phone.ends["old"])
+    await token()
+
+    phone.hold = true
+    defer { phone.finish.continuation.finish() }
+    let stopping = Task.immediate { await desk.stop("run_1", on: phone.device) }
+    phone.follow(desk, id: "new", token: nil)
+    for await _ in phone.started.stream {}
+    #expect(phone.shown.map(\.id) == ["old", "new"])
+    await token()
+    #expect(phone.messages == ["first follow run_1 aa", "first unfollow aa"])
+
+    phone.finish.continuation.finish()
+    await stopping.value
+    await end()
+    #expect(desk.followed == ["run_1"])
+    #expect(phone.shown.map(\.id) == ["new"])
+    phone.shown = [.init(id: "new", run: "run_1", token: "bb")]
+    let fresh = try #require(phone.tokens["new"])
+    await fresh()
+    #expect(
+      phone.messages == ["first follow run_1 aa", "first unfollow aa", "first follow run_1 bb"])
+  }
+
+  @Test func anOpenDeviceChangeReconcilesWithoutAClosedPhase() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.follow(desk, id: "old", token: "aa")
+    let token = try #require(phone.tokens["old"])
+    await token()
+    await confirmation("the open device is observed") { changed in
+      let previous = withObservationTracking {
+        desk.openDevice
+      } onChange: {
+        changed()
+      }
+      #expect(previous == "first")
+      phone.device = "second"
+      #expect(desk.openDevice == "second")
+    }
+    await desk.look().value
+    await token()
+    #expect(desk.followed.isEmpty)
+    #expect(phone.removals == [["old"]])
+    #expect(phone.messages == ["first follow run_1 aa"])
+  }
+
+  @Test func anUnscopedUpgradeCannotResumeEvenAMatchingActivity() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    let legacy = #"[{"run":"run_1","token":"aa","isThere":true}]"#
+    kept.set(Data(legacy.utf8), forKey: "followedAddresses")
+    let phone = Phone()
+    phone.device = "second"
+    phone.shown = [.init(id: "old", run: "run_1", token: "aa")]
+    let desk = phone.desk(kept)
+    await desk.look().value
+    #expect(phone.removals == [["old"]])
+    #expect(desk.followed.isEmpty)
+    #expect(phone.messages.isEmpty)
+    #expect(kept.data(forKey: "followedAddresses") == nil)
   }
 
   @Test func reopeningDuringRemovalAndLateCallbacksKeepOnlyTheNewFollow() async throws {
