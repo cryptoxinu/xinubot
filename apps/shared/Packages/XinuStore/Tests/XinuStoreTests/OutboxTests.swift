@@ -200,6 +200,9 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     try await store.enqueue(
       Mutation(kind: kind, route: "POST /grants/grt_1/revoke", body: ["own": .bool(true)]),
       id: id, at: 0)
+    // Check before the upgrade repair has an opportunity to remove the old marker.
+    let queued = try #require(try await store.outbox().first)
+    #expect(queued.mutation.body["composerRev"] == nil)
     let sent = try #require(try await store.nextToSend(at: 1))
     #expect(
       sent.mutation.body == [
