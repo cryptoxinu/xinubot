@@ -10,7 +10,7 @@ import {
   accountsOf,
   reasonIn as reasonOf,
 } from '../shared/account-work.ts';
-import { eachOf, isObject, listIn, objectIn, textIn } from '../shared/api-reader.ts';
+import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
 import { SlackBusy, SlackRefused, SlackRoomGone, type ReadOptions, type SlackApi } from './api.ts';
@@ -83,6 +83,11 @@ const notThere = (): XinuError => new XinuError('not_found', 'there is no such c
 export class MembershipUncertain extends XinuError {
   constructor() {
     super('policy_blocked', 'Slack could not confirm membership. Try again later.');
+  }
+}
+export class MessageUncertain extends XinuError {
+  constructor() {
+    super('provider_error', 'Slack could not confirm the message. Try again later.');
   }
 }
 export const mustBeConversation = (id: string): void => {
@@ -430,7 +435,10 @@ export class SlackConnector {
       const page = await this.#p.api.read(c, a.id, 'conversations.replies', {
         ...{ channel: of.id, ts, oldest: ts, latest: ts, inclusive: 'true', limit: 5 },
       });
-      const raw = listIn(page, 'messages').filter((m) => textIn(m, 'ts') === ts && isSaid(m));
+      // Only a readable list can establish that the requested message has gone.
+      const { items, isWhole } = pageIn(page, 'messages');
+      if (!isWhole || items.some((m) => !isTs(textIn(m, 'ts')))) throw new MessageUncertain();
+      const raw = items.filter((m) => textIn(m, 'ts') === ts && isSaid(m));
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
       if (e instanceof SlackRoomGone && check !== undefined) this.#left(a, of.id, check);

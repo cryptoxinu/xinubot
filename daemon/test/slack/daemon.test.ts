@@ -540,7 +540,9 @@ for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found'])
     const picked = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
     assert.deepEqual(
       { ...rights(), access: picked.choices?.[0]?.access },
-      error === 'not_in_channel' ? { opened: null, signed: 0, access: 'read' } : { ...before, access: 'write' },
+      error === 'not_in_channel'
+        ? { opened: null, signed: 0, access: 'read' }
+        : { ...before, access: 'write' },
     );
   });
 }
@@ -560,7 +562,8 @@ for (const [name, bad] of Object.entries({
       const page = asked.length === 1 ? bad : { messages: [post] };
       return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
     });
-    const rows = () => d.rows("SELECT state, unknown_since, run_id FROM occurrences WHERE automation = 'watch'");
+    const rows = () =>
+      d.rows("SELECT state, unknown_since, run_id FROM occurrences WHERE automation = 'watch'");
     await d.waited(MINUTE + 1000);
     await until('the uncertain reply', () =>
       rows().some((o) => o['unknown_since'] !== null || o['state'] !== 'due'),
