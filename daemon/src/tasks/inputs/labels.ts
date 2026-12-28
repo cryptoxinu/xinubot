@@ -23,15 +23,17 @@ const COUNT_BEFORE = new RegExp(
 /** Mark clause breaks and blank field separators without moving amounts or disturbing clock times. */
 export function numericText(words: string, fields: readonly Field[]) {
   const counts = new Set<number>();
+  const prefixes = new Set<number>();
   let text = words;
   for (const field of fields) {
     if (field.type !== 'number' && field.type !== 'money') continue;
     text = text.replace(prefixOf(field), (prefix: string, label: string, gap: string, at: number) => {
       // In "two passengers — 180 EUR" the noun finishes the count. It cannot introduce the price.
       if (field.type === 'number' && COUNT_BEFORE.test(words.slice(0, at))) return label + ';' + gap;
+      prefixes.add(at);
       if (field.type === 'number') counts.add(at + prefix.length);
       return label + ' ' + gap;
     });
   }
-  return { text, counts };
+  return { text, counts, prefixes };
 }

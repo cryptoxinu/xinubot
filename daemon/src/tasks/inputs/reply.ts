@@ -7,7 +7,7 @@ import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
 import { labelOf, numericText, prefixOf } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
-import { NOT_THIS, continuesRefusal, joinedBreaks, readForReply, valueIn } from './values.ts';
+import { NOT_THIS, amountSpans, continuesRefusal, readForReply, valueIn } from './values.ts';
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
 function besideBudget(part: string, named: { input: TaskInput }[]): string {
@@ -24,33 +24,47 @@ function besideBudget(part: string, named: { input: TaskInput }[]): string {
   return words;
 }
 
-/** Keep a wrap inside a label or between "Hotel budget:" and its amount. */
+interface ReplySpan {
+  start: number;
+  end: number;
+  kind: 'label' | 'amount' | 'question' | 'stop';
+}
+
+/** A comma or wrap can fall inside a label, its answer or a trailing question about that answer. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
-  const { text, counts } = numericText(answer, inputs);
-  const wrapped = joinedBreaks(text, counts);
+  const { text, counts, prefixes } = numericText(answer, inputs);
+  const spans: ReplySpan[] = amountSpans(text, counts, answer).map((span) => ({ ...span, kind: 'amount' }));
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
-      for (const line of match[0].matchAll(/\n/gu)) wrapped.add(match.index + line.index);
-      const end = match.index + match[0].length;
-      const after = answer.slice(end);
-      const prefix = /^[ \t]*[:–—-]\s*\n\s*/u.exec(after)?.[0];
-      if (!prefix) continue;
-      // A refusal or correction may introduce the amount on the next line.
-      const following = after.slice(prefix.length);
-      const first = amountsIn(following)[0];
-      if (!first) continue;
-      const lead = following.slice(0, first.start);
-      if (lead !== '' && !NOT_THIS.test(lead) && !/^(?:now|actually|instead|rather)\s+$/iu.test(lead))
-        continue;
-      for (const line of prefix.matchAll(/\n/gu)) wrapped.add(end + line.index);
+      spans.push({ start: match.index, end: match.index + match[0].length, kind: 'label' });
+    }
+  }
+  const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
+  for (const m of separators) {
+    if (/^[,\n]/u.test(m[0])) continue;
+    const kind = /^[?？]/u.test(m[0]) ? 'question' : 'stop';
+    spans.push({ start: m.index, end: m.index + m[0].length, kind });
+  }
+  // Bind only neighbours. Another label, value or sentence starts its own answer.
+  spans.sort((a, b) => a.start - b.start);
+  for (const [index, span] of spans.entries()) {
+    const next = spans[index + 1];
+    if (span.kind === 'stop' || span.kind === 'question' || !next) continue;
+    if (next.kind === 'question' || (next.kind === 'amount' && prefixes.has(span.start))) {
+      span.end = Math.max(span.end, next.start);
     }
   }
   // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
   const parts: string[] = [];
   let start = 0;
-  for (const m of text.matchAll(/[.!?？]\s+|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)) {
-    if (wrapped.has(m.index)) continue;
+  let index = 0;
+  let through = 0;
+  for (const m of separators) {
+    while (index < spans.length && spans[index]!.start < m.index) {
+      through = Math.max(through, spans[index++]!.end);
+    }
+    if (m.index < through) continue;
     parts.push(answer.slice(start, m.index), answer.slice(m.index, m.index + m[0].length));
     start = m.index + m[0].length;
   }

@@ -97,13 +97,13 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-// Qualifiers after "or" belong to the link. Otherwise a label or currency can favour the first amount.
+// Read through the words between a conjunction and its amount, up to the next field or clause.
 const LINK =
-  /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|nor|oder|instead\s+of|rather\s+than|statt)\s+(?:(?:maybe|perhaps|possibly|about|around|roughly|even|vielleicht)\s+)*$/iu;
+  /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?: (?!(?:and|und)\b)[\p{L}\p{M}]+)* $/iu;
 const COMMA = /^\s*,\s*$/u;
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
-function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()) {
+function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set(), original = text) {
   const amounts = amountsIn(text);
   const numbers = new Set<number>();
   for (const m of text.matchAll(NUMBER)) {
@@ -118,7 +118,8 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
     if (a.currency === undefined && isPart(text, a)) continue;
     const group = groups.at(-1);
     const next = group?.amounts.at(-1);
-    const gap = next ? text.slice(a.end, next.start) : '';
+    // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
+    const gap = next ? original.slice(a.end, next.start).replace(/\s+/gu, ' ') : '';
     const link = LINK.exec(gap);
     if (group && link) {
       group.amounts.push(a);
@@ -155,22 +156,19 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
   });
 }
 
-/** A comma or line break inside an alternative or correction does not end the labelled answer. */
-export function joinedBreaks(text: string, counts: ReadonlySet<number>): Set<number> {
-  const breaks = new Set<number>();
-  const groups = amountGroups(text, counts);
-  for (const [index, { amounts, counted }] of groups.entries()) {
+/** One span per answer, including every alternative and both sides of a correction. */
+export function amountSpans(text: string, counts: ReadonlySet<number>, original: string) {
+  const groups = amountGroups(text, counts, original);
+  return groups.map(({ amounts, counted }, index) => {
     const previous = groups[index - 1];
     // "Not EUR 180, EUR 200": keep the label, but only the first group is refused.
-    let start = amounts[0]!.end;
+    let start = amounts[0]!.start;
     if (previous?.refused && !previous.counted && !counted) {
       const end = previous.amounts.at(-1)!.end;
-      if (COMMA.test(text.slice(end, amounts[0]!.start))) start = end;
+      if (COMMA.test(text.slice(end, start))) start = previous.amounts[0]!.start;
     }
-    if (start >= amounts.at(-1)!.start) continue;
-    for (const m of text.slice(start, amounts.at(-1)!.start).matchAll(/[,\n]/gu)) breaks.add(start + m.index);
-  }
-  return breaks;
+    return { start, end: amounts.at(-1)!.end };
+  });
 }
 
 /** Neither a count nor a fixed choice can be taken from the words of a price. */

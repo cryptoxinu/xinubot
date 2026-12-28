@@ -844,3 +844,35 @@ for (const proposal of ['180 EUR', '150 EUR']) {
     assert.ok(plan.requests[0]?.includes(words.slice(0, -1)));
   });
 }
+
+for (const words of [
+  '2 passengers, 150 euros, stimmt das?',
+  'Hotel budget: 150 euros, is that right？ 2 passengers.',
+  '150 euros,\ncorrect? Passengers:2',
+]) {
+  test(`tasks.scope: only the amount under question stays private in ${JSON.stringify(words)}`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words);
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const words of [
+  'Passengers: 3, or maybe just 2, 180 EUR.',
+  '180 EUR. Passengers: 3, oder vielleicht nur 2',
+  'Passengers: three, or possibly only two. Hotel budget:180 EUR.',
+]) {
+  test(`tasks.scope: an independent price survives the alternatives in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', false);
+    checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.scope: a separate flight answer survives a wrapped hotel correction', async (t) => {
+  const words = '900 EUR, Hotel budget —\nKorrektur, 180 EUR statt 150 EUR.';
+  const plan = await answer(t, 'flight budget', 'money', words, '180 EUR');
+  checkReply(plan, { 'flight budget': '900 EUR', 'hotel budget': '180 EUR' }, []);
+  assert.equal(plan.requests.length, 1);
+  assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+});
