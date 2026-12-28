@@ -223,6 +223,8 @@ test('always.command: “Always” is for the very words, where they start and t
   ]);
   const x = await useLab(t, turns);
   at.item = await x.keepKey();
+  // The first command after a start asks once more than it has to, as the part that reads commands is not there yet.
+  assert.equal(await x.d.host.need('core-shell'), 'ready');
   await x.owner.choose(at.item, 'always', { places: [{ kind: 'command', prefix: ['cat'] }] });
   assert.equal(
     await x.d.ask(await x.d.thread(), 'Give it to cat.'),

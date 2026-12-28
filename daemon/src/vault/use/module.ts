@@ -152,7 +152,7 @@ function dropPictures(h: Host, content: ToolResult['content']): void {
   if (pictures.size === 0) return;
   try {
     h.store.tx((t) => {
-      for (const sha256 of pictures) h.blobs.dropUnused(t, sha256);
+      for (const sha256 of pictures) h.port('blobs').dropUnused(t, sha256);
     });
   } catch (e) {
     // Nothing names it any more, so the sweep takes it later.
