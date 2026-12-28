@@ -185,6 +185,7 @@ const SIGNED: Record<Own, JsonObject> = {
       keep: false,
     },
   },
+  code_source: { account: 'acc_1', source: 'acc_2', sender: 'codes@site.example' },
   takeover: {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },

@@ -4,7 +4,10 @@ import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
+import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
+import type { Reader } from '../../src/engine/rows.ts';
+import type { DaemonModule } from '../../src/host.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
 import { openSites, testChrome } from './browser-lab.ts';
 import { textOf as sealedText, wrapOf } from './fake-vault.ts';
@@ -127,7 +130,14 @@ export interface UseLab {
 export async function useLab(
   t: TestContext,
   turns: Turn[],
-  o: { isOpen?: boolean; again?: UseLab; shows?: () => string; web?: FixtureWeb } = {},
+  o: {
+    isOpen?: boolean;
+    again?: UseLab;
+    shows?: () => string;
+    web?: FixtureWeb;
+    /** What came to the owner's phone. It is read behind the same questions as the real messages. */
+    texts?: readonly SentCode[];
+  } = {},
 ): Promise<UseLab> {
   openSites(t);
   const page = o.again?.page ?? newPage();
@@ -140,7 +150,11 @@ export async function useLab(
     ...(o.web === undefined
       ? {
           swap: (m) =>
-            m.name === 'vault_use' ? vaultUseModule({ isOpen: o.isOpen ?? true, fill: played(page) }) : m,
+            m.name === 'vault_use'
+              ? vaultUseModule({ isOpen: o.isOpen ?? true, fill: played(page) })
+              : m.name === 'credentials_codes' && o.texts !== undefined
+                ? withTexts(m, o.texts)
+                : m,
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
@@ -202,6 +216,32 @@ export async function useLab(
   };
   return x;
 }
+
+/** The seam at which a Mac with the owner's messages hangs (`textCodes`). */
+const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => ({
+  ...m,
+  wire(h) {
+    const asked = (may: (r: Reader) => boolean): readonly SentCode[] => (h.store.readTx(may) ? sent : []);
+    const now = (): number => h.clock.now();
+    h.provide('textCodes', {
+      latestCode: (q, proof) => {
+        const its = asked(
+          (r) =>
+            signInOf(r, q, proof, { now: now(), over: false }) !== null && codeRule()?.reads(r, q) === true,
+        );
+        return Promise.resolve(its.find((c) => c.sender === q.sender)?.code ?? null);
+      },
+      codesSince: ({ space }, proof) =>
+        Promise.resolve([
+          ...asked((r) => {
+            const signIn = signInOf(r, { space }, proof, { now: now(), over: true });
+            return signIn !== null && codeRule()?.compares(r, { space, account: signIn.account }) === true;
+          }),
+        ]),
+    });
+    m.wire(h);
+  },
+});
 
 /** The browser of this daemon without a Chrome: a tab is a name, and the owner's own hand is only asked for. */
 async function withoutChrome(d: WholeDaemon): Promise<void> {

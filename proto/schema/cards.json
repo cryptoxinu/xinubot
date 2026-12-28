@@ -717,7 +717,8 @@
         "use_now",
         "look_again",
         "not_there",
-        "not_done"
+        "not_done",
+        "read_codes"
       ]
     },
     "NoticeCard": {
@@ -730,6 +731,7 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "raise": { "$ref": "#/$defs/NoticeRaise" },
+        "codes": { "$ref": "#/$defs/NoticeCodes" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
         "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
@@ -774,6 +776,19 @@
         "limit": { "type": "string", "enum": ["run", "day", "month"] },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "ceilingMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NoticeCodes": {
+      "description": "What `read_codes` signs, through `POST /accounts/{id}/code-source` and in no other way. `site` and `sourceName` are shown and not signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "site", "source", "sourceName", "sender"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "site": { "type": "string", "maxLength": 512 },
+        "source": { "$ref": "common.json#/$defs/AccountId" },
+        "sourceName": { "type": "string", "maxLength": 512 },
+        "sender": { "type": "string", "maxLength": 512 }
       }
     },
     "NoticePlace": {

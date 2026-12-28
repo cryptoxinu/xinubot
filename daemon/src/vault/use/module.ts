@@ -1,4 +1,5 @@
 import type { VaultUseTarget } from '@xinu/proto';
+import type {} from '../../credentials/codes-module.ts';
 import { registerSignInTier } from '../../browser/module.ts';
 import { Fill } from '../../credentials/fill.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
@@ -126,7 +127,7 @@ function signInOn(h: Host, offers: Offers, fill?: UseParts['fill']): VaultSignIn
   const browser = h.port('signInBrowser');
   return new VaultSignIn({
     ...{ clock: h.clock, log: h.log, newId: idMaker(h.clock), offers },
-    ...{ store: () => h.store, helper: () => h.optional('helper') },
+    ...{ store: () => h.store, helper: () => h.optional('helper'), codes: () => h.optional('signInCodes') },
     ...{ audit: () => h.port('audit'), policy: () => h.port('policy') },
     fill: fill ?? new Fill({ browser, clock: h.clock }),
     isClosed: (account, run) => isClosed(h, account, run),

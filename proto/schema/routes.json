@@ -4392,6 +4392,16 @@
         }
       }
     },
+    "CodesFor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "site", "sender"],
+      "properties": {
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "site": { "type": "string" },
+        "sender": { "type": "string" }
+      }
+    },
     "ConnectionView": {
       "type": "object",
       "additionalProperties": false,
@@ -4439,6 +4449,11 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
+        "codesFor": {
+          "description": "The sites whose sign-in codes are read here, each from one sender, as the owner has signed it. `DELETE /accounts/{id}/code-source` with `account` ends one.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/CodesFor" }
+        },
         "hasConversations": {
           "description": "The owner says for each of its conversations what bots may do there. They are the choices of this account.",
           "type": "boolean"
@@ -7465,6 +7480,19 @@
       "approvalKey": ["site_fill"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "$ref": "#/$defs/FillAnswer" }
+    },
+    "POST /accounts/{id}/code-source": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["code_source"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "DELETE /accounts/{id}/code-source": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
     },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {

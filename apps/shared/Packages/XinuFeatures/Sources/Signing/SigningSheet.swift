@@ -136,7 +136,8 @@ struct SigningPage: View {
       } else {
         OwnerPage(
           request: body, change: change, words: words, connector: connector, account: model.account,
-          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before)
+          warning: OwnerWords.warning(body, now: workspace.now()), before: model.before,
+          place: model.codes?.sourceName)
       }
       ForEach(Array(OwnerWords.automations(body).enumerated()), id: \.offset) { _, item in
         AutomationTick(model: model, item: item, isOffered: OwnerWords.offersTicks(body))
@@ -555,6 +556,8 @@ struct OwnerPage: View {
   let warning: String?
   /// How much each limit allows until now.
   var before: [String: Int] = [:]
+  /// Where codes are read.
+  var place: String?
 
   var body: some View {
     if let connector {
@@ -567,6 +570,7 @@ struct OwnerPage: View {
         if case .limit(let limit) = request, let now = before[limit.limit] {
           SignedFact("Until now", Money.words(now))
         }
+        if let place { SignedFact("Read in", place) }
         ForEach(OwnerWords.fields(request)) { SignedFact($0) }
       }
       .padding(.top, Space.s)

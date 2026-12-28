@@ -24,6 +24,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { codesModule } from './credentials/codes-module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
@@ -201,6 +202,8 @@ export const modules = (o: {
           { module: browserModule({ folder: o.dir.root, ...o.browser }) },
           // While paused it begins nothing, and closes what the last process had under way.
           { module: credentialsModule(), whenPaused: true as const },
+          // The code that a site sends for a sign-in, from where the owner has signed that it may be read (L18b).
+          { module: codesModule(), whenPaused: true as const },
           // What the owner keeps in the vault, used for them without the bot ever having it (L82a).
           {
             module: vaultUseModule(o.vaultUse === undefined ? {} : { isOpen: o.vaultUse }),

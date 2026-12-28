@@ -5,6 +5,7 @@ import type { Seen, Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
 import type { FillOrder, Filled, Released } from '../../credentials/fill.ts';
+import { type CodeSources, LOOK_MS } from '../../credentials/codes.ts';
 import { linkOf, writeLink } from '../../credentials/link.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
@@ -39,6 +40,8 @@ export interface UseParts {
   audit: () => AuditSink;
   policy: () => Pick<Policy, 'authority'>;
   offers: Offers;
+  /** Where else a code can be read, when the vault has no seed for it. */
+  codes: () => Pick<CodeSources, 'read'> | null;
   fill: { run(o: FillOrder): Promise<Filled> };
   /** Whether nobody has to sign in there for this run, by what is known without a look at the page. */
   isClosed(account: string, run: Run): boolean;
@@ -119,7 +122,7 @@ export class VaultSignIn implements SignInTier {
         },
       });
       for (let n = 0; 'code' in done; n++) {
-        const code = n < MOST_CODES ? await this.#code(use) : null;
+        const code = n < MOST_CODES ? await this.#code(use, n > 0) : null;
         if (code === null) {
           use.gaveUp = true;
           await done.giveUp();
@@ -237,8 +240,18 @@ export class VaultSignIn implements SignInTier {
     return { refused: late };
   }
 
-  /** From the seed that is kept beside the password. Null: there is none. */
-  async #code(u: Use): Promise<Released | { refused: SignInFailure } | null> {
+  /** From the seed that is kept beside the password, or else once from the message that the site has sent. */
+  async #code(u: Use, isAgain: boolean): Promise<Released | { refused: SignInFailure } | null> {
+    const seeded = await this.#fromSeed(u);
+    if (seeded !== null || isAgain) return seeded;
+    const { clock, codes } = this.#p;
+    const until = Math.min(clock.now() + LOOK_MS, u.endsAt);
+    const isOver = (): boolean => this.#halted(u) !== null;
+    const code = (await codes()?.read({ signIn: u.id, account: u.account, until, isOver })) ?? null;
+    return code === null ? null : this.#given(u, [{ name: 'code', value: code }]);
+  }
+  /** Null: there is none. */
+  async #fromSeed(u: Use): Promise<Released | { refused: SignInFailure } | null> {
     try {
       const { code } = (await this.#p.helper()?.call('vault.code', {
         ...{ digest: actionDigest(u.content), run: u.root },

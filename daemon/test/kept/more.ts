@@ -39,6 +39,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
+  'POST /accounts/{id}/code-source': 'only for an offer, which comes after a sign-in with a code',
+  'DELETE /accounts/{id}/code-source': 'only for a source that the owner has signed',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,

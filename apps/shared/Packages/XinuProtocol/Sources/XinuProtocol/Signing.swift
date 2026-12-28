@@ -1495,6 +1495,58 @@ public struct OwnerSiteFill: Codable, Sendable, Equatable {
   }
 }
 
+/// Sign-in codes for the site `account` may be read from this one sender in this one mailbox or list of chats, while a sign-in there waits for one (R-492).
+public struct OwnerCodeSource: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var account: String
+  public var source: String
+  public var sender: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, account: String, source: String, sender: String) {
+    self.v = 1
+    self.kind = "code_source"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.account = account
+    self.source = source
+    self.sender = sender
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, account, source, sender
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "account", "source", "sender"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "code_source", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.source = try values.decode(String.self, forKey: .source)
+    try decoder.require(self.source.utf16.count <= 128, "source")
+    self.sender = try values.decode(String.self, forKey: .sender)
+    try decoder.require(self.sender.utf16.count <= 512, "sender")
+  }
+}
+
 /// A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.
 public struct OwnerLinkRelay: Codable, Sendable, Equatable {
   public let v: Int
@@ -2992,6 +3044,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseNoHeat(OwnerHouseNoHeat)
   case linkRelay(OwnerLinkRelay)
   case siteFill(OwnerSiteFill)
+  case codeSource(OwnerCodeSource)
   case takeover(OwnerTakeover)
   case export(OwnerExport)
   case restart(OwnerRestart)
@@ -3019,6 +3072,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
+    case "code_source": self = .codeSource(try OwnerCodeSource(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     case "export": self = .export(try OwnerExport(from: decoder))
     case "restart": self = .restart(try OwnerRestart(from: decoder))
@@ -3048,6 +3102,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseNoHeat(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
+    case .codeSource(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
     case .export(let value): try value.encode(to: encoder)
     case .restart(let value): try value.encode(to: encoder)

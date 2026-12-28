@@ -176,6 +176,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultRekey = "vault_rekey"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
+  case codeSource = "code_source"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

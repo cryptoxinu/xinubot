@@ -8210,6 +8210,18 @@ public struct ConnectionPart: Codable, Sendable, Equatable {
   }
 }
 
+public struct CodesFor: Codable, Sendable, Equatable {
+  public var account: AccountId
+  public var site: String
+  public var sender: String
+
+  public init(account: AccountId, site: String, sender: String) {
+    self.account = account
+    self.site = site
+    self.sender = sender
+  }
+}
+
 public struct ConnectionView: Codable, Sendable, Equatable {
   public var id: AccountId
   public var service: String
@@ -8232,6 +8244,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var bots: [String]
   public var can: ConnectionCan
   public var canAdd: [String]?
+  public var codesFor: [CodesFor]?
   public var hasConversations: Bool?
   public var parts: [ConnectionPart]?
   public var on: String?
@@ -8239,7 +8252,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, codesFor: [CodesFor]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -8261,6 +8274,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.bots = bots
     self.can = can
     self.canAdd = canAdd
+    self.codesFor = codesFor
     self.hasConversations = hasConversations
     self.parts = parts
     self.on = on
@@ -11999,6 +12013,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/code-source", auth: .device, approvalKey: ["code_source"], mutation: true, transient: false),
+    Route(method: "DELETE", path: "/accounts/{id}/code-source", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -343,6 +343,11 @@ good(
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
 );
+good(
+  'owner, codes of one sender',
+  'OwnerBody',
+  owner('code_source', { account: id('acc'), source: id('acc'), sender: 'größe@shop.example' }),
+);
 const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
 good(
   'owner, an export',

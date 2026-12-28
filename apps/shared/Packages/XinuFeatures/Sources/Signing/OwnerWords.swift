@@ -6,7 +6,7 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  /// `account`: whose things a deletion is about, where the app knows it.
+  /// `account`: whose things a deletion is about, or the site whose codes are read, where the app knows it.
   static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
   {
     switch body {
@@ -28,6 +28,7 @@ enum OwnerWords {
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
     case .siteFill(let fill): "Sign in to \(site(fill))"
+    case .codeSource: CodeWords.title(account)
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .export(let export): "Export all of \(Words.space(export.space))"
@@ -69,6 +70,7 @@ enum OwnerWords {
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
     case .siteFill: "Sign in"
+    case .codeSource: "Read these codes"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .export: "Export"
     case .folder: "Give access"
@@ -123,6 +125,7 @@ enum OwnerWords {
           ("Page", fill.address),
           ("Keep it", fill.keep ? "In your vault, if the sign-in works" : "No"),
         ]
+      case .codeSource(let source): CodeWords.fields(source)
       case .linkRelay(let relay):
         [
           ("Address", relay.url),

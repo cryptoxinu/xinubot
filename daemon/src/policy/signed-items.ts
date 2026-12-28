@@ -134,7 +134,7 @@ export const hostMayApprove = (r: Reader): boolean =>
 
 type Signer = { counts: boolean; deviceId: string };
 /** Whose key made this signature, and whether that key counts now; null when nobody's did. */
-function signerOf(
+export function signerOf(
   r: Reader,
   kept: Pick<KeptSignature, 'body' | 'keyId' | 'signature'>,
   key: string,

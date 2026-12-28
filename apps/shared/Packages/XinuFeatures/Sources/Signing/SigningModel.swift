@@ -728,9 +728,18 @@ final class SigningModel {
     return !wasLive
   }
 
-  /// Whose things a deletion is about, as the owner saw it on the page before.
+  /// Whose things a deletion is about, or the site whose codes are read, as the owner saw it on the page before.
   var account: String? {
-    if case .purge(_, let name) = item.request { name } else { nil }
+    if case .purge(_, let name) = item.request { name } else { codes?.site }
+  }
+  /// The names of what is signed by its ids, as the card has them that offered exactly this.
+  var codes: NoticeCodes? {
+    guard case .owner(.codeSource(let source)) = item.request,
+      case .notice(let notice)? = item.card?.body, let codes = notice.codes,
+      codes.account == source.account, codes.source == source.source,
+      codes.sender == source.sender
+    else { return nil }
+    return codes
   }
 
   /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only
