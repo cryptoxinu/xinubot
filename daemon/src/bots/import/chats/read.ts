@@ -358,7 +358,8 @@ export class OldChats {
     const read = this.#talks.get(item.source);
     if (read !== undefined) return { ...item, talks: read };
     // It was not opened this time, and only what was counted in it is known.
-    const { chats, beyond } = this.#p.counted?.get(item.source) ?? NOTHING_SEEN;
+    const { chats, beyond, omitted, unchecked } = this.#p.counted?.get(item.source) ?? NOTHING_SEEN;
+    if (omitted || unchecked) return { ...item, talks: [] };
     if (chats.length === 0) return item;
     return { ...item, talks: beyond > 0 ? 'many' : this.#talksOf(chats) };
   }
@@ -435,7 +436,12 @@ export class OldChats {
       return await this.#file(f, room, take);
     } catch (e) {
       if (e instanceof IdentityLimit) {
-        if (this.#keeps) this.#isPartial = true;
+        if (this.#keeps) {
+          const seen = this.#p.counted?.get(f.entry.path);
+          if (seen && this.#lacking(seen) > 0) this.#isPartial = true;
+          else this.#isOther = true;
+        }
+        this.#talks.set(f.entry.path, []);
         this.sum.leftOut += e.count;
         this.counted.set(f.entry.path, { chats: [], beyond: e.count, unchecked: true });
         return this.#overLimit(f, e.count, true);
@@ -497,8 +503,8 @@ export class OldChats {
     const { chats, omitted } = await this.#named(f, talks);
     chats.sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
     const left = Math.max(omitted, this.#p.counted?.get(entry.path)?.omitted ?? 0);
-    // Assigned keys cannot prove that a purge emptied a file with unresolved conversations.
-    this.#talks.set(entry.path, left > 0 ? 'many' : this.#talksOf(chats));
+    // 'many' can be cleared with the whole tap. An unresolved file is never covered by that tap.
+    this.#talks.set(entry.path, left > 0 ? [] : this.#talksOf(chats));
     const item = await take(f, chats.slice(0, room), Math.max(0, chats.length - room), left);
     return this.#withOmissions(item, left);
   }

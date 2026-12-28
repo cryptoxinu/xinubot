@@ -9,7 +9,7 @@ import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
-import { type ImportLab, bringAgain, ended, importStart, purge } from '../support/import-lab.ts';
+import { type ImportLab, bringAgain, ended, importStart, isKept, purge } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -797,6 +797,7 @@ for (const [whole, byTap] of [
   const by = byTap ? 'tap' : 'key';
   test(`chats.branches: two restored positions leave ${part} of a file unresolved after purge by ${by}`, async (t) => {
     const x = await importStart(t);
+    await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
     const safe = ['Tomorrow.'];
     const root = oldFolder(
@@ -817,6 +818,7 @@ for (const [whole, byTap] of [
     }
     assert.equal(tap.report.partial, true);
     assert.equal(history(x).length, 2);
+    if (whole) assert.ok(isKept(x, 'safe.json').length > 0);
     await purge(x, byTap ? tap.id : 'och:' + chatOf(x, 'Tomorrow.'));
     assert.deepEqual(history(x), []);
     for (const id of byTap ? [count.id] : [count.id, tap.id]) {
@@ -826,6 +828,7 @@ for (const [whole, byTap] of [
       assert.doesNotMatch(JSON.stringify(report), /safe\.json|Tomorrow\.|"other"/);
     }
     if (byTap) assert.deepEqual((await ended(x.d, tap.id)).report, {});
+    if (whole) assert.deepEqual(isKept(x, 'safe.json'), []);
   });
 }
 
