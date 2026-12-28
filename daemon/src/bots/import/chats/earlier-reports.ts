@@ -14,6 +14,9 @@ type Earlier = ImportReport & { chatsBy?: string; chatsWere?: string[] };
  * to assign individual keys to paths, so wait for the last conversation of that import.
  */
 function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, 'readNow'>): Earlier {
+  const card = earlierCard(t, report);
+  const linked = card === undefined ? report : { ...report, card };
+  if (!report.items.some((item) => item.kind === 'conversation')) return { ...linked, earlierKeys: [] };
   const handed = typeof blob === 'string' ? handedIn(blobs, blob) : null;
   const counted = countedIn(handed?.more ?? {});
   // Only a tap owns chat keys. A list can also have keys for notes that consisted entirely of secrets.
@@ -40,8 +43,7 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     if (shown.length < item.files) of.push('many');
     return { ...item, of };
   });
-  const card = earlierCard(t, report);
-  return { ...report, items, ...(card === undefined ? {} : { card }), earlierKeys: keys };
+  return { ...linked, items, earlierKeys: keys };
 }
 
 /** Recover links before either the source or the old rendering disappears. No export is opened again. */
@@ -51,8 +53,11 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
       `SELECT report, source_blob FROM imports i WHERE kind = 'folder' AND state <> 'reading'
          AND json_type(report, '$.earlierKeys') IS NULL
          AND known_by IS NULL AND report ->> '$.card' IS NULL AND report ->> '$.found' IS NOT NULL
-         AND EXISTS (SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
+         AND json_type(report, '$.items') = 'array'
+         AND (EXISTS (SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
            AND json_type(x.value, '$.talks') IS NULL AND json_type(x.value, '$.of') IS NULL)
+           OR (ifnull(report ->> '$.dryRun', 0) = 0 AND NOT EXISTS (
+             SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation')))
        ORDER BY created_at, id`,
     )
     .all();

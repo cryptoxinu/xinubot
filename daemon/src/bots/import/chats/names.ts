@@ -46,7 +46,8 @@ function goneSince(
   const later = new Set([...gone].filter(([, at]) => at >= since).map(([name]) => name));
   const removed = (talks: string[]): boolean =>
     talks.length > 0 && talks.every((x) => isOneOf(all, x)) && talks.some((x) => isOneOf(later, x));
-  const whole = isAllGone || removed(earlierKeys);
+  // chatsGone closes the latest tap. Earlier attempts can still account for files in the same list.
+  const whole = earlierKeys.length === 0 ? isAllGone : removed(earlierKeys);
   return (talks) => (talks === 'many' ? whole : removed(talks));
 }
 

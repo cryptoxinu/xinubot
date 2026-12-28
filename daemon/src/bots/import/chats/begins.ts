@@ -23,19 +23,30 @@ const original = (keyed: Keyed, space: string, digest: string): string =>
  * name in the ledger, so replay knows where to compare without saving a mark for every message of every chat.
  */
 const lengthsOf = (keyed: Keyed, space: string): string => shortOf(keyed(`original lengths ${space}`));
-export function legacyLengths(r: Reader, space: string): number[] {
+/** A waiting archive must already know the length when the original is purged after the count. */
+export function retainedLengths(r: Reader, space: string): number[] {
   return r
-    .prepare('SELECT DISTINCT from_position FROM imported_chats_gone WHERE chat = ? ORDER BY from_position')
+    .prepare(
+      `SELECT DISTINCT said_count FROM import_items i WHERE said_digest IS NOT NULL AND said_count IS NOT NULL
+         AND (said_begins IS NULL OR instr(said_begins, ':') = 0)
+         AND EXISTS (SELECT 1 FROM imported_chats c WHERE c.chat = i.key AND c.space = ?)`,
+    )
+    .all([space])
+    .map((row) => Number(row['said_count']))
+    .filter((count) => !STEPS.includes(count));
+}
+export function legacyLengths(r: Reader, space: string, retained: readonly number[]): number[] {
+  const removed = r
+    .prepare('SELECT DISTINCT from_position FROM imported_chats_gone WHERE chat = ?')
     .all([lengthsOf(digests(r), space)])
     .map((row) => Number(row['from_position']));
+  return [...new Set([...removed, ...retained])].sort((a, b) => a - b);
 }
 
 /** The rows kept before 0176 have the speakers and words but neither the id nor the original timestamp strings. */
-function fromWords(keyed: Keyed, space: string, said: readonly OldMessage[]): string[] {
-  const words = new Reach(said.slice(0, STEPS.at(-1)).map(({ who, text }) => ({ who, text, at: null })));
-  return STEPS.slice(0, stepsIn(words.said.length)).map((n) =>
-    shortOf(keyed(`words ${space} ${n} ${words.to(n).plain}`)),
-  );
+function wordsOf(keyed: Keyed, space: string, said: readonly OldMessage[]): (count: number) => string {
+  const words = new Reach(said.map(({ who, text }) => ({ who, text, at: null })));
+  return (n) => shortOf(keyed(`words ${space} ${n} ${words.to(n).plain}`));
 }
 
 /**
@@ -51,24 +62,25 @@ export function beginsOf(
 ): string[] {
   const keyed = digests(r);
   const read = new Reach(said);
-  const words = fromWords(keyed, space, said);
+  const words = wordsOf(keyed, space, said);
+  const steps = STEPS.slice(0, stepsIn(said.length));
   const days = day !== undefined && said[0]?.on === undefined ? [null, day] : [null];
   const places = days.map((d) => JSON.stringify([space, id ?? null, d]));
   let at = 0;
-  return STEPS.slice(0, stepsIn(said.length)).map((n, index) => {
+  return steps.map((n, index) => {
     const digest = read.to(n).plain;
     const marks = places.map((place) => shortOf(keyed(`begins ${place} ${n} ${digest}`)));
-    const word = words[index] as string;
-    const aliases = [word, original(keyed, space, keyed(digest))];
-    if (n === said.length) aliases.push(shorter(keyed, word));
+    const aliases = [words(n), original(keyed, space, keyed(digest))];
     const next = Math.min(STEPS[index + 1] ?? said.length, said.length);
     while (at < lengths.length && (lengths[at] ?? next) < next) {
       const count = lengths[at++];
       if (count !== undefined && count > n) aliases.push(original(keyed, space, keyed(read.to(count).plain)));
     }
     // A final length between two steps has a digest of its own too.
-    if (index === words.length - 1 && n < said.length)
-      aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
+    if (index === steps.length - 1) {
+      aliases.push(shorter(keyed, words(said.length)));
+      if (n < said.length) aliases.push(original(keyed, space, keyed(read.to(said.length).plain)));
+    }
     return marks.join('.') + ':' + aliases.join('.');
   });
 }
@@ -120,10 +132,8 @@ function survivingNames(
   lengths?: Gone[],
 ): string[] {
   const rows = r
-    .prepare(
-      'SELECT space, position, speaker, text FROM imported_chats WHERE chat = ? AND position < ? ORDER BY position',
-    )
-    .all([key, STEPS.at(-1) ?? 0]);
+    .prepare('SELECT space, position, speaker, text FROM imported_chats WHERE chat = ? ORDER BY position')
+    .all([key]);
   const said: OldMessage[] = [];
   for (const row of rows) {
     if (row['position'] !== said.length || row['text'] === '') break;
@@ -131,11 +141,15 @@ function survivingNames(
   }
   const space = rows[0]?.['space'];
   if (typeof space !== 'string') return [];
-  const words = fromWords(keyed, space, said);
-  const names =
-    typeof digest === 'string' && typeof count === 'number'
-      ? words.map((word, i) => ended(keyed, STEPS[i] === count ? word : shorter(keyed, word)))
-      : namesOfGone(keyed, words);
+  const words = wordsOf(keyed, space, said);
+  const names: string[] = [];
+  if (typeof digest === 'string' && typeof count === 'number') {
+    // Only legacy rows need these exact endings. A shared checkpoint alone could also match a sibling.
+    for (let n = 1; n <= said.length; n++) {
+      const word = words(n);
+      names.push(ended(keyed, n === count ? word : shorter(keyed, word)));
+    }
+  } else names.push(...namesOfGone(keyed, STEPS.slice(0, stepsIn(said.length)).map(words)));
   if (typeof digest === 'string') {
     names.push(ended(keyed, original(keyed, space, digest)));
     if (typeof count === 'number' && !STEPS.includes(count))

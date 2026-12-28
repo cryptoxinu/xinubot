@@ -16,7 +16,7 @@ import {
   type Talks,
   whyEnded,
 } from '../types.ts';
-import { beginsOf, legacyLengths, talkOf } from './begins.ts';
+import { beginsOf, legacyLengths, retainedLengths, talkOf } from './begins.ts';
 import { Claims, matchBranches } from './claims.ts';
 import {
   type Counted,
@@ -84,6 +84,8 @@ export class OldChats {
   readonly #met = new Set<string>();
   /** Which file stands for a key that two of them could have. */
   readonly #claims = new Claims();
+  /** Scan the surviving legacy imports once for the whole folder. */
+  #retained?: number[];
   /** Files that say something else than what is here under the key of one of these. */
   readonly #apart = new Map<Sorted, string[]>();
   /** The conversations that each file holds, for its line of the report. */
@@ -484,7 +486,8 @@ export class OldChats {
           return key;
         }
       };
-      const lengths = legacyLengths(r, space);
+      this.#retained ??= retainedLengths(r, space);
+      const lengths = legacyLengths(r, space, this.#retained);
       const keyed = all.map((c) => {
         const [first] = c.said as [OldMessage];
         const on = first.on ?? day;

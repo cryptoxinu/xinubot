@@ -69,20 +69,51 @@ export function matchBranches(r: Reader, branches: Branch[]): void {
     removed.all([JSON.stringify(names)]).map((row) => String(row['tombstone_id']));
   for (const group of Map.groupBy(branches, (b) => b.opening).values()) {
     if (group.length < 2) continue;
-    const slots = group.flatMap((b) => {
+    const slots = group.map((b) => {
       const keys = b.byId === null ? [b.byPath] : [b.byId, b.byPath];
-      return purges(keys.map(shortOf)).map((id) => ({ id, branch: b }));
+      return { byId: b.byId, byPath: b.byPath, ids: purges(keys.map(shortOf)) };
     });
-    if (slots.length === 0) continue;
-    const matches = new Map(group.map((b) => [b, purges(namesToAsk(r, b.begins))]));
-    const available = new Set(group);
-    for (const { id, branch } of slots) {
-      if (!available.delete(branch) || matches.get(branch)?.includes(id)) continue;
-      const other = [...available].find((b) => matches.get(b)?.includes(id));
-      if (other === undefined) continue;
-      [branch.byId, other.byId] = [other.byId, branch.byId];
-      [branch.byPath, other.byPath] = [other.byPath, branch.byPath];
-      available.delete(other);
+    if (slots.every((s) => s.ids.length === 0)) continue;
+    // Keep the original slots intact until every removed branch has claimed one. A swap can move
+    // a second removed key into a slot we have already visited.
+    const free = new Set(slots);
+    const assigned = new Map<Branch, (typeof slots)[number]>();
+    const byPurge = new Map<string, Branch[]>();
+    for (const [index, branch] of group.entries()) {
+      const ids = purges(namesToAsk(r, branch.begins));
+      const own = slots[index];
+      if (own !== undefined && own.ids.some((id) => ids.includes(id))) {
+        assigned.set(branch, own);
+        free.delete(own);
+        continue;
+      }
+      for (const id of ids) {
+        const candidates = byPurge.get(id) ?? [];
+        candidates.push(branch);
+        byPurge.set(id, candidates);
+      }
+    }
+    for (const slot of free) {
+      for (const id of slot.ids) {
+        const candidates = byPurge.get(id);
+        let branch = candidates?.pop();
+        while (branch !== undefined && assigned.has(branch)) branch = candidates?.pop();
+        if (branch === undefined) continue;
+        assigned.set(branch, slot);
+        free.delete(slot);
+        break;
+      }
+    }
+    for (const [index, branch] of group.entries()) {
+      const own = slots[index];
+      if (!assigned.has(branch) && own !== undefined && free.delete(own)) assigned.set(branch, own);
+    }
+    const remaining = free.values();
+    for (const branch of group) {
+      const slot = assigned.get(branch) ?? remaining.next().value;
+      if (slot === undefined) continue;
+      branch.byId = slot.byId;
+      branch.byPath = slot.byPath;
     }
   }
 }
