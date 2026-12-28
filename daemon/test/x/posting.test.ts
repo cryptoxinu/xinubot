@@ -222,3 +222,27 @@ test('x.private: the card names the private source before the owner approves', a
   );
   assert.equal(postings(x.x), 0);
 });
+
+for (const reason of ['copy_only', 'not_called'] as const)
+  test(`x.fallback: editing a ${reason} reply keeps it by hand without a posting estimate`, async (t) => {
+    const x = await xDesk(t);
+    const names = reason === 'not_called' ? [x.me.id] : [];
+    const question = x.x.add({ by: x.other, text: 'When?', names });
+    const s = await x.draft('Friday.', { answers: question.id });
+    if (reason === 'not_called') {
+      x.x.troubles.push({ on: isPosting, does: { status: 403, body: NOT_CALLED } });
+      await x.tap(s);
+      await x.out();
+    } else await refused(x.prepare(s), 'unsupported');
+    const offered = x.card(s);
+    assert.deepEqual([offered.canSend, offered.byHand], ['copy_only', 'x']);
+    const before = postings(x.x);
+    const text = 'See https://garden.org/a';
+    await x.d.phone.answer(s.cardId, { action: 'edit', rev: offered.rev, text });
+    const edited = x.card(s);
+    assert.deepEqual([edited.canSend, edited.byHand, edited.x?.priceMicro], ['copy_only', 'x', undefined]);
+    const page = new URL((await x.open(edited)).url ?? '');
+    assert.equal(page.searchParams.get('text'), text);
+    assert.equal(page.searchParams.get('in_reply_to'), question.id);
+    assert.equal(postings(x.x), before);
+  });

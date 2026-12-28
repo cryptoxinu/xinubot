@@ -341,3 +341,49 @@ test('x.review: a browser hold covers the original destination after purge and r
   assert.match(e.message, /on X’s website/);
   assert.equal(postings(x.x), 0);
 });
+
+test('x.correction: a sent correction immediately inherits replies and holds from every earlier id', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  await x.post('At noon.', { answers: first.id });
+  const site = new Website(x);
+  const press = site.press('Or later.', { url: `${COMPOSE}?in_reply_to=${first.id}` });
+  assert.equal(site.after(press), 'unknown');
+  const second = x.x.edit(first.id, 'Saturday.');
+  const correction = await x.post('Sunday.', { corrects: second.id });
+  assert.equal(correction.state, 'sent');
+  const latest = first.history.at(-1) ?? assert.fail('no correction');
+  assert.notEqual(latest, second.id);
+  // No lookup of the new id. A different intent and wording can only be stopped by the destination.
+  await x.talk([]);
+  assert.throws(() => site.press('At dusk.', { url: `${COMPOSE}?in_reply_to=${latest}` }), isDoubt);
+  const book = new Claims(systemClock);
+  for (const id of first.history) {
+    assert.deepEqual(x.d.store.readTx((r) => book.versionsOf(r, id)), first.history);
+    assert.equal(x.d.store.readTx((r) => book.hasAnswered(r, id)), true);
+  }
+});
+
+for (const legacy of [false, true])
+  test(`x.correction: a hold on the new id guards the old id after purge and restart (legacy=${legacy})`, async (t) => {
+    const x = await xDesk(t);
+    const first = x.x.add({ by: x.me, text: 'Friday.' });
+    const draft = await x.draft('At noon.', { answers: first.id });
+    const correction = await x.post('Saturday.', { corrects: first.id });
+    const latest = first.history[1] ?? assert.fail('no correction');
+    const site = new Website(x);
+    const press = site.press('At dawn.', { url: `${COMPOSE}?in_reply_to=${latest}` });
+    assert.equal(site.after(press), 'unknown');
+    if (!legacy) await refused(x.open(draft), 'duplicate_unresolved');
+    const purger = x.d.host.port('purger');
+    const all = await purger.gather([correction.draftId]);
+    x.d.store.tx((tx) => purger.begin(tx, all, false));
+    await purger.resume();
+    // Previously the only surviving record of a correction was its completed action hold.
+    if (legacy) x.d.store.tx((tx) => tx.prepare('DELETE FROM x_post_versions').run([]));
+    await x.d.phone.snapshot();
+    await x.process();
+    const e = await refused(x.open(draft), 'duplicate_unresolved');
+    assert.match(e.message, /on X’s website/);
+    assert.equal(postings(x.x), 1);
+  });
