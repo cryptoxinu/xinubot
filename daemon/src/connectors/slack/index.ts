@@ -47,6 +47,8 @@ interface MembershipOptions extends ReadOptions {
   onLeft?: (left: readonly string[]) => void;
 }
 
+export type WatchRead = <T>(id: string, ask: () => Promise<T>) => Promise<T>;
+
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
 export const LIST_LIMIT =
@@ -246,6 +248,21 @@ export class SlackConnector {
     const rooms = this.#rooms.get(key) ?? new Membership();
     this.#rooms.set(key, rooms);
     return rooms;
+  }
+
+  /** Order each history or thread lookup against the picker and any other watch of this sign-in. */
+  watchRead(a: Account, check: MembershipOptions): WatchRead {
+    const rooms = this.#membership(a);
+    return async (id, ask) => {
+      const order = rooms.begin();
+      try {
+        return await ask();
+      } catch (e) {
+        if (e instanceof SlackRoomGone && !this.#left(a, id, check, rooms, order))
+          throw new MembershipUncertain();
+        throw e;
+      }
+    };
   }
 
   /** Every conversation that the owner is in, those that they have switched off among them. */

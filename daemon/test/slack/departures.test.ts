@@ -168,6 +168,7 @@ for (const answer of ['departure', 'late departure', 'temporary refusal']) {
     try {
       await d.waited(LOOK);
       await until('history after the inventory', () => asked);
+      await until('the second unresolved confirmation', () => there.refusals[0]?.times === 0);
       if (answer === 'late departure') {
         there.mends();
         assert.equal(await picker('C0TEAM'), 'write');
@@ -183,10 +184,10 @@ for (const answer of ['departure', 'late departure', 'temporary refusal']) {
     );
     there.mends();
     const left = answer === 'departure';
-    assert.deepEqual([rows(d)[0]?.['state'], await picker('C0TEAM')], [
-      left ? 'gated_out' : 'due',
-      left ? 'read' : 'write',
-    ]);
+    assert.deepEqual(
+      [rows(d)[0]?.['state'], await picker('C0TEAM')],
+      [left ? 'gated_out' : 'due', left ? 'read' : 'write'],
+    );
     assert.equal(await picker('C0PLAN'), 'write');
     await d.waited(3 * LOOK);
     if (!left) await until('the question to run', () => rows(d)[0]?.['state'] === 'done');
