@@ -11,8 +11,9 @@ struct KeptPlace {
   private var oldest: MessageId?
   /// How far the scroll still has to move to make up for the rows above.
   private(set) var owed: CGFloat = 0
-  /// A running scroll can put back a position it left, or land at an earlier request.
-  private var pageStops: Set<CGFloat> = []
+  /// Coasting can leave a step behind while an earlier page request is still on its way.
+  private var stepStarts: Set<CGFloat> = []
+  private var earlierTargets: Set<CGFloat> = []
   private var pageTarget: CGFloat = 0
   /// A row that was in view before the older ones came.
   private var anchor: Row?
@@ -54,22 +55,23 @@ struct KeptPlace {
     }
     let inserted = oldest != nil && first != oldest && !isAtEnd
     oldest = first
-    if step != 0, abs(step - asked) < 1 { asked = 0 }
     let retry = coastingTarget(from: old.y, to: new.y, isRunning: isRunning)
     if let retry {
       owed = retry - new.y
+      // The row will be measured again at the landing. Its old correction is superseded.
+      asked = 0
       isRight = false
     }
     let waited = owed > 0
+    let correction = onMac ? (macCorrection ?? 0) : asked
     // A step reported with the second page pays part of the first, even while coasting.
     // Count it against the combined target before deciding whether the first move landed.
-    if inserted, onMac || waited {
-      let correction = macCorrection ?? 0
+    if inserted, onMac || waited || correction != 0 {
       if !waited, correction == 0 { (anchor, guess) = (inView(), 0) }
-      let previous = retry ?? (old.y + owed)
-      let target = previous + correction + (new.length - old.length)
+      let previous = retry ?? (old.y + owed + correction)
+      let target = previous + (new.length - old.length)
       if isRunning {
-        pageStops.insert(previous)
+        earlierTargets.insert(previous)
         pageTarget = target
       }
       let remaining = max(0, target - new.y)
@@ -77,6 +79,7 @@ struct KeptPlace {
       let taken = correction < 0 ? step : max(0, step)
       guess += taken + remaining - owed
       owed = remaining
+      asked = 0
       macCorrection = onMac ? 0 : nil
       isRight = false
       return owed > 0 ? new.y + owed : nil
@@ -90,17 +93,17 @@ struct KeptPlace {
         if onMac { guess += step - owed }
         owed = 0
       }
-    } else if onMac, let macCorrection, step * macCorrection > 0,
-      abs(step) < abs(macCorrection) + 1
-    {
+    } else if Self.isCorrectionStep(step, toward: correction) {
       // Only the part already taken counts against the next measurement of the same row.
       guess += step
-      let remaining = macCorrection - step
-      if abs(remaining) >= 1 {
-        self.macCorrection = remaining
-        return new.y + remaining
+      let remaining = abs(correction - step) < 1 ? 0 : correction - step
+      if onMac {
+        macCorrection = remaining
+      } else {
+        asked = remaining
+        pageTarget = new.y
       }
-      self.macCorrection = 0
+      return remaining == 0 ? nil : new.y + remaining
     } else if !waited, abs(step) >= 1 {
       // The talk went on, and the row was not there to ask. A correction would only come as a jump now.
       isRight = true
@@ -121,23 +124,41 @@ struct KeptPlace {
     return asked == 0 ? nil : new.y + asked
   }
 
+  private static func isCorrectionStep(_ step: CGFloat, toward correction: CGFloat) -> Bool {
+    step * correction > 0 && abs(step) < abs(correction) + 1
+  }
+
+  private mutating func forgetPage() {
+    stepStarts.removeAll()
+    earlierTargets.removeAll()
+  }
+
   /// Only a return to a position from this page move is evidence of an undo.
   /// Once the reader coasts on, even crossing the same position later is ordinary motion.
   private mutating func coastingTarget(from old: CGFloat, to new: CGFloat, isRunning: Bool)
     -> CGFloat?
   {
     guard isRunning else {
-      pageStops.removeAll()
+      forgetPage()
       return nil
     }
-    if new < old, new < pageTarget, pageStops.contains(where: { abs($0 - new) < 1 }) {
+    if new < old, new < pageTarget,
+      stepStarts.contains(where: { abs($0 - new) < 1 })
+        || earlierTargets.contains(where: { abs($0 - new) < 1 })
+    {
       return pageTarget
     }
-    if owed > 0, new > old {
-      pageStops.insert(old)
-      pageTarget = old + owed
-    } else if new != old {
-      pageStops.removeAll()
+    let step = new - old
+    if owed > 0 {
+      if step > 0 {
+        stepStarts.insert(old)
+        pageTarget = old + owed
+      } else if step < 0 {
+        stepStarts.removeAll()
+        pageTarget = new + owed
+      }
+    } else if step != 0, !Self.isCorrectionStep(step, toward: asked) {
+      forgetPage()
     }
     return nil
   }
@@ -146,7 +167,7 @@ struct KeptPlace {
   /// A talk that lies still always takes it. One that coasts is asked until it has.
   mutating func correct(_ now: Row, isCoasting: Bool = false) -> CGFloat? {
     guard owed == 0, let row, row.id == now.id else { return nil }
-    let off = asked + now.at - row.at - guess
+    let off = now.at - row.at - guess
     if let macCorrection, !isCoasting {
       guard abs(off - macCorrection) >= 1 else { return nil }
       self.macCorrection = off
@@ -178,7 +199,7 @@ struct KeptPlace {
       cancel(oldest: oldest)
       return nil
     }
-    pageStops.removeAll()
+    forgetPage()
     defer { asked = 0 }
     return asked != 0 ? asked : nil
   }
