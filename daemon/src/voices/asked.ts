@@ -101,7 +101,8 @@ const TAKES_OBJECT = new RegExp(
   `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
   'u',
 );
-const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+const EARLIER_TIME = '(?:yesterday|last (?:night|week|month|year)|earlier today)';
+const PAST_TIME = `(?:${EARLIER_TIME}|this morning)`;
 // Match the whole item. A determiner can just as easily start a subject
 // (“my assistant has …”) as an object (“my written approval for the trip”).
 const DETERMINER = '(?:the|a|an|my|your|her|his|their|our|this|that)';
@@ -110,8 +111,7 @@ const NOUN = `${DETERMINER} (?:${HEAD} ){0,2}${HEAD}`;
 const NAME = "(?-i:\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)*)";
 const ITEM = new RegExp(`^${NOUN}(?: (?:to|of|for) (?:${NOUN}|${NAME}))?(?: ${PAST_TIME})?$`, 'iu');
 // Extra words can be a predicate before “with my approval” (“my assistant
-// replies”) or after “approval for the trip” (“comes through”). Allow a
-// longer subject in a send condition only with an explicit past time.
+// replies”) or after “approval for the trip” (“comes through”).
 const SINGLE = `${DETERMINER} ${HEAD}`;
 const approvalItem = (subject: string): RegExp =>
   new RegExp(
@@ -120,7 +120,10 @@ const approvalItem = (subject: string): RegExp =>
     'iu',
   );
 const APPROVAL_ITEM = approvalItem(NOUN);
-const CONDITIONAL_ITEM = approvalItem(`${SINGLE}|${NOUN}(?= ${PAST_TIME}$)`);
+// “This morning” can still be ahead. Allow a compound like “business trip”
+// but leave a possible verb (“trip arrives”) or longer clause outside the list.
+const MORNING_SUBJECT = `${SINGLE} (?!\\p{L}+(?:s|ed)\\b)${HEAD}(?= this morning$)`;
+const CONDITIONAL_ITEM = approvalItem(`${SINGLE}|${NOUN}(?= ${EARLIER_TIME}$)|${MORNING_SUBJECT}`);
 const PLURAL_ITEM = /^(?:\p{L}+(?:ing|ed) )?\p{L}+s$/iu;
 
 // Only extend a receipt across a join for another object. Approval can itself
@@ -249,7 +252,8 @@ const LOOKS = [
 ].map((form) => new RegExp(form, 'iu'));
 
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const straight = (s: string): string => s.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/[^\S\n]+/g, ' ');
+const spaced = (s: string): string => s.replaceAll(/[^\S\n]+/g, ' ');
+const straight = (s: string): string => s.replaceAll(/[\u2018\u2019]/g, "'");
 const SENTENCE_END = /[.!?;]+(?=\s|$)|\n+/;
 const sentencesOf = (said: string): string[] =>
   said
@@ -264,10 +268,15 @@ const NEXT = new RegExp(
 const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) => c.trim());
 // Only a named field or the position of the body just after the address
 // (and optional subject) identifies dictation. A colon also introduces instructions.
-// An apostrophe between letters belongs to a word. After a final s it
-// can also mark a possessive, provided a later quote closes the field.
-const QUOTED =
-  /(?:"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»|'(?:[^'\n]|(?<=\p{L})'(?=\p{L})|(?<=[sS])'(?= \p{L}))*'(?!\p{L}))/u;
+// A possessive can precede a time as well as a word. A new opening
+// quote (including a straight one after a space) cannot end this field.
+const DOUBLE_QUOTED = /"[^"“”«»\n]*"|“[^"“”«»\n]*”|«[^"“”«»\n]*»/u;
+const POSSESSIVE = /(?<=[sS])['’](?= [\p{L}\p{N}])/gu;
+const SINGLE_TEXT = String.raw`(?:[^'‘’\n]|(?<=\p{L})['’](?=\p{L})|${POSSESSIVE.source})*`;
+const QUOTED = new RegExp(
+  `(?:${DOUBLE_QUOTED.source}|(?:‘${SINGLE_TEXT}’|'${SINGLE_TEXT}(?<! )')(?![\\p{L}\\p{N}]))`,
+  'u',
+);
 const DICTATED = new RegExp(`: *${QUOTED.source}`, 'gu');
 const FIELD = / (?:saying|(?:(?:with|and) )?(?:the )?(?:subject|body|text|message))$/iu;
 // Only a closed quote or a single token gives the subject an unambiguous
@@ -296,9 +305,9 @@ function namesField(line: string): boolean {
 // prefer the first possible close unless a later one starts a cancellation.
 const cancels = (rest: string): boolean => NO.test(rest.trimStart().split(SENTENCE_END, 1)[0] ?? '');
 function afterField(quoted: string, following: string): string {
-  if (!/[sS]'$/u.test(quoted) || cancels(following)) return '';
+  if (!/[sS]['’]$/u.test(quoted) || cancels(following)) return '';
   let first: string | undefined;
-  for (const mark of quoted.matchAll(/(?<=[sS])'(?= \p{L})/gu)) {
+  for (const mark of quoted.matchAll(POSSESSIVE)) {
     const rest = quoted.slice(mark.index + 1);
     if (cancels(rest)) return rest;
     first ??= rest;
@@ -312,13 +321,14 @@ function afterField(quoted: string, following: string): string {
 function outsideFields(said: string): string {
   let start = 0;
   let prefix = '';
-  return straight(said).replace(DICTATED, (quoted: string, at: number, words: string) => {
+  const outside = spaced(said).replace(DICTATED, (quoted: string, at: number, words: string) => {
     const line = (prefix + words.slice(start, at)).split(SENTENCE_END).at(-1)?.trim() ?? '';
     start = at + quoted.length;
-    const field = namesField(line) ? ': ""' + afterField(quoted, words.slice(start)) : quoted;
+    const field = namesField(straight(line)) ? ': ""' + afterField(quoted, words.slice(start)) : quoted;
     prefix = line + field;
     return field;
   });
+  return straight(outside);
 }
 
 /** "Write to Ann, Ben and Nora": right behind the verb, or in the list that begins there. */
@@ -396,7 +406,7 @@ const KEEP = new RegExp(`\\b${NOT}\\b`, 'iu');
 /** Whether the owner wants another text in place of this one. A later cancellation counts too. */
 export function asksForAnother(said: string): boolean {
   let asked = false;
-  for (const clause of sentencesOf(straight(said)).flatMap(clausesOf)) {
+  for (const clause of sentencesOf(straight(spaced(said))).flatMap(clausesOf)) {
     if (NO.test(clause) || KEEP.test(clause)) asked = false;
     else if (REWRITE.test(clause)) asked = true;
     else {
