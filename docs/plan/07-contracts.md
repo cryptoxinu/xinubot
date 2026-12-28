@@ -742,7 +742,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `earlier_assistant` | deferred | internal_write: `offer`, which only puts the card before the owner that opens the picker of the system, and only in a run that they began | none | L15 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal`, `same_person` | per_result; private | L21 |
-| `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
+| `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, R-692) | private, untrusted | L22 |
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
@@ -1567,7 +1567,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Draft retention | 7 days from the last edit; an expired draft offers "Reopen" |
 | Wait of a run on its draft (`draft_review`) | 24 hours |
 | Hand-off to Messages | recorded by itself when the store shows the text in that chat within 10 minutes |
-| Slack `delete_own` | a message Xinu Bot posted within the last hour |
+| Slack `delete_own` | a message Xinu Bot posted, for as long as Slack allows it (R-692) |
 | Same text to several people | the fifth recipient within 24 hours is a floor prompt |
 | Length of a standing grant | 30 days when the helper checks it, 90 days otherwise; one renewal card for all of them comes 7 days before |
 | Sends under a grant; Tier 2 credential uses | 5 a recipient an hour and 30 a day; 4 a day |

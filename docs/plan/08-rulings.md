@@ -1095,8 +1095,8 @@ container host is enrolled one subject at a time from Settings, and a code sourc
 
 **R-107. Undo.** An action the owner sends from a card is dispatched when the undo time ends: 10 seconds, or 0 to 30 as
 the owner sets. Undo moves it to `superseded` and reopens the draft. The card shows the seconds on both apps. A crash in
-that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted
-within the last hour, an ordinary ask. The undo time never applies to an action of an automation.
+that time leaves an approved action, which waits for the owner. Slack gains `delete_own` for a message Xinu Bot posted,
+an ordinary ask (R-692). The undo time never applies to an action of an automation.
 
 **R-108. Opening Messages.** The compose action works on the phone and on the Mac, through the system's own share
 service; where E6 finds it missing on the Mac the button is "Copy and open Messages". The draft becomes `handed_off`
@@ -10493,3 +10493,11 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-692. Taking back a post in Slack, and a reaction, go on the owner's order.** A message that a bot posted can be taken
+back however long ago that was: the limit of one hour of R-107 is gone, and when Slack itself does not allow it any more
+the bot says that. A reaction can be ordered in a conversation where the owner has not posted yet. Each is asked for once,
+as before, and a yes to it opens nothing else there: the first post is still a question of its own. A message that no bot
+posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
+
+*Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.

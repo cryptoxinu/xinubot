@@ -134,30 +134,33 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   assert.notEqual(x.now(second).state, 'sent');
 });
 
-test('slack.first_post: until the owner has posted there once bots only read, and that one yes opens this conversation and no other', async (t) => {
+test('slack.first_post: a reaction that the owner ordered opens nothing, and the yes to the first post opens this conversation and no other', async (t) => {
   const x = await slackDaemon(t);
   const { d, there, next } = x;
   await x.mayPost();
   const said = there.say('C0TEAM', DANA, 'Is it done?');
   const other = there.say('C0PLAN', DANA, 'And this?');
   const react = (channelId: string, ts: string) => slackCall('react', { channelId, ts, emoji: 'thumbsup' });
-  next.push(react('C0TEAM', said.ts), says('I may not react there yet.'));
-  await d.ask(await d.thread(), 'React to Dana');
-  assert.match(x.given(), /may not write in this conversation until the owner has sent a first message/);
-  assert.deepEqual(there.writes(), []);
+  const access = (): unknown => {
+    const [row] = d.rows('SELECT config FROM accounts WHERE id = ?', x.account);
+    return (JSON.parse(String(row?.['config'])) as JsonObject)['conversations'] ?? [];
+  };
+  next.push(react('C0TEAM', said.ts), says('Done.'));
+  assert.equal(await d.ask(await d.thread(), 'React to Dana'), 'needs_owner');
+  assert.deepEqual(there.writes(), [], 'it is asked once');
+  assert.equal(await d.settled(await d.approve()), 'succeeded');
+  assert.equal(there.reactions.length, 1);
+  assert.ok(!JSON.stringify(access()).includes('write'));
 
   await x.send(await x.draft('C0TEAM', { ts: said.ts }));
   assert.equal(there.posted.length, 1);
-  const access = (): unknown => {
-    const [row] = d.rows('SELECT config FROM accounts WHERE id = ?', x.account);
-    return (JSON.parse(String(row?.['config'])) as JsonObject)['conversations'];
-  };
   await until('it is written down', () => JSON.stringify(access()).includes('write'));
   assert.deepEqual(
     (access() as { id: string; access: string }[]).map((c) => [c.id, c.access]),
     [['C0TEAM', 'write']],
   );
-  next.push(react('C0TEAM', said.ts), says('Done.'));
+  const later = there.say('C0TEAM', DANA, 'Thanks.');
+  next.push(react('C0TEAM', later.ts), says('Done.'));
   const state = await d.ask(await d.thread(), 'React to Dana with a thumb');
   if (state === 'needs_owner') {
     const run = await d.approve();
@@ -165,11 +168,16 @@ test('slack.first_post: until the owner has posted there once bots only read, an
   }
   assert.deepEqual(
     there.reactions.map((r) => [r.room, r.ts, r.name, r.user]),
-    [['C0TEAM', said.ts, 'thumbsup', OWNER]],
+    [
+      ['C0TEAM', said.ts, 'thumbsup', OWNER],
+      ['C0TEAM', later.ts, 'thumbsup', OWNER],
+    ],
   );
+  await x.sign({ in: 'C0PLAN' }, 'none');
   next.push(react('C0PLAN', other.ts), says('Not there.'));
   await d.ask(await d.thread(), 'React in planning as well');
-  assert.equal(there.reactions.length, 1);
+  assert.match(x.given(), /the owner has closed this conversation to bots/);
+  assert.equal(there.reactions.length, 2);
 });
 
 test('slack.first_post: the yes itself opens the conversation, before anything is posted and also when the post is taken back', async (t) => {
@@ -235,7 +243,7 @@ test('slack.post_once: an answer that was lost is looked for by its mark, and no
   assert.notEqual(x.now(third).state, 'sent');
 });
 
-test('slack.delete_own: a post of a bot can be taken back for an hour, and nobody else’s ever', async (t) => {
+test('slack.delete_own: a post of a bot can be taken back hours later while Slack allows it, and nobody else’s ever', async (t) => {
   const x = await slackDaemon(t);
   const { d, there, next } = x;
   await x.mayPost();
@@ -253,16 +261,16 @@ test('slack.delete_own: a post of a bot can be taken back for an hour, and nobod
   for (const ts of [said.ts, own.ts]) await takeBack(ts);
   assert.deepEqual(there.deleted, []);
   assert.match(x.given(), /only a message that a bot has posted here can be taken back/);
-  d.later(55 * MINUTE);
+  d.later(3 * HOUR);
   await takeBack(one);
   assert.deepEqual(there.deleted, [{ room: 'C0TEAM', ts: one }]);
-  d.later(6 * MINUTE);
+  there.refuse({ error: 'cant_delete_message' }, { when: /chat\.delete/ });
   await takeBack(two);
   assert.equal(there.deleted.length, 1);
-  assert.match(x.given(), /more than an hour ago/);
+  assert.match(x.given(), /Slack does not allow this message to be taken back any more/);
 });
 
-test('slack.delete_own: a post that had to be looked for can be taken back too, for an hour after it was posted', async (t) => {
+test('slack.delete_own: a post that had to be looked for can be taken back too, however late it was found', async (t) => {
   const x = await slackDaemon(t);
   const { d, there, next } = x;
   await x.mayPost();
@@ -303,9 +311,9 @@ test('slack.delete_own: a post that had to be looked for can be taken back too, 
   await d.phone.answer(s.cardId, { action: 'check_again', actionId });
   await until('it is found', () => stateOf(actionId) === 'confirmed');
   d.later(15 * MINUTE);
-  await takeBack(there.posted.at(-1)?.post.ts ?? '');
-  assert.equal(there.deleted.length, 1);
-  assert.match(x.given(), /more than an hour ago/);
+  const last = there.posted.at(-1)?.post.ts ?? '';
+  await takeBack(last);
+  assert.deepEqual(there.deleted.at(-1), { room: 'C0TEAM', ts: last });
 });
 
 test('slack.connect: without a sign-in nothing is asked of Slack, and the bot says what is missing', async (t) => {
