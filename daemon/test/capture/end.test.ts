@@ -174,6 +174,10 @@ test('capture.end: at retirement a timed aim supersedes only the question about 
   // Both questions were already open when the daemon found these aims on disk.
   const until = dayFrom(dayNumber(on) + 30).toString();
   x.tx((tx) => {
+    // The earlier daemon did not yet mark the reason on the question.
+    tx.prepare(
+      "UPDATE cursors SET position = json_remove(position, '$.silence') WHERE account_id = 'question:tracker_end'",
+    ).run([]);
     for (const collection of ['runs', 'swims'])
       addAim(tx, {
         ...{ collection, space: 'personal', bot: 'primary', said: 'msg_1', createdAt: x.clock.now() },

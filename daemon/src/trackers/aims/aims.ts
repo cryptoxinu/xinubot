@@ -1,4 +1,5 @@
 import type { JsonObject, Labels } from '@xinu/proto';
+import { withdrawSilence } from '../../capture/end.ts';
 import { putNotice, noticeThread } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
@@ -164,6 +165,7 @@ export class Aims {
   }
   /** The one line of the owner, with its Undo. */
   #told(t: Tx, c: Collection, n: number, by: By, code: string, text: string): Asked {
+    if (code === AIM_SET) withdrawSilence(t, c, this.#p.clock.now());
     const card = putNotice(t, {
       ...{ code, text, actions: ['undo', 'ack'], labels: labelsOf(c) },
       ...{ threadId: by.threadId, runId: by.runId },
@@ -189,6 +191,7 @@ export class Aims {
       putWhat(t, aim.n, { what, before: null, said, period: period ?? what.since, told });
     }
     putCardOf(t, aim.n, null);
+    withdrawSilence(t, { space: aim.space, slug: aim.collection }, this.#p.clock.now());
   }
 
   /** Once a day. Of those that have fallen behind the owner hears one a day and space, that which is behind the most. */

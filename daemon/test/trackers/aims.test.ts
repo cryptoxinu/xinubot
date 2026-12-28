@@ -347,10 +347,8 @@ test('daemon.aims: a timed aim withdraws an open silence question immediately', 
   const [after] = d.rows('SELECT state FROM cards WHERE id = ?', String(card['id']));
   assert.equal(after?.['state'], 'superseded');
   await d.comes('2027-02-03');
-  assert.deepEqual(
-    d.rows("SELECT asked_card, put_away_at FROM collections WHERE slug = 'runs'"),
-    [{ asked_card: null, put_away_at: null }],
-  );
+  const [runs] = d.rows("SELECT asked_card, put_away_at FROM collections WHERE slug = 'runs'");
+  assert.deepEqual([runs?.['asked_card'], runs?.['put_away_at']], [null, null]);
 });
 
 test('daemon.aims: moving next month to this Friday counts from today with a new baseline', async (t) => {
