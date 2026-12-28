@@ -413,7 +413,11 @@ test('gather.one_unread: an account that cannot be read is said on the card, and
   assert.equal(first.items.at(-1)?.summary, '1 mail account could not be read.');
   assert.equal(first.range.gaps.length, 1, 'and the card shows the time');
 
-  await d.phone.change('POST', `/accounts/${suite}/resume`);
+  const items = [{ kind: 'thing_setting', key: `connection.${suite}.paused`, value: false }];
+  const asked = await d.phone.change('POST', '/policy/pending', { items });
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
   next.push(digest(item('mail-1', { title: 'The lamp' })), says('Done.'));
   await x.app.run('post');
   await over(x, 'post', 2);
