@@ -8,6 +8,7 @@ import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { hasActed } from './acts.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
@@ -398,7 +399,9 @@ export class Outcomes {
     if (still !== null && (still.isGone || (isAnswered && still.unknown === true))) {
       // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
-      if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      // What it did outside stays done, whatever has changed since.
+      if (still.isGone)
+        return move(this.#p, t, o.id, hasActed(t, e.runId) ? 'done' : 'gated_out', { reason: CHANGED });
       // The run is paid for. Without this the check before it would ask for the same one again.
       if (pending !== undefined && isTold(t, a, e.runId, pending)) saveState(this.#p, t, s, pending);
       return this.#keptBack(t, f);
@@ -415,7 +418,9 @@ export class Outcomes {
         if (isPlain && said === '') return this.#badly(t, f, 'no_answer', { isTold: true });
         // What the check has found is still to be told, so nothing of it is saved and the next check finds it again.
         if (pending !== undefined && !isTold(t, a, e.runId, pending)) return this.#badly(t, f, 'not_told');
-        return this.#well(t, f, results > 0 ? 'done' : 'nothing_to_do', results, pending);
+        // An act outside is nothing that the owner could open, so it counts for the state and not as a result unread.
+        if (results > 0 || hasActed(t, e.runId)) return this.#well(t, f, 'done', results, pending);
+        return this.#well(t, f, 'nothing_to_do', 0, pending);
       case 'cancelled':
         if (e.reason !== 'held') return move(this.#p, t, o.id, 'skipped', { reason: 'stopped' });
         // It was held back before it began: what holds it decides when, or whether, it starts again.

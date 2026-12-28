@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
+import { toldTo } from '../../src/policy/disclosure.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -254,7 +255,7 @@ test('mail.forget_own_last: what was written like the last mails of the owner go
   );
   const [labels] = d.rows("SELECT labels FROM cards WHERE kind = 'draft'");
   const { privateSources } = JSON.parse(String(labels?.['labels'])) as { privateSources: string[] };
-  assert.deepEqual(privateSources, [account]);
+  assert.deepEqual(privateSources, [toldTo(account, [DANA])]);
   const held = (): string[] =>
     d
       .rows(
