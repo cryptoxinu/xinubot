@@ -78,7 +78,7 @@ export interface SonosWish {
 export type SonosDone = Omit<Done, 'result'> & { result: Said | 'failed'; others?: true; words?: string };
 class CannotDo extends Error {}
 class PartialStart extends Error {}
-class Moved extends PlayerSaidNo {}
+class WriteRefused extends PlayerSaidNo {}
 
 /** A later refusal, even after a change of leader, cannot undo what the speakers already did. */
 interface Changes {
@@ -98,7 +98,13 @@ function partialStart(w: Attempt, why?: string, loud: string[] = [], silent: str
   const { value, changes } = w;
   const lower = [...changes.lower.values()];
   const unsure = [...changes.unsure.values()];
-  const what = isObject(value) ? 'the join' : value === 'next' ? 'the skip' : value === 'radio' ? 'the radio' : 'playback';
+  const what = isObject(value)
+    ? 'the join'
+    : value === 'next'
+      ? 'the skip'
+      : value === 'radio'
+        ? 'the radio'
+        : 'playback';
   const message = (rooms: (names: string[]) => string): string => {
     const lines = [`I couldn't confirm ${what}.`];
     if (why !== undefined) lines.push(why);
@@ -112,7 +118,8 @@ function partialStart(w: Attempt, why?: string, loud: string[] = [], silent: str
   };
   const all = message(listed);
   if (all.length <= 300) return all;
-  const budget = (300 - message(() => '').length) / [lower, unsure, loud, silent].filter((a) => a.length).length;
+  const budget =
+    (300 - message(() => '').length) / [lower, unsure, loud, silent].filter((a) => a.length).length;
   return message((names) => {
     const namesOnly = listed(names);
     if (namesOnly.length <= budget) return namesOnly;
@@ -244,11 +251,17 @@ export class Sonos {
     };
     const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() } };
     const p = new Player(w.ref, ask);
-    const partial = (words = partialStart(w)): SonosDone => ({ result: 'failed', also: [], others: true, words });
+    const partial = (words = partialStart(w)): SonosDone => ({
+      result: 'failed',
+      also: [],
+      others: true,
+      words,
+    });
     try {
       const result = await this.#do(p, ask, w).catch((e: unknown) => {
         // Only an explicit 800 from the write itself permits another attempt. A readback can fail too.
-        if (e instanceof Moved) return this.#do(p, ask, w);
+        if (e instanceof WriteRefused && e.code === 800 && w.changes.station === undefined)
+          return this.#do(p, ask, w);
         throw e;
       });
       if (result !== 'confirmed' && changed(w.changes)) return partial();
@@ -258,7 +271,12 @@ export class Sonos {
     } catch (e) {
       if (e instanceof PartialStart) return partial(e.message);
       if (changed(w.changes) && (e instanceof CannotDo || isItsOwn(e))) {
-        const why = e instanceof CannotDo ? e.message : e instanceof PlayerSaidNo ? 'The speaker refused the request.' : undefined;
+        const why =
+          e instanceof CannotDo
+            ? e.message
+            : e instanceof WriteRefused
+              ? 'The speaker refused the request.'
+              : undefined;
         return partial(partialStart(w, why));
       }
       if (e instanceof CannotDo) return { result: 'refused', also: [], words: e.message };
@@ -354,8 +372,11 @@ export class Sonos {
     const skips = this.#skips.get(request) ?? new Map<string, Skip>();
     const last = skips.get(lead.ref);
     if (last !== undefined) {
-      w.changes = last.changes;
-      return last.said;
+      // On a retry this room may already have turned down members of its former group.
+      return last.said.finally(() => {
+        for (const [ref, name] of last.changes.lower) w.changes.lower.set(ref, name);
+        for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
+      });
     }
     const said = this.#inTurn(`${lead.ref} plays`, async () => {
       // Some begin to play with it.
@@ -416,20 +437,36 @@ export class Sonos {
       throw new CannotDo('A speaker in this group is marked “Not mine”.');
   }
   /** Look again after the last wait, including a track read or a volume readback. */
-  async #group(p: Player, lead: Player, checked?: readonly string[], move?: Player | 'station'): Promise<string[]> {
+  async #group(
+    p: Player,
+    lead: Player,
+    checked?: readonly string[],
+    move?: Player | 'station',
+  ): Promise<string[]> {
     const groups = await lead.groups();
     const mine = groups.filter((g) => g.lead === lead.ref || g.members.some((m) => m.ref === p.ref));
     const [group] = mine;
     const refs = refsOf(mine);
-    if (mine.length !== 1 || group?.lead !== lead.ref || !refs.includes(p.ref) || !refs.includes(lead.ref) || new Set(refs).size !== refs.length)
+    if (
+      mine.length !== 1 ||
+      group?.lead !== lead.ref ||
+      !refs.includes(p.ref) ||
+      !refs.includes(lead.ref) ||
+      new Set(refs).size !== refs.length
+    )
       throw new CannotDo('The speaker group changed.');
     if (move instanceof Player) {
-      const from = groups.find((g) => g.members.some((m) => m.ref === move.ref));
-      if (from === undefined || from === group) throw new CannotDo('The speaker group changed.');
-      refs.push(...refsOf([from]));
+      const from = groups.filter((g) => g.members.some((m) => m.ref === move.ref));
+      const [origin] = from;
+      if (from.length !== 1 || origin === undefined || origin === group)
+        throw new CannotDo('The speaker group changed.');
+      this.#ours([origin.lead, ...refsOf(from)]);
     }
     this.#ours(refs);
-    if (checked !== undefined && (refs.some((ref) => !checked.includes(ref)) || (move !== 'station' && refs.length !== checked.length)))
+    if (
+      checked !== undefined &&
+      (refs.some((ref) => !checked.includes(ref)) || (move !== 'station' && refs.length !== checked.length))
+    )
       throw new CannotDo('The speaker group changed.');
     return refs;
   }
@@ -437,7 +474,12 @@ export class Sonos {
    * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its
    * own. When one does not come under it, or does not say how loud it is, nothing begins.
    */
-  async #allWithin(refs: readonly string[], ask: AskPlayer, w: Attempt, check: () => Promise<string[]>): Promise<void> {
+  async #allWithin(
+    refs: readonly string[],
+    ask: AskPlayer,
+    w: Attempt,
+    check: () => Promise<string[]>,
+  ): Promise<void> {
     const [tooLoud, unheard]: [string[], string[]] = [[], []];
     const { lower, unsure } = w.changes;
     let stopped: CannotDo | undefined;
@@ -516,12 +558,20 @@ export class Sonos {
     try {
       await ask();
     } catch (e) {
-      if (e instanceof PlayerSaidNo && e.code === 800) throw new Moved(e.code);
-      if (e instanceof PlayerSaidNo && (await isSo())) return 'confirmed';
+      if (e instanceof PlayerSaidNo) {
+        if (e.code !== 800 && (await isSo())) return 'confirmed';
+        throw new WriteRefused(e.code);
+      }
       if (!isSilent(e)) throw e;
       isLost = true;
     }
-    if (await isSo()) return 'confirmed';
+    try {
+      if (await isSo()) return 'confirmed';
+    } catch (e) {
+      // A refusal to answer the readback says nothing about an act already sent.
+      if (e instanceof PlayerSaidNo) throw new ConnectionError('bad_answer');
+      throw e;
+    }
     return isLost ? 'no_answer' : 'sent';
   }
 }

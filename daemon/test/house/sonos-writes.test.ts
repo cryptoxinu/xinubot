@@ -53,7 +53,14 @@ for (const [value, refused, why] of [
     assert.deepEqual([done.result, done.others, study.volume], ['failed', true, 40]);
     assert.match(done.words ?? '', /turned down Study/);
     assert.match(done.words ?? '', why);
-    assert.ok(validateHouseActOutcome({ part: 'prt_01JZ0000000000000000000000', at: 1, result: done.result, words: done.words }));
+    assert.ok(
+      validateHouseActOutcome({
+        part: 'prt_01JZ0000000000000000000000',
+        at: 1,
+        result: done.result,
+        words: done.words,
+      }),
+    );
   });
 
 test('house.sonos.writes: a new leader refusing the retry does not erase earlier reductions', async () => {
@@ -65,6 +72,7 @@ test('house.sonos.writes: a new leader refusing the retry does not erase earlier
   };
   const done = await act('playing');
   assert.deepEqual(writes, ['SetVolume', 'Play', 'SetVolume', 'Play']);
+  assert.deepEqual([study.volume, hall.volume], [40, 40]);
   assert.deepEqual([done.result, done.others], ['failed', true]);
   assert.match(done.words ?? '', /Study/);
   assert.match(done.words ?? '', /Hall/);
@@ -126,5 +134,28 @@ test('house.sonos.writes: losing the track readback never repeats an accepted Ne
   assert.deepEqual([writes, kitchen.at], [['SetVolume', 'Next'], 1]);
   assert.deepEqual([done.result, done.others], ['failed', true]);
   assert.match(done.words ?? '', /Study/);
-  assert.doesNotMatch(done.words ?? '', /did not start/i);
+  assert.doesNotMatch(done.words ?? '', /did not start|refused/i);
+});
+
+test('house.sonos.writes: a shared skip reports the same reduction to both rooms', async () => {
+  const { kitchen, study, writes, act } = rooms();
+  kitchen.at = kitchen.tracks.length - 1;
+  const request = {};
+  const first = await act('next', kitchen.ref, request);
+  const second = await act('next', study.ref, request);
+  assert.deepEqual(writes, ['SetVolume', 'Next']);
+  assert.deepEqual([first.result, second.result], ['failed', 'failed']);
+  assert.match(first.words ?? '', /turned down Study/);
+  assert.equal(second.words, first.words);
+});
+
+test('house.sonos.writes: a late change to the destination blocks a join after turning down', async () => {
+  const { kitchen, study, hall, home, writes, on, act } = rooms();
+  on.ask = (action, ref) => {
+    if (action === 'GetVolume' && ref === hall.ref && hall.volume === 40) home.parts(study);
+  };
+  const done = await act({ with: kitchen.ref }, hall.ref);
+  assert.deepEqual(writes, ['SetVolume']);
+  assert.deepEqual([done.result, done.others, hall.lead], ['failed', true, hall.ref]);
+  assert.match(done.words ?? '', /turned down Hall/);
 });

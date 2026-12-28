@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { HouseActAnswer, HousePart, Json } from '@xinu/proto';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import type { NearQuestion } from '../../src/house/accounts.ts';
 import { Sonos } from '../../src/house/makers/sonos/index.ts';
 import type { AskPlayer } from '../../src/house/makers/sonos/player.ts';
 import { ByNear } from '../../src/house/near-way.ts';
@@ -53,7 +54,7 @@ async function paired(t: TestContext) {
     const sql = "SELECT state, receipt_level, receipt FROM actions WHERE tool = 'house' ORDER BY id DESC";
     return d.rows(sql)[0];
   };
-  return { d, kitchen, study, bath, shown, start, tap };
+  return { d, speakers, kitchen, study, bath, shown, start, tap };
 }
 
 test('daemon.house_speakers: an approved start that only turned down another room has a receipt and refreshes it', async (t) => {
@@ -117,14 +118,15 @@ for (const [value, read, write] of [
   ['paused', 'GetTransportInfo', 'Pause'],
 ] as const)
   test(`daemon.house_speakers: excluding a follower during ${read} blocks ${write}`, async (t) => {
-    const { d, kitchen, study, tap } = await paired(t);
+    const { d, speakers, kitchen, study, tap } = await paired(t);
     kitchen.play = 'PLAYING';
     const held = Promise.withResolvers<void>();
     let waiting = false;
-    const ask = ByNear.prototype.ask;
-    t.mock.method(ByNear.prototype, 'ask', async function (this: ByNear, ...args: Parameters<typeof ask>) {
-      const reply = await ask.apply(this, args);
-      if (args[0] === `sonos:${kitchen.ref}` && args[1].soap?.action.endsWith(`#${read}"`)) {
+    t.mock.method(ByNear.prototype, 'ask', async (thing: string, { soap }: NearQuestion) => {
+      const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
+      const ref = thing.slice('sonos:'.length);
+      const reply = speakers.answer(ref, action, soap?.body ?? '');
+      if (ref === kitchen.ref && action === read) {
         waiting = true;
         await held.promise;
       }
