@@ -44,7 +44,6 @@ import {
   areSame,
   chatMarks,
   earlierIn,
-  fileMarks,
   isOfNotes,
   isOlder,
   knownBy,
@@ -286,12 +285,9 @@ export class Run {
     const { store } = this.#p;
     const root = this.#from();
     const times = open.flatMap((f) => (f.entry.at === undefined ? [] : [f.entry.at]));
-    const { files, earlier } = store().readTx((r) => ({
-      files: fileMarks(r, space, open),
-      earlier: earlierIn(r, space, importId),
-    }));
+    const earlier = store().readTx((r) => earlierIn(r, space, importId));
     this.#marks = {
-      ...{ space, root, assistant: root, files, texts: [], chats: [] },
+      ...{ space, root, assistant: root, texts: [], chats: [] },
       ...(times.length === 0 ? {} : { at: times.reduce((a, b) => Math.max(a, b)) }),
     };
     if (earlier.length > 0) {

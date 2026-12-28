@@ -16,7 +16,6 @@ interface Other {
   id: string;
   source: string;
   target: string;
-  from: string | null;
   isOpen: boolean;
 }
 export interface BesideParts {
@@ -37,10 +36,10 @@ export class Beside {
     this.#o = o;
   }
 
-  /** What the line has to say of another note of the same file, or null. `isDay`: it is a day of a journal. */
-  of(p: Proposal, isDay: boolean): string | null {
-    const about = p.source as { space?: string; path?: string; from?: string } | null;
-    const { space, path, from } = about ?? {};
+  /** What the line has to say of another note of the same file, or null. */
+  of(p: Proposal): string | null {
+    const about = p.source as { space?: string; path?: string } | null;
+    const { space, path } = about ?? {};
     if (space === undefined || path === undefined) return null;
     const others = this.#in(space).get(path) ?? [];
     const read = (path: string): string | null => this.#o.home().view(this.#r)?.read(path) ?? null;
@@ -48,9 +47,8 @@ export class Beside {
     if (others.some((x) => !x.isOpen && x.target === p.target) && read(p.target) !== null) return null;
     const own = this.#o.bodyOf(filesIn(p)[0]?.text ?? '');
     for (const x of others) {
-      // The first of two that wait keeps its tick. A day of another assistant is another day.
+      // The first of two that wait keeps its tick.
       if (x.target === p.target || (x.isOpen && x.id >= p.id)) continue;
-      if (isDay && x.from !== (from ?? null)) continue;
       const text = x.isOpen ? this.#waiting(x.id) : read(x.target);
       const other = text === null ? null : this.#o.bodyOf(text);
       if (other === null || other === own) continue;
@@ -69,14 +67,14 @@ export class Beside {
     if (known !== undefined) return known;
     const rows = this.#r
       .prepare(
-        `SELECT id, target, state, source ->> '$.path' AS path, source ->> '$.from' AS assistant FROM proposals
+        `SELECT id, target, state, source ->> '$.path' AS path FROM proposals
          WHERE kind = 'memory_file' AND origin = 'imported' AND state IN ('open', 'accepted')
            AND source ->> '$.space' = ? AND source ->> '$.path' IS NOT NULL ORDER BY id DESC`,
       )
       .all([space])
       .map((x): Other => ({
         ...{ id: String(x['id']), source: String(x['path']), target: String(x['target']) },
-        ...{ from: x['assistant'] === null ? null : String(x['assistant']), isOpen: x['state'] === 'open' },
+        isOpen: x['state'] === 'open',
       }));
     const all = Map.groupBy(rows, (x) => x.source);
     this.#spaces.set(space, all);

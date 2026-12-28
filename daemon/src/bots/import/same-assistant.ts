@@ -7,7 +7,7 @@ import type { SourceKind } from './types.ts';
 
 /*
  * An old assistant is exported once more, and the folder or the archive has another name and other bytes. It is known by
- * what stands in it: its conversations, the names of its files and its longer notes. Digests with a key of this
+ * what stands in it: its conversations and its longer notes. Digests with a key of this
  * installation are kept of these beside the import (`imports.known_by`), and nothing that anybody could read.
  */
 
@@ -17,7 +17,6 @@ export interface KnownBy {
   root: string;
   /** This assistant, whatever holds it: what the first of its imports had as `root`. */
   assistant: string;
-  files: string[];
   /** Of its notes, each with where it stood. */
   texts: string[];
   /** Of its conversations, by their id and the time at which they began. */
@@ -31,29 +30,9 @@ export interface KnownBy {
 const MOST_CHATS = 4_000;
 /** So long is a note at least by which an assistant is known. "Berth 4" stands in many. */
 const LONG_ENOUGH = 40;
-/** So many files, or notes, have to be the same where no conversation says it. */
-const [SAME_FILES, SAME_TEXTS] = [3, 2];
-
-const OF_IT: ReadonlySet<SourceKind> = new Set([
-  ...(['identity', 'bot_file', 'instructions', 'core_memory', 'dated_note', 'note', 'conversation'] as const),
-]);
+/** How many notes have to match when the conversations tell us nothing. */
+const SAME_TEXTS = 2;
 const NOTES: ReadonlySet<SourceKind> = new Set(['dated_note', 'note']);
-/** What such programs themselves call a folder or a file. */
-const COMMON = new RegExp(
-  '^(?:bots|profiles|agents|main|default|workspace|memory|memories|notes?|journal|sessions?|conversations?|chats?|' +
-    'history|transcripts?|soul|identity|persona|bot|rules|user|profile|people|contacts|personal|work|private|index|' +
-    'readme|todo|ideas|inbox|projects?|tasks|log|state|export|messages|data|untitled|new)$',
-);
-/** Whether somebody has given a name in this path. A day or a number is none. */
-const isNamed = (path: string): boolean =>
-  path
-    .toLowerCase()
-    .replace(/\.[a-z]+$/, '')
-    .split('/')
-    .some((part) => {
-      const words = part.split(/[^\p{L}]+/u).filter((w) => w.length > 2);
-      return words.some((w) => !COMMON.test(w));
-    });
 
 type Mark = (kind: string, ...said: readonly (string | null)[]) => string;
 /** A short digest of one of these things, in a space. */
@@ -63,12 +42,6 @@ const marker = (r: Reader, space: string): Mark => {
 };
 export const isOfNotes = (f: Sorted): boolean => NOTES.has(f.kind);
 
-export const fileMarks = (r: Reader, space: string, files: readonly Sorted[]): string[] => {
-  const mark = marker(r, space);
-  return files
-    .filter((f) => OF_IT.has(f.kind) && isNamed(f.entry.path))
-    .map((f) => mark('file', f.entry.path));
-};
 /** Null: too short to be known by. */
 export function textMark(r: Reader, space: string, path: string, text: string): string | null {
   const said = text.trim();
@@ -91,14 +64,12 @@ const shared = (a: readonly string[], b: readonly string[]): number => {
 };
 /**
  * Whether both are exports of one assistant. One conversation that both have says it, and when both have some and none is
- * the same they are two. Without any, most of the names of the files have to be the same, or some of the longer notes.
+ * the same they are two. Without any, look for the same longer notes in the same places. File names alone are not enough.
  */
 export function areSame(a: KnownBy, b: KnownBy): boolean {
   if (a.root === b.root) return true;
   if (a.chats.length > 0 && b.chats.length > 0) return shared(a.chats, b.chats) > 0;
-  const files = shared(a.files, b.files);
-  const fewest = Math.min(new Set(a.files).size, new Set(b.files).size);
-  return (files >= SAME_FILES && files * 3 >= fewest * 2) || shared(a.texts, b.texts) >= SAME_TEXTS;
+  return shared(a.texts, b.texts) >= SAME_TEXTS;
 }
 /**
  * Whether this one is from before the other. What was said last tells it best, as a copy of a file can be younger than what

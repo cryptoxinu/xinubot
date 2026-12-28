@@ -292,7 +292,7 @@ export class ImportLists {
       const sensitive = (p.source as JsonObject | null)?.['sensitive'] === true;
       const text = bodyOf(filesIn(p)[0]?.text ?? '');
       const isCut = text.length > MOST_CHARS;
-      const other = beside?.of(p, item.kind === 'dated_note') ?? null;
+      const other = beside?.of(p) ?? null;
       const against = [
         ...why(text, isCut),
         // Its name stands above the note, where a bot reads it too.
