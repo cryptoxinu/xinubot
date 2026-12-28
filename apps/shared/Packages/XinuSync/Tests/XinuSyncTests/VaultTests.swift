@@ -459,9 +459,15 @@ let madeUpLogin = [
     await daemon.add(
       card: CardRecord(
         id: "crd_1", threadId: thread, state: .open, createdBy: .engine,
-        body: .notice(NoticeCard(code: code, text: "Choose again", actions: [.ack], chips: [chip]))))
-    try await eventually("waiting") { desk.content.wereAlways == ["itm_1"] }
-    let changes = desk.content.changes
+        body: .notice(NoticeCard(code: code, text: "Choose again", actions: [.ack], chips: [chip])))
+    )
+    try await eventually("the notice is open") {
+      try await workspace.store.card("crd_1")?.state == .open
+    }
+    let changes = try await workspace.store.vault().changes
+    try await eventually("waiting") {
+      desk.content.changes == changes && desk.content.wereAlways == ["itm_1"]
+    }
     // Only the card changes on the wire when the owner acknowledges it on another device.
     await daemon.turn {
       $0.room.wereAlways = []
@@ -469,7 +475,8 @@ let madeUpLogin = [
       $0.resolve("crd_1", by: "dev_2")
     }
     try await eventually("the reminder is gone") {
-      desk.content.changes > changes && desk.content.wereAlways.isEmpty && desk.content.renewed.isEmpty
+      desk.content.changes > changes && desk.content.wereAlways.isEmpty
+        && desk.content.renewed.isEmpty
     }
     #expect(desk.item("itm_1")?.choice == .ask)
     await workspace.close()

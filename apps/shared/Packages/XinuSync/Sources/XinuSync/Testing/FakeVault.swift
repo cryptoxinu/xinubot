@@ -514,7 +514,9 @@
       {
         let previous = room.kept[index].values
         let same = values.allSatisfy { field in
-          previous.contains { $0.name == field.name && $0.value.utf8.elementsEqual(field.value.utf8) }
+          previous.contains {
+            $0.name == field.name && $0.value.utf8.elementsEqual(field.value.utf8)
+          }
         }
         if !same { try room.renew(index, values, at: time) }
         let (chip, version) = (Self.chip(room.kept[index].item), room.kept[index].item.version)
