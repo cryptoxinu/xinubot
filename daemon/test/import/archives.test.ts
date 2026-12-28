@@ -233,7 +233,7 @@ for (const { scenario, limited, dryRun, expires } of [
   });
 }
 
-async function refreshedUpload(t: TestContext) {
+async function reuploadPreview(t: TestContext) {
   const x = await importStart(t);
   await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
   const zip = oldZip({ [path]: originalFile, [other]: file(safe) });
@@ -242,6 +242,31 @@ async function refreshedUpload(t: TestContext) {
   assert.equal(preview.state, 'ready');
   x.d.later(SWEEP_AGE_MS / 2);
   assert.equal(await x.upload(zip), archive);
+  return { x, archive, preview };
+}
+
+test('chats.archives: delayed tidy after both deadlines keeps purge targeted before sweep', async (t) => {
+  const { x, archive, preview } = await reuploadPreview(t);
+  x.d.later(SWEEP_AGE_MS + 1_000);
+  x.d.host.port('importers').tidy('folder');
+  const closed = 'SELECT count(*) FROM imports WHERE id = ? AND archive IS NULL AND source_blob IS NULL';
+  assert.equal(x.count(closed, preview.id), 1);
+  await assert.rejects(x.keepChats(preview.id), conflict('folder_gone'));
+
+  const receipt = "SELECT count(*) FROM meta WHERE key GLOB 'blob_upload:*:' || ?";
+  assert.equal(x.count(receipt, archive), 1);
+  const separate = await x.upload(oldZip({ [other]: file(safe) }));
+  assert.equal(x.count(receipt, archive), 0);
+  assert.equal(x.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
+  assert.equal(x.count('SELECT count(*) FROM blobs WHERE sha256 = ? AND refs = 0', archive), 1);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false], 'purge before the daily sweep');
+  assert.deepEqual(hasArchive(x, separate), [1, true]);
+});
+
+async function refreshedUpload(t: TestContext) {
+  const { x, archive, preview } = await reuploadPreview(t);
   x.d.later(SWEEP_AGE_MS / 2 + 1_000);
   x.d.host.port('importers').tidy('folder');
   await x.d.host.port('blobs').sweep(SWEEP_AGE_MS);
