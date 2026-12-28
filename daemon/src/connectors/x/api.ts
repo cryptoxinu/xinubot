@@ -32,6 +32,7 @@ export interface XPost {
   conversationId: string;
   answers?: string;
   quotes?: string;
+  repost?: boolean;
   /** Whom X itself lists as named in it. */
   named: { id: string; handle: string }[];
   /** Every version of it, the oldest first. */
@@ -364,6 +365,7 @@ function postOf(o: JsonObject, people: ReadonlyMap<string, string>): XPost | nul
     ...(author === undefined ? {} : { author }),
     ...(answers === undefined ? {} : { answers }),
     ...(quotes === undefined ? {} : { quotes }),
+    ...(referred('retweeted') === undefined ? {} : { repost: true }),
     named: listIn(objectIn(o, 'entities'), 'mentions').flatMap((m) => {
       const [who, handle] = [textIn(m, 'id'), textIn(m, 'username')];
       return HANDLE.test(handle) ? [{ id: who, handle }] : [];
