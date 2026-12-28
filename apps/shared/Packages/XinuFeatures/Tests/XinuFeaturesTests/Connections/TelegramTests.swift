@@ -165,6 +165,7 @@ import XinuSync
   @Test func oneSignatureAndTheSheetComesBackWhereItWas() async throws {
     let scene = try await ConnectionsScene()
     let link = try await upToTheLink(scene)
+    #expect(await scene.asked("/policy/confirm").count == 1)
     #expect(link.page == .guide && link.row?.step?.n == 7)
     #expect(link.ownPage?.absoluteString == "https://t.me/sams_helper_bot?start=a-link")
     #expect(link.missing == nil, "nothing is missing before the owner had the link")

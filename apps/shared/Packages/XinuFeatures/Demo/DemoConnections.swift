@@ -382,7 +382,8 @@
       if item.key.hasPrefix("telegram.") {
         let id = String(item.key.split(separator: ".")[1])
         state.rules.items.append(item)
-        change(&state, id) { ($0.pendingId, $0.next) = (nil, .guide) }
+        // The guide still says "signature" until the next check advances the step.
+        change(&state, id) { $0.pendingId = nil }
         return id
       }
       state.rules.items.removeAll { $0.key == item.key }

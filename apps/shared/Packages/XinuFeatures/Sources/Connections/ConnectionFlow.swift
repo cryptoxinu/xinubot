@@ -466,9 +466,12 @@ final class ConnectionFlow {
     close()
   }
 
+  /// Telegram offers chats to forget. Slack loads its choices only from the Conversations button.
+  var showsChats: Bool { row?.service == "telegram" && row?.words == .working }
+
   /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
   func readChats() async {
-    guard let id, let answer = try? await host.connections(choicesOf: id) else { return }
+    guard showsChats, let id, let answer = try? await host.connections(choicesOf: id) else { return }
     chats = (answer.choices ?? []).filter { $0.kind == "chat" }
   }
 
@@ -523,13 +526,15 @@ final class ConnectionFlow {
     if row.pendingId != nil { return try await lookAtWhatWaits() }
     let service = model.service(of: row)
     switch row.next {
-    case .guide:
-      // It was signed just now.
+    case .guide, .signature:
+      // The daemon still names the signing step until we check it after the signature.
       let isSigned = row.step.flatMap { service?.guide?.kind(at: $0) } == .sign
-      if isSigned { try await look() } else { show(.guide) }
+      if isSigned || (row.next == .signature && row.step == nil) {
+        try await look()
+      } else {
+        show(.guide)
+      }
     case .key: show(.key)
-    // With nothing to sign, only the daemon knows what is wrong.
-    case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
     case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
