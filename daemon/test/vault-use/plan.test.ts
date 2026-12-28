@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { openOf } from '../../src/store/index.ts';
 import { loginFor } from '../../src/vault/use/plan.ts';
 import { endLeftUses, endUse, holdsValues, insertUse, moveUse, wasSent } from '../../src/vault/use/rows.ts';
 import { SHOP, says, signsIn, useLab } from '../support/vault-use-lab.ts';
@@ -25,6 +26,10 @@ test('ask.every_way_round: a run that nobody of the owner began, another bot and
     store.tx((tx) => void tx.prepare(sql).run(p));
   };
   assert.deepEqual([look()?.item, look()?.isAlways], [item, true]);
+  // Where a run comes from is fixed once it is said; only the test turns the same run about.
+  store.tx((tx) => {
+    openOf(tx).db.exec('DROP TRIGGER runs_origin_stays');
+  });
   for (const origin of ['job_fired', 'other']) {
     set('UPDATE runs SET origin = ? WHERE id = ?', origin, run);
     assert.equal(look()?.isAlways, false, origin);

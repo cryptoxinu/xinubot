@@ -20,7 +20,7 @@ const places = ({ d }: UseLab): Map<string, Buffer | string> =>
   ]);
 const audits = ({ d }: UseLab): JsonObject[] =>
   d
-    .rows("SELECT body FROM audit_log WHERE kind = 'vault' ORDER BY seq")
+    .rows("SELECT body FROM audit_log WHERE kind = 'vault' ORDER BY n")
     .map((r) => JSON.parse(String(r['body'])) as JsonObject)
     .filter((b) => b['what'] === 'use');
 
@@ -162,7 +162,8 @@ test('use.code: the code comes from the seed beside the password, and the seed g
 });
 
 test('scrub.after_use: when Xinu Host cannot look for the login any more, the result is held back', async (t) => {
-  const x = await useLab(t, [signsIn(), reads(`it says ${PASSWORD}`), says('I cannot read it.')]);
+  const shows = (): string => `it says ${PASSWORD}`;
+  const x = await useLab(t, [signsIn(), reads(), says('I cannot read it.')], { shows });
   await x.keep();
   const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
   assert.equal(await x.d.settled(run), 'needs_owner');

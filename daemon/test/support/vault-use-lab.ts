@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '@xinu/proto';
+import type { ApprovalCard, VaultEnvelopeAnswer, VaultOffer } from '@xinu/proto';
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
