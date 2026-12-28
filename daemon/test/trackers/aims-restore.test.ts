@@ -46,7 +46,8 @@ test('daemon.aims: after restore, Undo brings back the first message and its pur
   const authority = phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   const { tombstoneId } = await phone.change('POST', '/memory/purge', { refs, authority, keepOldSets: true });
   const done = "SELECT 1 FROM memory_audit WHERE op = 'purge_done' AND target = ?";
-  await until('the first message is gone', () => d.rows(done, String(tombstoneId)).length === 1);
+  assert.ok(typeof tombstoneId === 'string');
+  await until('the first message is gone', () => d.rows(done, tombstoneId).length === 1);
   assert.deepEqual(d.rows('SELECT n FROM aims'), []);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE body ->> 'code' = 'aim_set'"), []);
   assert.deepEqual(

@@ -4,7 +4,7 @@ import type { Aim, Told } from './types.ts';
 
 const aimOf = (x: Row): Aim => ({
   ...{ n: Number(x['n']), space: String(x['space']), collection: String(x['collection']) },
-  what: JSON.parse(String(x['what'])) as What,
+  what: JSON.parse(String(x['what'])) as Aim['what'],
   before: typeof x['before'] === 'string' ? (JSON.parse(x['before']) as Aim['before']) : null,
   ...{ period: String(x['period']), told: x['told'] === null ? null : (String(x['told']) as Told) },
   cardId: typeof x['card_id'] === 'string' ? x['card_id'] : null,

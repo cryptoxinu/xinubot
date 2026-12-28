@@ -312,8 +312,7 @@ function requireRoom(
   const others = aimsIn(r, { space }).filter((x) => x.n !== except);
   const same = others.find((x) => x.collection === collection && isSameBut(x.what, what));
   if (same !== undefined) {
-    if (undo)
-      throw new XinuError('conflict', 'another aim already counts this', { reason: 'duplicate' });
+    if (undo) throw new XinuError('conflict', 'another aim already counts this', { reason: 'duplicate' });
     refuse(
       'aim',
       `is there already as number ${same.n}. When the owner wants it changed, give aim: ${same.n}`,
