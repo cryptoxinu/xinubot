@@ -1,4 +1,4 @@
-import type { JsonObject, Labels, MailTarget, Mode, SendTarget, Subject } from '@xinu/proto';
+import type { JsonObject, Labels, Mode, SendTarget, Subject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { mailAddress } from '../connectors/shared/mail-address.ts';
 import { strictest } from '../engine/planner.ts';
@@ -83,16 +83,6 @@ function oneAddress(handle: string): string {
   return handle;
 }
 
-/** The signed list also says which addresses are visible. Keep those roles for comparison with an order. */
-export interface Mailbox {
-  role: 'to' | 'cc' | 'bcc';
-  handle: string;
-}
-export const mailboxesOf = (target: MailTarget): Mailbox[] =>
-  (['to', 'cc', 'bcc'] as const).flatMap((role) =>
-    texts(target[role]).map((address) => ({ role, handle: oneAddress(address) })),
-  );
-
 /** Who gets it, from the target that is signed and from what the tool states: whoever is in one of them counts. */
 export function recipientsOf(target: SendTarget | null, stated: readonly Person[]): Person[] {
   const people = [...stated];
@@ -100,7 +90,7 @@ export function recipientsOf(target: SendTarget | null, stated: readonly Person[
     const { account } = target;
     const handles =
       target.channel === 'mail'
-        ? mailboxesOf(target).map((x) => x.handle)
+        ? [...texts(target.to), ...texts(target.cc), ...texts(target.bcc)].map(oneAddress)
         : target.channel === 'slack'
           ? texts([target.conversation])
           : texts(target.participants);

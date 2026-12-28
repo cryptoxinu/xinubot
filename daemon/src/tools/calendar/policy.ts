@@ -2,10 +2,8 @@ import { createHash } from 'node:crypto';
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { CalendarConnector } from '../../connectors/calendar/index.ts';
-import { instantOf } from '../../connectors/calendar/time.ts';
 import { XinuError } from '../../errors.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
-import type { Invited } from '../../policy/registries.ts';
 import {
   type Ask,
   type ProposedAction,
@@ -13,7 +11,6 @@ import {
   registerCalendarSubject,
   registerFacts,
   registerFloor,
-  registerInvited,
   registerStoreAccess,
   registerSubjectRule,
   signature,
@@ -52,28 +49,6 @@ function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
     ...(aim.beside === undefined ? [] : [signature('second_one')]),
   ];
 }
-const HOUR_MS = 60 * 60_000;
-/**
- * A new event with guests, where all that would go out stands in its title, its place, its notes and its time, so that
- * code can find each of them in an order of the owner. Null for any other: a series, a second one, one that lasts longer
- * than an hour, a change of one that is there.
- */
-function invitedIn(target: JsonObject): Invited | null {
-  const aim = aimOf(target);
-  const { act, after, attendees = [], rooms = [], hidden = [] } = aim;
-  if (act !== 'create' || attendees.length === 0 || aim.hidesPeople !== false || aim.beside !== undefined)
-    return null;
-  if (isSeries(aim) || rooms.length > 0 || hidden.length > 0 || aim.seen?.audience !== 'only_owner')
-    return null;
-  const { title = '', location = '', notes = '', start, end } = after ?? {};
-  if (title.trim() === '' || start?.kind !== 'timed' || end?.kind !== 'timed') return null;
-  const [from, to] = [start, end].map((t) => instantOf(t.at, t.timeZone, t.second));
-  if (from === undefined || to !== from + HOUR_MS) return null;
-  return {
-    ...{ title, location, notes },
-    ...{ guests: attendees, start: from },
-  };
-}
 const digestOf = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 /** What the policy is told of the calendar, each from the target that the owner signs (rules 7 to 9 and S1). */
@@ -92,7 +67,6 @@ export function registerCalendarPolicy(
       return { recipients, group: hidesPeople, public: false };
     });
   }
-  registerInvited(tool, 'create', invitedIn);
   // The owner's word is given by the owner alone, each time, whatever the text of an invitation asks for (rule 10).
   registerFloor(tool, 'respond', null, ({ effect }) =>
     effect === 'internal_write' ? [] : [signature('answers_invitation')],

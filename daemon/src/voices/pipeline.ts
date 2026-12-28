@@ -27,7 +27,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
 import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
-import { isOwners, lastEvent, mayBeReplaced, wantsToSee } from './owner-acts.ts';
+import { isOwners, lastEvent, mayBeReplaced } from './owner-acts.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
@@ -436,11 +436,8 @@ export class Pipeline {
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
       ...(excerpt?.newest.own === true ? { afterOwn: true as const } : {}),
     };
-    // A request of the owner binds later drafts too. A review chosen by the bot only binds this draft.
-    const hold = wantsToSee(t, by.runId, { space: by.space, context: base });
     const seen = {
       ...base,
-      ...(hold ? { acted: lastEvent(t) } : {}),
       ...(a.intent === 'send_if_allowed' ? {} : { shown: lastEvent(t) }),
     };
     const people = withPeople(t, account.id, seen, target, place.resolved);
@@ -498,7 +495,7 @@ export class Pipeline {
             ...(old.context.was === undefined ? {} : { was: old.context.was }),
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
-            // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
+            // What the owner did with it before holds for this text too, until they send one themself (rule 32).
             ...(isOwners(old) ? { touched: true as const } : {}),
             ...(kept.acted === undefined && old.context.acted !== undefined
               ? { acted: old.context.acted }

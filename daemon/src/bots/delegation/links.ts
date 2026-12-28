@@ -53,7 +53,7 @@ export function openThread(
     // What only one device may see stays with it, whoever goes on with it.
     ...[above?.['private_to'] ?? null, p.clock.now()],
   ]);
-  goesOnThere(t, id, o.caller.threadId, p.clock.now(), o.caller.id);
+  goesOnThere(t, id, o.caller.threadId, p.clock.now());
   if (o.labels === 'caller') {
     p.labels().inherit(t, id, o.caller.threadId);
     p.labels().add(t, id, labelsOfCaller(t, o.caller), '');

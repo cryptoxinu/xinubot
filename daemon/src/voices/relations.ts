@@ -1,8 +1,9 @@
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { dayIn } from '../memory/dates.ts';
 import { isSettled } from '../memory/now.ts';
+import { ownWords } from '../memory/pass/own-words.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isRentalDesk } from '../trackers/rental.ts';
@@ -28,21 +29,15 @@ export interface Known {
 
 /** A message of the owner themself, on a device of theirs that is in their hand. */
 const BY_HAND = "m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1";
-const typedIn = (rows: readonly Record<string, unknown>[]): string =>
-  rows
-    .flatMap(
-      (row) => JSON.parse(String(row['blocks'])) as { type: string; text?: string; inputKind?: string }[],
-    )
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
-    .join('\n');
+type Message = readonly MessageBlock[];
+const blocksOf = (rows: readonly Record<string, unknown>[]): Message[] =>
+  rows.map((row) => JSON.parse(String(row['blocks'])) as MessageBlock[]);
 /**
  * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
- * those since then.
+ * those since then. What they pasted, quoted or forwarded is somebody else's.
  */
 export const ownerWords = (r: Reader, runId: string, after = -1): string =>
-  typedIn(
+  blocksOf(
     r
       .prepare(
         `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
@@ -50,10 +45,14 @@ export const ownerWords = (r: Reader, runId: string, after = -1): string =>
          ORDER BY m.rowid`,
       )
       .all([runId, after]),
-  );
-/** What the owner said after the event, in the talk or just to this run. */
-export const ownerWordsSince = (r: Reader, runId: string, seq: number, scope: 'talk' | 'run'): string =>
-  typedIn(
+  )
+    .map(ownWords)
+    .join('\n')
+    .replaceAll(/[^\S\n]{2,}/g, ' ')
+    .trim();
+/** Whether the owner has said something after the event, in the talk or just to this run, and nothing but their own words. */
+export function spokeAlone(r: Reader, runId: string, seq: number, scope: 'talk' | 'run'): boolean {
+  const said = blocksOf(
     r
       .prepare(
         `SELECT m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
@@ -65,6 +64,9 @@ export const ownerWordsSince = (r: Reader, runId: string, seq: number, scope: 't
       )
       .all([runId, seq, scope]),
   );
+  const isOwn = (b: MessageBlock): boolean => b.type === 'text' && ownWords([b]) === b.text;
+  return said.some((m) => ownWords(m).trim() !== '') && said.every((m) => m.every(isOwn));
+}
 
 type Word = { word: string; audience: string };
 /** The longest first: "sister-in-law" is no "sister". */

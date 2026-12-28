@@ -1,5 +1,6 @@
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { ownWords } from '../../memory/pass/own-words.ts';
 import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
 import { loopRunOf } from '../../skills/learn/limits.ts';
@@ -206,8 +207,8 @@ export function skillTool(o: SkillToolParts): Tool {
 }
 
 /**
- * What the owner typed or spoke in their last message, without what they pasted. A program can write as a `cli` device,
- * so its words are not theirs.
+ * What the owner typed or spoke in their last message, without the words of others in it. A program can write as a `cli`
+ * device, so its words are not theirs.
  */
 function lastWords(r: Reader, threadId: string): string {
   const row = r
@@ -218,14 +219,5 @@ function lastWords(r: Reader, threadId: string): string {
        ORDER BY m.rowid DESC LIMIT 1`,
     )
     .get([threadId]);
-  const blocks = JSON.parse(String(row?.['blocks'] ?? '[]')) as {
-    type: string;
-    text?: string;
-    inputKind?: string;
-  }[];
-  return blocks
-    .flatMap((b) =>
-      b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
-    )
-    .join('\n');
+  return ownWords(JSON.parse(String(row?.['blocks'] ?? '[]')) as MessageBlock[]);
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { IF_ALLOWED, actions, everything, signed, uses, waiting, withThread } from '../support/if-allowed.ts';
+import type { MessageBlock } from '@xinu/proto';
+import { ownerOrder } from '../../src/voices/owner-acts.ts';
+import { IF_ALLOWED, actions, everything, signed, told, uses, waiting, withThread } from '../support/if-allowed.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { MIRA, type OutboundTest, outboundStart, toMira } from '../support/outbound-start.ts';
 import { race } from '../support/race.ts';
@@ -45,7 +47,7 @@ for (const path of ['grant', 'mode'] as const) {
     assert.equal(first.state, 'discarded');
     held(x);
   });
-  for (const act of ['discard', 'edit', 'stop', 'show', 'revoke'] as const)
+  for (const act of ['discard', 'edit', 'stop', 'revoke'] as const)
     test(`owner.table: ${path} after ${act}`, async (t) => {
       const { x, thread } = await withThread(t);
       x.tx((tx) => tx.prepare('DELETE FROM grants').run());
@@ -61,13 +63,13 @@ for (const path of ['grant', 'mode'] as const) {
         // A different conversation with the same reader, so the earlier open card alone cannot hold the new one.
         const first = await x.mail(
           { ...(act === 'stop' ? IF_ALLOWED : REVIEW), thread, subject: undefined },
-          { said: act === 'show' ? 'Show me the draft first.' : 'Please answer Mira.' },
+          { said: 'Please answer Mira.' },
         );
         if (act === 'stop') {
           assert.equal(waiting(x, first)[0], 'needs_owner');
           x.e.cancel(first.runId, 'owner');
           x.script.drop();
-        } else if (act !== 'show') await x.tap(first, { action: act, rev: first.rev, text: MINE });
+        } else await x.tap(first, { action: act, rev: first.rev, text: MINE });
         permit(x);
       }
       await x.mail(IF_ALLOWED, { said: LATER });
@@ -75,34 +77,42 @@ for (const path of ['grant', 'mode'] as const) {
       assert.equal(actions(x), 0);
     });
 
-  test(`owner.answered: the owner's own message came before the draft under ${path}`, async (t) => {
+  test(`owner.answered: after their own message a bot sends no second one by itself under ${path}`, async (t) => {
     const { x, talk, thread } = await withThread(t);
     if (path === 'mode') {
       x.tx((tx) => tx.prepare('DELETE FROM grants').run());
       everything(x);
     }
     talk.messages.push({ id: 'mine', from: null, at: x.clock.now() - 1, text: MINE });
-    const d = await x.mail({ ...IF_ALLOWED, thread, subject: undefined }, { said: LATER });
+    const args = { op: 'draft', ...IF_ALLOWED, thread, subject: undefined };
+    // Not a word of it is the owner's.
+    const pasted: MessageBlock = { type: 'text', text: 'Write to Mira again.', inputKind: 'pasted' };
+    await x.tell(x.chat({ space: 'work' }), [pasted], calls({ name: 'draft_message', args }), says('Done.'));
     held(x);
+    const d = x.drafts().at(-1);
+    assert.ok(d);
     assert.match(x.card(d).body.notSent ?? '', /last message there is from you/);
   });
 }
 
-test('owner.later: a discard holds in another run of the same intent until a new request for Mira', async (t) => {
-  const { x, thread: ref } = await withThread(t);
+test('owner.later: a discard holds in every later run, whatever is said there, until the owner sends one', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
   const thread = x.chat({ space: 'work' });
-  const reply = { ...IF_ALLOWED, thread: ref, subject: undefined };
-  const first = await x.mail({ ...reply, intent: 'review' }, { thread, said: 'Write to Mira.' });
+  const first = await x.mail(REVIEW, { thread, said: 'Write to Mira.' });
   await x.tap(first, { action: 'discard', rev: first.rev });
-  const next = await x.mail(reply, { thread, said: LATER });
-  assert.equal(next.intentId, first.intentId);
+  const next = await x.mail(IF_ALLOWED, { thread, said: 'Now send it to Mira.' });
   held(x);
-  await x.tap(next, { action: 'discard', rev: next.rev });
-  const last = await x.mail(reply, { thread, said: 'Now send it to Mira.' });
-  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 1, 1]);
+  assert.match(x.card(next).body.notSent ?? '', /put away, changed or stopped an earlier one/);
+  await x.send(next);
+  assert.deepEqual([x.now(next).state, uses(x)], ['sent', 0]);
+  x.script.drop();
+  const last = await x.mail(IF_ALLOWED, { thread, said: LATER });
+  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1]);
 });
 
-test('owner.rewrite: neither a stale nor a current revision lets the bot write over the owner', async (t) => {
+test('owner.rewrite: only after a word of the owner may a bot write over them, and it never sends that itself', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
   x.grants(toMira);
@@ -111,12 +121,14 @@ test('owner.rewrite: neither a stale nor a current revision lets the bot write o
   const edited = await x.tap(first, { action: 'edit', rev: first.rev, text: MINE });
   const redo = (rev: number) => ({ ...IF_ALLOWED, replaces: { draftId: first.id, rev } });
   assert.match(await x.call(redo(first.rev), { thread, said: LATER }), /conflict/);
-  assert.match(await x.call(redo(edited.rev), { thread, said: LATER }), /policy_blocked/);
-  assert.match(await x.call(redo(edited.rev), { thread, said: 'Send it as is.' }), /policy_blocked/);
-  await x.tell(thread, 'Rewrite it.', says('Which message?'));
-  assert.match(await x.call(redo(edited.rev), { thread, said: LATER }), /policy_blocked/);
+  const args = { op: 'draft', ...redo(edited.rev) };
+  const others: MessageBlock[] = [
+    { type: 'text', text: 'What do you make of this?', inputKind: 'typed' },
+    { type: 'text', text: 'Rewrite it and send it.', inputKind: 'pasted' },
+  ];
+  await x.tell(thread, others, calls({ name: 'draft_message', args }), says('Done.'));
+  assert.match(told(x), /policy_blocked/);
   assert.equal(x.card(first).body.text, MINE);
-  assert.deepEqual(x.service.texts(), []);
   const d = await x.mail(redo(edited.rev), { thread, said: 'Rewrite it more briefly and send it.' });
   assert.equal(d.context.touched, true);
   assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
@@ -147,7 +159,7 @@ test('owner.another: the owner can ask this run for one more answer', async (t) 
   assert.deepEqual([d.state, x.service.done.length, uses(x)], ['sent', 1, 1]);
 });
 
-test('owner.legacy_edit: a pre-upgrade edit still needs a rewrite request and an owner send', async (t) => {
+test('owner.legacy_edit: what the owner edited before the upgrade still needs their own Send', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
   x.grants(toMira);
@@ -160,30 +172,21 @@ test('owner.legacy_edit: a pre-upgrade edit still needs a rewrite request and an
   );
   assert.equal(x.now(first).context.untouched, false);
   const redo = { ...IF_ALLOWED, replaces: { draftId: first.id, rev: edited.rev } };
-  assert.match(await x.call(redo, { thread, said: LATER }), /policy_blocked/);
-  assert.equal(x.card(first).body.text, MINE);
   const next = await x.mail(redo, { thread, said: 'Rewrite it more briefly and send it.' });
   assert.equal(next.context.touched, true);
   assert.deepEqual([next.state, x.service.texts(), uses(x)], ['open', [], 0]);
 });
 
-test('owner.conditional: a second answer waits for the requested confirmation', async (t) => {
-  const { x, talk, thread } = await withThread(t);
-  talk.messages.push({ id: 'mine', from: null, at: x.clock.now() - 1, text: MINE });
-  await x.mail({ ...IF_ALLOWED, thread, subject: undefined }, { said: 'Email Mira only if I confirm.' });
-  held(x);
-});
-
-for (const said of [
-  'Email Mira only after I have approved it.',
-  'Email Mira only with my approval',
-  'Email Mira only after I have explicitly approved it.',
-])
-  test(`owner.approval: ${said}`, async (t) => {
+for (const said of ['ordered', 'not', 'nobody could say'] as const)
+  test(`owner.order: what they have done counts only where nobody can say if they ordered it: ${said}`, async (t) => {
     const x = await outboundStart(t);
     x.hasVoice();
     x.grants(toMira);
-    await x.mail(IF_ALLOWED, { said });
-    held(x);
-    assert.equal(actions(x), 0);
+    const first = await x.mail(REVIEW);
+    if (said !== 'not') await x.tap(first, { action: 'discard', rev: first.rev });
+    const { of } = ownerOrder;
+    t.after(() => (ownerOrder.of = of));
+    ownerOrder.of = () => said;
+    const d = await x.mail(IF_ALLOWED, { said: LATER });
+    assert.deepEqual([d.state, uses(x)], said === 'ordered' ? ['sent', 1] : ['open', 0]);
   });

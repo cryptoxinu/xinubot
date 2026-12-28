@@ -3,8 +3,6 @@ import type { AccessManifest } from '../access/index.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
-import { usualParts } from '../reminders/dayparts.ts';
-import type { DayParts } from '../reminders/form.ts';
 import type { Tx } from '../store/index.ts';
 import type { Ask } from './asks.ts';
 import type { StoreAccess } from './facts.ts';
@@ -148,7 +146,6 @@ const floors = new Registry<string, Rule<FloorRule>>('floor');
 const stores = new Registry<string, StoreAccessRule>('reader of who has access');
 const places = new Registry<'folder', FolderPlace>('reader of the place of a folder');
 const audiences = new Registry<string, Rule<AudienceRule>>('audience of an effect');
-const invitations = new Registry<string, Rule<InvitedRule>>('event with guests');
 const manifests = new Registry<'manifest', AccessManifest>('manifest of full access');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
@@ -284,11 +281,6 @@ const botNames = new Registry<'names', NameOfBot>('names of bots');
 export const setBotNames = (fn: NameOfBot): void => botNames.add('names', fn);
 export const nameOfBot: NameOfBot = (t, bot) => botNames.get('names')?.(t, bot) ?? null;
 
-/** The hours of the owner's day, as they have set them. No module reads the row itself. */
-const dayParts = new Registry<'parts', () => DayParts>('hours of the day');
-export const setDayParts = (fn: () => DayParts): void => dayParts.add('parts', fn);
-export const partsOfDay = (): DayParts => (dayParts.get('parts') ?? usualParts)();
-
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers
  * one: without it nobody knows, and the effect asks.
@@ -307,24 +299,6 @@ export function registerAudience(tool: string, operation: string, fn: AudienceRu
   audiences.add(placeKey(rule), rule);
 }
 export const audienceRule = (w: Where): AudienceRule | undefined => matching(audiences, w)[0]?.fn;
-
-/** An event with guests, as an order of the owner is held against it (R-608, point 4). */
-export interface Invited {
-  title: string;
-  location: string;
-  notes: string;
-  /** By their addresses. */
-  guests: string[];
-  /** When it begins, in milliseconds. It ends when one does of which nobody has said how long it is. */
-  start: number;
-}
-/** Null: code cannot say in the owner's words all that would be done, so an order is none for it. */
-type InvitedRule = (target: JsonObject) => Invited | null;
-export function registerInvited(tool: string, operation: string, fn: InvitedRule): void {
-  const rule = { tool, operation, kind: null, fn };
-  invitations.add(placeKey(rule), rule);
-}
-export const invitedRule = (w: Where): InvitedRule | undefined => matching(invitations, w)[0]?.fn;
 
 /** L53. Without a manifest there is no full access: it is not offered, and what was signed covers nothing (R-196). */
 export const setAccessManifest = (m: AccessManifest): void => {

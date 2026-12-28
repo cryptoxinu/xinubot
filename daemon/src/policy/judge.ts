@@ -14,7 +14,6 @@ import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
-import { invitationOf, invitedBy } from './ordered-invitation.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
@@ -23,10 +22,6 @@ import type { Decision } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
-
-const INVITATION = 'floor.invitation';
-/** The owner has ordered this very act in their newest message. */
-const ORDER = 'order.owner';
 
 export interface Judged {
   decision: Decision;
@@ -70,18 +65,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c, access);
-  // The owner has told the bot in this very message to invite exactly these, so nothing asks whether they may be (R-608).
-  const mayInvite =
-    doubt === null &&
-    !tight.untrusted &&
-    floor.rules.some((r) => r.ruleId === INVITATION) &&
-    invitedBy(c) !== null;
-  const invitation = mayInvite && o.asIfOrdered !== true ? invitationOf(c) : null;
-  const isInvited = mayInvite && (o.asIfOrdered === true || invitation !== null);
-  const met = floor.rules.filter((r) => isMet(access, r.ruleId) || (isInvited && r.ruleId === INVITATION));
+  const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
-  const begun = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
-  const start = isInvited && begun !== null ? startOfOrder(begun) : begun;
+  const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
@@ -101,7 +87,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     tight.carries &&
     !onFloor &&
     isPromised(c, { ...start, tainted: tight.untrusted, conditions });
-  const order = invitation ?? (isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null);
+  const order = isHeldBack && o.asIfOrdered !== true ? orderOf(c) : null;
   const isAsTold = isHeldBack && (o.asIfOrdered === true || order !== null);
   const need: Need = {
     tainted: tight.untrusted,
@@ -134,7 +120,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
-    [ORDER, false, isAsTold || isInvited],
+    ['order.owner', false, isAsTold],
   ];
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
@@ -172,16 +158,6 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?
     outward: tight.outward,
   };
 }
-
-/**
- * An event of the owner's own goes unasked in the mode "ask" too, and with their word for it so does one with these guests.
- * Whatever else asks at this step still does: a calendar that others see, a day with many changes, and what they have
- * chosen to see first.
- */
-const startOfOrder = (start: ReturnType<typeof startOf>): ReturnType<typeof startOf> =>
-  start.rules.every((r) => r.ruleId === 'mode.ask')
-    ? { answer: 'allow', rules: [{ step: 5, ruleId: ORDER }] }
-    : start;
 
 /**
  * Whether something private asks here although nobody untrusted had a word (R-023). It does where a permission stands for

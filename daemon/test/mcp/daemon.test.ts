@@ -97,15 +97,13 @@ test('mcp.daemon: the owner adds a server with a key, a bot finds its tool and a
 
 test('mcp.daemon_ordered: what the owner says word for word goes by "Always", and a yes of the model alone does not', async (t) => {
   const web = await startFixtureWeb(t);
-  const channel = { type: 'string', default: 'C123' };
-  const inputSchema = { ...schema, properties: { ...schema.properties, channel_id: channel } };
   const s = fakeServer(web, {
-    tools: [{ name: 'make_task', description: 'Makes one', inputSchema }],
+    tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }],
   });
   // The id has the name in the configuration and the word of the owner.
   const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
   const made = [find('make a task'), make, says('It is made.')];
-  const turns = [...made, ...made, find('make a task'), make];
+  const turns = [...made, ...made, ...made];
   const questions: string[] = [];
   // It says yes to whatever it is asked about an order.
   const d = await wholeDaemon(
@@ -116,8 +114,7 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
       questions.push(asked);
       const message = [...asked.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
       const quoted = { act: 'Add', receivers: ['Tickets'], content: ['Red'] };
-      const noEvent = { begins: [], invites: '' };
-      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now', ...noEvent }));
+      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now' }));
     },
     { web },
   );
@@ -153,12 +150,6 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
   assert.deepEqual([s.calls.length, questions.length], [2, 2]);
   assert.match(cards().at(-1)?.body.rule ?? '', /tight\.disclosure/);
   assert.match(questions[1] ?? '', /<owner_said>\nid: \S+\nAdd Red to Tickets tomorrow\.\n<\/owner_said>/);
-
-  const directed = use('mcp:tickets-tickets:make_task', { title: 'Red', channel_id: 'C123' });
-  turns.push(find('make a task'), directed, says('It is made.'));
-  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets.'), 'needs_owner');
-  assert.equal(s.calls.length, 2);
-  assert.match(JSON.stringify(cards().at(-1)?.body), /C123/);
 });
 
 test('prefix.tokens: ten servers with sixty tools cost at most 150 tokens, and the next fifty nothing', async (t) => {

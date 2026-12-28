@@ -120,63 +120,6 @@ test('daemon.calendar_move: moving a meeting asks with before, after and who is 
   assert.equal(calendars.writes().filter((w) => w.status < 300).length, 1);
 });
 
-test('daemon.calendar_ordered: "put dinner with Sam in and invite him" is done as the owner has written it, and asks for anything else', async (t) => {
-  const x = await played(t);
-  const { d, calendars, next } = x;
-  await x.calendar('google', mia);
-  const SAM = 'sam@reed.example';
-  d.store.tx((tx) =>
-    d.host.port('people').ensure(tx, { space: 'personal' }, handleFrom(SAM), 'Sam Reed', 'owner'),
-  );
-  const date = Temporal.PlainDate.from(DAY).add({ days: 2 });
-  const day = date.toLocaleString('en', { weekday: 'long' });
-  const questions: string[] = [];
-  /** The model that reads the order says yes, with the words that are the truth of the first message. */
-  const reads = (notes?: string): Turn => {
-    const asked = x.heard();
-    questions.push(asked);
-    const message = [...asked.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
-    const content = ['dinner with Sam', ...(notes === undefined ? [] : [notes])];
-    const quoted = { act: 'Put', receivers: ['Sam'], content, time: 'now' };
-    const event = { begins: [`on ${day} at 7`], invites: 'invite him' };
-    return says(JSON.stringify({ ordered: true, message, ...quoted, ...event }));
-  };
-  function create(title: string, notes?: string): () => Turn {
-    const start = { at: `${date.toString()}T19:00` };
-    const fields = { title, start, attendees: ['Sam Reed'], ...(notes === undefined ? {} : { notes }) };
-    return () => use('calendar', 'create', fields);
-  }
-  next.push(create('Dinner with Sam'), reads, () => says('It is in, and Sam is invited.'));
-  const words = `Put dinner with Sam on ${day} at 7 and invite him`;
-  assert.equal(
-    await d.ask(await d.thread(), words),
-    'succeeded',
-    `${JSON.stringify(waiting(x))}\n${d.lines.slice(-8).join('')}`,
-  );
-  const { mails } = calendars.book(mia);
-  assert.deepEqual(mails, [{ to: SAM, about: 'Dinner with Sam', what: 'invited' }]);
-  assert.match(questions[0] ?? '', /<owner_said>\nid: \S+\nPut dinner with Sam/);
-  assert.ok(!(questions[0] ?? '').includes(SAM), 'the model learns no address');
-
-  next.push(create('dinner with Sam'), reads, () => says('Sam is invited.'));
-  const marked = words.replace('dinner with Sam', '“dinner with Sam”');
-  assert.equal(await d.ask(await d.thread(), marked), 'succeeded');
-  assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
-
-  const notes = 'Bring cake';
-  const readNote = (): Turn => reads(notes);
-  next.push(create('dinner with Sam', notes), readNote, () => says('Sam is invited.'));
-  const detailed = marked.replace('and invite', `with notes: “${notes}” and invite`);
-  assert.equal(await d.ask(await d.thread(), detailed), 'succeeded');
-  assert.deepEqual(mails.at(-1), { to: SAM, about: 'dinner with Sam', what: 'invited' });
-
-  // The same yes of the model, and the owner has not said that he is invited to it.
-  next.push(create('Dinner with Sam and the band'), reads);
-  assert.equal(await d.ask(await d.thread(), `${words}, and tell the band`), 'needs_owner');
-  assert.equal(waiting(x).length, 1);
-  assert.equal(mails.length, 3);
-});
-
 test('daemon.calendar_killed: killed right after the service took it, the next daemon finds the event and makes no other', async (t) => {
   const x = await played(t);
   const { d, calendars, next } = x;
@@ -716,38 +659,6 @@ test('daemon.calendar_suite: beside a mail that works a calendar is added, and a
   assert.equal(await d.ask(await d.thread(), 'When is the theatre, and where are the tickets?'), 'succeeded');
   const all = d.script.seen.map(textOf).join('\n');
   assert.ok(all.includes('Theatre') && all.includes('drawer'), x.heard());
-});
-
-test('daemon.calendar_ordered: both names in an invitation count as guests', async (t) => {
-  const x = await played(t);
-  const { d, calendars, next } = x;
-  await x.calendar('google', mia);
-  d.store.tx((tx) => {
-    const people = d.host.port('people');
-    people.ensure(tx, { space: 'personal' }, handleFrom('tom@reed.example'), 'Tom Reed', 'owner');
-    people.ensure(tx, { space: 'personal' }, handleFrom('anna@holt.example'), 'Anna Holt', 'owner');
-  });
-  const date = Temporal.PlainDate.from(DAY).add({ days: 2 });
-  const day = date.toLocaleString('en', { weekday: 'long' });
-  next.push(
-    () =>
-      use('calendar', 'create', {
-        title: 'Dinner',
-        start: { at: `${date.toString()}T19:00` },
-        attendees: ['Tom Reed'],
-        notes: 'Anna',
-      }),
-    () => {
-      const message = [...x.heard().matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
-      const quoted = { act: 'Invite', receivers: ['Tom'], content: ['dinner', 'Anna'], time: 'now' };
-      const event = { begins: [`on ${day} at 7`], invites: 'Invite Tom' };
-      return says(JSON.stringify({ ordered: true, message, ...quoted, ...event }));
-    },
-    () => says('Done.'),
-  );
-  assert.equal(await d.ask(await d.thread(), `Invite Tom and Anna to dinner on ${day} at 7.`), 'needs_owner');
-  assert.equal(waiting(x).length, 1);
-  assert.deepEqual([calendars.writes(), calendars.book(mia).mails], [[], []]);
 });
 
 // The first read after the write takes the whole retry window on the daemon's clock.

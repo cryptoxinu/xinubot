@@ -104,9 +104,6 @@ export interface OrderRead {
   time: 'now' | 'not_now';
   /** Set by the code alone, where the order names several things: which of them this act is. */
   part?: string;
-  /** Of an event: the words that say when it is, in their order, and those that say that somebody is invited to it. */
-  begins?: string[];
-  invites?: string;
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */

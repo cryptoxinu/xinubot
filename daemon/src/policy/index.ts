@@ -29,7 +29,6 @@ export {
   registerFolderPlace,
   registerGrantLimit,
   registerHelperGated,
-  registerInvited,
   registerRepliedTo,
   registerServerTools,
   registerStoreAccess,

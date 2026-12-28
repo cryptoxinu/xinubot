@@ -1,8 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
-import { wishOf } from './asked.ts';
-import { ownerWords } from './relations.ts';
 import type { ThreadRef } from './types.ts';
 
 /*
@@ -20,13 +18,11 @@ export function openedFor(t: Tx, threadId: string, ref: ThreadRef, now: number):
  * In the transaction that opens another chat of the same work: a helper, a hand-off, a routine, a talk that goes on
  * elsewhere. Both go along, or the work would be free there of what the owner has asked for here.
  */
-export function goesOnThere(t: Tx, threadId: string, from: string | null, now: number, runId?: string): void {
+export function goesOnThere(t: Tx, threadId: string, from: string | null, now: number): void {
   if (from === null) return;
   const ref = repliesTo(t, from);
   if (ref !== null) writeMeta(t, `reply_to:${threadId}`, { ...ref }, now);
-  // A hand-off starts its own root run. Pass on a review request even before there is a draft or a reply ref.
-  const held = runId !== undefined && wishOf(ownerWords(t, runId), [], true).isHeld;
-  if (held || isSeenFirst(t, from)) writeMeta(t, `see_first:${threadId}`, true, now);
+  if (isSeenFirst(t, from)) writeMeta(t, `see_first:${threadId}`, true, now);
 }
 export const repliesTo = (r: Reader, threadId: string): ThreadRef | null =>
   readMeta<ThreadRef | null>(r, `reply_to:${threadId}`, null);

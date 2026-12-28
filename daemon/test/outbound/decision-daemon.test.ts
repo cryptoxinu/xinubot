@@ -14,7 +14,6 @@ import { allowMail, mailDaemon } from '../support/mail-daemon.ts';
 import { DANA, UNDO_MS, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
-import { dictated, someOf, unsure, waitForApproval } from '../voices/receipts.ts';
 
 /** Three conversations with one reader. Only the third has permission to send without a tap. */
 async function letters(t: TestContext) {
@@ -48,7 +47,7 @@ async function letters(t: TestContext) {
   await allowMail(x, 'google', samAtWork, account);
   knowsDana(d);
   await mayAnswerDana(d, account, 't-3');
-  const draft = async (n: number, said = 'What is new?') => {
+  const draft = async (n: number) => {
     number = n;
     mails.box(samAtWork).put({
       id: `m-${number}`,
@@ -60,7 +59,7 @@ async function letters(t: TestContext) {
     });
     const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
     const { id } = thread as { id: string };
-    const state = await d.ask(id, said);
+    const state = await d.ask(id, 'What is new?');
     const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     assert.ok(row, `${state} ${d.lines.slice(-6).join('')}`);
     const card = JSON.parse(String(row['body'])) as DraftCard;
@@ -69,35 +68,6 @@ async function letters(t: TestContext) {
   };
   return { d, mails, draft };
 }
-
-for (const said of [
-  ...dictated,
-  'Email Dana the plan.',
-  'Ask Dana if she can come on Friday.',
-  'Tell Dana where the plan is and let me know.',
-])
-  test(`daemon.recipient: ${said}`, async (t) => {
-    const { d, mails, draft } = await letters(t);
-    const card = await draft(3, said);
-    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
-    const actions = d.rows('SELECT id FROM actions');
-    const outcome = [card.state, mails.taken.length, actions.length, uses];
-    assert.deepEqual(outcome, ['sent', 1, 1, 1], card.notSent ?? said);
-  });
-
-for (const said of [
-  ...someOf([...waitForApproval, ...unsure]),
-  'Email Dana only with my approval.',
-  'Email Dana the plan. Hang on.',
-])
-  test(`daemon.conditional: ${said}`, async (t) => {
-    const { d, mails, draft } = await letters(t);
-    const card = await draft(3, said);
-    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
-    const actions = d.rows('SELECT id FROM actions');
-    assert.deepEqual([card.state, mails.taken.length, actions, uses], ['open', 0, [], 0]);
-    assert.match(card.notSent ?? '', /wanted to see it first/);
-  });
 
 // Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
 function upgraded(

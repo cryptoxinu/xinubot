@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 const LONG_QUOTE_WORDS = 12;
 /** Where a mail begins that was forwarded in what somebody typed. */
 export const FORWARDED =
-  /^[ \t]*(?:-{2,} ?(?:forwarded message|original message|weitergeleitete nachricht|mensaje reenviado)\b.*|begin forwarded message:.*|on .{6,120} wrote:|(?:from|von|de): .+\n(?:.*\n){0,3}?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|para|asunto): .+)/imu;
+  /^[ \t]*(?:-{2,} ?(?:forwarded message|original message|weitergeleitete nachricht|mensaje reenviado)\b.*|begin forwarded message:.*|on .{6,120}(?:\n.{0,120})? wrote:|(?:from|von|de): .+\n(?:.*\n){0,3}?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|para|asunto): .+)/imu;
 
 const blanked = (text: string, start: number, end: number): string =>
   text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, ' ') + text.slice(end);

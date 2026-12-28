@@ -101,8 +101,11 @@ type Kept = { code: ErrorCode; why: string };
 /** What the card says of those of them that nothing else on it shows. */
 const THEIRS: Readonly<Partial<Record<string, string>>> = {
   see_first: 'You wanted to see it first.',
+  not_ordered: 'You have not asked for it to go now.',
+  shown: 'It was written for you to look at.',
   edited: 'You have changed this one on its card, so it is yours to send.',
-  put_away: 'You put away, changed or stopped an earlier one like it, so this one is yours to send.',
+  put_away:
+    'You put away, changed or stopped an earlier one like it, so this one is yours to send. Once you have, the next may go by itself.',
   after_own: 'The last message there is from you already.',
 } satisfies Partial<Record<Theirs, string>>;
 const heldAs = ({ code, why }: Kept): Came => {

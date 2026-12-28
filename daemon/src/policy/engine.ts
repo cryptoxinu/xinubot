@@ -19,7 +19,6 @@ import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import type { OrderAsked, ReadOrder } from './order-reader.ts';
-import { invitationAsked, invitedBy } from './ordered-invitation.ts';
 import { mayBeOrdered } from './ordered-share.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
@@ -134,7 +133,8 @@ export class StoredPolicy implements Policy {
   #questionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): OrderAsked | null {
     const { clock, dataRoot } = this.#o;
     const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
-    const found = invitedBy(c) !== null ? invitationAsked(c) : takesPrivate(c) ? mayBeOrdered(c) : null;
+    if (!takesPrivate(c)) return null;
+    const found = mayBeOrdered(c);
     if (found === null || judge(c, { dataRoot, grant: undefined }).decision.answer !== 'ask') return null;
     if (judge(c, { dataRoot, grant: undefined, asIfOrdered: true }).decision.answer !== 'allow') return null;
     const { id: runId, bot, space, threadId } = c.run;

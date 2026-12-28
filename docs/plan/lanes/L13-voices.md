@@ -216,26 +216,29 @@ are registered in `wire`; `work` runs rule 35. While either is off `draft_messag
 
 ### When the owner intervenes before a send without a tap (1425, rules 31 and 32)
 
-Every automatic send uses `draft_message.draft` with `send_if_allowed`. A routine, a trigger, a helper and a handoff use
+Every automatic send uses `draft_message.draft` with `send_if_allowed`. No code reads here what the owner wants (1740). A routine, a trigger, a helper and a handoff use
 the same two checks as a chat. The daemon checks the draft before asking the service, after its answers and again inside
-dispatch. The table gives the result for a later attempt with no new request. Each column runs under both authorities in
+dispatch. The table gives the result for a later attempt. Each column runs under both authorities in
 `outbound/owner-acts`. A held draft stays on the card and consumes no permission.
 
-| Authority | Discarded | Edited | Already answered | Asked to see it | Stopped work | Permission withdrawn |
-|---|---|---|---|---|---|---|
-| Signed grant, including unattended work | Hold | Hold | Hold | Hold | Hold | This grant cannot send |
-| Signed `run_everything`, attended owner work with no outside input | Hold | Hold | Hold | Hold | Hold | This mode cannot send |
+| Authority | Discarded | Edited | Already answered, and no word of the owner in this work | Stopped work | Permission withdrawn |
+|---|---|---|---|---|---|
+| Signed grant, including unattended work | Hold | Hold | Hold | Hold | This grant cannot send |
+| Signed `run_everything`, attended owner work with no outside input | Hold | Hold | Hold | Hold | This mode cannot send |
 
 Full access alone does not send. A reply chat opened for a draft always shows it first. A connector can ask on every
 message, as Telegram does. An owner's signed Send, Undo, Send now and the handoff to a messaging app follow their own
 rules above.
 
-- A discard, edit, request to see it first or stop follows the conversation, intent and recipients across runs. The
-  event number in `drafts.context.acted` orders that decision against later typed or spoken requests from the owner's
-  device. A bare “send it” applies only in the same chat. Unclear requests leave the card for the owner.
-- The bot needs a fresh request for new wording to replace a touched draft. Even then the owner sends that revision.
-  If the last message is the owner's, a second answer needs a request in this run. A newer message during drafting
-  still requires a look.
+- A discard, edit or stop follows the conversation, intent and recipients across runs. The event number in
+  `drafts.context.acted` orders it against the owner's own sends. Only such a send ends the hold; no wording does.
+- A bot may put a new text in the place of a touched draft once the owner has spoken in this run. Even then the owner sends
+  that revision. A draft that was written to be looked at goes by a permission only after the owner has spoken since. In
+  both cases their message counts only when it holds nothing but their own words: what is pasted, quoted, forwarded or
+  attached speaks for nobody (R-700, `ownWords`). A newer message during drafting still requires a look.
+- Whether the owner has ordered this send is asked of one port, `ownerOrder` in `voices/owner-acts.ts`. It answers
+  "ordered", "not" or "nobody could say". Until the reader of orders is connected it gives the last answer, and the rules
+  above hold.
 - A telling word can concern health, family, money, relationships, loss, law, work, beliefs, home, places or dates.
   `voices/telling.ts` lists the words and stems in English, German and Spanish. Names, figures and addresses are
   checked separately. Other supported languages use shared uncommon words. This comparison cannot detect every
