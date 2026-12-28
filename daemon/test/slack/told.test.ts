@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { DigestCard } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
@@ -8,9 +8,9 @@ import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
 
-test('digest.told: a run that ends without its card has told nothing, and the next one is given the same again', async (t) => {
+async function digestRun(t: TestContext) {
   const x = await slackDaemon(t);
-  const { d, there, account, next } = x;
+  const { d } = x;
   const app = automationApp(d.phone);
   const made = await app.put(
     automation({
@@ -38,6 +38,11 @@ test('digest.told: a run that ends without its card has told nothing, and the ne
       return slackCall('history', { digest: id }).events;
     },
   };
+  return { ...x, gathers, reads };
+}
+
+test('digest.told: a run that ends without its card has told nothing, and the next one is given the same again', async (t) => {
+  const { d, there, account, next, gathers, reads } = await digestRun(t);
   const said = there.say('C0TEAM', DANA, '<@U0SAM>, where is the key?');
   // It reads all of it, and says to nobody what stands there.
   next.push(reads, says('Dana asks where the key is.'));
@@ -69,6 +74,46 @@ test('digest.told: a run that ends without its card has told nothing, and the ne
   // Told, so there is nothing to do, and no model is asked.
   const asked = d.script.seen.length;
   assert.equal(await gathers(), 'gated_out');
+  assert.equal(d.script.seen.length, asked);
+});
+
+test('digest.departure: settling the delivered card cannot carry a former room across a rejoin', async (t) => {
+  const { d, there, account, next, gathers, reads } = await digestRun(t);
+  const room = there.rooms.get('C0TEAM') ?? assert.fail();
+  there.say('C0TEAM', DANA, '<@U0SAM> Former room');
+  const direct = there.say('D0DANA', DANA, 'Still here');
+  const ref = `${account}/D0DANA/${direct.ts}`;
+  next.push(
+    {
+      get events() {
+        room.members = [DANA];
+        return reads.events;
+      },
+    },
+    call('send_card', {
+      ...{ op: 'digest', title: 'From Slack', range: { from: 1, to: 2 }, leftOut: 0 },
+      items: [
+        {
+          ...{ title: 'Dana wrote', summary: 'Still here', asksOwner: true },
+          ...{ source: { kind: 'slack', ref }, actions: ['open', 'dismiss'] },
+        },
+      ],
+    }),
+    says('Done.'),
+  );
+  assert.equal(await gathers(), 'done', d.lines.slice(-8).join(''));
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  assert.equal(cards.length, 1);
+  const card = JSON.parse(String(cards[0]?.['body'])) as DigestCard;
+  assert.ok(card.items.some((i) => i.source.ref === ref));
+  assert.match(JSON.stringify(card), /Could not be read: C0TEAM/);
+  assert.doesNotMatch(JSON.stringify(card), /Former room/);
+
+  there.say('C0TEAM', DANA, 'While away');
+  await d.waited(1000);
+  room.members.push(OWNER);
+  const asked = d.script.seen.length;
+  assert.equal(await gathers(), 'gated_out', 'the first gate back has nothing new');
   assert.equal(d.script.seen.length, asked);
 });
 

@@ -462,3 +462,49 @@ test('slack.rejoin: a named watch forgets the old opening when membership ends',
   const next = x.there.say('C0TEAM', DANA, 'Welcome back');
   assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
 });
+
+test('slack.rejoin_refused: a refusal after departure cannot restore a named watch position', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'channel', op: 'equals', value: 'C0TEAM' }]);
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  assert.deepEqual(await w.look(), []);
+  x.there.say('C0TEAM', DANA, 'While away');
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+  assert.deepEqual(await w.look(), []);
+  x.there.say('C0TEAM', DANA, 'Still away');
+  room.members.push(OWNER);
+  assert.deepEqual(await w.look(), []);
+  const next = x.there.say('C0TEAM', DANA, 'Welcome back');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+});
+
+test('slack.competing_roots: a busy DM leaves a turn for interrupted replies and new posts', async (t) => {
+  const { x, account, w } = await ready(t);
+  const threads = (id: string, count: number) =>
+    Array.from({ length: count }, () => {
+      const root = x.there.say(id, OWNER, 'Question');
+      const reply = x.there.say(id, DANA, 'Answer', { thread: root.ts });
+      return `slack:${account}:${id}:${reply.ts}`;
+    });
+  const look = async () => {
+    const before = x.there.asked.length;
+    const keys = await w.look();
+    const calls = x.there.asked.slice(before);
+    for (const method of ['conversations.history', 'conversations.replies'])
+      assert.ok(calls.filter((a) => a.method === method).length <= 50, method);
+    return keys;
+  };
+  const team = threads('C0TEAM', 51);
+  assert.equal((await look()).length, 50);
+  const expected = [...team];
+  for (let n = 0; n < 3; n += 1) {
+    expected.push(...threads('D0DANA', 50));
+    const post = `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, 'Update').ts}`;
+    expected.push(post);
+    assert.ok((await look()).includes(post));
+  }
+  const seen = new Set(w.got.map((f) => f.key));
+  assert.ok(team.every((key) => seen.has(key)), 'the interrupted reply must not wait for the DM to go quiet');
+  for (let n = 0; n < 3; n += 1) await look();
+  assert.deepEqual(w.got.map((f) => f.key).sort(), expected.sort());
+});
