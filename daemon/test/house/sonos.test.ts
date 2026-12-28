@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { validateHouseActAnswer, validateHouseActOutcome } from '@xinu/proto/validators';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
 import { ConnectionError } from '../../src/connections/oauth.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -337,6 +338,44 @@ for (const keepsGroup of [false, true])
       );
     }
   });
+
+for (const value of ['playing', 'radio', 'next'])
+  test(`house.sonos.unreadable: a blank volume cannot start ${value}`, async (t) => {
+    for (const blank of ['', '  ']) {
+      const h = rooms(t);
+      h.home.keepsGroup = true;
+      h.home.joins(h.bath, h.kitchen);
+      h.bath.volume = 90;
+      const answer = h.home.answer.bind(h.home);
+      h.home.answer = (ref, action, body) => {
+        const told = answer(ref, action, body);
+        if (ref === h.bath.ref && action === 'GetVolume')
+          told.body = told.body.replace('>90</CurrentVolume>', `>${blank}</CurrentVolume>`);
+        return told;
+      };
+      const done = await h.act(h.kitchen, value);
+      assert.deepEqual([done.result, done.words], ['refused', notTurnedDown([], ['Bath speaker'])]);
+      assert.deepEqual([...acts(h.kitchen), ...acts(h.bath)], []);
+    }
+  });
+
+test('house.sonos.long_names: a whole group can hear why nothing started', () => {
+  const names = Array.from({ length: MOST_SPEAKERS }, (_, i) => `Room ${i} ${'🔈'.repeat(56)}`);
+  for (const split of [0, 16, 32]) {
+    const words = notTurnedDown(names.slice(0, split), names.slice(split));
+    const outcome = { part: 'prt_01JZ0000000000000000000000', result: 'refused', words, at: 1 };
+    assert.ok(validateHouseActOutcome(outcome));
+    assert.ok(validateHouseActAnswer({ outcomes: [outcome], words }));
+    assert.ok(words.includes(names[0] ?? 'missing'));
+    assert.ok(words.endsWith('So I started nothing.'));
+    if (split > 0) assert.ok(words.includes('too loud'));
+    if (split < names.length) assert.ok(words.includes('did not say how loud'));
+    if (split === 16) {
+      assert.ok(words.includes(names[16] ?? 'missing'));
+      assert.equal(words.match(/15 more/g)?.length, 2);
+    } else assert.ok(words.includes('31 more'));
+  }
+});
 
 test('house.sonos.group: when one that plays along stays loud or says nothing, nothing begins and they hear why', async (t) => {
   for (const [how, words] of [
