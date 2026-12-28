@@ -468,7 +468,9 @@ for (const delay of ['429', 'deadline']) {
     await until('the interrupted check', () =>
       rows().some((o) => o['unknown_since'] !== null || o['state'] === 'gated_out'),
     );
-    await d.waited(MINUTE + 1000);
+    assert.equal(rows()[0]?.['state'], 'gated_out');
+    // Only a rate limit outlasts the split. Advancing time during the immediate retry would expire it too.
+    if (delay === '429') await d.waited(MINUTE + 1000);
     await until('the recovered mention', () => rows().some((o) => o['state'] === 'done'));
     assert.deepEqual(
       rows().map((o) => [o['trigger_key'], o['state'], o['run_id'] !== null, o['folded_into']]),
