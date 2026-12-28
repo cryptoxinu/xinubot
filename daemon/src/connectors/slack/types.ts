@@ -7,6 +7,7 @@ export interface SlackConfig {
   ownerUserId?: string;
   /** `https://<workspace>.slack.com`, for the links that the owner opens. */
   url?: string;
+  reopened?: Record<string, number>;
   conversations?: { id: string; access: 'none' | 'write'; epoch?: number }[];
 }
 export type Access = 'none' | 'read' | 'write';

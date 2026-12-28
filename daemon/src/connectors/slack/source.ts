@@ -18,7 +18,7 @@ import {
   filterOf,
   matches,
 } from '../shared/message-source.ts';
-import { accessOf, startsWork } from './access.ts';
+import { accessOf, configOf, startsWork } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
@@ -31,6 +31,7 @@ import {
   compareTs,
   isConversation,
   isTs,
+  newestOf,
   oldestOf,
   tsAt,
 } from './types.ts';
@@ -66,6 +67,7 @@ interface State extends Armed {
   /** Which conversation is the first of the next look. */
   turn: number;
   incomplete?: boolean;
+  refused?: string[];
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
   older?: Record<string, Older>;
 }
@@ -177,6 +179,8 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const looked: Record<string, number> = {};
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
+    const refused = new Set<string>();
+    const names = new Map<string, string>();
     const missed: { name: string; range: Range }[] = [];
     let { turn } = known;
     let incomplete = false;
@@ -188,7 +192,19 @@ export class SlackSource implements TriggerSource<ByMessage> {
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
         const since = known.looked === undefined ? atOf(known.began) : clock.now();
-        for (const { id } of all) looked[id] ??= known.looked?.[id] ?? since;
+        const here = new Set(all.map((of) => of.id));
+        if (!incomplete) for (const id of Object.keys(places)) if (!here.has(id)) delete places[id];
+        for (const of of all) {
+          const { id } = of;
+          names.set(id, of.name);
+          if (known.refused?.includes(id)) refused.add(id);
+          looked[id] = known.looked?.[id] ?? since;
+          const start = known.looked === undefined || of.kind === 'dm' ? known.began : tsAt(since);
+          const opened = configOf(a).reopened?.[id];
+          const last = places[id] ?? start;
+          places[id] = opened === undefined ? last : newestOf(last, tsAt(opened));
+          if (opened !== undefined && atOf(older.get(id)?.since ?? places[id]) < opened) older.delete(id);
+        }
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
         for (const of of some) {
@@ -198,6 +214,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
             const news = await newsOf(slack, c, a, of, {
               ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
             });
+            refused.delete(of.id);
             for (const m of news.messages) if (!m.isOwn) found.push({ of, m });
             if (compareTs(news.from, afterTs) > 0)
               missed.push({ name: of.name, range: { afterTs, untilTs: news.from } });
@@ -226,12 +243,15 @@ export class SlackSource implements TriggerSource<ByMessage> {
             // What was read so far counts, and the next look begins with this one.
             if (e instanceof SlackBusy && turn !== known.turn) break;
             if (!isShut) throw e;
+            refused.add(of.id);
+            turn += 1;
+            continue;
           }
           looked[of.id] = at;
           turn += 1;
         }
         if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
-        await this.#goBack(c, a, all, older, found);
+        await this.#goBack(c, a, all, older, found, refused);
       },
       { signal, signIn },
     );
@@ -239,7 +259,11 @@ export class SlackSource implements TriggerSource<ByMessage> {
       mustBeSignIn(r, a, signIn);
       // It was switched off while Slack was asked, and maybe on again.
       if (startsWork(r, a.id)?.id !== activation.id) return null;
-      return found
+      const live = findRow(r, a.id);
+      if (live === null) return null;
+      const unique = new Map(found.map((f) => [keyOf(a.id, f.of.id, f.m.ts), f]));
+      return [...unique.values()]
+        .filter(({ of, m }) => accessOf(r, live, of.id) !== 'none' && m.at >= (configOf(live).reopened?.[of.id] ?? 0))
         .toSorted((x, y) => compareTs(x.m.ts, y.m.ts))
         .map(({ of, m }) => ({ of, m, item: this.#itemOf(r, a, of, m) }))
         .filter(({ of, item }) => matches(inFilter(filter, of), item.facts, false))
@@ -247,7 +271,9 @@ export class SlackSource implements TriggerSource<ByMessage> {
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);
-    return { firings, state: { ...known, places, looked, turn, incomplete, older: Object.fromEntries(older) } };
+    const newly = [...refused].filter((id) => !known.refused?.includes(id));
+    if (newly.length > 0) this.#tell(a, `Slack could not read ${newly.map((id) => names.get(id) ?? id).join(', ')}. Other conversations are still checked.`);
+    return { firings, state: { ...known, places, looked, turn, incomplete, refused: [...refused], older: Object.fromEntries(older) } };
   }
   /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
   async #goBack(
@@ -256,6 +282,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     all: readonly Conversation[],
     older: Map<string, Older>,
     found: { of: Conversation; m: Read }[],
+    refused: Set<string>,
   ): Promise<void> {
     const there = new Map(all.map((of) => [of.id, of]));
     for (const id of [...older.keys()]) if (!there.has(id)) older.delete(id);
@@ -264,7 +291,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
         .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
         .flatMap(([id, x]) => {
           const of = there.get(id);
-          return of === undefined || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
+          return of === undefined || refused.has(id) || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
         });
       if (first === undefined) return;
       const { of, since, round } = first;
@@ -279,7 +306,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
         // The place stays, and the next look goes on from there.
         if (e instanceof SlackBusy) return;
         if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
-        older.set(of.id, { since });
+        refused.add(of.id);
       }
     }
   }
@@ -322,7 +349,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     return {
       keys: keys.filter((k) => {
         const n = namedIn(k);
-        return n?.account === account && atOf(n.ts) >= activation.at && accessOf(r, a, n.channel) !== 'none';
+        return n?.account === account && atOf(n.ts) >= Math.max(activation.at, configOf(a).reopened?.[n.channel] ?? 0) && accessOf(r, a, n.channel) !== 'none';
       }),
     };
   }
@@ -359,13 +386,16 @@ export class SlackSource implements TriggerSource<ByMessage> {
       const { from, to } = timesOf(range);
       return `“${name}” from ${timeText(from)} to ${timeText(to)}`;
     });
+    this.#tell(a, `More was written in Slack than could be looked at, so these times started no work: ${lines.join('; ')}. The messages are in Slack as always.`);
+  }
+  #tell(a: Account, text: string): void {
     this.#p.store().tx((t) => {
       const threadId = noticeThread(t, [a.space]);
       if (threadId === null || findRow(t, a.id) === null) return;
       putNotice(t, {
         ...{ code: 'slack_gap', threadId },
-        text: `More was written in Slack than could be looked at, so these times started no work: ${lines.join('; ')}. The messages are in Slack as always.`,
-        labels: { spaces: [a.space], private: true, untrusted: false, privateSources: [a.id] },
+        text,
+        labels: { spaces: [a.space], private: true, untrusted: true, privateSources: [a.id] },
       });
     });
   }

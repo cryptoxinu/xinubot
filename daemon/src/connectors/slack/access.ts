@@ -36,7 +36,9 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
     access === 'read'
       ? []
       : [{ id: conversation, access, ...(access === 'write' ? { epoch: epochOf(t) } : {}) }];
-  changeRow(t, clock, account, { config: { conversations: [...others, ...mine] } });
+  const opened = accessOf(t, a, conversation) === 'none'
+    ? { reopened: { ...configOf(a).reopened, [conversation]: clock.now() } } : {};
+  changeRow(t, clock, account, { config: { conversations: [...others, ...mine], ...opened } });
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
 export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: string) => boolean): void {
@@ -51,7 +53,7 @@ export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: stri
 /** The account may be somebody else's now, so nothing that was signed for it holds. */
 export function endAll(t: Tx, clock: Clock, account: string): void {
   dropSettings(t, settingKeysOf(t, slackKey(account)));
-  if (findRow(t, account) !== null) changeRow(t, clock, account, { config: { conversations: [] } });
+  if (findRow(t, account) !== null) changeRow(t, clock, account, { config: { conversations: [], reopened: {} } });
 }
 
 /** Whether the owner has signed that a new message there may start work, by the one signature that counts now. */

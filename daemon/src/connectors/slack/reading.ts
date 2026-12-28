@@ -54,18 +54,22 @@ export async function newsOf(
   const raw: RawMessage[] = [];
   let [cursor, back] = ['', untilTs ?? tsAt(how.now)];
   let isWhole: boolean;
+  let ceiling = untilTs;
   for (let n = 1; ; n += 1) {
     const page = await slack.api.read(
       ...([c, a.id, 'conversations.history'] as const),
       {
         ...{ channel: of.id, oldest, limit: PAGE, inclusive: 'true' },
-        // Slack's clock and ours differ, so without an end nothing is said about one.
-        ...(untilTs === null ? {} : { latest: untilTs }),
+        ...(ceiling === null ? {} : { latest: ceiling }),
         ...(cursor === '' ? {} : { cursor }),
       },
       wait,
     );
     const got = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
+    // Later pages can describe newer replies, but cannot show newer top-level posts. Freeze the
+    // snapshot before following the cursor. Never advance to the local clock without a message.
+    if (n === 1 && untilTs === null && textIn(objectIn(page, 'response_metadata'), 'next_cursor') !== '')
+      ceiling = got.map((m) => textIn(m, 'ts')).reduce(newestOf, tsAt(how.now));
     raw.push(...got);
     const next = textIn(objectIn(page, 'response_metadata'), 'next_cursor');
     const last = got.at(-1);
@@ -76,7 +80,7 @@ export async function newsOf(
     cursor = next;
   }
   const times = raw.flatMap((m) => [textIn(m, 'ts'), textIn(m, 'latest_reply')].filter(isTs));
-  const upto = untilTs ?? times.reduce(newestOf, afterTs);
+  const upto = untilTs ?? times.filter((ts) => ceiling === null || compareTs(ts, ceiling) <= 0).reduce(newestOf, afterTs);
   const threadsFrom = isWhole || compareTs(back, floor) <= 0 ? null : back;
   // The last one that was read is told again with the rest that lies before it, so it counts there alone.
   const from = isWhole || compareTs(back, afterTs) <= 0 ? afterTs : back;
@@ -102,7 +106,7 @@ export async function newsOf(
   const threads = new Map<string, Read[]>();
   for (const { ts, all } of began) {
     const news = all.filter((x) => x.ts !== ts && isNew(x.ts));
-    if (news.length > 0 || isNew(ts)) threads.set(ts, all);
+    if (news.length > 0 || isNew(ts)) threads.set(ts, all.filter((x) => compareTs(x.ts, end) <= 0));
     for (const x of news) found.set(x.ts, x);
   }
   return {
