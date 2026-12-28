@@ -133,10 +133,9 @@ test('bot.said_picture: work that no message of the owner began changes no pictu
   const { ref } = await app.put(automation({ prompt: 'Look at the shop.', why: WHY, tools: ['bot_admin'] }));
   await app.enable(ref);
   await app.run('shop');
-  await until(
-    'it is over',
-    () => d.rows("SELECT id FROM runs WHERE automation = 'shop' AND state = 'succeeded'").length === 1,
-  );
+  const state = () => d.rows("SELECT state FROM runs WHERE automation = 'shop'")[0]?.['state'];
+  await until('it is over', () => ![undefined, 'queued', 'running'].includes(state() as string | undefined));
+  assert.equal(state(), 'nothing_to_do', 'it waits for nobody and has nothing to tell');
   assert.deepEqual(look(), now);
   assert.match(results(), /no message of the owner began this work/);
   assert.equal(lines().length, 1, 'only of the picture that the owner chose');

@@ -231,7 +231,7 @@ test('bot.right_said: what the owner lets a bot do is one sheet with exactly tha
   assert.match(sheet?.diff ?? '', /calendar/);
   assert.doesNotMatch(sheet?.diff ?? '', /Postmaster/);
   const card = b.cards('proposal').find((c) => c.body['proposalId'] === pendingId);
-  assert.match(String(card?.body['oneLine']), /^A text from outside was read before this/);
+  assert.match(card?.body['oneLine'] as string, /^A text from outside was read before this/);
   // Nothing holds before the owner signs it.
   assert.deepEqual(rights()?.allow ?? [], allow);
   await b.sign(pendingId);

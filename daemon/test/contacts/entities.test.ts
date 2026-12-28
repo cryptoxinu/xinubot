@@ -127,8 +127,8 @@ test('entities.addresses: each says where it comes from, and one that has left t
   const told = async () => {
     const [kim] = (await list({ q: 'kim' }))['people'] as JsonObject[];
     return (kim?.['handles'] as JsonObject[])
-      .map((h) => [h['value'], h['from'], h['old']])
-      .sort(([a], [b]) => String(a).localeCompare(String(b)));
+      .sort((a, b) => (a['value'] as string).localeCompare(b['value'] as string))
+      .map((h) => [h['value'], h['from'], h['old']]);
   };
   const met = x.tx((tx) => people.ensure(tx, BOOK, handleFrom('a@post.example'), 'Kim', 'untrusted'));
   const id = met?.entityId ?? assert.fail('this is the owner');
