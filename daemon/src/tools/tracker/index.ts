@@ -302,7 +302,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
       // A sum tells something of every row in it, and not only of those on this page.
-      const every = keeper === null || keeper.adds(slug).length === 0 ? null : got.every();
+      const isSeen = (f: string): boolean => wanted === undefined || wanted.includes(f);
+      const added =
+        keeper?.adds(slug) ?? fields.flatMap((f) => (f.type === 'money' && isSeen(f.name) ? [f.name] : []));
+      const every = added.length === 0 || (keeper === null && got.total === 0) ? null : got.every();
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
@@ -325,14 +328,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
           ...(got.total === 0 || toShow === undefined ? {} : { toShow }),
-          ...(keeper === null || every === null
+          ...(every === null
             ? {}
-            : sumsOf(
-                r,
-                keeper,
-                slug,
-                every.map((x) => x.data),
-              )),
+            : sumsOf(r, every, {
+                ...{ keeper, fields: added },
+                mayBeDouble: new Set(isReceipts(c) ? extrasIn(every).map((x) => x.id) : []),
+              })),
         },
         every === null ? got.labels : labelsOfRows(r, c, every),
       );
@@ -796,7 +797,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             includeDraft: { type: 'boolean', description: 'also what the owner has not approved' },
             ids: {
               ...(list(TEXT, MOST_IDS) as JsonObject),
-              description: 'only these rows: code adds up the ones that you choose',
+              description: 'only these rows. Each query has the sums of all rows that fit, made by code',
             },
             ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
           },
