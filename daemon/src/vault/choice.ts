@@ -22,7 +22,7 @@ import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
-import { chosenSince, tellRenewed } from './restore.ts';
+import { type Code, DEVICE_GONE, RENEWED, chosenSince, tellEnded } from './restore.ts';
 import { vaultChanged } from './visibility.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
@@ -56,35 +56,61 @@ export function choiceOf(r: Reader, row: Row): VaultChoice {
 }
 
 /**
- * "Always" that was signed for another version than the one in force counts as "Ask me". A row that still says "Always"
- * would keep that from the owner, so it says "Ask me" from here on, also to Xinu Host, and they are told once.
+ * "Always" that was signed for another version than the one in force counts as "Ask me", and so does one whose device was
+ * removed or has another key by now. A row that still says "Always" would keep that from the owner, so it says "Ask me"
+ * from here on, also to Xinu Host, and they are told once. Which key it was stays there for `disownChoices`.
  */
 export function remindOutdated(t: Tx): void {
   const rows = t
     .prepare(
-      `SELECT id, version, choice_body FROM vault_items
+      `SELECT id, version, choice_body, choice_key_id FROM vault_items
        WHERE choice = 'always' AND state <> 'removed' AND choice_body IS NOT NULL ORDER BY title, id`,
     )
     .all();
+  const ended = new Map<Code, string[]>();
   for (const row of rows) {
     const item = String(row['id']);
-    if (!isOutdated(String(row['choice_body']), item, Number(row['version']))) continue;
+    const why = endedBy(t, row);
+    if (why === null) continue;
     t.prepare(
-      `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+      `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_signature = NULL,
          choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ?`,
     ).run([item]);
-    tellRenewed(t, item, true);
-    tell(t, item);
+    ended.set(why, [...(ended.get(why) ?? []), item]);
+  }
+  for (const [why, items] of ended) {
+    tellEnded(t, why, items);
+    for (const item of items) tell(t, item);
   }
 }
-function isOutdated(body: string, item: string, version: number): boolean {
+/** Why "Always" is over for good. Null: it holds, or it may hold again, as when Xinu Host is silent for a while. */
+function endedBy(r: Reader, row: Row): Code | null {
   try {
-    const signed = parseSignedBody(body, ['vault_choice']);
-    return signed.item === item && signed.version !== version;
+    const signed = parseSignedBody(String(row['choice_body']), ['vault_choice']);
+    if (signed.item !== row['id']) return null;
+    if (signed.version !== Number(row['version'])) return RENEWED;
   } catch {
     // Nothing that a device of the owner has signed, so it never was "Always".
-    return false;
+    return null;
   }
+  const isOver = r
+    .prepare(
+      `SELECT 1 FROM approval_keys k JOIN devices d ON d.id = k.device_id
+       WHERE k.key_id = ? AND (k.state = 'retired' OR d.state = 'revoked')`,
+    )
+    .get([row['choice_key_id'] ?? null]);
+  return isOver === undefined ? null : DEVICE_GONE;
+}
+
+/**
+ * These devices were never the owner's. For which places and bots one of them signed "Always" is not offered to the owner
+ * as what they chose before: they set it up anew on the page of the item.
+ */
+export function disownChoices(t: Tx, devices: readonly string[]): void {
+  t.prepare(
+    `UPDATE vault_items SET signed_scope = NULL, choice_key_id = NULL WHERE choice <> 'always' AND choice_body IS NULL
+       AND choice_key_id IN (SELECT key_id FROM approval_keys WHERE device_id IN (SELECT value FROM json_each(?)))`,
+  ).run([JSON.stringify(devices)]);
 }
 
 /** For which places and bots, as the row has it. */

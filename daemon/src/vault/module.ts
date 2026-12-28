@@ -17,7 +17,7 @@ import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { CATCH_TOOL, catchTool } from './catch.ts';
-import { type Wanted, isClosing, remindOutdated, withoutBot } from './choice.ts';
+import { type Wanted, disownChoices, isClosing, remindOutdated, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import {
@@ -477,6 +477,10 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     tried(() => {
       if (follows && wasSetUp(t)) sayWhoOpens(t);
     });
+    // What it signed for as "Always" ends with its key, and the owner is told.
+    tried(() => {
+      remindOutdated(t);
+    });
     // The same holds for what only this device could see.
     if (!approvalOnly)
       tried(() => {
@@ -497,6 +501,7 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
         d.onVouched((t, id) => countsNow(t, id, parts()));
         d.onDisowned((t, { devices }) => {
           const said = saidOf(throwAway(t, devices, parts()));
+          disownChoices(t, devices);
           // Some of what only they could see is thrown away with them.
           if (follows) tellUnseen(t, h.clock.now());
           return said;

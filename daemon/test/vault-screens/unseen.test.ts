@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRecord, JsonObject, VaultItemsAnswer } from '@xinu/proto';
+import type { Devices } from '../../src/gateway/devices.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { itIsMine, says, withPaired } from '../support/strangers.ts';
 import { vaultLab } from '../support/vault-lab.ts';
@@ -191,4 +192,62 @@ test('choice.outdated: “Always” for a version that no longer holds is told o
   await x.phone.answer(String(cards()[0]?.['id']), { action: 'ack' });
   await x.g.restart();
   assert.deepEqual([cards().map((c) => c['state']), await renewed()], [['resolved'], undefined]);
+});
+
+for (const how of ['removed', 'set up again'] as const)
+  test(`choice.device_gone: “Always” that was signed on a device since ${how} is told of once`, async (t) => {
+    const x = await vaultLab(t);
+    await x.setUp();
+    const mac = await x.add('mac');
+    await isTheirs(x, mac);
+    const thread = x.g.thread();
+    await x.say(thread, LOGIN);
+    await x.say(thread, 'shop.example sam@example.com / Heron#Mast78');
+    const both = x.items().map((i) => i.id);
+    assert.equal(both.length, 2);
+    for (const id of both) await x.choose(id, 'always');
+    const now = async (): Promise<unknown[]> => {
+      const { items, wereAlways, renewed, deviceGone } = await list(mac);
+      return [new Set(items.map((i) => i.choice)), wereAlways?.toSorted(), renewed, deviceGone?.toSorted()];
+    };
+    const [always, ask] = [new Set(['always']), new Set(['ask'])];
+    const cards = () =>
+      x.g.rows(
+        "SELECT id, state, json_extract(body, '$.text') AS text FROM cards WHERE json_extract(body, '$.code') = 'vault_device_gone'",
+      );
+    await x.g.restart();
+    assert.deepEqual([await now(), cards()], [[always, undefined, undefined, undefined], []]);
+
+    const devices = x.g.host.port('devices');
+    if (how === 'removed') await mac.change('POST', `/devices/${x.phone.id}/revoke`);
+    else devices.dropApproval(x.phone.id, x.phone.approve?.keyId ?? '', x.phone.id);
+    assert.deepEqual(await now(), [ask, both, undefined, both]);
+    assert.equal(cards().length, 1, 'one card for all that ended at once');
+    assert.match(
+      String(cards()[0]?.['text']),
+      /^These were on “Always”, approved on a device that has since been removed/,
+    );
+    await x.g.restart();
+    assert.deepEqual([await now(), cards().length], [[ask, both, undefined, both], 1]);
+    await mac.answer(String(cards()[0]?.['id']), { action: 'ack' });
+    await x.g.restart();
+    assert.deepEqual(
+      [await now(), cards().map((c) => c['state'])],
+      [[ask, undefined, undefined, undefined], ['resolved']],
+    );
+  });
+
+test('choice.device_gone: what a device signed that was never the owner’s is not offered as their choice', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const mac = await x.add('mac');
+  await isTheirs(x, mac);
+  await x.say(x.g.thread(), LOGIN);
+  await x.choose(x.items()[0]?.id ?? '', 'always');
+  const signed = async (): Promise<unknown> => (await list(mac)).items[0]?.lastSigned?.everyBot;
+  assert.equal(await signed(), true);
+  const devices = x.g.host.port('devices') as Devices;
+  x.g.host.store.tx((tx) => devices.disownIn(tx, [x.phone.id], mac.id, []));
+  const { items, deviceGone } = await list(mac);
+  assert.deepEqual([items[0]?.choice, deviceGone, await signed()], ['ask', [items[0]?.id], undefined]);
 });

@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 import { chip, visibleBlocks } from '../vault/chip.ts';
+import { isReminder } from '../vault/restore.ts';
 import { showsStandIn, showsVault, showsVaultEvent, vaultTalk } from '../vault/visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -66,11 +67,7 @@ export class Visibility {
 
   /** Project the stored copy for this reader only. Undo still needs the original ranges on disk. */
   cardForDevice(card: CardRecord): CardRecord {
-    if (
-      card.kind === 'notice' &&
-      (card.body.code === 'vault_were_always' || card.body.code === 'vault_new_value') &&
-      card.body.chips !== undefined
-    ) {
+    if (card.kind === 'notice' && isReminder(card.body.code) && card.body.chips !== undefined) {
       // Reminder events name items, not versions. A shared version today cannot vouch for an old label.
       const chips = card.body.chips.flatMap(({ item }) => {
         if (!this.vault(item)) return [];

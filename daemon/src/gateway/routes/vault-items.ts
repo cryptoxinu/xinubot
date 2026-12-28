@@ -114,6 +114,7 @@ export function mountVaultItems(p: Parts): void {
           ...(asks.length === 0 ? {} : { asks }),
           ...(were.all.length === 0 ? {} : { wereAlways: were.all }),
           ...(were.renewed.length === 0 ? {} : { renewed: were.renewed }),
+          ...(were.deviceGone.length === 0 ? {} : { deviceGone: were.deviceGone }),
           ...leftUnseen(t, c.deviceId),
         },
       };

@@ -46,6 +46,8 @@
     var wereAlways: [ItemId] = []
     /// Those of them that have a new value since.
     var renewed: Set<ItemId> = []
+    /// Those whose approval ended with the device that gave it.
+    var deviceGone: Set<ItemId> = []
     /// What only another device can see, and what none can any more.
     var elsewhere: [VaultItem] = []
     var unseen: [VaultItem] = []
@@ -303,6 +305,7 @@
       let item = kept[try index(id)].item
       wereAlways.removeAll { $0 == id }
       renewed.remove(id)
+      deviceGone.remove(id)
       return VaultChanged(chip: FakeDaemon.chip(item), version: item.version)
     }
 
@@ -474,6 +477,7 @@
         asks: room.asks.isEmpty ? nil : room.asks.keys.sorted(),
         wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways,
         renewed: room.renewed.isEmpty ? nil : room.renewed.sorted(),
+        deviceGone: room.deviceGone.isEmpty ? nil : room.deviceGone.sorted(),
         elsewhere: room.elsewhere.isEmpty ? nil : room.elsewhere.count,
         unseen: room.unseen.isEmpty
           ? nil : VaultUnseen(items: room.unseen.count, digest: room.digest))

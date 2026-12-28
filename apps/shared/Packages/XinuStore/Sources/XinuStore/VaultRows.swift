@@ -24,6 +24,8 @@ public struct VaultContent: Sendable, Equatable {
   public var wereAlways: [ItemId] = []
   /// Those of them that have a new value since. The others were on it before a restore.
   public var renewed: Set<ItemId> = []
+  /// Those whose approval ended with the device that gave it.
+  public var deviceGone: Set<ItemId> = []
   /// So many more can be seen only on another device of the owner.
   public var elsewhere = 0
   /// What no device can see any more, until the owner shows it.
@@ -158,6 +160,7 @@ private func vaultContent(_ db: Database) throws -> VaultContent {
       (content.host, content.paper) = (answer.host, answer.paper)
       (content.asks, content.wereAlways) = (answer.asks ?? [], answer.wereAlways ?? [])
       (content.isClosed, content.renewed) = (answer.closed == true, Set(answer.renewed ?? []))
+      content.deviceGone = Set(answer.deviceGone ?? [])
       (content.elsewhere, content.unseen) = (answer.elsewhere ?? 0, answer.unseen)
     }
   }

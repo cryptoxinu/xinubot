@@ -25,11 +25,15 @@ enum VaultCall: Equatable, Identifiable {
 
   /// Why bots ask for something that was on "Always".
   enum Why: Equatable {
-    case restore, newValue, both
+    case restore, newValue, both, deviceGone, several
 
-    init(_ items: [ItemId], renewed: Set<ItemId>) {
+    init(_ items: [ItemId], renewed: Set<ItemId>, deviceGone: Set<ItemId> = []) {
       let new = items.count { renewed.contains($0) }
-      self = new == 0 ? .restore : new == items.count ? .newValue : .both
+      let gone = items.count { deviceGone.contains($0) }
+      self =
+        gone > 0
+        ? (gone == items.count ? .deviceGone : .several)
+        : new == 0 ? .restore : new == items.count ? .newValue : .both
     }
 
     func line(_ count: Int) -> String {
@@ -39,6 +43,10 @@ enum VaultCall: Equatable, Identifiable {
       case .newValue: "They have new values, so bots ask you each time now."
       case .both:
         "Your Mac was restored, and some have a new value, so bots ask you each time now."
+      case .deviceGone:
+        "The device you approved \(count == 1 ? "it" : "them") on was removed or set up again, so bots ask you each time now."
+      case .several:
+        "Something changed since you approved them, so bots ask you each time now."
       }
     }
   }
@@ -80,7 +88,9 @@ enum VaultCall: Equatable, Identifiable {
     }
     let off = content.wereAlways
     return asks
-      + (off.isEmpty ? [] : [.turnOn(off.count, Why(off, renewed: content.renewed))])
+      + (off.isEmpty
+        ? []
+        : [.turnOn(off.count, Why(off, renewed: content.renewed, deviceGone: content.deviceGone))])
       + (content.paper == .waits ? [.paper] : [])
   }
 

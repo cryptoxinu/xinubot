@@ -8,15 +8,21 @@ import { vaultTalk } from './visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
-/** The cards that list what is off "Always" without the owner's word: since a restore, and since a new value came. */
+/** The cards that list what is off "Always" without the owner's word: since a restore, since a new value came, and since
+ * the device that signed for it is gone. */
 const WERE_ALWAYS = 'vault_were_always';
-const RENEWED = 'vault_new_value';
-type Code = typeof WERE_ALWAYS | typeof RENEWED;
+export const RENEWED = 'vault_new_value';
+export const DEVICE_GONE = 'vault_device_gone';
+const CODES = [WERE_ALWAYS, RENEWED, DEVICE_GONE] as const;
+export type Code = (typeof CODES)[number];
+export const isReminder = (code: string): boolean => (CODES as readonly string[]).includes(code);
+const SINCE: Readonly<Record<Code, string>> = {
+  vault_were_always: ' before the restore.',
+  vault_new_value: ', and there is a new value since.',
+  vault_device_gone: ', approved on a device that has since been removed or set up again.',
+};
 const textFor = (code: Code, n: number): string => {
-  const why =
-    code === WERE_ALWAYS
-      ? `${n === 1 ? 'This was' : 'These were'} on “Always” before the restore.`
-      : `${n === 1 ? 'This was' : 'These were'} on “Always”, and there is a new value since.`;
+  const why = `${n === 1 ? 'This was' : 'These were'} on “Always”${SINCE[code]}`;
   return `${why} Now your bots ask you each time. Your Face ID or Touch ID turns ${n === 1 ? 'it' : 'them'} on again.`;
 };
 
@@ -92,6 +98,17 @@ export function tellRenewed(t: Tx, item: string, leftAlways: boolean): void {
   tell(t, open.body.code as Code, [item]);
 }
 
+/** All that left "Always" at once for one reason is on one card. What an open card lists stays on that one. */
+export function tellEnded(t: Tx, why: Code, items: readonly string[]): void {
+  const listed = new Set(openCards(t).flatMap(itemsOn));
+  for (const item of items) if (listed.has(item)) tellRenewed(t, item, true);
+  tell(
+    t,
+    why,
+    items.filter((item) => !listed.has(item)),
+  );
+}
+
 interface Reminder {
   id: string;
   threadId: string;
@@ -102,9 +119,9 @@ const openCards = (r: Reader): Reminder[] =>
   r
     .prepare(
       `SELECT id, thread_id, body FROM cards
-       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') IN (?, ?) ORDER BY rowid`,
+       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') IN (?, ?, ?) ORDER BY rowid`,
     )
-    .all([WERE_ALWAYS, RENEWED])
+    .all([...CODES])
     .map((c) => ({
       ...{ id: String(c['id']), threadId: String(c['thread_id']) },
       body: JSON.parse(String(c['body'])) as NoticeCard,
@@ -144,12 +161,12 @@ function updateReminder(t: Tx, card: Reminder, chips: VaultChip[], by: string | 
   }
 }
 
-/** What waits for the owner to turn it on again, and which of it has a new value. Whoever closed the card wants to be asked. */
+/** What waits for the owner to turn it on again, and why. Whoever closed the card wants to be asked. */
 export function wereAlways(
   r: Reader,
   shows: (threadId: string) => boolean,
   items: readonly VaultItem[],
-): { all: string[]; renewed: string[] } {
+): { all: string[]; renewed: string[]; deviceGone: string[] } {
   const visible = new Set(items.map((i) => i.id));
   const waiting = new Map<string, string>();
   for (const c of openCards(r)) {
@@ -165,7 +182,8 @@ export function wereAlways(
     if (visible.has(id)) waiting.set(id, String(row['choice_reminder']));
   }
   const all = [...waiting.keys()];
-  return { all, renewed: all.filter((id) => waiting.get(id) === RENEWED) };
+  const since = (code: Code): string[] => all.filter((id) => waiting.get(id) === code);
+  return { all, renewed: since(RENEWED), deviceGone: since(DEVICE_GONE) };
 }
 
 /** The owner has chosen for this item since the restore, so it is listed no more. With the last one the card is done. */

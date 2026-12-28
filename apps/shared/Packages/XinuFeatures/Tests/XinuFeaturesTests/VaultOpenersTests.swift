@@ -149,6 +149,14 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(call(["a"]) == .turnOn(2, .both))
     #expect(call(["a", "b"])?.words.line.contains("new values") == true)
     #expect(VaultCall.turnOn(1, .newValue).words.line.hasPrefix("It has a new value"))
+    let gone = { (gone: Set<ItemId>) in
+      VaultCall.all(
+        content { ($0.wereAlways, $0.deviceGone) = (["a", "b"], gone) }, devices, canApprove: true
+      ).first
+    }
+    #expect(gone(["a", "b"]) == .turnOn(2, .deviceGone) && gone(["a"]) == .turnOn(2, .several))
+    #expect(
+      VaultCall.turnOn(1, .deviceGone).words.line.hasPrefix("The device you approved it on was"))
   }
 
   /// "Removed" never claims more than is certain: a backup goes once a newer one was checked, and a disk can stay away for
@@ -327,6 +335,21 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
       VStack(spacing: Space.page) {
         review
         review.confirmation { _ in }
+      })
+  }
+
+  /// The longest reason, over the list and on the page that it opens.
+  @Test(arguments: Self.sizes) func deviceGone(size: DynamicTypeSize) {
+    var items = DemoVault.items(now: now).filter { $0.choice == .always }
+    for index in items.indices { items[index].choice = .ask }
+    let shown = Array(items.prefix(1))
+    expectAlike(
+      "device-gone", size,
+      VStack(spacing: Space.page) {
+        VaultCalls(calls: [.turnOn(3, .deviceGone)], read: {}) { _ in }
+        TurnOnView(
+          items: shown, left: [], unticked: [], why: .deviceGone, name: \.capitalized,
+          keepAsking: { _ in }, tick: { _ in })
       })
   }
 

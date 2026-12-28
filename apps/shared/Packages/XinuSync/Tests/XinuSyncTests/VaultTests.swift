@@ -446,7 +446,7 @@ let madeUpLogin = [
     await workspace.close()
   }
 
-  @Test(arguments: ["vault_new_value", "vault_were_always"])
+  @Test(arguments: ["vault_new_value", "vault_were_always", "vault_device_gone"])
   func acknowledgingAVaultNoticeRefreshesTheOpenList(_ code: String) async throws {
     let (_, workspace, desk) = try await openOnAlways()
     if code == "vault_new_value" {
@@ -454,6 +454,11 @@ let madeUpLogin = [
     } else {
       await daemon.restoreVault()
       desk.refresh()
+    }
+    if code == "vault_device_gone" {
+      await daemon.turn { $0.room.deviceGone = ["itm_1"] }
+      desk.refresh()
+      try await eventually("the reason is known") { desk.content.deviceGone == ["itm_1"] }
     }
     let chip = FakeDaemon.chip(try #require(desk.item("itm_1")))
     await daemon.add(
@@ -472,11 +477,12 @@ let madeUpLogin = [
     await daemon.turn {
       $0.room.wereAlways = []
       $0.room.renewed = []
+      $0.room.deviceGone = []
       $0.resolve("crd_1", by: "dev_2")
     }
     try await eventually("the reminder is gone") {
       desk.content.changes > changes && desk.content.wereAlways.isEmpty
-        && desk.content.renewed.isEmpty
+        && desk.content.renewed.isEmpty && desk.content.deviceGone.isEmpty
     }
     #expect(desk.item("itm_1")?.choice == .ask)
     await workspace.close()

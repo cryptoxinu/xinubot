@@ -275,3 +275,25 @@ for (const version of [196, 205])
       ),
     );
   });
+
+test('migration.vault_device_gone: a reminder of before is kept, and a new reason fits beside it', (t) => {
+  const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version <= 266) });
+  const kept = [null, 'vault_were_always', 'vault_new_value'];
+  old.raw((db) => {
+    const add = db.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at, choice_reminder)
+       VALUES (?, 'work', 'wifi', 'Oak', '[]', '[]', '{}', '{}', 1, 'ask', 'in_force', 'owner', 5, 5, ?)`,
+    );
+    for (const [i, why] of kept.entries()) add.run(`itm_${i}`, why);
+  });
+  const next = tempStore(t, { dir: old.dir });
+  next.raw((db) => {
+    const reminders = (): unknown[] =>
+      all(db, 'SELECT choice_reminder AS why FROM vault_items ORDER BY id').map((r) => r['why']);
+    assert.deepEqual(reminders(), kept);
+    db.exec("UPDATE vault_items SET choice_reminder = 'vault_device_gone'");
+    assert.deepEqual(new Set(reminders()), new Set(['vault_device_gone']));
+    assert.throws(() => db.exec("UPDATE vault_items SET choice_reminder = 'else'"), /CHECK/);
+  });
+});
