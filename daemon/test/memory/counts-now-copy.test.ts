@@ -213,7 +213,10 @@ for (const first of ['Bonn', 'Leeds']) {
     const older = s.x.copy();
     const other = first === 'Bonn' ? 'Leeds' : 'Bonn';
     await s.goes('purge', first);
-    assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), [other]);
+    assert.deepEqual(
+      s.x.rows('valid_to IS NULL').map((r) => r.value),
+      [other],
+    );
     await s.goes('purge', other);
     const check = async (): Promise<void> => {
       assert.deepEqual(s.x.rows("value IN ('Leeds', 'Bonn')"), []);
@@ -221,7 +224,10 @@ for (const first of ['Bonn', 'Leeds']) {
       assert.match(block, MAYBE);
       assert.doesNotMatch(block, /Leeds|Bonn/);
       const current = s.x.rows('valid_to IS NULL');
-      assert.deepEqual(current.map((r) => r.value), ['Porto']);
+      assert.deepEqual(
+        current.map((r) => r.value),
+        ['Porto'],
+      );
       assert.ok((await s.inSheet('Porto')).includes(s.idOf('Porto')));
     };
     await check();

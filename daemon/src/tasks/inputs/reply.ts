@@ -61,7 +61,13 @@ export async function replyInputs(
   const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
   // With one thing to say, the sentence is the answer to it.
   if (left.length === 1 && missing.length === 1 && isFree && rest.trim() !== '') {
-    take(only.name, rest.trim().replace(/[.!]+$/u, '').slice(0, 200));
+    take(
+      only.name,
+      rest
+        .trim()
+        .replace(/[.!]+$/u, '')
+        .slice(0, 200),
+    );
   } else if (left.length > 0) {
     const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
     const read = await valuesFrom(writer, of, { labelled, rest }, left, ctx.signal);
