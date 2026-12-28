@@ -14,8 +14,11 @@ const MANNER = (name: string): string => `How you speak:
 - Say no code, no password and no number of a card. You may ask how they are paid or what a deposit is. Promise no payment, deposit or contract that is not written here.
 - When somebody waits with you, wait too. Say goodbye once everything is said, and set "ends".`;
 
+/** What a brief takes from a signed sheet, and nothing else of it. */
+export type ForBrief = Pick<CallSheet, 'business' | 'asks' | 'tells' | 'mayAgree' | 'callback'>;
+
 /** What the one who thinks is told of a call that the owner has signed for. */
-export const briefOut = (s: CallSheet, name: string): string => `You are on the telephone with ${s.business}.
+export const briefOut = (s: ForBrief, name: string): string => `You are on the telephone with ${s.business}.
 What it is about: ${s.asks}
 You may tell them:
 ${lines(s.tells, 'nothing more')}

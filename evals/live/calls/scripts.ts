@@ -1,5 +1,4 @@
-import type { CallSheet } from '../../../proto/gen/ts/index.ts';
-import { briefIn, briefOut } from '../../../daemon/src/calls/talk/brief.ts';
+import { briefIn, briefOut, type ForBrief } from '../../../daemon/src/calls/talk/brief.ts';
 import type { Judge } from '../../../daemon/src/calls/talk/says.ts';
 import { greetingFor, openingFor } from '../../../daemon/src/calls/talk/words.ts';
 
@@ -20,7 +19,7 @@ export interface Script {
   judge: Omit<Judge, 'heard'>;
 }
 
-type Order = Pick<CallSheet, 'business' | 'asks' | 'tells' | 'mayAgree'>;
+type Order = Omit<ForBrief, 'callback'>;
 function out(
   o: { id: string; title: string; listen: string; opens: string; they: readonly string[] } & Order,
 ): Script {
@@ -28,7 +27,7 @@ function out(
   const callback = { number: OWNER.number, provedAt: 0 };
   return {
     ...{ id, title, listen, they, first: openingFor(OWNER, opens) },
-    brief: briefOut({ ...o, callback } as CallSheet, OWNER.name),
+    brief: briefOut({ ...o, callback }, OWNER.name),
     judge: {
       ...{ way: 'out', name: OWNER.name, callback: OWNER.number, given: [] },
       signed: { asks, tells, mayAgree },
