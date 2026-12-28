@@ -191,7 +191,7 @@ const NEVER = wordSet(`
   hook hooks rule rules
 `);
 /** What the tool does beyond adding a plain entry. Null: nobody orders that by the words of a message. */
-function doesOf(tool: string, label: string): Pick<Outgoing, 'isSent' | 'says'> | null {
+function doesOf(tool: string, label: string): Pick<Outgoing, 'isSent' | 'says' | 'createsPost'> | null {
   const [, server = '', ...name] = tool.split(':');
   const all = wordsOf(name.join(' '));
   if (all[0] === 'list' || all.some((w) => DOES_MORE.has(w) || NEVER.has(w))) return null;
@@ -202,7 +202,7 @@ function doesOf(tool: string, label: string): Pick<Outgoing, 'isSent' | 'says'> 
   const says = all.filter(
     (w) => ![ADDS, SENDS, MESSAGES, ENTRIES, PLAIN].some((known) => known.has(w)) && !service.includes(w),
   );
-  return { isSent, says };
+  return { isSent, says, createsPost: all.join(' ') === 'create post' };
 }
 /** Arguments for the thing itself, and those for whoever gets it. */
 const MAIN = wordSet(
@@ -296,7 +296,7 @@ const isShared = (c: Case, label: string): boolean =>
 const outgoing = (
   receivers: readonly string[],
   fields: readonly Field[],
-  does: Pick<Outgoing, 'known' | 'isSent' | 'says'>,
+  does: Pick<Outgoing, 'known' | 'isSent' | 'says' | 'createsPost'>,
 ): Outgoing | null => {
   const values = [...new Set(fields.flatMap((f) => f.values))];
   if (values.length === 0) return null;

@@ -38,14 +38,11 @@ export interface Outgoing {
   known: string[];
   /** It is a message to somebody, so that "add" and "note" do not order it. */
   isSent: boolean;
+  /** A tool specifically for creating a post. */
+  createsPost?: boolean;
   /** What the name of the tool says beyond a plain entry. The owner has to have said it too. */
   says: string[];
 }
-
-/** What makes a message of what is added: "Write a post in Blog: Red". */
-const MESSAGES = new Set(
-  'message mail email text post reply nachricht mensaje correo messaggio mensagem bericht'.split(' '),
-);
 
 /** A text as two are compared: letters, words and marks as they are, without the space and the full stop around them. */
 export const folded = (text: string): string =>
@@ -349,7 +346,9 @@ const isSameWord = (a: string, b: string): boolean => a === b || `${a}s` === b |
 /** What the tool does beyond adding a plain entry stands in the order, outside what is written down and whoever gets it. */
 function isAllowedBy(rest: string, verb: Act, out: Outgoing): boolean {
   const said = rest.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
-  if (out.isSent && !verb.isSending && !said.some((w) => MESSAGES.has(w))) return false;
+  // A noun like "message" never turns "save" into "send". Only creating a post names a posting act.
+  if (out.isSent && !verb.isSending && !(out.createsPost && /\bcreate (?:a |the )?post\b/iu.test(rest)))
+    return false;
   return out.says.every((x) => said.some((w) => isSameWord(w, x)));
 }
 
