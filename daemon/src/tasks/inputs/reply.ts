@@ -8,12 +8,20 @@ import { valuesFrom } from './ask.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, continuesRefusal, valueIn } from './values.ts';
 
+/** Budget names are matched word by word. Keep the original text for amounts and for the writer. */
+function labelOf(input: TaskInput): RegExp {
+  if (input.type !== 'money') return new RegExp(RegExp.escape(input.name), 'iu');
+  const words = wordsOnly(input.name).split(' ');
+  const form = words.map((word) => RegExp.escape(word)).join(String.raw`[^\p{L}\p{N}\p{M}]+`);
+  return new RegExp(form, 'giu');
+}
+
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
 function besideBudget(part: string, named: { input: TaskInput }[]): string {
   let words = part;
   for (const { input } of named) {
     if (input.type !== 'money') return '';
-    const label = new RegExp(RegExp.escape(input.name), 'giu');
+    const label = labelOf(input);
     if (!label.test(words)) return '';
     words = words.replace(label, ' ');
   }
@@ -33,10 +41,14 @@ function clauses(answer: string, inputs: TaskInput[]) {
   const rest = [...parts];
   const choices = [...parts];
   let endsInRefusal = false;
+  let unfinished = '';
   for (let n = 0; n < parts.length; n += 2) {
     const part = parts[n] ?? '';
     const separator = parts[n - 1] ?? '';
     const words = ` ${wordsOnly(plain(part))} `;
+    // A line ending in "not for" still needs its object, even if the next line starts with "the".
+    const lead = unfinished;
+    unfinished = parts[n + 1]?.startsWith('\n') ? (NOT_THIS.exec(lead + words)?.[0] ?? '') : '';
     const named = inputs.flatMap((input) => {
       const label = wordsOnly(plain(input.name));
       const [at] = placesOf(words, label);
@@ -57,10 +69,10 @@ function clauses(answer: string, inputs: TaskInput[]) {
       const before = words.slice(0, at);
       const afterOr = refusedUntil !== undefined && continuesRefusal(before.slice(refusedUntil));
       const continued = endsInRefusal && end === words.length - 1 && continuesRefusal(separator + before);
-      if (continued || afterOr || NOT_THIS.test(before)) {
+      if (continued || afterOr || NOT_THIS.test(lead + before)) {
         excluded.add(input.name);
         refusedUntil = end;
-      } else if (new RegExp(RegExp.escape(input.name), 'iu').test(part)) {
+      } else if (labelOf(input).test(part)) {
         // A positive label must still be removable from the original text below.
         wanted.push(input);
       }
@@ -128,7 +140,7 @@ export async function replyInputs(
   for (const i of open) {
     const part = labelled.get(i.name);
     if (part === undefined) continue;
-    const words = part.replace(new RegExp(RegExp.escape(i.name), 'iu'), '').replace(/^[:\s-]+/u, '');
+    const words = part.replace(labelOf(i), '').replace(/^[:\s-]+/u, '');
     const value = valueIn(i, words, today) ?? (i.type === 'text' ? words.trim() : null);
     if (value !== null && value !== '') found.set(i.name, value.slice(0, 200));
   }

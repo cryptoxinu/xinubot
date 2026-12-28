@@ -26,7 +26,7 @@ const FIELD: readonly [RegExp, string][] = [
 ];
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
 const MONEY =
-  /(?:(€|\$|£)\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)?)(?![\d\p{L}])/giu;
+  /(?:(€|\$|£|(?<![\p{L}\p{N}])(?:eur|usd|gbp|chf))\s*(\d[\d.,]*)|(\d[\d.,]*)(?:\s*(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf))?)(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
   [/^(?:\$|dollars?|usd)$/i, 'USD'],

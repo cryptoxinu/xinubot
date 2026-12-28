@@ -187,11 +187,11 @@ function choiceIn(choices: readonly string[], words: string): Read {
         found.push({ choice, at, end: at + m.length });
         return ' '.repeat(m.length);
       });
-    // A line break can wrap "nor Sixt", but "Sixt please" on its own line starts a new answer.
+    // Keep earlier choices visible here. "Not for\nHertz" wraps a refusal, "Not Hertz\nSixt" ends one.
     let refusedUntil: number | undefined;
     found.sort((a, b) => a.at - b.at);
     return found.map(({ choice, at, end }) => {
-      const before = bare(rest.slice(0, at)).replace(/[^\S\n\r]+/gu, ' ');
+      const before = bare(words.slice(0, at)).replace(/\s+/gu, ' ');
       const continued = refusedUntil !== undefined && continuesRefusal(bare(words.slice(refusedUntil, at)));
       const refused = continued || NOT_THIS.test(before);
       refusedUntil = refused ? end : undefined;
