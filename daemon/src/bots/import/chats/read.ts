@@ -524,11 +524,15 @@ export class OldChats {
         byPath: chats.keyOf(r, path, opening + n),
         byId: idOpening === null ? null : chats.keyOf(r, '', idOpening + n),
       }));
-      const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
-      for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
+      const openings = new Map<string, readonly string[]>();
+      for (const { byId, byPath, begins, omit } of keyed) {
+        if (omit) continue;
+        openings.set(byPath, begins);
+        if (byId !== null) openings.set(byId, begins);
+      }
       chats.open(openings);
       let omitted = 0;
-      const named = all.flatMap((c, n) => {
+      const named = all.flatMap<Named>((c, n) => {
         if (keyed[n]?.omit) {
           omitted++;
           return [];
@@ -549,6 +553,7 @@ export class OldChats {
       for (const c of named) {
         if (c.said.length > (longest.get(c.key)?.said.length ?? 0)) longest.set(c.key, c);
       }
+      for (const { key, begins } of longest.values()) if (begins) openings.set(key, begins);
       return { chats: [...longest.values()], omitted };
     });
   }

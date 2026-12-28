@@ -22,15 +22,18 @@ function ledgerKeys(r: Reader): Set<string> {
     WITH refs AS MATERIALIZED (
       SELECT t.id, j.value AS ref FROM tombstones t, json_each(t.match, '$.refs') j
       WHERE t.mode = 'purge' AND (j.value GLOB 'och:*' OR j.value GLOB 'och_*' OR j.value GLOB 'imp_*')
-    ), uncertain AS (
-      SELECT DISTINCT id FROM refs WHERE
-        (ref GLOB 'imp_*' AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = ref AND i.state = 'ready'))
-        OR (ref GLOB 'och_*' AND NOT EXISTS (SELECT 1 FROM imported_chats c WHERE c.id = ref))
+    ), uncertain_import AS (
+      SELECT DISTINCT id FROM refs WHERE ref GLOB 'imp_*'
+        AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = ref AND i.state = 'ready')
+    ), uncertain_message AS (
+      SELECT DISTINCT id FROM refs WHERE ref GLOB 'och_*'
+        AND NOT EXISTS (SELECT 1 FROM imported_chats c WHERE c.id = ref)
     ), explicit AS (
       SELECT id, substr(ref, 5, 24) AS chat FROM refs WHERE ref GLOB 'och:*'
     )
     SELECT DISTINCT g.chat FROM imported_chats_gone g
-    WHERE g.tombstone_id IN (SELECT id FROM uncertain)
+    WHERE g.tombstone_id IN (SELECT id FROM uncertain_import)
+       OR (g.to_position IS NOT NULL AND g.tombstone_id IN (SELECT id FROM uncertain_message))
        OR (g.tombstone_id, g.chat) IN (SELECT id, chat FROM explicit)
        OR EXISTS (SELECT 1 FROM import_items i WHERE i.key >= g.chat AND i.key < g.chat || 'g')`);
   return new Set(rows.all().map((row) => String(row['chat'])));

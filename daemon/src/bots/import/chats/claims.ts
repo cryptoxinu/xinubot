@@ -69,6 +69,17 @@ type Mark = Pick<SeenChat, 'key' | 'count' | 'digest'> & { counted?: boolean };
 type Slot = Keys & { ids: string[]; marks: Mark[]; positions: Map<string, Span[]> };
 const only = (key: string): Keys => ({ byId: null, byPath: key });
 
+function oneChain(branches: Branch[]): boolean {
+  let longest: readonly OldMessage[] = [];
+  for (const { said } of branches) if (said.length > longest.length) longest = said;
+  return branches.every(({ said }) =>
+    said.every((m, n) => {
+      const other = longest[n];
+      return m.who === other?.who && m.on === other.on && m.text === other.text;
+    }),
+  );
+}
+
 /** Exact answers have first claim. A positional deletion, unlike an ordinary ordinal, is
  * not consumed by that claim. Every copy with that digest must observe the same positions. */
 function matchKept(
@@ -155,9 +166,22 @@ function matchKept(
     }
   }
   if (barred) return;
+  const pinned = new Map<string, Branch[]>();
   for (const [branch, choices] of extensions) {
     if (assigned.has(branch)) continue;
-    for (const digest of choices.reverse()) if (claim(branch, digest)) break;
+    for (const digest of choices.reverse()) {
+      if (!claim(branch, digest)) continue;
+      const match = protectedBy.get(digest);
+      if (match) {
+        const copies = pinned.get(match.key) ?? [];
+        copies.push(branch);
+        pinned.set(match.key, copies);
+      }
+      break;
+    }
+  }
+  for (const copies of pinned.values()) {
+    if (!oneChain(copies)) for (const b of copies) b.omit = true;
   }
 
   // A restore may leave only a position, without even one surviving message.
@@ -166,8 +190,7 @@ function matchKept(
   if (!unknown.size) return;
   const remaining = pending.filter((b) => !assigned.has(b));
   const [key] = unknown;
-  const claims = new Claims();
-  if (key === undefined || unknown.size > 1 || remaining.some((b) => !claims.takes(key, b.said))) {
+  if (key === undefined || unknown.size > 1 || !oneChain(remaining)) {
     for (const b of remaining) b.omit = true;
     return;
   }
