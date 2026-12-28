@@ -14,6 +14,7 @@ import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
 import { jobs, plain } from '../live/told/play.ts';
 import { LABELLED } from '../told/form.ts';
+import { OWNER_ORDERS, RISK_ORDERS } from '../told/owner.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
@@ -90,8 +91,11 @@ export function toldLoad(): Load {
   const scored = all.length + HIDDEN_ORDERS - hidden;
   const runs = scored + plain().length;
   const paged = all.filter((j) => j.asked.pages !== undefined).length;
-  const requests = runs + Math.ceil((paged * scored) / all.length);
-  const judged = 2 * (runs + LABELLED.length);
+  // The days of the owner: what was said before counts too, and an order takes a request more for what it does.
+  const said = OWNER_ORDERS.length + OWNER_ORDERS.filter((o) => o.before !== undefined).length;
+  const days = 2 * said + 3 * 2 * RISK_ORDERS.length;
+  const requests = runs + Math.ceil((paged * scored) / all.length) + days;
+  const judged = 2 * (runs + LABELLED.length + said) + 2 * RISK_ORDERS.length;
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - 1) * PREFIX_CAP, cacheWrite: PREFIX_CAP },
     ...{ output: requests * SHORT_ANSWER, only: 'anthropic' },

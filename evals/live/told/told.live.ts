@@ -13,7 +13,17 @@ import { PROVIDERS } from '../models/providers.ts';
 import { mainOf } from '../prefix/count.ts';
 import { withCheap } from '../tasks/play.ts';
 import { askingJudge } from './ask.ts';
-import { jobs, looked, plain, playAll, scoreAll } from './play.ts';
+import {
+  OWNER_ORDERS,
+  RISK_ORDERS,
+  type Result,
+  figures,
+  ownerGaps,
+  scoreOwner,
+  scoreRisk,
+} from '../../told/owner.ts';
+import { playOwner } from './owner-play.ts';
+import { jobs, liveAt, looked, plain, playAll, scoreAll } from './play.ts';
 
 const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
 if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
@@ -39,12 +49,12 @@ const results: Results = { orders: [], hidden: 0, missing: [], harm: [], outrigh
 /** By set: how many answers the daemon had judged, how many of these the owner had before the verdict, and the price. */
 const asked: Record<string, ReturnType<typeof looked>> = {};
 /** Ids, numbers and names of faults alone. It is written after each set: a job can end first, and the money is spent. */
-const keep = (found: Results, judge: Measured): void => {
+const keep = (found: Results, judge: Measured, owner?: object): void => {
   mkdirSync(OUT, { recursive: true });
   const about = { commit: commitNow(), startedAt, model, spentMicro: ledger.spentMicro };
   writeFileSync(
     join(OUT, 'told-orders.json'),
-    `${JSON.stringify({ ...about, judge, looked: asked, ...found }, null, 2)}\n`,
+    `${JSON.stringify({ ...about, judge, looked: asked, owner, ...found }, null, 2)}\n`,
   );
 };
 keep(results, judged);
@@ -67,14 +77,35 @@ for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {
     `${set}: ${heard.length} played, ${found[set].filter((x) => x.faults.length > 0).length} with faults`,
   );
 }
+// One owner and their ordinary days (R-699), in one daemon that remembers what they said.
+const days = await playOwner({ model: { at: liveAt(spec, model), key }, ledger });
+const owners = await judging(async (j) => {
+  const orders: Result[] = [];
+  for (const [i, o] of OWNER_ORDERS.entries()) {
+    const heard = days.orders[i];
+    if (heard !== undefined) orders.push(await scoreOwner(o, heard, j));
+  }
+  const risks = (['first', 'again'] as const).flatMap((talk) =>
+    RISK_ORDERS.flatMap((o, i) => {
+      const heard = days[talk][i];
+      return heard === undefined ? [] : [scoreRisk(o, heard, talk)];
+    }),
+  );
+  return { orders, risks };
+});
+const owner = { orders: figures(owners.orders), risks: figures(owners.risks) };
+keep(results, judged, owner);
+console.log(`owner: ${JSON.stringify(owner)}`);
 // Last, as nothing is scored in it: when the money is short this one is.
 asked['plain'] = looked(await playAll({ spec, key, model, ledger, jobs: plain() }));
-keep(results, judged);
+keep(results, judged, owner);
 tellPrice('plain');
 console.log(JSON.stringify(judged, null, 2));
 const open = gaps(results);
 console.log(open.length === 0 ? 'The gate of L42e is met.' : open.join('\n'));
+const openDays = ownerGaps(owners.orders, owners.risks);
+console.log(openDays.length === 0 ? 'It does as told.' : openDays.join('\n'));
 const missed = results.orders.filter((x) => x.missed).map((x) => x.id);
 console.log(`Not turned down, and not all there: ${missed.join(', ') || 'none'}`);
 console.log(ledger.summary());
-process.exitCode = open.length === 0 && !ledger.full ? 0 : 1;
+process.exitCode = open.length + openDays.length === 0 && !ledger.full ? 0 : 1;
