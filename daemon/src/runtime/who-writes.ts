@@ -217,8 +217,8 @@ export function asksWhoWrites(text: string): string | null {
 
 export const TAKE_OVER = 'Take over';
 /** The one card for it. What the owner types into its field is sent as written; `TAKE_OVER` gives them the talk. */
-export const whoWritesCard = (question: string): QuestionCard => ({
-  prompt: `They ask who is writing: “${question}” What you type here is sent as written.`,
+export const whoWritesCard = (question: string, to?: string): QuestionCard & { options: string[] } => ({
+  prompt: `They ask who is writing: “${question}” What you type here is sent${to === undefined ? '' : ` to ${to}`} as written.`,
   options: [TAKE_OVER],
   allowFreeText: true,
 });

@@ -9,7 +9,7 @@ import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { Action, ActionStates, Gen, Receipt } from './types.ts';
+import type { Action, ActionStates, Authority, Gen, Receipt } from './types.ts';
 
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);
@@ -41,10 +41,10 @@ export class StoredActionStates implements ActionStates {
     this.#announce(t, a, null);
   }
 
-  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void {
+  approve(t: Tx, id: string, by: Authority, gen: Gen): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
-    const signed = by.startsWith('approval:');
+    const signed = byOwner({ authorisedBy: by });
     if (!signed && a.decision.answer !== 'allow')
       throw new XinuError('needs_approval', 'the policy did not allow this action');
     const undo =

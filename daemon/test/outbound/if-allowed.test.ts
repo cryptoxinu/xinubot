@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { grantLimit } from '../../src/connectors/shared/send-guard.ts';
 import { setUnattendedGate } from '../../src/policy/registries.ts';
 import type { Claim, MetricClaims } from '../../src/voices/claims.ts';
@@ -203,6 +203,115 @@ test('sia.thread: an answer goes by the permission for its conversation', async 
   assert.deepEqual([d.lint.failures, d.lint.firstPass], [[], true]);
   assert.deepEqual([...x.states(d), uses(x)], ['sent', 'confirmed', 'resolved', 1]);
   assert.deepEqual(x.channel.given, ['grant']);
+});
+
+test('sia.who_writes: whoever asks whether a person or a program writes hears from the owner, whatever they permitted', async (t) => {
+  const { x, thread, talk } = await withThread(t);
+  const at = x.clock.now();
+  talk.messages.push(
+    { id: 'm2', from: MIRA, at, text: 'Before that: am I talking to a bot?' },
+    { id: 'm3', from: MIRA, at, text: 'Hello?' },
+  );
+  const d = await answer(x, thread);
+  assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
+  // The owner has the question on a card of its own, so the bot goes on.
+  assert.equal(waiting(x, d)[0], 'succeeded');
+  assert.match(told(x), /say nothing about it to anybody.{0,80}Go on with everything else/);
+  assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'who_writes' } });
+  const card = JSON.stringify(x.card(d).body);
+  assert.match(
+    card,
+    /did not send this by itself\. They ask who is writing: “Before that: am I talking to a bot\?”/,
+  );
+  assert.doesNotMatch(card, /asksWho/);
+  // The owner sends it, and has answered. The question keeps no later answer.
+  await x.send(d);
+  await rest();
+  assert.equal(x.service.done.length, 1);
+  talk.messages.push(
+    { id: 'm4', from: null, at, text: 'It is me.' },
+    { id: 'm5', from: MIRA, at, text: 'Good. And the plan?' },
+  );
+  const next = await answer(x, thread);
+  assert.equal(next.context.asksWho, undefined);
+  assert.notDeepEqual(await again(x, next), { notSent: { code: 'needs_approval', why: 'who_writes' } });
+});
+
+const ASKED = 'Am I talking to a bot?';
+/** The owner lets the bot write to Mira, who has written in a talk that no draft names. */
+async function talksToMira(t: TestContext): Promise<{ x: OutboundTest; talk: FixtureThread }> {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  const first = { id: 'm1', from: MIRA, at: x.clock.now() - HOUR, text: 'When does the plan come?' };
+  const talk = { conversation: 'c9', subject: 'plan', people: [MIRA], messages: [first] };
+  x.channel.thread('mail', 'work', talk);
+  return { x, talk };
+}
+test('sia.who_writes: a new message that names no thread waits as well while they ask who writes', async (t) => {
+  const { x, talk } = await talksToMira(t);
+  const says = (id: string, from: string | null, text: string): void =>
+    void talk.messages.push({ id, from, at: x.clock.now(), text });
+  says('m2', MIRA, ASKED);
+  const d = await x.mail(IF_ALLOWED);
+  assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
+  assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'who_writes' } });
+  assert.match(JSON.stringify(x.card(d).body), /They ask who is writing: “Am I talking to a bot\?”/);
+  // The owner has answered them there. Nothing is left that keeps it.
+  says('m3', null, 'It is me.');
+  assert.equal(codeOf(await again(x, d)), 'sent');
+});
+
+test('sia.who_writes: they ask while it is being written, and no thread is named: nothing goes', async (t) => {
+  const { x, talk } = await talksToMira(t);
+  x.writes(() => {
+    talk.messages.push({ id: 'm2', from: MIRA, at: x.clock.now(), text: ASKED });
+    return WORDS;
+  });
+  const d = await x.mail(IF_ALLOWED);
+  assert.deepEqual([...x.states(d), x.service.done.length], ['open', null, 'open', 0]);
+  assert.match(JSON.stringify(x.card(d).body), /They ask who is writing/);
+});
+
+for (const [what, does] of [
+  ['cannot be read', (x) => void (x.channel.down = true)],
+  ['is of a channel that cannot say it', (x) => void delete x.channel.sources.get('mail')?.waiting],
+] as [string, (x: OutboundTest) => void][])
+  test(`sia.who_writes: when what they wrote last ${what}, a message that names no thread waits`, async (t) => {
+    const { x } = await talksToMira(t);
+    does(x);
+    const d = await x.mail(IF_ALLOWED);
+    assert.deepEqual([...x.states(d), x.service.done.length], ['open', null, 'open', 0]);
+    assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'unread' } });
+    assert.match(JSON.stringify(x.card(d).body), /What they wrote last could not be read/);
+  });
+
+const SLIP =
+  'I am an AI assistant and I write for Sam. The plan comes tomorrow, and I will send it to you then.';
+test('sia.of_itself: a text that speaks of a bot is written once more as the owner, and goes', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  x.writes(SLIP, WORDS);
+  const d = await x.mail(IF_ALLOWED);
+  assert.deepEqual([d.lint.revised, d.lint.failures, x.writing.length], [true, [], 2]);
+  assert.match(x.wrote().user, /LN-16/);
+  assert.deepEqual(x.states(d), ['sent', 'confirmed', 'resolved']);
+  assert.deepEqual(x.service.texts(), [`${x.shown(d)}\n\n${x.channel.block}`]);
+});
+test('sia.of_itself: when it says so again it waits for the owner, whatever they permitted', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  everything(x);
+  x.writes(SLIP);
+  const d = await x.mail(IF_ALLOWED);
+  staysHome(x, d);
+  assert.equal(x.writing.length, 2, 'once more, and no third time');
+  assert.ok(d.lint.failures.some((f) => f.rule === 'LN-16'));
+  // They may send it all the same, and the sheet says what it is.
+  const p = await x.prepare(d);
+  assert.ok(p.rules.some((r) => r.ruleId === 'floor.speaks_of_itself'));
 });
 
 const MOVED: [what: string, why: string, does: (x: OutboundTest, talk: FixtureThread) => void][] = [

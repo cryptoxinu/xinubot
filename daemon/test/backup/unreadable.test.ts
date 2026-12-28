@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { trouble } from '../../src/backup/destination.ts';
-import { FolderDestination } from '../../src/backup/folder-destination.ts';
+import { FolderDestination } from '../support/folder-destination.ts';
 import { HelperDestination } from '../../src/backup/helper-destination.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';

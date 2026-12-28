@@ -8,6 +8,7 @@ import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
+import { heldFor } from '../outbound/words.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -25,13 +26,21 @@ import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
-import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
+import {
+  type TargetBuilder,
+  type ThreadSource,
+  type Waiting,
+  isBuilt,
+  targetBuilder,
+  threadSource,
+} from './ports.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
 import type { Named } from './who.ts';
+import { type WhoAsks, askNoMore, askOwner, askedSince, asksWhoIn, isTakenOver } from './who-asks.ts';
 import { without } from './without.ts';
 
 const THREAD_TOKENS = 1_500;
@@ -134,6 +143,7 @@ export class Pipeline {
     this.#onlyTheOwner({ answersTo, seen }, place.recipients, place.old, by);
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
+    const waiting = await this.#waiting(source, account, handles, thread);
     const recipients = await withNames(builder, account, place.recipients);
     const isNamedThere = recipients.some((p, n) => p.name !== place.recipients[n]?.name);
     const labels = around(
@@ -179,6 +189,7 @@ export class Pipeline {
           ask,
           wrote,
           answersTo,
+          asked: asksWhoIn(excerpt, waiting, thread),
         },
         ...{ channel: builder.channel, subject, block },
       }),
@@ -367,6 +378,25 @@ export class Pipeline {
     });
   }
 
+  /**
+   * What the people of a draft have written that nobody has answered for the owner. Null: it could not be read, or this
+   * channel cannot say it of a message that answers nothing.
+   */
+  async #waiting(
+    source: ThreadSource | null,
+    account: Account,
+    to: string[],
+    thread: ThreadRef | undefined,
+  ): Promise<Waiting[] | null> {
+    if (source?.waiting === undefined) return thread === undefined ? null : [];
+    try {
+      return await source.waiting(account, to, thread);
+    } catch (e) {
+      this.#p.log().error('voices.waiting', e, { account: account.id });
+      return null;
+    }
+  }
+
   /** With no model that may write it, the owner is asked which may, and the bot is told (R-148). */
   async #written(work: Promise<Composed>, by: Asker): Promise<Composed> {
     try {
@@ -396,6 +426,7 @@ export class Pipeline {
       ask: DraftContext['ask'];
       wrote: string[];
       answersTo: string[];
+      asked: WhoAsks;
       subject: string | undefined;
       block: string | null;
     },
@@ -407,6 +438,7 @@ export class Pipeline {
     // An answer that stays in the room where it was asked goes to nobody whom a text has named.
     const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
+    const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -420,11 +452,15 @@ export class Pipeline {
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
+      ...q.asked,
+      ...(isTaken ? { takenOver: true as const } : {}),
+      ...(a.intent === 'send_if_allowed' ? heldFor({ ...q.asked, takenOver: isTaken }) : {}),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
     const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
+      askOwner(t, this.#p, d);
       const [what] = needs;
       if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
       const now = this.#p.clock.now();
@@ -624,8 +660,11 @@ export class Pipeline {
     });
   }
 
-  /** Reads the thread of a draft again, for the flags on its card (R-109). `whole`: also where it goes. */
-  async look(id: string, whole = false): Promise<void> {
+  /**
+   * Reads the thread of a draft again, for the flags on its card (R-109). `also`: where it goes, for the owner's yes, or
+   * what its people have written elsewhere, for a send that nobody is asked about.
+   */
+  async look(id: string, also?: 'place' | 'people'): Promise<void> {
     const { store, drafts } = this.#p;
     const { d, account } = store().readTx((r) => {
       const found = drafts.read(r, id);
@@ -644,16 +683,24 @@ export class Pipeline {
         : await Promise.resolve(threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS) ?? null).catch(
             failed('thread'),
           );
+    const handles = recipients.map((x) => x.handle);
+    const waiting =
+      also === 'people'
+        ? await this.#waiting(threadSource(account.kind), account, handles, thread)
+        : undefined;
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
-    const target = whole
-      ? await Promise.resolve(
-          targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
-        ).catch(failed('target'))
-      : null;
+    const target =
+      also === 'place'
+        ? await Promise.resolve(
+            targetBuilder(account.kind)?.build(account, recipients, subject, thread, files) ?? null,
+          ).catch(failed('target'))
+        : null;
     store().tx((t) => {
       let there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
-      const context = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const { asks, isRead } = askedSince(there.context, excerpt, waiting);
+      const context = { ...without(read, 'asksWho', 'askedIn', 'unread'), ...asks };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
       const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
@@ -663,6 +710,9 @@ export class Pipeline {
         ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),
       };
       if (JSON.stringify(next) !== JSON.stringify(there)) drafts.save(t, next);
+      // Only what was read just now: a question that was kept from before can have its answer since.
+      if (isRead && asks.asksWho === undefined) askNoMore(t, there.context);
+      else if (isRead) askOwner(t, this.#p, drafts.read(t, id));
     });
   }
 }

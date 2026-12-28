@@ -565,10 +565,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     ctx: ToolContext,
   ): ReminderAnswer {
     const put = p.reminders.put(t, a, asked, why, from === undefined ? {} : { from });
-    const { source, readAs } = a.job?.params ?? {};
+    const { source, readAs, text } = a.job?.params ?? {};
     const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
     const made = { ...put, ...(other === undefined ? {} : { other }) };
-    const where = { ctx, labels: asked.labels };
+    const where = { ctx, labels: asked.labels, text };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
     return made;
   }

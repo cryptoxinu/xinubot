@@ -83,6 +83,10 @@ test('notify.quiet: that something was not done after all waits for the morning,
   const night = NINE + 14 * HOUR;
   assert.equal(ask('outcome_not_done', 'by day', NINE), 'send');
   assert.equal(ask('outcome_not_done', 'at night', night), 'hold');
+  // Somebody asks who writes, and only the owner answers that. Another question of a bot waits for the morning.
+  const asks = (id: string, more = {}) =>
+    lab.pushes.ask({ kind: 'question', id, asked: false, ...more }, 'time_sensitive', night)?.as;
+  assert.deepEqual([asks('who', { class: 'who_writes' }), asks('other')], ['send', 'hold']);
   assert.equal(ask('budget_reached', 'their work stands still', night), 'send');
   await lab.pass(MINUTE);
 });
