@@ -24,6 +24,23 @@ private func home() -> HouseView {
 
 private let on = HouseSetting(ability: .power, value: .string("on"))
 
+/// Signals from the engine itself, before it can get back to the main actor.
+private final class WakeSignal: Transport {
+  let inner: any Transport
+  let next = Mutex<DispatchSemaphore?>(nil)
+
+  init(_ inner: any Transport) { self.inner = inner }
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+  func send(_ request: WireRequest) async throws -> WireAnswer { try await inner.send(request) }
+  func open(_ request: WireRequest) async throws -> any Socket { try await inner.open(request) }
+  func woke() {
+    inner.woke()
+    _ = next.withLock { $0?.signal() }
+  }
+  func rested() { inner.rested() }
+}
+
 /// What is told of a part, without its times.
 private struct Heard: Equatable {
   let reach: HouseReach
@@ -117,6 +134,86 @@ private struct Story: Decodable {
     #expect(await frames.next() == nil)
     let old = try await workspace.look(lamp, rev: 2, view: "view", id: "look-of-this-test-2")
     #expect(old.refused == .conflict)
+  }
+
+  @Test func repeatingActiveOnOneSocketGrantsNoSecondScreen() async throws {
+    let workspace = try await open(clock: StoppedClock())
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let active = try #require(await daemon.presence.last)
+    let frame = String(decoding: try JSONEncoder().encode(active), as: UTF8.self)
+    let after = await daemon.log.last?.seq ?? 0
+    let socket = try await workspace.engine.daemon.stream(epoch: 1, after: after)
+    defer { socket.close() }
+    _ = try await socket.receive()  // The greeting.
+    try await socket.send(frame)
+    let ping = try JSONDecoder().decode(
+      StreamPing.self, from: Data(try await socket.receive().utf8))
+    #expect(ping.lookScreen != nil)
+    try await socket.send(frame)
+    let marker = #"{"type":"ping","at":1}"#
+    await daemon.pushRaw(marker)
+    #expect(try await socket.receive() == marker)
+    await workspace.close()
+  }
+
+  @Test func inputWhilePlaybackEndsStillBeginsANewScreen() async throws {
+    let way = WakeSignal(daemon.transport)
+    let device = try await Device(daemon, id: "dev_1", clock: StoppedClock(), way: way)
+    let workspace = try await device.open()
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    let engine = workspace.engine
+    var input: Task<Void, Never>?
+    let frames = workspace.house.frames(of: "one-look") { reason in
+      #expect(reason == nil)
+      // Do not return from endLooks until the engine has taken the next input. Its wake runs
+      // independently of the main actor, even though its house notification must wait here.
+      let woke = DispatchSemaphore(value: 0)
+      way.next.withLock { $0 = woke }
+      input = Task.detached { await engine.set(presence: .active) }
+      #expect(woke.wait(timeout: .now() + 5) == .success)
+    }
+    await workspace.left()
+    await input?.value
+    var reader = frames.makeAsyncIterator()
+    #expect(await reader.next() == nil)
+    try #require(await daemon.presence.map(\.presence) == [.active, .idle, .active])
+    try await eventually("a new screen is granted") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    await workspace.close()
+  }
+
+  @Test func aHeldPresenceCannotDelayPlaybackEndingOrFollowARetry() async throws {
+    let workspace = try await open(clock: StoppedClock())
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
+    await daemon.turn { $0.holdsNextPresence = true }
+    let away = Task { await workspace.left() }
+    try await eventually("idle is on its way") { await daemon.waiting == 1 }
+    var news = workspace.house.news.makeAsyncIterator()
+    let back = Task { await workspace.touched() }
+    #expect(await news.next() == .doubtful)
+    var ended = false
+    let frames = workspace.house.frames(of: "another-look", onLoss: { ended = true })
+    let again = Task { await workspace.left() }
+    try await eventually("playback stops before the write returns") { ended }
+    #expect(await daemon.presence.map(\.presence) == [.active])
+    await workspace.retry()
+    try await eventually("the new stream starts idle") {
+      await daemon.presence.last?.presence == .idle
+    }
+    await daemon.letGo()
+    await away.value
+    await back.value
+    await again.value
+    var reader = frames.makeAsyncIterator()
+    #expect(await reader.next() == nil)
+    #expect(workspace.house.lookScreen == nil)
+    await workspace.touched()
+    try await eventually("a new screen is granted") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    #expect(await daemon.presence.map(\.presence) == [.active, .idle, .active])
+    await workspace.close()
   }
 
   @Test func aNewLinkCannotResumeACameraFeed() async throws {
