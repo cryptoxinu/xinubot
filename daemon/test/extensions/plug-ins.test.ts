@@ -9,6 +9,7 @@ import { until } from '../support/model-lab.ts';
 import { zipOf } from '../support/old-assistant.ts';
 import {
   TWO,
+  type Tree,
   accept,
   copies,
   fromFolder,
@@ -39,6 +40,10 @@ test('install.signed: the device key alone installs nothing, and what is install
   const x = await lab(t);
   const { d } = x;
   const { report } = await importFolder(x, 'garden', TWO);
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    [report.proposalId],
+  );
   const item = report.items.find((i) => i.kind === 'skill') ?? assert.fail();
   const pending = (key: string, value: JsonObject): Promise<JsonObject> =>
     refusal(d.phone.change('POST', '/policy/pending', { items: [{ kind: 'thing_setting', key, value }] }));
@@ -188,6 +193,10 @@ test('update.blocks_new: what is the same stays on, what is new or changed is of
 
   const back = await readImport(d, { kind: 'previous', id: 'garden-helper' });
   assert.equal(back.state, 'ready', JSON.stringify(back.report));
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    [back.report.proposalId],
+  );
   assert.match(await accept(d, back.report.proposalId), /^Go back to the version before/);
   const [now] = await shown(d);
   assert.deepEqual([now?.digest, now?.previousDigest], [first.digest, report.digest]);

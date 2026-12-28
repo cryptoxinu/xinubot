@@ -53,7 +53,7 @@ test('last.asks: a phone that lets in its successor and removes itself is asked 
     assert.match(e.message, /"reason":"whose_first"/);
     assert.ok(e.message.includes(JSON.stringify([{ id: next.id, name: 'New “phone”' }])), e.message);
     // An app that knows nothing of the question says where it is answered.
-    assert.match(e.message, /“New \\"phone\\"” is yours\. Open “Needs you”/);
+    assert.match(e.message, /“New 'phone'” is yours\. Open “Needs you”/);
     return true;
   });
   // Nothing has happened, and what is said about another one is no answer.

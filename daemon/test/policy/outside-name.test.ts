@@ -13,7 +13,7 @@ import { insideQuotes, outsideName } from '../../src/policy/outside-name.ts';
 
 /** What is read as a quote mark, or looks like one. Each is tried alone, twice, and with an accent on it. */
 const MARKS = [
-  ...'"“”„‟«»‹›‘’‚‛\'`´′″‴‵‶‷ʹʺʻʼʽˈˊˋ˝ˮ״׳՚〃「」『』〝〞〟＂＇｢｣❛❜❝❞❮❯⹂⁗',
+  ...'"“”„‟«»‹›‘’‚‛\'`´′″‴‵‶‷ʹʺʻʼʽˈˌˊˋ˝ˮ״׳՚〃「」『』〝〞〟＂＇｢｣❛❜❝❞❮❯⹂⁗',
   ...['\u{1f676}', '\u{1f677}', '\u{1f678}'],
 ];
 const CLOSING = /["“”„‟«»″‶ʺ˝ˮ״〝〞〟＂❝❞⹂「」『』]|''/u;
