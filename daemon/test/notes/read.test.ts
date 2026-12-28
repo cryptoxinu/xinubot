@@ -18,6 +18,7 @@ import {
   notes,
   notesDesk,
   says,
+  sheet,
   works,
 } from '../support/fake-notes.ts';
 import { signs } from '../support/fake-telegram/desk.ts';
@@ -154,6 +155,52 @@ test('notes.only_signed: what a Mac brings from another account or folder is not
   for (const said of heard) assert.doesNotMatch(said, /canary|Packing|A tent|"name":"(?:Work|Notes)"/);
   for (const q of x.mac.asked) assert.deepEqual([q.accounts, q.folders], [[CLOUD.id], [HOUSE.id]]);
 });
+
+for (const change of ['narrowed', 'revoked'] as const) {
+  test(`notes.queued_${change}: a waiting read never reaches the Mac under the old signature`, async (t) => {
+    const x = await notesDesk(t);
+    const account = await connectNotes(x);
+    // Staging a folder choice itself needs a look at the Mac. Only the signature comes later.
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    x.mac.asked.length = 0;
+    x.mac.says = 'silent';
+    const listing = x.phone.list(`?choices=${account}`);
+    await until(() => x.mac.asked.length === 1, 'the Mac is busy listing choices');
+    const first = x.mac.asked[0] ?? assert.fail();
+    assert.equal(first.what, 'look');
+
+    // Observe the real enqueue so the signature cannot change before the reader takes its scope.
+    const { mock } = t.mock.method(x.d.host.port('ownerNotes'), 'ask');
+    const { id } = x.mac.notes[0] ?? assert.fail();
+    const read = change === 'revoked' ? notes('get', { account, id }) : notes('find', { query: 'stove' });
+    x.next.push(read, says('Done.'));
+    const request = x.d.ask(await x.d.thread(), 'Look into my notes');
+    await until(() => mock.callCount() === 1, 'the read is queued');
+    assert.equal(mock.calls[0]?.arguments[0].question.what, change === 'revoked' ? 'get' : 'find');
+    mock.restore();
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    x.mac.says = undefined;
+    await x.mac.answer({ askId: first.askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+    await listing;
+    const state = await request;
+    const reads = x.mac.asked.filter((q) => q.what !== 'look');
+    assert.deepEqual(reads, [], 'no stale read on the Mac');
+    assert.equal(state, 'succeeded');
+    assert.doesNotMatch(lastResult(x.d.script.seen.at(-1) ?? assert.fail()), /Packing list|A tent/);
+
+    if (change === 'revoked') await allow(x, await sheet(x, account));
+    await until(() => x.mac.asked.some((q) => q.accounts !== undefined), 'the new signature is proved');
+    await works(x, account);
+    const [found = ''] = await run(x, [notes('find', { query: 'paint' })]);
+    assert.match(found, /Paint for the hall/);
+    const next = x.mac.asked.at(-1) ?? assert.fail();
+    assert.equal(next.what, 'find');
+    assert.deepEqual(next.accounts, [CLOUD.id]);
+    assert.deepEqual(next.folders, change === 'revoked' ? undefined : [HOUSE.id]);
+  });
+}
 
 test('notes.changed_while_reading: a folder taken away while the Mac answers stays out', async (t) => {
   const x = await notesDesk(t);
