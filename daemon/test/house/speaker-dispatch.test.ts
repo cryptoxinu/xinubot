@@ -39,13 +39,63 @@ async function rooms(t: TestContext) {
     d.phone.change('PATCH', `/house/candidates/${encodeURIComponent(`sonos:${s.ref}`)}`, { notMine: true });
   const id = (s: FakeSpeaker) =>
     now(d).parts.find((p) => p.name.startsWith(s.name))?.id ?? assert.fail(s.name);
+  let tTap = d.host.clock.now();
   const tap = async (value: Json) => {
     const part = id(kitchen);
-    const answer = await act<HouseActAnswer>(d, { part, ability: 'media', value, tTap: Date.now() });
+    const answer = await act<HouseActAnswer>(d, { part, ability: 'media', value, tTap: ++tTap });
     return answer.outcomes[0];
   };
-  return { kitchen, hall, study, gate, exclude, tap, id };
+  return { speakers, kitchen, hall, study, gate, exclude, tap, id };
 }
+
+for (const [value, action] of [
+  ['next', 'Next'],
+  ['paused', 'Pause'],
+  ['radio', 'SetAVTransportURI'],
+  ['alone', 'BecomeCoordinatorOfStandaloneGroup'],
+  ['playing', 'SetVolume'],
+] as const)
+  test(`daemon.speaker_dispatch: an excluded room joins before queued ${action}`, async (t) => {
+    const { speakers, kitchen, study, gate, exclude, tap } = await rooms(t);
+    await exclude(study);
+    if (value === 'paused' || value === 'next') kitchen.play = 'PLAYING';
+    if (action === 'SetVolume') kitchen.volume = 80;
+    let queued = 0;
+    gate.before = async (name) => {
+      if (name !== action) return;
+      queued++;
+      speakers.joins(study, kitchen);
+    };
+    const answer = await tap(value);
+    assert.equal(queued, 1);
+    assert.deepEqual(
+      kitchen.asked.filter((a) => a.startsWith(action) || a === 'Play'),
+      [],
+    );
+    assert.equal(answer?.result, 'refused');
+    assert.match(answer.words ?? '', /Not mine/);
+  });
+
+test('daemon.speaker_dispatch: an unchecked loud room joins during rediscovery for Play', async (t) => {
+  const { speakers, kitchen, hall, study, gate, tap } = await rooms(t);
+  speakers.parts(hall);
+  study.volume = 90;
+  kitchen.volume = 80;
+  gate.again = 'Play';
+  gate.before = async (name) => {
+    if (name === 'Play') speakers.joins(study, kitchen);
+  };
+  const answer = await tap('playing');
+  assert.equal(study.lead, kitchen.ref);
+  assert.deepEqual(
+    kitchen.asked.filter((a) => a.startsWith('SetVolume') || a === 'Play'),
+    ['SetVolume 50'],
+  );
+  assert.equal(study.volume, 90);
+  assert.equal(answer?.result, 'failed');
+  assert.match(answer.words ?? '', /group changed/);
+  assert.match(answer.words ?? '', /turned down Kitchen/);
+});
 
 for (const [value, action] of [
   ['playing', 'Play'],
