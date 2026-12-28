@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import {
   type ImportLab,
+  breaksAt,
   bringAgain,
   conflict,
   hasArchive,
@@ -24,7 +25,8 @@ function conversation(id: string, answer: string, more: string[] = []) {
   };
 }
 
-const file = (...conversations: ReturnType<typeof conversation>[]): string => JSON.stringify({ conversations });
+const file = (...conversations: ReturnType<typeof conversation>[]): string =>
+  JSON.stringify({ conversations });
 const safe = conversation('other', 'Tomorrow.');
 
 function answer(x: ImportLab, n: number): string {
@@ -51,16 +53,24 @@ for (const keep of [true, false]) {
     assert.equal((await x.list(id)).conversations?.count, 1);
     assert.deepEqual(hasArchive(x, archive), [1, true]);
     if (keep) {
+      breaksAt(t, x, 0);
+      const cut = await x.keepChats(id);
+      assert.equal(cut.report.partial, true);
+      assert.equal((await x.list(id)).conversations?.pickAgain, undefined);
+      assert.deepEqual(hasArchive(x, archive), [1, true]);
       const tap = await x.keepChats(id);
       assert.equal(tap.report.chats?.needsFolder, true);
       assert.equal(tap.report.chats.leftOut, 1);
     }
+    const beforePurge = hasArchive(x, archive);
     await purge(x, answer(x, 0));
     const atPurge = hasArchive(x, archive);
     await x.d.stop();
 
     const y = await importStart(t, { root: x.d.root });
-    assert.deepEqual([atPurge, hasArchive(y, archive)], [[0, false], [0, false]]);
+    assert.deepEqual(atPurge, [0, false]);
+    assert.deepEqual(hasArchive(y, archive), [0, false]);
+    if (keep) assert.deepEqual(beforePurge, [0, false]);
     assert.equal(y.count('SELECT count(*) FROM imports WHERE archive = ?', archive), 0);
     assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Answer 0.'"), 0);
     assert.equal(y.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), keep ? 1 : 0);
@@ -85,7 +95,7 @@ test('chats.archives: only the affected space loses an incomplete count', async 
   const separate = await x.bring({ archive: personal, space: 'personal' });
   const known = await x.bring({ archive: complete });
   await x.bring({ archive: preview, space: 'personal', dryRun: true });
-  assert.equal(waiting.report.chats?.leftOut, 1);
+  assert.equal(waiting.report.items.find((i) => i.source === other)?.reason, 'over_limit');
   assert.equal(separate.report.chats?.leftOut, 1);
   const [row] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'Answer 0.'");
   assert.ok(row);
