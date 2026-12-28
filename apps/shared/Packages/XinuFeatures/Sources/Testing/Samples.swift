@@ -15,7 +15,7 @@
     /// The run that asks for the approvals.
     public static let run: RunId = "run_01JZ0000000000000000000001"
 
-    public init(now: Date = Date()) { self.now = now }
+    public init(now: Date = SampleTime.now()) { self.now = now }
 
     public func at(minutes: Double) -> Millis { (now + minutes * 60).millis }
 

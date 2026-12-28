@@ -89,7 +89,7 @@
 
     /// The accounts of a scene, and what comes of a sign-in in it.
     func fill(_ scene: String) {
-      let rows = Self.several(now: Date())
+      let rows = Self.several(now: SampleTime.now())
       turn { state in
         switch scene {
         case "connections":
@@ -114,7 +114,7 @@
             "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
           state.rows[0].noteWhere =
             "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
-        case "connections_telegram": Self.withTelegram(&state, now: Date())
+        case "connections_telegram": Self.withTelegram(&state, now: SampleTime.now())
         case "connections_telegram_new": state.telegramGoesOn = true
         case "connections_choice":
           state.rows = rows
@@ -410,7 +410,7 @@
       }
       change(&state, row.id) {
         ($0.words, $0.next, $0.pendingId) = (.working, nil, next)
-        $0.lastSync = Int(Date().timeIntervalSince1970 * 1000)
+        $0.lastSync = Int(SampleTime.now().timeIntervalSince1970 * 1000)
       }
       return row.id
     }
@@ -514,7 +514,7 @@
       ]
       return OAuthStart(
         url: page?.string ?? "", state: secret,
-        expiresAt: Int(Date().timeIntervalSince1970 * 1000) + 600_000, show: .open)
+        expiresAt: Int(SampleTime.now().timeIntervalSince1970 * 1000) + 600_000, show: .open)
     }
 
     private static func finish(
@@ -571,13 +571,13 @@
         change(&state, open.row) { $0.next = .choose }
         return SignInAnswer(
           status: .pendingIdentity, choiceId: id, why: why, shown: shown, takenIn: taken,
-          until: Int(Date().timeIntervalSince1970 * 1000) + 600_000,
+          until: Int(SampleTime.now().timeIntervalSince1970 * 1000) + 600_000,
           choices: [.move, .keep, .cancel])
       }
     }
 
     private static func put(_ state: inout State, _ id: AccountId) -> SignInAnswer {
-      let now = Int(Date().timeIntervalSince1970 * 1000)
+      let now = Int(SampleTime.now().timeIntervalSince1970 * 1000)
       // Whoever signs in again does it with the account that was there.
       let before = state.rows.first { $0.id == id && $0.lastSync != nil }?.label
       let account = before ?? state.account
@@ -719,7 +719,7 @@
     /// A connection of a suite, as it is when it works.
     public static func connected(
       _ id: AccountId, _ label: String, space: Slug = "personal", service: String = "google",
-      seen: Date? = Date(), change: (inout ConnectionView) -> Void = { _ in }
+      seen: Date? = SampleTime.now(), change: (inout ConnectionView) -> Void = { _ in }
     ) -> ConnectionView {
       let whole = services.first { $0.id == service }
       var row = ConnectionView(

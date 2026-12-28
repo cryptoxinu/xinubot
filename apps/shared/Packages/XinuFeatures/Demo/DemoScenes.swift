@@ -9,7 +9,7 @@
   /// The scenes of the design, each with its own talk, so that a screen can be put beside its picture.
   struct DemoScenes: Sendable {
     let daemon: FakeDaemon
-    let now = Date()
+    let now = SampleTime.now()
 
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 

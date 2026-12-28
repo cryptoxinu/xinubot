@@ -46,29 +46,60 @@
       _ view: some View, _ name: String, width: CGFloat?, size: DynamicTypeSize,
       isInWindow: Bool = false, beside file: String, shelf: Shelf?
     ) -> [String] {
-      let folder = URL(filePath: file).deletingLastPathComponent().appending(path: "Pictures")
-        .appending(path: Size.target == Size.touch ? "phone" : "mac")
-      return [ColorScheme.light, .dark].compactMap { scheme in
-        let place = folder.appending(path: "\(name)-\(scheme == .dark ? "dark" : "light").png")
-        guard let image = draw(view, width, size, scheme, isInWindow), let drawn = Pixels(image)
-        else {
-          return "\(name): no picture"
-        }
-        if ProcessInfo.processInfo.environment["XINU_RECORD_LOOK"] == "1" {
-          return save(image, to: place) ? nil : "\(name): could not be saved"
-        }
-        guard let source = CGImageSourceCreateWithURL(place as CFURL, nil),
-          let kept = CGImageSourceCreateImageAtIndex(source, 0, nil).flatMap(Pixels.init)
-        else {
-          lay(image, of: place, as: "missing", on: shelf)
-          return "\(name): \(place.lastPathComponent) is missing"
-        }
-        let difference = drawn.difference(from: kept, distance: distance, share: share)
-        if difference != nil || shelf?.takesAll == true {
-          lay(image, of: place, as: difference == nil ? "alike" : "differs", on: shelf)
-        }
-        return difference.map { "\(place.lastPathComponent): \($0)" }
+      [ColorScheme.light, .dark].compactMap { scheme in
+        compare(
+          draw(view, width, size, scheme, isInWindow), Reference(name, scheme, beside: file), shelf)
       }
+    }
+
+    /// A whole page of the app in a window of this size, drawn once all that the page reads has come.
+    public static func checkPage(
+      _ page: some View, _ name: String, window: CGSize, size: DynamicTypeSize = .large,
+      beside file: String = #filePath
+    ) async -> [String] {
+      var problems: [String] = []
+      for scheme in [ColorScheme.light, .dark] {
+        let whole = still(page.frame(width: window.width, height: window.height), size, scheme)
+        let image = await WindowPicture.settled(whole, scheme)
+        if let problem = compare(image, Reference(name, scheme, beside: file), Shelf.asked) {
+          problems.append(problem)
+        }
+      }
+      return problems
+    }
+
+    /// The picture that one is held against.
+    private struct Reference {
+      let name: String
+      let place: URL
+
+      init(_ name: String, _ scheme: ColorScheme, beside file: String) {
+        self.name = name
+        place = URL(filePath: file).deletingLastPathComponent().appending(path: "Pictures")
+          .appending(path: Size.target == Size.touch ? "phone" : "mac")
+          .appending(path: "\(name)-\(scheme == .dark ? "dark" : "light").png")
+      }
+    }
+
+    private static func compare(
+      _ image: CGImage?, _ reference: Reference, _ shelf: Shelf?
+    ) -> String? {
+      let (name, place) = (reference.name, reference.place)
+      guard let image, let drawn = Pixels(image) else { return "\(name): no picture" }
+      if ProcessInfo.processInfo.environment["XINU_RECORD_LOOK"] == "1" {
+        return save(image, to: place) ? nil : "\(name): could not be saved"
+      }
+      guard let source = CGImageSourceCreateWithURL(place as CFURL, nil),
+        let kept = CGImageSourceCreateImageAtIndex(source, 0, nil).flatMap(Pixels.init)
+      else {
+        lay(image, of: place, as: "missing", on: shelf)
+        return "\(name): \(place.lastPathComponent) is missing"
+      }
+      let difference = drawn.difference(from: kept, distance: distance, share: share)
+      if difference != nil || shelf?.takesAll == true {
+        lay(image, of: place, as: difference == nil ? "alike" : "differs", on: shelf)
+      }
+      return difference.map { "\(place.lastPathComponent): \($0)" }
     }
 
     /// Below the state stands the whole path of the reference; `tools/src/pictures.ts` reads both.
@@ -82,16 +113,23 @@
       _ view: some View, _ width: CGFloat?, _ size: DynamicTypeSize, _ scheme: ColorScheme,
       _ isInWindow: Bool
     ) -> CGImage? {
-      let page = view.frame(width: width).fixedSize(horizontal: false, vertical: true)
-        .background(Tint.canvas)
-        .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
-        .environment(\.secretsAreDrawn, true)
-        .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
-        .environment(\.timeZone, .gmt).dynamicTypeSize(size)
+      let page = still(
+        view.frame(width: width).fixedSize(horizontal: false, vertical: true), size, scheme)
       if isInWindow { return WindowPicture.take(page, scheme) }
       let renderer = ImageRenderer(content: page)
       renderer.scale = 1
       return renderer.whole
+    }
+
+    /// Nothing in it moves, and it says its times and words the same everywhere.
+    private static func still(
+      _ view: some View, _ size: DynamicTypeSize, _ scheme: ColorScheme
+    ) -> some View {
+      view.background(Tint.canvas)
+        .environment(\.avatarsHoldStill, true).environment(\.glassIsSolid, true)
+        .environment(\.secretsAreDrawn, true)
+        .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
+        .environment(\.timeZone, .gmt).dynamicTypeSize(size)
     }
 
     private static func save(_ image: CGImage, to place: URL) -> Bool {

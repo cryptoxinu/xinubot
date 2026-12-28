@@ -161,7 +161,7 @@
       state.rows.append(
         connector("acc_tasks", "Tasks", thing, waiting: asked.pendingId) {
           ($0.words, $0.next, $0.lastSync) = (
-            .working, nil, Int(Date().timeIntervalSince1970 * 1000)
+            .working, nil, Int(SampleTime.now().timeIntervalSince1970 * 1000)
           )
         })
     }
