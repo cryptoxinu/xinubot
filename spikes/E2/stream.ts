@@ -35,7 +35,11 @@ async function wayOut(name: string): Promise<number> {
   const seen = new Set<string>();
   hosts.set(name, seen);
   const server = createServer((q, a) => (seen.add(q.url ?? ''), a.writeHead(403).end()));
-  server.on('connect', (q, s) => (seen.add(q.url ?? ''), s.end('HTTP/1.1 403 Forbidden\r\n\r\n')));
+  server.on('connect', (q, s) => {
+    seen.add(q.url ?? '');
+    // The program may hang up on a refusal, which must not end the look.
+    s.on('error', () => undefined).end('HTTP/1.1 403 Forbidden\r\n\r\n');
+  });
   return listen(server);
 }
 async function listen(server: ReturnType<typeof createServer>): Promise<number> {
