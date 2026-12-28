@@ -3,7 +3,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { timeOfId } from '../../ids.ts';
 import { NOTES_KEYS, type NotesScope, notesIn, notesKey, scopeIn } from '../../policy/notes-items.ts';
-import { visible } from '../../policy/odd-characters.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../../policy/registries.ts';
 import { signedItem } from '../../policy/signed-items.ts';
 import type { Clock } from '../../ports.ts';
@@ -21,7 +21,7 @@ function called(r: Reader, key: string): string | undefined {
   if (id === null) return undefined;
   const row = findRow(r, id);
   if (row === null) return undefined;
-  const quote = (s: string): string => `"${visible(s).replaceAll('"', "'")}"`;
+  const quote = (s: string): string => `"${insideQuotes(s)}"`;
   const space = row.space.slice(0, 1).toUpperCase() + row.space.slice(1);
   // Neither the order of the connections nor the names on the other Macs should change a pending sheet.
   const added = new Date(timeOfId(id)).toISOString().slice(0, 19).replace('T', ' ');
