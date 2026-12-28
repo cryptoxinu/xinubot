@@ -225,3 +225,30 @@ test('questions.form: confirming one time keeps the other time asked for togethe
     `${x.next}T11:00`,
   ]);
 });
+
+async function moved(t: TestContext, hour: string) {
+  const x = await appointment(t, 2 * HOUR);
+  const made = await x.app.remind({ text: 'Zahnarzt anrufen', at: `${x.next}T11:00` });
+  x.d.script.add(x.at(9), says('Die Karte fragt.'));
+  await x.tell(`Erinnere mich ${x.when(9)} an Zahnarzt anrufen`);
+  const [q] = x.questions();
+  assert.equal(q?.state, 'open');
+  x.d.setClock(-HOUR);
+  const at = `${x.next}T${hour}:00`;
+  await x.app.reminder(made.slug, { state: 'edit', at });
+  assert.deepEqual((await x.app.upcoming()).map(({ local }) => local), [at]);
+  return { ...x, q, made, at };
+}
+
+test('questions.form: moving an older reminder to the time on the card leaves just one after Yes', async (t) => {
+  const x = await moved(t, '09');
+  await x.d.phone.answer(x.q.id, { option: 'Yes' });
+  assert.deepEqual((await x.app.upcoming()).map((f) => f.slug), [x.made.slug]);
+  assert.equal(x.said(), ANEW);
+});
+
+test('questions.form: moving an older reminder to another time still allows both', async (t) => {
+  const x = await moved(t, '10');
+  await x.d.phone.answer(x.q.id, { option: 'Yes' });
+  assert.deepEqual((await x.app.upcoming()).map(({ local }) => local).sort(), [`${x.next}T09:00`, x.at]);
+});
