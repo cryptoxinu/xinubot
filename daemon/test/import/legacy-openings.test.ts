@@ -183,15 +183,69 @@ for (const [copies, span, full] of [
   });
 }
 
-test('chats.legacy: a restored digest ending before the blank leaves a different answer out', async (t) => {
+async function restoredAnswer(t: TestContext, copies = 1) {
   const before = await importStart(t);
-  const root = oldFolder(t, { [path]: file(['Dusk.']) });
+  const root = oldFolder(t, { [path]: file(...Array.from({ length: copies }, () => ['Dusk.'])) });
   await bringAgain(before, { root });
   const blank = ordinal(before, 0);
+  assert.equal(before.count("SELECT count(*) FROM imported_chats WHERE text = 'Dusk.'"), copies);
   await replay(before, 'och_01JZ0000000000000000000002', [blank], '2-2');
   await before.d.stop();
 
   const x = await importStart(t, { root: before.d.root });
+  return { x, root, blank };
+}
+
+test('chats.legacy: a unique restored answer continues beyond its own blank after restart', async (t) => {
+  const { x, root, blank } = await restoredAnswer(t);
+  const answer = ['Dusk.', 'Which pier?', 'North pier.'];
+  writeFileSync(join(root, path), file(answer));
+  await bringAgain(x, { root });
+  const history = (lab: ImportLab) =>
+    lab.d
+      .rows('SELECT chat, position, text FROM imported_chats ORDER BY position')
+      .map((r) => [r['chat'], r['position'], r['text']]);
+  const saved = [
+    [blank, 0, question],
+    [blank, 1, 'Dusk.'],
+    [blank, 3, 'North pier.'],
+  ];
+  assert.deepEqual(history(x), saved);
+  await x.d.stop();
+
+  const y = await importStart(t, { root: x.d.root });
+  writeFileSync(join(root, path), file(['Dusk.', 'Which pier?', 'South pier.']));
+  await bringAgain(y, { root });
+  assert.deepEqual(history(y), saved);
+  writeFileSync(join(root, path), file([...answer, 'Tomorrow?']));
+  await bringAgain(y, { root });
+  assert.deepEqual(history(y), [...saved, [blank, 4, 'Tomorrow?']]);
+});
+
+test('chats.legacy: competing extensions of a restored answer stay out in either order', async (t) => {
+  const { x, root } = await restoredAnswer(t);
+  const north = ['Dusk.', 'Which pier?', 'North pier.'];
+  const east = ['Dusk.', 'Which beach?', 'East beach.'];
+  for (const answers of [[north, east], [east, north]]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id, report } = await x.bring({ root });
+    assert.equal(report.chats?.leftOut, 2);
+    assert.equal((await x.list(id)).conversations, undefined);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 2);
+  }
+});
+
+test('chats.legacy: identical saved answers cannot identify which one continued', async (t) => {
+  const { x, root } = await restoredAnswer(t, 2);
+  writeFileSync(join(root, path), file(['Dusk.'], ['Dusk.'], ['Dusk.', 'Which pier?', 'North pier.']));
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.chats?.leftOut, 1);
+  assert.equal((await x.list(id)).conversations, undefined);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
+});
+
+test('chats.legacy: a restored digest ending before the blank leaves a different answer out', async (t) => {
+  const { x, root, blank } = await restoredAnswer(t);
   writeFileSync(join(root, path), file(['Noon.', 'Which pier?', 'North pier.']));
   await bringAgain(x, { root });
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Which pier?'"), 0);
