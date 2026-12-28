@@ -186,6 +186,10 @@ export class Outcomes {
           return null;
         }
       }
+      if (still.isGone && cards.length > 0 && hasRun && !mayRepeat(f.a)) {
+        this.#doneUntold(t, f, found.state, 'all');
+        return null;
+      }
       const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
@@ -223,12 +227,13 @@ export class Outcomes {
     return stay;
   }
   /** Its code has run and does not run twice, and its words may speak of something that has gone since. */
-  #doneUntold(t: Tx, f: Fired, state: Json | undefined): void {
+  #doneUntold(t: Tx, f: Fired, state: Json | undefined, why: keyof typeof UNTOLD = 'part'): void {
+    const names = why === 'all' ? '' : namesIn(t, f, ' Look for yourself: ');
     this.tell(
       t,
       f.s,
       'automation_failed',
-      `“${f.a.name}” has run, but part of what started it is gone since. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      `“${f.a.name}” has run, but ${UNTOLD[why]}. So its result was not sent.${names}`,
       labelsOfAll(f.all, NONE),
     );
     this.#well(t, f, 'done', 0, state);
@@ -565,6 +570,11 @@ export class Outcomes {
   }
 }
 
+/** Why the owner does not get what some work has found. */
+const UNTOLD = {
+  part: 'part of what started it is gone since',
+  all: 'what started it is gone since',
+} as const;
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';
 /** A run has worked with all of them, so one without its source is enough. */

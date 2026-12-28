@@ -126,6 +126,27 @@ for (const effect of ['asks', 'free'] as const) {
   });
 }
 
+test('lost.effects: when all has gone after a job that is not free, the owner hears that it has run, and what it saved stands', async (t) => {
+  let lose = (): void => {};
+  const answer = (): JobOutput => {
+    lose();
+    return { result: 'report', text: 'All of them are filed.', state: 'filed' };
+  };
+  const { lab, feed, seen, come } = await waiting(t, { effect: 'asks', answer });
+  lose = () => void (feed.holds = () => ({ keys: [] }));
+  await come();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([seen.length, lab.told('text')], [1, []]);
+  assert.deepEqual(lab.notices('automation_failed'), [
+    '“On waiting” has run, but what started it is gone since. So its result was not sent.',
+  ]);
+  lose = () => {};
+  feed.holds = (keys) => ({ keys });
+  feed.add('four');
+  await lab.tell('message:slack');
+  assert.deepEqual([eventsOf(seen)[1], seen[1]?.state], [['four'], 'filed']);
+});
+
 test('lost.effects: a job that failed is not begun again because one of its messages went', async (t) => {
   let lose = (): void => {};
   const answer = (): JobOutput => {
