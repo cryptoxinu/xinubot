@@ -245,6 +245,7 @@ for (const [choice, amount, writer] of [
   ['Not for “Hertz”, Sixt please.', 'now 180 EUR instead of 220 EUR', true],
   ['Not for Hertz; Sixt please!', '180 EUR', false],
   ['Not for Hertz. Sixt please.', '180 EUR', false],
+  ['Not for “Hertz”\nSixt please.', '180 EUR', false],
 ] as const) {
   test(`tasks.boundaries: "${choice} Hotel budget: ${amount}."`, async (t) => {
     const words = `${choice} Hotel budget: ${amount}.`;
@@ -262,7 +263,12 @@ for (const [choice, amount, writer] of [
   });
 }
 
-for (const choice of ['Hertz or Sixt', 'Not for Hertz and Sixt', 'Neither Hertz nor Sixt']) {
+for (const choice of [
+  'Hertz or Sixt',
+  'Not for Hertz and Sixt',
+  'Not for “Hertz”, or for Sixt',
+  'Neither Hertz, nor Sixt',
+]) {
   test(`tasks.boundaries: "${choice}" stays open beside a labelled amount`, async (t) => {
     const plan = await answer(t, 'company', 'choice', `${choice}. Hotel budget: 180 EUR.`, undefined, false);
     assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
