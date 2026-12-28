@@ -84,29 +84,35 @@ const INQUIRY = new RegExp(
 );
 const NEW_REQUEST = new RegExp(
   `[–—]|,? (?:but|yet|however)\\b|\\b${CONDITION_START}\\b|` +
-    `(?:,? (?:and |or )?(?:then |also )?|, *|\\b)(?=(?:ask|tell|remind)\\b)`,
+    `\\b(?:only|just|solely|strictly) with\\b|` +
+    `(?:,? (?:and |or )?(?:also )?|, *|\\b)(?=(?:then|ask|tell|remind)\\b)`,
   'iu',
 );
-const COORDINATED = new RegExp(
-  `(?:, *(?:(?:and|or) )?|\\b(?:and|or|then) )(?:(?:then|also|i|you|\\p{L}+ly) )*` +
-    `(?=(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b)`,
-  'giu',
+const JOIN = /, *(?:(?:and|or) )?|\b(?:and|or) /giu;
+const ACTION = new RegExp(
+  `^(?:(?:also|just|\\p{L}+ly) )*(?:${VERB}|give|grant|receive|have|secure|collect|with)\\b`,
+  'iu',
 );
-// In a list, “email” and “text” can name things received. Look for a target
-// or a direction before treating one as a new instruction (“email her ...”).
 const POSSIBLE_NOUN = new RegExp(`^${CHANNEL}\\b`, 'iu');
-const DIRECTED = new RegExp(
-  `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it|this|that|the|a|an|my|your|to|with|back|now|only))\\b`,
+const TAKES_OBJECT = new RegExp(
+  `^(?i:${CHANNEL}) (?:${READER}|(?i:me|us|you|it))\\b|\\b\\p{L}+(?i:ing) \\p{L}`,
   'u',
 );
-function receiptLength(rest: string): number {
-  const next = rest.search(NEW_REQUEST);
-  const list = next < 0 ? rest : rest.slice(0, next);
-  for (const join of list.matchAll(COORDINATED)) {
-    const item = list.slice(join.index + join[0].length);
-    if (!POSSIBLE_NOUN.test(item) || DIRECTED.test(item)) return join.index;
+const LIMITED_STEP = /^(?:only|just|solely|strictly) (?!the |a |an |my |your |her |his |their )/iu;
+
+// A channel can name a thing received (“email address and my consent”).
+// Look for approval in the action's own clause (“reply here asking for my
+// consent”). A verb with an object of its own can start a second list.
+function nextAction(question: string, afterTime = false): number {
+  const joins = [...question.matchAll(JOIN)];
+  for (const [i, join] of joins.entries()) {
+    const part = question.slice(join.index + join[0].length, joins[i + 1]?.index);
+    if (/^(?:i|you) /iu.test(part) || (LIMITED_STEP.test(part) && expectsApproval(part))) return join.index;
+    if (!ACTION.test(part)) continue;
+    if (afterTime || !POSSIBLE_NOUN.test(part)) return join.index;
+    if (TAKES_OBJECT.test(part) || APPROVAL.test(part)) return join.index;
   }
-  return list.length;
+  return question.length;
 }
 
 const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
@@ -124,7 +130,11 @@ function approvalDeadline(objects: string, inquiry: boolean): boolean {
   // inquiry is unambiguous. Keep the draft for any other deadline.
   const rest = objects.slice(approval.index + approval[0].length);
   const deadline = rest.search(/\bbefore\b/iu);
-  return deadline >= 0 && (!inquiry || !EARLIER.test(rest.slice(deadline).trimEnd()));
+  if (deadline < 0) return false;
+  if (!inquiry) return true;
+  const timing = rest.slice(deadline);
+  const action = nextAction(timing, true);
+  return !EARLIER.test(timing.slice(0, action).trimEnd()) || /\bbefore\b/iu.test(timing.slice(action));
 }
 
 // A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
@@ -150,13 +160,13 @@ function givesApproval(sentence: string): boolean {
   for (const inquiry of words.matchAll(INQUIRY)) {
     outer.push(words.slice(start, inquiry.index));
     const from = inquiry.index + inquiry[0].length;
-    start = from + receiptLength(words.slice(from));
-    const objects = words.slice(from, start);
-    // Check restrictions on the next step independently of the verb and any
-    // earlier approval in the list. Plain “file with my consent” stays inside.
-    const restriction = objects.search(/\b(?:only|just|solely|strictly|then)\b/iu);
-    if (restriction >= 0 && expectsApproval(objects.slice(restriction))) return true;
-    if (approvalDeadline(objects, true)) return true;
+    const rest = words.slice(from);
+    const next = rest.search(NEW_REQUEST);
+    const question = next < 0 ? rest : rest.slice(0, next);
+    // The deadline can follow a coordinated action or a final noun such as
+    // “reply to her question”. Check it before returning actions to the sender.
+    if (approvalDeadline(question, true)) return true;
+    start = from + nextAction(question);
   }
   // Keep the condition and its subject across an intervening question or a dash.
   outer.push(words.slice(start));
