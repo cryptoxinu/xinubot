@@ -99,6 +99,14 @@ extension CardLimit? {
   }
 }
 
+/// What became of something that was typed in. It is saved in any case.
+public struct VaultSaved: Sendable, Equatable {
+  /// Nil: this device does not show it.
+  public let chip: VaultChip?
+  /// No other device of the owner shows it either, until they say so with one signature.
+  public let isUnseen: Bool
+}
+
 /// An item that is removed, and the older backups that hold it for some days more.
 public struct StillInBackups: Sendable, Equatable {
   public let title: String
@@ -160,7 +168,7 @@ public final class VaultDesk {
   @ObservationIgnored weak var workspace: Workspace?
   @ObservationIgnored private let store: Store
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let clock: any Clock<Duration>
+  @ObservationIgnored let clock: any Clock<Duration>
   @ObservationIgnored private var hiding: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
@@ -501,15 +509,16 @@ public final class VaultDesk {
 
   // MARK: Typing
 
-  /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here.
+  /// What was typed into a form. It goes to the Mac at once or not at all, and is kept nowhere here. Nil: it is saved, and
+  /// only another device can show it.
   @discardableResult
-  public func save(_ given: VaultGivenItem) async throws -> VaultChip {
+  public func save(_ given: VaultGivenItem) async throws -> VaultChip? {
     try await saveForm(given).chip
   }
 
   private func saveForm(_ given: VaultGivenItem) async throws -> VaultAddAnswer {
     let answer = try await add(["item": try json(given)])
-    leftOut[answer.chip.item] = answer.leftOut
+    if let item = answer.chip?.item { leftOut[item] = answer.leftOut }
     return answer
   }
 
@@ -519,16 +528,16 @@ public final class VaultDesk {
   @discardableResult
   public func add(
     _ given: VaultGivenItem, reason: (VaultItem) -> String
-  ) async throws -> VaultChip {
+  ) async throws -> VaultSaved {
     let before = content.opens ? content.items.filter { $0.choice == .always } : []
     let saved = try await saveForm(given)
-    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip.item }),
+    if let version = saved.version, let old = before.first(where: { $0.id == saved.chip?.item }),
       version > old.version
     {
       // Saving already succeeded. Without a fresh signature the item stays on “Ask me”.
       try? await chooseAgain(old, version: version, reason: reason(old))
     }
-    return saved.chip
+    return VaultSaved(chip: saved.chip, isUnseen: saved.unseen == true)
   }
   private func chooseAgain(_ old: VaultItem, version: Int, reason: String) async throws {
     let new = (try await get("/vault/items/\(old.id)") as VaultItemAnswer).item

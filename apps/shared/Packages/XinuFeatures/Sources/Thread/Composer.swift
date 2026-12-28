@@ -79,6 +79,7 @@ struct Composer: View {
         }
       }
     }
+    .onEscape(while: voice?.talk.canTakeBack == true) { voice?.talk.cancel() }
     .padding(.horizontal, Compat.isPhone ? Space.composer : Space.xl)
     .padding(.top, Space.s)
     .padding(.bottom, gap)
@@ -245,7 +246,11 @@ struct Composer: View {
         }
         .keyboardShortcut(".", modifiers: .command).help(word)
       }
-      if let voice, isHearing || !composer.isLocked && (composer.isSpoken || !composer.holdsSend) {
+      if let voice,
+        isHearing
+          || !composer.isLocked
+            && (!composer.holdsSend || composer.isSpoken && !isCrowded)
+      {
         TalkButton(talk: voice.talk)
       }
       // Under the lock the words go together with what is secret, by the button up there.
@@ -257,6 +262,10 @@ struct Composer: View {
   }
 
   private var isHearing: Bool { voice?.talk.state.isHearing == true }
+
+  /// With the largest letters three buttons leave no room for a word. Stop and Send are then worth more than going on by
+  /// voice.
+  private var isCrowded: Bool { textSize.isAccessibilitySize && model.offersStop }
 
   private func button(
     _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, isReady: Bool = true,
@@ -325,6 +334,11 @@ struct Composer: View {
   }
 
   private func send() {
+    // Whoever is still speaking ends that first, and sees the words before they go.
+    if isHearing {
+      voice?.talk.finish()
+      return
+    }
     guard !composer.isLocked else {
       returns += 1
       return
@@ -334,6 +348,7 @@ struct Composer: View {
   }
 
   private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
+    if isHearing { voice?.talk.finish() }
     Task {
       let words = composer.text
       if newThread {

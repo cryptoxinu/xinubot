@@ -1,120 +1,327 @@
 import Foundation
 
-/// Turns the text of a bot into sentences that can be spoken. What only makes sense on the screen is named and not read.
+/// Turns the text of a bot into sentences that can be spoken. Others may listen, so what is for the eyes of the owner is
+/// named and not read, in whatever language it stands: long numbers and codes, tables, quoted words and addresses.
 public enum PlainSpeech {
-  static let code = "Code is on screen."
-  static let secret = "There is a code on screen."
+  static let code = "There is a code in the text."
+  static let table = "There is a table in the text."
+  static let quote = "There is a quote in the text."
+  static let address = "There is an address in the text."
+  /// Whoever reads says each of these once in a reply.
+  static let notices: Set<String> = [code, table, quote, address]
 
-  /// The sentences that are complete. While the text still grows its last one is not.
-  public static func sentences(_ markdown: String, isWhole: Bool) -> [String] {
-    var lines = markdown.replacing("\r\n", with: "\n").components(separatedBy: "\n")
-    // A line is complete when the next one has begun.
-    let open = isWhole ? nil : lines.popLast()
-    var reader = Reader()
-    for line in lines { reader.take(line) }
-    if let open { reader.takeOpen(open) } else { reader.end() }
-    let said = reader.said
-    return said.indices.map { at in
-      let before = at > 0 ? said[at - 1] : ""
-      return hidesCode(said[at], after: before) ? secret : said[at]
-    }
+  public static func sentences(_ markdown: String) -> [String] {
+    var reader = Reader(lines: lines(markdown))
+    return reader.read()
   }
 
+  /// Without what nobody sees: it could stand between the digits of a number.
+  private static func lines(_ markdown: String) -> [String] {
+    let hidden: Set<Unicode.Scalar> = [
+      "\u{AD}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}", "\u{2060}", "\u{FEFF}",
+    ]
+    var plain = String.UnicodeScalarView()
+    for scalar in markdown.replacing("\r\n", with: "\n").unicodeScalars
+    where !hidden.contains(scalar) && !(0xE000...0xE0FF).contains(scalar.value) {
+      plain.append(scalar)
+    }
+    return String(plain).components(separatedBy: "\n")
+  }
+
+  // MARK: Blocks
+
   private struct Reader {
-    var said: [String] = []
-    private var fence: String?
-    private var rows = 0
-    private var isTable = false
+    let lines: [String]
+    private var said: [String] = []
+    /// The sign that ends a quote which goes on into the next line.
+    private var quoted: Character?
+    private var isInList = false
 
-    mutating func take(_ line: String) {
-      let line = line.trimmingCharacters(in: .whitespaces)
-      if let fence {
-        if line.hasPrefix(fence) { self.fence = nil }
-        return
-      }
-      if let mark = ["```", "~~~"].first(where: line.hasPrefix) {
-        endTable()
-        fence = mark
-        said.append(PlainSpeech.code)
-        return
-      }
-      if line.hasPrefix("|") {
-        isTable = true
-        if !line.allSatisfy({ "|-: ".contains($0) }) { rows += 1 }
-        return
-      }
-      endTable()
-      guard !isRule(line) else { return }
-      said += PlainSpeech.split(PlainSpeech.words(line), isWhole: true)
-    }
+    init(lines: [String]) { self.lines = lines }
 
-    /// The line that is still being written: up to its last sentence that has surely ended.
-    mutating func takeOpen(_ line: String) {
-      let line = line.trimmingCharacters(in: .whitespaces)
-      guard fence == nil, !["|", "```", "~~~"].contains(where: line.hasPrefix), !line.isEmpty else {
-        return
-      }
-      endTable()
-      var end = line.endIndex
-      while let cut = line[..<end].lastIndex(where: \.isWhitespace) {
-        let part = String(line[..<cut])
-        if PlainSpeech.isClosed(part) {
-          said += PlainSpeech.split(PlainSpeech.words(part + " ") + " ", isWhole: false)
-          return
+    mutating func read() -> [String] {
+      var at = 0
+      var isAfterGap = true
+      while at < lines.count {
+        let raw = lines[at]
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty {
+          (isAfterGap, quoted) = (true, nil)
+          at += 1
+          continue
         }
-        end = cut
+        defer { isAfterGap = false }
+        if let block = Block(line) {
+          said.append(block.notice)
+          at = block.end(in: lines, from: at)
+          quoted = nil
+        } else if isTable(at) {
+          said.append(PlainSpeech.table)
+          while at < lines.count, lines[at].contains("|") { at += 1 }
+          quoted = nil
+        } else if line.hasPrefix(">") {
+          said.append(PlainSpeech.quote)
+          // The line after it belongs to the quote also without its sign.
+          while at < lines.count, !lines[at].allSatisfy(\.isWhitespace) { at += 1 }
+          quoted = nil
+        } else if isAfterGap, !isInList, isIndented(raw) {
+          said.append(PlainSpeech.code)
+          while at < lines.count, isIndented(lines[at]) { at += 1 }
+        } else {
+          if PlainSpeech.isItem(line) {
+            isInList = true
+          } else if raw.first?.isWhitespace != true {
+            isInList = false
+          }
+          if !isRule(line), !line.contains(/^\[[^\]]+\]:\s/) {
+            let words = PlainSpeech.words(line, quoted: &quoted)
+            said += PlainSpeech.split(words).map(PlainSpeech.spoken)
+          }
+          at += 1
+        }
       }
+      return said
     }
 
-    mutating func end() { endTable() }
+    /// With a sign at the beginning, or with the line of dashes under its first row.
+    private func isTable(_ at: Int) -> Bool {
+      let line = lines[at].trimmingCharacters(in: .whitespaces)
+      guard line.contains("|") else { return false }
+      if line.hasPrefix("|") || line.count(where: { $0 == "|" }) > 1 { return true }
+      guard at + 1 < lines.count else { return false }
+      let next = lines[at + 1]
+      return next.contains("-") && next.contains("|") && next.allSatisfy { "|-: \t".contains($0) }
+    }
 
-    private mutating func endTable() {
-      guard isTable else { return }
-      // The first row names the columns.
-      let count = max(rows - 1, 0)
-      said.append("A table with \(count) \(count == 1 ? "row" : "rows") is on screen.")
-      (isTable, rows) = (false, 0)
+    private func isIndented(_ line: String) -> Bool {
+      line.hasPrefix("    ") || line.hasPrefix("\t")
     }
 
     private func isRule(_ line: String) -> Bool {
       line.count >= 3
-        && ["-", "*", "_"].contains { mark in
+        && ["-", "*", "_", "="].contains { mark in
           line.allSatisfy { String($0) == mark || $0 == " " }
         }
     }
   }
 
-  /// No link and no code begins in it that ends behind it.
-  private static func isClosed(_ part: String) -> Bool {
-    func count(_ mark: Character) -> Int { part.count { $0 == mark } }
-    return count("[") == count("]") && count("(") == count(")") && count("`").isMultiple(of: 2)
-      && !part.hasSuffix("]")
+  /// Lines that belong together until a sign ends them.
+  private struct Block {
+    let notice: String
+    private let ending: String
+    private let endsInside: Bool
+
+    init?(_ line: String) {
+      let low = line.lowercased()
+      if let mark = ["```", "~~~"].first(where: line.hasPrefix) {
+        (notice, ending, endsInside) = (PlainSpeech.code, mark, false)
+      } else if low.hasPrefix("<pre") {
+        (notice, ending, endsInside) = (PlainSpeech.code, "</pre>", true)
+      } else if low.hasPrefix("<table") {
+        (notice, ending, endsInside) = (PlainSpeech.table, "</table>", true)
+      } else if low.hasPrefix("<blockquote") {
+        (notice, ending, endsInside) = (PlainSpeech.quote, "</blockquote>", true)
+      } else {
+        return nil
+      }
+    }
+
+    /// The first line after it.
+    func end(in lines: [String], from start: Int) -> Int {
+      func ends(_ line: String) -> Bool {
+        endsInside
+          ? line.lowercased().contains(ending)
+          : line.trimmingCharacters(in: .whitespaces).hasPrefix(ending)
+      }
+      let first = endsInside ? start : start + 1
+      let last = lines.indices.dropFirst(first).first { ends(lines[$0]) }
+      return last.map { $0 + 1 } ?? lines.count
+    }
   }
 
-  /// One line without its marks.
-  static func words(_ line: String) -> String {
+  private static func isItem(_ line: String) -> Bool { line.contains(/^(?:[-*+•]|\d{1,3}[.)])\s/) }
+
+  // MARK: One line
+
+  /// Stands in a sentence for what is not read of it.
+  private enum Mark {
+    static let code: Character = "\u{E000}"
+    static let quote: Character = "\u{E001}"
+    static let address: Character = "\u{E002}"
+  }
+
+  private static func spoken(_ sentence: String) -> String {
+    if sentence.contains(Mark.code) { return code }
+    if sentence.contains(Mark.address) { return address }
+    return sentence.contains(Mark.quote) ? quote : sentence
+  }
+
+  static func words(_ line: String, quoted: inout Character?) -> String {
     var line = line
-    line.replace(/^(?:>\s*)+/, with: "")
     line.replace(/^#{1,6}\s+/, with: "")
     line.replace(/^(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?/, with: "")
-    line.replace(/!\[([^\]]*)\]\([^)]*\)/) {
-      $0.output.1.isEmpty ? "A picture" : String($0.output.1)
-    }
-    line.replace(/\[([^\]]+)\]\([^)]*\)/) { String($0.output.1) }
-    line.replace(/<?\bhttps?:\/\/[^\s>)]+>?/, with: "a link")
-    line.replace(/`([^`]*)`/) { String($0.output.1) }
+    line.replace(/(?i)<(code|kbd|samp|tt)\b[^>]*>.*?<\/\1>/, with: String(Mark.code))
+    line.replace(/(`+)(?:.*?[^`])\1(?!`)/, with: String(Mark.code))
+    // One that nobody closed goes to the end of the line.
+    if let open = line.firstIndex(of: "`") { line = String(line[..<open]) + String(Mark.code) }
+    line = links(line)
+    line.replace(/<((?:https?:|mailto:)[^>\s]*|[^>\s@]+@[^>\s]+)>/, with: String(Mark.address))
+    line.replace(/<\/?[A-Za-z][^>]*>/, with: "")
     line.replace(/\*\*|__|~~/, with: "")
     line.replace(/(^|[\s(“"])[*_](\S)/) { "\($0.output.1)\($0.output.2)" }
     line.replace(/(\S)[*_](?=$|[\s.,;:!?)”"])/) { String($0.output.1) }
-    return line.trimmingCharacters(in: .whitespaces)
+    line = withoutQuotes(line, &quoted)
+    return withoutNumbers(withoutAddresses(line)).trimmingCharacters(in: .whitespaces)
   }
+
+  /// A link is its words, however many parentheses its address has. A picture is what it is called.
+  private static func links(_ line: String) -> String {
+    let letters = Array(line)
+    func closing(_ open: Character, _ close: Character, from start: Int) -> Int? {
+      var depth = 0
+      for at in start..<letters.count {
+        if letters[at] == open { depth += 1 }
+        if letters[at] == close { depth -= 1 }
+        if depth == 0 { return at }
+      }
+      return nil
+    }
+    var out = ""
+    var at = 0
+    while at < letters.count {
+      let isPicture = letters[at] == "!" && at + 1 < letters.count && letters[at + 1] == "["
+      let open = isPicture ? at + 1 : at
+      guard letters[open] == "[", let end = closing("[", "]", from: open), end + 1 < letters.count,
+        "([".contains(letters[end + 1])
+      else {
+        out.append(letters[at])
+        at += 1
+        continue
+      }
+      let isRound = letters[end + 1] == "("
+      let last = closing(isRound ? "(" : "[", isRound ? ")" : "]", from: end + 1)
+      let words = String(letters[(open + 1)..<end])
+      out += words.isEmpty ? (isPicture ? "A picture" : String(Mark.address)) : links(words)
+      // An address that nobody closed goes to the end of the line.
+      at = last.map { $0 + 1 } ?? letters.count
+    }
+    return out
+  }
+
+  private static let quotes: [Character: Character] = [
+    "“": "”", "„": "“", "«": "»", "»": "«", "‹": "›", "「": "」", "『": "』", "\"": "\"", "”": "”",
+    "‘": "’", "'": "'",
+  ]
+
+  /// Quoted words are somebody else's. A quote can go on over several lines of a paragraph.
+  private static func withoutQuotes(_ line: String, _ quoted: inout Character?) -> String {
+    let letters = Array(line)
+    var out = quoted == nil ? "" : String(Mark.quote)
+    func isEdge(_ at: Int) -> Bool {
+      !letters.indices.contains(at) || !(letters[at].isLetter || letters[at].isNumber)
+    }
+    func ends(_ at: Int, _ close: Character) -> Bool {
+      let isEnd = letters[at] == close || (close == "“" && letters[at] == "”")
+      // Between two letters it is an apostrophe.
+      return isEnd && (!"’'".contains(close) || isEdge(at + 1))
+    }
+    for (at, letter) in letters.enumerated() {
+      if let close = quoted {
+        if ends(at, close) { quoted = nil }
+        continue
+      }
+      guard let close = quotes[letter], isEdge(at - 1) || "“„«‹「『".contains(letter) else {
+        out.append(letter)
+        continue
+      }
+      let isSingle = "‘'".contains(letter)
+      if isSingle, !letters.indices.dropFirst(at + 1).contains(where: { ends($0, close) }) {
+        out.append(letter)
+        continue
+      }
+      quoted = close
+      out.append(Mark.quote)
+    }
+    return out
+  }
+
+  private static func withoutAddresses(_ line: String) -> String {
+    var line = line
+    let mark = String(Mark.address)
+    line.replace(/(?i)\b[a-z][a-z0-9+.\-]*:\/\/\S+/, with: mark)
+    line.replace(/(?i)\b(?:mailto|tel|sms):\S+/, with: mark)
+    line.replace(/[^\s@<>(),;]+@[^\s@<>(),;]+\.[^\s@<>(),;]+/, with: mark)
+    // "example.com/a", and a path of files.
+    line.replace(
+      /\b[\p{L}\d\-]*\p{L}[\p{L}\d\-]*(?:\.[\p{L}\d\-]+)*\.\p{Ll}{2,}\b(?:[:\/]\S*)?/, with: mark)
+    line.replace(/(^|[\s(])(?:~|\.{1,2})?\/[^\s\/]+\/\S*/) { "\($0.output.1)\(mark)" }
+    return line
+  }
+
+  // MARK: Numbers
+
+  /// Four digits or more, also with one sign between them, and words that are half letters and half digits. A time of
+  /// day is read.
+  private static func withoutNumbers(_ line: String) -> String {
+    var line = line
+    let mark = String(Mark.code)
+    line.replace(/\d+(?::\d+){3,}/, with: mark)
+    line.replace(/(?:\d[,;] ){3,}\d/, with: mark)
+    // The digits of a time wait elsewhere, so that none beside it is counted to them.
+    line.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/) { time in
+      String(time.output.map { $0 == ":" ? $0 : Self.aside($0) })
+    }
+    line.replace(/\d(?:[ \u{A0}\u{202F}.,'’·_\/\-–]?\d){3,}/, with: mark)
+    line = pieces(line).map { isCode($0) ? mark : $0 }.joined()
+    return String(line.map(back))
+  }
+
+  private static func aside(_ digit: Character) -> Character {
+    guard let value = digit.wholeNumberValue, let scalar = Unicode.Scalar(0xE010 + UInt32(value))
+    else { return digit }
+    return Character(scalar)
+  }
+  private static func back(_ letter: Character) -> Character {
+    guard let value = letter.unicodeScalars.first?.value, (0xE010...0xE019).contains(value) else {
+      return letter
+    }
+    return Character(String(value - 0xE010))
+  }
+
+  /// Words, and what stands between them, in turn.
+  private static func pieces(_ line: String) -> [String] {
+    var all: [String] = []
+    var wasWord: Bool?
+    for letter in line {
+      let isWord = letter.isLetter || letter.isNumber || letter == "-"
+      if isWord == wasWord { all[all.count - 1].append(letter) } else { all.append(String(letter)) }
+      wasWord = isWord
+    }
+    return all
+  }
+
+  private static func isCode(_ word: String) -> Bool {
+    let parts = word.split(separator: "-")
+    let letters = parts.joined()
+    let digits = letters.count(where: \.isNumber)
+    guard digits > 0, digits < letters.count, letters.count >= 5 else { return false }
+    func isMixed(_ part: Substring) -> Bool {
+      // "100km" and "2nd" are a number and its word.
+      part.contains(where: \.isNumber) && part.contains(where: \.isLetter)
+        && !part.drop(while: \.isNumber).allSatisfy(\.isLetter)
+    }
+    if parts.contains(where: isMixed) { return true }
+    return parts.count > 1 && digits >= 3 && !letters.contains(where: \.isLowercase)
+  }
+
+  // MARK: Sentences
 
   /// After these a full stop ends nothing.
   private static let short: Set<String> = [
     "mr", "mrs", "ms", "dr", "prof", "st", "vs", "etc", "eg", "ie", "approx", "inc", "ltd",
   ]
 
-  static func split(_ line: String, isWhole: Bool) -> [String] {
+  static func split(_ line: String) -> [String] {
     var all: [String] = []
     var now = ""
     let letters = Array(line)
@@ -124,9 +331,13 @@ public enum PlainSpeech {
       all.append(now)
       now = ""
     }
-    if isWhole { all.append(now) }
+    all.append(now)
     return all.map { $0.trimmingCharacters(in: .whitespaces) }
-      .filter { $0.contains { $0.isLetter || $0.isNumber } }
+      .filter {
+        $0.contains {
+          $0.isLetter || $0.isNumber || [Mark.code, Mark.quote, Mark.address].contains($0)
+        }
+      }
   }
 
   private static func endsHere(_ words: String, before rest: ArraySlice<Character>) -> Bool {
@@ -144,12 +355,6 @@ public enum PlainSpeech {
     if plain == "no", rest.first(where: { !$0.isWhitespace })?.isNumber == true { return false }
     // An initial, as in "J. Smith".
     return !(plain.count == 1 && plain.allSatisfy(\.isLetter) && last.first?.isUppercase == true)
-  }
-
-  /// A code for signing in is for the eyes of the owner, and others may listen.
-  static func hidesCode(_ sentence: String, after before: String) -> Bool {
-    (before + " " + sentence).contains(/(?i)\b(?:code|passcode|password|pin|otp)\b/)
-      && sentence.contains(/\b(?:\d{4,8}|\d{3}[ \-]\d{3}|(?=[A-Z0-9]*\d)[A-Z0-9]{5,10})\b/)
   }
 }
 

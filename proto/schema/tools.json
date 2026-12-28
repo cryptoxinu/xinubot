@@ -242,6 +242,12 @@
       "labels": ["per_result"],
       "operations": { "at": { "effect": "read" } }
     },
+    "picture": {
+      "load": "deferred",
+      "lane": "L48",
+      "labels": ["per_result"],
+      "operations": { "make": { "effect": "by_words" }, "change": { "effect": "by_words" } }
+    },
     "tracker": {
       "load": "deferred",
       "lane": "L24",

@@ -177,6 +177,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
       ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
+      ...['calls', 'call-stops'],
       ...['telegram', 'apple-notes', 'slack', 'github-notices'],
       // They read the code of a sign-in, and give out what the owner keeps.
       ...['credentials_codes', 'vault_use'],

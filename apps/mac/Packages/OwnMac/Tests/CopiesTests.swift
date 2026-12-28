@@ -109,6 +109,21 @@ import Testing
     #expect(try leftovers.isEmpty)
   }
 
+  @Test func aNewDiskTakesItsVolumeButForTheCopiesAndTheRest() throws {
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: nil) == 50 << 30, "in the data folder")
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 64_000_000_000) == 50 << 30)
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 20_000_000_000) == 50 << 30)
+    #expect(GuestFolder.newDiskBytes(onVolumeOf: 250_000_000_000) == 223 << 30)
+  }
+
+  @Test func theLengthOfADiskIsReadFromTheOneThatStands() throws {
+    let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
+    #expect(new.diskBytes == nil)
+    let disk = guest.live.appending(path: GuestFolder.disk)
+    #expect(truncate(disk.path(), 50 << 30) == 0)
+    #expect(guest.diskBytes == 50 << 30, "an older one stays as it was made")
+  }
+
   @Test func aGuestIsNoneUntilItIsWholeAndThenItHasItsCopy() throws {
     let new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
     try new.begin()
@@ -145,6 +160,51 @@ import Testing
     #expect(Self.read(new.folder(of: .setup)) == "made")
     try new.goBack(to: .setup)
     #expect(Self.read(new.live) == "made")
+  }
+
+  /// The program can be killed at any of these places. The guest is whole there, so it stands after the next look.
+  @Test(arguments: ["nothing", "half", "copy"])
+  func aGuestThatWasWholeGetsItsLastSteps(_ copied: String) throws {
+    let vm = scratch.url.appending(path: "vm")
+    let new = GuestFolder(root: vm.appending(path: "work"))
+    try new.begin()
+    try write("made", to: new.fresh)
+    let copy = new.folder(of: .setup)
+    let copies = copy.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: false)
+    if copied == "half" {
+      let half = copies.appending(path: ".new-setup")
+      try FileManager.default.createDirectory(at: half, withIntermediateDirectories: false)
+      try Data("made".utf8).write(to: half.appending(path: GuestFolder.disk))
+    }
+    if copied == "copy" { try write("made", to: copy) }
+    #expect(new.state == .unpublished && !new.isMade)
+    let removed = try GuestFolder.sweep(vm) { _ in Issue.record("the password must stay") }
+    #expect(removed.isEmpty && new.state == .complete)
+    #expect(Self.read(new.live) == "made" && Self.read(copy) == "made")
+    let left = try FileManager.default.subpathsOfDirectory(atPath: new.root.path())
+    #expect(left.count == 9 && !left.contains { $0.contains(".new-") })
+  }
+
+  @Test func whatIsNotWholeOrNotOursIsNeverPublished() throws {
+    let vm = scratch.url.appending(path: "vm")
+    for what in ["a part is gone", "a live set", "a file of somebody", "another copy"] {
+      let new = GuestFolder(root: vm.appending(path: what))
+      try write("made", to: new.fresh)
+      try write("kept", to: new.folder(of: .setup))
+      switch what {
+      case "a part is gone":
+        try FileManager.default.removeItem(at: new.fresh.appending(path: GuestFolder.machine))
+      case "a live set":
+        try FileManager.default.createDirectory(at: new.live, withIntermediateDirectories: false)
+      case "a file of somebody": try Data().write(to: new.root.appending(path: "letter"))
+      default: try write("run", to: new.folder(of: .beforeRun))
+      }
+      #expect(new.state == .damaged, "\(what)")
+    }
+    let before = try FileManager.default.subpathsOfDirectory(atPath: vm.path()).sorted()
+    #expect(try GuestFolder.sweep(vm).isEmpty)
+    #expect(try FileManager.default.subpathsOfDirectory(atPath: vm.path()).sorted() == before)
   }
 
   /// A making that was cut short leaves up to 54 GB, and no guest that anybody could delete.

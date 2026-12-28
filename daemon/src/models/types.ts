@@ -76,6 +76,30 @@ export interface ModelEntry extends ModelInfo {
   cache?: { kind: 'explicit' | 'automatic'; maxMarks: number; minTokens: number };
   /** The provider can hold an answer to a schema by itself. */
   structured: boolean;
+  /** It makes pictures, and is asked for nothing else. */
+  makes?: 'pictures';
+}
+export type PictureShape = 'square' | 'wide' | 'tall';
+/** Why a provider makes no picture: whether the words or the picture were in its way, and its own names for that. */
+export interface PictureRefusal {
+  stage: 'prompt' | 'picture' | 'unknown';
+  /** From the lists on the pages of the vendors. No text of an answer is among them. */
+  about: string[];
+}
+/** A model that the owner can have pictures made with now, by a key of theirs. */
+export interface PictureMaker {
+  ref: ModelRef;
+  /** What the owner calls its vendor, and the model. */
+  vendor: string;
+  name: string;
+  does: ('make' | 'change')[];
+  /** What one picture costs as a rule; null while the price is not known. */
+  usualMicro: number | null;
+}
+export interface PictureMakers {
+  now(): PictureMaker[];
+  /** The vendors whose keys can do it, whether or not there is one. */
+  vendors(): string[];
 }
 
 export interface ToolSchema {
@@ -109,7 +133,7 @@ export interface ContextPolicy {
   private: boolean;
 }
 
-export type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
+export type UnitName = 'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup';
 /** `input` is fresh input only. */
 export interface TokenUsage {
   input: number;
@@ -119,6 +143,8 @@ export interface TokenUsage {
   units: Partial<Record<UnitName, number>>;
   /** Counts that the provider did not state; they stand at 0, and the tokens are in `input`. */
   unreported?: ('cachedRead' | 'cacheWrite')[];
+  /** Of a model that makes pictures: how much of `input` and `output` was words. */
+  words?: { input: number; output: number };
 }
 
 /** What one request cost. */
@@ -200,6 +226,11 @@ export interface ModelRequest {
    * no request of the real bots and changes nothing that is known of a model; and it moves on past no limit.
    */
   aside?: true;
+  /**
+   * It is asked for one picture: the only message has the words, and the picture to change where there is one. Only models
+   * that make pictures are asked, and nobody is asked again, nor somebody else, after a request that may have been paid.
+   */
+  picture?: { shape?: PictureShape };
 }
 
 export type ModelEvent =
@@ -208,6 +239,8 @@ export type ModelEvent =
   | { type: 'tool_call'; id: string; name: string; args: Json }
   | ({ type: 'usage'; ref: ModelRef } & Bill)
   | { type: 'opaque'; block: ContentBlock }
+  /** The file as the provider has made it, with whatever it has put into it. */
+  | { type: 'picture'; mediaType: string; bytes: Uint8Array }
   | {
       type: 'stop';
       ref: ModelRef;
@@ -228,6 +261,8 @@ export type ModelEvent =
       lost?: Lost;
       /** Those that got the request, gave no whole answer, and may bill it. None is asked again without the owner. */
       paid?: ModelRef[];
+      /** It was asked for a picture and will not make this one. */
+      refusal?: PictureRefusal;
     };
 
 export interface ModelClient {

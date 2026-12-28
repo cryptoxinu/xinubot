@@ -183,7 +183,7 @@ public actor NearKeeper: NamespaceHandling {
     guard let process = try? parts.launcher.launch(plan, daemon: daemon) else {
       throw HelperFailure(.toolFailed, "the program for a device at home could not be started")
     }
-    let record = parts.run.add(.near, process, parts.table)
+    let record = try? parts.run.add(.near, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     // The first line comes at once, also when it says that nothing is known: the program waits for it.

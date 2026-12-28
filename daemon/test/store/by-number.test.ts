@@ -61,6 +61,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/budget.ts': {
     'created_at >=': 'once in a day or a month',
   },
+  'daemon/src/engine/disk.ts': {
+    'created_at BETWEEN': 'whether the owner was told within the last week, and none from the future counts',
+  },
   'daemon/src/engine/in-question.ts': {
     'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
   },
@@ -145,6 +148,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'm.created_at >=': 'since a session whose steps are gone began, which has a time alone',
     'r.ended_at >=': 'as above',
     '>= m.created_at': 'a message and a step share no number; both are of one run',
+  },
+  'daemon/src/runtime/plan-leaves.ts': {
+    'ORDER BY id': 'the one open sign-in card of the account; the order only makes the pick stable',
   },
   'daemon/src/scheduler/attention.ts': {
     'max(created_at)': 'the hours that a summary was about; what it leaves out is in the inbox all the same',

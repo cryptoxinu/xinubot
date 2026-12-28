@@ -220,6 +220,27 @@ enum VaultWords {
       + plain(sentence(item.kind, wish, all: true, name: name))
   }
 
+  // MARK: What only one device sees (R-691)
+
+  static let savedElsewhere =
+    "It belongs to something that only another of your devices can show. You find it in the vault there."
+  static let savedUnseen =
+    "It belongs to something that none of your devices can show now. The vault can show it on all of them again, with one \(Compat.isPhone ? "Face ID" : "Touch ID")."
+  /// Nobody could count what goes out of sight. The device may go all the same.
+  static func notCounted(on device: String) -> String {
+    "It is not known now whether something in your vault can be seen only on \(device). What is in the vault stays saved, and the vault then says how many things none of your devices shows."
+  }
+  static func onlyThere(_ count: Int) -> String { only(count, on: "that device") }
+  static func onlyHere(_ count: Int) -> String { only(count, on: "this \(Compat.deviceWord)") }
+  private static func only(_ count: Int, on device: String) -> String {
+    "\(count == 1 ? "One thing" : "\(count) things") in your vault can be seen only on \(device)"
+  }
+  static func afterRemoval(_ count: Int) -> String {
+    let them = count == 1 ? "it" : "them"
+    return
+      "Once the device is removed, no other shows \(them). \(count == 1 ? "It stays" : "They stay") saved, and you can show \(them) on your other devices from the vault."
+  }
+
   static func plain(_ parts: [Part]) -> String { parts.map(\.text).joined(separator: " ") }
 
   static func bots(_ wish: VaultWish, _ name: (Slug) -> String) -> String {
