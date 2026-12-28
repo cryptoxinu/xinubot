@@ -245,7 +245,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
       isWorked ? missing : [],
       answers.length > 0,
     );
-    const canLeaveOut = hasReason(x, closing) && (!isWell || hasOpenStep(x.task, at, closing));
+    const canLeaveOut = hasReason(x, closing) && (!isWell || hasOpenStep(x.task, at));
     if (words !== '') all.push({ row: x.row, words, isDone: end === 'done', canLeaveOut, wasLeft });
   }
   if (isPart) {

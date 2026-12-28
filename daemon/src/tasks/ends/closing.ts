@@ -1,5 +1,6 @@
 import { WHY_NOT, type RuleRow, type RunEnd, type SourceRow } from '../plan-types.ts';
 import { isSeen } from '../rules/order.ts';
+import { hasPlace } from '../rules/places.ts';
 import type { Reached } from '../rules/progress.ts';
 import type { TaskJson, TaskStep } from '../schema/types.ts';
 import { stepIds } from '../teach/keep-parts.ts';
@@ -29,10 +30,10 @@ export interface Closing {
 function sourcesAt(task: TaskJson, { reached, result }: AtEnd): SourceRow[] {
   return task.sources.map((s): SourceRow => {
     const was = reached.sources.find((x) => x.id === s.id);
-    const rows = (result?.rows ?? []).filter((r) => r.source === s.id).length || (was?.rows ?? 0);
-    // What stands in the answer was read, by whatever way it came.
-    if (rows > 0) return { id: s.id, state: 'read', rows };
-    return was ?? { id: s.id, state: 'waiting', rows: 0 };
+    // This goes back into the next leg's record. Only a call can mark a place as read.
+    if (was?.state !== 'read') return was ?? { id: s.id, state: 'waiting', rows: 0 };
+    const count = result?.rows.filter((r) => r.source === s.id).length;
+    return count === undefined || count === 0 ? was : { ...was, rows: count };
   });
 }
 /**
@@ -59,9 +60,7 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
   const ids = stepIds(task.steps);
   const steps = task.steps.flatMap((s, i) => {
     const row = now.reached.steps.find((x) => x.id === ids[i]);
-    // Its place is in the answer, so it was read in another way.
-    const isThere = sources.some((x) => x.id === s.source && x.rows > 0);
-    if (row?.state === 'done' || (row === undefined && (!isSeen(task, s) || isThere))) return [];
+    if (row?.state === 'done' || (row === undefined && !isSeen(task, s))) return [];
     if (row?.state === 'unknown') return [`Nobody knows whether ${named(s.n, s)} was done.`];
     return [
       row?.why === undefined
@@ -73,16 +72,22 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
   });
   const ofSteps = new Set(task.steps.map((s) => s.source));
   // A step that code can see has its line above, which names the place.
-  const isSaid = (id: string): boolean => task.steps.some((s) => s.source === id && isSeen(task, s));
+  const isSaid = (id: string): boolean =>
+    task.steps.some(
+      (s, i) =>
+        s.source === id &&
+        isSeen(task, s) &&
+        !now.reached.steps.some((x) => x.id === ids[i] && x.state === 'done'),
+    );
   // A rule of the owner on the places has its own line.
   const isRuled = task.rules.some((r) => r.check?.kind === 'sources_all');
-  const isCompared = task.result.form === 'comparison';
+  const isCompared = !isRuled && task.result.form === 'comparison';
   const places = task.sources.flatMap((s) => {
     const row = sources.find((x) => x.id === s.id);
-    if (row !== undefined && (row.rows > 0 || row.state === 'read')) return [];
+    if (row?.state === 'read') return [];
     const why = row?.why;
     if (why === undefined)
-      return isSaid(s.id) || isRuled || isCompared
+      return isSaid(s.id) || (isRuled && hasPlace(s)) || isCompared
         ? []
         : [`No sign that anything was looked up here: ${flat(s.label)}.`];
     return ofSteps.has(s.id) ? [] : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
@@ -97,14 +102,9 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
 }
 
 /** Whether a step that code can see is neither done nor closed. */
-export const hasOpenStep = (task: TaskJson, { reached }: AtEnd, { sources }: Closing): boolean => {
+export const hasOpenStep = (task: TaskJson, { reached }: AtEnd): boolean => {
   const ids = stepIds(task.steps);
-  return task.steps.some(
-    (s, i) =>
-      isSeen(task, s) &&
-      !reached.steps.some((x) => x.id === ids[i]) &&
-      !sources.some((x) => x.id === s.source && x.rows > 0),
-  );
+  return task.steps.some((s, i) => isSeen(task, s) && !reached.steps.some((x) => x.id === ids[i]));
 };
 
 export function endOf(over: Over, now: AtEnd, c: Closing, missing: readonly string[]): RunEnd {
