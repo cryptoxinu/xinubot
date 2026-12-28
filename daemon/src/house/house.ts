@@ -464,7 +464,8 @@ export class House {
     if (value === null) throw new XinuError('house_refused', 'these two cannot play together');
     const done = await this.#ofMakers.act(via, { ...m, value });
     const parts = all();
-    const was = parts.find((p) => p.id === m.part);
+    // A group shown while it is being changed is the wish itself, not evidence of its outcome.
+    const was = this.acts.isGrouping(m.part) ? undefined : parts.find((p) => p.id === m.part);
     return { ...done, also: done.also.map((s) => ({ ...s, value: inParts(s.value, parts, was) })) };
   }
   /** One that is new, or that was away: nobody has to say so, and its tile is right again. */

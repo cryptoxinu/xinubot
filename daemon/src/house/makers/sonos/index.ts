@@ -615,7 +615,9 @@ async function atOnce<T>(n: number, all: readonly T[], fn: (x: T) => Promise<voi
   await Promise.all(Array.from({ length: Math.min(n, all.length) }, work));
 }
 const refsOf = (groups: readonly Group[]): string[] => groups.flatMap((g) => g.members.map((m) => m.ref));
-const withOf = (g: Group, ref: string): string[] => g.members.map((m) => m.ref).filter((m) => m !== ref);
+/** The coordinator plays along even when the member list omits it. */
+const withOf = (g: Group, ref: string): string[] =>
+  [...new Set([...g.members.map((m) => m.ref), g.lead])].filter((m) => m !== ref);
 
 /** Whom to ask about what plays. The speaker says itself whom it follows, so no list of groups can be an old one. */
 async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
