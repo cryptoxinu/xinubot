@@ -321,14 +321,49 @@ for (const [name, options, words] of [
   ['accommodation', ['hotel', 'apartment'], 'Hotel-budget: EUR 180.'],
   ['billing currency', ['EUR', 'USD'], 'Hotel budget: 180 EUR.'],
   ['billing currency', ['EUR', 'USD'], 'Hotel budget: EUR 180.'],
+  ['billing currency', ['EUR', 'USD'], 'EUR 180.'],
+  ['billing currency', ['EUR', 'USD'], '180 EUR.'],
+  ['billing currency', ['EUR', 'USD'], 'Hotel budget:\nEUR 180.'],
 ] as const) {
   test(`tasks.boundaries: "${words}" alone does not choose the ${name}`, async (t) => {
     const plan = await answer(t, name, 'choice', words, undefined, false, [...options]);
     assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
     assert.deepEqual(plan.missing, [name]);
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], [name]);
+    assert.deepEqual(task['provenance'], { 'hotel budget': { from: 'answer' } });
     assert.deepEqual(plan.requests, []);
   });
 }
+
+for (const words of ['Hotel budget: EUR 180 or USD 220.', 'EUR 180 or USD 220.']) {
+  test(`tasks.amounts: neither code nor the writer picks one of "${words}"`, async (t) => {
+    const plan = await answer(t, 'billing currency', 'choice', words, 'EUR 180', false, ['EUR', 'USD']);
+    assert.deepEqual(plan.inputs, []);
+    assert.deepEqual(plan.missing, ['billing currency', 'hotel budget']);
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], {});
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.amounts: billing on one line and passengers on the next give no budget', async (t) => {
+  const plan = await answer(t, 'passengers', 'number', 'Bill in EUR\n2 passengers', '2', false);
+  assert.deepEqual(plan.inputs, [{ name: 'passengers', value: '2', from: 'answer' }]);
+  assert.deepEqual(plan.missing, ['hotel budget']);
+  const { task } = plan.result();
+  assert.deepEqual(task['leftOpen'], plan.missing);
+  assert.deepEqual(task['provenance'], { passengers: { from: 'answer' } });
+  assert.deepEqual(plan.requests, []);
+});
+
+test('tasks.amounts: a budget label on the preceding line still owns its amount', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', 'Hotel budget:\nEUR 180.', 'EUR 180', false);
+  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+  assert.deepEqual(plan.result().task['leftOpen'], ['flight budget']);
+  assert.deepEqual(plan.requests, []);
+});
 
 test('tasks.boundaries: an explicit billing choice survives a different budget currency', async (t) => {
   const words = 'USD please with a hotel  budget of EUR 180.';
@@ -451,11 +486,16 @@ for (const except of [
   'not “flight-budget”',
   'not for the flight budget',
   'not for\nthe flight-budget',
+  'not for the flight\nbudget',
+  'not for\nthe flight\r\nbudget',
 ]) {
   test(`tasks.excluded: an unlabelled amount cannot fill the missing budget with "${except}"`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', `180 EUR, ${except}`);
     assert.deepEqual(plan.inputs, [hotel]);
     assert.deepEqual(plan.missing, ['flight budget']);
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], { 'hotel budget': { from: 'memory', notSettled: true } });
     assert.deepEqual(plan.requests, []);
   });
 

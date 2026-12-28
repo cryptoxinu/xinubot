@@ -5,6 +5,33 @@ import type { TaskInput } from '../../src/tasks/schema/types.ts';
 
 const input = (name: string, type: TaskInput['type']): TaskInput => ({ name, type, required: true });
 
+for (const [words, money, doubtful, count, currency] of [
+  ['Hotel budget: EUR 180 or USD 220.', null, true, null, null],
+  ['Hotel budget: 180 EUR or 220 EUR.', null, true, null, null],
+  ['Hotel budget: EUR 180 or 180.00 EUR.', '180 EUR', false, null, null],
+  ['Hotel budget: 180 or 220.', null, true, null, null],
+  ['Bill in EUR\n2 passengers', null, false, '2', 'EUR'],
+  ['Bill in USD\r\n2 passengers, EUR 180.', '180 EUR', false, '2', 'USD'],
+  ['For 2\nUSD please', null, false, '2', 'USD'],
+  ['EUR 180.', '180 EUR', false, null, null],
+  ['180 EUR.', '180 EUR', false, null, null],
+  ['USD please, EUR 180.', '180 EUR', false, null, 'USD'],
+] as const) {
+  test(`one-question: separate amounts, counts and choices in ${JSON.stringify(words)}`, () => {
+    const today = '2026-12-24' as Parameters<typeof readIn>[2];
+    const billing = { ...input('billing currency', 'choice'), choices: ['EUR', 'USD'] };
+    assert.deepEqual(readIn(input('hotel budget', 'money'), words, today), {
+      value: money,
+      isDoubtful: doubtful,
+    });
+    assert.deepEqual(readIn(input('passengers', 'number'), words, today), {
+      value: count,
+      isDoubtful: false,
+    });
+    assert.deepEqual(readIn(billing, words, today), { value: currency, isDoubtful: false });
+  });
+}
+
 test('one-question: where two values could be meant none is taken, and the same one said twice is one', () => {
   const today = '2026-12-24' as Parameters<typeof readIn>[2];
   const [people, budget, rooms] = [
