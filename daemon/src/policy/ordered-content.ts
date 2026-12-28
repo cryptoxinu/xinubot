@@ -102,6 +102,7 @@ function isItem(raw: string, l: Language): boolean {
   return (
     /^[\p{L}\p{N}\p{M}' -]+$/u.test(raw) &&
     all.length <= MOST.item &&
+    !AT_A_TIME.test(raw) &&
     !l.adds.has(all[0] ?? '') &&
     !l.sends.has(all[0] ?? '') &&
     !all.some((w) => isTurn(w, l) || l.detail.has(w) || l.who.has(w))

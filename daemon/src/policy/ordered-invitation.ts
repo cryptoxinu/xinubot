@@ -272,6 +272,7 @@ function guestsIn(
   const lead = WITH.exec(before);
   if (lead === null || lead.index + lead[0].length !== before.length) return null;
   if (last.to === title.to) return [];
-  if (title.to > first.from || text.slice(title.to, title.from + lead.index).trim() !== '') return null;
+  const start = title.from + lead.index;
+  if (start < title.to || text.slice(title.to, start).trim() !== '') return null;
   return names.some((n) => o.spans.some((s) => n.from < s.to && n.to > s.from)) ? null : names;
 }
