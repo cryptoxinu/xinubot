@@ -61,6 +61,43 @@ import XinuProtocol
     }
   }
 
+  @Test func followingAgainBeforeTheEndIsReportedWithdrawsTheOldAddress() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let desk = phone.desk(try defaults())
+    phone.follow(desk, id: "old", token: "aa")
+    let token = try #require(phone.tokens["old"])
+    let end = try #require(phone.ends["old"])
+    await token()
+
+    // The watch ends now, but the queued reconciliation cannot run until we yield the main actor.
+    let ending = Task.immediate { await end() }
+    #expect(desk.followed.isEmpty)
+    phone.follow(desk, id: "new", token: nil)
+    await ending.value
+    #expect(desk.followed == ["run_1"])
+    #expect(phone.messages == ["first follow run_1 aa", "first unfollow aa"])
+  }
+
+  @Test func onlyTheSameActivityMayKeepAnAddressWithoutATokenAfterRestart() async throws {
+    defer { clean() }
+    let phone = Phone()
+    let first = phone.desk(try defaults())
+    phone.follow(first, id: "old", token: "aa")
+    await first.look().value
+    phone.shown = [.init(id: "old", run: "run_1", token: nil)]
+    await phone.desk(try defaults()).look().value
+    #expect(phone.messages == ["first follow run_1 aa"])
+
+    // It went away while the phone app was closed. A tap beats the next look.
+    phone.shown = []
+    let next = phone.desk(try defaults())
+    phone.follow(next, id: "new", token: nil)
+    await next.look().value
+    #expect(next.followed == ["run_1"])
+    #expect(phone.messages == ["first follow run_1 aa", "first unfollow aa"])
+  }
+
   @Test func reopeningDuringRemovalAndLateCallbacksKeepOnlyTheNewFollow() async throws {
     defer { clean() }
     let kept = try defaults()

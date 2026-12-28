@@ -103,6 +103,22 @@ import XinuProtocol
     #expect(follows == mac.said.count - follows, "no address is left at the Mac")
   }
 
+  @Test func anUpgradeRetiresUnscopedWithdrawalsWithoutSendingThem() async throws {
+    defer { clean() }
+    let kept = try defaults()
+    // The original array held neither a device nor an activity, including for lost replies.
+    let legacy = """
+      [{"run":"run_1","token":"aa","isThere":true},{"run":"run_2","token":"bb","isThere":false}]
+      """
+    kept.set(Data(legacy.utf8), forKey: "followedAddresses")
+    let addresses = FollowedAddresses(defaults: kept)
+    let mac = Mac()
+    let pairing = addresses.pairing(for: "second")
+    await addresses.settle({ [] }, with: mac.way, for: pairing)
+    #expect(mac.said.isEmpty)
+    #expect(kept.data(forKey: "followedAddresses") == nil)
+  }
+
   @Test func theEndOfThePairingForgetsThem() async throws {
     defer { clean() }
     let mac = Mac()
