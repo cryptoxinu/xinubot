@@ -23,6 +23,7 @@ final class ConnectionFlow {
     case tools
     /// The conversations of an account, and what bots may do in each.
     case conversations
+    case notes
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     /// The page on which the owner would sign in has letters in its name that can pass for others.
@@ -100,6 +101,7 @@ final class ConnectionFlow {
   var tools: ToolChoices?
   /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
   var conversations: ConversationChoices?
+  var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
   private(set) var isDone = false
@@ -348,6 +350,24 @@ final class ConnectionFlow {
   func signConversations() async {
     guard let choices = conversations, choices.canGoOn else { return }
     await run { try await self.sign(choices.items) }
+  }
+
+  func signNotes() async {
+    guard page == .notes, let id, let item = notes?.item(for: id) else { return }
+    await run { try await self.sign([item]) }
+  }
+
+  private func chooseNotes(_ id: AccountId) async throws {
+    notes = nil
+    show(.waiting)
+    let found = try await host.connections(choicesOf: id)
+    guard let choices = NotesChoices(found.choices ?? []) else {
+      show(.guide)
+      missing = "The list of notes is no longer available. Check again."
+      return
+    }
+    notes = choices
+    show(.notes)
   }
 
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
@@ -612,8 +632,9 @@ final class ConnectionFlow {
       page = .guide
       missing = looked.missing
       ownPage = looked.url.flatMap { URL(string: $0) }
-      // The step that is left is the owner's signature, and its sheet says the rest.
-      if service?.signIn == .macPermission, row?.pendingId != nil { try await lookAtWhatWaits() }
+      if service?.id == "apple_notes", let step = row?.step, step.n == step.of {
+        try await chooseNotes(id)
+      }
     // The set-up is done, and the sign-in follows by itself.
     case "ready":
       if let row { try await go(on: row) }
@@ -643,20 +664,20 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, row.settings != nil || (service?.signIn == .macPermission && row.pendingId != nil)
-    else {
+    // Even a pending sheet left by an earlier version must go through the owner's choices.
+    if service?.id == "apple_notes", let id { return try await chooseNotes(id) }
+    guard let row, let settings = row.settings else {
       return show(row?.step == nil ? .detail : .guide)
     }
     let choices: ToolChoices
     do {
       // One without tools has only the change that waits.
       choices = try ToolChoices(
-        try await host.policy(), of: row.settings ?? row.id, waiting: row.pendingId)
+        try await host.policy(), of: settings, waiting: row.pendingId)
     } catch is ToolChoices.Unreadable {
       return show(.trouble(Trouble(sentence: ConnectionWords.unreadable)))
     }
     if choices.waiting.isEmpty, let change = choices.change { return sign(change, choices) }
-    if row.settings == nil { return show(row.step == nil ? .detail : .guide) }
     guard !choices.tools.isEmpty else { return show(.said(ConnectionWords.noTools(name))) }
     tools = choices
     show(.tools)

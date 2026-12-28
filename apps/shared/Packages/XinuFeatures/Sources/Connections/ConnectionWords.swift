@@ -29,7 +29,9 @@ enum ConnectionWords {
   }
 
   static func setup(_ service: ServiceView) -> String? {
-    if service.signIn == .macPermission { return "Keep Xinu Bot open on the Mac where you use Notes." }
+    if service.signIn == .macPermission {
+      return "Keep Xinu Bot open on the Mac where you use Notes."
+    }
     guard service.setup == .once, let minutes = service.minutes, let place = service.place else {
       return nil
     }
@@ -171,7 +173,7 @@ enum ConnectionWords {
       x.space.map { "\(x.account) is already connected in \(Words.space($0))." }
         ?? "\(x.account) is already connected here."
     case "setup_incomplete" where x.isOnMac:
-      "\(s) on your Mac is not what you allowed any more: another Mac, or another account. Look at it once more."
+      "\(s) may have moved to another Mac, or an account or folder is missing. Check your choices again."
     case "setup_incomplete":
       x.account.isEmpty
         ? "This account needs its own set-up at \(s), once."

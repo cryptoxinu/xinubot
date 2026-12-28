@@ -191,7 +191,7 @@ private final class HeldClock: Clock {
     )
     #expect(
       Words.reason("setup_incomplete", about)
-        == "Notes on your Mac is not what you allowed any more: another Mac, or another account. Look at it once more."
+        == "Notes may have moved to another Mac, or an account or folder is missing. Check your choices again."
     )
     #expect(
       Words.reason("server_unreachable", about)
@@ -206,7 +206,8 @@ private final class HeldClock: Clock {
     #expect(flow.row?.pendingId == nil)
     #expect(await scene.asked("/policy/pending").isEmpty)
     let id = try #require(flow.id)
-    #expect(await scene.demo.daemon.seen.contains { $0.path == "/accounts?choices=\(id)" })
+    let seen = await scene.demo.daemon.seen
+    #expect(seen.contains { $0.path == "/accounts?choices=\(id)" })
     let again = scene.flow(.detail, id: id)
     await again.repair()
     #expect(!again.isDone)
@@ -214,14 +215,27 @@ private final class HeldClock: Clock {
     #expect(await scene.asked("/policy/confirm").isEmpty)
   }
 
-  /// One tap on "Connect", one signature, and it works.
+  /// What the owner chose before the first signature is exactly what comes into force.
   @Test func notesAreFoundOnTheMacAndThenOnlySigned() async throws {
     let scene = try await ConnectionsScene()
     let flow = scene.flow(.service("apple_notes"))
     let service = try #require(flow.service)
     #expect(Words.setup(service) == "Keep Xinu Bot open on the Mac where you use Notes.")
-    #expect(flow.waitingWords == "Looking for Notes on your Mac. If macOS asks, choose Allow there.")
+    #expect(
+      flow.waitingWords == "Looking for Notes on your Mac. If macOS asks, choose Allow there.")
     await flow.connect(to: "personal")
+    #expect(flow.page == .notes && !flow.isDone)
+    let id = try #require(flow.id)
+    flow.notes?.toggleAccount("office")
+    flow.notes?.toggleFolder("work")
+    flow.notes?.toggleAccount("cloud")
+    flow.notes?.toggleFolder("house")
+    flow.notes?.toggleAccount("office")
+    flow.notes?.toggleFolder("house")
+    await flow.signNotes()
+    #expect(await scene.asked("/policy/pending").isEmpty, "no folder is not all folders")
+    flow.notes?.toggleFolder("house")
+    await flow.signNotes()
     #expect(flow.isDone, "the sheet makes room for the one that signs")
     flow.closed()
     try await eventually("the sheet") { scene.stage.signing != nil }
@@ -232,6 +246,15 @@ private final class HeldClock: Clock {
     #expect(await scene.asked("/reauth").count == 1, "nobody pressed Check")
     try await scene.workspace.submit(body, reason: "Confirm")
     await scene.model.load()
+    let items = scene.demo.connections.turn { $0.rules.items }
+    let item = try #require(items.first { $0.key == "notes.\(id).read" })
+    let expected: JSONValue = .object([
+      "v": .integer(1),
+      "mac": .object(["id": .string("desk"), "name": .string("Desk")]),
+      "accounts": .array([.object(["id": .string("cloud"), "name": .string("iCloud")])]),
+      "folders": .array([.object(["id": .string("house"), "name": .string("House")])]),
+    ])
+    #expect(item.value == expected)
     #expect(flow.row?.words == .working && flow.row?.label == "On Desk")
     #expect(flow.row?.pendingId == nil)
     #expect(await scene.asked("/policy/confirm").count == 1)
@@ -247,11 +270,63 @@ private final class HeldClock: Clock {
     #expect(flow.page == .guide && flow.missing == asks && !flow.isDone)
     scene.demo.connections.turn { $0.missingOnMac = nil }
     await flow.check()
-    #expect(flow.isDone)
-    // Whoever closes the sheet unsigned finds it again at the row.
+    #expect(flow.page == .notes && !flow.isDone)
+    // Whoever closes the sheet unsigned finds the choices again at the row.
     let again = scene.flow(.detail, id: flow.id)
     await again.repair()
+    #expect(again.page == .notes && !again.isDone)
+    again.notes?.toggleAccount("cloud")
+    again.notes?.toggleAll()
+    await again.signNotes()
     #expect(again.isDone)
+    let pending = scene.demo.connections.turn { $0.rules.pending }
+    let item = try #require(pending.first?.items?.first)
+    guard case .object(let value) = item.value else {
+      Issue.record("No Notes scope")
+      return
+    }
+    #expect(value["folders"] == nil)
+    #expect(
+      value["accounts"] == .array([.object(["id": .string("cloud"), "name": .string("iCloud")])]))
+  }
+
+  @Test func notesRepairDoesNotTurnMissingFoldersIntoEveryFolder() async throws {
+    let scene = try await ConnectionsScene()
+    let first = scene.flow(.service("apple_notes"))
+    await first.connect(to: "personal")
+    let id = try #require(first.id)
+    scene.demo.connections.turn { state in
+      state.rows[0].words = .needsYou
+      state.rows[0].reason = "setup_incomplete"
+      state.conversations[id] = [
+        ConnectionChoice(id: "desk", title: "Desk", kind: "mac_partial"),
+        ConnectionChoice(id: "cloud", title: "iCloud", kind: "account", access: .read),
+        ConnectionChoice(id: "house", title: "House", kind: "folder:cloud"),
+        ConnectionChoice(id: "office", title: "Office", kind: "account"),
+      ]
+    }
+    await scene.model.load()
+    let repair = scene.flow(.detail, id: id)
+    await repair.repair()
+    #expect(repair.page == .notes)
+    #expect(repair.notes?.selectedAccounts == ["cloud"])
+    repair.notes?.toggleAll()
+    await repair.signNotes()
+    #expect(!repair.isDone)
+    #expect(await scene.asked("/policy/pending").isEmpty)
+    repair.notes?.toggleFolder("house")
+    await repair.signNotes()
+    #expect(repair.isDone)
+    let pending = scene.demo.connections.turn { $0.rules.pending }
+    let item = try #require(pending.first?.items?.first)
+    guard case .object(let value) = item.value else {
+      Issue.record("No Notes scope")
+      return
+    }
+    #expect(
+      value["folders"] == .array([.object(["id": .string("house"), "name": .string("House")])]))
+    #expect(
+      value["accounts"] == .array([.object(["id": .string("cloud"), "name": .string("iCloud")])]))
   }
 
   /// Nobody keeps trying what never worked.

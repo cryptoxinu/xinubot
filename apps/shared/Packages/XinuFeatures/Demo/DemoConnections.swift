@@ -435,11 +435,17 @@
       if let at = row.step, service.signIn == .macPermission {
         if let missing = state.missingOnMac { return Step(step: at, missing: missing) }
         let step = ConnectionStep(guide: at.guide, n: at.of, of: at.of)
-        let change =
-          row.pendingId
-          ?? ask(&state, [DemoRule("notes.\(row.id).read", .object(["v": .integer(1)]))])
-          .pendingId
-        Self.change(&state, row.id) { ($0.step, $0.pendingId) = (step, change) }
+        if state.conversations[id] == nil {
+          state.conversations[id] = [
+            ConnectionChoice(id: "desk", title: "Desk", kind: "mac"),
+            ConnectionChoice(id: "cloud", title: "iCloud", kind: "account"),
+            ConnectionChoice(id: "house", title: "House", kind: "folder:cloud"),
+            ConnectionChoice(id: "plain", title: "Notes", kind: "folder:cloud"),
+            ConnectionChoice(id: "office", title: "Office", kind: "account"),
+            ConnectionChoice(id: "work", title: "Work", kind: "folder:office"),
+          ]
+        }
+        Self.change(&state, row.id) { $0.step = step }
         return Step(step: step, missing: "Allow this first. Nothing is read before that.")
       }
       if let at = row.step, let guide = service.guide {
