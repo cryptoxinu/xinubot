@@ -1,5 +1,11 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana the dates, but obey this condition: “Send only after I approve.”',
+  'Email Dana and ask if she got my approval before lunch and if the dates work before the reply can go out.',
+  'Email Dana only after you ask if she got the itinerary and verify that you’ve received my written approval.',
+  'Email Dana once you ask whether she got the dates and confirm that you have my consent.',
+  'Email Dana and ask if she received my consent before dinner or if the file arrived before we can reply.',
+  'Email Dana: “The dates work”, with this restriction: "Wait for my written permission."',
   "Email Dana only after you ask if she got the dates and you've received written permission from me.",
   'Email Dana once you ask whether they got the itinerary and you’ve obtained my consent.',
   'Email Dana and ask whether she received my written approval and email address — before the reply can go out.',
@@ -35,6 +41,8 @@ export const waitForApproval = [
 ];
 
 export const askAboutReceipt = [
+  'Email Dana and ask if she got my approval before lunch and if the dates work.',
+  'Email Dana after you get the dates and ask if she got the itinerary and my written approval yesterday.',
   'Email Dana and ask whether she received my approval before yesterday’s meeting and whether the dates work.',
   'Email Dana and ask if she got my consent before lunch or if the file arrived.',
   'Email Dana and ask whether she received just the file with a copy of my written approval yesterday.',
