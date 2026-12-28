@@ -2,7 +2,7 @@ import type { JsonObject, VaultPlace } from '@xinu/proto';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
-import { provably } from '../../tools/files/parts.ts';
+import { provably, wordsOnly } from '../../tools/files/parts.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Commands } from '../../tools/shell/tool.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../../tools/types.ts';
@@ -20,9 +20,11 @@ const TIMEOUT_MS = 11 * 60_000;
 
 export interface VaultToolParts {
   store: () => Store;
-  isOpen(): boolean;
+  isOpen: () => boolean;
   http: Http;
   commands: () => Commands | null;
+  /** The part that runs commands starts only when somebody needs it. */
+  commandsReady: () => Promise<unknown>;
   giver: () => Giver;
 }
 interface UseArgs {
@@ -37,7 +39,7 @@ interface Planned {
   payload: Uint8Array;
   /** Only looks at something there, or writes only here: then "Always" is all the leave that it needs. */
   isQuiet: boolean;
-  sink(ctx: ToolContext): Sink;
+  sink: (ctx: ToolContext) => Sink;
 }
 
 /** What the owner keeps, for a bot that never sees it (R-318): it finds an item by its name and says where it goes. */
@@ -80,6 +82,10 @@ export function vaultTool(p: VaultToolParts): Tool {
   }
   const plan = (args: unknown, runId: string): Planned =>
     p.store().readTx((r) => planned(r, args as UseArgs, runId));
+
+  const isReady = async (args: unknown): Promise<void> => {
+    if ((args as UseArgs).command !== undefined) await p.commandsReady();
+  };
 
   function find({ query }: { query?: string }, ctx: ToolContext): ToolResult {
     const words = (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -160,17 +166,20 @@ export function vaultTool(p: VaultToolParts): Tool {
       },
     },
     summary: (op) => (op === 'find' ? 'Looking in your vault' : 'Using something from your vault'),
-    facts(_op, args, ctx): Promise<ActionFacts> {
+    async facts(op, args, ctx): Promise<ActionFacts> {
+      if (op === 'find') return wordsOnly(args);
+      await isReady(args);
       const { use, payload } = plan(args, ctx.runId);
-      return Promise.resolve({
-        ...{ subject: null, account: null, machine: 'host', payload, target: targetOf(use) as JsonObject },
+      return {
+        ...{ subject: null, account: null, machine: 'host', payload, target: targetOf(use) },
         risks: use.isAlways ? [] : ['credential_release'],
-      });
+      };
     },
     async run(op, args, ctx) {
       if (!p.isOpen()) throw new XinuError('unsupported', 'bots cannot use the vault in this build yet');
       if (op === 'find') return find(args as { query?: string }, ctx);
-      return provably(ctx, () => {
+      return provably(ctx, async () => {
+        await isReady(args);
         const { use, payload, sink } = plan(args, ctx.runId);
         requireSame(ctx, use, payload);
         return p.giver().give({ use, payload, sink: sink(ctx) }, ctx);

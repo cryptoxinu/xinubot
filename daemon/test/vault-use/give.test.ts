@@ -156,13 +156,15 @@ test('sink.command: a command reads it from its standard input, and what it prin
 test('sink.command: a pipe, a second command, a script of the bot and an install get nothing and ask nobody', async (t) => {
   const commands = ['cat | base64', 'cat; ls', 'bash mine.sh', 'cat > "$HOME/x"', 'npm install left-pad'];
   const { at, turns } = turnsOf((item) => [
-    ...commands.map((command) => gives({ item, command: { command } })),
-    says('None of them.'),
+    ...commands.flatMap((command) => [gives({ item, command: { command } }), says('Not that one.')]),
   ]);
   const x = await useLab(t, turns);
   at.item = await x.keepKey();
-  const run = (await x.d.phone.send(await x.d.thread(), 'Try these.'))['runId'] as string;
-  assert.equal(await x.d.settled(run), 'succeeded', x.d.lines.slice(-6).join(''));
+  for (const command of commands) {
+    const run = (await x.d.phone.send(await x.d.thread(), 'Try this.'))['runId'] as string;
+    assert.equal(await x.d.settled(run), 'succeeded', x.d.lines.slice(-6).join(''));
+    assert.match(x.heard(), /invalid_argument/, command);
+  }
   assert.deepEqual([x.uses(), x.d.mac.vault.releases.asked], [[], []]);
   assert.deepEqual(x.d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
 });
@@ -188,6 +190,7 @@ test('place.exact: where a secret may stand in a request, and where not', () => 
     { url, header: 'X-Key: a\r\nEvil' },
     { url, header: 'Authorization', scheme: 'Basic' },
     { url, into: 'key' },
+    { url, into: 'key” gets nothing. “x', method: 'POST' as const, json: {} },
     { url, into: 'key', method: 'POST' as const },
     { url, into: 'key', method: 'POST' as const, json: { key: 'x' } },
     { url, into: 'key', method: 'POST' as const, json: {}, form: {} },

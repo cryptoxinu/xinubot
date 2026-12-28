@@ -60,6 +60,7 @@ export function planRequest(args: RequestArgs): PlannedRequest {
     return { url, method, place: { kind: 'service', origin: url.origin, field: name }, args };
   }
   const name = into ?? '';
+  if (!/^[\w.:@$[\]-]{1,64}$/.test(name)) return no('`into` is the name of one field');
   if (json === undefined && form === undefined) return no('`into` names a field of `json` or of `form`');
   if (Object.hasOwn(json ?? form ?? {}, name))
     return no('leave the field of `into` out of the body: the secret is put there');

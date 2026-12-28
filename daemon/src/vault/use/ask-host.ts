@@ -1,4 +1,5 @@
-import type { ActionContent, HelperParams, RunOrigin, VaultEnvelope, VaultWrap } from '@xinu/proto';
+import type { ActionContent, HelperParams, VaultEnvelope, VaultWrap } from '@xinu/proto';
+import type { RunOrigin } from '../../engine/origin.ts';
 import { XinuError } from '../../errors.ts';
 import type { Helper } from '../../helper/client.ts';
 

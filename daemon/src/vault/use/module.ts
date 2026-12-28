@@ -80,6 +80,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
         r.register(
           vaultTool({
             ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
+            commandsReady: () => h.need('core-shell'),
             // Without Xinu Host there is no vault.
             isOpen,
           }),

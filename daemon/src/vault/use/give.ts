@@ -3,7 +3,7 @@ import { actionDigest, sha256Hex } from '@xinu/proto/signing';
 import { actionContent } from '../../engine/freeze.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
 import { type Reader, isPaused, readAction, readRun } from '../../engine/rows.ts';
-import { EffectNotApplied } from '../../engine/types.ts';
+import { EffectNotApplied, type Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Helper } from '../../helper/client.ts';
 import type { NewId } from '../../ids.ts';
@@ -11,7 +11,7 @@ import type { Policy } from '../../policy/types.ts';
 import type { AuditSink, Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
-import { askHost } from './ask-host.ts';
+import { type Wish, askHost } from './ask-host.ts';
 import { type ItemUse, useOf } from './items.ts';
 import type { Offers } from './offers.ts';
 import { stillMay } from './plan.ts';
@@ -39,6 +39,15 @@ export interface Giving {
   /** What the owner reads beside the button, and a part of what they sign. */
   payload: Uint8Array;
   sink: Sink;
+}
+
+interface Known {
+  run: Run;
+  /** The bot with which the work began. */
+  root: string;
+  /** Undefined: it goes by "Always". */
+  authority: Wish['authority'];
+  content: ActionContent;
 }
 
 /** Of the vault as a tool: one field of one item goes to one place, once (L82b). */
@@ -103,7 +112,7 @@ export class Giver {
   }
 
   /** What the owner approved, or what "Always" covers now. */
-  #known(r: Reader, use: ItemUse, payload: Uint8Array, ctx: ToolContext) {
+  #known(r: Reader, use: ItemUse, payload: Uint8Array, ctx: ToolContext): Known {
     const run = readRun(r, ctx.runId);
     const root = readRun(r, run.rootId).bot;
     const authority = (ctx.key === undefined ? null : this.#p.policy().authority(ctx.key)) ?? undefined;
@@ -120,7 +129,7 @@ export class Giver {
   }
 
   async #value(
-    o: ReturnType<Giver['#known']> & { use: ItemUse; id: string; payload: Uint8Array },
+    o: Known & { use: ItemUse; id: string; payload: Uint8Array },
     ctx: ToolContext,
     end: (outcome: string, why?: string) => void,
   ): Promise<Uint8Array> {
