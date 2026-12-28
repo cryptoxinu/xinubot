@@ -92,6 +92,8 @@ extension Workspace {
 
   // MARK: A look at a camera
 
+  public func lookTime() async -> Millis? { await engine.lookTime() }
+
   /// Asks for one look, for a tap of this moment. `id` is good for one: the pieces of the look carry it.
   public func look(
     _ part: PartId, rev: Int, view: String, id: String

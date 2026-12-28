@@ -23,6 +23,7 @@ public protocol HouseHost: AnyObject, Sendable {
   /// What the look with this id shows. Listened to before the look is asked for.
   func frames(of look: String) -> AsyncStream<HouseFrame>
   func look(_ part: PartId, rev: Int, view: String, id: String) async throws -> HouseLookAnswer
+  func lookTime() async -> Millis?
   func keepLooking(_ id: String) async throws
   func endLook(_ id: String) async
 }

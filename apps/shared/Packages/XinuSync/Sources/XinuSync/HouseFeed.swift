@@ -53,4 +53,10 @@ public final class HouseFeed {
     looks[frame.look]?.yield(frame)
     if frame.over != nil { looks[frame.look]?.finish() }
   }
+
+  /// A new stream needs new taps, even when the device reconnects at once.
+  public func endLooks() {
+    for look in looks.values { look.finish() }
+    looks.removeAll()
+  }
 }

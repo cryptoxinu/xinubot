@@ -67,6 +67,18 @@ final class CameraLook {
     do {
       let answer = try await host.look(part, rev: rev, view: view, id: id)
       if let refused = answer.refused { return close(id, .over(Self.words(refused))) }
+      guard answer.id == id, let until = answer.until, let at = await host.lookTime(), at >= 0
+      else { return close(id, .over(Self.lost)) }
+      guard now?.id == id else { return }
+      guard until > at else { return close(id, Self.state(after: .time)) }
+      // The heartbeat can still be waiting for an answer when the look expires.
+      let remaining = Duration.milliseconds(min(until - at, 300_000))
+      now?.work.append(
+        Task {
+          try? await clock.sleep(for: remaining)
+          guard !Task.isCancelled else { return }
+          close(id, Self.state(after: .time))
+        })
     } catch {
       return close(id, .over(Self.words(error)))
     }
@@ -86,6 +98,7 @@ final class CameraLook {
       else { continue }
       (picture, state) = (image, .showing)
     }
+    close(id, .over(Self.lost))
   }
 
   private func close(_ id: String, _ state: State) {

@@ -115,6 +115,7 @@
       if let refused = try looking.get() { return HouseLookAnswer(refused: refused) }
       return HouseLookAnswer(id: id, until: lookUntil)
     }
+    public func lookTime() async -> Millis? { SampleHouse.evening }
     public func keepLooking(_ id: String) async throws {
       kepts.append(id)
       if holdsKeep { await withCheckedContinuation { keepWait = $0 } }
