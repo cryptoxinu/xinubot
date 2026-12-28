@@ -135,6 +135,49 @@ for (const uncertain of [false, true]) {
 }
 
 for (const resume of ['retry', 'restart']) {
+  for (const uncertain of [false, true]) {
+    const answer = uncertain ? 'no_answer' : 'confirmed';
+    test(`daemon.rule_next: leader handoff on ${resume} keeps one ${answer} skip`, async (t) => {
+      const { d, speakers, lead, member, id, make, run, log, memberLost, lost, restart } = await rooms(t);
+      const slug = await make('Arrival music', 'i_arrive', uncertain ? [member] : [lead, member]);
+      const bath = id(member);
+      if (uncertain) {
+        lost.add('Next');
+        lost.add('GetPositionInfo');
+      } else memberLost.add('GetMediaInfo');
+      await run(slug);
+      const count = uncertain ? 1 : 2;
+      await until(
+        'the first attempt finishes',
+        () => log().length === count && log().every((r) => r['result'] !== 'sent'),
+      );
+      assert.deepEqual(
+        log().map((r) => r['result']),
+        uncertain ? ['no_answer'] : ['confirmed', 'no_answer'],
+      );
+      const cause = String(log()[0]?.['cause']);
+      speakers.parts(lead);
+      speakers.joins(lead, member);
+      assert.equal(member.at, 1);
+      lost.clear();
+      memberLost.clear();
+      if (resume === 'retry') {
+        await d.waited(10_001);
+        await until('Bath answers', () => log().length > count && log()[count]?.['result'] !== 'sent');
+      }
+      const rows = resume === 'retry' ? log() : await restart(cause);
+      const retry = rows.slice(count).findLast((r) => r['part_id'] === bath);
+      assert.equal(retry?.['cause'], cause);
+      assert.deepEqual(
+        [lead, member].map((s) => s.asked.filter((a) => a === 'Next').length),
+        [1, 0],
+        'only Kitchen advanced the queue',
+      );
+      assert.equal(member.at, 1);
+      assert.equal(retry?.['result'], answer);
+    });
+  }
+
   for (const change of ['leader', 'membership']) {
     test(`daemon.rule_next: stale ${change} on ${resume} cannot confirm a former group's skip`, async (t) => {
       const { d, speakers, lead, member, id, make, run, log, memberLost, restart } = await rooms(t);
