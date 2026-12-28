@@ -99,6 +99,70 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
   assert.equal(x.count(linked, sibling, blank), 1);
 });
 
+test('chats.legacy: a shorter copy across a gap leaves the restored position for its original', async (t) => {
+  const before = await importStart(t);
+  const original = ['Noon.', 'Which pier?', 'North pier.'];
+  const sibling = ['Dusk.', 'Which beach?', 'East beach.'];
+  const root = oldFolder(t, { [path]: file(original, ['Later.'], sibling) });
+  const { chatCount, chatsCounted } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount, chatsCounted }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  const count = await before.bring({ root });
+  assert.equal(count.report.chats?.leftOut, 2);
+  await before.keepChats(count.id);
+  Object.assign(LIMITS, { chatCount, chatsCounted: 64_000 });
+
+  const blank = ordinal(before, 0);
+  const gap = ordinal(before, 1);
+  const kept = ordinal(before, 2);
+  // A longer transcript with a different opening must not keep all 1,000 probes busy.
+  const other = file(sibling).replace(question, 'When is the ferry?');
+  await bringAgain(before, { root: oldFolder(t, { [path]: other }) });
+  before.d.store.tx((tx) =>
+    tx.prepare('UPDATE import_items SET said_begins = NULL, said_family = NULL').run([]),
+  );
+  assert.equal(before.count('SELECT count(*) FROM imported_chats WHERE chat = ?', kept), 4);
+  assert.equal(before.count('SELECT count(*) FROM import_items WHERE key IN (?, ?)', blank, gap), 0);
+  await replay(before, 'och_01JZ0000000000000000000002', [blank], '1-1');
+  await before.d.stop();
+
+  const x = await importStart(t, { root: before.d.root });
+  writeFileSync(join(root, path), file(sibling.slice(0, 2)));
+  const copy = await x.bring({ root });
+  if ((await x.list(copy.id)).conversations?.state === 'open') await x.keepChats(copy.id);
+  const afterCopy = x.count('SELECT count(*) FROM imported_chats WHERE chat = ?', blank);
+  writeFileSync(join(root, path), file(original));
+  await bringAgain(x, { root });
+  const noon = x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'");
+  assert.deepEqual([afterCopy, noon], [0, 0]);
+  assert.equal(copy.report.items.find((i) => i.source === path)?.outcome, 'unchanged');
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE key = ?', gap), 0);
+  assert.deepEqual(
+    x.d.rows('SELECT text FROM imported_chats WHERE chat = ? ORDER BY position', blank).map((r) => r['text']),
+    [question, 'Which pier?', 'North pier.'],
+  );
+  assert.equal(x.count('SELECT count(*) FROM imported_chats WHERE chat = ?', kept), 4);
+});
+
+test('chats.legacy: personal conversations do not use the work lookup allowance', async (t) => {
+  const x = await importStart(t);
+  const answers = Array.from({ length: 9 }, (_, i) => [`Answer ${i}.`]);
+  await bringAgain(x, { root: oldFolder(t, { [path]: file(...answers) }), space: 'personal' });
+  x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL, said_family = NULL').run([]));
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE said_family IS NULL AND said_count > 0'), 9);
+  await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0)], '1-1');
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 2 });
+  const root = oldFolder(t, { [path]: file(['Noon.', 'Which pier?']) });
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  await x.keepChats(id);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE space = 'personal'"), 18);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE space = 'work'"), 2);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+});
+
 test('chats.legacy: cached and indexed candidates share one allowance across files', async (t) => {
   const x = await importStart(t);
   await bringAgain(x, { root: oldFolder(t, { [path]: file(['Noon.'], ['Later.']) }) });
