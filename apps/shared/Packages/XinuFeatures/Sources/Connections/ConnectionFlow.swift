@@ -105,6 +105,8 @@ final class ConnectionFlow {
   var tools: ToolChoices?
   /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
   var conversations: ConversationChoices?
+  /// Back and a second tap can open the same account before the first answer arrives.
+  @ObservationIgnored private var conversationVisit = 0
   var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
@@ -343,14 +345,40 @@ final class ConnectionFlow {
     guard let id else { return }
     conversations = nil
     show(.conversations)
+    let visit = conversationVisit
     do {
-      let found = try await host.connections(choicesOf: id).choices ?? []
-      guard page == .conversations else { return }
-      conversations = ConversationChoices(found)
+      let found = try await host.connections(choicesOf: id, conversation: nil)
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      conversations = ConversationChoices(
+        found.choices ?? [], incomplete: found.choicesIncomplete == true)
     } catch is CancellationError {} catch {
+      guard isCurrentConversationVisit(visit, account: id) else { return }
       await model.load()
-      if page == .conversations { missing = Words.problem(error) }
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
     }
+  }
+
+  func findConversation(_ words: String) async {
+    guard let id, page == .conversations, conversations != nil else { return }
+    let visit = conversationVisit
+    do {
+      let found = try await host.connections(choicesOf: id, conversation: words)
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      let places = ConversationChoices(found.choices ?? []).places
+      for place in places {
+        if conversations?.places.contains(where: { $0.id == place.id }) == true { continue }
+        conversations?.places.append(place)
+      }
+      missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
+    } catch is CancellationError {} catch {
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
+    }
+  }
+
+  private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {
+    page == .conversations && id == account && conversationVisit == visit && !isDone
   }
 
   func signConversations() async {
@@ -366,7 +394,7 @@ final class ConnectionFlow {
   private func chooseNotes(_ id: AccountId) async throws {
     notes = nil
     show(.waiting)
-    let found = try await host.connections(choicesOf: id)
+    let found = try await host.connections(choicesOf: id, conversation: nil)
     guard let choices = NotesChoices(found.choices ?? []) else {
       show(.guide)
       missing = "The list of notes is no longer available. Check again."
@@ -499,7 +527,7 @@ final class ConnectionFlow {
   /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
   func readChats() async {
     guard showsChats, let id else { return }
-    guard let answer = try? await host.connections(choicesOf: id) else { return }
+    guard let answer = try? await host.connections(choicesOf: id, conversation: nil) else { return }
     chats = (answer.choices ?? []).filter { $0.kind == "chat" }
   }
 
@@ -513,6 +541,7 @@ final class ConnectionFlow {
   }
 
   func show(_ page: Page) {
+    if page == .conversations { conversationVisit += 1 }
     (missing, found) = (nil, nil)
     self.page = page
   }

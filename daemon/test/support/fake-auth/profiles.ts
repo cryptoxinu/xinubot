@@ -44,7 +44,7 @@ export const microsoft: Profile = {
 /** The exact addresses of the manifest, tokens of the person inside the answer, and a refresh token that is used once. */
 export const slack: Profile = {
   ...{ id: 'slack', authorize: SLACK.authorize, token: SLACK.token, revoke: SLACK.revoke, sendsIss: false },
-  redirect: { hosts: ['127.0.0.1'], ports: LOOPBACK_PORTS },
+  redirect: { hosts: ['localhost'], ports: LOOPBACK_PORTS },
   ...{ lasts: 12 * HOUR, refresh: 'rotates', refreshEnds: 30 * DAY, needsSecret: false, tellsScopes: true },
   ...{ endsAll: true, scopeParam: 'user_scope', tokensIn: 'authed_user' },
 };

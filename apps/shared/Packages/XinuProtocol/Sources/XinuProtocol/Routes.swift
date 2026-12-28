@@ -8202,9 +8202,11 @@ public enum AttentionWord: OpenEnum {
 
 public struct AccountsQuery: Codable, Sendable, Equatable {
   public var choices: AccountId?
+  public var conversation: String?
 
-  public init(choices: AccountId? = nil) {
+  public init(choices: AccountId? = nil, conversation: String? = nil) {
     self.choices = choices
+    self.conversation = conversation
   }
 }
 
@@ -8784,11 +8786,13 @@ public struct ConnectionChoice: Codable, Sendable, Equatable {
 public struct AccountsAnswer: Codable, Sendable, Equatable {
   public var accounts: [ConnectionView]
   public var services: [ServiceView]
+  public var choicesIncomplete: Bool?
   public var choices: [ConnectionChoice]?
 
-  public init(accounts: [ConnectionView], services: [ServiceView], choices: [ConnectionChoice]? = nil) {
+  public init(accounts: [ConnectionView], services: [ServiceView], choicesIncomplete: Bool? = nil, choices: [ConnectionChoice]? = nil) {
     self.accounts = accounts
     self.services = services
+    self.choicesIncomplete = choicesIncomplete
     self.choices = choices
   }
 }
