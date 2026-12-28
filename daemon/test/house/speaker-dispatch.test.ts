@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { HouseActAnswer, Json } from '@xinu/proto';
+import type { HouseActAnswer, HouseCard, Json } from '@xinu/proto';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import { quietUntil } from '../../src/attention/quiet.ts';
 import { type Aim, type Asked, Nears } from '../../src/house/nears.ts';
 import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-async function rooms(t: TestContext) {
+async function rooms(t: TestContext, grouped = true) {
   const { d, home } = await withHouse(t, [], nearHere());
   const speakers = new FakeHousehold();
   t.after(speakers.close);
   const kitchen = speakers.speaker('Kitchen');
   const hall = speakers.speaker('Hall');
   const study = speakers.speaker('Study');
-  speakers.joins(hall, kitchen);
+  if (grouped) speakers.joins(hall, kitchen);
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
   await d.host.port('house').find();
   const candidate = `sonos:${kitchen.ref}`;
@@ -45,8 +46,87 @@ async function rooms(t: TestContext) {
     const answer = await act<HouseActAnswer>(d, { part, ability: 'media', value, tTap: ++tTap });
     return answer.outcomes[0];
   };
-  return { speakers, kitchen, hall, study, gate, exclude, tap, id };
+  return { d, speakers, kitchen, hall, study, gate, exclude, tap, id };
 }
+
+test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t) => {
+  const { d, kitchen, gate, tap, id } = await rooms(t);
+  const path = `/house/parts/${id(kitchen)}`;
+  await d.phone.change('PATCH', path, { loudest: 40 });
+  let queued = 0;
+  gate.before = async (name) => {
+    if (name !== 'SetVolume') return;
+    queued++;
+    await d.phone.change('PATCH', path, { loudest: 30 });
+  };
+  const answer = await tap({ volume: 40 });
+  assert.equal(queued, 1);
+  assert.equal(kitchen.volume, 20);
+  assert.equal(answer?.result, 'refused');
+  delete gate.before;
+  assert.equal((await tap({ volume: 40 }))?.result, 'confirmed');
+  assert.equal(kitchen.volume, 30);
+});
+
+for (const lowered of [false, true])
+  test(`daemon.speaker_dispatch: a follower limit falls during queued Play, prior reduction ${lowered}`, async (t) => {
+    const { d, kitchen, hall, gate, tap, id } = await rooms(t);
+    if (lowered) kitchen.volume = 80;
+    hall.volume = 40;
+    let queued = 0;
+    gate.before = async (name) => {
+      if (name !== 'Play') return;
+      queued++;
+      await d.phone.change('PATCH', `/house/parts/${id(hall)}`, { loudest: 30 });
+    };
+    const answer = await tap('playing');
+    assert.equal(queued, 1);
+    assert.equal(hall.lead, kitchen.ref);
+    assert.deepEqual(
+      kitchen.asked.filter((a) => a === 'Play' || a.startsWith('SetVolume')),
+      lowered ? ['SetVolume 50'] : [],
+    );
+    assert.equal(answer?.result, lowered ? 'failed' : 'refused');
+    if (lowered) assert.match(answer?.words ?? '', /turned down Kitchen/);
+  });
+
+test('daemon.speaker_dispatch: Kitchen rejoins playing Hall during the queued Undo restore', async (t) => {
+  const { d, speakers, kitchen, hall, gate, id, tap } = await rooms(t, false);
+  const play = { part: id(hall), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
+  assert.equal((await act<HouseActAnswer>(d, play)).outcomes[0]?.result, 'confirmed');
+  assert.equal((await tap({ volume: 40 }))?.result, 'confirmed');
+  const threadId = await d.thread();
+  const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
+  for (let i = 0; i < 24 && !night(); i++) d.setClock(60 * 60_000);
+  assert.ok(night());
+  const targets = [{ part: id(kitchen), ability: 'media' as const, value: { with: id(hall) } }];
+  const started = d.store.tx((x) => d.host.port('houseTalk').do(x, { threadId }, targets, 'rule:night'));
+  const [join] = await d.host.port('house').ended(started);
+  assert.equal(join?.result, 'confirmed', join?.words);
+  assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
+  const before = kitchen.asked.length;
+  let restores = 0;
+  gate.before = (name) => {
+    if (name !== 'SetVolume') return;
+    restores++;
+    speakers.joins(kitchen, hall);
+  };
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
+  const cardId = String(card?.['id']);
+  const line = () => {
+    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
+    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
+  };
+  await d.phone.change('POST', `/cards/${cardId}/answer`, {
+    answer: { action: 'undo' },
+    until: d.host.clock.now() + 60_000,
+  });
+  await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
+  assert.equal(restores, 1);
+  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25], line());
+  assert.equal(kitchen.asked.slice(before).some((a) => a.startsWith('SetVolume')), false);
+  assert.doesNotMatch(line(), /Set back/);
+});
 
 for (const [value, action] of [
   ['next', 'Next'],
