@@ -28,7 +28,7 @@ import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import { accountOf, checkGrant, closedFolderOf, readGrant, renewedSince } from './grants.ts';
-import { calledIn, folderPlace } from './registries.ts';
+import { calledIn, changeRulesOf, folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
@@ -42,7 +42,7 @@ import {
   noteSigned,
   raises,
 } from './signed-items.ts';
-import type { FoundPlace } from './staging.ts';
+import { type FoundPlace, settingItems } from './staging.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -81,7 +81,14 @@ export function mountPolicy(o: RouteParts): void {
   });
 
   mount<RouteInput<PolicyPendingRequest>, PolicyPendingAnswer>('POST /policy/pending', {
-    prepare: ({ body }) => placeIn(o, body.items),
+    async prepare({ body }) {
+      const [first] = body.items;
+      if (first && typeof first === 'object' && !Array.isArray(first) && first['kind'] === 'thing_setting') {
+        for (const item of settingItems(body.items))
+          for (const rule of changeRulesOf(item.kind, item.key)) await rule.beforeStage?.(item);
+      }
+      return placeIn(o, body.items);
+    },
     handle: (t, { body }, c, found) =>
       ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | undefined)),
     after: async ({ inForce }) => {

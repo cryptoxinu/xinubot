@@ -23,6 +23,7 @@ import type { Operation, Tool, ToolContext, ToolResult, Unsupported } from '../.
 import { type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
 import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { matchesChoices, notesChoices } from './choices.ts';
 import type { Asker, NotesReader, Why } from './reader.ts';
 import { APPLE_NOTES } from './signing.ts';
 
@@ -237,11 +238,20 @@ export function notesTool(p: NotesToolParts): Tool {
       });
     try {
       const said = await reader.look(account, askerOf(account, ctx));
-      const chosen = a.folders?.flatMap((x) => named(x, said.folders ?? []));
       const { mac, accounts } = reader.scope(account);
-      const kept = chosen?.map((f) => ({ id: f.id, name: name(f.name) || 'Folder' }));
-      const unique = kept?.filter((f, i) => kept.findIndex((x) => x.id === f.id) === i);
-      const value = scopeValue({ mac, accounts, ...(unique === undefined ? {} : { folders: unique }) });
+      const rows = notesChoices(mask, mac, said, new Set(), null);
+      const ids = a.folders?.map((x) => named(x, said.folders ?? []).id);
+      const folders =
+        ids === undefined
+          ? undefined
+          : [...new Set(ids)].map((id) => {
+              const row = rows.find((r) => r.id === id && r.kind.startsWith('folder:'));
+              if (row === undefined) throw ambiguous();
+              return { id, name: row.title };
+            });
+      const scope = { mac, accounts, ...(folders === undefined ? {} : { folders }) };
+      if (!matchesChoices(rows, scope)) throw ambiguous();
+      const value = scopeValue(scope);
       const item = { kind: 'thing_setting', key: notesKey(account.id), value };
       const { threadId, runId, bot } = ctx;
       const asked = { threadId, runId, bot, by: bot, reason: 'Which of your notes your bots may read' };
@@ -257,12 +267,16 @@ export function notesTool(p: NotesToolParts): Tool {
       return notGiven(p, { account, error }, ctx);
     }
   }
-  function named(given: string, all: readonly NotesFolder[]): NotesFolder[] {
-    const found = all.filter((f) => f.id === given || same(f.name, given));
-    if (found.length === 0)
+  function ambiguous(): XinuError {
+    return new XinuError('invalid_argument', 'Ask the owner to rename matching accounts or folders.');
+  }
+  function named(given: string, all: readonly NotesFolder[]): NotesFolder {
+    const [found, other] = all.filter((f) => f.id === given || same(f.name, given));
+    if (found === undefined)
       throw new XinuError('not_found', 'Notes has no folder of one of these names there: ask the owner', {
         field: 'folders',
       });
+    if (other !== undefined) throw ambiguous();
     return found;
   }
 

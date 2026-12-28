@@ -36,15 +36,14 @@ export function notesModule(): DaemonModule {
       const changes = () => h.port('policyChanges');
 
       registerGuide(notesGuide);
-      registerConnection(
-        notesDescriptor({
-          ...{ clock, store, notes, mask, changes },
-          failed: (account, reason) => {
-            connections().reportFailure(account, reason);
-          },
-        }),
-      );
-      registerNotesSigning(clock, (id) => {
+      const descriptor = notesDescriptor({
+        ...{ clock, store, notes, mask, changes },
+        failed: (account, reason) => {
+          connections().reportFailure(account, reason);
+        },
+      });
+      registerConnection(descriptor);
+      registerNotesSigning(clock, descriptor.beforeStage, (id) => {
         goOn(id).catch((e: unknown) => {
           // The row says what is missing, and its button tries it again.
           h.log.error('notes.after_signature', e, { account: id });

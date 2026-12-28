@@ -50,8 +50,12 @@ function check(r: Reader, { key, value }: ChangedItem, all: readonly ChangedItem
  * In `wire`. The row learns the name of the Mac from what was signed, for the line that the page shows. `signed`: runs once
  * the signature is in force, as the owner has nothing more to do.
  */
-export function registerNotesSigning(clock: Clock, signed: (account: string) => void): void {
-  onPolicyChange('thing_setting', { check }, NOTES_KEYS);
+export function registerNotesSigning(
+  clock: Clock,
+  beforeStage: (item: ChangedItem) => Promise<void>,
+  signed: (account: string) => void,
+): void {
+  onPolicyChange('thing_setting', { check, beforeStage }, NOTES_KEYS);
   onPolicyConfirm('thing_setting', NOTES_KEYS, (t, item) => {
     const { key, value } = item as unknown as ChangedItem;
     const [account, scope] = [notesIn(key), scopeIn(value)];

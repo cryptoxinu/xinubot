@@ -1,5 +1,4 @@
 import type { ConnectionChoice, NotesAnswer } from '@xinu/proto';
-import { plain } from '../../connections/identity.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import { changeRow, findRow, stateOf } from '../../connections/rows.ts';
 import type {
@@ -10,13 +9,16 @@ import type {
   OwnStep,
   Proved,
 } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
 import type { NotesMac, NotesSaid, OwnerNotes } from '../../gateway/notes.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
-import { type Named, type NotesScope, notesKey } from '../../policy/notes-items.ts';
+import { type NotesScope, notesIn, notesKey, scopeIn } from '../../policy/notes-items.ts';
+import type { ChangedItem } from '../../policy/registries.ts';
 import { dropSettings } from '../../policy/setting-rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { matchesChoices, notesChoices } from './choices.ts';
 import { MAC_STEP, NOTES_GUIDE } from './guide.ts';
 import { APPLE_NOTES, accountsOfOthers, signedScope } from './signing.ts';
 import {
@@ -45,9 +47,10 @@ export interface DescriptorParts {
 }
 const aboutOf = (account: string): string => `notes:${account}`;
 const NO_SIGNAL = new AbortController().signal;
-const MOST_NAME = 120;
 
-export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
+export function notesDescriptor(
+  p: DescriptorParts,
+): ConnectionDescriptor & { beforeStage(item: ChangedItem): Promise<void> } {
   const { clock, store } = p;
   const macsNow = (): NotesMac[] => store().readTx((r) => p.notes().macs(r));
   const signedOf = (a: Account): NotesScope | null => store().readTx((r) => signedScope(r, a.id));
@@ -61,9 +64,6 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
         ...(scope?.folders === undefined ? {} : { folders: scope.folders.map((x) => x.id) }),
       },
     });
-  /** As the owner reads it on the sheet that they sign: one line, and no secret that somebody made a name of. */
-  const title = ({ name }: Named): string => plain(p.mask(name).text, MOST_NAME) || 'Notes';
-
   /** The Mac is found and not asked for: the one that was signed for while it is there, else the one that is in use. */
   function macFor(before: NotesScope | null): NotesMac | undefined {
     const macs = macsNow();
@@ -106,30 +106,7 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
     if (accounts.length === 0) return taken(mac.name);
     // A new Mac may have the very same ids. Only exact matches on the signed Mac are preselected.
     const prior = before?.mac.id === mac.id ? before : null;
-    const partial = said.more === true || said.cut === true || said.folders === undefined;
-    const rows: ConnectionChoice[] = [
-      { id: mac.id, title: title(mac), kind: partial ? 'mac_partial' : 'mac' },
-    ];
-    for (const account of accounts) {
-      const selected = prior?.accounts.some((x) => x.id === account.id) === true;
-      rows.push({
-        id: account.id,
-        title: title(account),
-        kind: 'account',
-        access: selected ? 'read' : 'none',
-      });
-      for (const f of said.folders ?? []) {
-        if (f.account !== account.id) continue;
-        const kept = selected && prior?.folders?.some((x) => x.id === f.id) === true;
-        rows.push({
-          id: f.id,
-          title: title(f),
-          kind: `folder:${account.id}`,
-          access: kept ? 'read' : 'none',
-        });
-      }
-    }
-    return rows;
+    return notesChoices(p.mask, mac, said, others, prior);
   }
 
   /** Check the whole selection. A partial answer can never stand in for a missing account or folder. */
@@ -190,6 +167,17 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
       if (a.paused || a.state === 'removing' || stateOf(a).guide !== NOTES_GUIDE) return [];
       const found = await choices(a);
       return typeof found === 'string' ? [] : found;
+    },
+    // Recheck the guide before opening the sheet. After that, proof must use just the signed ids.
+    async beforeStage({ key, value }) {
+      const id = notesIn(key);
+      const scope = scopeIn(value);
+      if (id === null || scope === null) return;
+      const a = store().readTx((r) => findRow(r, id));
+      if (a?.kind !== APPLE_NOTES || stateOf(a).guide !== NOTES_GUIDE) return;
+      const found = await choices(a);
+      if (typeof found === 'string' || !matchesChoices(found, scope))
+        throw new XinuError('invalid_argument', 'Check the names in Notes on your Mac and choose again.');
     },
     // Notes tells nobody whose account it is, so two Macs of one person are two connections.
     identity: () => Promise.resolve(null),
