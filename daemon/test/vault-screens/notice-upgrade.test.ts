@@ -16,7 +16,10 @@ function beforeUndoRepair(t: TestContext) {
   const survivor = (threadId: string, title: string): VaultChip => {
     const [item, source] = [old.newId('itm'), old.newId('msg')];
     old.store.tx((tx) => {
-      tx.putMessage({ id: source, threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed(title) });
+      tx.putMessage({
+        ...{ id: source, threadId, role: 'bot', source: 'bot', origin: 'agent' },
+        blocks: typed(title),
+      });
       tx.prepare(
         `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
            origin, created_at, updated_at)
@@ -49,7 +52,10 @@ function beforeUndoRepair(t: TestContext) {
 
 const reminders = (d: WholeDaemon) =>
   d.rows(
-    `SELECT id, state, thread_id, body FROM cards WHERE kind = 'notice'
+    `SELECT id, state, thread_id, body,
+       (SELECT max(seq) FROM events WHERE type IN ('card.created', 'card.updated')
+        AND payload ->> '$.card.id' = cards.id) AS last_event
+     FROM cards WHERE kind = 'notice'
      AND body ->> '$.code' IN ('vault_new_value', 'vault_were_always') ORDER BY rowid`,
   );
 const open = (d: WholeDaemon) =>
@@ -71,6 +77,7 @@ for (const isPrivate of [false, true])
     assert.deepEqual([list['wereAlways'], list['renewed']], [expected, expected]);
     assert.deepEqual(open(d), [{ thread, chips: [chip] }]);
     const before = reminders(d);
+    await d.thread();
     await d.stop();
     const next = await wholeDaemon(t, [], { root: d.root });
     assert.deepEqual(reminders(next), before);
@@ -88,14 +95,19 @@ test('daemon.vault_notice_upgrade: split a restore card and keep its shared item
   const { shared, own, survivor, notice, upgrade } = beforeUndoRepair(t);
   const keep = survivor(shared, 'Cabin');
   const move = survivor(own, 'Garden');
-  const id = notice(shared, [keep, move], 'vault_were_always');
+  const also = survivor(own, 'Porch');
+  const id = notice(shared, [keep, move, also], 'vault_were_always');
   const d = await upgrade();
   const list = await d.phone.call('GET', '/vault/items');
   assert.deepEqual([list['wereAlways'], list['renewed']], [[keep.item], undefined]);
   assert.deepEqual(open(d), [
     { thread: shared, chips: [keep] },
-    { thread: own, chips: [move] },
+    { thread: own, chips: [move, also] },
   ]);
   assert.equal(reminders(d)[0]?.['id'], id);
   assert.match(String(reminders(d)[0]?.['body']), /This was/);
+  assert.equal(
+    d.rows("SELECT seq FROM events WHERE type = 'card.updated' AND payload ->> '$.card.id' = ?", id).length,
+    1,
+  );
 });

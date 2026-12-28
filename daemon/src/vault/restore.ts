@@ -1,4 +1,4 @@
-import type { NoticeCard, VaultChip, VaultItem } from '@xinu/proto';
+import type { Json, NoticeCard, VaultChip, VaultItem } from '@xinu/proto';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { forgetHost } from './asks.ts';
@@ -82,15 +82,20 @@ export function tellRenewed(t: Tx, item: string, leftAlways: boolean): void {
   const now = chip(t, item);
   if (open.threadId === thread && now !== null) {
     const chips = (open.body.chips ?? []).map((c) => (c.item === item ? now : c));
-    if (JSON.stringify(chips) !== JSON.stringify(open.body.chips))
-      t.updateCard(open.id, { body: { ...open.body, chips } });
+    updateReminder(t, open, chips, null);
     return;
   }
   chosenSince(t, item, null);
   tell(t, open.body.code as Code, [item]);
 }
 
-const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard }[] =>
+interface Reminder {
+  id: string;
+  threadId: string;
+  body: NoticeCard;
+}
+
+const openCards = (r: Reader): Reminder[] =>
   r
     .prepare(
       `SELECT id, thread_id, body FROM cards
@@ -102,6 +107,40 @@ const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard 
       body: JSON.parse(String(c['body'])) as NoticeCard,
     }));
 const itemsOn = ({ body }: { body: NoticeCard }): string[] => (body.chips ?? []).map((c) => c.item);
+
+/** Earlier versions left open notices in the talk of an undone value. After migrations the surviving
+ * source is known. Update each card once, so no intermediate event repeats another misplaced chip. */
+export function reconcileReminders(t: Tx): void {
+  const shared = t.prepare('SELECT 1 FROM threads WHERE id = ? AND private_to IS NULL');
+  for (const card of openCards(t)) {
+    // A newer shared talk is no reason to move an existing shared card.
+    const audience = shared.get([card.threadId]) === undefined ? card.threadId : '';
+    const keep: VaultChip[] = [];
+    const move: string[] = [];
+    for (const item of itemsOn(card)) {
+      const talk = vaultTalk(t, item);
+      if (talk === null) continue;
+      if (talk !== audience) move.push(item);
+      else {
+        const current = chip(t, item);
+        if (current !== null) keep.push(current);
+      }
+    }
+    updateReminder(t, card, keep, null);
+    tell(t, card.body.code as Code, move);
+  }
+}
+
+function updateReminder(t: Tx, card: Reminder, chips: VaultChip[], by: string | null): void {
+  const body = { ...card.body, chips };
+  if (chips.length === 0) t.updateCard(card.id, { body, state: 'resolved', resolvedBy: by });
+  else if (chips.length !== card.body.chips?.length)
+    t.updateCard(card.id, { body: { ...body, text: textFor(body.code as Code, chips.length) } });
+  else {
+    const stored = t.cleanJson(chips as unknown as Json, card.threadId);
+    if (JSON.stringify(stored) !== JSON.stringify(card.body.chips)) t.updateCard(card.id, { body });
+  }
+}
 
 /** What waits for the owner to turn it on again, and which of it has a new value. Whoever closed the card wants to be asked. */
 export function wereAlways(
@@ -134,9 +173,6 @@ export function chosenSince(t: Tx, item: string, by: string | null): void {
   );
   for (const c of openCards(t)) {
     if (!itemsOn(c).includes(item)) continue;
-    const chips: VaultChip[] = (c.body.chips ?? []).filter((x) => x.item !== item);
-    const body = { ...c.body, chips };
-    if (chips.length === 0) t.updateCard(c.id, { body, state: 'resolved', resolvedBy: by });
-    else t.updateCard(c.id, { body: { ...body, text: textFor(c.body.code as Code, chips.length) } });
+    updateReminder(t, c, (c.body.chips ?? []).filter((x) => x.item !== item), by);
   }
 }
