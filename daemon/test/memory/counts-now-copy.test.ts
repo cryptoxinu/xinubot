@@ -6,6 +6,8 @@ import { resolveInputs } from '../../src/tasks/inputs/resolve.ts';
 import { type Settles, isOver, item, row } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { enrol, newSigner } from '../support/signer.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 /** What comes back when the owner has something forgotten, in the database as it is and in an older copy of it. */
 
@@ -162,8 +164,9 @@ test('copy.chain: after a purge the owner can forget the restored middle value t
 test('copy.guess: a guess leaves a restored value in doubt for recall and a task', async (t) => {
   const s = await lab(t);
   await s.goes('forget', 'Bonn');
-  const threadId = s.x.chat();
-  const home = async () => {
+  s.x.tx((tx) => enrol(tx, newSigner(DEVICE), { at: s.x.clock.now() }));
+  const thread = s.x.chat();
+  const home = async (threadId: string) => {
     await s.x.tell(threadId, 'Local news, please.');
     return s.x.store.readTx((r) => {
       const latest = r
@@ -180,12 +183,12 @@ test('copy.guess: a guess leaves a restored value in doubt for recall and a task
   };
   const input = { name: 'lives in', value: 'Porto', from: 'memory' };
   const open = { inputs: [{ ...input, isOpen: true }], missing: [] };
-  assert.deepEqual(await home(), open);
-  await s.x.tell(threadId, 'I might live in Porto.');
-  assert.deepEqual(await home(), open);
+  assert.deepEqual(await home(thread), open);
+  await s.x.tell(thread, 'I might live in Porto.');
+  assert.deepEqual(await home(thread), open);
   assert.match(await s.asked(), MAYBE);
   await s.x.tell(s.x.chat(), 'I live in Porto.');
-  assert.deepEqual(await home(), { inputs: [input], missing: [] });
+  assert.deepEqual(await home(s.x.chat()), { inputs: [input], missing: [] });
 });
 
 test('copy.standing: even a single surviving value can be in doubt for a task', async (t) => {

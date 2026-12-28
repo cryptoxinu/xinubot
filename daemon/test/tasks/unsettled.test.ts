@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { NOT_SAID, type Settles, isOver, item, namedIn, row, settledIn } from '../support/capture-lab.ts';
+import { signed } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
@@ -70,6 +71,10 @@ async function day(t: TestContext, settles: Settles, news = false) {
   };
   const thread = await d.thread();
   if (news) {
+    // Only the doubt itself should make the post wait for approval.
+    d.store.tx((tx) =>
+      signed(tx, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything', at: Date.now() }),
+    );
     await tell(`${when}, look at Wayline for the place the owner lives in.`);
     await tell('I live in Porto.');
     await tell('My sister thinks I live in Bonn.');
@@ -110,7 +115,7 @@ test('tasks.settled: once the owner has said that the first is over, the task ta
   assert.doesNotMatch(rule, /not settled/);
 });
 
-/** The phone answers the question that code asked. The model contributes no input values. */
+/** The phone answers the question that code asked. Only a requested fallback contributes a model value. */
 async function answer(t: TestContext, name: string, type: string, text: string, fallback?: string) {
   const requests: string[] = [];
   const d = await teachDay(t, {
