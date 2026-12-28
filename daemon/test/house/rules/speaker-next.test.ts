@@ -1,37 +1,58 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HouseActAnswer, ProposalCard } from '@xinu/proto';
-import { FakeHousehold, type FakeSpeaker } from '../../../../fakes/house/index.ts';
+import { FakeHousehold, type FakeSpeaker, simulatedHouse } from '../../../../fakes/house/index.ts';
 import { XinuError } from '../../../src/errors.ts';
 import type { NearQuestion } from '../../../src/house/accounts.ts';
+import { houseModule } from '../../../src/house/module.ts';
 import { ByNear } from '../../../src/house/near-way.ts';
+import { PLACE } from '../../../src/house/simulated-host.ts';
+import { dataDir } from '../../../src/store/datadir.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
+import { tempRoot } from '../../support/temp-store.ts';
+import { wholeDaemon } from '../../support/whole-daemon.ts';
 import { nearHere } from '../support/near-here.ts';
-import { act, now, withHouse } from '../support/with-daemon.ts';
+import { act, now } from '../support/with-daemon.ts';
 
-async function rooms(t: TestContext) {
+async function rooms(t: TestContext, together = true) {
   const turns: Turn[] = [];
-  const { d, home } = await withHouse(
-    t,
-    (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'),
-    nearHere(),
-  );
+  // The same house stays up while the daemon stops and reopens its store.
+  const root = tempRoot(t);
+  const home = await simulatedHouse();
+  t.after(() => home.close());
+  mkdirSync(join(root, 'house'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, 'house', PLACE), JSON.stringify({ hub: home.hub.port }));
+  const start = (isNew: boolean) =>
+    wholeDaemon(t, (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'), {
+      root,
+      isNew,
+      swap: (m) => (m.name === 'house' ? houseModule({ dir: dataDir(root), near: nearHere() }) : m),
+    });
+  const d = await start(true);
+  await d.host.need('house');
+  await until('the server is at home', () => now(d).place === 'here');
   const speakers = new FakeHousehold();
   t.after(speakers.close);
   // Different tracks with the same title. A refresh cannot tell the rule whether Next happened.
   const tracks = Array.from({ length: 6 }, () => ({ title: 'Interlude' }));
   const lead = speakers.speaker('Kitchen', { play: 'PLAYING', tracks });
   const member = speakers.speaker('Bath');
-  speakers.joins(member, lead);
+  if (together) speakers.joins(member, lead);
   let silent = false;
+  const lost = new Set<string>();
   t.mock.method(ByNear.prototype, 'ask', (thing: string, { soap }: NearQuestion) => {
     const ref = thing.slice('sonos:'.length);
     const action = /#(\w+)"$/.exec(soap?.action ?? '')?.[1] ?? '';
     if (silent && ref === member.ref && action === 'GetMediaInfo')
       return Promise.reject(new XinuError('house_no_answer', 'The room did not answer.'));
-    return Promise.resolve(speakers.answer(ref, action, soap?.body ?? ''));
+    const answer = speakers.answer(ref, action, soap?.body ?? '');
+    if (ref === lead.ref && lost.has(action) && (action !== 'GetPositionInfo' || lead.at > 0))
+      return Promise.reject(new XinuError('house_no_answer', 'The answer was lost.'));
+    return Promise.resolve(answer);
   });
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
   await d.host.port('house').find();
@@ -63,16 +84,83 @@ async function rooms(t: TestContext) {
     const answer = await d.phone.change('POST', `/automations/primary/${slug}/run`, {});
     assert.equal(answer['fired'], 'created');
   };
-  const log = () =>
-    d.rows(
+  const log = (daemon = d) =>
+    daemon.rows(
       "SELECT part_id, cause, result FROM house_log WHERE cause LIKE 'rule:%' AND t_out IS NOT NULL ORDER BY id",
     );
   const skips = () => lead.asked.filter((a) => a === 'Next').length;
   const setSilent = (value: boolean) => {
     silent = value;
   };
-  return { d, lead, member, id, tap, make, run, log, skips, setSilent };
+  return { d, lead, member, id, tap, make, run, log, skips, setSilent, lost, start };
 }
+
+for (const uncertain of [false, true]) {
+  const answer = uncertain ? 'unanswered' : 'confirmed';
+  test(`daemon.rule_next: restart after Next is ${answer} keeps one skip for the occurrence`, async (t) => {
+    const { d, lead, member, id, make, run, log, skips, setSilent, lost, start } = await rooms(t);
+    const slug = await make('Arrival music', 'i_arrive');
+    const follower = id(member);
+    setSilent(true);
+    if (uncertain) {
+      lost.add('Next');
+      lost.add('GetPositionInfo');
+    }
+    await run(slug);
+    await until('both rooms answer', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+    assert.deepEqual(
+      log().map((r) => r['result']),
+      [uncertain ? 'no_answer' : 'confirmed', 'no_answer'],
+    );
+    assert.equal(skips(), 1);
+    const cause = String(log()[0]?.['cause']);
+    await d.stop();
+    setSilent(false);
+    lost.clear();
+    const again = await start(false);
+    await again.host.need('houseRules');
+    // At startup the scheduler can be ahead of the house. Let its retries finish before counting writes.
+    await until(
+      'the restarted occurrence finishes',
+      () =>
+        again.rows("SELECT 1 FROM occurrences WHERE 'rule:' || id = ? AND state <> 'due'", cause).length > 0,
+      40_000,
+    );
+    const retry = log(again)
+      .slice(2)
+      .findLast((r) => r['part_id'] === follower);
+    assert.equal(retry?.['cause'], cause);
+    assert.equal(skips(), 1, 'one physical Next across daemon restart');
+    assert.equal(lead.at, 1);
+    assert.equal(retry?.['result'], uncertain ? 'no_answer' : 'confirmed');
+  });
+}
+
+test('daemon.rule_next: two different groups advance independently in one occurrence', async (t) => {
+  const { lead, member, make, run, log } = await rooms(t, false);
+  await run(await make('Arrival music', 'i_arrive'));
+  await until('both groups answer', () => log().filter((r) => r['result'] === 'confirmed').length === 2);
+  assert.deepEqual([lead.at, member.at], [1, 1]);
+});
+
+test('daemon.rule_next: a transient transport read can recover before the first write', async (t) => {
+  const { d, make, run, log, skips, lost } = await rooms(t);
+  const slug = await make('Arrival music', 'i_arrive');
+  lost.add('GetTransportInfo');
+  await run(slug);
+  await until('both reads fail', () => log().filter((r) => r['result'] === 'no_answer').length === 2);
+  assert.equal(skips(), 0);
+  lost.clear();
+  await d.waited(10_001);
+  await until('both retries end', () => log().length === 4 && log().every((r) => r['result'] !== 'sent'));
+  assert.equal(skips(), 1, 'retry the read and send one Next');
+  assert.deepEqual(
+    log()
+      .slice(2)
+      .map((r) => r['result']),
+    ['confirmed', 'confirmed'],
+  );
+});
 
 test('daemon.rule_next: a room that finds its leader on retry shares the first skip', async (t) => {
   const { d, lead, member, id, make, run, log, skips, setSilent } = await rooms(t);
