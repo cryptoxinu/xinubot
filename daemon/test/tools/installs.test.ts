@@ -75,10 +75,17 @@ test('installs.again: the same bytes need no second yes, and whatever is new doe
   const w = await x.p.atWork({ mode: 'ask' });
   await x.had(w, 'npm install left@1.0.0');
   await x.had(w, 'npm install right@1.0.0', 'pip');
-  const again = await x.run(w, 'npm install left@1.0.0');
+  // What an install prints counts as text from outside, so the next command of that talk asks, whatever it brings.
+  const here = await x.run(w, 'npm install left@1.0.0');
+  const rules = ruleIds(x.actionOf(here).decision);
+  assert.ok(rules.includes('tight.untrusted') && !rules.includes('floor.install'), JSON.stringify(rules));
+  await x.answer(w, here, 'deny');
+  await w.end();
+  const later = await x.p.atWork({ mode: 'ask' });
+  const again = await x.run(later, 'npm install left@1.0.0');
   assert.equal(again.wait, undefined, words(again));
   assert.deepEqual(ruleIds(x.actionOf(again).decision), ['full_access.own']);
-  await w.end();
+  await later.end();
 
   await t.test('another version', () => asks('npm install left@1.1.0', ['npm left 1.1.0']));
   await t.test('one of the last days', () => asks('npm install left@1.2.0', ['npm left 1.2.0']));
