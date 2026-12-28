@@ -67,7 +67,10 @@ export function xPressGate(p: {
       // With several populated fields we cannot identify the editor. Earlier typing may have changed.
       if (visible.length > 1) {
         written.delete(tab);
-        throw new XinuError('ambiguous_target', 'Show just the post editor and review its text before posting');
+        throw new XinuError(
+          'ambiguous_target',
+          'Show just the post editor and review its text before posting',
+        );
       }
       const text = visible[0] ?? previous?.text ?? initial;
       if (!compose && text.trim() === '' && visible.length === 0) return;

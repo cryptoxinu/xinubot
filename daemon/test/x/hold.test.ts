@@ -265,10 +265,9 @@ test('x.review: a changed editor beside another field cannot reuse earlier typin
   const at = { runId, tab: 'one', url: COMPOSE, isHarmless: false };
   const typed = { stepId: 'one', field: 'Post text', text: 'Saturday.', replace: true };
   site.gate().before({ ...at, fields: [], actionId: undefined, typed });
-  assert.throws(
-    () => site.gate().before({ ...at, fields: ['Other field', s.text], actionId: 'post' }),
-    { code: 'ambiguous_target' },
-  );
+  assert.throws(() => site.gate().before({ ...at, fields: ['Other field', s.text], actionId: 'post' }), {
+    code: 'ambiguous_target',
+  });
   assert.deepEqual(holds(x), []);
   site.gate().before({ ...at, fields: [s.text], actionId: 'reviewed' });
   assert.equal(site.after('reviewed'), 'unknown');
@@ -314,8 +313,31 @@ test('x.review: a confirmed answer counts across an edit, including for a fresh 
   const now = x.x.edit(first.id, 'What day?');
   const next = await x.draft('Saturday.', { answers: now.id });
   const book = new Claims(systemClock);
-  assert.equal(x.d.store.readTx((r) => book.hasAnswered(r, now.id)), true);
+  assert.equal(
+    x.d.store.readTx((r) => book.hasAnswered(r, now.id)),
+    true,
+  );
   await refused(x.prepare(next), 'unsupported');
   assert.equal(x.card(next).canSend, 'copy_only');
   assert.equal(postings(x.x), 1);
+});
+
+test('x.review: a browser hold covers the original destination after purge and restart', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.other, text: 'When?' });
+  const draft = await x.draft('Friday.', { answers: first.id });
+  const now = x.x.edit(first.id, 'Which morning?');
+  const newer = await x.draft('Saturday.', { answers: now.id });
+  const site = new Website(x);
+  const press = site.press('Sunday.', { url: `${COMPOSE}?in_reply_to=${now.id}` });
+  assert.equal(site.after(press), 'unknown');
+  const purger = x.d.host.port('purger');
+  const all = await purger.gather([newer.draftId]);
+  x.d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  await x.d.phone.snapshot();
+  await x.process();
+  const e = await refused(x.open(draft), 'duplicate_unresolved');
+  assert.match(e.message, /on X’s website/);
+  assert.equal(postings(x.x), 0);
 });

@@ -458,7 +458,8 @@ private struct DraftEditor: View {
 
   private var isChanged: Bool {
     if case .x = model.draft.target {
-      return !typing.now.text.utf8.elementsEqual(model.draft.text.utf8) || newTarget != model.draft.target
+      return !typing.now.text.utf8.elementsEqual(model.draft.text.utf8)
+        || newTarget != model.draft.target
     }
     return typing.now.text != model.draft.text || newTarget != model.draft.target
   }
