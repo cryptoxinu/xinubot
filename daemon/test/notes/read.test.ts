@@ -303,7 +303,10 @@ for (const change of ['narrowed', 'revoked'] as const) {
     await x.mac.device.resume();
     socket.take();
     const count = sent();
-    if (count > 0) await x.mac.answer({ askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+    if (count > 0) {
+      await x.mac.answer({ askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+      await checking;
+    }
     assert.equal(count, 0, 'no superseded proof handed to the socket');
     await assert.rejects(checking, { code: 'superseded' });
     await assert.rejects(x.mac.answer({ askId }), { code: 'not_found' });
@@ -346,12 +349,13 @@ test('notes.proof_refused: a refusal for the old selection cannot break the new 
   const { askId } = x.mac.asked[0] ?? assert.fail();
   await allow(x, pending);
   await Promise.all([assert.rejects(checking), x.mac.answer({ askId, reason: 'refused' })]);
-  assert.equal((await x.phone.view(account))?.words, 'working');
+  const words = (await x.phone.view(account))?.words;
   await until(() => x.mac.asked.length === 2, 'the replacement proof reached the Mac');
   const next = x.mac.asked[1] ?? assert.fail();
   assert.deepEqual(next.folders, [HOUSE.id]);
   x.mac.says = undefined;
   await x.mac.answer({ askId: next.askId, accounts: [CLOUD], folders: [HOUSE] });
+  assert.equal(words, 'working');
   await proveHouse(x, account);
 });
 
