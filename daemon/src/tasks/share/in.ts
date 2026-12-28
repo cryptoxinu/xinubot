@@ -5,7 +5,7 @@ import { ACTS } from '../teach/bans.ts';
 import { hostsIn } from '../teach/words.ts';
 import { type PlainTask, plainTask, ruleWords } from './plain-task.ts';
 
-const MAX_BYTES = 128 * 1024;
+export const MAX_TASK_BYTES = 128 * 1024;
 /** Words that set a time: a task from elsewhere starts by nobody's clock. */
 const TIMED =
   /(?<!\p{L})(?:(?:every|each) (?:\d+ )?(?:hours?|days?|weeks?|months?|minutes?|morning|noon|evening|night|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|hourly|daily|weekly|monthly|(?:at|by) \d{1,2}(?::\d\d)?(?: ?[ap]m)?|\d{1,2}:\d\d)(?!\p{L})/iu;
@@ -54,7 +54,9 @@ export function takenTask(given: unknown, o: { name: string; at: number }): Plai
     return why === null;
   });
   const isThere = (id: string | undefined): boolean => sources.some((s) => s.id === id);
-  const rules = read.rules.filter(({ check }) => check !== undefined && !('origin' in check || 'origins' in check));
+  const rules = read.rules.filter(
+    ({ check }) => check !== undefined && !('origin' in check || 'origins' in check),
+  );
   if (rules.length < read.rules.length) left.add('rule that only its own words say');
   const task: TaskJson = {
     ...read,
@@ -76,7 +78,7 @@ export function takenTask(given: unknown, o: { name: string; at: number }): Plai
 
 /** Reads `<name>.xinu-task.json`. Its text is made anew from the task, so nothing that stood beside it is taken over. */
 export function takenFile(text: string, at: number): PlainTask {
-  if (Buffer.byteLength(text) > MAX_BYTES) return wrong('the file is too large for a task');
+  if (Buffer.byteLength(text) > MAX_TASK_BYTES) return wrong('the file is too large for a task');
   let v: unknown;
   try {
     v = JSON.parse(text);

@@ -168,7 +168,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'bot_admin.take_task'],
 ]);
 
 /**

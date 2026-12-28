@@ -57,14 +57,18 @@ function isPublic(origin: string): boolean {
   );
 }
 
+/** Its id here is made of what the owner calls it, so it goes by its number. */
+const placeId = (i: number): string => `p${i + 1}`;
+
 function sourcesOf(task: TaskJson, left: Set<string>): TaskSource[] {
-  return task.sources.map(({ id, origin, route, connection, tool, account, items }, i) => {
+  return task.sources.map(({ origin, route, connection, tool, account, items }, i) => {
     if (connection !== undefined || account !== undefined) left.add('account');
     if ((items ?? []).length > 0) left.add('item of the vault');
     if (tool !== undefined) left.add('system that reads a place');
     const isKept = origin !== undefined && isPublic(origin);
     if (origin !== undefined && !isKept) left.add('address at home');
     // Without its system or its connection a place is read as any site is.
+    const id = placeId(i);
     const plain = route === 'fetch' || route === 'browser' ? route : 'browser';
     // What the owner calls a place is theirs. Its address says which one is meant, and of any other its number does.
     return isKept
@@ -96,6 +100,11 @@ function rulesOf(task: TaskJson, sources: readonly TaskSource[], left: Set<strin
   return rules;
 }
 
+const numberedOf = (task: TaskJson, id: string | undefined): { source?: string } => {
+  const i = task.sources.findIndex((s) => s.id === id);
+  return i < 0 ? {} : { source: placeId(i) };
+};
+
 /**
  * What of a task may travel (SEC-380): its name, its steps, the names of its inputs, the sites that anybody can reach and
  * those checks of its rules that hold no value. It is a list of what goes and not of what stays, so that a new field of a
@@ -122,7 +131,7 @@ export function plainTask(given: TaskJson, o: { name?: string; at: number }): Pl
     sources,
     steps: given.steps.map(({ text, source }, i) => ({
       ...{ n: i + 1, text, from: [] },
-      ...(source === undefined ? {} : { source }),
+      ...numberedOf(given, source),
     })),
     exact,
     rules: rulesOf(given, sources, left),

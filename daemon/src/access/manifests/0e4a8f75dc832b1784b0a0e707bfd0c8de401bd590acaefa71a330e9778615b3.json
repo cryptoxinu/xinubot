@@ -839,6 +839,15 @@
       "lane": "L11"
     },
     {
+      "rowId": "bots.take_task",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "take_task",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89c"
+    },
+    {
       "rowId": "bots.design",
       "kind": "operation",
       "tool": "bot_admin",

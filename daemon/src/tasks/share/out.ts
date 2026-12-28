@@ -5,7 +5,7 @@ import { holds, wordsOnly } from '../../memory/tombstones.ts';
 import type { Redactor } from '../../ports.ts';
 import { STAND_INS } from '../../vault/file-text.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { textOf } from '../teach/files.ts';
+import { fileText, sharePage } from './page.ts';
 import { type PlainTask, plainTask } from './plain-task.ts';
 
 export const TASK_FORM = '.xinu-task.json';
@@ -69,19 +69,15 @@ export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
     );
   return plain;
 }
-/** `<name>.xinu-task.json`: a task for another installation (rule 50). Its learned steps are never sent as proved. */
+/** `<name>.xinu-task.json`: a task for another installation (rule 50), and the page that says what is in it. */
 export function taskFileOf(
   r: Reader,
   task: TaskJson,
   o: From,
-): { name: string; text: string; left: string[] } {
+): { name: string; text: string; page: string; left: string[] } {
   const plain = taskToShare(r, task, o);
-  const file = {
-    ...{ kind: 'xinu-task', v: 1, skill: textOf(plain.task, 'personal') },
-    ...{ task: plain.task as unknown as Json, learned: [] },
-  };
   return {
     ...{ name: `${plain.task.name}${TASK_FORM}`, left: plain.left },
-    text: `${JSON.stringify(file, null, 2)}\n`,
+    ...{ text: fileText(plain.task), page: sharePage(plain.task, plain.left) },
   };
 }

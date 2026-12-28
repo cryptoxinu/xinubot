@@ -45,6 +45,7 @@ import { talkOf } from '../../bots/designer/talk.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
 import { DESIGN, type DesignArgs, designing } from './design.ts';
+import { TAKE, type TakeArgs, draftOfTaken, pageOfRecipe, taskFileFrom, taskIn } from './tasks.ts';
 
 const NAME = 'bot_admin';
 const NONE = { readsPrivate: false, returnsUntrusted: false };
@@ -136,7 +137,14 @@ const READ = {
 };
 const EXPORT = {
   type: 'object',
-  properties: { bot: text(64), includeNotes: { type: 'boolean' } },
+  properties: {
+    bot: text(64),
+    includeNotes: { type: 'boolean' },
+    task: {
+      ...text(64),
+      description: 'The name of one task of the bot: only that is saved, for somebody else',
+    },
+  },
   required: ['bot'],
   additionalProperties: false,
 };
@@ -154,6 +162,11 @@ interface CreateArgs {
   look?: { shape: string; colour: string };
   model?: Record<string, string>;
   interview?: string;
+}
+interface ExportArgs {
+  bot: string;
+  includeNotes?: boolean;
+  task?: string;
 }
 interface EditArgs {
   bot: string;
@@ -423,22 +436,28 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  async function exported(
-    args: { bot: string; includeNotes?: boolean },
-    ctx: ToolContext,
-  ): Promise<ToolResult> {
-    const { recipe, removed } = o.store().readTx((r) => {
+  /** What leaves is only written here: the owner sees the file, and what is in it, before it goes anywhere (rule 27). */
+  async function exported(args: ExportArgs, ctx: ToolContext): Promise<ToolResult> {
+    const { name, text, page, told } = o.store().readTx((r) => {
       const bot = botHere(r, args.bot, ctx);
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
+      const [now, redactor] = [o.clock.now(), o.redactor()];
+      if (args.task !== undefined) {
+        const of = { bot: args.bot, task: args.task, space: ctx.space };
+        const { left, ...file } = taskFileFrom(r, { repo: o.repo, redactor, at: now }, of);
+        return { ...file, told: { staysHere: left } };
+      }
       const view = o.repo.view(r);
       if (view === null) throw new XinuError('conflict', 'there is nothing to export yet');
-      return recipeOf(r, {
-        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true },
-        ...{ now: o.clock.now(), redactor: o.redactor() },
+      const { recipe, removed } = recipeOf(r, {
+        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true, now, redactor },
       });
+      return {
+        ...{ name: `${args.bot}${RECIPE_FORM}`, text: recipeText(recipe), page: pageOfRecipe(recipe) },
+        told: { removed: removed.map((x) => ({ ...x })) },
+      };
     });
-    const name = `${args.bot}${RECIPE_FORM}`;
-    const data = new TextEncoder().encode(recipeText(recipe));
+    const data = new TextEncoder().encode(text);
     if (data.byteLength > MAX_RECIPE_BYTES)
       throw new XinuError('invalid_argument', 'the bot is too large for one file');
     const labels: Labels = {
@@ -449,24 +468,37 @@ export function botAdmin(o: BotAdminParts): Tool {
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
-    // The owner sees the file before it goes anywhere (rule 27).
-    const cardId = ctx.cards.create('file', { blob, name });
+    const cardId = ctx.cards.create('file', { blob, name, ...(page === null ? {} : { preview: page }) });
     // As the file tools take it, which begin in `files/`.
-    return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
+    return answer({ path: name, cardId, ...told });
+  }
+
+  /** A task that somebody sent waits for the owner's yes, whatever the bot makes of it. */
+  async function takeTask(args: TakeArgs, ctx: ToolContext): Promise<ToolResult> {
+    if (!o.store().readTx((r) => isAttached(r, ctx.threadId, args.blob)))
+      throw new XinuError('not_found', 'no such file in this chat', { field: 'blob' });
+    const taken = await taskIn(o.blobs(), args.blob, o.clock.now());
+    const { bot, space, threadId, runId } = ctx;
+    const proposalId = o.store().tx((t) => {
+      const draft = draftOfTaken(t, o, taken, { bot, space, threadId, runId, ...args });
+      return o.proposals().queue(t, draft);
+    });
+    return answer({ status: 'queued', proposalId, leftOut: taken.left });
   }
 
   return {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
-    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, save a bot as a recipe file or one of its tasks as a task file, or take in a task file that is in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
+    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot or a task as a file.',
     operations: {
       design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
       propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
       export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
+      take_task: { schema: TAKE, effect: 'internal_write', labels: NONE },
     },
     async facts(op, given, ctx) {
       // Nothing else that it does leaves this Mac or needs a yes before it runs.
@@ -497,7 +529,8 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
-        return exported(args as { bot: string; includeNotes?: boolean }, ctx);
+        if (op === 'take_task') return takeTask(args as unknown as TakeArgs, ctx);
+        return exported(args as unknown as ExportArgs, ctx);
       }),
     resume: (_op, _args, ctx, end) => Promise.try(() => design.resume(ctx, end)),
     about: 'your bots',
@@ -512,7 +545,8 @@ const SUMMARY: Partial<Record<string, string>> = {
     design: 'Working out a new bot with you',
     create: 'Making a bot',
     read: 'Reading the texts of a bot',
-    export: 'Saving a bot as a file',
+    export: 'Saving it as a file',
+    take_task: 'Reading a task from a file',
   },
 };
 /**

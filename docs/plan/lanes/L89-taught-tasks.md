@@ -306,7 +306,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 47 | `tool` in `task.json` names a system of L41a. The task calls one of its steps by hand (R-335) and gets typed rows back; they are checked as any rows. Building and signing a line of use are L41's; its result is shown with the kit of section 27. |
 | 48 | The offer to build one comes from the daily look of R-166 at 10 like runs; under full access the bot builds and says one line. |
 | 49 | "All my bots can do this" moves the folder to `home/skills/` in one commit of actor `owner`. To the other space it is a signed crossing. |
-| 50 | The task file `<name>.xinu-task.json` holds `SKILL.md`, `task.json` without `account`, `items` and `tool`, and the learned steps marked unproved. Code scans it for every vault value and every memory row of the space before it is written and refuses on a hit. An import is L27b's proposal. |
+| 50 | The task file `<name>.xinu-task.json` holds `SKILL.md`, `task.json` without `account`, `items` and `tool`, and the learned steps marked unproved. Code scans it for every vault value and every memory row of the space before it is written and refuses on a hit. An import is L27b's proposal. **What travels (CHANGES 1837):** the steps and the named inputs, public sites and rules without a value, in words of ours. The owner's own words, values, accounts and history never do, and the card of the file shows exactly what goes. |
 
 ### L89d: a planned lookup
 
