@@ -2,14 +2,13 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
-import type { Sessions } from './sessions.ts';
 import { lockSettings } from './settings.ts';
 
 const CODE = 'standing_paused';
 
 /** With "Pause these too" (R-704), what the owner set up rests while no app is open. A job that they ordered goes on. */
-export const isPaused = (r: Reader, run: Run, sessions: Sessions): boolean =>
-  lockSettings(r).pausesStanding && !sessions.anyOpen(r) && !isOrdered(r, run.rootId);
+export const isPaused = (r: Reader, run: Run, isAppOpen: () => boolean): boolean =>
+  lockSettings(r).pausesStanding && !isAppOpen() && !isOrdered(r, run.rootId);
 
 const isOrdered = (r: Reader, root: string): boolean =>
   r

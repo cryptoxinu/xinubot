@@ -34,9 +34,7 @@ async function lab(t: TestContext): Promise<Lab> {
   });
   const p = await paired(t, { modules: [engine, triesModule(), unlockModule()] });
   const { g } = p;
-  const first = new OpenApp(p.phone, () => g.clock.now());
-  await first.open();
-  await first.end();
+  await new OpenApp(p.phone, () => g.clock.now()).open();
   return {
     ...{ ...p, ended },
     app: new OpenApp(p.phone, () => g.clock.now()),

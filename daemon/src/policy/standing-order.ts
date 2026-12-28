@@ -8,9 +8,9 @@ import { type Asking, deletes, peopleOf } from './owner-order.ts';
 import type { OwnOrder, StandingAct } from './types.ts';
 
 // R-703, R-707: "Every Friday mail Mira the report", said in the open app, is the order for each Friday. The routine gets a
-// right to exactly that: this act, by this account, to these people, under the very plan that was made then. It hangs on
-// the key of the device as a signature does, so it ends with a lost device, with the routine, with another plan, and when
-// the owner takes it back. Whatever else the routine does is judged as always.
+// right to exactly that: this act, by this account, to these people, under the very plan that was made then. It ends
+// with the routine, with another plan, when the owner takes it back, and with a device that was never theirs. A phone that is
+// replaced or lost ends none: what they ordered on it goes on. Whatever else the routine does is judged as always.
 
 export interface Routine {
   bot: string;
@@ -21,7 +21,14 @@ export interface Routine {
 const IN_FORCE = `standing_orders s
   JOIN automations a ON a.bot = s.bot AND a.slug = s.automation AND a.own_id = s.own_id AND a.approved_digest = s.digest
   JOIN approval_keys k ON k.key_id = s.key_id JOIN devices d ON d.id = k.device_id
-  WHERE s.revoked_at IS NULL AND k.state = 'active' AND d.state = 'enrolled'`;
+  WHERE s.revoked_at IS NULL AND d.disowned_at IS NULL`;
+
+/** The routines that were ordered on this device and do something by such a right. */
+export const orderedOn = (r: Reader, deviceId: string): Routine[] =>
+  r
+    .prepare(`SELECT DISTINCT s.bot, s.automation FROM ${IN_FORCE} AND d.id = ?`)
+    .all([deviceId])
+    .map((x) => ({ bot: String(x['bot']), automation: String(x['automation']) }));
 
 const peopleIn = (people: readonly string[]): string =>
   JSON.stringify([...new Set(people.map(handleOf))].sort());

@@ -1172,7 +1172,7 @@
       }
     },
     "OwnerLock": {
-      "description": "How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.",
+      "description": "How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1184,8 +1184,6 @@
         "nonce",
         "isOn",
         "idleMinutes",
-        "alsoPin",
-        "passcode",
         "pausesStanding"
       ],
       "properties": {
@@ -1197,8 +1195,6 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "isOn": { "type": "boolean" },
         "idleMinutes": { "type": "integer", "minimum": 1, "maximum": 240 },
-        "alsoPin": { "type": "boolean" },
-        "passcode": { "type": "boolean" },
         "pausesStanding": { "type": "boolean" }
       }
     },
@@ -1223,52 +1219,6 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
         "purpose": { "type": "string", "enum": ["set", "off"] }
-      }
-    },
-    "OwnerLetBack": {
-      "description": "Opens a device again that was locked after ten wrong PINs. Another device signs it.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "lockedDevice"
-      ],
-      "properties": {
-        "v": { "const": 1 },
-        "kind": { "const": "let_back" },
-        "expiresAt": { "type": "integer", "minimum": 0 },
-        "epoch": { "type": "integer", "minimum": 0 },
-        "deviceId": { "type": "string", "maxLength": 128 },
-        "nonce": { "type": "string", "maxLength": 128 },
-        "lockedDevice": { "type": "string", "maxLength": 128 }
-      }
-    },
-    "OwnerUnlockKey": {
-      "description": "A second key of this device, which its own code opens too. It opens the app and signs nothing else.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "kind",
-        "expiresAt",
-        "epoch",
-        "deviceId",
-        "nonce",
-        "pub"
-      ],
-      "properties": {
-        "v": { "const": 1 },
-        "kind": { "const": "unlock_key" },
-        "expiresAt": { "type": "integer", "minimum": 0 },
-        "epoch": { "type": "integer", "minimum": 0 },
-        "deviceId": { "type": "string", "maxLength": 128 },
-        "nonce": { "type": "string", "maxLength": 128 },
-        "pub": { "type": "string", "maxLength": 128 }
       }
     },
     "CallFacts": {
@@ -1413,8 +1363,6 @@
         { "$ref": "#/$defs/OwnerUnlock" },
         { "$ref": "#/$defs/OwnerLock" },
         { "$ref": "#/$defs/OwnerPin" },
-        { "$ref": "#/$defs/OwnerLetBack" },
-        { "$ref": "#/$defs/OwnerUnlockKey" },
         { "$ref": "#/$defs/OwnerCall" },
         { "$ref": "#/$defs/OwnerVaultShow" }
       ]

@@ -133,12 +133,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/{id}/stop': 'own',
   // A device in question is not the owner's yet: it opens nothing, and says of nobody else's try what it was.
   'POST /lock/unlock': 'refused',
-  'POST /lock/used': 'own',
-  'POST /lock/end': 'own',
   'POST /lock/settings': 'refused',
   'POST /lock/pin': 'refused',
-  'POST /lock/let-back': 'refused',
-  'POST /lock/device-code': 'refused',
   'POST /lock/face-failed': 'own',
   'POST /lock/requests/{id}': 'refused',
   'POST /lock/attempts/{id}/block': 'refused',

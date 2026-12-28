@@ -258,12 +258,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /lock': 'read',
   // What a command line has no use for: it has no face, no finger and no screen that locks.
   'POST /lock/unlock': 'write',
-  'POST /lock/used': 'write',
-  'POST /lock/end': 'write',
   'POST /lock/settings': 'key',
   'POST /lock/pin': 'key',
-  'POST /lock/let-back': 'key',
-  'POST /lock/device-code': 'key',
   'POST /lock/face-failed': 'write',
   'GET /lock/requests': 'read',
   'POST /lock/requests/{id}': 'write',

@@ -29,12 +29,8 @@ const CLOSED: readonly string[] = [
     // How the owner opens their apps, and who tried.
     'GET /lock',
     'POST /lock/unlock',
-    'POST /lock/used',
-    'POST /lock/end',
     'POST /lock/settings',
     'POST /lock/pin',
-    'POST /lock/let-back',
-    'POST /lock/device-code',
     'POST /lock/face-failed',
     'GET /lock/requests',
     'POST /lock/requests/{id}',

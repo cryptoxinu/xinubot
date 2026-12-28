@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, OwnerBody } from '@xinu/proto';
-import { newKey } from '@xinu/proto/keys';
 import { deriveBundle, writeKey } from '../../src/backup/recovery-key.ts';
 import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
@@ -20,28 +19,15 @@ interface Lab extends Paired {
     body: { kind: OwnerBody['kind'] } & JsonObject,
     more?: JsonObject,
   ) => Promise<JsonObject>;
-  settings: (change: JsonObject) => Promise<JsonObject>;
 }
 async function lab(t: TestContext, pin: string | null = PIN): Promise<Lab> {
   const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   const signed: Lab['signed'] = (device, path, body, more = {}) => {
-    const field = path === '/lock/settings' || path === '/lock/device-code' ? 'authority' : 'owner';
+    const field = path === '/lock/settings' ? 'authority' : 'owner';
     return device.change('POST', path, { [field]: device.own(body) as unknown as JsonObject, ...more });
   };
-  const settings: Lab['settings'] = (change) =>
-    signed(p.phone, '/lock/settings', {
-      ...{
-        kind: 'lock',
-        isOn: true,
-        idleMinutes: 15,
-        alsoPin: false,
-        passcode: false,
-        pausesStanding: false,
-      },
-      ...change,
-    });
   if (pin !== null) await signed(p.phone, '/lock/pin', { kind: 'pin', purpose: 'set' }, { pin });
-  return { ...p, signed, settings, app: (d = p.phone) => new OpenApp(d, () => p.g.clock.now()) };
+  return { ...p, signed, app: (d = p.phone) => new OpenApp(d, () => p.g.clock.now()) };
 }
 
 test('unlock.pin: six digits or more, never readable, and it opens the app where the face does not', async (t) => {
@@ -62,7 +48,6 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
     });
   const a = app();
   assert.equal((await a.openByPin(PIN))['state'], 'open');
-  assert.equal(g.rows('SELECT opened_by FROM unlock_sessions')[0]?.['opened_by'], 'pin');
   // In no table: neither the PIN nor a digest of the request that somebody could try six digits against.
   const tables = g.rows("SELECT name FROM sqlite_schema WHERE type = 'table'").map((r) => String(r['name']));
   // The store keeps its own to itself: what the search is made of, and no request stands in it.
@@ -80,12 +65,8 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
     assert.ok(seen.includes(table), table);
 });
 
-test('unlock.pin: wrong ones wait longer and longer, and ten lock the device until another one opens it', async (t) => {
-  const { g, app, add, phone, signed } = await lab(t);
-  const mac = await add('mac');
-  isMine({ g }, mac);
-  const a = app();
-  await a.open();
+test('unlock.pin: wrong ones wait longer and longer, ten stop the PIN there, and the face never', async (t) => {
+  const { g, app, add } = await lab(t);
   const states: unknown[] = [];
   for (let i = 1; i <= 10; i++) {
     const said = await app().openByPin('999111');
@@ -102,22 +83,24 @@ test('unlock.pin: wrong ones wait longer and longer, and ten lock the device unt
     }
     await g.clock.advance(180 * MINUTE);
   }
-  assert.deepEqual(states, [...Array<string>(9).fill('wrong_pin'), 'locked']);
-  assert.equal((await app().openByPin(PIN))['state'], 'locked');
-  assert.equal((await app().open())['state'], 'locked', 'the face does not open it either');
+  assert.deepEqual(states, [...Array<string>(9).fill('wrong_pin'), 'rests']);
+  assert.equal((await app().openByPin(PIN))['state'], 'rests');
+  assert.equal((await app().device.call('GET', '/lock'))['pinRests'], true);
   const tried = g.rows("SELECT sum(count) AS n FROM owner_attempts WHERE kind = 'wrong_pin'");
   assert.equal(tried[0]?.['n'], 10);
-  // Each came alone in its hour, so the owner hears of the one that locked the phone.
+  // Each came alone in its hour, so the owner hears of the one that stopped the PIN.
   const told = g.rows("SELECT body FROM cards WHERE json_extract(body, '$.code') = 'who_tried'");
   assert.equal(told.length, 1);
-  assert.match(String(told[0]?.['body']), /A phone typed a wrong PIN in the app\. That device is locked now/);
-  // Not by itself, and by the Mac at once.
-  const back = { kind: 'let_back' as const, lockedDevice: phone.id };
-  const from = (d: ScriptedDevice): Promise<JsonObject> =>
-    signed(d, '/lock/let-back', back, { deviceId: phone.id });
-  await assert.rejects(from(phone), { code: 'policy_blocked' });
-  assert.deepEqual((await mac.call('GET', '/lock'))['lockedDevices'], [{ id: phone.id, name: 'A phone' }]);
-  await from(mac);
+  assert.match(
+    String(told[0]?.['body']),
+    /A phone typed a wrong PIN in the app\. The PIN does not work on that/,
+  );
+  // It is that device alone.
+  const mac = await add('mac');
+  isMine({ g }, mac);
+  assert.equal((await app(mac).openByPin(PIN))['state'], 'open');
+  // The face opens as ever, and with it the PIN works again.
+  assert.equal((await app().open())['state'], 'open');
   assert.equal((await app().openByPin(PIN))['state'], 'open');
 });
 
@@ -131,47 +114,25 @@ test('unlock.pin: the count outlives a restart, and an app killed before it hear
   assert.equal(g.rows('SELECT wrong_pins FROM unlock_devices')[0]?.['wrong_pins'], 0);
 });
 
-test('unlock.pin: the recovery key of this Xinu Bot opens a locked device, and no other', async (t) => {
+test('unlock.pin: with the recovery key of this Xinu Bot the owner sets a new one, and with no other', async (t) => {
   const { g, app, phone } = await lab(t);
   const key = new Uint8Array(32).fill(7);
   const { fingerprint } = await deriveBundle(key);
-  const let_back = (recoveryKey: string): Promise<JsonObject> =>
-    phone.change('POST', '/lock/let-back', { deviceId: phone.id, recoveryKey });
-  g.host.store.tx((x) => x.prepare('UPDATE unlock_devices SET locked_at = 1, wrong_pins = 10').run());
-  g.host.store.tx((x) =>
-    x
-      .prepare(
-        'INSERT OR IGNORE INTO unlock_devices (device_id, proves, wrong_pins, locked_at, created_at) VALUES (?, 1, 10, 1, 1)',
-      )
-      .run([phone.id]),
-  );
-  await assert.rejects(let_back(writeKey(key)), { code: 'unsupported' });
+  const change = (recoveryKey: string): Promise<JsonObject> =>
+    phone.change('POST', '/lock/pin', { pin: '555888', recoveryKey });
+  for (let i = 0; i < 10; i++) {
+    await app().openByPin('999111');
+    await g.clock.advance(180 * MINUTE);
+  }
+  await assert.rejects(change(writeKey(key)), { code: 'unsupported' });
   const place = JSON.stringify({ label: 'A disk', fingerprint, at: 1 });
   g.host.store.tx((x) =>
     x.prepare("INSERT INTO meta (key, value, created_at) VALUES ('backup_destination', ?, 1)").run([place]),
   );
-  await assert.rejects(let_back(writeKey(new Uint8Array(32).fill(8))), { code: 'invalid_argument' });
-  await let_back(writeKey(key));
-  assert.equal((await app().openByPin(PIN))['state'], 'open');
-});
-
-test('unlock.pin: asked beside the face when the owner wants both', async (t) => {
-  const { app, phone, settings } = await lab(t);
-  await settings({ alsoPin: true });
-  await assert.rejects(app().openByPin(PIN), { code: 'needs_approval' });
-  const a = app();
-  const opened = a.opened();
-  const open = (more: JsonObject): Promise<JsonObject> =>
-    phone.change('POST', '/lock/unlock', { opened, ...more });
-  // The same signature goes on to the PIN, so there is one look at the phone and not two.
-  assert.deepEqual(await open({}), { state: 'needs_pin' });
-  assert.equal((await open({ pin: '999111' }))['state'], 'wrong_pin');
-  // A face alone takes neither away.
-  await assert.rejects(settings({}), { code: 'policy_blocked' });
-  assert.equal((await open({ pin: PIN }))['state'], 'open');
-  await settings({});
-  await a.end();
-  assert.equal((await app().open())['state'], 'open');
+  await assert.rejects(change(writeKey(new Uint8Array(32).fill(8))), { code: 'invalid_argument' });
+  assert.equal((await app().openByPin(PIN))['state'], 'rests');
+  assert.deepEqual(await change(writeKey(key)), { state: 'set' });
+  assert.equal((await app().openByPin('555888'))['state'], 'open');
 });
 
 test('unlock.pin: setting, changing and ending it needs the present proof', async (t) => {
@@ -191,18 +152,4 @@ test('unlock.pin: setting, changing and ending it needs the present proof', asyn
   assert.equal((await app().openByPin('555888'))['state'], 'open');
   assert.deepEqual(await signed(phone, '/lock/pin', off), { state: 'off' });
   await assert.rejects(app().openByPin('555888'), { code: 'needs_approval' });
-});
-
-test('unlock.pin: the code of the device opens only once the owner has said so', async (t) => {
-  const { app, phone, signed, settings } = await lab(t, null);
-  const code = newKey();
-  await signed(phone, '/lock/device-code', { kind: 'unlock_key', pub: code.publicKey });
-  const open = (a = app()): Promise<JsonObject> =>
-    phone.change('POST', '/lock/unlock', { opened: a.opened({}, code) });
-  await assert.rejects(open(), { code: 'policy_blocked' });
-  await settings({ passcode: true });
-  assert.equal((await open())['state'], 'open');
-  // It is good for opening alone.
-  const resume = phone.own({ kind: 'resume' }, code) as unknown as JsonObject;
-  await assert.rejects(phone.change('POST', '/resume', { authority: resume }), { code: 'bad_signature' });
 });
