@@ -294,3 +294,15 @@ test('import.repeat: different assistant histories in the same folder leave both
   assert.equal(line.ticked, false);
   assert.match(line.notes.join(), /waits.*Berth four/);
 });
+
+test('chats.repeat: an older digest still identifies a transcript after its first line was removed', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { 'sessions/first.md': transcript }) });
+  const [row] = x.d.rows('SELECT id, chat FROM imported_chats WHERE position = 0');
+  assert.ok(row);
+  x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+  await purge(x, String(row['id']));
+  await purge(x, 'och:' + String(row['chat']));
+  await bringAgain(x, { root: oldFolder(t, { 'sessions/second.md': transcript }) });
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
+});

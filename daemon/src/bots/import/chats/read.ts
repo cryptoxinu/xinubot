@@ -319,10 +319,7 @@ export class OldChats {
       this.#items.filter((i) => !isAlone(i)),
       (i) => JSON.stringify([folderOf(i.source), i.outcome, i.reason ?? '']),
     );
-    return [
-      ...said(this.#items.filter(isAlone)),
-      ...[...groups.values()].map((all) => asOne(said(all))),
-    ];
+    return [...said(this.#items.filter(isAlone)), ...[...groups.values()].map((all) => asOne(said(all)))];
   }
   /** With what the file holds, so that a purge of all of it takes the name of the file as well. */
   #withTalks(item: ReportItem): ReportItem {

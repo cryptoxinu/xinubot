@@ -58,9 +58,9 @@ export class ChatStore {
   keyOf(r: Reader, path: string, begins: string): string {
     return this.#p.keys.of(r, path, begins, `chat:${this.#p.space}`);
   }
-  /** Whether something under this key was here before, or was removed. */
+  /** Only this key can establish where a conversation was kept. An opening can bar writes under either key. */
   isKnown(r: Reader, chat: string): boolean {
-    return this.#p.keys.before(r, chat).was !== 'new' || this.#goneOf(r, chat).length > 0;
+    return this.#p.keys.before(r, chat).was !== 'new' || goneOf(r, chat).length > 0;
   }
   /** From here on these are the ones that are looked at, each by its key. */
   open(begins: Beginnings): void {

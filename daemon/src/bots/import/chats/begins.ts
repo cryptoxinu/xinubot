@@ -56,9 +56,11 @@ function namesOfGone(keyed: Keyed, begins: readonly string[]): string[] {
 export function namesToAsk(r: Reader, begins: readonly string[]): string[] {
   const keyed = digests(r);
   return begins.flatMap((b, n) =>
-    b.split(/[.:]/).flatMap((mark) =>
-      n === begins.length - 1 ? [ended(keyed, mark), wentOn(keyed, mark)] : [ended(keyed, mark)],
-    ),
+    b
+      .split(/[.:]/)
+      .flatMap((mark) =>
+        n === begins.length - 1 ? [ended(keyed, mark), wentOn(keyed, mark)] : [ended(keyed, mark)],
+      ),
   );
 }
 /** What a purge can have written down of this conversation: the short form of its key, and how it begins. */
@@ -89,7 +91,9 @@ function survivingOpening(r: Reader, keyed: Keyed, key: string): string[] {
 
 /** Older rows have a single mark per step, sometimes none. Read their evidence before the purge clears it. */
 export function namesByKey(r: Reader, chats: readonly string[]): Map<string, string[]> {
-  const row = r.prepare("SELECT key, said_begins FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1");
+  const row = r.prepare(
+    "SELECT key, said_begins FROM import_items WHERE key >= ?1 AND key < ?1 || 'g' LIMIT 1",
+  );
   const keyed = digests(r);
   return new Map(
     [...new Set(chats)].filter(isShort).map((chat) => {
