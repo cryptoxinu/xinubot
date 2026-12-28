@@ -189,9 +189,12 @@ test('house.media.undo: a muted volume match cannot finish an audible restore', 
 
 test('house.media.undo: regrouping before the restore keeps the night volume', async (t) => {
   const h = await byNight(t, 'alone', 'sent');
-  h.driver.tells(1, 'media', { ...h.playing, with: [] });
-  h.driver.tells(1, 'media', h.playing);
+  // Deliver both reports before the waiter for the first answer can start the restore.
+  h.store.tx((x) => {
+    for (const value of [{ ...h.playing, with: [] }, h.playing])
+      h.house.acts.told(x, { part: prt(1), ability: 'media', value, at: h.clock.now(), source: 'told' });
+  });
   await h.clock.advance(20);
   assert.deepEqual(h.asked, ['alone']);
-  assert.doesNotMatch(h.last().body.line, /Set back as it was/);
+  assert.match(h.last().body.line, /could not confirm/);
 });
