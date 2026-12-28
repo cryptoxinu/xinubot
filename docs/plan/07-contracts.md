@@ -2124,8 +2124,8 @@ Defaults that come with them:
 | L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
 | L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike only `not_now` and, through "Go on, the site is right" and then the ordinary sheet, `once_anyway`, which is logged; never `always` |
 | L82a | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
-| L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
-| L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
+| L83 | table | `purchases` | `id` (of the action), `intent` (unique among those that were not refused or given up: the task, the shop and the cart), `cart_key` (the shop and the cart alone), `item_id` (the card), `bot`, `run_id`, `root_id`, `shop` (origin), `cart` (json), `total` (in the smallest unit), `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `service_ref?`, times |
+| L83 | types, tool | `CardLimit`; `Payment`; `buy checkout(tab, card?, button?)` | `{ perPurchase?, perMonth?, currency, shops? }`, where no sum means any amount; `{ intent, total, currency, once? }` in the target of the act, where `once` means never under "Always"; the gate of R-324 and R-706. The approval card shows it |
 | L83 | file | `daemon/src/checkout/processors.json` | The origins of payment services' field frames, pinned in the signed build |
 | L84a | routes | `POST /vault/attachments/check` (internal to the gateway); the share extension uses `POST /secrets/vault` | A picture or a file is read by the helper before the blob store sees it |
 | L84b | tool, setting | `vault read(item)`; `vault_items.readable` | A value as the result of one call, to the one kind of model the owner signed for. On the screen: "Let bots see the password", named by the kind |
@@ -2140,8 +2140,8 @@ Defaults that come with them:
 | The reader is waited for | 2 seconds |
 | A notice for many releases | more than 10 of one item in an hour; one notice a day for an item |
 | Versions kept | 10 |
-| A card's limits as first offered | 100 for one purchase, 500 a month, in the currency of the owner's region |
-| An unclear purchase is looked up | each minute for 10 minutes, then hourly for a day |
+| A card's limits as first offered | on the sheet of a purchase: this sum rounded up to the next ten, and three times that a month, in its currency |
+| An unclear purchase is looked up | each minute for 10 minutes, and then with growing pauses for a week |
 
 ### 13.17 L85 to L87 and the changes of R-330 to R-343
 

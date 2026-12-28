@@ -37,7 +37,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | A card is an item of the vault like any other, and nothing gives its number out | `daemon/src/vault/kinds.ts`, `proto/schema/helper.json` | Rule 2 rests on L82a's `vault.release`; until L82a is merged there is nothing to pay with |
 | The words a button of a view may not carry ("pay", "buy", "order") are a built list | `daemon/src/views/label-words.ts` | A bot-made screen cannot draw a button that looks like this gate. Nothing to add |
 | The table `purchases`, the card `purchase` and the tool `buy` are not in the schema | 07 section 13.16 | This lane adds them in its first commit |
-| The browser, the fill, the errand record and the vault's release (L17, L18, L46b, L82a) are not merged | | The lane opens after them |
+| The browser, the fill, the errand record and the vault's release (L17, L18, L46b, L82a) are merged | `daemon/src/checkout/` | R-706 says how the gate was built on them, and wins over the rules below where the two differ: there is no card `purchase`, and the shop's own page of orders is not looked at |
 
 ## What only the owner can give
 

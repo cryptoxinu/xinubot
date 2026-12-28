@@ -10586,3 +10586,38 @@ What a run was given is searched for in all that it reads until it ends. When th
 
 *Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`,
 `daemon.received`, `received.gone`, `received.flood`, `received.slack`, `received.off`, `received.things`.
+
+**R-706. How the checkout gate is built (L83).** It fills in R-323 to R-325. Off with `CHECKOUT.open`, which opens after one
+real purchase that the owner wanted under "Ask me" and one under "Always", each paid once with its receipt, and a search that
+found no number of the card anywhere.
+
+1. **One tool pays, and one operation of it.** `buy checkout` works on a tab of its own run, on the page where the button
+   orders. While the switch is off, or for any other tool that says it is about money, the block of Phase 1 stands.
+2. **The owner signs what the page says.** What they read and sign has the shop, each thing, what is added, the sum and its
+   currency, where it goes, the words on the button and each box that is left without a tick. A sum that the eye may see
+   otherwise than code, two totals, or a page that is longer than was read is not paid. What is only not plain (a sign that
+   several currencies share, lines that do not add up) is said on the card, and always asks.
+3. **"Always" pays only the owner's own purchase.** The run is theirs, the card lists the shop, the sum is within what they
+   signed, and code finds nothing in the whole task that somebody else wrote but the pages of this very shop. A mail, a
+   search, another site or another bot in it asks. So does a charge that comes again, more that is due later, and the same
+   cart within a day. No sum on the limit means any amount, as the app says it, at the listed shops alone.
+4. **The limit is offered on the sheet.** This sum rounded up to the next ten for one purchase, three times that for a month,
+   and this shop. It is not offered where rule 3 would ask in any case for a reason that has nothing to do with the card.
+5. **Xinu Host holds it once more.** It gives a number or a code of a card to this act alone, for the shop and the sum that are
+   signed, and never the PIN. The sum of a month it cannot know: that is the daemon's to hold.
+6. **Written down first.** The row is `reserved` before anything is typed and `sent` before the press. Nothing that is `sent`
+   is pressed again, by nobody. After a new start it is `unknown`, and counts for the month until it is settled.
+7. **Who may say that it was paid.** The shop's own page with a plain sentence that was not there before the press; or a mail
+   of the shop's domain that the mail service vouches for, with the number of the order and this very sum. Else the card says
+   that nobody knows, and the owner closes it.
+8. **The bank asks the owner.** Its question comes as the card for a check in the browser. The bot neither sees that page nor
+   presses anything on it, and what the card typed is gone from the page before the bot gets the tab back.
+9. **Where a card is typed.** Into the shop's own page, or into a frame right in it whose origin `processors.json` names.
+   Each origin there comes from the public papers of that service, with the address of the page that says so. A service whose
+   papers do not name one is not on the list, and the owner pays there by hand.
+10. **The order that was given.** The act states the payee, the things and the sum as code read them. Whether the owner's own
+    words already ordered it is judged in one place for all acts (`owner-order.ts`), and until that is open the sheet shows.
+
+*Tests:* `gate.blocked_before`, `cart.read`, `cart.doubts`, `cart.text`, `cart.eye`, `ask.each`, `pay.once`, `pay.changed`,
+`pay.refused`, `always.inside`, `always.asks`, `always.any`, `never.nothing`, `frame.list`, `bank.asks`, `unknown.lookup`,
+`daemon.checkout`, `card.only_here`.
