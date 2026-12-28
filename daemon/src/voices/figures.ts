@@ -13,7 +13,7 @@ import {
   givenBy,
   newFigures,
 } from './claims.ts';
-import { type StoredDrafts, flagged } from './drafts.ts';
+import { type StoredDrafts, claimed } from './drafts.ts';
 import {
   CHECK,
   OF_DRAFTS,
@@ -173,7 +173,6 @@ export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string)
 const isClaim = (c: Json): c is JsonObject & Claim =>
   typeof c === 'object' && c !== null && !Array.isArray(c) && typeof c['recordId'] === 'string';
 const noteOf = (d: Draft): string => d.context.notes.find((n) => n.flag === 'claim_open')?.text ?? '';
-const linesOf = (s: ClaimState): string => s.open.join('. ');
 
 /** A draft against the figures of this moment. Those that it was written with have to be the approved ones still. */
 function judged(r: Reader, o: FigureParts, d: Draft): ClaimState {
@@ -204,7 +203,7 @@ export function figuresAgain(t: Tx, o: FigureParts, only?: readonly Draft[]): vo
     const isNew = unseen(seen, s).length > 0;
     if (!isNew && isOpen === s.open.length > 0) continue;
     const d = isNew && seen.actionId !== null ? o.drafts.changes(t, seen, 'edit') : seen;
-    const context = flagged(d.context, 'claim_open', s.open.length > 0, linesOf(s));
+    const context = claimed(d.context, s);
     o.drafts.save(t, { ...d, context, claims: s.open.length > 0 ? d.claims : s.claims });
   }
   if (only !== undefined) return;

@@ -39,6 +39,7 @@ function answers(
   x: OutboundTest,
   answer: OrderAnswer['answer'],
   message?: string,
+  figures?: string[],
 ): ProposedAction[] {
   const asked: ProposedAction[] = [];
   const before = { ...ownerOrder };
@@ -46,7 +47,12 @@ function answers(
   ownerOrder.of = (act) => {
     asked.push(act);
     return Promise.resolve(
-      answer === 'ordered' ? { answer, message: message ?? messageOf(x, act.runId) } : { answer },
+      answer === 'ordered'
+        ? {
+            ...{ answer, message: message ?? messageOf(x, act.runId) },
+            ...(figures === undefined ? {} : { figures }),
+          }
+        : { answer },
     );
   };
   return asked;
@@ -237,6 +243,29 @@ for (const [said, before, state] of [
     assert.deepEqual(
       asked.map((a) => [a.runId, a.intentId, a.operation]),
       [[d.runId, d.intentId, 'send']],
+    );
+  });
+
+const BUDGET = 'Tell Mira that the budget is $50k.';
+for (const [name, answer, said, pointed, state] of [
+  ['one that they wrote', 'ordered', BUDGET, undefined, 'sent'],
+  ['one that they point to', 'ordered', 'Tell Mira the number in the board mail.', ['$50k'], 'sent'],
+  ['one that they did not name', 'ordered', 'Answer Mira.', undefined, 'open'],
+  ['another one', 'ordered', 'Tell Mira that the budget is $40k.', ['$40k'], 'open'],
+  ['no order', 'not', BUDGET, undefined, 'open'],
+  ['nobody to ask', 'nobody could say', BUDGET, undefined, 'open'],
+] as const)
+  test(`owner.figure: a figure that nobody has approved, with ${name}`, async (t) => {
+    const x = await outboundStart(t);
+    x.hasVoice();
+    x.grants(toMira);
+    x.writes('The budget is $50k, and the plan stands.');
+    const asked = answers(t, x, answer, undefined, pointed === undefined ? undefined : [...pointed]);
+    const d = await x.mail({ ...IF_ALLOWED, brief: 'the budget is $50k, and the plan stands' }, { said });
+    assert.deepEqual([d.state, uses(x)], [state, state === 'sent' ? 1 : 0], x.card(d).body.notSent);
+    assert.deepEqual(
+      asked.map((a) => a.figures),
+      [['$50k']],
     );
   });
 

@@ -8,6 +8,7 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import type { ClaimState } from './claims.ts';
 import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
 import { statedOf } from './stated.ts';
 import { lastEvent } from './owner-acts.ts';
@@ -508,6 +509,11 @@ export function flagged(
         : [...c.notes.filter((n) => n !== said), ...(note === undefined ? [] : [note])],
   };
 }
+/** With what is open of its figures and facts, or with nothing of that. */
+export const claimed = (c: DraftContext, { open, figures }: Pick<ClaimState, 'open' | 'figures'>): DraftContext => ({
+  ...flagged(without(c, 'openFigures'), 'claim_open', open.length > 0, open.join('. ')),
+  ...(figures.length === 0 ? {} : { openFigures: figures }),
+});
 
 /**
  * What an answer in a thread is an answer to (R-102): whatever message of it the caller named, and whether it was seen

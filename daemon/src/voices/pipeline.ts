@@ -19,7 +19,7 @@ import { accountOf } from './editing.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
-import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
+import { type StoredDrafts, claimed, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { askForFigure } from './figures.ts';
 import { samplesIn } from './from-samples.ts';
@@ -485,7 +485,7 @@ export class Pipeline {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
     const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId, -1, 'talk')], untrusted });
-    const { claims, open, needs } = claimsOf(this.#p.metricClaims(), {
+    const state = claimsOf(this.#p.metricClaims(), {
       space,
       text,
       figures,
@@ -502,10 +502,9 @@ export class Pipeline {
           `Something from ${others.join(' and ')} was in reach when this was written`,
         ],
         ['other_language', !w.hasList],
-        ['claim_open', open.length > 0, open.join('. ')],
       ] as const
-    ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);
-    return { claims, context, needs };
+    ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), claimed(c, state));
+    return { claims: state.claims, context, needs: state.needs };
   }
   /** After something else has changed it. */
   asItIs({ draft }: Made): Made {

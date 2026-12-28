@@ -247,6 +247,15 @@ export interface Was {
   to?: string;
 }
 
+/** The owner has ordered an act in words of their own. */
+export interface Ordered {
+  answer: 'ordered';
+  /** The message that says so. */
+  message: string;
+  /** Those of the open figures of the act that they point to, as in "the number in the board mail". */
+  figures?: string[];
+}
+
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
   recipients: Recipient[];
@@ -299,8 +308,10 @@ export interface DraftContext {
   shown?: number;
   /** The newest message there was the owner's own already, so this would be a second one. */
   afterOwn?: true;
-  /** The message of the owner that ordered the send that is under way. What they did before it holds nothing back. */
-  ordered?: string;
+  /** The figures that `claim_open` is about, each as it stands in the text (R-125). */
+  openFigures?: string[];
+  /** The owner's order for the send that is under way. What they did before it holds nothing back. */
+  ordered?: Ordered;
   /** The owner asked for it to look at it: no rule and no permission sends it, whoever writes it again (rule 38). */
   seeFirst?: true;
   /** The owner has said who this is, and the text is still in the voice before. */

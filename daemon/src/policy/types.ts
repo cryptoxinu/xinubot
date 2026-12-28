@@ -172,6 +172,8 @@ export interface ProposedAction extends StoredFacts {
   machine: string;
   payload: Uint8Array;
   labels?: Labels;
+  /** Of a drafted message: the figures in it that nobody has approved. Whoever reads the order says which of them it means. */
+  figures?: string[];
   /** Set by the policy engine, never by a caller. */
   run?: { bot: string; space: string; source: string; attended: boolean; mode: Mode };
 }

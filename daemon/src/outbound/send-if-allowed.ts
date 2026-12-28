@@ -21,7 +21,14 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type Drafts, isOwners } from '../voices/drafts.ts';
 import { grantMaySend } from '../voices/grant-may-send.ts';
-import { NOBODY, type OrderAnswer, type Theirs, keptByOwner, ownerOrder } from '../voices/owner-acts.ts';
+import {
+  NOBODY,
+  type OrderAnswer,
+  type Theirs,
+  areFiguresOrdered,
+  keptByOwner,
+  ownerOrder,
+} from '../voices/owner-acts.ts';
 import { type SentOrNot, type ToSend, type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
@@ -75,7 +82,10 @@ const not = (code: ErrorCode, why?: string): SentOrNot => ({
 /** All of a draft but what others write on it: a look at its thread, another draft, a try. `keptFor` judges those each time. */
 const ownPart = (d: Draft): unknown => ({
   ...d,
-  context: without(d.context, 'flags', 'notes', 'replySource', 'afterOwn', 'canSend', 'notSent', 'copies'),
+  context: without(
+    d.context,
+    ...(['flags', 'notes', 'openFigures', 'replySource', 'afterOwn', 'canSend', 'notSent', 'copies'] as const),
+  ),
 });
 /** By whom it goes, too: the same person who signs in again can have another right and another address. */
 const isAsNoted = (then: Noted, now: Noted): boolean =>
@@ -113,6 +123,11 @@ const heldAs = ({ code, why }: Kept): Came => {
   return { came: not(code, why), ...(says === undefined ? {} : { card: { notSent: heldBack(says) } }) };
 };
 
+/** Figures that are open are judged with the order, as they can be the owner's own (`keptFor`). */
+const withoutFigures = (d: Draft): Draft => ({
+  ...d,
+  context: { ...d.context, flags: d.context.flags.filter((f) => f !== 'claim_open') },
+});
 /** Why nothing but the owner's own Send may send this draft, whatever they have ordered or permitted, or null. */
 function neverBy(d: Draft): Kept | null {
   // The owner asked for it to look at it, has had a hand in it, or has just said who this is.
@@ -125,7 +140,7 @@ function neverBy(d: Draft): Kept | null {
           ? 'voice_changes'
           : null;
   if (theirs !== null) return { code: 'needs_approval', why: theirs };
-  const why = grantMaySend(d);
+  const why = grantMaySend(withoutFigures(d));
   if (why !== null)
     return { code: why === 'lint' || why === 'exemplars' ? 'voice_not_qualified' : 'needs_approval', why };
   const { flags, notes } = d.context;
@@ -141,6 +156,8 @@ function neverBy(d: Draft): Kept | null {
 function keptFor(r: Reader, d: Draft, runId: string, order: OrderAnswer): Kept | null {
   const why = neverBy(d);
   if (why !== null) return why;
+  if (d.context.flags.includes('claim_open') && !areFiguresOrdered(r, d, runId, order))
+    return { code: 'needs_approval', why: 'claim' };
   const before = keptByOwner(r, d, runId, order);
   return before === null ? null : { code: 'needs_approval', why: before };
 }
@@ -159,9 +176,7 @@ export function heldToDraft(
 ): EffectSpec {
   const mustBeFree = (r: Reader, a: Action): void => {
     const d = draftOfAction(r, o.drafts(), a.id);
-    const { ordered } = d.context;
-    const order = ordered === undefined ? NOBODY : ({ answer: 'ordered', message: ordered } as const);
-    const kept = keptFor(r, d, a.runId, order);
+    const kept = keptFor(r, d, a.runId, d.context.ordered ?? NOBODY);
     if (kept !== null) throw new XinuError(kept.code, `only the owner may send this: ${kept.why}`);
   };
   return {
@@ -278,7 +293,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       const { id } = o.effects().insert(t, frozen);
       const context = {
         ...without(d.context, 'ordered'),
-        ...(order.answer === 'ordered' ? { ordered: order.message } : {}),
+        ...(order.answer === 'ordered' ? { ordered: order } : {}),
       };
       o.drafts().save(t, { ...d, context, state: 'prepared', actionId: id });
       const who = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
@@ -342,11 +357,14 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
     const p: ProposedAction = {
       ...{ ...facts, bare: keysFor(o.store(), target, text).textDigest },
       ...{ runId: by.runId, stepId: by.stepId, intentId: d.intentId, payload, labels },
+      ...(d.context.openFigures === undefined ? {} : { figures: d.context.openFigures }),
     };
     const order = await ownerOrder.of(p);
     asNoted(noted);
     const kept = o.store().readTx((r) => keptFor(r, d, by.runId, order));
     if (kept !== null) return { refused: heldAs(kept) };
+    // Nothing keeps it any more, and the rules hear so.
+    p.draftHolds = d.context.untouched;
     const decision = await o.policy().evaluate(p);
     if (decision.answer === 'block') {
       const why = o.policy().refusalText(decision) ?? 'the rules of the owner do not allow this';

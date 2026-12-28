@@ -1,8 +1,9 @@
 import type { Reader } from '../engine/rows.ts';
 import type { ProposedAction } from '../policy/types.ts';
 import { sameHandle } from './addresses.ts';
+import { isIn } from './claims.ts';
 import { ownerWords, spokeAlone } from './relations.ts';
-import type { Draft, DraftContext, Recipient } from './types.ts';
+import type { Draft, DraftContext, Ordered, Recipient } from './types.ts';
 
 /*
  * What the owner does with one draft holds for every later one that would say it again (rule 32): in the same conversation,
@@ -30,8 +31,7 @@ export const byOwnersHand = (r: Reader, c: DraftContext): DraftContext => ({
 export type Theirs = 'not_ordered' | 'shown' | 'edited' | 'put_away' | 'after_own';
 
 /** Whether the owner has ordered an act in words of their own: by this message, not at all, or nobody can tell. */
-export type OrderAnswer =
-  { answer: 'ordered'; message: string } | { answer: 'not' } | { answer: 'nobody could say' };
+export type OrderAnswer = Ordered | { answer: 'not' } | { answer: 'nobody could say' };
 export interface OwnerOrder {
   /** Never inside a transaction, as it can take a while. */
   of(act: ProposedAction): Promise<OrderAnswer>;
@@ -117,6 +117,18 @@ export function keptByOwner(r: Reader, d: Draft, runId: string, order: OrderAnsw
   if (shown !== undefined && !spokeAlone(r, runId, shown, 'talk')) return 'shown';
   // Without a word of the owner nobody has asked for a second one.
   return afterOwn === true && ownerWords(r, runId) === '' ? 'after_own' : null;
+}
+
+/**
+ * Whether the figures that are open are the owner's own: they have ordered this send, and each stands in what they wrote in
+ * this talk or is one that they point to. That they ordered an answer says nothing of a figure that only somebody else gave
+ * (R-125). Nor does it fill in a fact that nobody knows.
+ */
+export function areFiguresOrdered(r: Reader, d: Draft, runId: string, order: OrderAnswer): boolean {
+  const { missing, openFigures = [] } = d.context;
+  if (order.answer !== 'ordered' || missing.length > 0 || openFigures.length === 0) return false;
+  const words = [ownerWords(r, runId, -1, 'talk')];
+  return openFigures.every((f) => order.figures?.includes(f) === true || isIn(words, f));
 }
 
 /** Whether a bot may put another text in the place of this one. One that the owner has had a hand in is theirs to give back. */
