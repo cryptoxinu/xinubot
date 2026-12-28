@@ -397,7 +397,7 @@ public enum NoticeModule: CardModule {
       }
       let title: LocalizedStringResource? =
         switch action {
-        case .ack: "OK"
+        case .ack: "Got it"
         case .undo: "Undo"
         case .undoAll: "Undo all"
         case .keep: "Keep"
