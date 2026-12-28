@@ -502,3 +502,31 @@ test('chats.branches: eleven untimed ids in a dated file fit beside an unresolve
   await finish(String(tap['importId']));
   assert.equal(history(x).length, 11);
 });
+
+test('chats.branches: an opening alone cannot claim a different ending past a protected prefix', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full, []) });
+  await bringAgain(x, { root });
+  await eraseNoon(x);
+  writeFileSync(join(root, path), file(extended));
+  await bringAgain(x, { root });
+  assert.equal(chatOf(x, 'Thanks.'), ordinal(x, 0));
+  const saved = history(x);
+  writeFileSync(join(root, path), file(extended, [...full, 'A different ending.']));
+  await bringAgain(x, { root });
+  assert.deepEqual(history(x), saved);
+});
+
+test('chats.branches: a sibling must cover every blank it crosses', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full, sibling) });
+  await bringAgain(x, { root });
+  const [one] = x.d.rows("SELECT id, chat FROM imported_chats WHERE text = 'Noon.'");
+  assert.ok(one);
+  x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+  await replay(x, String(one['id']), [String(one['chat'])], '1-2');
+  const saved = history(x);
+  writeFileSync(join(root, path), file([...sibling, 'Which pier?']));
+  await bringAgain(x, { root });
+  assert.deepEqual(history(x), saved);
+});
