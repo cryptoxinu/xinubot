@@ -1,4 +1,14 @@
-import { type Predicate, amountsIn, besideAmounts, isOneKey, predicateOf, secondOf, shownKey } from '../predicates.ts';
+import {
+  type Predicate,
+  amountsIn,
+  besideAmounts,
+  dayTimeIn,
+  isOneKey,
+  oftenIn,
+  predicateOf,
+  secondOf,
+  shownKey,
+} from '../predicates.ts';
 import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
@@ -6,20 +16,14 @@ import { type Place, saysLittle } from './phrases.ts';
 
 export const isCared = (key: string): boolean => predicateOf(key)?.sensitive === 'health';
 /**
- * What only the owner settles, on a card. Of medicines, allergies and illnesses several hold at once, so "10 mg now" can be
- * another dose or another medicine, and one that ended by mistake would be missed. Of a doctor of one kind or a blood type
- * only one holds, so there the owner's own words about themself are enough. What is protected and of a kind that code does not
- * know may be health.
+ * What no answer of a model settles: the health of somebody else, which the owner settles on a card, and what is protected
+ * and of a kind that code does not know, as it may be health. Of their own health the owner's words are enough (`endsOf`).
  */
 export const isTheirs = (
-  f: Pick<Fact, 'subject' | 'predicate' | 'sensitive'>,
-  now: Pick<Fact, 'subject' | 'predicate'>,
-): boolean => {
-  const kind = predicateOf(f.predicate);
-  if (kind === undefined) return f.sensitive;
-  const isOne = kind.many !== true && now.subject === 'owner' && isOneSubject(now.subject, f.subject);
-  return isCared(f.predicate) && !(isOne && isOneKey(now.predicate, f.predicate));
-};
+  f: Pick<Fact, 'predicate' | 'sensitive'>,
+  now: { ends?: unknown },
+): boolean =>
+  predicateOf(f.predicate) === undefined ? f.sensitive : isCared(f.predicate) && now.ends === undefined;
 /** No reading settles anything about money. */
 export const isMoney = (key: string): boolean => predicateOf(key)?.sensitive === 'money';
 export const isDebt = (key: string): boolean => predicateOf(key)?.slug === 'debt';
@@ -32,7 +36,8 @@ type Named = Pick<Fact, 'predicate' | 'value'>;
 /** The words that tell a thing from others of its kind: its name in the key and in the value, without its amount. */
 function namesOf({ predicate, value }: Named): string[] {
   const kinds = [headOf(predicate).replaceAll('_', ' '), ...(predicateOf(predicate)?.same ?? [])];
-  const kind = new Set(kinds.flatMap((w) => plain(w).split(' ')));
+  // "Takes" and "take" are one word of the kind.
+  const kind = new Set(kinds.flatMap((w) => plain(w).split(' ')).flatMap((w) => [w, w.replace(/s$/, '')]));
   const said = plain(`${secondOf(predicate).replaceAll('_', ' ')} ${besideAmounts(value)}`);
   const words = (said.match(/[\p{L}\p{N}]+/gu) ?? []).filter(
     (w) => (w.length > 2 || UNSPACED.test(w)) && !/^\d+$/.test(w) && !saysLittle(w) && !kind.has(w),
@@ -95,6 +100,124 @@ export function changedBy(
   const all = [...(named === undefined ? [] : [named]), ...rows].map((f): [string, Fact] => [f.id, f]);
   return [...new Map(all).values()].filter(isOne);
 }
+
+// -- What the owner says of their own health
+
+/**
+ * What a model says of a row, as far as code believes it: it is over now, it is from a day to come, it stays, or the words
+ * say nothing of it. Null: there is no answer that counts.
+ */
+export type Answered = 'over' | 'later' | 'stays' | 'not_said' | null;
+export interface Ends {
+  /** These are over now, without a question. */
+  over: Fact[];
+  /** One of these is meant, and the words do not say which. */
+  ask: Fact[];
+  /** These may be over, and nobody could say so: told together with what is new. */
+  beside: Fact[];
+}
+/** Where the names of things are looked for: the clause that says it, all the words, and what the bot said before. */
+export interface Around {
+  clause: string;
+  words: string;
+  previous: string;
+}
+const isIn = (names: readonly string[], text: string): boolean =>
+  names.length > 0 && names.every((w) => holds(plain(text), w));
+
+/** "The dose of Quokkaril" is about a medicine that the owner takes. Null: it is about somebody else. */
+export function saidOfOwner(said: Valued, rows: readonly Fact[]): Valued | null {
+  if (isOneSubject(said.subject, 'owner')) return said;
+  const isThing = rows.some(
+    (f) => isOneSubject(f.subject, 'owner') && namesOf(f).includes(plain(said.subject)),
+  );
+  return isThing ? { ...said, subject: 'owner', value: `${said.value} ${said.subject}`.trim() } : null;
+}
+
+/**
+ * What the owner's words about their own health do to the rows that are known. Something new is added and ends nothing. The
+ * same medicine with another dose takes the place of that dose. Anything else is over only where the words name it and say
+ * so, and where they do not say which one is meant and several fit, the owner is asked.
+ */
+export function endsOf(
+  said: Valued,
+  isEnd: boolean,
+  known: readonly Fact[],
+  around: Around,
+  answerOf: (f: Fact) => Answered,
+): Ends {
+  const is =
+    (...answers: Answered[]) =>
+    (f: Fact): boolean =>
+      answers.includes(answerOf(f));
+  const rows = known.filter((f) => isOneSubject(f.subject, 'owner'));
+  if (predicateOf(said.predicate)?.many !== true) {
+    const own = rows.filter((f) => isOneKey(said.predicate, f.predicate));
+    return { over: own.filter(is('over')), ask: [], beside: own.filter((f) => !is('over')(f)) };
+  }
+  const alike = rows.filter((f) => headOf(f.predicate) === headOf(said.predicate));
+  const open = alike.filter((f) => !is('later', 'stays')(f));
+  const later = alike.filter(is('later'));
+  const clause = around.clause === '' ? around.words : around.clause;
+  const isTold =
+    (text: string) =>
+    (f: Fact): boolean =>
+      isIn(namesOf(f), text);
+  // Those that the nearest words name, or all of them where nothing names one.
+  const near = (of: Fact[]): Fact[] =>
+    [clause, around.words, around.previous].map((x) => of.filter(isTold(x))).find((x) => x.length > 0) ?? of;
+  // A name that only the reading gives may be a guess.
+  const own = namesOf(said);
+  const context = `${around.words}\n${around.previous}`;
+  const isNamed =
+    isIn(own, clause) ||
+    (isIn(own, context) && alike.filter(isTold(context)).every((f) => isWithin(own, namesOf(f))));
+
+  if (isEnd) {
+    const isMeant = (f: Fact): boolean => isWithin(own, namesOf(f)) || isTold(own.join(' '))(f);
+    const meant = isNamed ? open.filter(isMeant) : near(open);
+    if (!isNamed && meant.length > 1 && !meant.every(isTold(clause)))
+      return { over: [], ask: meant, beside: later };
+    return { over: meant.filter(is('over')), ask: [], beside: [...meant.filter(is('not_said', null)), ...later] };
+  }
+
+  const named = isNamed ? own : namesOf({ predicate: headOf(said.predicate), value: clause });
+  const dosed = amountsIn(said.value).length === 0 ? [] : open.filter((f) => amountsIn(f.value).length > 0);
+  const same = named.length === 0 ? [] : dosed.filter((f) => isWithin(named, namesOf(f)));
+  const isClear = same.length > 0 || named.length === 0;
+  const at = dayTimeIn(said.value) || dayTimeIn(clause);
+  const isAt = (f: Fact): boolean => at !== '' && dayTimeIn(f.value) === at;
+  const dose = same.length > 0 ? same : isNamed ? [] : near(dosed);
+  const fits = dose.filter((f) => at === '' || dayTimeIn(f.value) === '' || isAt(f) || is('over')(f));
+  const meant = (fits.some(isAt) ? fits.filter(isAt) : fits).filter((f) => isNewDose(said, f));
+  if (meant.length > 1 && (isClear || meant.some(is('over', null)))) return { over: [], ask: meant, beside: later };
+  // "Metformin instead of ramipril": the words name the other one too.
+  const others = isNamed ? open.filter((f) => !same.includes(f) && isTold(around.words)(f)) : [];
+  const isOver = (f: Fact): boolean => is('over')(f) || (isClear && meant.includes(f));
+  const all = [...meant, ...others];
+  return {
+    over: all.filter(isOver),
+    ask: [],
+    beside: [...all.filter((f) => !isOver(f) && is(null)(f)), ...later],
+  };
+}
+const isNewDose = (now: Named, row: Named): boolean => {
+  const [is, was] = [now, row].map((f) => amountsIn(f.value).map(plain).join(' '));
+  const often = oftenIn(now.value);
+  return is !== was || (often !== '' && often !== oftenIn(row.value));
+};
+/** What such words could end or ask about, whatever a model says of it. */
+export function mayEnd(endsBy: (answerOf: (f: Fact) => Answered) => Ends): Fact[] {
+  const { over, ask } = endsBy(() => 'over');
+  return [...over, ...ask];
+}
+/** "I take 5 mg of ramipril", where that is known with how often. */
+export const isKnownDose = (said: Valued, rows: readonly Fact[]): boolean =>
+  amountsIn(said.value).length > 0 &&
+  namesOf(said).length > 0 &&
+  rows.some(
+    (f) => isOneSubject(f.subject, said.subject) && !isOtherThing(said, f) && !isNewDose(said, f),
+  );
 /** "I take the ramipril with breakfast" says nothing that is not known. */
 export function isKnownOf(said: Valued, rows: readonly Fact[]): boolean {
   const [all, own] = [said.value, ''].map((value) => namesOf({ predicate: said.predicate, value })) as [

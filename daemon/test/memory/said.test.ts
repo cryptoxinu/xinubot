@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { statedTimes, withIsoDays } from '../../src/memory/dates.ts';
+import { unsettle } from '../../src/memory/pass/apply.ts';
 import { predicateKey, short, slug } from '../../src/memory/predicates.ts';
 import { holds, matchOf, plain } from '../../src/memory/tombstones.ts';
 import { type CaptureLab, captureLab, NOT_SAID, forget, isOver, item, row } from '../support/capture-lab.ts';
@@ -192,10 +193,11 @@ test('later.wins: what was said later stands, whenever the older words are read'
   assert.deepEqual(values(s), ['Dr Moss']);
 });
 
-test('dose.once: a new amount takes the place of the old one when the owner says so, and the card tells nothing of a row that this bot may not know', async (t) => {
+test('dose.once: a new amount takes the place of the old one at once, and the line tells nothing of a row that this bot may not know', async (t) => {
   const s = captureLab(t);
   const dose = (value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: 'medication', value, sensitive: true, ...more });
+  s.settles = (_, words) => isOver(words);
   s.writer = says(dose('5 mg Quokkaril'));
   await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril');
   // In four ways, each in a chat of its own.
@@ -208,27 +210,17 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   ] as const) {
     s.writer = says({ ...found, updates: row(before) });
     await s.say(s.chat({ bot: 'one' }), text);
-    assert.equal(values(s).length, 2, text);
-    const [card, ...more] = s.cards().filter((c) => c.state === 'open');
     const [is = '', was = ''] = [text, before].map((x) => /\d+ mg/.exec(x)?.[0]);
-    const yes = `Yes, ${is} instead of ${was}`;
-    assert.deepEqual([card?.body['options'], more], [[yes, 'Keep both'], []], text);
-    await s.tap(card?.id ?? '', yes);
-    assert.equal(s.notices().at(-1)?.body['text'], `Quokkaril is now ${is}, not ${was}.`);
+    assert.equal(s.notices().at(-1)?.body['text'], `Quokkaril: ${was} before, ${is} now.`);
     before = `${is} Quokkaril`;
-    assert.deepEqual(values(s), [before], text);
+    assert.deepEqual([values(s), s.cards()], [[before], []], text);
   }
-  // Another bot is shown nothing of it, so its reading names no row: both stay, and the owner says.
+  // Another bot is shown nothing of it, so its reading names no row. The owner's words name the medicine all the same.
   const two = s.chat({ bot: 'two' });
   s.writer = says(dose('30 mg', { updates: row(before) }));
   await s.say(two, 'My Quokkaril is 30 mg now');
-  assert.ok(!s.requests.at(-1)?.includes(before));
-  assert.deepEqual(values(s), [before, 'My Quokkaril is 30 mg now']);
-  const [card] = s.cards().filter((c) => c.state === 'open');
-  // As a number of its own: an id may hold these two digits by chance.
-  assert.doesNotMatch(JSON.stringify(card), /(?<![\w-])25(?![\w-])/, 'nor does the card tell it');
-  await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
-  assert.deepEqual(values(s), ['30 mg Quokkaril']);
+  assert.ok(![s.requests.at(-1), s.overs.at(-1)].some((x) => x?.includes(before)));
+  assert.deepEqual([values(s), s.cards()], [['30 mg Quokkaril'], []]);
   assert.equal(s.notices().at(-1)?.body['text'], 'Changed: the medication known to another bot.');
 });
 
@@ -254,7 +246,7 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
   }
 });
 
-test('dose.again: a dose that is not settled, said once more, makes no second row, and the question comes to that talk', async (t) => {
+test('dose.again: a dose that is not settled, said once more, is settled by it', async (t) => {
   const dose = (value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: 'medication/ramipril', value, sensitive: true, ...more });
   for (const [text, value, updates, left] of [
@@ -264,32 +256,36 @@ test('dose.again: a dose that is not settled, said once more, makes no second ro
     ['5 mg of ramipril is right', '5 mg', '10 mg', '5 mg'],
   ] as const) {
     const s = captureLab(t);
-    const open = () => s.cards().filter((c) => c.state === 'open');
+    s.settles = (_, words) => isOver(words);
     s.writer = says(dose('5 mg'));
     await s.say(s.chat(), 'I take ramipril, 5 mg');
     s.writer = says(dose('10 mg', { updates: row('5 mg') }));
     await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
-    const [first] = open();
+    // Taken back, both stand and the owner is asked.
+    s.store.tx((tx) => unsettle(tx, s.ledger, s.notices()[0]?.id ?? ''));
+    assert.deepEqual([values(s).sort(), s.cards().length], [['10 mg', '5 mg'], 1], text);
 
     s.writer = says(dose(value, updates === null ? {} : { updates: row(updates) }));
     const chat = s.chat();
     for (let twice = 0; twice < 2; twice++) await s.say(chat, text);
-    assert.deepEqual(values(s), ['5 mg', '10 mg'], text);
-    const [card, ...more] = open();
-    assert.deepEqual([card === undefined, card?.id === first?.id, more], [false, false, []], text);
-    await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
-    assert.deepEqual([values(s), open()], [[left], []], text);
+    assert.deepEqual([values(s), s.cards().length], [[left], 1], text);
   }
 
-  // Another medicine with the same amount is no answer to that.
+  // Another medicine with the same amount is no dose of the first.
   const s = captureLab(t);
   s.writer = says(dose('5 mg'));
   await s.say(s.chat(), 'I take ramipril, 5 mg');
   s.writer = says(dose('10 mg', { updates: row('5 mg') }));
   await s.say(s.chat(), 'The doctor changed the ramipril to 10 mg');
   s.writer = says(item({ ...dose('10 mg'), predicate: 'medication/metformin', updates: row('5 mg') }));
-  await s.say(s.chat(), 'I take metformin, 10 mg, instead of the ramipril');
-  assert.equal(values(s).length, 3);
+  await s.say(s.chat(), 'I also take metformin, 10 mg');
+  assert.deepEqual(
+    s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
+    [
+      ['medication/ramipril', '10 mg'],
+      ['medication/metformin', '10 mg'],
+    ],
+  );
 });
 
 test('again.new: the same words said again bring a moved day, a promise that stands again and a guess that is sure', async (t) => {
