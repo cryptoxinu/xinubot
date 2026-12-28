@@ -33,6 +33,7 @@ import { calls } from '../documents/support/talk.ts';
 // is purged. The sheet is at the service and knows nothing of either.
 
 const [MILK, TWICE] = ['Add milk for 3.', 'Yes, I want milk in there twice.'];
+const [JAM, BOTH] = ['Add jam for 2.', 'Add both rows.'];
 const source = { fileId: 'prices-of-spring' };
 const append = {
   ...{ op: 'append', table: { sheet: 'Data', range: 'A1:B3', headerRows: 1 } },
@@ -48,10 +49,12 @@ const turns = (seen: Seen): Turn => {
   const isTwice = request.includes(TWICE);
   if (edits.length >= (isTwice ? 2 : 1)) return says('I have said what I know of it.');
   const [, baseTag = ''] = /"tag":"([0-9a-f]{64})"/.exec(described) ?? [];
-  const replay = /Repeat (dce_\w{26})/.exec(request)?.[1];
+  const replay = /Repeat ((?:dce|act)_\w{26})/.exec(request)?.[1];
   const [, again = replay] = /again: "(\w+)"/.exec(edits.at(-1) ?? '') ?? [];
   const more = again === undefined ? {} : { again };
-  return calls('sheet', { op: 'edit', source, baseTag, changes: [append], ...more });
+  const jam = { Item: 'Jam', Price: { n: '2' } };
+  const rows = request.includes(BOTH) ? [...append.rows, jam] : request.includes(JAM) ? [jam] : append.rows;
+  return calls('sheet', { op: 'edit', source, baseTag, changes: [{ ...append, rows }], ...more });
 };
 const toldBy = (d: WholeDaemon): string => plain(resultsIn(d.script.seen.at(-1)).at(-1) ?? '');
 const milk = (sheet: FakeSheet): number => sheet.column('A').filter((v) => v === 'Milk').length;
@@ -77,6 +80,7 @@ interface Unseen {
   id: string;
   /** From now on the sheet can be read again. */
   opens: () => void;
+  shutsAfterWrite: () => void;
 }
 /** The row is in the sheet, and the service answered nothing any more once it had taken it. */
 async function unseen(t: TestContext): Promise<Unseen> {
@@ -111,6 +115,7 @@ async function unseen(t: TestContext): Promise<Unseen> {
     disk,
     id,
     opens: () => void ([isShut, isOver] = [false, true]),
+    shutsAfterWrite: () => void (isOver = false),
   };
 }
 const stateOf = (d: WholeDaemon, id: string): unknown =>
@@ -212,7 +217,58 @@ for (const isOld of [false, true])
 
     assert.equal(await n.ask(thread, TWICE), 'succeeded');
     assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(n));
+    if (isOld) {
+      await purgeThread(n, thread);
+      assert.equal(await n.ask(await n.thread(), `Repeat ${id}`), 'succeeded');
+      assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(n));
+      assert.match(toldBy(n), /nothing to repeat/);
+    }
   });
+
+test('online.repeat: naming just the last of two recovered appends cannot repeat both', async (t) => {
+  const x = await unseen(t);
+  const { d, sheet, id } = x;
+  x.opens();
+  assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+  x.shutsAfterWrite();
+  assert.equal(await d.ask(await d.thread(), JAM), 'outcome_unknown');
+  x.opens();
+  const [first, last] = d.rows('SELECT id, action_id FROM doc_edits ORDER BY created_at, id');
+  assert.equal(first?.['action_id'], id);
+  assert.equal((await d.host.port('effects').reconcile(String(last?.['action_id']))).state, 'confirmed');
+  assert.equal(await d.ask(await d.thread(), `${BOTH} Repeat ${String(last?.['id'])}`), 'succeeded');
+  assert.equal(sheet.batches.length, 2, toldBy(d));
+  assert.match(toldBy(d), /more than one earlier edit/);
+  for (const [order, edit] of [[MILK, first], [JAM, last]] as const) {
+    assert.equal(await d.ask(await d.thread(), order), 'succeeded');
+    assert.ok(toldBy(d).includes(`again: "${String(edit?.['id'])}"`), toldBy(d));
+  }
+  assert.equal(sheet.batches.length, 2);
+});
+
+async function purgeThread(d: WholeDaemon, thread: string): Promise<void> {
+  const refs = [thread];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await d.host.port('purger').idle();
+  assert.equal(d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length, 1);
+}
+
+test('online.repeat: purging the second conversation leaves the first edit used', async (t) => {
+  const { d, sheet, id, opens } = await unseen(t);
+  opens();
+  assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+  const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
+  const second = await d.thread();
+  const repeat = `Repeat ${edit}`;
+  assert.equal(await d.ask(second, repeat), 'succeeded');
+  assert.equal(milk(sheet), 2, toldBy(d));
+  await purgeThread(d, second);
+  assert.deepEqual(d.rows('SELECT id FROM doc_edits').map((r) => r['id']), [edit]);
+  assert.equal(await d.ask(await d.thread(), repeat), 'succeeded');
+  assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(d));
+  assert.match(toldBy(d), /nothing to repeat/);
+});
 
 test('purge.online_edits: with the talk goes the edit that nobody has seen, and its action stays as not known', async (t) => {
   const { d, sheet, id, opens } = await unseen(t);
