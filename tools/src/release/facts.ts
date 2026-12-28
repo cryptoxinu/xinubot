@@ -40,6 +40,8 @@ export interface UnderWay {
   /** Whether that is the commit that was proved. Somebody can make a tag by hand. */
   isTagRight?: boolean;
   build?: Run;
+  /** Whether what was signed lies at a draft that the owner can still offer. */
+  hasDraft?: boolean;
   /** The run that looks at the trials by hand and makes the draft public. */
   offer?: Run;
   phone?: Run;
@@ -53,6 +55,8 @@ export interface Facts {
   used: string[];
   /** The version that an installed Xinu Host is offered now. */
   offered?: string;
+  /** A version that is public, while nobody has read it back as a Mac does. `offer` is the last run that was to do it. */
+  unproven?: { version: string; offer?: Run };
   underWay?: UnderWay;
   /** Why no release can begin, one sentence for each. */
   against: string[];

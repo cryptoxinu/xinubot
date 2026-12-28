@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { renameSync, rmSync, symlinkSync } from 'node:fs';
+import { readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, TryStatus } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -66,8 +67,8 @@ test('try.found: what the vault takes out of the messages ends the copy, and a n
   const first = noteOf(d).id;
   const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%marigoldfield%' AND role = 'owner'");
   await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
-  await until('the copy is gone', () => new TryFolder(d.root).isEmpty());
   await tryIsGone(d);
+  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
   await tryOut(d);
   assert.notEqual(noteOf(d).id, first);
 });

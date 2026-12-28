@@ -1,11 +1,18 @@
 import { parse } from 'yaml';
-import type { Gh } from '../owner-setup/github.ts';
+import { type Gh, endedName } from '../owner-setup/github.ts';
 import type { Pull, Run } from './facts.ts';
+
+export const OFFER = 'release-offer.yml';
+const withdrawnName = (version: string): string => `Xinu Host ${version} (withdrawn)`;
 
 /** What lies there for the owner. A draft is offered to nobody. */
 export interface Seen {
   version: string;
   isDraft: boolean;
+  /** Whether the owner has let go of it. Its draft stays, under a name of its own, and is never offered. */
+  isEnded?: boolean;
+  /** Still public for Macs that installed it, but never offered again. */
+  isWithdrawn?: boolean;
 }
 
 /**
@@ -18,13 +25,15 @@ export interface Wanted {
   branch: string;
   commit?: string;
   title?: string;
+  /** Only a run that has passed, also when a later one has not. */
+  hasPassed?: true;
 }
 
 /** GitHub, as far as a release needs it. The tests have a stand-in of it. */
 export interface Remote {
   /** Whose repository it is. A request from anywhere else names somebody else. */
   readonly owner: string;
-  /** The newest run of this workflow that is the one that is meant. */
+  /** The newest matching run. An offer still under way takes precedence over a finished one. */
   run(workflow: string, wanted: Wanted): Run | undefined;
   releases(): Seen[];
   /** What an installed Xinu Host is offered. */
@@ -40,8 +49,10 @@ export interface Remote {
   start(workflow: string, ref: string, inputs: Record<string, string>): void;
   /** Puts what a run has left under this name into the folder. */
   take(run: number, name: string, folder: string): void;
-  /** Makes a published release the one that is offered. */
-  offer(tag: string): void;
+  /** Marks the current release before offering the one before it. Safe to retry after either step. */
+  withdraw(version: string, previous: string): void;
+  /** Marks the draft of this tag as one that is never offered. It deletes nothing, and refuses what is public. */
+  end(tag: string): void;
 }
 
 interface RunSeen {
@@ -55,6 +66,16 @@ interface RunSeen {
   head_sha: string;
   /** Nothing when a fork is gone. */
   head_repository: { full_name: string } | null;
+}
+interface RunsSeen {
+  total_count?: number;
+  workflow_runs: RunSeen[];
+}
+interface ReleaseSeen {
+  id: number;
+  tag_name: string;
+  name: string | null;
+  draft: boolean;
 }
 interface JobsSeen {
   jobs: { name: string; conclusion: string | null }[];
@@ -95,22 +116,34 @@ export class GitHubRemote implements Remote {
   }
 
   run(workflow: string, wanted: Wanted): Run | undefined {
-    const { by, branch, commit, title } = wanted;
+    const { by, branch, commit, title, hasPassed } = wanted;
     const runs = by.flatMap((event) => {
       const query = new URLSearchParams({ event, branch, per_page: '100' });
       if (commit !== undefined) query.set('head_sha', commit);
       // A workflow that was never on the first branch of the repository is not known there.
-      const answer = this.#find<{ workflow_runs: RunSeen[] }>(
-        `actions/workflows/${workflow}/runs?${query.toString()}`,
-      );
-      return (answer?.workflow_runs ?? []).filter((r) => r.event === event);
+      const path = `actions/workflows/${workflow}/runs?${query.toString()}`;
+      const first = this.#find<RunsSeen>(path);
+      if (first === undefined) return [];
+      const all = [...first.workflow_runs];
+      // Reruns keep their original id. A later failure on the first page says nothing about them.
+      if (workflow === OFFER) {
+        for (let page = 2; all.length < (first.total_count ?? all.length); page += 1) {
+          const more = this.#get<RunsSeen>(`${path}&page=${page}`);
+          if (more.workflow_runs.length === 0) throw new Error('GitHub returned an incomplete offer history');
+          all.push(...more.workflow_runs);
+        }
+      }
+      return all.filter((r) => r.event === event);
     });
     const isMeant = (r: RunSeen): boolean =>
       r.head_repository?.full_name.toLowerCase() === this.#repository.toLowerCase() &&
       r.head_branch === branch &&
       (commit === undefined || r.head_sha === commit) &&
-      (title === undefined || r.display_title === title);
-    const [seen] = runs.filter(isMeant).sort((a, b) => b.id - a.id);
+      (title === undefined || r.display_title === title) &&
+      (hasPassed !== true || (r.status === 'completed' && r.conclusion === 'success'));
+    const matching = runs.filter(isMeant).sort((a, b) => b.id - a.id);
+    const active = workflow === OFFER ? matching.find((r) => r.status !== 'completed') : undefined;
+    const seen = active ?? matching[0];
     if (seen === undefined) return undefined;
     const run = { id: seen.id, url: seen.html_url, failed: [] };
     if (seen.status !== 'completed')
@@ -121,10 +154,26 @@ export class GitHubRemote implements Remote {
     return { ...run, state: 'red', failed };
   }
 
+  #shown(): ReleaseSeen[] {
+    const releases: ReleaseSeen[] = [];
+    for (let page = 1; ; page += 1) {
+      const more = this.#get<ReleaseSeen[]>(`releases?per_page=100${page === 1 ? '' : `&page=${page}`}`);
+      releases.push(...more);
+      if (more.length < 100) return releases;
+    }
+  }
   releases(): Seen[] {
-    return this.#get<{ tag_name: string; draft: boolean }[]>('releases?per_page=100').flatMap((r) => {
+    return this.#shown().flatMap((r) => {
       const version = versionOf(r.tag_name);
-      return version === undefined ? [] : [{ version, isDraft: r.draft }];
+      if (version === undefined) return [];
+      return [
+        {
+          version,
+          isDraft: r.draft,
+          isEnded: r.draft && r.name === endedName(version),
+          ...(!r.draft && r.name === withdrawnName(version) ? { isWithdrawn: true } : {}),
+        },
+      ];
     });
   }
   offered(): string | undefined {
@@ -201,9 +250,29 @@ export class GitHubRemote implements Remote {
       );
     this.#gh(['run', 'download', String(run), '--repo', this.#repository, '--name', name, '--dir', folder]);
   }
-  offer(tag: string): void {
-    const { id } = this.#get<{ id: number }>(`releases/tags/${tag}`);
-    this.#send('PATCH', `releases/${id}`, { make_latest: 'true' });
+  withdraw(version: string, previous: string): void {
+    const current = this.#get<ReleaseSeen>(`releases/tags/mac-v${version}`);
+    const before = this.#get<ReleaseSeen>(`releases/tags/mac-v${previous}`);
+    if (
+      current.draft ||
+      before.draft ||
+      before.name === withdrawnName(previous) ||
+      this.offered() !== version
+    )
+      throw new Error('The releases have changed. Look again: pnpm release state');
+    // A fresh checkout and the offer workflow both see the name, even if the second request fails.
+    this.#send('PATCH', `releases/${current.id}`, { name: withdrawnName(version) });
+    this.#send('PATCH', `releases/${before.id}`, { make_latest: 'true' });
+  }
+  end(tag: string): void {
+    // Two drafts can have the same tag, when the job that lays it was started again.
+    const its = this.#shown().filter((r) => r.tag_name === tag);
+    if (its.length === 0) throw new Error(`${tag} has no draft any more`);
+    if (its.some((r) => !r.draft)) throw new Error(`${tag} is public, so nobody can let go of it`);
+    const name = endedName(versionOf(tag) ?? tag);
+    const body =
+      'The owner let go of this version before anybody was offered it. Its number is not used again.';
+    for (const { id } of its) this.#send('PATCH', `releases/${id}`, { name, body });
   }
 }
 

@@ -4,7 +4,7 @@
  *   node evals/update/evidence-mac.ts <files of the release> <evidence> <tag> <commit>
  *
  * It opens both images for reading only, asks Apple's own programs, and starts the daemon of the signed app once on an empty
- * folder. It judges nothing. It ends with 1 when a piece could not be made, so that its job can be started once more.
+ * folder. It judges nothing. A piece that could not be made is missing afterwards, and the check then names it.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -281,8 +281,7 @@ if (isMain(import.meta.url)) {
       mounted.push(mount);
       return { app: join(mount, `${APP_NAMES[app]}.app`), image };
     };
-    const missing = await writeAll(about, makersOf({ host: open('host'), client: open('client') }));
-    if (missing.length > 0) process.exitCode = 1;
+    await writeAll(about, makersOf({ host: open('host'), client: open('client') }));
   } finally {
     const isShut = mounted.map(
       (mount) => run('/usr/bin/hdiutil', ['detach', '-quiet', '-force', mount]).status === 0,

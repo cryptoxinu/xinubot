@@ -10,7 +10,7 @@ interface Job {
   environment?: string;
   needs?: string | string[];
   permissions?: Record<string, string>;
-  steps: { run?: string; env?: Record<string, string> }[];
+  steps: { run?: string; uses?: string; with?: Record<string, string>; env?: Record<string, string> }[];
 }
 interface Flow {
   jobs: Record<string, Job>;
@@ -66,12 +66,23 @@ test('approvals: a Mac is offered nothing before the checks have passed and the 
   const command =
     'scripts/release-check.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"';
   for (const [{ jobs }, needs, last] of [
-    [sign, 'release_facts', `${command} --before-trials`],
-    [offer, ['signed', 'release_facts'], command],
+    [sign, 'publish', `${command} --before-trials`],
+    [offer, 'signed', command],
   ] as const) {
     const checked = jobs['release_check'];
     assert.deepEqual([checked?.environment, checked?.needs], [undefined, needs]);
     assert.deepEqual(checked?.steps.at(-1), { run: last });
+    // Evidence counts for a day, and "Re-run failed jobs" keeps what a job that has passed made. So the check makes all of it
+    // itself, and takes nothing from another job but the signed files.
+    const steps = checked?.steps ?? [];
+    const text = steps.map((s) => JSON.stringify(s));
+    for (const maker of ['evidence-mac.ts', 'evidence-asked.ts'])
+      assert.equal(text.filter((s) => s.includes(maker)).length, 1, maker);
+    const taken = steps.filter((s) => s.uses?.startsWith('actions/download-artifact@'));
+    assert.deepEqual(
+      taken.map((s) => s.with?.['name']),
+      ['host'],
+    );
   }
 });
 

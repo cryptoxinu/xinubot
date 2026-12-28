@@ -1,13 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { byVersion } from '../released/folder.ts';
 import type { Facts, UnderWay } from './facts.ts';
 import { keep } from './keep.ts';
 import type { Remote } from './remote.ts';
 import { refusals, repair } from './repair.ts';
-import { BUILD, PHONE, read, wanted } from './state.ts';
-import { type Step, branchOf, canLeave, decide, draftLine, tagOf } from './steps.ts';
+import { BUILD, PHONE, previous, read, wanted } from './state.ts';
+import { type Step, branchOf, decide, draftLine, isStuck, tagOf } from './steps.ts';
 
 export interface Desk {
   repo: string;
@@ -24,9 +23,15 @@ export interface Said {
 /** GitHub names a new run a little later. A second act in between would start another one. */
 const LOOKS = 20;
 
+const retryWithdrawal = (version: string): Said => ({
+  says: [`${version} is marked withdrawn but GitHub still offers it. Run pnpm release withdraw ${version}`],
+  isRefused: true,
+});
+
 /** One step of a release: reads how far it is, does what comes next and says it. */
 export async function go(desk: Desk, o: { isAnew?: boolean; isLook?: boolean } = {}): Promise<Said> {
   const facts = read(desk.repo, desk.remote);
+  if ('withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
   const { step, says } = decide(facts, o.isAnew);
   const isRefused = step.does === 'refuse';
   if (o.isLook === true) return { says: asIfNext(step, says), isRefused };
@@ -80,6 +85,8 @@ async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
         () => remote.run(PHONE, wanted.phone(step.version)),
         () => remote.start(PHONE, 'main', { tag: tagOf(step.version) }),
       );
+    case 'end':
+      return remote.end(tagOf(step.version));
     case 'wait':
     case 'refuse':
       return;
@@ -105,13 +112,18 @@ async function starts({ pause }: Desk, look: () => unknown, start: () => void): 
 
 /** Begins a repair of what is offered now. From there it goes on like any release. */
 export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
-  const { offered, underWay, used } = read(repo, remote);
+  const facts = read(repo, remote);
+  if ('withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
+  const { offered, underWay, unproven, used } = facts;
   const no = (...says: string[]): Said => ({ says: ['No repair can begin:', ...says], isRefused: true });
   if (offered === undefined) return no('- No version is offered yet, so there is nothing to repair.');
   const against = [
-    ...(underWay === undefined || canLeave(underWay)
+    ...(unproven === undefined
       ? []
-      : [`${underWay.version} is under way. Bring it to its end first.`]),
+      : [`${unproven.version} is published, not proven. Where it stands: pnpm release state`]),
+    ...(underWay === undefined || isStuck(underWay)
+      ? []
+      : [`${underWay.version} is under way. Offer it first, or let go of it: pnpm release anew.`]),
     ...refusals(repo, commits),
   ];
   if (against.length > 0) return no(...against.map((a) => `- ${a}`));
@@ -121,26 +133,29 @@ export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
 
 /** Makes the version before it the one that is offered. It deletes nothing. */
 export function goBack({ repo, remote }: Desk, version: string): Said {
-  const { offered } = read(repo, remote);
+  const facts = read(repo, remote);
+  const offered = 'withdrawal' in facts ? facts.withdrawal : facts.offered;
+  if (offered !== version && 'withdrawal' in facts) return retryWithdrawal(facts.withdrawal);
   if (offered !== version)
     return {
       says: [`${version} is not offered. ${offered === undefined ? 'Nothing is.' : `${offered} is.`}`],
       isRefused: true,
     };
-  const [before] = remote
-    .releases()
-    .filter((r) => !r.isDraft && byVersion(r.version, version) > 0)
-    .sort((a, b) => byVersion(a.version, b.version));
+  const before = previous(repo, remote, version);
   if (before === undefined)
     return {
-      says: [`${version} is the first one, so there is none to go back to. Repair it: pnpm release repair`],
+      says: [
+        'withdrawal' in facts
+          ? `No earlier proven version remains to offer. The withdrawal of ${version} is incomplete.`
+          : `No earlier proven version remains to offer. Repair ${version}: pnpm release repair`,
+      ],
       isRefused: true,
     };
-  remote.offer(tagOf(before.version));
+  remote.withdraw(version, before);
   return {
     says: [
-      `No further Mac is offered ${version}. ${before.version} is offered again.`,
-      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before.version} has a lower number than ${version}, so it is never offered there.`,
+      `No further Mac is offered ${version}. ${before} is offered again.`,
+      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before} has a lower number than ${version}, so it is never offered there.`,
     ],
     isRefused: false,
   };

@@ -115,10 +115,6 @@ export const STAND_INS = {
   'a fixture key': ['MemoryIdentityStore', 'SoftwareHostKey'],
 } as const;
 
-/** The jobs of `release-mac.yml` whose logs are read: all that ran before the check. */
-export const LOGS = [
-  ...(['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app'] as const),
-] as const;
 /**
  * The folder for scratch files on a machine of GitHub, which is thrown away after the job. No job runs anywhere else, and
  * an app from anywhere else has no proof of its build. The linker writes it into every program.

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
-import HelperCore
 import HelperTestSupport
+import HostLine
 import Testing
 
 @testable import MacCore

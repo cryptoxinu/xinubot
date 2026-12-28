@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { TryFolder } from '../../src/try/folder.ts';
-import { TRIES, inTry, refused, tryOut } from './try-out.ts';
+import { TRIES, inTry, refused, tryIsGone, tryOut } from './try-out.ts';
 import { says } from './used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
@@ -22,6 +21,10 @@ export const holding = (root: string): string[] =>
 export async function used(t: TestContext, o: Parameters<typeof wholeDaemon>[2] = {}): Promise<WholeDaemon> {
   const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES, ...o });
   await tryOut(d);
+  await markCopy(d);
+  return d;
+}
+export async function markCopy(d: WholeDaemon): Promise<void> {
   const { thread } = (await d.phone.change('POST', inTry(d, '/threads'), {
     ...{ bot: 'primary', space: 'personal' },
   })) as { thread: { id: string } };
@@ -29,15 +32,13 @@ export async function used(t: TestContext, o: Parameters<typeof wholeDaemon>[2] 
     blocks: [{ type: 'text', text: WORD, inputKind: 'typed' }],
   });
   assert.ok(holding(d.root).length > 0);
-  return d;
 }
 /** Nothing of it is there: no file, no row, no line of the log. */
 export async function gone(d: WholeDaemon, phone = d.phone): Promise<void> {
-  const end = performance.now() + 20_000;
-  while (new TryFolder(d.root).note() !== null || readdirSync(join(d.root, 'try')).length > 0) {
-    if (performance.now() > end) assert.fail(`it is still there: ${d.lines.slice(-10).join('')}`);
-    await setTimeout(20);
-  }
+  // Removal unlinks the folder and then creates it again. An empty directory alone is not the end.
+  await tryIsGone(d, phone);
+  assert.equal(new TryFolder(d.root).note(), null);
+  assert.deepEqual(readdirSync(join(d.root, 'try')), []);
   assert.deepEqual(holding(d.root), []);
   assert.ok(!d.lines.join('').includes(WORD));
   await refused(phone.call('GET', inTry(d, '/snapshot')), 'not_found', 'no_try');

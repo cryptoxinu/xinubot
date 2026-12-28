@@ -27,6 +27,8 @@ const SECRET = /\bsecrets\.([A-Z][A-Z0-9_]*)/g;
 export class RemoteStandIn implements Remote {
   readonly owner = 'x';
   readonly runs = new Map<string, Run>();
+  /** The last run of each key that was green. */
+  readonly #passed = new Map<string, Run>();
   readonly pulls = new Map<string, Pull>();
   readonly shown: Seen[] = [];
   readonly rooms = new Map<string, string[]>();
@@ -44,15 +46,23 @@ export class RemoteStandIn implements Remote {
   /** The key: the workflow, what started it, the branch or the tag, and the commit or the title. */
   ends(key: string, state: Run['state'], failed: string[] = []): void {
     this.#ids += 1;
-    this.runs.set(key, { id: this.#ids, state, url: `https://example.com/${this.#ids}`, failed });
+    const run = { id: this.#ids, state, url: `https://example.com/${this.#ids}`, failed };
+    this.runs.set(key, run);
+    if (state === 'green') this.#passed.set(key, run);
   }
-  run(workflow: string, { by, branch, commit, title }: Wanted): Run | undefined {
+  /** As if it had never run. */
+  forgets(key: string): void {
+    this.runs.delete(key);
+    this.#passed.delete(key);
+  }
+  run(workflow: string, { by, branch, commit, title, hasPassed }: Wanted): Run | undefined {
     if (this.isSlow > 0) {
       this.isSlow -= 1;
       return undefined;
     }
+    const from = hasPassed === true ? this.#passed : this.runs;
     const runs = by.flatMap(
-      (event) => this.runs.get(`${workflow} ${event} ${branch} ${commit ?? title ?? ''}`) ?? [],
+      (event) => from.get(`${workflow} ${event} ${branch} ${commit ?? title ?? ''}`) ?? [],
     );
     return runs.sort((a, b) => b.id - a.id)[0];
   }
@@ -113,9 +123,22 @@ export class RemoteStandIn implements Remote {
     );
     for (const [file, bytes] of files) writeFileSync(join(folder, file), bytes);
   }
-  offer(tag: string): void {
-    this.did.push(`offer ${tag}`);
-    this.latest = tag.slice('mac-v'.length);
+  withdraw(version: string, previous: string): void {
+    const current = this.shown.find((r) => r.version === version && !r.isDraft);
+    if (current === undefined) throw new Error('no such release');
+    current.isWithdrawn = true;
+    this.did.push(`offer mac-v${previous}`);
+    this.latest = previous;
+  }
+  /** The draft that release-mac.yml lays once everything is signed. */
+  lays(version: string): void {
+    this.shown.unshift({ version, isDraft: true });
+  }
+  end(tag: string): void {
+    this.did.push(`end ${tag}`);
+    const its = this.shown.filter((r) => `mac-v${r.version}` === tag);
+    if (its.length === 0 || its.some((r) => !r.isDraft)) throw new Error(`${tag} is no draft`);
+    for (const one of its) one.isEnded = true;
   }
 }
 

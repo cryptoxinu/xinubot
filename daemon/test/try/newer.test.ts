@@ -31,10 +31,7 @@ async function offered(t: TestContext): Promise<{ u: Updating; laid: string[] }>
   };
   return { u: await updating(t, [says('Yes.')], { tries }), laid };
 }
-const left = (u: Updating): string[] => {
-  const folder = join(u.d.root, 'try');
-  return existsSync(folder) ? readdirSync(folder) : [];
-};
+const left = (u: Updating): string[] => readdirSync(join(u.d.root, 'try'));
 const ID = '0a1b2c3d';
 /** The versions as which programs run on the copy of this daemon. */
 const running = (u: Updating, program = ''): string[] =>
@@ -84,8 +81,8 @@ test('try.newer: a release is tried on the copy before anybody signs for it, and
   takesPhone(updated, d);
   // Its parts begin one after another.
   assert.equal(await updated.host.need('try'), 'ready');
-  await until('it is gone', () => left(u).length === 0);
-  assert.equal((await tryStatus(updated.phone)).state, 'none');
+  await tryIsGone(updated);
+  assert.deepEqual(left(u), []);
 });
 
 /** The runtime of this test stands alone, as the one that ships. That of a package manager has libraries beside it. */
@@ -158,8 +155,8 @@ test('try.newer: the app of a release is started again only while it is still th
   const next = await u.asBefore(Promise.resolve());
   takesPhone(next, u.d);
   assert.equal(await next.host.need('try'), 'ready');
-  await until('it is gone', () => left(u).length === 0);
   const { state, fault } = await tryIsGone(next);
+  assert.deepEqual(left(u), []);
   assert.deepEqual([state, fault], ['none', 'not_ours']);
   assert.deepEqual([laid.length, running(u)], [1, []]);
 });
