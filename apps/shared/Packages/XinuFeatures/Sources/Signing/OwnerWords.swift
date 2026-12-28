@@ -50,6 +50,9 @@ enum OwnerWords {
     case .vaultShow: "Show hidden things of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .unlock: "Open Xinu Bot"
+    case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
+    case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
     }
   }
 
@@ -87,6 +90,9 @@ enum OwnerWords {
     case .vaultShow: "Show on all devices"
     case .mandate: "Let it do this"
     case .call: CallWords.act
+    case .unlock: "Open"
+    case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
+    case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
     }
   }
 
@@ -197,6 +203,13 @@ enum OwnerWords {
       case .vaultDevice: []
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
       case .vaultShow(let show): [("Items", show.items.formatted())]
+      case .unlock, .pin: []
+      case .lock(let lock):
+        lock.isOn
+          ? [
+            ("Closes by itself", "After \(lock.idleMinutes) min without use"),
+            ("Scheduled work while it is closed", lock.pausesStanding ? "Pauses" : "Goes on"),
+          ] : [("From then on", "Each act asks for a signature of its own")]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
