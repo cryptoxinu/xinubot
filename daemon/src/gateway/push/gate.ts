@@ -42,9 +42,13 @@ const WORTH_KNOWING = new Set([
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
-export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>): PushLevel | null {
+export function levelOf(
+  i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped' | 'isWorthIt'>,
+): PushLevel | null {
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
+  // What a bot noticed by itself: only what is worth it asks to be heard, and nothing of it ever rings like an alarm.
+  if (i.kind === 'find') return i.isWorthIt === true ? 'active' : null;
   if (i.kind !== 'notice') return null;
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
   if (i.class === 'outcome_not_done' && i.isStopped === true) return null;

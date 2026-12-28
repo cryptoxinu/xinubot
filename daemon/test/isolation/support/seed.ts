@@ -47,6 +47,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   file_jobs: { state: 'done', ended_at: 8e15 },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One that is over: a find that is open is told as soon as somebody looks.
+  finds: { state: 'ended', kind: 'bill', over_at: 8e15 },
   // One online: a link has a folder or an account with a file there, and never both.
   sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.

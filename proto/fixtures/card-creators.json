@@ -21,5 +21,6 @@
   "reminder": ["engine"],
   "errand": ["engine"],
   "model_picker": ["engine"],
-  "house": ["engine"]
+  "house": ["engine"],
+  "find": ["engine"]
 }

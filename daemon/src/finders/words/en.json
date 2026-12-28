@@ -1,0 +1,73 @@
+{
+  "commit": ["i'll", "i will", "i shall", "i'm going to", "i am going to", "let me"],
+  "commit_verb": [
+    "send", "share", "forward", "give", "get back", "come back", "call", "ring", "write", "check", "review",
+    "look into", "look at", "finish", "prepare", "bring", "book", "pay", "confirm", "email", "mail", "fix",
+    "update", "sign", "return", "deliver", "submit", "draft", "introduce", "arrange", "organise", "organize",
+    "order", "transfer", "upload", "pick up", "drop off", "put together", "find out"
+  ],
+  "commit_unsure": [
+    "if", "unless", "maybe", "perhaps", "might", "probably", "not", "never", "won't", "can't", "when you",
+    "once you", "as soon as you", "until you", "in case", "would", "could", "hope to", "try to", "like to"
+  ],
+  "request": [
+    "could you", "can you", "would you", "will you", "please let me know", "let me know", "please send",
+    "please confirm", "please advise", "get back to me", "your thoughts", "waiting for your", "waiting to hear"
+  ],
+  "request_none": ["no need to reply", "no reply needed", "no need to respond", "no response needed", "fyi", "for your information"],
+  "due": [
+    "due", "due date", "due by", "due on", "payable by", "pay by", "payment due", "please pay", "pay before",
+    "payment is due"
+  ],
+  "due_none": [
+    "no payment is due", "nothing is due", "automatically charged", "will be charged", "charged automatically",
+    "automatic payment", "autopay", "direct debit", "will be debited", "has been paid", "already paid",
+    "payment received", "thank you for your payment", "no action is required", "no action is needed",
+    "due diligence", "due to"
+  ],
+  "total": ["total", "total due", "amount due", "amount", "balance", "balance due", "to pay"],
+  "paid": [
+    "payment received", "received your payment", "thank you for your payment", "payment confirmation",
+    "has been paid", "paid in full", "receipt", "your payment of", "payment was successful",
+    "payment successful"
+  ],
+  "renews": [
+    "renews", "renew", "renewal", "will be renewed", "renewed automatically", "auto-renews", "auto-renew",
+    "automatically renews", "trial ends", "trial will end", "trial period ends", "trial expires"
+  ],
+  "renews_none": ["has been renewed", "was renewed", "thank you for renewing", "did not renew", "will not renew", "won't renew"],
+  "cancelled": ["cancelled", "canceled", "cancellation is confirmed", "has been cancelled", "has been canceled", "cancellation confirmed"],
+  "arrives": [
+    "arriving", "arrives", "arrive", "delivery", "delivered by", "deliver", "estimated delivery", "expected",
+    "scheduled for"
+  ],
+  "delivered": ["was delivered", "has been delivered", "delivered on", "delivered to", "delivered at", "package delivered", "parcel delivered", "delivered:"],
+  "delivered_none": [
+    "will be delivered", "not delivered", "could not be delivered", "couldn't be delivered", "to be delivered",
+    "out for delivery", "once delivered", "when delivered", "unable to deliver"
+  ],
+  "expires": [
+    "valid until", "valid through", "valid to", "expires on", "expires", "expire on", "expire", "will expire",
+    "expiry date", "expiration date", "expiry"
+  ],
+  "expires_none": [
+    "offer", "coupon", "voucher", "code", "discount", "sale", "link", "password", "session", "points", "deal",
+    "promo", "promotion", "gift", "trial", "quote", "invitation", "token", "reward", "rewards", "free", "file",
+    "download"
+  ],
+  "identity": ["passport", "identity card", "id card", "driving licence", "driver's license", "driving license", "visa", "residence permit"],
+  "card": ["credit card", "debit card", "bank card", "payment card"],
+  "birthday": ["birthday", "'s birthday", "geburtstag", "cumpleaños", "anniversaire"],
+  "common": [
+    "the", "be", "to", "of", "and", "a", "in", "that", "have", "i", "it", "for", "not", "on", "with", "he",
+    "as", "you", "do", "at", "this", "but", "his", "by", "from", "they", "we", "say", "her", "she", "or", "an",
+    "will", "my", "one", "all", "would", "there", "their", "what", "so", "up", "out", "if", "about", "who",
+    "get", "which", "go", "me", "when", "make", "can", "like", "time", "no", "just", "him", "know", "take",
+    "into", "your", "good", "some", "could", "them", "see", "other", "than", "then", "now", "look", "only",
+    "come", "its", "over", "think", "also", "back", "after", "use", "two", "how", "our", "work", "first",
+    "well", "way", "even", "new", "want", "because", "any", "these", "give", "day", "most", "us", "is", "are",
+    "was", "were", "has", "had", "been", "am", "did", "does", "please", "thanks", "thank", "hello", "hi",
+    "dear", "regards", "best", "let", "more", "may", "should", "here", "each", "per", "it's", "i'm", "i'll",
+    "we'll", "don't", "you're", "we're"
+  ]
+}

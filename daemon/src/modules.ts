@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
 import { attentionModule } from './attention/module.ts';
+import { findersModule } from './finders/module.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { importerModule } from './bots/import/module.ts';
@@ -309,6 +310,8 @@ export const modules = (o: {
           { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
+          // What the bots notice by themselves (L91b), told by the way above.
+          { module: findersModule() },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

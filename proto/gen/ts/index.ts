@@ -115,6 +115,33 @@ export type FileJobId = string;
 
 export type FindId = string;
 
+export type NoticedId = string;
+
+/** What the bot notices by itself (R-432). */
+export type NoticedKind = "promise" | "waits_for_you" | "no_answer" | "bill" | "renewal" | "delivery" | "birthday" | "expiry" | "conflict" | "meeting" | "repeat";
+
+/** What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; repeat makes a reminder that repeats; done ends it. None of them sends, pays or deletes. */
+export type NoticedAct = "draft" | "remind" | "hold" | "repeat" | "done";
+
+export interface NoticedChoice {
+  act: NoticedAct;
+  label: string;
+}
+
+export interface NoticedSource {
+  kind: "mail" | "event" | "reminder";
+  label: string;
+  accountId?: AccountId;
+  threadId?: string;
+  messageId?: string;
+}
+
+export interface NoticedPrepared {
+  kind: "reminder" | "draft" | "hold";
+  text: string;
+  threadId?: ThreadId;
+}
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -2621,6 +2648,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** Something the bot noticed changed. Ids and codes, and no text. */
+export interface FindChanged {
+  findId: NoticedId;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed";
+}
+
 export interface RecordChanged {
   space: Slug;
   collection: Slug;
@@ -2755,7 +2789,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help" | "find";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -3301,6 +3335,23 @@ export interface HouseCard {
   undo?: HouseUndo;
   ask?: HouseAsk;
   taintSource?: string;
+}
+
+/** Something the bot noticed by itself (R-431). Answers go to POST /finds/{id}/state; less to POST /attention/less. */
+export interface FindCard {
+  findId: NoticedId;
+  kind: NoticedKind;
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  namedBy: "code" | "model";
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source")[];
 }
 
 /** A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back. */
@@ -6205,7 +6256,7 @@ export interface HeldBackRow {
   threadId: ThreadId;
   bot: Slug;
   space: Slug;
-  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less";
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "learned_less" | "first_days";
 }
 
 export interface HeldBackAnswer {
@@ -6224,7 +6275,7 @@ export interface DayPartAnswer {
   time: string;
 }
 
-/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
 export interface Today {
   asOf: Millis;
   quiet: boolean;
@@ -6248,12 +6299,13 @@ export interface TodayRow {
   at?: Millis;
   private?: boolean;
   actions: TodayAction[];
+  says?: string[];
   more: TodayMore[];
   on?: TodayPlace;
 }
 
-/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
-export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss";
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "draft" | "remind" | "hold" | "repeat" | "undo";
 
 export type TodayMore = "not_right" | "less" | "open_source";
 
@@ -6266,6 +6318,7 @@ export interface TodayPlace {
   bot?: Slug;
   slug?: Slug;
   firingId?: string;
+  findId?: NoticedId;
 }
 
 export interface AttentionLessRequest {
@@ -6280,6 +6333,45 @@ export interface AttentionLessAnswer {
 
 /** What the owner says about things alike that nobody asked for. more: as it was at the start. */
 export type AttentionWord = "less" | "never" | "more";
+
+export interface FindsQuery {
+  space?: Slug;
+  state?: "open" | "all";
+}
+
+export interface Noticed {
+  id: NoticedId;
+  kind: NoticedKind;
+  space: Slug;
+  state: "found" | "told" | "yes" | "closed" | "ended" | "not_right" | "dismissed";
+  title: string;
+  why: string;
+  quote?: string;
+  lines?: string[];
+  clock?: Millis;
+  from: NoticedSource[];
+  namedBy: "code" | "model";
+  prepared: NoticedPrepared[];
+  choices: NoticedChoice[];
+  extra?: NoticedChoice[];
+  more: ("later" | "not_right" | "less" | "open_source")[];
+  at: Millis;
+}
+
+export interface FindsAnswer {
+  finds: Noticed[];
+}
+
+export interface FindStateRequest {
+  clientOpId: ClientOpId;
+  state: "yes" | "later" | "not_right" | "dismissed" | "undo";
+  act?: NoticedAct;
+}
+
+export interface FindStateAnswer {
+  find: Noticed;
+  threadId?: ThreadId;
+}
 
 export interface AccountsQuery {
   choices?: AccountId;
@@ -8897,6 +8989,7 @@ export type EventFrame =
   | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "find.changed"; payload: FindChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -8945,7 +9038,8 @@ export type CardRecord =
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
   | (CardFields & { kind: "files"; body: FilesCard })
-  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard });
+  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
+  | (CardFields & { kind: "find"; body: FindCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -8988,6 +9082,7 @@ export interface EventPayloads {
   "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
+  "find.changed": FindChanged;
   "view.changed": ViewChanged;
   "view.kept": ViewKept;
   "system.paused": PausedOrResumed;
@@ -9017,7 +9112,7 @@ export interface LiveEventPayloads {
   "notes.asked": NotesAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","find.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -9175,6 +9270,8 @@ export const ROUTES = {
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /finds": {"method":"GET","path":"/finds","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /finds/{id}/state": {"method":"POST","path":"/finds/{id}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

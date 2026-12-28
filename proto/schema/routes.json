@@ -4213,7 +4213,7 @@
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
-        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less"] }
+        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less", "learned_less", "first_days"] }
       }
     },
     "HeldBackAnswer": {
@@ -4250,7 +4250,7 @@
       "properties": { "part": { "type": "string" }, "time": { "type": "string" } }
     },
     "Today": {
-      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
+      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
       "type": "object",
       "additionalProperties": false,
       "required": ["asOf", "quiet", "parts"],
@@ -4288,14 +4288,20 @@
         "at": { "$ref": "common.json#/$defs/Millis" },
         "private": { "type": "boolean" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
+        "says": {
+          "description": "What the buttons say, one for each of actions, where their usual words do not fit.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 2
+        },
         "more": { "type": "array", "items": { "$ref": "#/$defs/TodayMore" }, "maxItems": 3 },
         "on": { "$ref": "#/$defs/TodayPlace" }
       }
     },
     "TodayAction": {
-      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.",
+      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act.",
       "type": "string",
-      "enum": ["open", "done", "1h", "tomorrow", "dismiss"]
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss", "draft", "remind", "hold", "repeat", "undo"]
     },
     "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
     "TodayPlace": {
@@ -4309,7 +4315,8 @@
         "itemId": { "type": "string", "maxLength": 400 },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
-        "firingId": { "type": "string", "maxLength": 300 }
+        "firingId": { "type": "string", "maxLength": 300 },
+        "findId": { "$ref": "common.json#/$defs/NoticedId" }
       }
     },
     "AttentionLessRequest": {
@@ -4319,7 +4326,7 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "itemId": {
-          "description": "A card, the run that answered, or the class itself as the lines of what the bots know name it.",
+          "description": "A card, the run that answered, something the bot noticed, or the class itself as the lines of what the bots know name it.",
           "type": "string",
           "maxLength": 40
         },
@@ -4336,6 +4343,95 @@
       "description": "What the owner says about things alike that nobody asked for. more: as it was at the start.",
       "type": "string",
       "enum": ["less", "never", "more"]
+    },
+    "FindsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "description": "open: what is not over. all: that and what ended in the last 90 days.",
+          "type": "string",
+          "enum": ["open", "all"]
+        }
+      }
+    },
+    "Noticed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "space",
+        "state",
+        "title",
+        "why",
+        "from",
+        "namedBy",
+        "prepared",
+        "choices",
+        "more",
+        "at"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/NoticedId" },
+        "kind": { "$ref": "common.json#/$defs/NoticedKind" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "type": "string",
+          "enum": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"]
+        },
+        "title": { "type": "string", "maxLength": 200 },
+        "why": { "type": "string", "maxLength": 400 },
+        "quote": { "type": "string", "maxLength": 240 },
+        "lines": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 12 },
+        "clock": { "$ref": "common.json#/$defs/Millis" },
+        "from": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedSource" }, "maxItems": 4 },
+        "namedBy": { "type": "string", "enum": ["code", "model"] },
+        "prepared": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/NoticedPrepared" },
+          "maxItems": 6
+        },
+        "choices": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 2 },
+        "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
+        "more": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source"] },
+          "maxItems": 4
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "FindsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["finds"],
+      "properties": { "finds": { "type": "array", "items": { "$ref": "#/$defs/Noticed" }, "maxItems": 200 } }
+    },
+    "FindStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": {
+          "description": "yes needs act. later: at the next good moment. not_right takes back everything that was prepared. undo: as it was before, for seven days.",
+          "type": "string",
+          "enum": ["yes", "later", "not_right", "dismissed", "undo"]
+        },
+        "act": { "$ref": "common.json#/$defs/NoticedAct" }
+      }
+    },
+    "FindStateAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["find"],
+      "properties": {
+        "find": { "$ref": "#/$defs/Noticed" },
+        "threadId": { "description": "The talk with the draft.", "$ref": "common.json#/$defs/ThreadId" }
+      }
     },
     "AccountsQuery": {
       "type": "object",
@@ -6961,6 +7057,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/AttentionLessRequest" },
       "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
+    "GET /finds": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/FindsQuery" },
+      "response": { "$ref": "#/$defs/FindsAnswer" }
+    },
+    "POST /finds/{id}/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/FindStateRequest" },
+      "response": { "$ref": "#/$defs/FindStateAnswer" }
     },
     "GET /accounts": {
       "auth": "device",

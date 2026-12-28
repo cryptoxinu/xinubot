@@ -1,6 +1,7 @@
 import type { CardRecord, DigestItem, HeldBackRow, Today, TodayPart, TodayRow } from '@xinu/proto';
 import { SPACES, SPACE_NAMES } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
+import { FIND } from '../finders/words.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Visibility } from '../gateway/private.ts';
 import type { Composed } from '../scheduler/brief.ts';
@@ -114,7 +115,8 @@ const inThread = (threadId: string | null | undefined): { threadId?: string } =>
 /** What was gathered in a space for the morning card and has not been told: the same items, so the two never disagree. */
 const gatheredFor = (r: Reader, space: string, { card }: Composed): TodayRow[] =>
   card.items
-    .filter((i) => spaceOf(i) === space)
+    // What was noticed stands in the parts above.
+    .filter((i) => spaceOf(i) === space && i.source.kind !== FIND)
     .map((i) => {
       const row = { id: i.id, kind: i.source.kind, title: i.title, why: i.summary };
       const [, cardId, itemId] = /^(crd_[^/]+)\/(.+)$/s.exec(i.id) ?? [];

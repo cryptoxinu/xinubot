@@ -1,0 +1,88 @@
+import type { TodayAction, TodayMore, TodayRow } from '@xinu/proto';
+import { type OpenPart, registerTodayPart } from '../attention/today-parts.ts';
+import type { Reader } from '../engine/rows.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
+import type { Visibility } from '../gateway/private.ts';
+import { isReady } from './book.ts';
+import { isBeingLookedThrough } from './looked.ts';
+import { findsWhere } from './rows.ts';
+import { type Able, choicesOf } from './shown.ts';
+import type { Find, NoticedKind } from './types.ts';
+import { worthOf, weigh } from './worth.ts';
+
+const PART: Readonly<Record<NoticedKind, OpenPart>> = {
+  ...{ promise: 'people', waits_for_you: 'people', no_answer: 'people', birthday: 'people' },
+  ...{ bill: 'due', renewal: 'due', expiry: 'due', delivery: 'due' },
+  ...{ conflict: 'now', meeting: 'now', repeat: 'prepared' },
+};
+/** So many of one kind of part and space: more than that nobody reads on one screen. The rest stands in the list of them. */
+const MOST = 7;
+/** What the owner has said yes to is prepared, and shows with what. */
+const partOf = (f: Find): OpenPart => (f.state === 'yes' ? 'prepared' : PART[f.kind]);
+
+const threadIsSeen = (r: Reader, f: Find, seen: Visibility): boolean => {
+  if (f.cardId === null) return true;
+  const row = r.prepare('SELECT thread_id FROM cards WHERE id = ?').get([f.cardId]);
+  return row === undefined || seen.thread(String(row['thread_id']));
+};
+function rowOf(r: Reader, f: Find, able: Able): TodayRow {
+  const choices = choicesOf(f, able).choices;
+  const hasMail = f.from.some((x) => x.kind === 'mail');
+  const thread =
+    f.cardId === null ? undefined : r.prepare('SELECT thread_id FROM cards WHERE id = ?').get([f.cardId]);
+  const more: TodayMore[] = ['not_right', 'less', ...(hasMail ? (['open_source'] as const) : [])];
+  const prepared = f.prepared.map((p) => p.text).join('. ');
+  return {
+    ...{
+      id: f.id,
+      kind: f.kind,
+      title: f.title,
+      why: f.state === 'yes' && prepared !== '' ? prepared : f.why,
+    },
+    ...(f.clock === null ? {} : { at: f.clock }),
+    ...{ actions: choices.map((c): TodayAction => c.act), says: choices.map((c) => c.label), more },
+    on: {
+      findId: f.id,
+      ...(f.cardId === null || thread === undefined
+        ? {}
+        : { cardId: f.cardId, threadId: String(thread['thread_id']) }),
+    },
+  };
+}
+/** What code saw to be done stays for the rest of the day, with the way back. */
+const closedRow = (f: Find): TodayRow => ({
+  ...{ id: f.id, kind: f.kind, title: `Closed: ${f.title}`, why: f.fields.closedBy ?? f.why },
+  ...{ actions: ['undo'], says: ['Undo'], more: [], on: { findId: f.id } },
+});
+
+export function registerFindParts(able: (space: string) => Able): void {
+  for (const part of ['now', 'due', 'people', 'prepared'] as const)
+    registerTodayPart(`finds.${part}`, part, (r, space, now, seen) => {
+      const day = dayOf(now, ownerZone(r));
+      const open = findsWhere(
+        r,
+        "space = ? AND state IN ('found', 'told', 'yes') AND shows_at <= ? AND ends_at > ? ORDER BY ifnull(clock, ends_at), id",
+        [space, now, now],
+      ).filter(
+        (f) =>
+          partOf(f) === part &&
+          isReady(f) &&
+          !isBeingLookedThrough(r, f.accountId) &&
+          threadIsSeen(r, f, seen),
+      );
+      const closed = findsWhere(
+        r,
+        `space = ? AND state = 'closed' AND over_at >= ? AND told_at IS NOT NULL
+           AND json_extract(fields, '$.closedBy') IS NOT NULL ORDER BY over_at DESC`,
+        [space, day.from],
+      ).filter((f) => PART[f.kind] === part && threadIsSeen(r, f, seen));
+      const most = open
+        .toSorted((a, b) => worthOf(b, weigh(r, b, now).stage) - worthOf(a, weigh(r, a, now).stage))
+        .slice(0, MOST);
+      const can = able(space);
+      return [
+        ...open.filter((f) => most.includes(f)).map((f) => rowOf(r, f, can)),
+        ...closed.slice(0, MOST).map(closedRow),
+      ];
+    });
+}

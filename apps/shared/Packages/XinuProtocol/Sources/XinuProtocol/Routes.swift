@@ -7741,9 +7741,11 @@ public struct HeldBackRow: Codable, Sendable, Equatable {
     case budget
     case bundled
     case youSaidLess
+    case learnedLess
+    case firstDays
     case unknown(String)
 
-    public static let known: [Self] = [.quietHours, .budget, .bundled, .youSaidLess]
+    public static let known: [Self] = [.quietHours, .budget, .bundled, .youSaidLess, .learnedLess, .firstDays]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -7751,6 +7753,8 @@ public struct HeldBackRow: Codable, Sendable, Equatable {
       case "budget": self = .budget
       case "bundled": self = .bundled
       case "you_said_less": self = .youSaidLess
+      case "learned_less": self = .learnedLess
+      case "first_days": self = .firstDays
       default: self = .unknown(rawValue)
       }
     }
@@ -7761,6 +7765,8 @@ public struct HeldBackRow: Codable, Sendable, Equatable {
       case .budget: "budget"
       case .bundled: "bundled"
       case .youSaidLess: "you_said_less"
+      case .learnedLess: "learned_less"
+      case .firstDays: "first_days"
       case .unknown(let value): value
       }
     }
@@ -7840,7 +7846,7 @@ public struct DayPartAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.
+/// The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated, automation.changed or find.changed. quiet: nothing in it needs the owner, and next is the first thing that will.
 public struct Today: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var quiet: Bool
@@ -7919,10 +7925,11 @@ public struct TodayRow: Codable, Sendable, Equatable {
   public var at: Millis?
   public var `private`: Bool?
   public var actions: [TodayAction]
+  public var says: [String]?
   public var more: [TodayMore]
   public var on: TodayPlace?
 
-  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, `private`: Bool? = nil, actions: [TodayAction], more: [TodayMore], on: TodayPlace? = nil) {
+  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, `private`: Bool? = nil, actions: [TodayAction], says: [String]? = nil, more: [TodayMore], on: TodayPlace? = nil) {
     self.id = id
     self.kind = kind
     self.title = title
@@ -7930,21 +7937,27 @@ public struct TodayRow: Codable, Sendable, Equatable {
     self.at = at
     self.`private` = `private`
     self.actions = actions
+    self.says = says
     self.more = more
     self.on = on
   }
 }
 
-/// done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.
+/// done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. Where on has a findId, undo is the state undo of POST /finds/{id}/state, and each other one but open a yes with this act.
 public enum TodayAction: OpenEnum {
   case open
   case done
   case _1h
   case tomorrow
   case dismiss
+  case draft
+  case remind
+  case hold
+  case `repeat`
+  case undo
   case unknown(String)
 
-  public static let known: [Self] = [.open, .done, ._1h, .tomorrow, .dismiss]
+  public static let known: [Self] = [.open, .done, ._1h, .tomorrow, .dismiss, .draft, .remind, .hold, .`repeat`, .undo]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -7953,6 +7966,11 @@ public enum TodayAction: OpenEnum {
     case "1h": self = ._1h
     case "tomorrow": self = .tomorrow
     case "dismiss": self = .dismiss
+    case "draft": self = .draft
+    case "remind": self = .remind
+    case "hold": self = .hold
+    case "repeat": self = .`repeat`
+    case "undo": self = .undo
     default: self = .unknown(rawValue)
     }
   }
@@ -7964,6 +7982,11 @@ public enum TodayAction: OpenEnum {
     case ._1h: "1h"
     case .tomorrow: "tomorrow"
     case .dismiss: "dismiss"
+    case .draft: "draft"
+    case .remind: "remind"
+    case .hold: "hold"
+    case .`repeat`: "repeat"
+    case .undo: "undo"
     case .unknown(let value): value
     }
   }
@@ -8005,8 +8028,9 @@ public struct TodayPlace: Codable, Sendable, Equatable {
   public var bot: Slug?
   public var slug: Slug?
   public var firingId: String?
+  public var findId: NoticedId?
 
-  public init(screen: Screen? = nil, threadId: ThreadId? = nil, cardId: CardId? = nil, itemId: String? = nil, bot: Slug? = nil, slug: Slug? = nil, firingId: String? = nil) {
+  public init(screen: Screen? = nil, threadId: ThreadId? = nil, cardId: CardId? = nil, itemId: String? = nil, bot: Slug? = nil, slug: Slug? = nil, firingId: String? = nil, findId: NoticedId? = nil) {
     self.screen = screen
     self.threadId = threadId
     self.cardId = cardId
@@ -8014,6 +8038,7 @@ public struct TodayPlace: Codable, Sendable, Equatable {
     self.bot = bot
     self.slug = slug
     self.firingId = firingId
+    self.findId = findId
   }
 
   public enum Screen: OpenEnum {
@@ -8086,6 +8111,234 @@ public enum AttentionWord: OpenEnum {
     case .more: "more"
     case .unknown(let value): value
     }
+  }
+}
+
+public struct FindsQuery: Codable, Sendable, Equatable {
+  public var space: Slug?
+  public var state: State?
+
+  public init(space: Slug? = nil, state: State? = nil) {
+    self.space = space
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case open
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct Noticed: Codable, Sendable, Equatable {
+  public var id: NoticedId
+  public var kind: NoticedKind
+  public var space: Slug
+  public var state: State
+  public var title: String
+  public var why: String
+  public var quote: String?
+  public var lines: [String]?
+  public var clock: Millis?
+  public var from: [NoticedSource]
+  public var namedBy: NamedBy
+  public var prepared: [NoticedPrepared]
+  public var choices: [NoticedChoice]
+  public var extra: [NoticedChoice]?
+  public var more: [More]
+  public var at: Millis
+
+  public init(id: NoticedId, kind: NoticedKind, space: Slug, state: State, title: String, why: String, quote: String? = nil, lines: [String]? = nil, clock: Millis? = nil, from: [NoticedSource], namedBy: NamedBy, prepared: [NoticedPrepared], choices: [NoticedChoice], extra: [NoticedChoice]? = nil, more: [More], at: Millis) {
+    self.id = id
+    self.kind = kind
+    self.space = space
+    self.state = state
+    self.title = title
+    self.why = why
+    self.quote = quote
+    self.lines = lines
+    self.clock = clock
+    self.from = from
+    self.namedBy = namedBy
+    self.prepared = prepared
+    self.choices = choices
+    self.extra = extra
+    self.more = more
+    self.at = at
+  }
+
+  public enum State: OpenEnum {
+    case found
+    case told
+    case yes
+    case closed
+    case ended
+    case notRight
+    case dismissed
+    case unknown(String)
+
+    public static let known: [Self] = [.found, .told, .yes, .closed, .ended, .notRight, .dismissed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "found": self = .found
+      case "told": self = .told
+      case "yes": self = .yes
+      case "closed": self = .closed
+      case "ended": self = .ended
+      case "not_right": self = .notRight
+      case "dismissed": self = .dismissed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .found: "found"
+      case .told: "told"
+      case .yes: "yes"
+      case .closed: "closed"
+      case .ended: "ended"
+      case .notRight: "not_right"
+      case .dismissed: "dismissed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum NamedBy: OpenEnum {
+    case code
+    case model
+    case unknown(String)
+
+    public static let known: [Self] = [.code, .model]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "code": self = .code
+      case "model": self = .model
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .code: "code"
+      case .model: "model"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum More: OpenEnum {
+    case later
+    case notRight
+    case less
+    case openSource
+    case unknown(String)
+
+    public static let known: [Self] = [.later, .notRight, .less, .openSource]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "later": self = .later
+      case "not_right": self = .notRight
+      case "less": self = .less
+      case "open_source": self = .openSource
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .later: "later"
+      case .notRight: "not_right"
+      case .less: "less"
+      case .openSource: "open_source"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct FindsAnswer: Codable, Sendable, Equatable {
+  public var finds: [Noticed]
+
+  public init(finds: [Noticed]) {
+    self.finds = finds
+  }
+}
+
+public struct FindStateRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var state: State
+  public var act: NoticedAct?
+
+  public init(clientOpId: ClientOpId, state: State, act: NoticedAct? = nil) {
+    self.clientOpId = clientOpId
+    self.state = state
+    self.act = act
+  }
+
+  public enum State: OpenEnum {
+    case yes
+    case later
+    case notRight
+    case dismissed
+    case undo
+    case unknown(String)
+
+    public static let known: [Self] = [.yes, .later, .notRight, .dismissed, .undo]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "yes": self = .yes
+      case "later": self = .later
+      case "not_right": self = .notRight
+      case "dismissed": self = .dismissed
+      case "undo": self = .undo
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .yes: "yes"
+      case .later: "later"
+      case .notRight: "not_right"
+      case .dismissed: "dismissed"
+      case .undo: "undo"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct FindStateAnswer: Codable, Sendable, Equatable {
+  public var find: Noticed
+  public var threadId: ThreadId?
+
+  public init(find: Noticed, threadId: ThreadId? = nil) {
+    self.find = find
+    self.threadId = threadId
   }
 }
 
@@ -11906,6 +12159,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/finds", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/finds/{id}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/accounts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

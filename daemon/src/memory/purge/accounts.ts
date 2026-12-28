@@ -46,6 +46,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // What was noticed there, with whatever was made for it.
+  finds: `(${NAMES} OR ${of('account_id')})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   // The answer to the yes or no of the owner holds the whole suggestion.

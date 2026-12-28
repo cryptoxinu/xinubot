@@ -77,6 +77,9 @@ const GOES: Record<string, Record<string, string>> = {
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
   },
+  'what the bot noticed by itself (L91b, its own rows in the list of L12)': {
+    finds: 'title why quote fields evidence prepared',
+  },
   'the systems of a bot (L41a, their own rows in the list of L12)': {
     ...{ systems: 'authority', system_versions: 'manifest files given' },
     ...{ system_runs: 'as_of because rows log', system_marks: 'instrument micro' },

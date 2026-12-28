@@ -142,6 +142,8 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       return { title: 'A trip', words: quoted(card.body.trip) };
     case 'reminder':
       return { title: 'A reminder', words: quoted(card.body.text) };
+    case 'find':
+      return { title: 'Noticed', words: quoted(`${card.body.title}\n${card.body.why}`) };
     // Its lines are for the site that they went to, and stay in the app.
     case 'errand': {
       const { purpose, site, step } = card.body;

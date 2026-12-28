@@ -1,0 +1,120 @@
+import type { NoticedAct, NoticedKind, NoticedPrepared, NoticedSource, NoticedState } from './wire.ts';
+import type { Labels } from '../engine/types.ts';
+
+export type { NoticedAct, NoticedKind, NoticedSource, NoticedState } from './wire.ts';
+
+/** How near it is: found, its day comes soon, it is the day. */
+export type Stage = 'found' | 'soon' | 'due';
+
+export interface Amount {
+  minor: number;
+  currency: string;
+  /** As it was written. */
+  text: string;
+}
+/** What code has read out of the source, each in a field of its own (R-443). Close tests and choices work on these. */
+export interface Fields {
+  /** The person or the sender, as the owner reads it. */
+  who?: string;
+  /** Their address. */
+  handle?: string;
+  /** Of a mail: the ids by which its service knows it, for a draft in the same thread. */
+  threadId?: string;
+  messageId?: string;
+  /** The day that it is about: `2027-03-05`. */
+  day?: string;
+  amount?: Amount;
+  reference?: string;
+  /** The registrable domain of the sender. */
+  domain?: string;
+  /** Of a parcel. */
+  number?: string;
+  /** When it was asked or said. */
+  askedAt?: number;
+  /** Of an answer that closed it: how long the owner took. */
+  answeredMs?: number;
+  /** When it was last looked for an answer outside of that conversation. Until then nobody is told of it. */
+  checkedAt?: number;
+  /** Code saw that it is done: by what. */
+  closedBy?: string;
+  yearly?: boolean;
+  /** An identity paper or a payment card runs out, and not any other thing. */
+  paper?: 'identity' | 'card';
+  /** Nobody the owner has ever written to: rows only, until the owner acts on one (R-443, point 3). */
+  isStranger?: boolean;
+  /** Of a birthday: they are in touch. */
+  isClose?: boolean;
+  /** Of a meeting: the first one with somebody there. Its sheet. */
+  isFirst?: boolean;
+  lines?: string[];
+  /** The events that it is about. */
+  events?: string[];
+  /** Of a reminder that comes again and again. */
+  rule?: { bot: string; text: string; at: string; every: string };
+}
+
+/** One thing that a finder saw. `key` and `alike` stay here: what is stored are digests of them. */
+export interface Candidate {
+  kind: NoticedKind;
+  space: string;
+  /** The thing itself: one subject is one find, however often its source is read. */
+  key: string;
+  /** Whom or what it is like, for what the owner wants less of. */
+  alike: string;
+  title: string;
+  why: string;
+  quote?: string;
+  /** When its day begins for the owner, or after which moment a yes is of no use. */
+  clock?: number;
+  /** Until then it waits and nobody hears of it. */
+  showsAt: number;
+  endsAt: number;
+  fields: Fields;
+  from: NoticedSource[];
+  accountId?: string;
+  labels: Labels;
+  /** A model has read the sentence (L91d). */
+  readBy?: 'model';
+}
+
+export interface Prepared extends NoticedPrepared {
+  /** Of a reminder. */
+  slug?: string;
+  bot?: string;
+  /** Of a hold: `wanted` until the calendar has it, `leaving` until it is out of it again. */
+  hold?: {
+    state: 'wanted' | 'held' | 'leaving' | 'gone';
+    key: string;
+    until: number;
+    accountId?: string;
+    id?: string;
+  };
+}
+
+export interface Find {
+  id: string;
+  space: string;
+  kind: NoticedKind;
+  class: string;
+  state: NoticedState;
+  stage: Stage;
+  /** What it was worth when it was told last, before anything that was learned. */
+  worth: number;
+  title: string;
+  why: string;
+  quote: string | null;
+  namedBy: 'code' | 'model';
+  fields: Fields;
+  from: NoticedSource[];
+  labels: Labels;
+  prepared: Prepared[];
+  accountId: string | null;
+  clock: number | null;
+  showsAt: number;
+  endsAt: number;
+  cardId: string | null;
+  toldAt: number | null;
+  overAt: number | null;
+  createdAt: number;
+}
+export type Act = NoticedAct;

@@ -47,6 +47,7 @@ const OPEN: readonly RouteId[] = [
   ...(['POST /reminders', 'POST /reminders/{bot}/{slug}/state', 'GET /reminders/upcoming'] as const),
   ...(['POST /reminders/held', 'POST /reminders/dayparts'] as const),
   ...(['GET /today', 'GET /attention/held', 'POST /attention/less'] as const),
+  ...(['GET /finds', 'POST /finds/{id}/state'] as const),
   ...(['GET /usage', 'GET /prices', 'GET /models', 'GET /models/usage', 'GET /models/picker'] as const),
   ...(['GET /models/choice', 'POST /models/choice', 'POST /models/automatic'] as const),
   ...(['GET /health', 'GET /features', 'POST /features/{id}'] as const),

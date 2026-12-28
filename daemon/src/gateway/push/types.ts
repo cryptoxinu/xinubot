@@ -35,6 +35,8 @@ export interface AttentionItem {
   asked: boolean;
   /** Of a notice: the owner has stopped the work that it tells of. */
   isStopped?: true;
+  /** Of something that was noticed: it is worth a notification by its kind and its day (R-438). */
+  isWorthIt?: true;
 }
 export type AttentionChannel = 'row' | 'card' | 'notify' | 'urgent';
 export interface AttentionDecision {

@@ -1,0 +1,410 @@
+import type { FindStateRequest, NoticedAct } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import { openThread } from '../gateway/open-thread.ts';
+import type { Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { primaryOf, spacesOf } from '../policy/settings.ts';
+import type { Tx } from '../store/index.ts';
+import { takeBackDraft } from './drafts.ts';
+import { isBeingLookedThrough } from './looked.ts';
+import {
+  type By,
+  type Change,
+  IS_OPEN,
+  OPEN,
+  changeFind,
+  findsWhere,
+  insertFind,
+  lastOf,
+  note,
+  readFind,
+  subjectOf,
+} from './rows.ts';
+import { type Able, cardOf } from './shown.ts';
+import type { Candidate, Find, NoticedState, Prepared } from './types.ts';
+import { MORNING, clockAt, plusDays } from './words.ts';
+import { NOTIFY, learned, weigh } from './worth.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** What is over can be taken back for so long, and is forgotten after this. */
+const UNDO_MS = 7 * DAY;
+const KEPT_MS = 90 * DAY;
+/** The talk in which the cards stand, one for each space, so that nothing of a mail comes into a talk of the owner. */
+const TITLE = 'What I noticed';
+const TALK = 'finders:talk';
+/** After these the day of it counts, so it is said once more on that day. */
+const HAS_A_DAY: ReadonlySet<Find['kind']> = new Set([
+  'promise',
+  'bill',
+  'renewal',
+  'birthday',
+  'expiry',
+  'meeting',
+]);
+/** So many holds at once, and so long one is kept that nobody asked about again. */
+export const MOST_HOLDS = 6;
+const HOLD_MS = 5 * DAY;
+
+const over = (state: NoticedState): boolean => !OPEN.includes(state);
+const gone = (what: string): never => {
+  throw new XinuError('conflict', what);
+};
+
+/**
+ * All that becomes of what was noticed, and the only way to write any of it. It sends, pays and deletes nothing: a card is put
+ * into a talk, and whether it makes a sound is decided where that is decided for every card.
+ */
+export class Finds {
+  readonly #h: Host;
+  constructor(h: Host) {
+    this.#h = h;
+  }
+
+  /** What can be prepared now. */
+  able = (space: string): Able => ({
+    draft: this.#h.optional('replyDrafts') !== null,
+    remind: this.#h.optional('reminders') !== null,
+    hold: (this.#h.optional('calendar')?.connector.accounts(space) ?? []).some(
+      (a) => a.state === 'ok' && !a.paused,
+    ),
+  });
+
+  /** One subject is one find, however often its source is read, and whatever the owner said of it stands. */
+  offer(t: Tx, c: Candidate): 'made' | 'same' | 'over' {
+    const now = this.#h.clock.now();
+    if (c.endsAt <= now) return 'over';
+    if (findsWhere(t, 'space = ? AND subject = ?', [c.space, subjectOf(c)]).length > 0) return 'same';
+    const f = insertFind(t, c, { id: idMaker(this.#h.clock)('fnd'), now });
+    this.#say(t, f, 'found');
+    return 'made';
+  }
+  /** What is now known of one that is open: a parcel comes on another day, a sheet has one more line. */
+  renew(t: Tx, f: Find, c: Pick<Candidate, 'title' | 'why' | 'fields' | 'endsAt' | 'clock'>): void {
+    const next: Change = {
+      title: c.title,
+      why: c.why,
+      fields: { ...f.fields, ...c.fields },
+      endsAt: c.endsAt,
+    };
+    if (c.clock !== undefined) next.clock = c.clock;
+    const isSame = (Object.keys(next) as (keyof typeof next)[]).every(
+      (k) => JSON.stringify(next[k]) === JSON.stringify(f[k as keyof Find]),
+    );
+    if (!isSame) this.#change(t, f, next);
+  }
+  /** Code saw that it is done. `why` says by what, and stands in Today for the rest of the day, with Undo. */
+  close(t: Tx, f: Find, why: string, more: Partial<Find['fields']> = {}): void {
+    if (over(f.state)) return;
+    this.#end(t, { ...f, fields: { ...f.fields, ...more, closedBy: why } }, 'closed', { who: 'code' });
+  }
+  /** It is of no use any more, and nobody needs to hear of that. */
+  drop(t: Tx, f: Find): void {
+    if (!over(f.state)) this.#end(t, f, 'ended', { who: 'code' });
+  }
+
+  /** Tells what is due to be told, ends what is past, and forgets what is long over. */
+  sweep(t: Tx): void {
+    const now = this.#h.clock.now();
+    for (const f of findsWhere(t, `${IS_OPEN} AND ends_at <= ?`, [now])) this.drop(t, f);
+    const open = findsWhere(t, "state IN ('found', 'told') AND shows_at <= ? ORDER BY ends_at, id", [now]);
+    // Until the first look at an account is over nothing of it is told one by one.
+    for (const f of open) if (isReady(f) && !isBeingLookedThrough(t, f.accountId)) this.#maybeTell(t, f, now);
+    t.prepare('DELETE FROM finds WHERE over_at < ?').run([now - KEPT_MS]);
+  }
+  #maybeTell(t: Tx, f: Find, now: number): void {
+    const { stage, worth, channel } = weigh(t, f, now);
+    if (channel === 'row') {
+      if (stage !== f.stage) changeFind(t, f.id, { stage, worth });
+      return;
+    }
+    const isLouder = channel === 'notify' && f.worth < NOTIFY;
+    const isItsDay = stage === 'due' && f.stage !== 'due' && HAS_A_DAY.has(f.kind);
+    if (f.toldAt !== null && !isLouder && !isItsDay) {
+      if (stage !== f.stage) changeFind(t, f.id, { stage });
+      return;
+    }
+    const threadId = this.#talk(t, f.space);
+    if (threadId === null) return;
+    // Counted with what was learned only where that makes it louder: what makes it quieter is said where it is held back.
+    const told = { ...f, stage, worth: Math.round(Math.max(worth, worth * learned(t, f, now).factor)) };
+    this.#settleCard(t, f, 'superseded');
+    const cardId = t.putCard({
+      ...{ kind: 'find', threadId, createdBy: 'engine', labels: f.labels },
+      body: cardOf(told, this.able(f.space)),
+    });
+    const change = { cardId, stage, worth: told.worth, toldAt: now, state: 'told' as const };
+    if (f.state !== 'told') note(t, f, 'told', { who: 'code' }, now);
+    changeFind(t, f.id, change);
+    this.#say(t, { ...told, state: 'told' }, 'told');
+  }
+  /** All that a first look has found is told by one card, and by one of its own only when more becomes of it. */
+  toldTogether(t: Tx, f: Find): void {
+    const now = this.#h.clock.now();
+    const { stage, worth } = weigh(t, f, now);
+    if (f.state === 'found') note(t, f, 'told', { who: 'code' }, now);
+    this.#say(t, this.#change(t, f, { state: 'told', stage, worth, toldAt: now }), 'told');
+  }
+  /** What a look has learned of it that nobody has to hear. */
+  mark = (t: Tx, f: Find, fields: Partial<Find['fields']>): void =>
+    changeFind(t, f.id, { fields: { ...f.fields, ...fields } });
+  /** Null: no bot has that space, or the owner put that talk away. The rows of Today are there all the same. */
+  #talk(t: Tx, space: string): string | null {
+    const known = t
+      .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+      .get([TALK, space]);
+    if (known !== undefined) {
+      const row = t.prepare('SELECT archived_at FROM threads WHERE id = ?').get([String(known['position'])]);
+      if (row !== undefined) return row['archived_at'] === null ? String(known['position']) : null;
+    }
+    const bot = primaryOf(t);
+    if (!spacesOf(t, bot).includes(space)) return null;
+    const { id } = openThread(t, this.#h, { bot, space, title: TITLE }).thread;
+    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([TALK, space]);
+    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+      ...[TALK, space, id, this.#h.clock.now()],
+    ]);
+    return id;
+  }
+  /** For a card of its own that stands in that talk, as what the first look found. */
+  talkOf = (t: Tx, space: string): string | null => this.#talk(t, space);
+
+  /** What the owner taps, or says to a bot. */
+  act(
+    t: Tx,
+    id: string,
+    { state, act }: Pick<FindStateRequest, 'state' | 'act'>,
+    by: By,
+  ): { find: Find; threadId?: string } {
+    const f = readFind(t, id);
+    if (f === null) throw new XinuError('not_found', 'there is no such thing');
+    if (state === 'undo') return { find: this.#undo(t, f, by) };
+    if (over(f.state)) return gone('this is over');
+    if (state === 'yes') {
+      if (act === undefined) throw new XinuError('invalid_argument', 'say what to do', { field: 'act' });
+      return this.#yes(t, f, act, by);
+    }
+    if (state === 'later') return { find: this.#later(t, f, by) };
+    return { find: this.#end(t, state === 'not_right' ? this.#withoutPrepared(t, f, by) : f, state, by) };
+  }
+  #yes(t: Tx, f: Find, act: NoticedAct, by: By): { find: Find; threadId?: string } {
+    if (act === 'done') return { find: this.#end(t, this.#withoutReminders(t, f, by), 'closed', by) };
+    const made = this.#prepare(t, f, act, by);
+    const now = this.#h.clock.now();
+    note(t, f, 'yes', by, now);
+    const next = this.#change(t, f, { state: 'yes', prepared: [...f.prepared, made] });
+    this.#settleCard(t, next, 'resolved', by, true);
+    this.#say(t, next, 'yes');
+    return { find: next, ...(made.threadId === undefined ? {} : { threadId: made.threadId }) };
+  }
+  #prepare(t: Tx, f: Find, act: Exclude<NoticedAct, 'done'>, by: By): Prepared {
+    const { space, fields } = f;
+    const now = this.#h.clock.now();
+    if (act === 'draft') {
+      const replies = this.#h.optional('replyDrafts');
+      const { threadId: thread, messageId } = fields;
+      if (replies === null || thread === undefined || messageId === undefined || f.accountId === null)
+        throw new XinuError('unsupported', 'nothing can be drafted for this');
+      if (by.deviceId === undefined)
+        throw new XinuError('unsupported', 'draft it yourself, with draft_message');
+      const from = f.cardId === null ? '' : String(this.#threadOf(t, f.cardId));
+      const { threadId } = replies.start(t, {
+        ...{ bot: primaryOf(t), space, deviceId: by.deviceId, from },
+        item: { channel: 'mail', account: f.accountId, threadId: thread, messageId },
+      });
+      return { kind: 'draft', text: 'A draft, in a talk of its own', threadId };
+    }
+    if (act === 'hold') {
+      if (!this.able(space).hold) throw new XinuError('unsupported', 'no calendar can be written to now');
+      const held = findsWhere(t, IS_OPEN, []).flatMap((x) => x.prepared.filter((p) => isKept(p)));
+      if (held.length >= MOST_HOLDS)
+        return gone(`I hold ${MOST_HOLDS} times for you already. Let one of them go first.`);
+      const key = `${f.id}:${f.prepared.length}:${now}`;
+      return {
+        kind: 'hold',
+        text: 'Two free hours before then',
+        hold: { state: 'wanted', key, until: now + HOLD_MS },
+      };
+    }
+    const reminders = this.#h.port('reminders');
+    const { rule } = fields;
+    if (act === 'repeat' && rule === undefined) throw new XinuError('unsupported', 'this does not repeat');
+    const bot = act === 'repeat' && rule !== undefined ? rule.bot : primaryOf(t);
+    const made = reminders.make(
+      t,
+      act === 'repeat' && rule !== undefined
+        ? { space, text: rule.text, when: { at: rule.at, every: rule.every } }
+        : { space, text: f.title, when: { at: new Date(remindAt(f, now, ownerZone(t))).toISOString() } },
+      {
+        ...{ bot, by: by.who === 'bot' ? 'bot' : 'owner', labels: f.labels, given: [] },
+        ...(by.deviceId === undefined ? {} : { deviceId: by.deviceId }),
+      },
+    );
+    return { kind: 'reminder', text: made.line.slice(0, 200), slug: made.slug, bot };
+  }
+  #later(t: Tx, f: Find, by: By): Find {
+    const now = this.#h.clock.now();
+    const at = nextMoment(now, ownerZone(t));
+    if (at >= f.endsAt) return gone('Tomorrow is too late for this.');
+    note(t, f, 'found', by, now);
+    this.#settleCard(t, f, 'dismissed', by);
+    const next = this.#change(t, f, {
+      state: 'found',
+      showsAt: at,
+      cardId: null,
+      toldAt: null,
+      stage: 'found',
+      worth: 0,
+    });
+    this.#say(t, next, 'found');
+    return next;
+  }
+  /** As it was before the last thing that the owner or code did to it. */
+  #undo(t: Tx, f: Find, by: By): Find {
+    const now = this.#h.clock.now();
+    const last = lastOf(t, f.id);
+    if (last === null || last.state !== f.state || f.state === 'told' || f.state === 'found')
+      return gone('there is nothing to take back');
+    if (now - last.at > UNDO_MS) return gone('this is too old to be taken back');
+    if (f.endsAt <= now) return gone('its time is over');
+    note(t, f, last.before, by, now);
+    const back = f.state === 'yes' || f.state === 'not_right' ? this.#withoutPrepared(t, f, by) : f;
+    const { closedBy: _, ...fields } = back.fields;
+    const next = this.#change(
+      t,
+      { ...back, state: last.before },
+      { state: last.before, overAt: null, fields },
+    );
+    this.#say(t, next, next.state);
+    return next;
+  }
+
+  /** Whatever was made for it goes in the same transaction. What the owner has sent or gone on with themself stays. */
+  #withoutPrepared(t: Tx, f: Find, by: By): Find {
+    const left = this.#withoutReminders(t, f, by);
+    for (const p of left.prepared)
+      if (p.kind === 'draft' && p.threadId !== undefined) takeBackDraft(t, this.#h, p.threadId);
+    const prepared = left.prepared
+      .filter((p) => p.kind === 'hold')
+      .map((p): Prepared =>
+        isKept(p) && p.hold !== undefined ? { ...p, hold: { ...p.hold, state: 'leaving' } } : p,
+      );
+    changeFind(t, f.id, { prepared });
+    return { ...left, prepared };
+  }
+  #withoutReminders(t: Tx, f: Find, by: By): Find {
+    const reminders = this.#h.optional('reminders');
+    for (const { slug, bot } of f.prepared)
+      if (slug !== undefined && bot !== undefined && reminders !== null) {
+        const isThere = t
+          .prepare('SELECT 1 AS n FROM automations WHERE bot = ? AND slug = ?')
+          .get([bot, slug]);
+        if (isThere !== undefined) reminders.remove(t, { bot, slug }, by.deviceId ?? null);
+      }
+    const prepared = f.prepared.filter((p) => p.kind !== 'reminder');
+    if (prepared.length !== f.prepared.length) changeFind(t, f.id, { prepared });
+    return { ...f, prepared };
+  }
+
+  #end(t: Tx, f: Find, state: 'closed' | 'ended' | 'not_right' | 'dismissed', by: By): Find {
+    const now = this.#h.clock.now();
+    note(t, f, state, by, now);
+    const left = by.who === 'code' ? this.#withoutReminders(t, f, by) : f;
+    const prepared = left.prepared.map((p): Prepared =>
+      isKept(p) && p.hold !== undefined ? { ...p, hold: { ...p.hold, state: 'leaving' } } : p,
+    );
+    const cardState = state === 'ended' ? 'expired' : state === 'dismissed' ? 'dismissed' : 'resolved';
+    const next = this.#change(t, left, { state, overAt: now, prepared, fields: left.fields });
+    this.#settleCard(t, next, cardState, by);
+    this.#say(t, next, state);
+    return next;
+  }
+  /** The row, and the card that shows it. */
+  #change(t: Tx, f: Find, change: Change): Find {
+    changeFind(t, f.id, change);
+    const next = readFind(t, f.id) ?? f;
+    if (next.cardId !== null && this.#isOpen(t, next.cardId))
+      t.updateCard(next.cardId, { body: cardOf(next, this.able(next.space)) });
+    return next;
+  }
+  #settleCard(
+    ...[t, f, state, by, stays]: [
+      Tx,
+      Find,
+      'resolved' | 'expired' | 'dismissed' | 'superseded',
+      By?,
+      boolean?,
+    ]
+  ): void {
+    // Something was prepared: the card stays, and shows what.
+    if (stays === true || f.cardId === null || !this.#isOpen(t, f.cardId)) return;
+    t.updateCard(f.cardId, state === 'resolved' ? { state, resolvedBy: by?.deviceId ?? null } : { state });
+  }
+  readonly #isOpen = (t: Tx, cardId: string): boolean =>
+    t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([cardId]) !== undefined;
+  readonly #threadOf = (r: Reader, cardId: string): string =>
+    String(r.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId])?.['thread_id'] ?? '');
+  /** Ids and a code alone: who hears of it reads the rest where it may. */
+  #say(t: Tx, { id, space, cardId }: Find, state: NoticedState): void {
+    const threadId = cardId === null ? '' : this.#threadOf(t, cardId);
+    t.append({
+      type: 'find.changed',
+      ...(threadId === '' ? {} : { threadId }),
+      payload: { findId: id, space, state },
+    });
+  }
+
+  /** What a worker has to do with the calendar: put a hold in, or take it out again. */
+  holds(r: Reader, now: number): { f: Find; p: Prepared; n: number }[] {
+    return findsWhere(r, 'prepared LIKE \'%"hold"%\'', []).flatMap((f) =>
+      f.prepared.flatMap((p, n) => {
+        const isLate = p.hold?.state === 'held' && p.hold.until <= now;
+        return p.hold?.state === 'wanted' || p.hold?.state === 'leaving' || isLate ? [{ f, p, n }] : [];
+      }),
+    );
+  }
+  /** What came of it. Nothing is written over a hold that the owner has let go meanwhile. */
+  setHold(
+    t: Tx,
+    id: string,
+    key: string,
+    to: Partial<NonNullable<Prepared['hold']>>,
+    text?: string,
+  ): boolean {
+    const f = readFind(t, id);
+    if (f?.prepared.some((p) => p.hold?.key === key) !== true) return false;
+    const prepared = f.prepared.map((p): Prepared => {
+      if (p.hold?.key !== key) return p;
+      const isLeaving = p.hold.state === 'leaving' && to.state === 'held';
+      const hold = { ...p.hold, ...to, ...(isLeaving ? { state: 'leaving' as const } : {}) };
+      return { ...p, hold, ...(text === undefined ? {} : { text }) };
+    });
+    this.#say(t, this.#change(t, f, { prepared }), f.state);
+    return true;
+  }
+}
+const isKept = ({ hold }: Prepared): boolean => hold?.state === 'wanted' || hold?.state === 'held';
+
+/** When to remind of it: a little before its day, and never in the past. */
+export function remindAt(f: Pick<Find, 'kind' | 'clock' | 'fields'>, now: number, zone: string): number {
+  const today = dayOf(now, zone).name;
+  const tomorrow = clockAt(plusDays(today, 1), MORNING, zone);
+  if (f.clock === null) return tomorrow;
+  const day = dayOf(f.clock, zone).name;
+  const before = { bill: 1, renewal: 1, expiry: 14, conflict: 1 }[f.kind as string] ?? 0;
+  const wanted = [plusDays(day, -before), day].map((d) => clockAt(d, MORNING, zone)).find((at) => at > now);
+  if (wanted !== undefined) return wanted;
+  return f.clock > now + HOUR || day === today ? now + HOUR : tomorrow;
+}
+/** This evening, or when that is near, tomorrow morning. */
+function nextMoment(now: number, zone: string): number {
+  const today = dayOf(now, zone).name;
+  const evening = clockAt(today, 18, zone);
+  return evening - now > 3 * HOUR ? evening : clockAt(plusDays(today, 1), MORNING, zone);
+}
+/** Whether somebody answered elsewhere was looked for, where that would make it wrong. */
+export const isReady = (f: Pick<Find, 'kind' | 'fields'>): boolean =>
+  (f.kind !== 'waits_for_you' && f.kind !== 'no_answer') || f.fields.checkedAt !== undefined;

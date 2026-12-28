@@ -1,6 +1,8 @@
-import type { BotRecord, CardRecord, MessageBlock } from '@xinu/proto';
+import type { BotRecord, CardRecord, MessageBlock, NoticedKind } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { ownerStopped } from '../../engine/links.ts';
+import { findOfCard } from '../../finders/rows.ts';
+import { NOTIFY } from '../../finders/worth.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
@@ -56,6 +58,21 @@ function faceOf(bot: BotRecord | undefined, showPicture = true): Pick<PushMessag
   return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
 }
 
+/** What a notice says of each kind, and no more (S2). */
+const NOTICED: Readonly<Record<NoticedKind, string>> = {
+  promise: 'Something you said you would do',
+  waits_for_you: 'Somebody waits for your answer',
+  no_answer: 'A question of yours has no answer yet',
+  bill: 'A bill is due soon',
+  renewal: 'Something renews soon',
+  delivery: 'A parcel is on its way',
+  birthday: 'A birthday',
+  expiry: 'Something runs out soon',
+  conflict: 'Two things are at the same time',
+  meeting: 'A meeting begins soon',
+  repeat: 'Something you do again and again',
+};
+
 function ofCard(
   card: CardRecord,
   bot: BotRecord | undefined,
@@ -90,6 +107,9 @@ function ofCard(
       return named(name, card.body.markdown);
     case 'digest':
       return named(name, card.body.title);
+    // A lock screen names nobody and no amount: the kind is enough to know whether to look.
+    case 'find':
+      return named(`${name} noticed something`, NOTICED[card.body.kind]);
     default:
       return { title: name, body: GENERIC };
   }
@@ -216,6 +236,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
     ...(isStopped ? { isStopped } : {}),
+    ...(card.kind === 'find' && (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY ? { isWorthIt: true } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
     asked: card.kind === 'approval' || run?.['source'] === 'owner',
   };
