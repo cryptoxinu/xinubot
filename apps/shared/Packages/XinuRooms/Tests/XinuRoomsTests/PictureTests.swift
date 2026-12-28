@@ -141,6 +141,36 @@ import XinuSync
     check(list(model(.speakers())), "rooms-speakers", size)
   }
 
+  /// At the largest size Radio and Bedroom each stand on a second line. Removing either
+  /// must take away the space between lines as well as the height of the button.
+  @Test(.enabled(if: Size.target == Size.touch, "the phone's largest text size"))
+  func wrappedSpeakerButtonsStandApart() {
+    func height(_ view: some View) -> CGFloat {
+      let renderer = ImageRenderer(
+        content: view.frame(width: 393 - 2 * Space.page).dynamicTypeSize(.accessibility5))
+      var height: CGFloat = 0
+      renderer.render { size, _ in height = size.height }
+      return height
+    }
+
+    func controls(_ house: SampleHouse) -> CGFloat {
+      let model = model(house)
+      let part = model.part(house.id("Kitchen speaker"))!
+      return height(SpeakerControls(model: model, part: part))
+    }
+
+    let house = SampleHouse.speakers()
+    let full = controls(house)
+    var noRadio = house
+    noRadio.change("Kitchen speaker") { $0.limits.plays = [.next, .together, .step] }
+    var noBedroom = house
+    noBedroom.change("Bedroom speaker") { $0.reach = .noAnswer }
+    let radio = height(Pill("Radio", .pale, id: "radio") {})
+    let bedroom = height(Pill("Bedroom", .pale, size: .small, id: "bedroom") {})
+    #expect(full - controls(noRadio) >= radio + Space.m - 1)
+    #expect(full - controls(noBedroom) >= bedroom + Space.m - 1)
+  }
+
   @Test(arguments: Self.sizes) func aSpeakerHeld(size: DynamicTypeSize) {
     let house = SampleHouse.speakers()
     let model = model(house)
