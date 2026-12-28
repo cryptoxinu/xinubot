@@ -18,7 +18,7 @@ import { requireSight } from '../store.ts';
 import { type Collection, textOf } from '../types.ts';
 import { changedWhat, heardIn, whatOf } from './ask.ts';
 import { stateOf } from './course.ts';
-import { periodOf, plusDays } from './days.ts';
+import { periodOf, plusDays, spanOn } from './days.ts';
 import {
   addAim,
   aimOfCard,
@@ -166,7 +166,8 @@ export class Aims {
       return this.#told(t, c, aim.n, by, AIM_DROPPED, droppedText(c, aim.what, today));
     }
     const what = changedWhat(t, c, this.#p.keepers, aim.what, a, { heard, today });
-    putWhat(t, aim.n, { what, before: aim.what, said: heard.id });
+    const before = { ...aim.what, said: aim.said, period: aim.period, told: aim.told };
+    putWhat(t, aim.n, { what, before, said: heard.id, period: spanOn(what, today).since, told: null });
     const text = setText(c, what, this.#state(t, c, what, today), today, aim.what);
     return this.#told(t, c, aim.n, by, AIM_SET, text);
   }
@@ -190,7 +191,10 @@ export class Aims {
     putCardOf(t, aim.n, null);
     if (code === AIM_DROPPED) putDropped(t, aim.n, null);
     else if (aim.before === null) deleteAim(t, aim.n);
-    else putWhat(t, aim.n, { what: aim.before, before: null, said: aim.said });
+    else {
+      const { said = aim.said, period, told = null, ...what } = aim.before;
+      putWhat(t, aim.n, { what, before: null, said, period: period ?? what.since, told });
+    }
   }
 
   /** Once a day. Of those that have fallen behind the owner hears one a day and space, that which is behind the most. */

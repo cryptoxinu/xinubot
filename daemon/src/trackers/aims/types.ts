@@ -32,7 +32,8 @@ export interface Aim {
   space: string;
   collection: string;
   what: What;
-  before: What | null;
+  /** Earlier backups held only What, without its message or notice state. */
+  before: (What & { said?: string; period?: string; told?: Told | null }) | null;
   period: string;
   told: Told | null;
   cardId: string | null;

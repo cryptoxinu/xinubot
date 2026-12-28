@@ -1,11 +1,11 @@
 import type { Reader } from '../../engine/rows.ts';
 import type { Row, Tx } from '../../store/index.ts';
-import type { Aim, Told, What } from './types.ts';
+import type { Aim, Told } from './types.ts';
 
 const aimOf = (x: Row): Aim => ({
   ...{ n: Number(x['n']), space: String(x['space']), collection: String(x['collection']) },
   what: JSON.parse(String(x['what'])) as What,
-  before: typeof x['before'] === 'string' ? (JSON.parse(x['before']) as What) : null,
+  before: typeof x['before'] === 'string' ? (JSON.parse(x['before']) as Aim['before']) : null,
   ...{ period: String(x['period']), told: x['told'] === null ? null : (String(x['told']) as Told) },
   cardId: typeof x['card_id'] === 'string' ? x['card_id'] : null,
   ...{ said: String(x['said']), bot: String(x['bot']), createdAt: Number(x['created_at']) },
@@ -42,13 +42,17 @@ export function addAim(
     .get([a.space, a.collection, JSON.stringify(a.what), a.what.since, a.said, a.bot, a.createdAt]);
   return Number(row?.['n']);
 }
-/** The aim is another one from now on, so nothing was told of it yet. */
-export const putWhat = (t: Tx, n: number, w: { what: What; before: What | null; said: string }): void =>
+/** A change begins a new course. Undo puts the earlier one back, including what was told of it. */
+export const putWhat = (
+  t: Tx,
+  n: number,
+  w: Pick<Aim, 'what' | 'before' | 'said' | 'period' | 'told'>,
+): void =>
   void t
-    .prepare('UPDATE aims SET what = ?, before = ?, said = ?, period = ?, told = NULL WHERE n = ?')
+    .prepare('UPDATE aims SET what = ?, before = ?, said = ?, period = ?, told = ? WHERE n = ?')
     .run([
       ...[JSON.stringify(w.what), w.before === null ? null : JSON.stringify(w.before), w.said],
-      ...[w.what.since, n],
+      ...[w.period, w.told, n],
     ]);
 export const putCardOf = (t: Tx, n: number, cardId: string | null): void =>
   void t.prepare('UPDATE aims SET card_id = ? WHERE n = ?').run([cardId, n]);

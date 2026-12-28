@@ -49,5 +49,8 @@ test('daemon.aims: after restore, Undo brings back the first message and its pur
   await until('the first message is gone', () => d.rows(done, String(tombstoneId)).length === 1);
   assert.deepEqual(d.rows('SELECT n FROM aims'), []);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE body ->> 'code' = 'aim_set'"), []);
-  assert.deepEqual(restored.map((row) => [row['said'], row['goal']]), [[first, 20]]);
+  assert.deepEqual(
+    restored.map((row) => [row['said'], row['goal']]),
+    [[first, 20]],
+  );
 });

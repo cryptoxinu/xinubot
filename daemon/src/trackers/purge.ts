@@ -122,6 +122,7 @@ export const trackerRows: RowPlace[] = [
     ...{ name: 'aims.what aims.before', table: 'aims', kind: KIND, ids: 'aim:', key: 'x.n' },
     ...{ at: 'x.created_at', title: "'An aim'", shows: "''" },
     goes: `SELECT 'aim:' || a.n AS ref FROM aims a WHERE a.said IN ${REFS}
+             OR a.before ->> '$.said' IN ${REFS}
              OR 'col:' || a.space || '/' || a.collection IN ${REFS}`,
     remove: 'DELETE FROM aims WHERE n = :key',
   },
