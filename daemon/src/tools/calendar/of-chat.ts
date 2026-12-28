@@ -5,6 +5,7 @@ import { isLike } from '../../connectors/calendar/like.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import type { Aim } from './change.ts';
+import { kindOf } from './number.ts';
 import { wholeOf } from './outcome.ts';
 import { eventFacts } from './words.ts';
 
@@ -18,24 +19,38 @@ export const chatLabels = (a: Account): Labels => ({
   privateSources: [a.id],
 });
 
+// A service can change fields that the call left alone. Undo just the requested changes in the answer and compare
+// the result with the last version this chat wrote. The receipt needs no copy of the notes or guest addresses.
+function contentsOf(e: CalendarEvent, zone: string, before: Aim['before'] = null): string {
+  const attendees = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
+  return kindOf(e.accountId, e.calendarId, { ...e, attendees, ...before }, zone);
+}
+
 /** What the receipt keeps of such an event: this very version of it holds nothing but what the chat has written. */
-export const markOf = (made: CalendarEvent): JsonObject => ({ version: made.version, ofChat: true });
+export const markOf = (made: CalendarEvent, zone: string): JsonObject => ({
+  version: made.version,
+  ofChat: true,
+  contents: contentsOf(made, zone),
+});
 
 /** Whether this chat has made, or last changed, exactly the version that was looked at, and nobody has put anything into it. */
-export function isOfChat(r: Reader, aim: Aim, o: { threadId: string; binding: number }): boolean {
+export function isOfChat(
+  r: Reader,
+  aim: Aim,
+  o: { threadId: string; binding: number; zone: string; made: CalendarEvent | null },
+): boolean {
   // A series has versions for each of its days, and the one here says nothing of the others.
   if (aim.eventId === null || aim.version === null || aim.version === '' || aim.scope !== null) return false;
-  return (
-    r
-      .prepare(
-        `SELECT 1 FROM actions a JOIN runs u ON u.id = a.run_id
-         WHERE u.thread_id = ? AND a.tool = 'calendar' AND a.account = ? AND a.binding = ? AND a.state = 'confirmed'
-           AND json_extract(a.receipt, '$.ref.event') = ? AND json_extract(a.receipt, '$.ref.version') = ?
-           AND json_extract(a.receipt, '$.ref.ofChat') = 1 LIMIT 1`,
-      )
-      .get([o.threadId, aim.account, o.binding, eventId(aim.calendarId, aim.eventId), aim.version]) !==
-    undefined
-  );
+  const row = r
+    .prepare(
+      `SELECT json_extract(a.receipt, '$.ref.contents') AS contents FROM actions a JOIN runs u ON u.id = a.run_id
+       WHERE u.thread_id = ? AND a.tool = 'calendar' AND a.account = ? AND a.binding = ? AND a.state = 'confirmed'
+         AND json_extract(a.receipt, '$.ref.event') = ? AND json_extract(a.receipt, '$.ref.version') = ?
+         AND json_extract(a.receipt, '$.ref.ofChat') = 1 LIMIT 1`,
+    )
+    .get([o.threadId, aim.account, o.binding, eventId(aim.calendarId, aim.eventId), aim.version]);
+  if (row === undefined) return false;
+  return o.made === null || row['contents'] === contentsOf(o.made, o.zone, aim.before);
 }
 
 /**

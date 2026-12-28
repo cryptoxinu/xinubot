@@ -147,8 +147,10 @@ export function calendarTool(p: CalendarParts): Tool {
         labels: labelsOf(aim, a),
       };
       const canUndo = left !== null && p.undo.offer(t, aim, left, o);
-      const isBefore = isOfChat(t, aim, { threadId: ctx.threadId, binding: under.binding });
       const { made } = done;
+      const isBefore = isOfChat(t, aim, {
+        ...{ threadId: ctx.threadId, binding: under.binding, zone: p.calendar.zone(), made },
+      });
       const isOurs =
         made === null
           ? aim.act === 'delete' && isBefore
@@ -236,7 +238,7 @@ export function calendarTool(p: CalendarParts): Tool {
       ...{ level: made === null ? 'submitted' : 'read_back', at },
       ref: {
         ...{ account: a.id, event: made === null ? (aim.eventId ?? '') : made.id },
-        ...(made === null || named === null ? {} : markOf(made)),
+        ...(made === null || named === null ? {} : markOf(made, zone)),
         ...(answered === undefined ? {} : { start: { ...answered.event.start } }),
       },
     };
