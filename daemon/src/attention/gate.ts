@@ -1,6 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
-import { WHO_WRITES } from '../gateway/asked.ts';
+import { canBeExempt, isExempt } from '../gateway/push/gate.ts';
 import type {
   AttentionChannel,
   AttentionItem,
@@ -28,21 +28,15 @@ export interface Work {
   isMorningNear(r: Reader): boolean;
 }
 
-/** What the owner waits for, or has to know at once: no quiet hour, no cap and no automation holds it back (rule 26). */
-const ALWAYS: Readonly<Record<string, true | ((r: Reader, i: AttentionItem) => boolean)>> = {
-  ...{ approval: true, challenge: true, sign_in: true, device: true },
-  // Somebody waits to hear from the owner whether a person writes to them, and no bot answers it.
-  question: (_, i) => i.class === WHO_WRITES,
-  draft: (r, i) =>
-    r
-      .prepare(
-        `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
-         WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
-      )
-      .get([i.id]) !== undefined,
-};
-/** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
-const NEVER_EXEMPT = new Set(['outcome_not_done']);
+/** A draft that its work waits for is one of those that nothing holds back (rule 26). */
+const isAwaitedDraft = (r: Reader, i: AttentionItem): boolean =>
+  i.kind === 'draft' &&
+  r
+    .prepare(
+      `SELECT 1 AS n FROM cards c JOIN runs r ON r.id = c.run_id
+       WHERE c.id = ? AND r.state = 'needs_owner' AND r.needs = 'draft_review'`,
+    )
+    .get([i.id]) !== undefined;
 const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
   ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
 };
@@ -61,15 +55,10 @@ export function ownerGate(o: {
       const send: GateAnswer = { as: 'send', level: wanted };
       const before = o.decisions.last(r, item.id);
       const behind = o.work.behind(r, item);
-      const always = ALWAYS[item.kind];
-      const isExempt =
-        !NEVER_EXEMPT.has(item.class ?? '') &&
-        // The bell of a safety notice rings at any hour. Which those are says whoever asks.
-        ((item.kind === 'notice' && wanted === 'time_sensitive') ||
-          behind?.isTheirs === true ||
-          item.asked ||
-          (typeof always === 'function' ? always(r, item) : always === true));
-      if (isExempt) {
+      if (
+        isExempt(item, wanted) ||
+        (canBeExempt(item) && (behind?.isTheirs === true || isAwaitedDraft(r, item)))
+      ) {
         if (before?.channel !== asked) say(asked, 'exempt');
         return send;
       }

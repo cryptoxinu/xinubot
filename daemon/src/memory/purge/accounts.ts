@@ -48,6 +48,7 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // Its lines and what it proves go with the form.
   errands: NAMES,
+  calls: NAMES,
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
@@ -56,6 +57,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
+  // So can the words that a bot had a picture made with.
+  made_pictures: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
@@ -83,7 +86,9 @@ export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
   ...['invited_starts', 'open_invitations', 'online_reads'],
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
-  ...['plan_leaves', 'plan_turns'],
+  // A wait names only the sign-in it waits for: with it gone the wait is void, so `endLeavesForPurge` deletes the row and
+  // the waiting run falls to its chain.
+  ...['plan_leaves', 'plan_turns', 'plan_waits'],
   // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
   ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];

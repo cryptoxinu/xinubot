@@ -129,15 +129,19 @@ import XinuStore
   }
 
   @Test func anEmptyBatteryIsSaidInPlainWords() {
+    let (inside, box) = (HostLowPower(percent: 9), HostLowPower(percent: 9, source: .ups))
     #expect(
-      LinkWords.emptied(.paused, at: 9)?.title == "The battery of your Mac is nearly empty")
+      LinkWords.emptied(.paused, by: inside)?.title == "The battery of your Mac is nearly empty")
+    #expect(LinkWords.emptied(.paused, by: box)?.title == "The UPS of your Mac is nearly empty")
     for link in [LinkState.hostSilent(now), .daemonDown, .unreachable] {
       #expect(
-        LinkWords.emptied(link, at: 9)?.title == "The battery of your Mac is probably empty")
-      #expect(LinkWords.emptied(link, at: nil) == nil)
+        LinkWords.emptied(link, by: inside)?.title == "The battery of your Mac is probably empty")
+      #expect(LinkWords.emptied(link, by: box)?.title == "The UPS of your Mac is probably empty")
+      #expect(LinkWords.emptied(link, by: nil) == nil)
     }
     for link in [LinkState.live, .noInternet, .connecting] {
-      #expect(LinkWords.emptied(link, at: 9) == nil)
+      #expect(LinkWords.emptied(link, by: inside) == nil)
+      #expect(LinkWords.emptied(link, by: box) == nil)
     }
   }
 

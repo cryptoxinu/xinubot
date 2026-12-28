@@ -168,7 +168,7 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, restart, device, mandate, takeover, export
+  case release, rollback, restart, device, mandate, takeover, export, call
   case approvalSeries = "approval_series"
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
@@ -176,6 +176,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case vaultChoice = "vault_choice"
   case vaultDevice = "vault_device"
   case vaultRekey = "vault_rekey"
+  case vaultShow = "vault_show"
   case linkRelay = "link_relay"
   case siteFill = "site_fill"
 }

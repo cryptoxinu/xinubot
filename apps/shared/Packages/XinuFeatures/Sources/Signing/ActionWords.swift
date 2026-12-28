@@ -271,7 +271,7 @@ enum ActionWords {
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }
     let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
-      target[key].flatMap { time(key, $0) ?? answered(key, $0) ?? value($0) }
+      target[key].flatMap { time(key, $0) ?? answered(key, $0) ?? site(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
@@ -290,6 +290,11 @@ enum ActionWords {
       case .string(let author)? = fields["author"], case .string(let post)? = fields["postId"]
     else { return nil }
     return author.isEmpty ? "the post \(post)" : "@\(author), the post \(post)"
+  }
+  /// The website of an act by its name.
+  private static func site(_ key: String, _ value: JSONValue) -> String? {
+    guard key == "origin", case .string(let origin) = value, !origin.isEmpty else { return nil }
+    return PlainPlace.site(origin)
   }
 
   /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.

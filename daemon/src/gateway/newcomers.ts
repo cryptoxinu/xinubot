@@ -14,9 +14,11 @@ import type { CallContext } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import { type Device, type Devices, ENDED_BEFORE, LEDGER } from './devices.ts';
 import { CALLED, isHeld, requireTheirs, sayFirst } from './held.ts';
+import { PARTS } from '../parts.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { whatItDid } from './named.ts';
 import { openFirst } from './open-thread.ts';
+import type { Disowned } from './ports.ts';
 import { ASIDE, type Changing, type Deed, wayOf } from './under-question.ts';
 import { insideQuotes } from '../policy/outside-name.ts';
 
@@ -37,6 +39,16 @@ export const quoted = (name: string): string =>
     .slice(0, NAME_LENGTH)
     .join('')
     .trim()}”`;
+
+/** A tap that parts have still to do theirs of. `head`: the first line of its card. */
+type Owed = Disowned & { parts: string[]; head: string; shownTo: string[] };
+const NOT_YET = 'Not looked at yet: ';
+const ownersNames = (parts: readonly string[]): string => parts.map((p) => PARTS[p] ?? p).join(', ');
+/** What could not be looked at, on a line of its own that goes once it was. */
+const notYet = (parts: readonly string[]): string[] =>
+  parts.length === 0
+    ? []
+    : [`${NOT_YET}${ownersNames(parts)}. That is off now, and is looked at before it works again.`];
 
 /**
  * Shows each new device to the owner: a notice for the devices that were there before it, with "This was not me" (R-333).
@@ -369,7 +381,11 @@ export class Newcomers {
     const deeds = deedsOf(t, strangers);
     const name = this.#devices.find(t, id)?.name ?? '';
     const gone = this.#devices.disownIn(t, strangers, by, deeds);
-    const taken = [...gone.lines, ...whatItDid(t, gone, this.#h().store.ownerState({ after: 0 }))];
+    const taken = [
+      ...gone.lines,
+      ...whatItDid(t, gone, this.#h().store.ownerState({ after: 0 })),
+      ...notYet(gone.owes),
+    ];
     strangers.forEach((s) => forgetDeeds(t, s));
     // Of one that had gone before, the question still stood.
     this.#drop(t, (n) => n.code === ENROLLED && strangers.includes(n.device.id));
@@ -379,11 +395,81 @@ export class Newcomers {
         : ` So ${strangers.length === 2 ? 'is one device' : `are ${strangers.length - 1} devices`} that came in through it.`;
     // After a restore none of them is there, and the next one that is paired reads it.
     const readers = shownTo.filter((s) => by === LEDGER || this.#devices.find(t, s)?.revoked === false);
+    const head = `${quoted(name)} is out.${others}`;
+    if (gone.owes.length > 0) {
+      const { devices, runs } = gone;
+      const more: Owed = { ...{ devices, runs, by, deeds }, parts: gone.owes, head, shownTo: readers };
+      this.#oweTakingBack(t, [...this.#owedTakingBack(t), more]);
+    }
     if (taken.length > 0 && (by === LEDGER || readers.length > 0))
-      this.#ask(t, {
-        ...{ code: ENDED, text: [`${quoted(name)} is out.${others}`, ...taken].join('\n'), actions: ['ack'] },
-        device: { id, shownTo: readers },
+      this.#tellEnded(t, head, taken, id, readers);
+  }
+
+  #tellEnded(t: Tx, head: string, lines: readonly string[], id: string, shownTo: string[]): void {
+    this.#ask(t, {
+      ...{ code: ENDED, text: [head, ...lines].join('\n'), actions: ['ack'] },
+      device: { id, shownTo },
+    });
+  }
+
+  /**
+   * At a start, before any part works: whichever was missing when the owner said "This was not me" does its own now, and
+   * the card says what that was (R-665). One that fails has it still to do, and the card goes on saying so.
+   */
+  payTakingBack(t: Tx): void {
+    const all = this.#owedTakingBack(t);
+    if (all.length === 0) return;
+    const there = this.#devices.takers();
+    const left = all.flatMap((o) => {
+      const lines: string[] = [];
+      const done = o.parts.filter((part) => {
+        if (!there.includes(part)) return false;
+        try {
+          lines.push(...t.savepoint(() => this.#devices.takeBackBy(t, part, o)));
+          return true;
+        } catch (e) {
+          this.#h().log.error('gateway.take_back', e, { module: part });
+          return false;
+        }
       });
+      const parts = o.parts.filter((part) => !done.includes(part));
+      if (done.length > 0) this.#complete(t, o, { lines, done, parts });
+      return parts.length === 0 ? [] : [{ ...o, parts }];
+    });
+    this.#oweTakingBack(t, left);
+  }
+
+  /** On the card of the tap while it stands. One that the owner has put away stays so, and what was found gets its own. */
+  #complete(t: Tx, o: Owed, now: { lines: string[]; done: string[]; parts: string[] }): void {
+    const [id = ''] = o.devices;
+    const found =
+      now.lines.length > 0
+        ? now.lines
+        : [`Looked at since, with nothing to take back: ${ownersNames(now.done)}.`];
+    const isIt = (n: Notice): boolean => n.code === ENDED && n.device.id === id;
+    const whole = (n: Notice): Notice => {
+      const was = n.text.split('\n').filter((l) => !l.startsWith(NOT_YET));
+      return { ...n, text: [...was, ...found, ...notYet(now.parts)].join('\n') };
+    };
+    const card = openNotices(t, [ENDED]).findLast((c) => isIt(c.notice));
+    if (card !== undefined) return void t.updateCard(card.id, { body: whole(card.notice) });
+    const owed = this.#owed(t);
+    if (owed.some(isIt))
+      return this.#owe(
+        t,
+        owed.map((n) => (isIt(n) ? whole(n) : n)),
+      );
+    const readers = o.shownTo.filter((s) => o.by === LEDGER || this.#devices.find(t, s)?.revoked === false);
+    if (now.lines.length > 0 && (o.by === LEDGER || readers.length > 0))
+      this.#tellEnded(t, o.head, [...now.lines, ...notYet(now.parts)], id, readers);
+  }
+
+  #owedTakingBack(r: Reader): Owed[] {
+    return readMeta<Json[]>(r, 'take_back_owed', []) as unknown as Owed[];
+  }
+  #oweTakingBack(t: Tx, all: readonly Owed[]): void {
+    if (all.length === 0) return void t.prepare("DELETE FROM meta WHERE key = 'take_back_owed'").run();
+    writeMeta(t, 'take_back_owed', all as unknown as Json, this.#h().clock.now());
   }
 
   /** What was taken back, told in other words: on each card, also one that has its answer, and on what is still owed. */

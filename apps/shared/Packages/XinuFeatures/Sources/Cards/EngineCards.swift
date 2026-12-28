@@ -51,6 +51,8 @@ public enum SignInModule: CardModule {
   /// A connection is signed in from here (`SignInPart`). One without a name is the plan of a company of models, whose
   /// sheet does all of it.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
+    // Its buttons need the id of the card (`SignInPart`).
+    if model.of == .site { return [] }
     let sheet = SignInsSurface.route(to: model.accountId)
     let again = CardAction(
       id: "sign_in", title: "Sign in again", style: .main,
@@ -61,7 +63,9 @@ public enum SignInModule: CardModule {
   }
 
   @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
-    if let name = model.name {
+    if let site = model.site, model.of == .site {
+      SiteRow(site: site, reason: model.reason)
+    } else if let name = model.name {
       HStack(alignment: .top, spacing: Space.m) {
         VaultFace(service: name)
         VStack(alignment: .leading, spacing: Space.hair) {
@@ -381,19 +385,11 @@ public enum NoticeModule: CardModule {
       }
       // More money is given with a signature and in no other way.
       if action == .raise, let raise = model.raise {
-        return CardAction(
-          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
-          style: .main,
-          effect: .sign(
-            .owner(
-              .limit(
-                OwnerLimit(
-                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
-                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+        return Self.raising(raise, id: action.rawValue)
       }
       let title: LocalizedStringResource? =
         switch action {
-        case .ack: "OK"
+        case .ack: "Got it"
         case .undo: "Undo"
         case .undoAll: "Undo all"
         case .keep: "Keep"
@@ -429,6 +425,25 @@ public enum NoticeModule: CardModule {
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }
+  }
+
+  /// One tap signs all that stands in the way of the work. The button names one amount, and the sheet each of several.
+  private static func raising(_ raise: NoticeRaise, id: String) -> CardAction {
+    func limit(_ name: String, _ run: RunId?, _ ceiling: Int) -> OwnerLimit {
+      OwnerLimit(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: name, runId: run,
+        ceilingMicro: ceiling)
+    }
+    let first = limit(raise.limit.rawValue, raise.runId, raise.ceilingMicro)
+    guard let also = raise.also, !also.isEmpty else {
+      return CardAction(
+        id: id, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))", style: .main,
+        effect: .sign(.owner(.limit(first))))
+    }
+    return CardAction(
+      id: id, title: also.count == 1 ? "Raise both" : "Raise all", style: .main,
+      effect: .sign(
+        .limits([first] + also.map { limit($0.limit.rawValue, $0.runId, $0.ceilingMicro) })))
   }
 
   /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.
@@ -468,6 +483,7 @@ public enum NoticeModule: CardModule {
     // The notice stays open until that page has done its work.
     case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .unknown: return nil
     }
   }

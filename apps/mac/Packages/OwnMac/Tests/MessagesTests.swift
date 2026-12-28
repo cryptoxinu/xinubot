@@ -70,7 +70,21 @@ import Testing
     ] { #expect(word(line(bad)) == nil, "\(bad)") }
   }
 
-  @Test func aLineOfTheGuestIsReadAsSixThingsOrNotAtAll() {
+  @Test func theValueForThePortOfTheViewIsOneOrTheLineIsNone() {
+    let value = DeskValue.new()
+    #expect(DeskValue.isOne(value) && value != DeskValue.new())
+    func line(_ value: String) -> String {
+      #"{"helper":"1","os":"27.0","signed_in":true,"desktop":true,"now":1,"desk":\#(value)}"#
+    }
+    #expect(word(line("\"\(value)\""))?.desk == value)
+    for bad in [
+      "\"\"", "7", "\"\(value.dropLast())\"", "\"\(value)0\"", "\"\(value.dropLast())G\"",
+    ] {
+      #expect(word(line(bad)) == nil, "\(bad)")
+    }
+  }
+
+  @Test func aLineOfTheGuestIsReadAsSevenThingsOrNotAtAll() {
     let good =
       #"{"helper":"1.2","os":"27.0.1","signed_in":true,"desktop":false,"now":7,"more":"x"}"#
     #expect(
@@ -131,8 +145,8 @@ import Testing
       .wake(attempt: 3, proxy: nil),
       .wake(attempt: 3, proxy: ProxyCredential(username: "u", password: "p")), .look,
       .make(
-        attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2), kit: "/x/kit.cdr",
-        login: .new()),
+        attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2),
+        diskBytes: 53_687_091_200, kit: "/x/kit.cdr", login: .new()),
       .desk(
         attempt: 3, number: 1,
         ask: .show(ScreenLook(number: 2, maxEdge: 1280, fps: 7.5, kbps: 900))),

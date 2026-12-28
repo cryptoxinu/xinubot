@@ -13,6 +13,8 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** What parts that were missing have still to take back of devices that were never the owner's (R-665). */
+  | 'take_back_owed'
   /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
   | `alarm_command:${string}`
   | `alarms_said:${string}`

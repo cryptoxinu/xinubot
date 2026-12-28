@@ -41,7 +41,7 @@ struct SpeakerControls: View {
   // MARK: What it does
 
   private var acts: some View {
-    Sentence(gap: Space.s, alignment: .center) {
+    Sentence(gap: Space.s, between: Space.s, alignment: .center) {
       if let flip = part.flip { act(flip, .main, id: "part.flip") }
       // A station has no next title.
       if part.plays(.next), !part.isRadio { act(Self.next, .pale, id: "speaker.next") }
@@ -69,7 +69,7 @@ struct SpeakerControls: View {
     VStack(spacing: Space.s) {
       Text("Plays together with").font(Letters.second).foregroundStyle(Tint.text2)
         .accessibilityAddTraits(.isHeader)
-      Sentence(gap: Space.s, alignment: .center) {
+      Sentence(gap: Space.s, between: Space.s, alignment: .center) {
         ForEach(others, id: \.id) { other in
           let isWith = model.plays(other, with: part)
           Pill(.pale, size: .small, id: "speaker.with.\(other.name)") {

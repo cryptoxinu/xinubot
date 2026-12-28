@@ -240,6 +240,8 @@ public enum SigningRequest: Sendable {
   case mandate([VerifiedOffer])
   /// One form, with every line that would be typed into it.
   case errand(VerifiedErrand)
+  /// One call to a business. One signature, one dialling.
+  case call(VerifiedCall)
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.

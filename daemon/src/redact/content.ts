@@ -49,6 +49,10 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['tested', 'changes', 'overlaps'],
   // Of a post on X: whom it answers or names, where its links lead, and what the card says of it.
   ...['author', 'cashtags', 'description', 'follow', 'host', 'says'],
+  // The folder that a bot looks for in the Notes, by the name that the owner or the bot has said.
+  'within',
+  // Of a call to a business: whom, what is said and agreed to there, and where the owner is reached.
+  ...['asks', 'business', 'callback', 'mayAgree', 'number', 'opening', 'ordered', 'page', 'tells'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -101,10 +105,14 @@ export const FORM: ReadonlySet<string> = new Set([
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
+  // The ids of what the owner has signed for in the Notes. Their names never stand in the question.
+  ...['accounts', 'folders'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
   // The numbers of posts on X, and the action before one in a series.
   ...['edits', 'follows', 'like', 'postId'],
+  // Of a call to a business: its ids, and the name of a time zone.
+  ...['accountId', 'actionId', 'zone'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

@@ -29,9 +29,8 @@ const ROWS: Row[] = [
   ...both({ name: 'memory', code: 'unsupported', facts: { hostMemoryMb: 16 * 1024 } }),
   ...both({ name: 'volume', code: 'unsupported', facts: { place: 'closed' } }),
   ...both({ name: 'volume', code: 'unsupported', facts: { place: 'not_made' } }),
-  ...both({ name: 'os', code: 'unsupported', facts: { hostOs: '26.4' } }),
   ...both({ name: 'os', code: 'unsupported', facts: { imageOs: null, guestOs: null } }),
-  ...both({ name: 'os', code: 'unsupported', facts: { imageOs: 'new', guestOs: 'new' } }),
+  { op: 'start', name: 'os', code: 'unsupported', facts: { guestOs: '28.0', guestFits: false } },
   ...both({
     ...{ name: 'room', code: 'host_busy' },
     grants: { room: { ok: false, code: 'host_busy', why: 'its memory is short' } },
@@ -113,11 +112,21 @@ test('precheck_table: two faults are both named, and what only looks is known be
   assert.ok(looked.checks.every((c) => c.name !== 'room' && c.name !== 'link'));
 });
 
-test('precheck_table: a guest one step older than its host starts, a newer one does not', () => {
-  const os = (guestOs: string, hostOs: string): boolean =>
-    standingChecks('start', readyFacts({ guestOs, hostOs })).ok;
-  assert.ok(os('26.9', '27.0') && os('27', '27.0') && os('27.0.1', '27.1') && os('27.9', '27.10'));
-  assert.ok(!os('27.0.1', '27.0') && !os('28.0', '27.5') && !os('27.10', '27.9'));
+test('precheck_table: Apple decides which macOS runs here, also one that is newer than this Mac', () => {
+  const newer = { hostOs: '27.0', imageOs: '27.3.1' };
+  assert.ok(standingChecks('create', factsFor('create', newer)).ok);
+  assert.ok(standingChecks('start', readyFacts({ ...newer, guestOs: '27.3.1' })).ok);
+  // One that updated itself, and that Xinu Host does not let start.
+  const over = standingChecks('start', readyFacts({ ...newer, guestOs: '27.4', guestFits: false }));
+  assert.deepEqual(
+    over.checks.filter((c) => !c.ok),
+    [
+      {
+        ...{ name: 'os', ok: false, code: 'unsupported', have: 'macOS 27.4 in the guest' },
+        need: 'at most macOS 27.0, as on this Mac, or the one it was made with',
+      },
+    ],
+  );
 });
 
 test('precheck_table: the owner reads sizes that never look like enough when they are not', () => {

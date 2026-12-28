@@ -15,6 +15,8 @@ export const UNITS: readonly UnitName[] = [
   ...(['search_call', 'x_post', 'image', 'second'] as const),
   ...(['x_own_read', 'x_read', 'x_user_read', 'x_post_create', 'x_post_create_link'] as const),
   ...(['x_reply_called', 'x_media', 'x_media_note', 'x_delete'] as const),
+  // Of a phone service (L97).
+  ...(['call_minute', 'number_lookup'] as const),
 ];
 
 type Micro = number | null;
@@ -35,6 +37,11 @@ export interface PriceSet extends Rates {
   steps: Step[];
   /** Units whose price is an "up to about X" that the owner accepted, or a cap that the service enforces. */
   upTo: UnitName[];
+  /**
+   * Of a model that makes pictures: what a million of the tokens costs that were words. The other rates are those of
+   * pictures, which are dearer, so what is held for a request is never too little.
+   */
+  words?: { input: Micro; output: Micro };
 }
 export interface PriceRow extends PriceSet {
   provider: string;
@@ -63,7 +70,7 @@ export const NO_PRICE: PriceSet = {
 const toRow = (r: Row): PriceRow => {
   const n = (c: string): Micro => (r[c] === null ? null : Number(r[c]));
   const tiers = JSON.parse(String(r['tiers'] ?? '{}')) as Partial<
-    Pick<PriceSet, 'steps' | 'upTo' | 'writeLong'>
+    Pick<PriceSet, 'steps' | 'upTo' | 'writeLong' | 'words'>
   >;
   return {
     ...{ provider: String(r['provider']), model: String(r['model']), version: Number(r['version']) },
@@ -74,6 +81,7 @@ const toRow = (r: Row): PriceRow => {
     checkedAt: r['source'] === 'owner' ? null : Number(r['checked_at'] ?? r['created_at']),
     units: JSON.parse(String(r['unit_prices'] ?? '{}')) as PriceSet['units'],
     ...{ steps: tiers.steps ?? [], upTo: tiers.upTo ?? [] },
+    ...(tiers.words === undefined ? {} : { words: tiers.words }),
   };
 };
 type Ttl = ModelRequest['cacheTtl'];
@@ -93,7 +101,7 @@ const termsOf = (r: PriceRow | null): string => JSON.stringify({ ...r, checkedAt
 /** A price put together from two rows is named by both: the owner's version times this, and the catalogue's. */
 export const JOINED = 1_000_000;
 const priceOf = (r: PriceRow): string =>
-  JSON.stringify([r.input, r.cached, r.write, r.writeLong, r.output, r.units, r.steps, r.upTo]);
+  JSON.stringify([r.input, r.cached, r.write, r.writeLong, r.output, r.units, r.steps, r.upTo, r.words]);
 
 /** The rates with nothing left open: a cached token at worst costs a fresh one, a written one twice that. */
 function filled(r: Rates): {
@@ -116,6 +124,11 @@ const checked = (c: Cost): Cost => {
   if (Number.isSafeInteger(c.micro) && c.micro >= 0) return c;
   throw new XinuError('price_unknown', 'the cost cannot be worked out');
 };
+/** The tokens that were words, where words have a price of their own. */
+const wordsIn = (r: PriceSet, u: TokenUsage): { input: number; output: number } => ({
+  input: (r.words?.input ?? null) === null ? 0 : Math.min(u.input, u.words?.input ?? 0),
+  output: (r.words?.output ?? null) === null ? 0 : Math.min(u.output, u.words?.output ?? 0),
+});
 const usable = (v: Micro): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 export class PriceBook implements Prices {
@@ -268,11 +281,14 @@ export class PriceBook implements Prices {
       // Where writes have a price and were not counted, any of the fresh input may have been one.
       const unseen = u.unreported?.includes('cacheWrite') === true && rates.write !== null && write > f.input;
       estimated ||= unseen && u.input > 0;
+      const said = wordsIn(r, u);
       micro +=
-        part(u.input, unseen ? write : f.input) +
+        part(u.input - said.input, unseen ? write : f.input) +
+        part(said.input, r.words?.input ?? 0) +
         part(u.cachedRead, f.cached) +
         part(u.cacheWrite, write) +
-        part(u.output, f.output);
+        part(u.output - said.output, f.output) +
+        part(said.output, r.words?.output ?? 0);
     }
     return checked({ micro, priceVersion: r.version, estimated });
   }
@@ -303,7 +319,7 @@ export class PriceBook implements Prices {
         ]);
       return;
     }
-    const { steps, upTo, writeLong } = set;
+    const { steps, upTo, writeLong, words } = set;
     t.prepare(
       `INSERT INTO prices (provider, model, version, source, input_micro_per_m, cached_micro_per_m,
          cache_write_micro_per_m, output_micro_per_m, unit_prices, tiers, valid_from, endpoint, checked_at,
@@ -311,7 +327,7 @@ export class PriceBook implements Prices {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[p.provider, p.model, version, p.source, set.input, set.cached, set.write, set.output],
-      ...[JSON.stringify(set.units), JSON.stringify({ steps, upTo, writeLong })],
+      ...[JSON.stringify(set.units), JSON.stringify({ steps, upTo, writeLong, words })],
       ...[p.validFrom, endpoint, checkedAt, this.#clock.now()],
     ]);
   }
@@ -348,7 +364,11 @@ function cleaned(p: PriceSet): PriceSet {
   // Half a price is none: the missing half would be charged as nothing. The same goes for a step.
   const whole = [r, ...steps].every((x) => x.input !== null && x.output !== null);
   const units = Object.fromEntries(Object.entries(p.units).filter(([, v]) => usable(v)));
-  return { ...(whole ? r : NO_PRICE), units, steps: whole ? steps : [], upTo: p.upTo };
+  const { words, ...own } = whole ? r : NO_PRICE;
+  return {
+    ...{ ...own, units, steps: whole ? steps : [], upTo: p.upTo },
+    ...(words === undefined ? {} : { words: { input: rate(words.input), output: rate(words.output) } }),
+  };
 }
 
 /** What `POST /prices` takes. Prices of tokens are in micro-dollars for a million, those of units for one. */

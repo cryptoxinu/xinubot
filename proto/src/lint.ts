@@ -287,8 +287,8 @@ function checkRoute(
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
   ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
-  ...['site_fill', 'export', 'restart'],
-  ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'],
+  ...['site_fill', 'export', 'restart', 'call'],
+  ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];

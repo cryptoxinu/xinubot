@@ -222,6 +222,9 @@ test('notes.ambiguous: names that look alike on the sheet cannot grant either id
     ['June\t2025', 'June 2025'],
     ['Cafe\u0301', 'Café'],
     ['Sam"s', "Sam's"],
+    ['Mom’s', "Mom's"],
+    ['“Home”', "'Home'"],
+    ['Home´', 'Home`'],
     ['a'.repeat(120) + '1', 'a'.repeat(120) + '2'],
     ['https://one.example/reset-password', 'https://two.example/reset-password'],
   ] as const) {

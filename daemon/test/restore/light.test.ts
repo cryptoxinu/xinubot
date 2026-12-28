@@ -7,6 +7,7 @@ import type { Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { plainFiles } from '../support/backup-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { rested, says } from '../support/used-daemon.ts';
 import { tempRoot, typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -33,6 +34,8 @@ async function withFiles(t: TestContext) {
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   await rested(d);
   await d.host.port('backupService').idle();
+  // Its start looks once for a Mac of its own, and nobody waits for that. It is no part of what is counted here.
+  await until('the look for its own Mac', () => d.mac.calls.some((c) => c.method === 'vm.precheck'));
   return { d, disk };
 }
 /** Every row but those that note the test itself, or when the daemon beside it last did its own work of each minute. */
