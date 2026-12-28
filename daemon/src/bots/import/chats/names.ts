@@ -68,13 +68,15 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
     ...(left.length === 0 ? {} : { chats: left }),
   };
 }
+
+type Possible = (path?: string) => boolean;
 /**
  * A keep could find a different, already stored conversation at a counted path.
  * Even a visible mark recovered from the list is only a candidate. An anonymous
  * opening without a timestamp carries the day of its file, so a surviving one
  * from a different day cannot hold this name open. Otherwise leave it in doubt.
  */
-function possibleFiles(t: Tx, space: string): (path: string) => boolean {
+function possibleFiles(t: Tx, space: string): Possible {
   const byDay = new Map<string | undefined, boolean>();
   const remaining = () =>
     t
@@ -89,10 +91,11 @@ function possibleFiles(t: Tx, space: string): (path: string) => boolean {
   let comparisons = 0;
   let rows: ReturnType<typeof remaining> | undefined;
   return (path) => {
+    rows ??= remaining();
+    if (path === undefined) return rows.length > 0;
     const day = path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
     const known = byDay.get(day);
     if (known !== undefined) return known;
-    rows ??= remaining();
     const possible = rows.some(({ speaker, text, opening }) => {
       if (++comparisons > LIMITS.chatCount) return true;
       if (typeof opening !== 'string' || typeof text !== 'string' || text === '') return true;
@@ -110,12 +113,7 @@ function possibleFiles(t: Tx, space: string): (path: string) => boolean {
 }
 
 /** Without the names of the files of which nothing is left. */
-function withoutFiles(
-  item: ReportItem,
-  isGone: IsGone,
-  hasUnseen: boolean,
-  possible?: (path: string) => boolean,
-): ReportItem {
+function withoutFiles(item: ReportItem, isGone: IsGone, hasUnseen: boolean, possible?: Possible): ReportItem {
   const { talks, of, ...rest } = item;
   if (of === undefined && talks !== undefined && isGone(talks) && !possible?.(item.source))
     return { ...rest, source: REMOVED_FILE };
@@ -138,7 +136,7 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     )
     .all();
   const names = new Set(gone.keys());
-  const possible = new Map<string, (path: string) => boolean>();
+  const possible = new Map<string, Possible>();
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, source_blob, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
@@ -150,7 +148,6 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     }
     // The tap's keys only cover files it kept. An unknown mark in another group can be
     // an earlier conversation or a late arrival, whether the file name is shown or hidden.
-    const byFile: IsGone = (talks) => talks !== 'many' && isGone(talks);
     const keep = was.earlierKeys !== undefined && source_blob === null && was.error === undefined;
     const earlierKeep = keep && !('chatsBy' in was);
     if (earlierKeep && !possible.has(was.space)) possible.set(was.space, possibleFiles(t, was.space));
@@ -158,7 +155,14 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
       const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
       const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
       const check = earlierKeep && item.outcome === 'unchanged' ? possible.get(was.space) : undefined;
-      return withoutFiles(withoutNames(item, names), covered ? isGone : byFile, shared, check);
+      // An unchanged file held something already stored. Once the last possible
+      // conversation is gone, a missing assignment need not keep the folder forever.
+      const removed: IsGone = (marks) => {
+        if (marks !== 'many') return isGone(marks);
+        if (!check || was.chats?.leftOut !== 0 || item.of?.[MOST_FILE_NAMES] !== 'many') return false;
+        return item.of.some((m) => m !== 'many' && isGone(m)) && !check();
+      };
+      return withoutFiles(withoutNames(item, names), covered ? isGone : removed, shared, check);
     });
     const changed = items.some((item, n) => item !== was.items[n]);
     const allGone = isGone('many');

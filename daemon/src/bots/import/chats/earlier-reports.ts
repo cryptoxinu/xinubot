@@ -97,11 +97,14 @@ function summaries(
 /** An old unread report combined all known hidden marks and used [] for an empty input
  * even when another file was only partly counted. A missing slot on one sibling alone
  * says nothing about the rest. Check the whole folder before dropping any slots. */
-function sharedCoverage(items: ReportItem[], covered: ReturnType<typeof summaries>): Map<string, boolean> {
+function sharedCoverage(report: Earlier, covered: ReturnType<typeof summaries>): Map<string, boolean> {
+  const { items } = report;
   const folders = new Map<string, boolean>();
   const empty = new Set(items.filter((i) => i.of?.[MOST_FILE_NAMES]?.length === 0).map((i) => i.source));
   for (const { kind, source, files, talks } of items) {
-    if (!empty.has(source)) continue;
+    // Earlier upgrades could have removed every slot. The unread total still
+    // records conversations that never fitted in the count.
+    if (!empty.has(source) && !report.chats?.leftOut) continue;
     if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
     if (!Array.isArray(talks) || talks.length === 0) continue;
     const summary = covered.get(source);
@@ -149,8 +152,7 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   };
   const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
   const covered = summaries(report.items, counted, talksOf, origin);
-  const sharedFolders =
-    origin === 'unread' ? sharedCoverage(report.items, covered) : new Map<string, boolean>();
+  const sharedFolders = origin === 'unread' ? sharedCoverage(report, covered) : new Map<string, boolean>();
   const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation') return item;
     const complete = sharedFolders.get(item.source);
@@ -209,9 +211,12 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
                SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'))))
            OR (json_type(report, '$.earlierKeys') = 'array' AND EXISTS (
              SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
-               AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') > ?1
-               AND ((source_blob IS NULL AND report ->> '$.error' IS NULL
-                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL)
+               AND x.value ->> '$.files' > ?1
+               AND ((source_blob IS NULL AND report ->> '$.error' IS NULL AND report ->> '$.chatsBy' IS NULL
+                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL
+                   AND json_array_length(x.value, '$.of') > ?1)
+                 OR (report ->> '$.error' IS NOT NULL AND report ->> '$.chats.leftOut' > 0
+                   AND json_array_length(x.value, '$.of') = ?1 AND json_type(x.value, '$.talks') = 'array')
                  OR (json_array_length(x.value, '$.of') = ?1 + 1 AND (
                    (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
                    OR (json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
