@@ -11,7 +11,7 @@ import { volumeIn } from '../../src/house/volume.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
-import { call, says, signs } from './support/own.ts';
+import { call, says } from './support/own.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
 async function paired(t: TestContext) {
@@ -49,15 +49,15 @@ async function paired(t: TestContext) {
     const args = { parts: [part(kitchen).id], ability: 'media', value };
     d.script.add(call('tool_call', { op: 'call', name: 'house', operation: 'act', args }), says('Checked.'));
     const state = await d.ask(await d.thread(), 'Could you try the Kitchen speaker for me?');
-    assert.equal(state, 'needs_owner', d.lines.slice(-5).join(''));
-    await signs(d);
+    // Music is done on the owner's own wish, and the bot asks for no approval (R-709).
+    assert.equal(state, 'succeeded', d.lines.slice(-5).join(''));
     const sql = "SELECT state, receipt_level, receipt FROM actions WHERE tool = 'house' ORDER BY id DESC";
     return d.rows(sql)[0];
   };
   return { d, speakers, kitchen, study, bath, shown, start, tap };
 }
 
-test('daemon.house_speakers: an approved start that only turned down another room has a receipt and refreshes it', async (t) => {
+test('daemon.house_speakers: a start that the owner wished for and that only turned down another room has a receipt and refreshes it', async (t) => {
   const { d, kitchen, study, bath, shown, start, tap } = await paired(t);
   const partial = await start();
   assert.ok(study.volume <= 50);
@@ -95,7 +95,7 @@ test('daemon.house_speakers: an approved start that only turned down another roo
   assert.equal(study.volume, 50);
 });
 
-test('daemon.house_speakers: an approved Next at the last title reports and refreshes the quieter room', async (t) => {
+test('daemon.house_speakers: a Next that the owner wished for at the last title reports and refreshes the quieter room', async (t) => {
   const { d, kitchen, study, bath, shown, start } = await paired(t);
   kitchen.at = kitchen.tracks.length - 1;
   bath.volume = 20;

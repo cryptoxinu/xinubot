@@ -253,17 +253,25 @@ const calls = (args: JsonObject): Turn => ({
 });
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
-test('house.daemon: a bot that means a lamp he did not name shows it first, and his "Do it" switches it', async (t) => {
+test('house.daemon: "it is dark in here" turns a lamp on, and one that he wants left alone is shown first with "Do it"', async (t) => {
   const turns: Turn[] = [];
   const { d, home } = await withHouse(t, turns);
   const lamp = await home.lamp('Desk lamp');
   await pair(d, lamp.code);
   const [part] = now(d).parts;
   assert.ok(part !== undefined);
-  const args = { parts: [part.id], ability: 'power', value: 'on' };
-  d.script.add(calls({ op: 'call', name: 'house', operation: 'act', args }), says('Shall I?'));
-  assert.equal(await d.ask(await d.thread(), 'It is dark in here.'), 'succeeded', d.lines.slice(-5).join(''));
-  assert.equal(lamp.is('onOff')['onOff'], false);
+  const wishes = async (words: string, value: 'on' | 'off'): Promise<void> => {
+    const args = { parts: [part.id], ability: 'power', value };
+    d.script.add(calls({ op: 'call', name: 'house', operation: 'act', args }), says('There.'));
+    assert.equal(await d.ask(await d.thread(), words), 'succeeded', d.lines.slice(-5).join(''));
+  };
+  await wishes('It is dark in here.', 'on');
+  assert.equal(lamp.is('onOff')['onOff'], true, 'one tap sets it back, so nothing asks first');
+  assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'"), []);
+
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { leaveAlone: true });
+  await wishes('I am going to bed.', 'off');
+  assert.equal(lamp.is('onOff')['onOff'], true);
   const [card] = d.rows(
     "SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open' ORDER BY id DESC",
   );
@@ -271,11 +279,11 @@ test('house.daemon: a bot that means a lamp he did not name shows it first, and 
   const path = `/cards/${String(card?.['id'])}/answer`;
   const late = d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() - 1 });
   await assert.rejects(late, /house_too_late/);
-  assert.equal(lamp.is('onOff')['onOff'], false);
+  assert.equal(lamp.is('onOff')['onOff'], true);
   await d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() + 60_000 });
-  await until('the lamp is on', () => lamp.is('onOff')['onOff'] === true);
+  await until('the lamp is off', () => lamp.is('onOff')['onOff'] === false);
   await until('it is written', () => now(d).parts[0]?.state[0]?.source !== 'assumed');
-  const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"on"\' ORDER BY id DESC');
+  const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"off"\' ORDER BY id DESC');
   assert.equal(row?.['result'], 'confirmed');
 });
 

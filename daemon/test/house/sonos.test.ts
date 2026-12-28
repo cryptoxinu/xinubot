@@ -369,6 +369,7 @@ test('house.sonos.turns: a room that is turned down so that others may play does
   const h = rooms(t);
   h.home.joins(h.living, h.kitchen);
   plays(h.kitchen, [{ title: 'One' }]);
+  h.kitchen.play = 'STOPPED';
   h.living.volume = 70;
   let since: Promise<SonosDone> | undefined;
   h.on.ask = (s, action) => {

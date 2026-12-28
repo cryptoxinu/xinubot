@@ -109,7 +109,7 @@ test('house.rules.arrival: beside text from outside a rule that opens takes the 
     l.b.tx((x) =>
       l.b.port('houseRules').make(
         x,
-        { name: 'Coming home', rule },
+        { name: rule === UNLOCK ? 'Coming home' : 'Leaving', rule },
         {
           ...{ bot: 'primary', space: 'personal', threadId: l.thread, provenance: 'bot' as const },
           ...(runId === undefined ? {} : { runId }),

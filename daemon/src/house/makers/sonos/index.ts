@@ -303,7 +303,7 @@ export class Sonos {
     if (wished !== null) this.#wished.set(w.ref, wished);
     // Of two volumes, and of play and pause, the later one counts: the older one that still waits is not even begun.
     return this.#inTurn(w.ref, () =>
-      isNewest() ? this.#act(ask, w) : Promise.resolve({ result: 'no_answer', also: [] }),
+      isNewest() ? this.#act(ask, w) : Promise.resolve<SonosDone>({ result: 'no_answer', also: [] }),
     ).finally(() => {
       if (wished !== null) wished.isOver = true;
     });

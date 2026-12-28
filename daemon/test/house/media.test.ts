@@ -340,6 +340,7 @@ test('house.media.talk: "turn it up" is about the music only where nothing else 
   ] as const) {
     if (by === 'code') assert.equal(h.says(before), true);
     else assert.equal(await h.hears(before), false);
+    await h.clock.advance(20);
     h.did.length = 0;
     assert.equal(await h.hears('turn it up a bit'), false, before);
     assert.deepEqual(h.did, [], before);

@@ -78,7 +78,8 @@ test('house.talk: of lights there are never too many, for one tap sets them back
   await h.clock.advance(10);
   assert.equal(acts(h.driver).length, 9);
   const { body } = h.last();
-  assert.deepEqual([body.line, body.ask, body.undo?.before.length], ['9 lights: on.', undefined, 9]);
+  const back = new Set(body.undo?.before.map((b) => b.part));
+  assert.deepEqual([body.line, body.ask, back.size], ['9 lights: on.', undefined, 9]);
 });
 
 test('house.talk: "No" does nothing, and with "Run everything" nothing is asked', async (t) => {
