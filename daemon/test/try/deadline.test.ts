@@ -186,12 +186,16 @@ for (const frame of ['event', 'presence'])
     const to = frame === 'event' ? app : child;
     const text = frame === 'event' ? JSON.stringify(d.phone.applied()[0]) : '{"presence":"idle"}';
     const forwarded = t.mock.method(to, 'send').mock;
+    // The phone already received the event above. Check the other direction while the copy is live too.
+    if (frame === 'presence') {
+      from.emit('message', Buffer.from(text), false);
+      assert.equal(forwarded.callCount(), 1);
+      forwarded.resetCalls();
+    }
     // Deliver to the real gateway listeners in the same turn as the clock jump, ahead of the watch.
-    from.emit('message', Buffer.from(text), false);
-    assert.equal(forwarded.callCount(), 1);
     d.setClock(TRY_MS);
     from.emit('message', Buffer.from(text), false);
-    assert.equal(forwarded.callCount(), 1, 'no frame after expiry');
+    assert.equal(forwarded.callCount(), 0, 'no frame after expiry');
     await until('the stream closes', () => d.phone.closed !== null);
     assert.equal(d.phone.closed?.code, 1001);
     await gone(d);
