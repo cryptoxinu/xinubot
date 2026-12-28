@@ -187,3 +187,25 @@ test('chats.names: purging the import removes its report file and the card that 
   assert.equal(cards(), 0);
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
 });
+
+test('chats.names: the report of a large file loses its name with the last conversation', async (t) => {
+  const x = await importStart(t);
+  const conversations = Array.from({ length: 101 }, (_, id) => ({ id, messages: messages('Fine.', start) }));
+  const root = oldFolder(t, { 'sessions/Zorvelin.json': JSON.stringify({ conversations }) });
+  const { id } = await x.bring({ root });
+  await x.keepChats(id);
+  const refs = x.d.rows('SELECT DISTINCT chat FROM imported_chats').map((r) => 'och:' + String(r['chat']));
+  assert.equal(refs.length, conversations.length);
+  await purge(x, ...refs.slice(1));
+  assert.ok(isKept(x, 'Zorvelin').length > 0);
+  await purge(x, ...refs.slice(0, 1));
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+});
+
+test('chats.names: the list receives the file name without the internal purge marks', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { 'sessions/2026-05-02.md': transcript });
+  const { report } = await x.bring({ root });
+  assert.equal(report.items[0]?.source, 'sessions/2026-05-02.md');
+  assert.equal(report.items[0]?.talks, undefined);
+});
