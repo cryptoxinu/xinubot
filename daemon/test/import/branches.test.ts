@@ -396,3 +396,93 @@ test('chats.branches: conflicting continuations cannot claim one historical blan
   assert.equal(history(x).length, saved.length + 1);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
 });
+
+async function eraseNoon(x: ImportLab): Promise<void> {
+  const [one] = x.d.rows("SELECT id, chat FROM imported_chats WHERE text = 'Noon.'");
+  assert.ok(one);
+  x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+  await replay(x, String(one['id']), [String(one['chat'])], '1-1');
+}
+
+test('chats.branches: a protected prefix survives a later ending and restart', async (t) => {
+  const before = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full) });
+  await bringAgain(before, { root });
+  await eraseNoon(before);
+  writeFileSync(join(root, path), file(extended));
+  await bringAgain(before, { root });
+  assert.equal(chatOf(before, 'Thanks.'), ordinal(before, 0));
+  const saved = history(before);
+  await before.d.stop();
+  const x = await importStart(t, { root: before.d.root });
+  const other = [...full, 'A different ending.'];
+  for (const answers of [[extended, other], [other, extended], [other]]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id } = await x.bring({ root });
+    const offered = (await x.list(id)).conversations;
+    if (offered?.state === 'open') await x.keepChats(id);
+    assert.deepEqual(history(x), saved, 'a new ending must not restore the erased answer');
+    assert.equal(offered, undefined);
+  }
+});
+
+test('chats.branches: a verified sibling continuation takes precedence over a blank', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full, sibling) });
+  await bringAgain(x, { root });
+  const kept = chatOf(x, 'Dusk.');
+  await eraseNoon(x);
+  writeFileSync(join(root, path), file([...sibling, 'Which pier?']));
+  const { id } = await x.bring({ root });
+  assert.equal((await x.list(id)).conversations?.count, 1);
+  await x.keepChats(id);
+  assert.deepEqual(
+    history(x).filter(([key]) => key === kept),
+    [
+      [kept, 0, question],
+      [kept, 1, 'Dusk.'],
+      [kept, 2, 'Which pier?'],
+    ],
+  );
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+});
+
+test('chats.branches: a fresh answer uses the gap before a removed ordinal', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(short) });
+  await bringAgain(x, { root });
+  const later = file(short, sibling, ['Midnight.']).replace('"Midnight."', '"Midnight.","timestamp":"2026-05-03"');
+  writeFileSync(join(root, path), later);
+  const { chatCount } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  Object.assign(LIMITS, { chatCount: 1 });
+  await bringAgain(x, { root });
+  Object.assign(LIMITS, { chatCount });
+  const removed = ordinal(x, 2);
+  assert.equal(chatOf(x, 'Midnight.'), removed);
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE key = ?', ordinal(x, 1)), 0);
+  await purge(x, 'och:' + removed);
+  writeFileSync(join(root, path), file(['Dawn.']));
+  await bringAgain(x, { root });
+  assert.equal(chatOf(x, 'Dawn.'), ordinal(x, 1));
+  assert.equal(chatOf(x, 'Noon.'), ordinal(x, 0));
+  writeFileSync(join(root, path), later);
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Midnight.'"), 0);
+});
+
+test('chats.branches: eleven untimed ids in a dated file fit beside an unresolved key', async (t) => {
+  const x = await importStart(t);
+  const removed = ordinal(x, 2);
+  await replay(x, 'och:' + removed, [removed]);
+  const conversations = Array.from({ length: 11 }, (_, id) => ({
+    id,
+    messages: [{ role: 'user', content: 'Q' }],
+  }));
+  const root = oldFolder(t, { 'sessions/2026-05-02.json': JSON.stringify({ conversations }) });
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.chats?.leftOut, 0);
+  assert.equal((await x.list(id)).conversations?.count, 11);
+  await x.keepChats(id);
+  assert.equal(history(x).length, 11);
+});
