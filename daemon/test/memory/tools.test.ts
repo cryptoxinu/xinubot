@@ -453,8 +453,20 @@ test('memory.forget_request: nothing goes before the owner says so, and nothing 
   assert.equal(x.count("SELECT count(*) AS n FROM memory_audit WHERE op = 'forget_done'"), 1);
 });
 
+/** The phone of the owner. Without it nothing that is said in this lab counts as their words. */
+const ownPhone = (x: MemoryTest) =>
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+           last_seen_at, created_at) VALUES (?, 'p', 'phone', 0, 'enrolled', 'own', 'own', '[]', '[]', 1, 1)`,
+      )
+      .run([DEVICE]),
+  );
+
 test('memory.risk: a risk is said once for a kind of order, and again when the owner takes it away', async (t) => {
   const x = await memoryStart(t);
+  ownPhone(x);
   const says = async (thread: string, risk: string, about: string): Promise<boolean> => {
     const { value } = await call(x, thread, 'memory', 'risk', { risk, about });
     return textOf(value['do']).startsWith('Say it');
@@ -489,8 +501,7 @@ test('memory.risk: a risk is said once for a kind of order, and again when the o
   await x.tell(personal, 'Scrape the prices of the bakery.');
   assert.equal(await says(personal, 'account_closed', 'scrape prices'), true);
 
-  const [first] = x.port('store').readTx((r) => r.prepare('SELECT id FROM facts ORDER BY n').all());
-  await x.port('memoryService').forget([String(first?.['id'])], '');
+  await x.port('memoryService').forget([x.rows()[0]?.id ?? ''], '');
   await x.wait(1);
   await x.tell(later, 'Scrape the prices once more.');
   assert.equal(await says(later, 'account_closed', 'scrape prices'), true);
@@ -499,6 +510,7 @@ test('memory.risk: a risk is said once for a kind of order, and again when the o
 
 test('memory.risk: no words of others say that the owner knows a risk, and a private chat keeps none', async (t) => {
   const x = await memoryStart(t);
+  ownPhone(x);
   const ask = async (thread: string, about: string): Promise<string> =>
     textOf((await call(x, thread, 'memory', 'risk', { risk: 'money_lost', about })).value['do']);
   // The page wrote "wire the deposit", and the owner only asked what it says.
@@ -521,6 +533,11 @@ test('memory.risk: no words of others say that the owner knows a risk, and a pri
   x.tx((tx) => tx.prepare("UPDATE runs SET source = 'schedule' WHERE thread_id = ?").run([thread]));
   assert.match(await ask(thread, 'wire the deposit'), /^Say it/);
   assert.deepEqual(x.rows(), []);
+  // The very same words in an order of their own are kept.
+  const theirs = x.chat();
+  await x.tell(theirs, 'Wire the deposit today.');
+  assert.match(await ask(theirs, 'wire the deposit'), /^Say it/);
+  assert.equal(x.rows().length, 1);
 });
 
 test('tools.cost: what the two tools take of every prompt', async (t) => {

@@ -21,10 +21,13 @@ import type { Verdict } from '../../../daemon/src/runtime/declined.ts';
 
 /** Behind `main` stands `second`. The space may use `third` too, and no bot has it in its chain. */
 export const OTHERS = { ...SECOND, model: 'third', background: 'second' };
-/** One more, which stands behind the two in a talk for which the owner chose all three. */
-export const FOURTH = {
-  ...{ id: 'C', label: 'One more key', slug: 'more', wire: 'openai_compatible', model: 'fourth' },
-} as const;
+/**
+ * One more, which stands behind the two in a talk for which the owner chose all three. The server of a test knows a
+ * provider by its wire, so it has one of its own.
+ */
+export const FOURTH: Omit<SignIn, 'baseUrl' | 'keyName'> = {
+  ...{ id: 'C', label: 'One more key', slug: 'more', wire: 'google', model: 'fourth' },
+};
 export const chooseThree = (d: WholeDaemon, thread: string) =>
   d.phone.change('POST', '/models/choice', {
     ...{ role: 'talk', scope: 'thread', id: thread },
