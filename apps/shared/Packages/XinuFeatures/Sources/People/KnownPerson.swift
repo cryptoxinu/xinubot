@@ -28,7 +28,14 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
   var id: EntityId { entityId }
 
   /// An address stands in the place of the name.
-  var isNameless: Bool { name.contains("@") || handles.contains { $0.value == name } }
+  fileprivate var addressAsName: Handle? { handles.first { $0.value == name } }
+  var isNameless: Bool { name.contains("@") || addressAsName != nil }
+
+  /// Only for display. A split still offers every address, including the one in the heading.
+  var addressesBelowName: [Handle] {
+    guard let addressAsName else { return handles }
+    return handles.filter { $0 != addressAsName }
+  }
 }
 
 /// An organisation or a place. The daemon joins and splits people alone, and only people are written to in a voice.
@@ -48,7 +55,8 @@ struct PeopleAnswer: Codable, Sendable {
 /// What the pages say of somebody, and of what an act changes. The rules are those of `daemon/src/memory/people.ts`.
 enum PersonWords {
   static func name(_ person: KnownPerson) -> String {
-    person.name.isEmpty ? "Somebody without a name" : person.name
+    if let handle = person.addressAsName { return address(handle) }
+    return person.name.isEmpty ? "Somebody without a name" : person.name
   }
 
   static func address(_ handle: KnownPerson.Handle) -> String {
@@ -61,7 +69,7 @@ enum PersonWords {
 
   /// The line below a name in a list.
   static func line(_ person: KnownPerson) -> String {
-    let addresses = person.handles.filter { address($0) != person.name }
+    let addresses = person.addressesBelowName
     guard let first = addresses.first else {
       return person.handles.isEmpty ? "No address yet" : "No name yet"
     }
@@ -121,6 +129,11 @@ enum PersonWords {
     }
     let isTheirs = joined.name == from.name
     let (kept, other) = isTheirs ? (from, into) : (into, from)
+    if kept.addressAsName != nil {
+      let position = isTheirs ? "second" : "first"
+      let stays = "The address at the top of the \(position) record stays as the name."
+      return joined.because == .address ? stays : stays + " " + reason(joined.because, kept, other)
+    }
     if joined.because == .source, kept.nameFrom == .owner, let source = noun(other.nameFrom) {
       return "\(name(kept)) stays because you gave this name. The other name comes from \(source)."
     }
@@ -194,9 +207,9 @@ enum PersonWords {
         lines.append("Your voice choice, “\(voice(pin))”, will be cleared.")
       }
       if let defaultVoice {
-        lines.append("Your bots will use “\(voice(defaultVoice))” by default.")
+        lines.append("The default voice for this space is “\(voice(defaultVoice))”.")
       } else {
-        lines.append("Your bots will use the default voice for this space.")
+        lines.append("The fallback is the default voice for this space.")
       }
       // The question names an address.
       if !(into.handles + from.handles).isEmpty {
@@ -210,12 +223,12 @@ enum PersonWords {
     } else if let one = into.audience ?? from.audience {
       lines.append("They seem to be \(AudienceWords.one(one)).")
     }
-    if let pin = pins.first { lines.append(draftVoice(voice(pin))) }
+    if let pin = pins.first { lines.append(savedVoice(voice(pin))) }
     return lines
   }
 
-  private static func draftVoice(_ name: String) -> String {
-    "Your bots will use “\(name)” for drafts."
+  private static func savedVoice(_ name: String) -> String {
+    "The saved voice will be “\(name)”."
   }
 
   /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
@@ -237,7 +250,7 @@ enum PersonWords {
       ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
       : "\(name) has \(some(handles))."
     said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
-    if let pin = part.voicePin.value { said += " " + draftVoice(voice(pin)) }
+    if let pin = part.voicePin.value { said += " " + savedVoice(voice(pin)) }
     return said
   }
 

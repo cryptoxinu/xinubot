@@ -71,6 +71,17 @@ import XinuSync
     #expect(PersonWords.line(more) == "+442079460101")
   }
 
+  @Test func detailAndJoinListOnlyAddressesBelowTheHeading() {
+    #expect(studio.addressesBelowName.isEmpty)
+    #expect(orla.addressesBelowName == orla.handles)
+    var record = studio
+    record.handles.insert(orla.handles[1], at: 0)
+    #expect(record.addressesBelowName == [orla.handles[1]])
+    #expect(record.handles.count == 2, "both addresses remain available to split")
+    record.name = orla.handles[1].value
+    #expect(record.addressesBelowName == studio.handles)
+  }
+
   @Test func aSlackAddressInTheHeadingKeepsItsKindAndIsNotRepeated() {
     for (kind, value, title) in [
       ("slack_user", "U0123456", "U0123456 on Slack"),
@@ -82,6 +93,7 @@ import XinuSync
       #expect(PersonWords.line(record) == "No name yet")
       record.handles.insert(orla.handles[0], at: 0)
       #expect(PersonWords.line(record) == "orla@quist.example")
+      #expect(record.addressesBelowName == [orla.handles[0]])
     }
   }
 

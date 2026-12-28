@@ -228,19 +228,20 @@ struct PersonRecord: View {
         .font(Letters.message).foregroundStyle(Tint.ink)
         Text(
           voice == nil
-            ? "Your bots choose a voice based on who this person is to you."
-            : "This choice applies only to this person."
+            ? "The usual voice depends on who this person is to you."
+            : "A choice for a conversation takes priority. A group draft can use a different voice."
         )
         .font(Letters.small).foregroundStyle(Tint.text2)
       }
       .padding(.horizontal, Space.page)
       VStack(alignment: .leading, spacing: 0) {
-        GroupLabel("Addresses")
+        let addresses = person.addressesBelowName
+        if !addresses.isEmpty || person.handles.isEmpty { GroupLabel("Addresses") }
         if person.handles.isEmpty {
           Text("No address yet").font(Letters.second).foregroundStyle(Tint.text2)
             .padding(.horizontal, Space.page).padding(.vertical, Space.s)
         }
-        ForEach(person.handles, id: \.self) { handle in
+        ForEach(addresses, id: \.self) { handle in
           Text(address: MarkedText.attributed(PersonWords.address(handle)))
             .font(Letters.message).foregroundStyle(Tint.ink)
             .fixedSize(horizontal: false, vertical: true)
@@ -306,7 +307,7 @@ struct JoinWords: View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text(address: MarkedText.attributed(PersonWords.name(person))).font(Letters.message.semibold)
         .foregroundStyle(Tint.ink)
-      ForEach(person.handles, id: \.self) { handle in
+      ForEach(person.addressesBelowName, id: \.self) { handle in
         Text(address: MarkedText.attributed(PersonWords.address(handle)))
       }
       if person.handles.isEmpty { Text("No address yet") }
