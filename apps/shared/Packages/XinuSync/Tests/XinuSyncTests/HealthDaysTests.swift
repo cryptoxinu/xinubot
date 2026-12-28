@@ -7,6 +7,25 @@ import XinuStore
 
 @testable import XinuSync
 
+/// The host gets the report at once. A phone that cancels the request loses its answer.
+private struct HeldHealthReply: Transport {
+  let inner: any Transport
+  let wait: AsyncStream<Void>
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    let answer = try await inner.send(request)
+    if request.method == "POST", request.path.hasSuffix("/health-days") {
+      for await _ in wait {}
+      try Task.checkCancellation()
+    }
+    return answer
+  }
+
+  func open(_ request: WireRequest) async throws -> any Socket { try await inner.open(request) }
+}
+
 /// The numbers of Apple Health on the phone. All days here are made up.
 @MainActor @Suite("health.phone", .closesFirst) struct HealthDaysTests {
   let daemon = FakeDaemon()
@@ -186,6 +205,47 @@ import XinuStore
     }
     await days.waitForSending()
     #expect(health.now.withLock { $0.reads } == 1)
+    #expect(await reports.count == 1)
+  }
+
+  @Test(arguments: [false, true])
+  func openingThePageDuringTheFirstUpload(corrected: Bool) async throws {
+    await on()
+    let health = health()
+    let (wait, release) = AsyncStream<Void>.makeStream()
+    defer { release.finish() }
+    let way = HeldHealthReply(inner: daemon.transport, wait: wait)
+    let workspace = try await Device(daemon, id: "dev_1", way: way, health: health).open()
+    let days = workspace.healthDays
+    try await eventually("the host took the first report") { days.state?.holds == true }
+    #expect(await reports.count == 1)
+
+    if corrected { health.now.withLock { $0.values[.steps]?[yesterday] = 9_500 } }
+    await days.show()
+    #expect(days.shown?.state.holds == true)
+    release.finish()
+    await days.waitForSending()
+    #expect(health.now.withLock { $0.reads } == 2)
+    #expect(await reports.count == (corrected ? 2 : 1))
+    #expect(await daemon.health?.values[.steps]?[yesterday] == (corrected ? 9_500 : 9_000))
+  }
+
+  @Test("a refused report is tried again on the next read")
+  func retriesAfterRefusal() async throws {
+    await on()
+    let workspace = try await device(health(asked: [])).open()
+    let days = workspace.healthDays
+    try await eventually("switched on") { days.isOn }
+    await days.waitForSending()
+    await daemon.turn {
+      $0.refusals["/health-days"] = ErrorBody(code: .invalidArgument, message: "", retryable: false)
+    }
+    try await days.askSystem()
+    await days.waitForSending()
+    #expect(await daemon.seen.contains { $0.method == "POST" && $0.path == "/health-days" })
+    #expect(await reports.isEmpty)
+    await daemon.turn { $0.refusals["/health-days"] = nil }
+    await days.sendNow()
     #expect(await reports.count == 1)
   }
 
