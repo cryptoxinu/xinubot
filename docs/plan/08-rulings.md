@@ -7861,8 +7861,14 @@ L42e builds and measures it; every lane holds it.
    `answer:<card>`, and in the last moment before it leaves, the policy checks that the words are those on the card,
    that a phone or Mac of the owner gave them, that they go to that conversation, and that the card has sent nothing yet.
    It passes only the rules that want the owner to see who gets a message; every other rule keeps it on its card, and the
-   owner is told so (`mustBeTyped`, `isEnoughSaid`). "Take over" keeps every draft of a bot in that conversation back for 7
-   days or until the owner sends one there.
+   owner is told so (`mustBeTyped`, `isEnoughSaid`). A stop in the time to undo keeps it as well, and they are told at once.
+   "Take over" keeps every draft of a bot in that conversation back for 7 days or until the owner sends one there.
+   **What waits for that answer is told of, and goes by itself after it.** The question says that a message waits; each
+   further message, and one whose asker gets nothing from it, tells it by its own card, at any hour. Once the owner has
+   answered, by typing, on the phone or elsewhere, each message that waited is judged anew, its conversation is read again,
+   and it goes once (`release`): at once after an answer through Xinu Bot, else within 5 minutes. One that a rule keeps, that
+   says nothing new to what was written since, or that has waited for 24 hours stays on its card, and the owner is told once
+   (`draft_not_sent`). One that waits holds no other draft. The question is read in English alone.
 7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
@@ -7875,7 +7881,7 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b), `own_voice.*`,
-`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `daemon.who_writes`.
+`of_itself.*`, `sia.of_itself`, `sia.who_writes`, `who.*`, `who.waits`, `daemon.who_writes`.
 
 **R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
 forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
@@ -10516,12 +10522,12 @@ asked: reminders, trackers, the house, the models in use. A sentence that is onl
 with an open place, such as the text of a reminder, was not: whatever stood there was taken as it was, and a second order in
 it was heard by nobody.
 
-1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("and",
-   "then", "also", "but", "or", "please", in the languages that code reads), no sign that does ("," ";" ":" a dash between
-   spaces, a second sentence), and at most 12 words. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and
-   every handler with such a place asks it. No handler has a list of its own.
-2. **In doubt the model reads all of it.** "Buy milk and eggs" does too. That costs one request; an order that is lost in
-   silence costs more.
+1. **An open place holds one thing.** Words that stand in one are taken only when they hold no word that joins ("then",
+   "also", "but", "or", "please"), no sign that does ("," ";" ":" a dash between spaces, a second sentence), no order behind
+   the first one ("call the bank and book a table"), and at most 12 words. "And" alone is no such word: "buy milk and eggs"
+   is one thing. `isOneThing` (`runtime/one-thing.ts`) is the one place that says so, and every handler with such a place asks
+   it. No handler has a list of its own.
+2. **In doubt the model reads all of it.** That costs one request; an order that is lost in silence costs more.
 3. **Two times are no time.** A sentence that names another day and also "tonight" or "this evening" is left to the model.
 4. **The line about a new reminder says its text,** beside the time and with Undo, whoever has made it.
 
