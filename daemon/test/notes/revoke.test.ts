@@ -47,7 +47,10 @@ test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh
     [current.pendingId],
   );
   assert.equal(after.pending[0]?.diffDigest, current.diffDigest);
-  assert.deepEqual(after.items.find((i) => i.key === notesKey(id)), before);
+  assert.deepEqual(
+    after.items.find((i) => i.key === notesKey(id)),
+    before,
+  );
   await assert.rejects(allow(x, { ...old, diffDigest: sha256Hex(diff) }), { code: 'conflict' });
   const fresh = await device(x, id);
   assert.notEqual(fresh.pendingId, old.pendingId);
