@@ -3,7 +3,8 @@ import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { OF_DRAFTS } from '../../voices/figure-question.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
-import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { forAnswer } from './for-answer.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -19,19 +20,6 @@ export interface QuestionPort {
   /** Reads the answer for what was missing, and says what is known now. */
   answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
 }
-/** For a run that began by itself: the next one of its kind asks again, and must not find this one still waiting. */
-const UNATTENDED_MS = 24 * 60 * 60_000;
-const NO_END = Number.MAX_SAFE_INTEGER;
-/**
- * The wait of a run for the answer to its question. What the owner has asked for waits until they answer, write something
- * else or stop it: no time takes a question from them, however long they were away.
- */
-export const forAnswer = (
-  ctx: Pick<ToolContext, 'clock' | 'attended'>,
-): ToolWait & { needs: 'question' } => ({
-  needs: 'question',
-  expiresAt: ctx.attended ? NO_END : ctx.clock.now() + UNATTENDED_MS,
-});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */

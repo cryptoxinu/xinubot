@@ -10,6 +10,7 @@ import { XinuError } from '../errors.ts';
 import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
+import { untilAnswer } from '../tools/cards/for-answer.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
@@ -61,8 +62,6 @@ export interface CallParts {
 /** The longest that any effect may take, so that the engine does not end a call which its server may still do. */
 export const LONGEST_MS = 750_000;
 const AGAIN_MS = 2000;
-/** So long a run waits for the owner to sign in. */
-const SIGN_IN_MS = 24 * 60 * 60_000;
 const PUBLISHED_MS = 5 * 60_000;
 const MOST_PUBLISHED = 200;
 /** These answers prove that the server ran nothing (rule 23). */
@@ -180,7 +179,7 @@ export class McpCalls {
         result = await once();
       } catch (e) {
         this.#report(s, e);
-        if (isSignIn(e)) return { ...this.#waits(s), applied: false };
+        if (isSignIn(e)) return { ...this.#waits(s, ctx), applied: false };
         if (isOther(e)) return { ...this.#afterSignIn(s, 'answer'), isError: true, applied: false };
         if (!isSent || isNothingDone(e)) return { ...ours(whyNot(e, s), s), isError: true, applied: false };
         throw unknownEnd(e);
@@ -360,13 +359,13 @@ export class McpCalls {
     if (met === null || e instanceof ConnectionError || isBusy(e)) return;
     this.#p.connections().reportFailure(s.id, met.reason, undefined, stateOf(s.account).inForce);
   }
-  #waits(s: Server): ToolResult {
+  #waits(s: Server, { attended }: Pick<ToolContext, 'attended'>): ToolResult {
     return {
       ...ours(waitsWith(called(s), stateOf(s.account).reason ?? null), s),
       isError: true,
       wait: {
         ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },
-        expiresAt: this.#p.clock.now() + SIGN_IN_MS,
+        expiresAt: untilAnswer({ clock: this.#p.clock, attended }),
       },
     };
   }
@@ -374,7 +373,7 @@ export class McpCalls {
   /** Rule 25: every call with sizes and without a word of it. */
   async #audited(
     s: Server,
-    ctx: Pick<ToolContext, 'threadId'>,
+    ctx: Pick<ToolContext, 'threadId' | 'attended'>,
     body: { tool: string; asked: number },
     fn: () => Promise<ToolResult>,
   ): Promise<ToolResult> {
@@ -391,7 +390,7 @@ export class McpCalls {
       return out;
     } catch (e) {
       note(e instanceof XinuError ? e.code : 'tool_failed');
-      if (e instanceof NeedsSignIn) return this.#waits(s);
+      if (e instanceof NeedsSignIn) return this.#waits(s, ctx);
       if (isOther(e)) return this.#afterSignIn(s, 'answer');
       if (e instanceof SaidNo) {
         const text = `The server said no: ${oneLine(this.#p.clean(cutAtSpace(e.words, 10_000), ctx.threadId), 500)}`;
