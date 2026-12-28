@@ -1,3 +1,4 @@
+import { withoutMarks } from '../../connectors/mail/message.ts';
 import type { MailMessage, Named, Whole } from '../../connectors/mail/types.ts';
 import { isShared, registrable } from '../../trackers/domains.ts';
 import { LINKS, MOST_QUOTE, isEnglish, linesOf, ownPart } from '../text.ts';
@@ -49,13 +50,14 @@ export const cut = (s: string, most: number): string =>
 const withoutLinks = (s: string): string => s.replace(LINKS, '…').replace(/\s+/g, ' ').trim();
 
 const LONGEST_LINE = 2 * MOST_QUOTE;
+const ownWords = (r: Read): string => ownPart(withoutMarks(r.m.text));
 /** What was written in it, sentence by sentence, or nothing for a language that the lists do not know. */
 export const sentencesFor = (r: Read): string[] => {
-  const own = ownPart(r.m.text);
+  const own = ownWords(r);
   return isEnglish(own) ? linesOf(own).map((s) => cut(withoutLinks(s), LONGEST_LINE)) : [];
 };
 /** The subject and what they wrote themselves. */
-export const wordsOf = (r: Read): string => `${r.m.subject}\n${ownPart(r.m.text)}`;
+export const wordsOf = (r: Read): string => `${r.m.subject}\n${ownWords(r)}`;
 export const isPast = (r: Read, day: string): boolean => clockAt(plusDays(day, 1), 0, r.zone) <= r.now;
 
 /** Together so short that a row of Today, which is cut at 80 characters, still shows whose it is. */

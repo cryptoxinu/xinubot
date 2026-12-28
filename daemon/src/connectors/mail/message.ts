@@ -12,6 +12,13 @@ export const MOST_THREAD = 60_000;
 const cutMark = (n: number): string => `\n[cut here: ${n} characters more]`;
 const NOTHING = '[nothing in this mail can be read as text]';
 const TOO_LARGE = '[a part of this mail is too large to be read]';
+const CUT = /^\[cut here: \d+ characters more\]$/;
+/** What was written in it, without what the daemon says about it. */
+export const withoutMarks = (text: string): string =>
+  text
+    .split('\n')
+    .filter((line) => line !== NOTHING && line !== TOO_LARGE && !CUT.test(line))
+    .join('\n');
 
 /** A text after its secrets went, at most so long, with a mark for what was cut. */
 export function cutText(s: string, most: number): string {

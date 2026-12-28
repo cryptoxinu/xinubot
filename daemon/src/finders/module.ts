@@ -40,7 +40,7 @@ export function findersModule(): DaemonModule {
       /** What was asked of the calendar is done right behind the transaction that asked. */
       const settle = (t: Tx): void => void openOf(t).afterCommit.push(() => void calendar.holds());
 
-      const isOn = (): boolean => h.store.readTx(isNoticing);
+      const isOn = (): boolean => isNoticing(h.store);
 
       registerSystemJob('finders.mail', 'every@15m', async () => {
         if (isOn()) await mail.run();

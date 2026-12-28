@@ -210,12 +210,11 @@ test('finds.together: what is due at the same moment is one message, and none be
   assert.ok(isHeard(x, card));
   // The morning card comes within the hour, and will name them.
   const brief = b.port('brief');
-  const { isNear } = brief;
-  brief.isNear = () => true;
+  const far = t.mock.method(brief, 'isNear', () => true);
   three('b');
   x.sweep();
   assert.equal(digests(x).length + x.cards().length, 1);
-  brief.isNear = isNear;
+  far.mock.restore();
   x.sweep();
   assert.equal(digests(x).length, 2);
 });

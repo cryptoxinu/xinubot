@@ -194,6 +194,7 @@ test('finders.not_english: a text in another language or script gives nothing, e
     '来てくれますか? 1Z999AA10123456784',
     '👩‍👩‍👧 ✅ \u202e?\u0000 \ud83d',
     '',
+    "-- \nI'll call you back",
   ])
     for (const more of [{ sent: true }, { known: true, before: true }, billing]) {
       const said = { ...more, subject: '', text };
@@ -233,7 +234,7 @@ test('finders.renewal_expiry_parcel: the facts of each come from its own words',
 });
 
 test('finders.lines: a judge reads few sentences of a mail, the telling ones, and no link', () => {
-  const filler = Array.from({ length: 40 }, (_, n) => `Sentence number ${n + 1} says little.`).join(' ');
+  const filler = Array.from({ length: 40 }, (_, n) => `Here is what we did on day ${n + 1} of it.`).join(' ');
   const lines = linesFor(
     readOf({ known: true, text: `${filler} See https://a.example/x?y=1 now. Can you sign it by Friday?` }),
   );

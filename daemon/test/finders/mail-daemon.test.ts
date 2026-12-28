@@ -248,7 +248,7 @@ test('finders.one_bad_mail: a mail that cannot be read holds up no other, and is
     d.rows('SELECT title FROM finds ORDER BY title').map((r) => String(r['title']).slice(0, 11));
   const look = async (ms: number): Promise<void> => {
     const row = (): string =>
-      String(d.rows("SELECT position FROM cursors WHERE stream = 'finders'")[0]?.['position'] ?? '{}');
+      (d.rows("SELECT position FROM cursors WHERE stream = 'finders'")[0]?.['position'] ?? '{}') as string;
     const before = (JSON.parse(row()) as { at?: number }).at ?? 0;
     await d.waited(ms);
     await until('it has looked', () => ((JSON.parse(row()) as { at?: number }).at ?? 0) > before);

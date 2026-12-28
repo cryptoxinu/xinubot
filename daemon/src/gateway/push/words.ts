@@ -210,10 +210,12 @@ function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefine
 }
 
 /** Of what was noticed: one that is worth it, by itself or on a card of several. */
-const isWorthHearing = (r: Reader, card: CardRecord): boolean =>
-  card.kind === 'find'
-    ? (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY
-    : card.kind === 'digest' && areWorthHearing(r, card.body.items, card.createdAt);
+function isWorthHearing(r: Reader, card: CardRecord): boolean {
+  if (card.kind === 'find') return (findOfCard(r, card.id)?.worth ?? 0) >= NOTIFY;
+  if (card.kind !== 'digest') return false;
+  const at = r.prepare('SELECT created_at AS at FROM cards WHERE id = ?').get([card.id])?.['at'];
+  return areWorthHearing(r, card.body.items, Number(at));
+}
 
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
