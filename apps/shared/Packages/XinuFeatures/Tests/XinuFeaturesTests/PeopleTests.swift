@@ -53,6 +53,33 @@ import XinuSync
 
   // MARK: The words
 
+  @Test func anAddressInPlaceOfANameIsShownOnlyOnce() {
+    #expect(PersonWords.name(studio) == "studio@quist.example")
+    #expect(PersonWords.line(studio) == "No name yet")
+    var more = studio
+    more.handles.append(orla.handles[1])
+    #expect(PersonWords.line(more) == "+442079460101")
+  }
+
+  @Test func aJoinExplainsWhichChoicesAreClearedAndWhichVoiceComesNext() {
+    let lines = joined(orla, beside(mara, "Mara Lind", .source))
+    #expect(lines.contains("Joining clears both relationships (“Friends” and “Family”)."))
+    #expect(lines.contains("Your voice choice, “To friends”, will be cleared."))
+    #expect(lines.contains("Your bots will use “Everybody else” by default."))
+    #expect(!lines.joined().contains("personal-"))
+  }
+
+  @Test func aSplitShowsTheVoiceNameForEachPerson() {
+    let desk = person(
+      "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
+    let lines = split(part(desk), from: part(mara))
+    #expect(lines[0].hasSuffix("Your bots will use “To friends” for drafts."))
+    #expect(
+      lines[1] == "Quist Studio has +442079460101. You said they are a customer. Your bots will use “Everybody else” for drafts."
+    )
+    #expect(!lines.joined().contains("personal-"))
+  }
+
   @Test func aRowSaysHowSomebodyIsReached() {
     #expect(PersonWords.line(orla) == "orla@quist.example and 1 more")
     #expect(PersonWords.line(studio) == "studio@quist.example")
