@@ -6,8 +6,9 @@ import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
-import { openSites } from './browser-lab.ts';
+import { openSites, testChrome } from './browser-lab.ts';
 import { textOf as sealedText, wrapOf } from './fake-vault.ts';
+import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { fakeTool, words } from './tool-start.ts';
@@ -119,11 +120,14 @@ export interface UseLab {
   uses(): Record<string, unknown>[];
 }
 
-/** The whole daemon with a vault and a login in it. The browser has no Chrome: the page of the sign-in is played. */
+/**
+ * The whole daemon with a vault and a login in it. The browser has no Chrome: the page of the sign-in is played. With
+ * `web` it is a real Chrome, on these invented sites.
+ */
 export async function useLab(
   t: TestContext,
   turns: Turn[],
-  o: { isOpen?: boolean; again?: UseLab; shows?: () => string } = {},
+  o: { isOpen?: boolean; again?: UseLab; shows?: () => string; web?: FixtureWeb } = {},
 ): Promise<UseLab> {
   openSites(t);
   const page = o.again?.page ?? newPage();
@@ -133,14 +137,18 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
-    swap: (m) =>
-      m.name === 'vault_use' ? vaultUseModule({ isOpen: o.isOpen ?? true, fill: played(page) }) : m,
+    ...(o.web === undefined
+      ? {
+          swap: (m) =>
+            m.name === 'vault_use' ? vaultUseModule({ isOpen: o.isOpen ?? true, fill: played(page) }) : m,
+        }
+      : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
       ? {}
       : { again: { root: before.root, secrets: Object.fromEntries(before.mac.secrets), mac: before.mac } }),
   });
   const { phone, mac } = d;
-  await withoutChrome(d);
+  if (o.web === undefined) await withoutChrome(d);
   const owner = o.again?.owner ?? vaultOwner(phone, mac.vault);
   if (o.again === undefined) {
     await phone.sync();
