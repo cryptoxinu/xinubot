@@ -59,9 +59,11 @@ const named = (n: number, { text }: TaskStep): string => `step ${n} ("${flat(tex
 /** What of the task is not there, a line each, by the record and never by what a model says of it. */
 export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): string[] {
   const ids = stepIds(task.steps);
+  const namedByStep = new Set<string>();
   const steps = task.steps.flatMap((s, i) => {
     const row = now.reached.steps.find((x) => x.id === ids[i]);
     if (row?.state === 'done' || (row === undefined && !isSeen(task, s))) return [];
+    if (s.source !== undefined) namedByStep.add(s.source);
     if (row?.state === 'unknown') return [`Nobody knows whether ${named(s.n, s)} was done.`];
     return [
       row?.why === undefined
@@ -71,27 +73,18 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
           : `Not done: ${named(s.n, s)}, as ${WHY_NOT[row.why]}.`,
     ];
   });
-  const ofSteps = new Set(task.steps.map((s) => s.source));
-  // A step that code can see has its line above, which names the place.
-  const isSaid = (id: string): boolean =>
-    task.steps.some(
-      (s, i) =>
-        s.source === id &&
-        isSeen(task, s) &&
-        !now.reached.steps.some((x) => x.id === ids[i] && x.state === 'done'),
-    );
   // A rule of the owner on the places has its own line.
   const isRuled = task.rules.some((r) => r.check?.kind === 'sources_all');
   const isCompared = !isRuled && task.result.form === 'comparison';
   const places = task.sources.flatMap((s) => {
     const row = sources.find((x) => x.id === s.id);
-    if (row?.state === 'read') return [];
+    if (row?.state === 'read' || namedByStep.has(s.id)) return [];
     const why = row?.why;
     if (why === undefined)
-      return isSaid(s.id) || (isRuled && hasPlace(s)) || isCompared
+      return (isRuled && hasPlace(s)) || isCompared
         ? []
         : [`No sign that anything was looked up here: ${flat(s.label)}.`];
-    return ofSteps.has(s.id) ? [] : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
+    return [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
   });
   const left = missingOf(task, { result: now.result, sources, codes: now.codes });
   return [

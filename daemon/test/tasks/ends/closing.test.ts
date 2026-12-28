@@ -177,3 +177,16 @@ test('closing: a row cannot overwrite a failed visit or account for an unvisited
   assert.equal(says(task, now)[0], 'needs_you');
   assert.match(says(task, now)[1].join(), /Not kept: .*Wayline/);
 });
+
+test('closing: a failed visit has a line when the step itself cannot be observed', () => {
+  const task = taskOf([], {
+    sources: [{ id: 'kestrel', label: 'Kestrel', route: 'browser' }],
+    steps: [step(1, 'Look at Kestrel', 'kestrel')],
+  });
+  const source: SourceRow = { id: 'kestrel', state: 'not_checked', why: 'busy', rows: 0 };
+  const now = at(task, { reached: { steps: [], sources: [source] } });
+  assert.deepEqual(says(task, now), [
+    'partly',
+    ['Not all of this was done.', 'Not checked: Kestrel, as it was busy.'],
+  ]);
+});
