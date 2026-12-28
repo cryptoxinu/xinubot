@@ -62,26 +62,38 @@ const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
 // “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
 const MINE = `(?:my ${QUALIFIED}|(?:(?:a|an|the) )?${QUALIFIED} (?:directly )?from me\\b)`;
-// In a condition, the owner's decision can be the object of “you …” or “after …ing”.
-// Keep the verb next to its object so a nested “ask her to confirm she received” stays separate.
+// Look for a decision at the start of an object, including later items in a list.
+// “And ask her to confirm she received …” starts a request, not another object.
 const RECEIPT = "(?:you(?:'ve| have| are)? (?:(?:first|already|\\p{L}+ly) )*\\p{L}+|\\p{L}+ing|receipt of)";
+const EXPECTS =
+  `\\b(?:(?:after|once|when|if|until|with|without|upon|pending) (?:${RECEIPT} )?` +
+  `|(?:need|require|get|obtain|wait for|ask for|(?:must|need to) have) )`;
 const REQUIRED = new RegExp(
-  `\\b(?:after|once|when|if|until|with|without|upon|pending) (?:${RECEIPT} )?${MINE}` +
-    `|\\b(?:need|require|get|obtain|wait for|ask for|(?:must|need to) have) ${MINE}` +
-    `|\\b${MINE} (?:first|before|(?:is |will be )?(?:needed|required))\\b`,
+  `${EXPECTS}${MINE}|\\b${MINE} (?:first|before|(?:is |will be )?(?:needed|required))\\b`,
   'iu',
 );
+const LIST_START = new RegExp(EXPECTS, 'iu');
+const LIST_DECISION = new RegExp(
+  `(?:, *|& *|\\b(?:and|or|plus|as well as|along with) )(?:(?:then|also|finally) )?${MINE}`,
+  'iu',
+);
+
 // An embedded question has its own subject and past verb. Stop at its object so it
 // cannot absorb a separate instruction, even when there is no punctuation between them.
 const INQUIRY =
   `(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
   `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
   `(?:received|got|gotten|obtained|had))`;
-// “Before” dates that receipt unless the next clause describes sending the message.
-const DISPATCH =
-  `(?:you|sending|replying|responding|e-?mailing|mailing|writing|texting|messaging` +
-  `|(?:${TEXT}|this|that|anything) (?:goes?|leaves?|is|gets?))\\b`;
-const EARLIER = new RegExp(`\\b(${INQUIRY}) (?i:${MINE}(?= before (?!${DISPATCH})))`, 'gu');
+// Only a complete time or past event dates the receipt. An unfamiliar deadline
+// (including a modal or passive clause about dispatch) leaves “approval before” intact.
+const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
+const PAST_EVENT =
+  `(?:(?:i|we|you|she|he|they) (?:\\p{L}+ed|met|spoke|left|wrote|sent) ${PAST_TIME}` +
+  `|${PAST_TIME}(?:'s \\p{L}+)?|(?:the|our) (?:call|meeting)|breakfast|lunch|dinner)`;
+const EARLIER = new RegExp(
+  `\\b(${INQUIRY}) (?i:${MINE}(?= before ${PAST_EVENT}(?:$|,? (?:but|yet|however)\\b|[–—])))`,
+  'gu',
+);
 
 // A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
 // second action, and a noun can be the next item in the list of things the owner is giving.
@@ -102,6 +114,8 @@ function ownerDecision(clause: string): boolean {
 function givesApproval(sentence: string): boolean {
   const words = sentence.replace(REFERENCE, ' ').replace(EARLIER, '$1');
   if (REQUIRED.test(words)) return true;
+  const list = LIST_START.exec(words);
+  if (list && LIST_DECISION.test(words.slice(list.index + list[0].length))) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
   // A contrast or a change of subject ends a request to the reader. “My dates” keeps the same subject.
