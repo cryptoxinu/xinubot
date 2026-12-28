@@ -276,8 +276,7 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     for index in items.indices { items[index].choice = .ask }
     let review = TurnOnView(
       items: items, left: [], unticked: [items[1].id], name: \.capitalized,
-      keepAsking: { _ in }
-    ) { _ in }
+      keepAsking: { _ in }, tick: { _ in })
     #expect(review.picked.map(\.id) == [items[0].id])
     expectAlike(
       "turn-on", size,

@@ -30,8 +30,8 @@ private struct TurnOnSheet: View {
     let why = VaultCall.Why(items.map(\.id), renewed: desk?.content.renewed ?? [])
     return TurnOnView(
       items: items, left: left, unticked: unticked, why: why, problem: problem,
-      name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking
-    ) { item in unticked.formSymmetricDifference([item]) }
+      name: { slug in bots.first { $0.slug == slug }?.name ?? slug }, keepAsking: keepAsking,
+      tick: { item in unticked.formSymmetricDifference([item]) })
   }
 
   var body: some View {
