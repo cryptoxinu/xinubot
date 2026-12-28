@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
-import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
+import { askOf } from '../../src/policy/asks.ts';
+import { registerAudience, registerFloor, registerServerTools } from '../../src/policy/index.ts';
 import { type SessionAsked, sessionOrderIn } from '../../src/policy/session-reader.ts';
-import type { Risk, SessionOrder } from '../../src/policy/types.ts';
+import type { SessionOrder } from '../../src/policy/types.ts';
 import { type Call, mail, mcp, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
 
@@ -28,6 +29,9 @@ const PEOPLE = {
   'Tom Baker': ['tom.b@example.com'],
 };
 
+const reasonsOf = (payload: Uint8Array): string[] =>
+  (JSON.parse(new TextDecoder().decode(payload)) as { reasons?: string[] }).reasons ?? [];
+
 async function lab(t: TestContext) {
   const model: { says: Say; asked: number } = { says: () => null, asked: 0 };
   const p = await policyStart(t, {
@@ -37,7 +41,7 @@ async function lab(t: TestContext) {
     },
     wire() {
       registerAudience('mcp:tickets:share', 'call', (target) => ({
-        ...{ recipients: [{ account: String(target['account']), handle: String(target['with']) }] },
+        ...{ recipients: [{ account: target['account'] as string, handle: target['with'] as string }] },
         ...{ group: false, public: false },
       }));
       registerServerTools({
@@ -45,6 +49,10 @@ async function lab(t: TestContext) {
         ...{ sourceOf: () => null, wordsOf: () => ({ label: 'Tickets', host: 'tickets.example' }) },
         loosens: () => true,
       });
+      // As a real tool says why an act has weight.
+      registerFloor('mcp:*', '*', null, (a) =>
+        reasonsOf(a.payload).map((reason) => askOf(`floor.${reason}`)),
+      );
     },
   });
   const person = (name: string, handles: Json, origin = 'owner'): void => {
@@ -73,19 +81,16 @@ async function lab(t: TestContext) {
   };
   for (const [name, handles] of Object.entries(PEOPLE)) person(name, handles);
   const to = (...all: string[]): Call => send(mail(p.mail, { to: all }));
-  const other = (operation: string, risks: Risk[] = [], more: Partial<Call> = {}): Call => ({
-    ...mcp(p.server, { do: operation }),
-    ...{ risks },
-    ...more,
-  });
+  const other = (operation: string, reasons: string[] = []): Call =>
+    mcp(p.server, { do: operation, reasons });
   return {
     ...{ p, model, person, to, other },
-    async judge(
+    judge: async (
       words: string,
       call: Call,
       says: Say,
       o: { proof?: string | null; more?: Partial<Call> } = {},
-    ) {
+    ) => {
       const { proof = OPEN } = o;
       const w = await p.atWork({ words, mode: 'ask', ...(proof === null ? {} : { proof }) });
       model.says = says;
@@ -210,7 +215,7 @@ test('policy.session: what they did not order still asks, whatever the model say
       yes('Archive'),
     ],
     ['a secret', 'Send Anna the key', other('do', ['credential_release']), yes('Send')],
-    ['always ask', 'Do it', other('do', ['unknown' as Risk]), yes('Do')],
+    ['always ask', 'Do it', other('do', ['unknown']), yes('Do')],
     ['after a page', 'Make a note of it', other('create'), yes('Make'), { more: { labels: TAINTED } }],
     [
       'typed',

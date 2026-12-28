@@ -320,7 +320,11 @@ good(
 );
 good('owner, a new PIN', 'OwnerBody', owner('pin', { purpose: 'set' }));
 good('owner, a locked device opens again', 'OwnerBody', owner('let_back', { lockedDevice: id('dev') }));
-good('owner, the code of the device opens', 'OwnerBody', owner('unlock_key', { pub: pointOf(other.publicKey) }));
+good(
+  'owner, the code of the device opens',
+  'OwnerBody',
+  owner('unlock_key', { pub: pointOf(other.publicKey) }),
+);
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, a relay of its own',

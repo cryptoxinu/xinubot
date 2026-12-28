@@ -4,7 +4,7 @@ import type { JsonObject, OwnerBody } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { deriveBundle, writeKey } from '../../src/backup/recovery-key.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
-import { OpenApp } from '../support/open-app.ts';
+import { OpenApp, isMine } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 
@@ -38,7 +38,17 @@ async function lab(t: TestContext, pin: string | null = PIN): Promise<Lab> {
 
 test('unlock.pin: six digits or more, never readable, and it opens the app where the face does not', async (t) => {
   const { g, app, phone, signed } = await lab(t);
-  for (const pin of ['12345', '123456', '000000', 'abcdef', '7483 02'])
+  for (const pin of [
+    '12345',
+    '123456',
+    '654321',
+    '78901234',
+    '000000',
+    '121212',
+    '112233',
+    'abcdef',
+    '7483 02',
+  ])
     await assert.rejects(signed(phone, '/lock/pin', { kind: 'pin', purpose: 'set' }, { pin }), {
       code: 'invalid_argument',
     });
@@ -54,6 +64,7 @@ test('unlock.pin: six digits or more, never readable, and it opens the app where
 test('unlock.pin: wrong ones wait longer and longer, and ten lock the device until another one opens it', async (t) => {
   const { g, app, add, phone, signed } = await lab(t);
   const mac = await add('mac');
+  isMine({ g }, mac);
   const a = app();
   await a.open();
   const states: unknown[] = [];
@@ -77,7 +88,10 @@ test('unlock.pin: wrong ones wait longer and longer, and ten lock the device unt
   assert.equal((await app().open())['state'], 'locked', 'the face does not open it either');
   const tried = g.rows("SELECT sum(count) AS n FROM owner_attempts WHERE kind = 'wrong_pin'");
   assert.equal(tried[0]?.['n'], 10);
-  assert.equal(g.rows("SELECT id FROM cards WHERE json_extract(body, '$.code') = 'who_tried'").length, 0);
+  // Each came alone in its hour, so the owner hears of the one that locked the phone.
+  const told = g.rows("SELECT body FROM cards WHERE json_extract(body, '$.code') = 'who_tried'");
+  assert.equal(told.length, 1);
+  assert.match(String(told[0]?.['body']), /A phone typed a wrong PIN in the app\. That device is locked now/);
   // Not by itself, and by the Mac at once.
   const back = { kind: 'let_back' as const, lockedDevice: phone.id };
   const from = (d: ScriptedDevice): Promise<JsonObject> =>

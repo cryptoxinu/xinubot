@@ -51,7 +51,7 @@ test('unlock.daemon: an order in the open app is done without a sheet', async (t
   await app.open();
   const thread = await d.thread();
   const { runId } = await app.say(thread, ORDER);
-  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal(asked(d), 0);
   assert.deepEqual(routines(), ['page']);
   const [a] = d.rows("SELECT authorised_by, decision FROM actions WHERE tool = 'schedule'");
@@ -65,7 +65,7 @@ test('unlock.daemon: the same order with the app closed waits, and one yes in th
   await app.end();
   const thread = await d.thread();
   const { runId } = await d.phone.send(thread, ORDER);
-  await d.settled(String(runId));
+  await d.settled(runId as string);
   assert.deepEqual(routines(), []);
   assert.equal(asked(d), 0, 'and it is no sheet that whoever holds the phone could sign');
   const { held } = (await d.phone.call('GET', '/lock/held')) as { held: JsonObject[] };
@@ -75,8 +75,8 @@ test('unlock.daemon: the same order with the app closed waits, and one yes in th
   );
   const again = new OpenApp(d.phone, () => d.host.clock.now());
   await again.open();
-  const carried = await again.carry(String(held[0]?.['id']), ORDER);
-  const [run] = d.rows('SELECT run_id FROM messages WHERE id = ?', String(carried['messageId']));
+  const carried = await again.carry(held[0]?.['id'] as string, ORDER);
+  const [run] = d.rows('SELECT run_id FROM messages WHERE id = ?', carried['messageId'] as string);
   assert.equal(await d.settled(String(run?.['run_id'])), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(), ['page']);
 });

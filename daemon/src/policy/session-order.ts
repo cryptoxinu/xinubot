@@ -238,9 +238,11 @@ function isPlaceNamed(c: Case, words: string): boolean {
     c.account === null
       ? undefined
       : c.t.prepare('SELECT label FROM accounts WHERE id = ?').get([c.account.id]);
-  const site = /^https?:\/\/(?:www\.)?([^/:]+)\.[^./:]+(?:[/:]|$)/.exec(
-    String(c.a.target['origin'] ?? c.a.target['url'] ?? ''),
-  )?.[1];
+  const address = c.a.target['origin'] ?? c.a.target['url'];
+  const site =
+    typeof address === 'string'
+      ? /^https?:\/\/(?:www\.)?([^/:]+)\.[^./:]+(?:[/:]|$)/.exec(address)?.[1]
+      : undefined;
   return [label, account?.['label'], site].some((x) => typeof x === 'string' && holds(words, x));
 }
 
