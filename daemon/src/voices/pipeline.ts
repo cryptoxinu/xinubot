@@ -601,7 +601,9 @@ export class Pipeline {
       const context = excerpt?.shown === undefined ? again : { ...again, shown: excerpt.shown };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
-      const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
+      // While writing, a parallel lookup may have put a newer target beside an older question.
+      const newQuestion = replyOnX && !isDeepStrictEqual(context.shown, there.context.shown);
+      const isMoved = there.rev === d.rev && (newQuestion || !isDeepStrictEqual(place, there.target));
       if (isMoved) there = drafts.changes(t, there, 'edit');
       const next = {
         ...{ ...there, context },

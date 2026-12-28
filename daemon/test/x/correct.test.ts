@@ -173,7 +173,7 @@ for (const when of ['before signing', 'after five minutes', 'after signing'] as 
     assert.equal(x.x.standing(x.me)[0]?.answers, changed.id);
   });
 
-test('x.reply: a card that still shows an older question needs review even if the target is current', async (t) => {
+test('x.reply: a stale question needs review even if its target is current', async (t) => {
   const x = await xDesk(t);
   const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
   const s = await x.draft('Yes, always.', { answers: question.id });
