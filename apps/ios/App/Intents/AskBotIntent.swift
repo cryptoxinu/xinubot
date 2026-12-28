@@ -70,20 +70,28 @@
     @Parameter(title: "Bot", description: "Without one it is your first bot.")
     var bot: BotEntity?
 
-    @Parameter(title: "Words", description: "They can be left out.")
+    @Parameter(
+      title: "Words", description: "They can be left out.", inputConnectionBehavior: .never)
     var text: String?
+
+    @Parameter(
+      title: "Text to Look At",
+      description:
+        "Something for the bot to read, such as a page. It does not count as your words.",
+      inputConnectionBehavior: .connectToPreviousIntentResult)
+    var quoted: String?
 
     @Dependency private var desk: IntentDesk
 
     static var parameterSummary: some ParameterSummary {
-      Summary("Write \(\.$text) to \(\.$bot)")
+      Summary("Write \(\.$text) to \(\.$bot)") { \.$quoted }
     }
 
     init() {}
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-      let isThere = await desk.write(text ?? "", to: bot?.id)
+      let isThere = await desk.write(text ?? "", quoted: quoted, to: bot?.id)
       return .result(
         dialog: isThere
           ? "It is not sent yet." : "There is no talk for this yet. Begin one in Xinu Bot.")

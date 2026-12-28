@@ -1,10 +1,12 @@
 #if SURFACES
   import Foundation
   import Testing
+  import XinuDemo
   import XinuProtocol
-  import XinuSync
+  import XinuStore
 
   @testable import XinuPhone
+  @testable import XinuSync
 
   /// What Siri says aloud, also to whoever stands beside the owner.
   @Suite struct IntentTests {
@@ -46,6 +48,32 @@
         #expect(reply.answer == nil, "a sentence of the app is no answer of the bot")
         #expect(!reply.words.isEmpty)
       }
+    }
+
+    /// A page that an earlier step of a shortcut read can say anything. In the field it is marked as text from elsewhere.
+    @MainActor @Test func whatAShortcutHandsOverIsQuotedInTheField() async throws {
+      let demo = try await Demo(pace: .milliseconds(1))
+      await demo.client.start()
+      await demo.client.unlock()
+      guard case .open(let workspace) = demo.client.phase else {
+        Issue.record("The paired phone did not open")
+        return
+      }
+      for _ in 0..<1000 where await demo.client.bots().isEmpty {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      let desk = IntentDesk(client: demo.client, isUnlocked: { true })
+      #expect(await desk.write("What is this?", quoted: secret, to: nil))
+      guard case .thread(let thread)? = demo.client.destination else {
+        Issue.record("The app does not go to the talk")
+        return
+      }
+      let field = try await workspace.store.composer(thread).text
+      #expect(field.text.hasSuffix("What is this?\n" + secret))
+      let marked = try #require(field.ranges.last)
+      #expect(marked.kind == .quoted && marked.end == field.text.utf16.count)
+      #expect(marked.end - marked.start == secret.utf16.count)
+      #expect(try await workspace.store.outbox().isEmpty, "only a tap sends it")
     }
 
     @Test func theIntentsAskForAnUnlockedPhone() {

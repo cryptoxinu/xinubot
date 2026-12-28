@@ -48,16 +48,16 @@
       }
     }
 
-    /// Shows the talk with these words in its field. Without a talk the app keeps them and asks where they go. False:
+    /// Shows the talk with these words in its field, and below them what a step before handed over, marked as such. Without a talk the app keeps them and asks where they go. False:
     /// neither can be done.
-    func write(_ words: String, to bot: Slug?) async -> Bool {
-      if let link = try? await client.capture(words, for: bot) {
+    func write(_ words: String, quoted: String?, to bot: Slug?) async -> Bool {
+      if let link = try? await client.capture(words, quoted: quoted, for: bot) {
         client.destination = link
         return true
       }
-      guard !words.isEmpty, let shares, shares.keep(words, quoted: nil, for: bot) else {
-        return false
-      }
+      guard !(words + (quoted ?? "")).isEmpty, let shares,
+        shares.keep(words, quoted: quoted, for: bot)
+      else { return false }
       await shares.look()
       return true
     }

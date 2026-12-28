@@ -82,12 +82,15 @@ extension Client {
     } catch KeyVaultError.noKeys { return .unpaired }
   }
 
-  /// Puts words into the field of the talk with a bot, below what is there. Only the owner's tap sends them. Nil: there
-  /// is no such talk, and none could be begun.
+  /// Puts words into the field of the talk with a bot, below what is there. Only the owner's tap sends them. `quoted` is
+  /// text from elsewhere and stays marked as that. Nil: there is no such talk, and none could be begun.
   public func capture(
-    _ text: String, for bot: Slug? = nil, within limit: Duration = Workspace.askReach
+    _ text: String, quoted: String? = nil, for bot: Slug? = nil,
+    within limit: Duration = Workspace.askReach
   ) async throws -> AppLink? {
-    try await borrow { try await $0.capture(text, for: bot, within: limit, while: $1) }
+    try await borrow {
+      try await $0.capture(text, quoted: quoted ?? "", for: bot, within: limit, while: $1)
+    }
   }
 
   /// The bots as this device knows them. None while it is locked or belongs to no Mac.
@@ -182,13 +185,14 @@ extension Workspace {
   }
 
   func capture(
-    _ text: String, for bot: Slug?, within limit: Duration, while isWanted: @MainActor () -> Bool
+    _ text: String, quoted: String, for bot: Slug?, within limit: Duration,
+    while isWanted: @MainActor () -> Bool
   ) async throws -> AppLink? {
     guard let bot = try await active(bot),
       let thread = try await talk(with: bot, within: limit, while: isWanted)
     else { return nil }
-    if !text.isEmpty {
-      try await store.write(text, in: thread)
+    if !text.isEmpty || !quoted.isEmpty {
+      try await store.write(text, quoted: quoted, in: thread)
       Task { await ownerState.putUnsent(thread) }
     }
     return .thread(thread)
