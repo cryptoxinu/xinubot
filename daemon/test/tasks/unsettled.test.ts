@@ -937,3 +937,66 @@ for (const question of ['What is the cancellation policy?', 'Does it cost 200 EU
     assert.deepEqual(plan.requests, []);
   });
 }
+
+for (const words of [
+  '150 euros, does that include taxes and fees? 2 passengers.',
+  'Passengers: 2 and 150 euros, does that include taxes and fees?',
+  'Hotel budget: 150 euros, is that for 2 nights and 3 meals? Passengers: 2.',
+]) {
+  test(`tasks.structure: keep the whole question in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const [words, field, evidence, replacement, old] of [
+  [
+    'Hotel budget:\nCorrection: 180 EUR instead of 150 EUR.',
+    'hotel budget',
+    'Hotel budget:\nCorrection: 180 EUR instead of 150 EUR',
+    '180 EUR',
+    '150 EUR',
+  ],
+  [
+    'Hotel budget: undecided\nFlights (round trip): 900 EUR instead of 800 EUR.',
+    'flight budget',
+    'Flights (round trip): 900 EUR instead of 800 EUR.',
+    '900 EUR',
+    '800 EUR',
+  ],
+] as const) {
+  for (const offer of [replacement, old, replacement.split(' ')[0]]) {
+    test(`tasks.structure: writer checks ${field} alone with ${offer}`, async (t) => {
+      const plan = await answer(t, 'flight budget', 'money', words, offer);
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], field);
+      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+      if (offer !== replacement) checkDispute(plan, [hotel], ['flight budget']);
+      else if (field === 'hotel budget') checkReply(plan, { [field]: replacement }, ['flight budget']);
+      else checkDispute(plan, [{ name: field, value: replacement, from: 'answer' }, hotel], []);
+    });
+  }
+}
+
+for (const words of [
+  'Passengers: 3, or if it’s cheaper, 2',
+  "Passengers: 3, or if it's cheaper, 2, 180 EUR.",
+  'Hotel budget: 180 EUR. Passengers: 3, or, if we’re short-handed, 2',
+]) {
+  test(`tasks.structure: a qualified alternative in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', false);
+    if (words.includes('EUR')) checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+    else checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.structure: a conditional alternative leaves a disputed count private', async (t) => {
+  const words = 'Passengers: 3, or if it’s cheaper, 2';
+  const plan = await answer(t, 'passengers', 'number', words, '2', 'passengers');
+  const count = { name: 'passengers', value: 'five', from: 'memory', isOpen: true };
+  checkDispute(plan, [count], ['hotel budget']);
+  assert.deepEqual(plan.requests, []);
+});
