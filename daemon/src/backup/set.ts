@@ -18,7 +18,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   // Without them a post whose outcome nobody knows could go out once more after a restore.
-  ...['x_holds', 'x_looks', 'send_series'],
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],

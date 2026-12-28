@@ -8,7 +8,7 @@ const NO_X = 'only once the owner has connected their account on X, which no kep
 export const EMPTY: Readonly<Record<string, string>> = {
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: 'only once the owner has connected a Telegram bot, which no kept installation has',
-  ...{ x_holds: NO_X, send_series: NO_X, x_looks: NO_X },
+  ...{ x_holds: NO_X, x_post_versions: NO_X, send_series: NO_X, x_looks: NO_X },
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',

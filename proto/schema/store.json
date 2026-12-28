@@ -1595,6 +1595,15 @@
       },
       "primaryKey": ["id"]
     },
+    "x_post_versions": {
+      "columns": {
+        "post_id": { "type": "text", "mark": "metadata" },
+        "original_id": { "type": "text", "mark": "metadata" },
+        "revision": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["post_id"]
+    },
     "send_series": {
       "columns": {
         "series_id": { "type": "text", "mark": "metadata" },

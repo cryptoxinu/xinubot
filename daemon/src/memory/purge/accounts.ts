@@ -85,7 +85,7 @@ export const WITHOUT_WORDS = [
   // A plan leave and its turns name a sign-in, not words; the purge ends the leave and blanks the name (`endLeavesForPurge`).
   ...['plan_leaves', 'plan_turns'],
   // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
-  ...['x_holds', 'x_looks', 'send_series'],
+  ...['x_holds', 'x_post_versions', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

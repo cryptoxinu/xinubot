@@ -154,3 +154,27 @@ test('x.either_order: 0111 by its number and 0111 after all later ones make the 
   );
   assert.deepEqual(pointed, []);
 });
+
+test('x.versions: existing drafts supply the ids of an edited question across a restart', (t) => {
+  const shipped = shippedMigrations();
+  const s = tempStore(t, { migrations: shipped.filter((m) => m.version !== 188) });
+  const thread = s.thread();
+  s.raw((db) => {
+    const versions = ['111', '222', '333'];
+    for (const [i, history] of [versions, versions.slice(0, 2), ['444', 'bad']].entries()) {
+      const context = JSON.stringify({ shown: { versions: history } });
+      fill(db, 'drafts', i, { id: id('drf', i), thread_id: thread, channel: 'x', context, state: 'open' });
+    }
+  });
+  const next = tempStore(t, { dir: s.dir, migrations: shipped });
+  next.reopen();
+  const seen = next.raw((db) => all(db, 'SELECT * FROM x_post_versions ORDER BY revision'));
+  assert.deepEqual(
+    seen.map((row) => [row['post_id'], row['original_id'], row['revision']]),
+    [
+      ['111', '111', 0],
+      ['222', '111', 1],
+      ['333', '111', 2],
+    ],
+  );
+});
