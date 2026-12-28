@@ -1,6 +1,8 @@
 import type { DaemonModule, Host } from '../host.ts';
+import { setClosedHold } from '../policy/index.ts';
 import { Attempts } from './attempts.ts';
 import { Held } from './held.ts';
+import { isPaused, tellPaused } from './paused.ts';
 import { Pin } from './pin.ts';
 import './ports.ts';
 import { mountLock } from './routes.ts';
@@ -46,6 +48,8 @@ export function unlockModule(): DaemonModule {
       given.provide('ownerSessions', {
         settings: lockSettings,
         anyOpen: (r) => sessions.anyOpen(r),
+        isPaused: (r, run) => isPaused(r, run, sessions),
+        tellPaused,
         check(o) {
           if (!h().store.readTx((r) => sessions.isForged(r, o))) return;
           h().store.tx((t) => {
@@ -65,6 +69,7 @@ export function unlockModule(): DaemonModule {
       });
       given.provide('ownerAttempts', attempts);
       given.provide('heldRequests', held);
+      setClosedHold((t, messageId) => void held.holdMessage(t, messageId));
       // In the transaction that takes the trust away, so a lost phone orders nothing from that moment on.
       given.extend('devices', (d) => {
         d.onRevoked((t, deviceId) => {

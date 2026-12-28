@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HeldRequest, MessageBlock, RequestWay, SessionProof } from '@xinu/proto';
+import type { ClosedRequest, MessageBlock, RequestWay, SessionProof } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { openThread } from '../gateway/open-thread.ts';
@@ -104,7 +104,7 @@ export class Held implements HeldRequests {
   }
 
   /** What this device may see: a request out of a talk that is private to another one is not there. */
-  list(r: Reader, deviceId: string): HeldRequest[] {
+  list(r: Reader, deviceId: string): ClosedRequest[] {
     const now = this.#h().clock.now();
     return waiting(r)
       .filter((row) => Number(row['until']) > now && isSeen(r, row, deviceId))

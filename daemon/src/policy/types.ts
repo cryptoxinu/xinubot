@@ -106,6 +106,22 @@ export interface OrderRead {
   part?: string;
 }
 
+/**
+ * What a model has read out of the owner's words in an open app about one act (R-703). It allows nothing by itself: code
+ * holds it against the words and the act each time that it judges (`session-order.ts`).
+ */
+export interface SessionOrder {
+  /** The id of the message that orders it. */
+  message: string;
+  /** The word that says what to do. */
+  act: string;
+  /** The owner's words for each who gets it. */
+  receivers: string[];
+  time: 'now' | 'not_now';
+  /** Set by the code alone: who it goes to, so that one order sends once. */
+  sentTo?: string[];
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -131,6 +147,8 @@ export interface StoredFacts extends EffectFacts {
   audience?: Audience;
   /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
   order?: OrderRead;
+  /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
+  own?: SessionOrder;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /**
@@ -187,6 +205,7 @@ export interface Decision {
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
+  own?: SessionOrder;
 }
 
 export type ApprovalOutcome =

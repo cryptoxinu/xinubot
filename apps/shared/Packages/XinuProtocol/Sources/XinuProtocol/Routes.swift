@@ -2360,30 +2360,33 @@ public struct LockAnswer: Codable, Sendable, Equatable {
   }
 }
 
-public struct HeldRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
-  public var deviceId: DeviceId
-  public var seq: Int?
-  public var held: [HeldFiring]
-  public var shown: [String]?
+public struct ClosedRequest: Codable, Sendable, Equatable {
+  public var id: String
+  public var way: RequestWay
+  public var who: String
+  public var bot: String
+  public var asks: String
+  public var at: Millis
+  public var until: Millis
+  public var deviceId: DeviceId?
 
-  public init(clientOpId: ClientOpId, deviceId: DeviceId, seq: Int? = nil, held: [HeldFiring], shown: [String]? = nil) {
-    self.clientOpId = clientOpId
+  public init(id: String, way: RequestWay, who: String, bot: String, asks: String, at: Millis, until: Millis, deviceId: DeviceId? = nil) {
+    self.id = id
+    self.way = way
+    self.who = who
+    self.bot = bot
+    self.asks = asks
+    self.at = at
+    self.until = until
     self.deviceId = deviceId
-    self.seq = seq
-    self.held = held
-    self.shown = shown
   }
 }
 
-/// The firings of held and shown that are wrong by now. The device takes them away.
-public struct HeldAnswer: Codable, Sendable, Equatable {
-  public var gone: [String]
-  public var stale: Bool?
+public struct ClosedRequests: Codable, Sendable, Equatable {
+  public var held: [ClosedRequest]
 
-  public init(gone: [String], stale: Bool? = nil) {
-    self.gone = gone
-    self.stale = stale
+  public init(held: [ClosedRequest]) {
+    self.held = held
   }
 }
 
@@ -7811,6 +7814,33 @@ public struct HeldFiring: Codable, Sendable, Equatable {
     self.firingId = firingId
     self.rev = rev
     self.backup = backup
+  }
+}
+
+public struct HeldRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var deviceId: DeviceId
+  public var seq: Int?
+  public var held: [HeldFiring]
+  public var shown: [String]?
+
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, seq: Int? = nil, held: [HeldFiring], shown: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.deviceId = deviceId
+    self.seq = seq
+    self.held = held
+    self.shown = shown
+  }
+}
+
+/// The firings of held and shown that are wrong by now. The device takes them away.
+public struct HeldAnswer: Codable, Sendable, Equatable {
+  public var gone: [String]
+  public var stale: Bool?
+
+  public init(gone: [String], stale: Bool? = nil) {
+    self.gone = gone
+    self.stale = stale
   }
 }
 

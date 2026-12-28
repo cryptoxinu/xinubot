@@ -3,8 +3,8 @@ import type {
   BlockRequest,
   CarryAnswer,
   CarryRequest,
+  ClosedRequests,
   FaceFailedRequest,
-  HeldAnswer,
   JsonObject,
   LetBackRequest,
   LockAnswer,
@@ -31,6 +31,7 @@ import type { Tx } from '../store/index.ts';
 import type { Attempts } from './attempts.ts';
 import type { Held } from './held.ts';
 import type { Hashed, Pin, Tried } from './pin.ts';
+import { endPaused } from './paused.ts';
 import { type OpenedBy, type Sessions, isPoint } from './sessions.ts';
 import { GOES_ON, HARMLESS, RINGS, lockSettings, setLock } from './settings.ts';
 
@@ -176,6 +177,7 @@ export function mountLock(p: LockParts): void {
         throw new XinuError('invalid_argument', 'the session needs an id and the public half of its key');
       spend();
       sessions.open(t, { deviceId, ...session, by });
+      endPaused(t);
       noted(t, { lock: 'opened', deviceId, by });
       ownerActed(t, deviceId, h().clock.now());
       return {
@@ -217,7 +219,7 @@ export function mountLock(p: LockParts): void {
         fresh: body.pin === undefined ? null : await pin.fresh(body.pin),
       };
     },
-    handle(t, { body }, c, prepared) {
+    handle(t, _, c, prepared) {
       const { old, fresh } = prepared as { old: Hashed | null; fresh: Hashed | null };
       const { deviceId, kind } = c;
       if (pin.held(t, deviceId)?.state === 'locked') return { status: 200, response: { state: 'locked' } };
@@ -296,7 +298,7 @@ export function mountLock(p: LockParts): void {
     },
   });
 
-  mount<RouteInput, HeldAnswer>('GET /lock/held', {
+  mount<RouteInput, ClosedRequests>('GET /lock/held', {
     handle: (t, _, { deviceId }) => ({ status: 200, response: { held: held.list(t, deviceId) } }),
   });
   mount<RouteInput<CarryRequest>, CarryAnswer>('POST /lock/held/{id}/carry', {

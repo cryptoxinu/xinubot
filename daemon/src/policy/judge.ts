@@ -16,9 +16,10 @@ import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
+import { isAnswered, mayBeSessionOrder, peopleOf, sessionOrderOf } from './session-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
-import type { Decision } from './types.ts';
+import type { Decision, SessionOrder } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
@@ -47,7 +48,42 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
  * order of the owner would let it go.
  */
-export function judge(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
+export function judge(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
+): Judged {
+  const judged = judgeAlone(c, o);
+  const asking = judged.log.filter((l) => l.answer === 'ask');
+  if (judged.decision.answer !== 'ask' || !mayBeSessionOrder(c) || !asking.every(isAnswered)) return judged;
+  const own = o.asIfInSession === true ? null : sessionOrderOf(c);
+  return own === null && o.asIfInSession !== true ? judged : asOrdered(c, judged, own);
+}
+
+/** The owner has ordered it in their open app, so what would have asked them is answered (R-703). */
+function asOrdered(c: Case, judged: Judged, own: SessionOrder | null): Judged {
+  const { store, audience } = judged.decision;
+  const rule = { step: 7, ruleId: 'order.session' } as const;
+  return {
+    decision: {
+      ...{
+        answer: 'allow',
+        floor: false,
+        rules: [rule],
+        covers: [],
+        earlier: judged.decision.earlier,
+        choices: [],
+      },
+      ...(store === undefined ? {} : { store }),
+      ...(audience === undefined ? {} : { audience }),
+      ...(own === null ? {} : { own: { ...own, sentTo: peopleOf(c).sort() } }),
+    },
+    log: [...judged.log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
+    limited: null,
+    outward: judged.outward,
+  };
+}
+
+function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 

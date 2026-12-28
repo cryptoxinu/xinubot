@@ -4478,18 +4478,19 @@ export interface LockAnswer {
   goesOn: string[];
 }
 
-export interface HeldRequest {
-  clientOpId: ClientOpId;
-  deviceId: DeviceId;
-  seq?: number;
-  held: HeldFiring[];
-  shown?: string[];
+export interface ClosedRequest {
+  id: string;
+  way: RequestWay;
+  who: string;
+  bot: string;
+  asks: string;
+  at: Millis;
+  until: Millis;
+  deviceId?: DeviceId;
 }
 
-/** The firings of held and shown that are wrong by now. The device takes them away. */
-export interface HeldAnswer {
-  gone: string[];
-  stale?: boolean;
+export interface ClosedRequests {
+  held: ClosedRequest[];
 }
 
 /** The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them. */
@@ -6292,6 +6293,20 @@ export interface HeldFiring {
   firingId: string;
   rev: string;
   backup?: boolean;
+}
+
+export interface HeldRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  seq?: number;
+  held: HeldFiring[];
+  shown?: string[];
+}
+
+/** The firings of held and shown that are wrong by now. The device takes them away. */
+export interface HeldAnswer {
+  gone: string[];
+  stale?: boolean;
 }
 
 /** One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it. */

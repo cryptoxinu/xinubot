@@ -75,3 +75,4 @@ declare module '../host.ts' {
     hostRules: Pick<HostRules, 'ask' | 'tell' | 'heard'>;
   }
 }
+export { setClosedHold } from './closed-app.ts';
