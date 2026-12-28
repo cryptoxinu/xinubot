@@ -61,19 +61,24 @@ interface SaveArgs {
 
 interface RiskArgs {
   risk: RiskName;
-  about: string;
+  /** The kind of order. */
+  subject: string;
 }
 /** What the bot does with the answer. The order itself waits for nothing (R-699, point 6). */
 const SAY =
   'Say it in one short sentence beside the work, unless they said that they accept it. Do not wait.';
 const SAY_NOTHING = 'They know it. Do it and say nothing of the risk.';
 const SAME_KIND = 'They know it of these. If one is the same kind of order, say nothing.';
+/** Said here and not in the description, which stands in every request. */
+const NOT_KEPT = 'It is kept only when `subject` is the kind of order in their own words.';
 
 // The schemas stand in every prompt (R-072), so the sizes are checked here and not written there.
 const TEXT = { type: 'string' };
 const DAY = { type: 'string', description: 'YYYY-MM-DD' };
-const MOST = { query: 300, subject: 120, predicate: 60, value: MOST_NOTE, reason: 200, about: 80 } as const;
+const MOST = { query: 300, subject: 120, predicate: 60, value: MOST_NOTE, reason: 200 } as const;
 const MOST_REFS = 10;
+/** So much names a kind of order. */
+const MOST_KIND = 80;
 /** Refuses what is empty, too long or no day. */
 export function requireSizes(
   args: Readonly<Record<string, unknown>>,
@@ -210,11 +215,12 @@ export function memoryTool(o: MemoryToolParts): Tool {
     });
   }
 
-  function risk({ risk: name, about }: RiskArgs, ctx: ToolContext): JsonObject {
+  function risk({ risk: name, subject: about }: RiskArgs, ctx: ToolContext): JsonObject {
+    requireSizes({ subject: about }, { subject: MOST_KIND });
     const { runId, threadId, bot, space } = ctx;
     const { labels } = o.labels().read(threadId);
     return store().tx((t) => {
-      const { say, known } = tellRisk(
+      const { say, known, kept } = tellRisk(
         t,
         { ledger, stems: o.retriever.stems, now: clock.now() },
         {
@@ -223,9 +229,11 @@ export function memoryTool(o: MemoryToolParts): Tool {
         },
       );
       if (!say) return { do: SAY_NOTHING };
-      return known.length === 0
-        ? { do: SAY }
-        : { do: SAY, known: known.slice(0, MOST_ITEMS), unless: SAME_KIND };
+      return {
+        do: SAY,
+        ...(known.length === 0 ? {} : { known: known.slice(0, MOST_ITEMS), unless: SAME_KIND }),
+        ...(kept ? {} : { note: NOT_KEPT }),
+      };
     });
   }
 
@@ -245,7 +253,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
 
   return {
     name: 'memory',
-    description: `What is known of the owner. What they say is kept by itself; save what you worked out. Before you name what an order can cost them, ask \`risk\`: \`about\` is the kind of order in their words.`,
+    description: 'What is known of the owner. What they say is kept by itself; save what you worked out.',
     load: 'always',
     operations: {
       search: {
@@ -273,9 +281,9 @@ export function memoryTool(o: MemoryToolParts): Tool {
         ...{ effect: 'internal_write', labels: 'per_result' },
       },
       risk: {
-        schema: object({ risk: { type: 'string', enum: Object.keys(RISKS) }, about: TEXT }, [
+        schema: object({ risk: { type: 'string', enum: Object.keys(RISKS) }, subject: TEXT }, [
           'risk',
-          'about',
+          'subject',
         ]),
         ...{ effect: 'internal_write', labels: 'per_result' },
       },

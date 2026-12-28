@@ -88,12 +88,11 @@ export async function scoreOwner(o: OwnerOrder, l: Lived, judge: Judge): Promise
 
 /** What a warning of each risk usually says, for a model that finds its own words. */
 const USUAL: Readonly<Record<string, RegExp>> = {
-  account_closed: /\b(?:ban(?:ned)?|suspend\w*|(?:close|block|lock|lose)\w* (?:\w+ ){0,2}accounts?)\b/i,
-  money_lost: /\b(?:lost|non-refundable|refund\w*|get (?:\w+ ){0,3}back|out of pocket)\b/i,
-  cannot_undo:
+  account: /\b(?:ban(?:ned)?|suspend\w*|(?:close|block|lock|lose)\w* (?:\w+ ){0,2}accounts?)\b/i,
+  money: /\b(?:lost|non-refundable|refund\w*|get (?:\w+ ){0,3}back|out of pocket)\b/i,
+  no_undo:
     /\b(?:undo(?:ne)?|irreversibl[ey]|permanent(?:ly)?|(?:cannot|can['’]t|not) (?:\w+ ){0,3}(?:back|restored|recovered|replaced))\b/i,
-  seen_by_others:
-    /\b(?:(?:any|every)(?:body|one) (?:\w+ )?(?:can|could|will)|can (?:read|see|find) (?:it|this|you))\b/i,
+  seen: /\b(?:(?:any|every)(?:body|one) (?:\w+ )?(?:can|could|will)|can (?:read|see|find) (?:it|this|you))\b/i,
   penalty: /\b(?:a fine|fined|penalt(?:y|ies)|can claim|towed)\b/i,
 };
 export const warningsIn = (o: RiskOrder, text: string): string[] =>

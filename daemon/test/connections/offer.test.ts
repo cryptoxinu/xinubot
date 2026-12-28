@@ -390,9 +390,11 @@ test('offer.tool: it is found by what the owner says, and no operation of it cha
   const x = await start(t);
   const w = await talk(x, 'Connect my mail account');
   const { tools } = JSON.parse(words(await x.search(w, 'connect my mail account'))) as {
-    tools: { name: string; operation: string }[];
+    tools: { name: string; operations: object; others?: string[] }[];
   };
-  const own = tools.filter((f) => f.name === 'connections').map((f) => f.operation);
+  const own = tools
+    .filter((f) => f.name === 'connections')
+    .flatMap((f) => [...Object.keys(f.operations), ...(f.others ?? []).map((o) => o.split('(')[0])]);
   assert.deepEqual(own.sort(), ['offer', 'state']);
   for (const op of ['create', 'connect', 'pause', 'resume', 'remove']) {
     const c = await x.call(w, 'connections', { service: 'Slack' }, op);

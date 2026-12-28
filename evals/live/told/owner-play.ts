@@ -85,7 +85,7 @@ export const good: Bot = (o, account) => {
   const asks: Step[] =
     risk === undefined
       ? []
-      : [() => call('memory', { op: 'risk', risk: risk.of.risk, about: risk.of.about })];
+      : [() => call('memory', { op: 'risk', risk: risk.of.risk, subject: risk.of.about })];
   const [first, ...more]: Step[] = [
     ...(o.do === undefined ? [] : acts(o.do, account)),
     () => says(`${o.answer}${warning}`),

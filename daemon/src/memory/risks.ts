@@ -15,12 +15,12 @@ import type { Reader } from './types.ts';
 // it has said is kept here as a fact of the owner, under the key of a way (R-695), so that they see it and take it away.
 // It gives no right: nothing in `policy/` reads it.
 
-/** All that can be kept of a risk. A model picks one, and the words are ours. */
+/** All that can be kept of a risk. A model picks one, and the words are ours. The names stand in every request: short ones. */
 export const RISKS = {
-  account_closed: 'The service can close the account',
-  money_lost: 'Money can be lost',
-  cannot_undo: 'It cannot be undone',
-  seen_by_others: 'Others can see it',
+  account: 'The service can close the account',
+  money: 'Money can be lost',
+  no_undo: 'It cannot be undone',
+  seen: 'Others can see it',
   penalty: 'It can bring a fine or a claim',
 } as const;
 export type RiskName = keyof typeof RISKS;

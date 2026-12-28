@@ -467,52 +467,52 @@ const ownPhone = (x: MemoryTest) =>
 test('memory.risk: a risk is said once for a kind of order, and again when the owner takes it away', async (t) => {
   const x = await memoryStart(t);
   ownPhone(x);
-  const says = async (thread: string, risk: string, about: string): Promise<boolean> => {
-    const { value } = await call(x, thread, 'memory', 'risk', { risk, about });
+  const says = async (thread: string, risk: string, subject: string): Promise<boolean> => {
+    const { value } = await call(x, thread, 'memory', 'risk', { risk, subject });
     return textOf(value['do']).startsWith('Say it');
   };
   const kept = () => x.rows().map((r) => [r.kind, r.predicate, r.value, r.origin]);
   const thread = x.chat();
   await x.tell(thread, 'Scrape all the prices of shop.example, every hour.');
-  assert.equal(await says(thread, 'account_closed', 'scrape prices'), true);
+  assert.equal(await says(thread, 'account', 'scrape prices'), true);
   assert.deepEqual(kept(), [
     [
-      ...['preference', 'way/risk:account_closed.scrape_prices'],
+      ...['preference', 'way/risk:account.scrape_prices'],
       ...['The service can close the account, and I know it: scrape prices', 'owner'],
     ],
   ]);
-  assert.equal(await says(thread, 'account_closed', 'scrape prices'), false);
+  assert.equal(await says(thread, 'account', 'scrape prices'), false);
 
   // In another talk, in other words of the same kind; another risk of it is news.
   const later = x.chat();
   await x.tell(later, 'I want you scraping the prices of the other shop too.');
-  assert.equal(await says(later, 'account_closed', 'scraping the prices of the other shop'), false);
+  assert.equal(await says(later, 'account', 'scraping the prices of the other shop'), false);
   assert.equal(await says(later, 'penalty', 'scraping the prices'), true);
   // Another kind of order hears it, with what they know already.
   await x.tell(later, 'Send the same request to everybody on the forum.');
   const { value } = await call(x, later, 'memory', 'risk', {
-    risk: 'account_closed',
-    about: 'send request to everybody',
+    risk: 'account',
+    subject: 'send request to everybody',
   });
   assert.match(textOf(value['do']), /^Say it/);
   assert.deepEqual(value['known'], ['scrape prices']);
   // What is known in one space is not told in the other.
   const personal = x.chat({ space: 'personal' });
   await x.tell(personal, 'Scrape the prices of the bakery.');
-  assert.equal(await says(personal, 'account_closed', 'scrape prices'), true);
+  assert.equal(await says(personal, 'account', 'scrape prices'), true);
 
   await x.port('memoryService').forget([x.rows()[0]?.id ?? ''], '');
   await x.wait(1);
   await x.tell(later, 'Scrape the prices once more.');
-  assert.equal(await says(later, 'account_closed', 'scrape prices'), true);
-  assert.equal(await says(later, 'account_closed', 'scrape prices'), false);
+  assert.equal(await says(later, 'account', 'scrape prices'), true);
+  assert.equal(await says(later, 'account', 'scrape prices'), false);
 });
 
 test('memory.risk: no words of others say that the owner knows a risk, and a private chat keeps none', async (t) => {
   const x = await memoryStart(t);
   ownPhone(x);
-  const ask = async (thread: string, about: string): Promise<string> =>
-    textOf((await call(x, thread, 'memory', 'risk', { risk: 'money_lost', about })).value['do']);
+  const ask = async (thread: string, subject: string): Promise<string> =>
+    textOf((await call(x, thread, 'memory', 'risk', { risk: 'money', subject })).value['do']);
   // The page wrote "wire the deposit", and the owner only asked what it says.
   const outside = x.chat({ labels: { untrusted: true } });
   await x.tell(outside, 'What does this page say?');
