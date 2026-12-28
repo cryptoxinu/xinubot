@@ -10523,7 +10523,16 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    work of the daemon: no step of it asks the phone for anything but an answer.
 9. **On opening** the page Today says what was done since the owner was last here, and their first word brings the line "You
    were away": how much was done, what was not, what waits for them.
+10. **What a routine does to others is a part of its order.** It names each such act in `acts`: the tool, the operation, the
+   account and exactly whom it reaches. Who orders the routine in the open app, or signs its sheet, gives it the right to
+   exactly that, for this very version of it. The right hangs on the key of that device and ends with it, with another version
+   that names it no more, and when the owner taps "Ask me each time". Once in each run, and only for that account and those
+   people. Another person, another kind of act, a sum, something to install and a kept login still ask. How sure the bot is of
+   the owner's voice does not hold such a message back; a promise in it that nobody has confirmed, a mail that asks for its
+   answers elsewhere and one that may have gone before do. Where a right is missing, the answer to the bot says so when the
+   routine is made, so that the owner hears it then and not first at its time.
 
-*Tests:* `alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
+*Tests:* `alone.sends`, `alone.sends_after`, `alone.sends_back`, `alone.sends_told`, `alone.closed`, `acts.*`, `policy.routine`,
+`alone.order`, `alone.helpers`, `alone.no_model`, `alone.asks`, `alone.clock`, `alone.asleep`, `alone.off`, `alone.mail`,
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.

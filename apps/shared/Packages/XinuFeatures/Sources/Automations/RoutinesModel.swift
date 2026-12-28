@@ -160,6 +160,10 @@ final class RoutinesModel {
   func turnOff(_ view: AutomationView) async {
     _ = await send(view, "state", ["state": .string("disable")])
   }
+  /// What it could do to others without a question asks again each time.
+  func askFirst(_ view: AutomationView) async {
+    _ = await send(view, "state", ["state": .string("ask_first")])
+  }
 
   /// `view`: as it stood on the screen. The Mac does nothing when another version is there by now.
   private func send(
