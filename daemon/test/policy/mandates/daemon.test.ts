@@ -107,6 +107,33 @@ test('mandate.daemon_same_yes: after the third yes to one act a card names "From
   d.script.check();
 });
 
+test('mandate.daemon_same_yes: a card that went away unanswered has not offered it, so the next one does', async (t) => {
+  const { d } = await withBoard(t, [
+    ...Array.from({ length: 3 }, () => [posts, says('Posted.')]).flat(),
+    posts,
+    ...Array.from({ length: 2 }, () => [posts, says('Posted.')]).flat(),
+  ]);
+  const thread = await d.thread();
+  const named: boolean[] = [];
+  for (let n = 0; n < 6; n += 1) {
+    assert.equal(await d.ask(thread, 'Tell the board.'), 'needs_owner', d.lines.slice(-8).join(''));
+    const card = cardsOf<ApprovalCard>(d, 'approval').findLast((c) => c.state === 'open');
+    assert.ok(card !== undefined);
+    named.push(card.body.rule.includes('"From now on" lets it go'));
+    if (n === 3) {
+      await d.phone.change('POST', `/runs/${card.run}/cancel`);
+      assert.equal(await d.settled(card.run, 'needs_owner'), 'cancelled');
+      const [gone] = d.rows('SELECT state, resolved_by FROM cards WHERE id = ?', card.id);
+      assert.deepEqual([gone?.['state'] === 'open', gone?.['resolved_by']], [false, null]);
+    } else {
+      await d.approve();
+      assert.equal(await d.settled(card.run, 'needs_owner'), 'succeeded');
+    }
+  }
+  assert.deepEqual(named, [false, false, false, true, true, false]);
+  d.script.check();
+});
+
 /** The page of the rules ends one permission, not its whole sheet. It goes over the wire as the app sends it. */
 test('mandate.daemon_grant: a permission that is taken back holds no more, whoever does it and however soon', async (t) => {
   const round = [posts, says('Posted.'), posts];

@@ -13,7 +13,8 @@ const SAME = `a.bot = ?1 AND a.space = ?2 AND a.tool = ?3 AND a.operation = ?4 A
 
 /**
  * Whether the card of this action offers to make the owner's yes a standing one: they gave it again and again, for the
- * same act of the same bot at the same place, and no card has offered it before. It only names a button that is there.
+ * same act of the same bot at the same place, and no card has offered it before. One that ran out unanswered may never
+ * have been seen, so it does not count. The sentence only names a button that is there.
  */
 export function offersStanding(r: Reader, a: Action, now: number): boolean {
   const { subject } = a.facts;
@@ -28,7 +29,9 @@ export function offersStanding(r: Reader, a: Action, now: number): boolean {
   return (
     r
       .prepare(
-        `SELECT 1 AS n FROM actions a WHERE json_extract(a.offer, '$.standing') = 1 AND ${SAME} LIMIT 1`,
+        `SELECT 1 AS n FROM actions a WHERE json_extract(a.offer, '$.standing') = 1 AND ${SAME}
+           AND EXISTS (SELECT 1 FROM cards c WHERE c.action_id = a.id AND c.kind = 'approval'
+             AND (c.state = 'open' OR c.resolved_by IS NOT NULL)) LIMIT 1`,
       )
       .get(same) === undefined
   );
