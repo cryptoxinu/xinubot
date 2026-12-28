@@ -210,9 +210,14 @@ export const modules = (o: {
       ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
     // Calls to businesses, each by a signed sheet of its own (L97). While paused it dials nothing, and it still ends a call
-    // and closes what the last process had under way.
+    // and closes what the last process had under way: at once, as somebody may still be on the telephone.
     ...(o.waits === undefined
-      ? [{ module: callsModule(o.phone === undefined ? {} : { phone: o.phone }), whenPaused: true as const }]
+      ? [
+          {
+            module: callsModule(o.phone === undefined ? {} : { phone: o.phone }),
+            ...{ whenPaused: true as const, atOnce: true as const },
+          },
+        ]
       : []),
     { module: callStopsModule(), whenPaused: true },
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
