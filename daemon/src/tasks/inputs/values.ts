@@ -4,7 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { labelOf, numericText } from './labels.ts';
+import { anotherField, numericText } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -101,20 +101,24 @@ const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rath
 const COMMA = /^\s*,\s*$/u;
 
 /** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
-function linkBetween(gap: string, differentUnits: boolean, fields: readonly TaskInput[]) {
+function linkBetween(
+  gap: string,
+  differentUnits: boolean,
+  fields: readonly TaskInput[],
+  before: string,
+  after: string,
+) {
   const link = LINK.exec(gap);
   if (!link) return null;
   const qualifier = gap.slice(link[0].length);
   const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
   const conjunction = /^(?:and|und)$/iu;
   if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
-  // Look for a new field or bound between "and" and the next value. A noun or label
-  // after that value can belong to the whole list, just like a shared currency.
+  // A bound can qualify the second alternative without starting a new answer.
   const join = words.findIndex((word) => conjunction.test(word));
   if (join >= 0) {
-    const before = words.slice(join + 1).join(' ');
-    if (differentUnits || BOUNDED.test(before) || fields.some((field) => labelOf(field).test(before)))
-      return null;
+    const between = words.slice(join + 1).join(' ');
+    if (differentUnits || anotherField(fields, before, between, after)) return null;
   }
   if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
   return link;
@@ -147,7 +151,7 @@ function amountGroups(
     const after = group ? text.slice(group.amounts[0]!.end) : '';
     const counts = group && !group.signed && (group.noun !== '' || COUNTS.test(after));
     const differentUnits = Boolean((price && counts) || (group?.signed && countStarts.has(a.start)));
-    const link = linkBetween(gap, differentUnits, fields);
+    const link = linkBetween(gap, differentUnits, fields, text.slice(0, a.start), after);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
