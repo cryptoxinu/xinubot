@@ -10,7 +10,7 @@ export const mailSent = (p: { mail: Pick<MailConnector, 'whole'>; store: () => S
   async read({ account, thread, message, space }) {
     try {
       const a = p.store().readTx((r) => mailRow(r, account, space));
-      const w = await p.mail.whole(a, { channel: 'mail', account, threadId: thread, messageId: message });
+      const w = await p.mail.whole(a, { account, threadId: thread, messageId: message });
       return {
         text: `${w.subject}\n${readBody(w.body).text}`,
         sender: w.from === null ? '' : shownHandle(w.from.handle),

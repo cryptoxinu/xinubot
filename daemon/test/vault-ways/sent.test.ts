@@ -4,7 +4,7 @@ import type { JsonObject, NoticeCard } from '@xinu/proto';
 import { VAULT_SENT } from '../../src/vault/sent-switch.ts';
 import { sentThings } from '../../src/vault/sent.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -131,13 +131,16 @@ test('received.slack: the same for a message in Slack, from a talk with one pers
   const { d, there, account, next } = await slackDaemon(t);
   const owner = await withVault(d);
   const { ts } = there.say('D0DANA', DANA, `For the wifi. Password: ${SECRET}`);
+  // What the owner wrote there themselves came from nobody else.
+  there.say('D0DANA', OWNER, 'And mine. Password: Heron-5512-owl');
   next.push(slackCall('history', { channelId: 'D0DANA' }), says('Dana sent it.'));
   assert.equal(
     await d.ask(await d.thread(), 'What did Dana write?'),
     'succeeded',
     d.lines.slice(-8).join(''),
   );
-  const [offer] = offers(d);
+  const [offer, ...more] = offers(d);
+  assert.deepEqual(more, []);
   assert.match(offer?.body.text ?? '', /^A Slack message from “Dana[^”]*” has a password in it\./);
   const done = await keep(d, { account, message: ts });
   const { item } = done['chip'] as { item: string };

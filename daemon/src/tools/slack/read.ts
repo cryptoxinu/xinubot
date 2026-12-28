@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { SlackUnread } from '../../connectors/slack/digest.ts';
+import { configOf } from '../../connectors/slack/access.ts';
 import { fitting } from '../../connectors/slack/fitting.ts';
 import {
   LIST_LIMIT,
@@ -152,7 +153,7 @@ async function one(
   if (account === null) return noAccount();
   try {
     const { messages, of } = await read(account);
-    return messagesAnswer(messages, of, {}, ctx, [sourceRef(account.id, channelId)]);
+    return messagesAnswer(messages, of, {}, ctx, [account], [sourceRef(account.id, channelId)]);
   } catch (error) {
     return ended(p, { account, error }, ctx, 'a Slack conversation');
   }
@@ -181,6 +182,7 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
       ...notRead(p, unread),
     },
     ctx,
+    got.map((x) => x.account),
     // That nothing was found is something the account has told, too.
     found.length === 0
       ? got.map((x) => x.account.id)
@@ -228,6 +230,7 @@ function messagesAnswer(
   of: Of,
   more: JsonObject,
   ctx: ToolContext,
+  accounts: readonly Account[],
   sources: readonly string[],
 ): ToolResult {
   const kept = [
@@ -241,10 +244,11 @@ function messagesAnswer(
     return m === undefined ? [] : [{ m, text }];
   });
   // What somebody else sent with a secret in it can be kept by the owner (L84b).
+  const owners = new Map(accounts.map((a) => [a.id, configOf(a).ownerUserId]));
   wasShown(
     ctx,
     kept
-      .filter(({ m }) => !m.isOwn)
+      .filter(({ m }) => m.authorId !== owners.get(m.ref.account))
       .map(({ m, text }) => ({
         ...{ channel: 'slack', account: m.ref.account, thread: m.channelId, message: m.ts },
         ...{ sender: m.authorName, text },
