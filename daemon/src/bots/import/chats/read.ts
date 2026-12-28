@@ -8,6 +8,7 @@ import { chatMarks } from '../same-assistant.ts';
 import type { Clean, Sealing } from '../sealing.ts';
 import { LIMITS } from '../sorting.ts';
 import {
+  MOST_FILE_NAMES,
   type ChatSum,
   type NamedChat,
   type ReportItem,
@@ -42,8 +43,6 @@ const MOST_LINES = 200;
 const MOST_NAME = 60;
 /** So many names are looked through in one go. */
 const NAMES_AT_ONCE = 200;
-/** So many files are named in one line that stands for more of them. */
-const MOST_NAMES = 200;
 
 export interface OldChatsParts {
   store: () => Store;
@@ -322,7 +321,7 @@ export class OldChats {
     );
     return [
       ...said(this.#items.filter(isAlone)),
-      ...[...groups.values()].map((all) => asOne(said(all.slice(0, MOST_NAMES)), all.length)),
+      ...[...groups.values()].map((all) => asOne(said(all))),
     ];
   }
   /** With what the file holds, so that a purge of all of it takes the name of the file as well. */
@@ -491,7 +490,6 @@ export class OldChats {
         const on = first.on ?? day;
         const begins = JSON.stringify([c.id ?? null, on ?? null, first.who, first.text]);
         const byPath = keyOf(path, begins);
-        const place = JSON.stringify([space, c.id ?? null, first.on === undefined ? (day ?? null) : null]);
         let byId = c.id === undefined || on === undefined ? null : keyOf('', begins);
         // An earlier export used the id without the file's day. Honour that key only when it exists.
         if (c.id !== undefined && first.on === undefined) {
@@ -499,9 +497,12 @@ export class OldChats {
           const counted = this.#p.counted?.get(path)?.chats.some((x) => x.key === old);
           if (counted || (chats.isKnown(r, old) && (byId === null || !chats.isKnown(r, byId)))) byId = old;
         }
-        return { byPath, byId, begins: once((x: Reader) => beginsOf(x, place, c.said)) };
+        return { byPath, byId, begins: beginsOf(r, space, c, day) };
       });
-      chats.open(new Map(keyed.map((k) => [k.byPath, k.begins])));
+      // A reused id can change its ordinal in the next export. Both keys need the same purge checks.
+      const openings = new Map(keyed.map((k) => [k.byPath, k.begins]));
+      for (const { byId, begins } of keyed) if (byId !== null) openings.set(byId, begins);
+      chats.open(openings);
       return all.map((c, n) => {
         const { byPath, byId, begins } = keyed[n] as (typeof keyed)[number];
         const key = byId === null ? byPath : this.#keyFor(r, path, { byId, byPath, said: c.said });
@@ -510,7 +511,7 @@ export class OldChats {
         const last = said.reduce<number | null>((l, m) => (m.at === null ? l : Math.max(l ?? 0, m.at)), null);
         return {
           ...{ ...c, said, key, name: names[n] ?? '', last: last ?? written ?? null },
-          ...(key === byPath ? { begins: begins(r) } : {}),
+          begins,
         };
       });
     });
@@ -641,22 +642,18 @@ export class OldChats {
   }
 }
 
-/** The same answer each time, and made the first time. */
-function once<A, B>(make: (a: A) => B): (a: A) => B {
-  let made: { b: B } | null = null;
-  return (a) => (made ??= { b: make(a) }).b;
-}
 /** The day that a file is of: of all in its path the last one, as a folder can have the day of the export. */
 const dayOfName = (path: string): string | undefined => path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
 const folderOf = (source: string): string => source.slice(0, source.lastIndexOf('/') + 1);
 /** One line for so many files of a folder. It names these, and says how many more there are. */
-function asOne(named: ReportItem[], count: number): ReportItem {
+function asOne(named: ReportItem[]): ReportItem {
+  const count = named.length;
   const [first] = named as [ReportItem];
   if (count === 1) return first;
   // Its notes name files, and no conversations any more.
   const { chats, talks, ...same } = first;
   void [chats, talks];
-  const names = named.map((i) => i.source.slice(folderOf(i.source).length));
+  const names = named.slice(0, MOST_FILE_NAMES).map((i) => i.source.slice(folderOf(i.source).length));
   const more = count - names.length;
   return {
     ...{ ...same, source: folderOf(first.source), part: `${count} files`, files: count },

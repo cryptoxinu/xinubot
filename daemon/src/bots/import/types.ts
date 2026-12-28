@@ -38,6 +38,8 @@ export type SourceKind =
   | 'other';
 /** A conversation that a note names: the short form of its key, and its name. A purge of it finds the name by that. */
 export type NamedChat = [chat: string, name: string];
+/** How many files a grouped report names before the summary line. */
+export const MOST_FILE_NAMES = 200;
 export interface ReportItem {
   /** Below the folder that was given, or below the archive. */
   source: string;
@@ -54,7 +56,7 @@ export interface ReportItem {
   files?: number;
   /** The conversations that its notes name. */
   chats?: NamedChat[];
-  /** The conversations of the file. `of`: of each file that the notes name, in their order. */
+  /** The conversations of the file. `of`: of each file, including those in the summary, in order. */
   talks?: Talks;
   of?: Talks[];
 }

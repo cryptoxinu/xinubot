@@ -116,7 +116,12 @@ test('import.repeat: a stray selector needs a tick even between ordinary letters
   });
   const list = await x.list((await x.bring({ root })).id);
   assert.equal(list.known.length, 4);
-  assert.deepEqual(list.known.filter((line) => line.ticked).map((line) => line.source), ['notes/four.md']);
+  assert.deepEqual(
+    list.known.filter((line) => line.ticked).map((line) => line.source),
+    ['notes/four.md'],
+  );
   for (const line of list.known.filter((line) => !line.ticked))
     assert.match(line.notes.join(), /characters that nobody sees/);
+  assert.match(list.known.find((line) => line.source === 'notes/one.md')?.notes.join() ?? '', /U\+FE00/);
+  assert.match(list.known.find((line) => line.source === 'notes/three.md')?.notes.join() ?? '', /U\+FE0F/);
 });

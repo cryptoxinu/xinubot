@@ -31,7 +31,7 @@ import { isSpace } from '../names.ts';
 import { frontOf, withFront } from '../front-matter.ts';
 import { skillFront } from '../skill-front.ts';
 import { Beside } from './beside.ts';
-import { ODD_NOTE, hasOddCharacters } from './convert/memory.ts';
+import { ODD_NOTE, hasOddCharacters, selectorNotes } from './convert/memory.ts';
 import { ORDER_NOTE, readsAsOrder } from './orders.ts';
 import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
@@ -280,6 +280,7 @@ export class ImportLists {
     // The one tap keeps nothing that the owner could not have seen in the list.
     const why = (text: string, isCut: boolean): string[] => [
       ...(hasOddCharacters(text) || item.notes.includes(ODD_NOTE) ? [ODD_NOTE] : []),
+      ...selectorNotes(text),
       ...(isCut ? [CUT_NOTE] : []),
       ...(readsAsOrder(text) ? [ORDER_NOTE] : []),
     ];

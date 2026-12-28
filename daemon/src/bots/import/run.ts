@@ -293,8 +293,13 @@ export class Run {
     if (earlier.length > 0) {
       await this.#lookInto(open, bots, !earlier.some((e) => e.root === root));
       const known = this.#marks;
-      const same = earlier.find((e) => e.root === root) ?? earlier.find((e) => areSame(known, e));
+      // A folder can be emptied and used for another assistant. Prefer a match by history.
+      const same =
+        earlier.find((e) => e.chats.length > 0 && known.chats.length > 0 && areSame(known, e)) ??
+        earlier.find((e) => areSame(known, e));
       if (same !== undefined) this.#marks = { ...known, assistant: same.assistant };
+      else if (earlier.some((e) => e.root === root))
+        this.#marks = { ...known, assistant: store().readTx((r) => digests(r)(importId)) };
     }
     this.#remember({});
   }
@@ -802,9 +807,13 @@ export class Run {
   get #assistant(): string {
     return this.#marks?.assistant ?? this.#from();
   }
-  /** Whether what this import has brought is newer than what is read now. */
-  #isOlderThan(r: Reader, importId: unknown): boolean {
-    return this.#marks !== null && isOlder(this.#marks, knownBy(r, String(importId)));
+  /** Check the particular note too: older imports may already share an assistant key despite conflicting histories. */
+  #canReplace(r: Reader, importId: unknown): boolean {
+    const prior = knownBy(r, String(importId));
+    const now = this.#marks;
+    if (now === null || prior === null) return false;
+    if (now.chats.length > 0 && prior.chats.length > 0 && !areSame(now, prior)) return false;
+    return !isOlder(now, prior);
   }
   /**
    * A path that nothing has, or that of the same file of the same assistant. There only the exact text that an import has
@@ -834,11 +843,11 @@ export class Run {
                AND origin = 'imported' AND source ->> '$.path' = ? AND source ->> '$.from' = ?`,
           )
           .get([last.proposalId, path, from, assistant]);
-        if (prior?.['text'] !== there || this.#isOlderThan(t, prior['by'])) continue;
+        if (prior?.['text'] !== there || !this.#canReplace(t, prior['by'])) continue;
       }
       const waiting = this.#ask.waitingOn(t, path);
       const isSame = (w: (typeof waiting)[number]): boolean =>
-        !isPart && w.source === from && w.from === assistant && !this.#isOlderThan(t, w.by);
+        !isPart && w.source === from && w.from === assistant && this.#canReplace(t, w.by);
       if (!waiting.every(isSame)) continue;
       for (const w of waiting) this.#p.proposals().lapse(t, w.id);
       return {

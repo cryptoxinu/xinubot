@@ -38,13 +38,13 @@ function isLeftOf(kept: string, text: string): boolean {
   return true;
 }
 
-/** How each of them begins, by its key, made when somebody asks. */
-export type Beginnings = ReadonlyMap<string, (r: Reader) => readonly string[]>;
+/** How each of them begins, by either key. */
+export type Beginnings = ReadonlyMap<string, readonly string[]>;
 
 /** The conversations that are kept, each under its key, and with it in the index of the search. */
 export class ChatStore {
   readonly #p: ChatStoreParts;
-  /** How those of the file at hand begin that are known by where they stand. */
+  /** How the conversations of the file at hand begin. */
   #begins: Beginnings = new Map();
 
   constructor(p: ChatStoreParts) {
@@ -73,7 +73,7 @@ export class ChatStore {
   #goneOf(r: Reader, chat: string, given?: readonly string[]): Span[] {
     const own = goneOf(r, chat);
     if (!isAnyGone(r)) return own;
-    const begins = given ?? this.#begins.get(chat)?.(r) ?? [];
+    const begins = given ?? this.#begins.get(chat) ?? [];
     if (begins.length === 0) return own;
     const isHere = this.here(r, chat) > 0;
     const elsewhere = spansOf(r, namesToAsk(r, begins)).filter(
@@ -193,7 +193,7 @@ export class ChatStore {
       if (read === undefined || read.count <= (keys.markOf(t, chat)?.count ?? 0)) continue;
       read.agreed = read.digest(t);
       keys.mark(t, chat, read.count, read.agreed);
-      const begins = this.#begins.get(chat)?.(t);
+      const begins = this.#begins.get(chat);
       if (begins !== undefined) keys.putBegins(t, chat, begins.slice(0, stepsIn(read.count)));
     }
     indexer().put(

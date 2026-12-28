@@ -2,7 +2,7 @@ import type { Reader } from '../../../engine/rows.ts';
 import type { BlobStore, Tx } from '../../../store/index.ts';
 import { forgetInput, handedIn, putInput } from '../handed.ts';
 import { renewReport } from '../report-card.ts';
-import type { ImportReport, ReportItem, Talks } from '../types.ts';
+import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { isOneOf, talkOf } from './begins.ts';
 import { type Counted, asCounted, countedIn } from './counted.ts';
 import { shortOf } from './gone.ts';
@@ -63,13 +63,13 @@ function withoutFiles(item: ReportItem, isGone: IsGone): ReportItem {
   const { talks, of, ...rest } = item;
   if (talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
   if (of?.some(isGone) !== true) return item;
-  const notes = item.notes.map((note, n) => (isGone(of[n] ?? []) ? REMOVED_FILE : note));
-  // The folder can say as much as the names in it.
-  const isAll = notes.length === item.files && notes.every((note) => note === REMOVED_FILE);
-  return {
-    ...{ ...item, notes, of: of.map((x) => (isGone(x) ? [] : x)) },
-    ...(isAll ? { source: REMOVED_FILE } : {}),
-  };
+  // A final "and N more" is a count, never the name of the next file.
+  const shown = Math.min(of.length, MOST_FILE_NAMES);
+  const notes = item.notes.map((note, n) => (n < shown && isGone(of[n] ?? []) ? REMOVED_FILE : note));
+  // Older groups have marks only for the named files. Remove the folder when that evidence runs out.
+  const isAll = of.every((x, n) => isGone(x) || (n < shown && notes[n] === REMOVED_FILE));
+  if (isAll) return { ...rest, notes, source: REMOVED_FILE };
+  return notes.every((note, n) => note === item.notes[n]) ? item : { ...item, notes };
 }
 function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
   const rows = t

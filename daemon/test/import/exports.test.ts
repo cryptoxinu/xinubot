@@ -231,19 +231,22 @@ test('chats.repeat: the same opening in front of a removed branch cannot bring i
 });
 
 for (const legacy of [false, true])
-  test('chats.repeat: a moved transcript stays removed ' + (legacy ? 'before 0176' : 'across days'), async (t) => {
-    const x = await importStart(t);
-    const root = oldFolder(t, { '2026-05-02/sessions/first.md': transcript });
-    await bringAgain(x, { root });
-    const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
-    assert.ok(row);
-    if (legacy) x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
-    await purge(x, 'och:' + String(row['chat']));
-    const other = legacy ? '2026-05-02' : '2026-06-03';
-    const next = await x.bring({ root: oldFolder(t, { [other + '/sessions/next.md']: transcript }) });
-    assert.equal(next.report.bySkip.forgotten, 1);
-    assert.equal((await x.list(next.id)).conversations, undefined);
-  });
+  test(
+    'chats.repeat: a moved transcript stays removed ' + (legacy ? 'before 0176' : 'across days'),
+    async (t) => {
+      const x = await importStart(t);
+      const root = oldFolder(t, { '2026-05-02/sessions/first.md': transcript });
+      await bringAgain(x, { root });
+      const [row] = x.d.rows('SELECT DISTINCT chat FROM imported_chats');
+      assert.ok(row);
+      if (legacy) x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+      await purge(x, 'och:' + String(row['chat']));
+      const other = legacy ? '2026-05-02' : '2026-06-03';
+      const next = await x.bring({ root: oldFolder(t, { [other + '/sessions/next.md']: transcript }) });
+      assert.equal(next.report.bySkip.forgotten, 1);
+      assert.equal((await x.list(next.id)).conversations, undefined);
+    },
+  );
 
 test('chats.repeat: the unkept longer copy loses its file name in the report and card', async (t) => {
   const x = await importStart(t);

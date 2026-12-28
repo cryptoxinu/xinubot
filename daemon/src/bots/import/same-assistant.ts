@@ -67,9 +67,8 @@ const shared = (a: readonly string[], b: readonly string[]): number => {
  * the same they are two. Without any, look for the same longer notes in the same places. File names alone are not enough.
  */
 export function areSame(a: KnownBy, b: KnownBy): boolean {
-  if (a.root === b.root) return true;
   if (a.chats.length > 0 && b.chats.length > 0) return shared(a.chats, b.chats) > 0;
-  return shared(a.texts, b.texts) >= SAME_TEXTS;
+  return a.root === b.root || shared(a.texts, b.texts) >= SAME_TEXTS;
 }
 /**
  * Whether this one is from before the other. What was said last tells it best, as a copy of a file can be younger than what
