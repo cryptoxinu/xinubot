@@ -1,7 +1,7 @@
 /**
  * The ordinary words that somebody uses for what a tool of ours does, where its name and description do not hold them:
  * nobody says "tracker" for what they have spent. Only the search reads them, so they cost no request anything. A new
- * deferred tool needs a line here (`tool_search.plain`).
+ * deferred tool needs a line here (`tool_search.ordinary`).
  */
 const WORDS = {
   ask_secret: 'password card number code pin login secret credential type enter',
@@ -14,19 +14,25 @@ const WORDS = {
   contacts:
     'contact person phone telephone number address email birthday who reach call family friend colleague',
   doc: 'word pdf docx powerpoint pptx presentation deck slide letter report contract form page read write document fill',
+  document:
+    'write letter report contract offer invoice pdf word template form fill deck version sign signed came back returned',
   draft_message:
     'send write email mail text sms message tell say answer reply respond let know draft letter thank apologize forward dm slack telegram whatsapp imessage',
   earlier_assistant: 'import move switch old previous earlier assistant memory chatgpt openclaw hermes bring',
   errand:
     'form fill apply application sign up register registration request booking book reserve submit online',
-  file_job: 'convert export compress merge split combine compare rotate pages pdf recalculate',
-  find_file: 'find where file document lease contract pdf drive folder attachment lost look for',
+  file_job:
+    'convert export compress merge split combine compare rotate pages pdf recalculate black out redact searchable scan',
+  find_file: 'find where file document lease contract pdf drive folder attachment lost',
+  finds:
+    'noticed bill due unpaid owe promise waiting unanswered renewal parcel package delivery birthday follow up',
   house:
     'light lamp switch on off heating thermostat temperature warm cold blind curtain shutter lock door plug sensor scene room music speaker play volume vacuum house home smart',
   look: 'picture photo image screenshot scan scanned see read text ocr shows',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
   notes: 'note notes apple write down jot save idea',
+  picture: 'picture photo image drawing draw paint illustration logo generate make create edit change',
   places:
     'near nearby around restaurant cafe coffee pharmacy shop store supermarket doctor hotel address open closed map',
   schedule:

@@ -87,6 +87,23 @@ test('tool_search.writing: what the owner says when somebody is to hear somethin
   assert.ok(!names('close my account at the bank', all).includes(name));
 });
 
+test('tool_search.a_document: who asks for a document finds the tool that finds files before those that write one', () => {
+  const all = [
+    tool('find_file', 'Find a file or document of the owner, wherever it lies', 'search'),
+    tool('doc', 'Read Word files, decks, PDFs, web pages, texts', 'read'),
+    tool(
+      'document',
+      'Letters, reports and contracts as a PDF, and files of the owner that are filled in',
+      'start',
+    ),
+    tool('look', 'Look at a picture again, or read a scanned PDF.', 'at'),
+  ];
+  for (const said of ['find a document', 'look for a document', 'locate the document from the bank'])
+    assert.equal(names(said, all)[0], 'find_file', `${said}: ${names(said, all).join()}`);
+  assert.equal(names('write a letter as a PDF document', all)[0], 'document');
+  assert.equal(names('look at the photo', all)[0], 'look');
+});
+
 test('tool_search.lookups: the weather, opening hours and "near me" find their own tool first', () => {
   const own = [weatherTool({} as never), placesTool({} as never), draftTool({} as never)].map((x) => {
     const [operation = ''] = Object.keys(x.operations);
@@ -139,6 +156,10 @@ const ORDINARY = [
   ['do I need an umbrella', 'weather'],
   ['pharmacy near me', 'places'],
   ['find my lease', 'find_file'],
+  ['find a document', 'find_file'],
+  ['find a document of the owner, a lease', 'find_file'],
+  ['look for a document', 'find_file'],
+  ['black out the account numbers in this PDF', 'file_job'],
   ['where is the contract from last year', 'find_file'],
   ['convert this to pdf', 'file_job'],
   ['make a presentation', 'doc'],

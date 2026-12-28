@@ -6,7 +6,7 @@ import type { FoundTool } from './types.ts';
 const PLACES_EACH = 2;
 /** Nobody looks for these, and a name that is full of them is no better for it. */
 const SMALL = new Set(
-  `a an and are at be by can could do does for from have i in is it let me my of on or our please so that the this to
+  `a an and are at be by can could do does for from got have i in is it let me my of on or our please so that the this to
    us want was what will with would you your`.split(/\s+/),
 );
 
@@ -19,6 +19,8 @@ const wordsOf = (text: string): Set<string> =>
   );
 const share = (of: ReadonlySet<string>, inside: ReadonlySet<string>): number =>
   of.size === 0 ? 0 : [...of].filter((w) => inside.has(w)).length / of.size;
+/** Who looks for something wants it found, and not looked at. */
+const plain = (query: string): string => query.replaceAll(/\b(?:look(?:ing|ed)? for|locate)\b/gi, 'find');
 const spaced = (text: string): string => text.replaceAll(/[_:.]/g, ' ');
 
 type Named = Pick<FoundTool, 'name' | 'operation' | 'description'>;
@@ -53,7 +55,7 @@ function score(asked: ReadonlySet<string>, operations: readonly Named[]): number
  * third place only when no other tool wants it.
  */
 export function ranked<F extends Named>(query: string, all: readonly F[], limit: number): F[][] {
-  const asked = wordsOf(query);
+  const asked = wordsOf(plain(query));
   const near = (f: F): number => share(wordsOf(spaced(f.operation)), asked);
   const fits = [...Map.groupBy(all, (f) => f.name).values()]
     .map((operations) => ({ operations, n: score(asked, operations) }))
