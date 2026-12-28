@@ -12,11 +12,9 @@ import {
 import { nextSun } from './sun.ts';
 import type { HouseRule, Place, Press } from './types.ts';
 import { type Armed, type News, abilityOf, crossed, holds, isSo, isStartedBy } from './when.ts';
-import { WINDOW, isYes } from './types.ts';
+import { REPLAY_DAYS, WINDOW, isYes } from './types.ts';
 
 const DAY = 86_400_000;
-/** So many days a proposal is tried on. */
-export const DAYS = 7;
 
 /** One line of the log that says what a part became. */
 export interface Change {
@@ -152,7 +150,7 @@ export function replay(rule: HouseRule, past: Past): Replayed {
     p.do();
   }
   ripens(now);
-  return { looked: Math.max(1, Math.min(DAYS, Math.ceil((now - from) / DAY))), runs };
+  return { looked: Math.max(1, Math.min(REPLAY_DAYS, Math.ceil((now - from) / DAY))), runs };
 }
 
 const parsed = (v: unknown): Value | null => (typeof v === 'string' ? (JSON.parse(v) as Value | null) : null);
@@ -161,7 +159,7 @@ export function pastOf(
   r: Reader,
   o: { now: number; place: Place | null; times?: readonly number[]; days?: number },
 ): Past {
-  const start = o.now - (o.days ?? DAYS) * DAY;
+  const start = o.now - (o.days ?? REPLAY_DAYS) * DAY;
   const first = r.prepare('SELECT min(at) AS at FROM house_log').get([])?.['at'];
   const rows = r
     .prepare(
@@ -195,7 +193,8 @@ const dayAndTime = (at: number, zone: string): string => {
 const SAID = 4;
 export function replayWords({ looked, runs }: Replayed, zone: string): string {
   if (looked === 0) return 'I have nothing to test it on yet.';
-  const span = looked >= DAYS ? 'last week' : looked === 1 ? 'in the last day' : `in the last ${looked} days`;
+  const span =
+    looked >= REPLAY_DAYS ? 'last week' : looked === 1 ? 'in the last day' : `in the last ${looked} days`;
   if (runs.length === 0) return `This would not have run ${span}.`;
   const said = runs.slice(-SAID).map((at) => dayAndTime(at, zone));
   const which = runs.length > SAID ? ', the last of them ' : ': ';
