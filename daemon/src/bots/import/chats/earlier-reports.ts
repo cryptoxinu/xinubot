@@ -69,7 +69,7 @@ function summaries(
   const covered = new Map<string, { tail: Talks[]; shared?: string[]; first: ReportItem }>();
   for (const [folder, { total, first }] of needed) {
     const paths = byFolder.get(folder);
-    if (paths === undefined || first.talks !== undefined) continue;
+    if (paths === undefined) continue;
     const marks = paths.map(talksOf);
     const complete = paths.length === total;
     // On a keep these are only candidates. Even an unchanged file can be a later arrival.
@@ -92,6 +92,27 @@ function summaries(
     covered.set(folder, { first, tail, shared });
   }
   return covered;
+}
+
+/** An old unread report combined all known hidden marks and used [] for an empty input
+ * even when another file was only partly counted. A missing slot on one sibling alone
+ * says nothing about the rest. Check the whole folder before dropping any slots. */
+function sharedCoverage(
+  items: ReportItem[],
+  covered: ReturnType<typeof summaries>,
+): Map<string, boolean> {
+  const folders = new Map<string, boolean>();
+  for (const { kind, source, files, talks } of items) {
+    if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
+    if (!Array.isArray(talks) || talks.length === 0) continue;
+    const summary = covered.get(source);
+    const marks = summary?.shared ?? summary?.tail.flat();
+    const complete = summary !== undefined && summary.tail.every((m) => m !== 'many' && m.length > 0);
+    const keys = talks.map(shortOf).sort();
+    const counted = marks?.map(shortOf).sort();
+    folders.set(source, complete && counted?.length === keys.length && counted.every((k, n) => k === keys[n]));
+  }
+  return folders;
 }
 
 /** An unchanged file could be any conversation already here. Only use the candidates
@@ -126,38 +147,36 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   };
   const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
   const covered = summaries(report.items, counted, talksOf, origin);
-  const sharedFolders = new Set<string>();
-  if (origin === 'unread') {
-    for (const { kind, source, files, talks } of report.items) {
-      if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
-      if (Array.isArray(talks) && talks.length > 0) sharedFolders.add(source);
-    }
-  }
+  const sharedFolders = origin === 'unread' ? sharedCoverage(report.items, covered) : new Map<string, boolean>();
   const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation') return item;
-    // A previous recovery put the marks on one sibling and an empty slot on every sibling.
-    // The one holding the marks may already have lost its own slot on a previous restart.
-    if (
-      sharedFolders.has(item.source) &&
-      (item.files ?? 0) > MOST_FILE_NAMES &&
-      item.of?.length === MOST_FILE_NAMES + 1 &&
-      item.of[MOST_FILE_NAMES]?.length === 0
-    ) {
-      return { ...item, of: item.of.slice(0, MOST_FILE_NAMES) };
+    const complete = sharedFolders.get(item.source);
+    if (complete !== undefined && (item.files ?? 0) > MOST_FILE_NAMES && item.of !== undefined) {
+      const last = item.of[MOST_FILE_NAMES];
+      if (last === undefined && complete) return item;
+      if (last !== undefined && last.length !== 0) return item;
+      const of = item.of.slice(0, MOST_FILE_NAMES);
+      if (!complete) of.push('many');
+      return { ...item, of };
     }
     if (item.talks !== undefined) return item;
     const { source, files } = item;
     const summary = covered.get(source);
     if (upgrade) {
       // Keep every visible mark, even if an earlier purge has since cleared its label.
-      if (files === undefined || files <= MOST_FILE_NAMES || summary === undefined) return item;
-      if (item.of?.length !== MOST_FILE_NAMES + 1) return item;
-      if (item.of[MOST_FILE_NAMES] !== 'many' && origin !== 'keep') return item;
+      if (files === undefined || files <= MOST_FILE_NAMES || item.of === undefined) return item;
+      if (origin === 'keep') {
+        if (item.outcome !== 'unchanged' || item.of.length <= MOST_FILE_NAMES) return item;
+      } else if (summary === undefined || item.of[MOST_FILE_NAMES] !== 'many') return item;
     } else if (item.of !== undefined) return item;
     if (files === undefined) return { ...item, talks: talksOf(source) };
     const of = item.of?.slice(0, MOST_FILE_NAMES) ?? shown(item).map(talksOf);
     if (of.length === files) return { ...item, of };
-    if (summary === undefined) return { ...item, of: [...of, 'many'] };
+    if (summary === undefined) {
+      // A purge can already have taken the guessed file out of the count.
+      if (item.of?.[MOST_FILE_NAMES] === 'many' && item.of.length === MOST_FILE_NAMES + 1) return item;
+      return { ...item, of: [...of, 'many'] };
+    }
     const { tail, first, shared } = summary;
     if (origin === 'keep') {
       // Older recoveries put the guessed membership in one slot. Keep only verified
@@ -187,13 +206,13 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
                SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'))))
            OR (json_type(report, '$.earlierKeys') = 'array' AND EXISTS (
              SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
-               AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') = ?1 + 1
-               AND ((json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
-                 AND (source_blob IS NOT NULL OR report ->> '$.error' IS NOT NULL
-                   OR x.value ->> '$.outcome' = 'unchanged'))
-                 OR (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
-                 OR (source_blob IS NULL AND report ->> '$.error' IS NULL
-                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, ?2) = 'array')))))
+               AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') > ?1
+               AND ((source_blob IS NULL AND report ->> '$.error' IS NULL
+                   AND x.value ->> '$.outcome' = 'unchanged' AND json_type(x.value, '$.talks') IS NULL)
+                 OR (json_array_length(x.value, '$.of') = ?1 + 1 AND (
+                   (report ->> '$.error' IS NOT NULL AND x.value -> ?2 = '[]')
+                   OR (json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
+                     AND (source_blob IS NOT NULL OR report ->> '$.error' IS NOT NULL))))))))
        ORDER BY created_at, id`,
     )
     .all([MOST_FILE_NAMES, `$.of[${MOST_FILE_NAMES}]`]);

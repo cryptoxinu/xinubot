@@ -3,7 +3,7 @@ import type { BlobStore, Tx } from '../../../store/index.ts';
 import { forgetInput, handedIn, putInput } from '../handed.ts';
 import { renewReport } from '../report-card.ts';
 import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
-import { isOneOf, talkOf } from './begins.ts';
+import { beginsOf, isOneOf, talkOf } from './begins.ts';
 import { type Counted, asCounted, countedIn } from './counted.ts';
 
 /*
@@ -67,29 +67,73 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
     ...(left.length === 0 ? {} : { chats: left }),
   };
 }
+/**
+ * A keep could find a different, already stored conversation at a counted path.
+ * Even a visible mark recovered from the list is only a candidate. An anonymous
+ * opening without a timestamp carries the day of its file, so a surviving one
+ * from a different day cannot hold this name open. Otherwise leave it in doubt.
+ */
+function possibleFiles(t: Tx, report: ImportReport): (path: string) => boolean {
+  const byDay = new Map<string | undefined, boolean>();
+  const remaining = () =>
+    t
+      .prepare(
+        `SELECT c.speaker, c.text, i.said_begins ->> '$[0]' AS opening
+         FROM imported_chats c LEFT JOIN import_items i ON i.key = c.chat
+         WHERE c.space = ? AND c.import_id <> ? AND c.position = 0`,
+      )
+      .all([report.space, report.importId]);
+  let rows: ReturnType<typeof remaining> | undefined;
+  return (path) => {
+    const day = path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
+    const known = byDay.get(day);
+    if (known !== undefined) return known;
+    rows ??= remaining();
+    const possible = rows.some(({ speaker, text, opening }) => {
+      if (typeof opening !== 'string' || typeof text !== 'string' || text === '') return true;
+      if (speaker !== 'owner' && speaker !== 'assistant') return true;
+      const chat = { said: [{ who: speaker, text, at: null } as const], dropped: 0 };
+      const [first] = beginsOf(t, report.space, chat, '', [], day);
+      const stored = opening.split(':')[0];
+      const candidate = first?.split(':')[0];
+      return stored?.split('.')[0] !== candidate?.split('.')[0] || stored === candidate;
+    });
+    byDay.set(day, possible);
+    return possible;
+  };
+}
+
 /** Without the names of the files of which nothing is left. */
-function withoutFiles(item: ReportItem, isGone: IsGone, hasUnseen: boolean): ReportItem {
+function withoutFiles(
+  item: ReportItem,
+  isGone: IsGone,
+  hasUnseen: boolean,
+  possible?: (path: string) => boolean,
+): ReportItem {
   const { talks, of, ...rest } = item;
-  if (of === undefined && talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
+  if (of === undefined && talks !== undefined && isGone(talks) && !possible?.(item.source))
+    return { ...rest, source: REMOVED_FILE };
   if (of?.some(isGone) !== true) return item;
   // A final "and N more" is a count, never the name of the next file.
   const shown = Math.min(of.length, MOST_FILE_NAMES);
-  const notes = item.notes.map((note, n) => (n < shown && isGone(of[n] ?? []) ? REMOVED_FILE : note));
-  const isAll = of.every((x, n) => isGone(x) || (n < shown && notes[n] === REMOVED_FILE));
+  const notes = item.notes.map((note, n) =>
+    n < shown && isGone(of[n] ?? []) && !possible?.(item.source + note) ? REMOVED_FILE : note,
+  );
+  const isAll = of.every((x, n) => (n < shown ? notes[n] === REMOVED_FILE : isGone(x)));
   if (isAll && !hasUnseen) return { ...rest, notes, source: REMOVED_FILE };
   return notes.every((note, n) => note === item.notes[n]) ? item : { ...item, notes };
 }
 function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
   const rows = t
     .prepare(
-      `SELECT i.id, i.report, ${SINCE} FROM imports i WHERE EXISTS (
+      `SELECT i.id, i.report, i.source_blob, ${SINCE} FROM imports i WHERE EXISTS (
          SELECT 1 FROM json_each(i.report, '$.items') x WHERE json_type(x.value, '$.chats') = 'array'
            OR json_type(x.value, '$.talks') IS NOT NULL OR json_type(x.value, '$.of') = 'array')`,
     )
     .all();
   const names = new Set(gone.keys());
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
-  for (const { id, report, since } of rows) {
+  for (const { id, report, source_blob, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
     const isGone = goneSince(gone, Number(since), was.chatsGone === true, was.earlierKeys);
     // On a recovered group, talks covers the folder's hidden files, shared by all its summaries.
@@ -100,10 +144,13 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     // The tap's keys only cover files it kept. An unknown mark in another group can be
     // an earlier conversation or a late arrival, whether the file name is shown or hidden.
     const byFile: IsGone = (talks) => talks !== 'many' && isGone(talks);
+    const keep = was.earlierKeys !== undefined && source_blob === null && was.error === undefined;
+    const possible = keep && !('chatsBy' in was) ? possibleFiles(t, was) : undefined;
     const items = was.items.map((item) => {
       const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
       const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
-      return withoutFiles(withoutNames(item, names), covered ? isGone : byFile, shared);
+      const check = item.outcome === 'unchanged' ? possible : undefined;
+      return withoutFiles(withoutNames(item, names), covered ? isGone : byFile, shared, check);
     });
     const changed = items.some((item, n) => item !== was.items[n]);
     const allGone = isGone('many');
