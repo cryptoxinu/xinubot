@@ -1246,6 +1246,7 @@ for (const words of [
 }
 
 const prices = '180 EUR for both passengers or, if needed and approved, up to 220 EUR for both passengers';
+const countedPrices = '180 EUR for 2 passengers or, if needed and approved, up to 220 EUR for 2 passengers';
 for (const remembered of [false, true]) {
   test(`tasks.qualifiers: neither budget takes a competing price (memory ${remembered})`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', `Hotel budget: ${prices}.`, '220 EUR', remembered);
@@ -1253,7 +1254,26 @@ for (const remembered of [false, true]) {
     else checkReply(plan, {}, ['flight budget', 'hotel budget']);
     assert.deepEqual(plan.requests, []);
   });
+
+  for (const [name, type] of [
+    ['flight budget', 'money'],
+    ['passengers', 'number'],
+  ] as const) {
+    test(`tasks.counted: competing hotel prices beside ${name} (memory ${remembered})`, async (t) => {
+      const plan = await answer(t, name, type, `Hotel budget: ${countedPrices}.`, '220 EUR', remembered);
+      if (remembered) checkDispute(plan, [hotel], [name]);
+      else checkReply(plan, {}, [name, 'hotel budget']);
+      assert.deepEqual(plan.requests, []);
+    });
+  }
 }
+
+test('tasks.counted: a separate passenger answer survives competing prices', async (t) => {
+  const words = `Hotel budget: ${countedPrices} and Passengers: 3.`;
+  const plan = await answer(t, 'passengers', 'number', words, '220 EUR');
+  checkDispute(plan, [{ name: 'passengers', value: '3', from: 'answer' }, hotel], []);
+  assert.deepEqual(plan.requests, []);
+});
 
 test('tasks.qualifiers: keep the independent flight amount after a qualified choice', async (t) => {
   const words = `Hotel budget: ${prices} and Flight budget: 900 EUR.`;
@@ -1262,22 +1282,24 @@ test('tasks.qualifiers: keep the independent flight amount after a qualified cho
   assert.deepEqual(plan.requests, []);
 });
 
-for (const remembered of [false, true]) {
-  for (const offer of ['900 EUR', '800 EUR', '900']) {
-    test(`tasks.qualifiers: flight correction offers ${offer} (memory ${remembered})`, async (t) => {
-      const evidence = 'Correction: 900 EUR instead of 800 EUR, for flights only.';
-      const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, remembered);
-      assert.equal(plan.requests.length, 1);
-      const request = plan.requests[0] ?? '';
-      assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');
-      assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
-      if (offer === '900 EUR') {
-        const flight = { name: 'flight budget', value: offer, from: 'answer' };
-        if (remembered) checkDispute(plan, [flight, hotel], []);
-        else checkReply(plan, { 'flight budget': offer }, ['hotel budget']);
-      } else if (remembered) checkDispute(plan, [hotel], ['flight budget']);
-      else checkReply(plan, {}, ['flight budget', 'hotel budget']);
-    });
+for (const subject of ['flights', '2 flights']) {
+  const evidence = `Correction: 900 EUR instead of 800 EUR, for ${subject} only.`;
+  for (const remembered of [false, true]) {
+    for (const offer of ['900 EUR', '800 EUR', '900']) {
+      test(`tasks.qualifiers: ${subject} correction offers ${offer} (memory ${remembered})`, async (t) => {
+        const plan = await answer(t, 'flight budget', 'money', `Hotel budget:\n${evidence}`, offer, remembered);
+        assert.equal(plan.requests.length, 1);
+        const request = plan.requests[0] ?? '';
+        assert.equal(/<names>\n([^]*?)\n<\/names>/.exec(request)?.[1], 'flight budget');
+        assert.equal(/<owner_said>\n([^]*?)\n<\/owner_said>/.exec(request)?.[1], evidence);
+        if (offer === '900 EUR') {
+          const flight = { name: 'flight budget', value: offer, from: 'answer' };
+          if (remembered) checkDispute(plan, [flight, hotel], []);
+          else checkReply(plan, { 'flight budget': offer }, ['hotel budget']);
+        } else if (remembered) checkDispute(plan, [hotel], ['flight budget']);
+        else checkReply(plan, {}, ['flight budget', 'hotel budget']);
+      });
+    }
   }
 }
 
