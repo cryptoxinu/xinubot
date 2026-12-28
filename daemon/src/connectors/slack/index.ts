@@ -74,6 +74,8 @@ export function slackRow(r: Reader, id: string, space?: string): Account {
   return a;
 }
 const notThere = (): XinuError => new XinuError('not_found', 'there is no such conversation in this account');
+export const membershipUncertain = (): XinuError =>
+  new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
 export const mustBeConversation = (id: string): void => {
   if (!isConversation(id)) throw notThere();
 };
@@ -249,25 +251,24 @@ export class SlackConnector {
     o: ReadOptions & { onLeft?: (left: readonly string[]) => void } = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
-    const left = new Set<string>();
-    try {
-      for (const id of new Set(ids)) {
-        try {
-          const of = await this.conversation(c, a, id, o);
-          if (of.isMember && !of.isArchived) found.push(of);
-          else left.add(id);
-        } catch (e) {
-          if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
-          if (e.code === 'policy_blocked') refused?.add(id);
-          else left.add(id);
+    for (const id of new Set(ids)) {
+      try {
+        const of = await this.conversation(c, a, id, o);
+        if (of.isMember && !of.isArchived) {
+          found.push(of);
+          continue;
         }
+      } catch (e) {
+        if (!(e instanceof XinuError)) throw e;
+        if (e.code === 'policy_blocked') {
+          refused?.add(id);
+          continue;
+        }
+        if (e.code !== 'not_found') throw e;
       }
-    } finally {
-      // A later lookup can fail without undoing what Slack already confirmed.
-      if (left.size > 0) {
-        this.#endLeft(a, (id) => !left.has(id));
-        o.onLeft?.([...left]);
-      }
+      // Check the caller is still live and record this answer before the next request can stall.
+      o.onLeft?.([id]);
+      this.#endLeft(a, (other) => other !== id);
     }
     return found;
   }
@@ -278,7 +279,7 @@ export class SlackConnector {
       ...([c, a.id, 'conversations.info', { channel: id, include_num_members: 'true' }, o] as const),
     );
     const of = conversationIn(objectIn(said, 'channel') ?? {}, configOf(a).workspaceId ?? '', false);
-    if (of.id !== id) throw notThere();
+    if (of.id !== id) throw membershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
     return named;
   }

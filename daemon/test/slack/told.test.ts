@@ -6,7 +6,7 @@ import { automation, every } from '../support/automations.ts';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
+import { type SlackDaemon, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
 
 async function digestRun(t: TestContext, channels?: string[]) {
   const x = await slackDaemon(t);
@@ -175,7 +175,7 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
   assert.deepEqual(there.writes(), []);
 });
 
-for (const prior of ['first', 'later', 'gate', 'reauthorized', 'interrupted history']) {
+for (const prior of ['first', 'later', 'gate', 'reauthorized', 'history-interrupted']) {
   test(`digest.untold_departure: a ${prior} run without a card retires only the former room`, async (t) => {
     const x = await digestRun(t);
     const { d, there, account, next, gathers, reads } = x;
@@ -185,7 +185,7 @@ for (const prior of ['first', 'later', 'gate', 'reauthorized', 'interrupted hist
     there.say(room.id, DANA, '<@U0SAM> Former room');
     const direct = there.say('D0DANA', DANA, 'Still unread');
     const plan = there.say('C0PLAN', DANA, '<@U0SAM> Keep this too');
-    if (prior === 'interrupted history') {
+    if (prior === 'history-interrupted') {
       room.members = [DANA];
       there.refuse({ error: 'missing_scope' }, { when: /^conversations\.history$/ });
     } else {
@@ -201,7 +201,7 @@ for (const prior of ['first', 'later', 'gate', 'reauthorized', 'interrupted hist
       );
     }
     assert.equal(await gathers(), 'failed', d.lines.slice(-8).join(''));
-    if (prior === 'interrupted history') await x.mayPost();
+    if (prior === 'history-interrupted') await x.mayPost();
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 0);
     there.say(room.id, DANA, '<@U0SAM> While away');
     await d.waited(1000);
@@ -230,7 +230,7 @@ for (const prior of ['first', 'later', 'gate', 'reauthorized', 'interrupted hist
   });
 }
 
-async function cancelDuringLookup(d: Awaited<ReturnType<typeof digestRun>>['d'], release: () => void) {
+async function cancelDuringLookup(d: SlackDaemon['d'], release: () => void): Promise<void> {
   const run = d.rows("SELECT run_id FROM occurrences WHERE state = 'running' AND automation = 'slack'");
   const id = String(run[0]?.['run_id']);
   const stop = d.phone.change('POST', `/runs/${id}/cancel`);

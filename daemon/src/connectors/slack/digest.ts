@@ -20,7 +20,7 @@ import { accessOf, configOf } from './access.ts';
 import { SlackBusy } from './api.ts';
 import { FIRST_MS, type Outcome, after, timesOf, windowsOf } from './coverage.ts';
 import { type Cut, type Ranked, capped, inOrder, itemsOf, placeOf, threadsOf } from './digest-parts.ts';
-import { LIST_LIMIT, type SlackConnector, needsOwner, slackRow } from './index.ts';
+import { LIST_LIMIT, type SlackConnector, membershipUncertain, needsOwner, slackRow } from './index.ts';
 import { type News, newsOf } from './reading.ts';
 import {
   type Conversation,
@@ -129,6 +129,17 @@ export class SlackUnread {
       ...{ id, account: a.id, signIn, at: i.now, first },
       ...(before === null ? {} : { previous: before.id }),
     };
+    // Keep the other rooms' initial day even if the first check stops between two lookups.
+    // A credential retry of this same check must also remember every departure so far.
+    const kept = { ...before?.starts };
+    if (before?.starts === undefined) {
+      for (const id of Object.keys(before?.ranges ?? {})) kept[id] = first;
+      for (const id of channels ?? []) kept[id] = first;
+    }
+    const onLeft = (left: readonly string[]): void => {
+      for (const id of left) delete kept[id];
+      this.#saveGate(i, { ...membership, starts: kept });
+    };
     const looked: Looked[] = [];
     let ranges: Record<string, Coverage> = {};
     let made: State['made'] = {};
@@ -144,20 +155,16 @@ export class SlackUnread {
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
       incomplete = !isWhole && channels === null;
       const refused = new Set<string>();
-      if (!isWhole && channels !== null) {
+      if (isWhole) {
+        const joined = new Set(all.map((x) => x.id));
+        const left = Object.keys(kept).filter((id) => !joined.has(id));
+        if (left.length > 0) onLeft(left);
+      } else if (channels !== null) {
         const missing = channels.filter((id) => !all.some((x) => x.id === id));
-        const onLeft = (left: readonly string[]): void => {
-          // Even an interrupted first check must leave the other rooms their initial day.
-          const kept = { ...(before?.starts ?? Object.fromEntries(channels.map((id) => [id, first]))) };
-          for (const id of left) delete kept[id];
-          this.#saveGate(i, { ...membership, starts: kept });
-        };
         all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft })));
       }
       // A complete list or a direct lookup can establish departure. A refusal cannot.
-      const there = new Set(all.map((x) => x.id));
-      const stays = ([id]: [string, unknown]): boolean =>
-        there.has(id) || refused.has(id) || (!isWhole && !channels?.includes(id));
+      const stays = ([id]: [string, unknown]): boolean => kept[id] !== undefined;
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
@@ -166,9 +173,10 @@ export class SlackUnread {
           .filter(stays)
           .map(([id, item]) => [id, { before: item.before }]),
       );
-      starts = Object.fromEntries(Object.entries(before?.starts ?? {}).filter(stays));
+      starts = before?.starts === undefined ? {} : { ...kept };
       // A refusal preserves the initial day's work, but cannot reopen a former room.
-      if (before?.starts === undefined) for (const id of refused) starts[id] = first;
+      if (before?.starts === undefined)
+        for (const id of refused) if (kept[id] !== undefined) starts[id] = first;
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
@@ -176,8 +184,8 @@ export class SlackUnread {
       for (const of of readable) {
         const id = of.id;
         const opened = configOf(a).reopened?.[id];
-        const baseline =
-          before?.starts === undefined || of.kind === 'dm' || opened !== undefined ? first : tsAt(i.now);
+        const initial = before?.starts === undefined && (channels === null || kept[id] !== undefined);
+        const baseline = initial || of.kind === 'dm' || opened !== undefined ? first : tsAt(i.now);
         const start = starts[id] ?? baseline;
         const since = opened === undefined ? start : newestOf(start, tsAt(opened));
         if (since !== start) {
@@ -268,11 +276,9 @@ export class SlackUnread {
       };
     }
     state.isNews = true;
-    // A gate can itself see a departure or a return, even if the run never reads its digest.
+    // Keep new openings too, even if the run never reads its digest.
     const changed =
-      before === null
-        ? channels !== null && unreadable.length > 0
-        : !isDeepStrictEqual(before.starts, starts);
+      before === null ? channels !== null && unreadable.length > 0 : !isDeepStrictEqual(kept, starts);
     if (changed) this.#saveGate(i, state);
     this.#keep(state, built);
     const labels: Labels = {
@@ -427,10 +433,11 @@ export class SlackUnread {
       for (const [id, ranges] of Object.entries(state.made)) {
         if (closed.has(id)) continue;
         slack.mustBeOn(a, id);
-        const refused = new Set<string>();
-        const [of] = await slack.byId(c, a, [id], refused, { mostWaitMs: MOST_WAIT_MS, onLeft: retire });
-        if (refused.size > 0) throw membershipUncertain();
-        if (of === undefined) continue;
+        const [of] = await slack.byId(c, a, [id], undefined, { mostWaitMs: MOST_WAIT_MS, onLeft: retire });
+        if (of === undefined) {
+          if (!closed.has(id)) throw membershipUncertain();
+          continue;
+        }
         const news: News[] = [];
         for (const window of ranges)
           news.push(
@@ -517,9 +524,6 @@ export class SlackUnread {
       .filter((g) => g.from < to && from < g.to)
       .map((g) => ({ source: 'slack', ...g }));
 }
-
-const membershipUncertain = (): XinuError =>
-  new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
 
 // signInOf names epoch.binding.slot. Only settled positions may follow a person to a new slot.
 function sameBinding(a: string | undefined, b: string | undefined): boolean {
