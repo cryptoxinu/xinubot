@@ -10,7 +10,8 @@ export interface WatchedPress {
   actionId: string | undefined;
   url: string;
   /** What it does to the page: what is typed counts as well, for it is what a later press sends. */
-  typed?: { text: string; replace: boolean };
+  typed?: { text: string; replace: boolean; stepId: string; field: string; search?: boolean };
+  control?: string;
   /** It only reads or looks something up. */
   isHarmless: boolean;
   /** What stands in the fields around the control. */

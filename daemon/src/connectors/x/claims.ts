@@ -10,6 +10,8 @@ import type { Row, Tx } from '../../store/index.ts';
 // all come through `claim`, which looks and writes in one transaction before anything leaves.
 
 export type From = 'action' | 'handoff' | 'browser';
+// A compose page with an unreadable editor may contain any text. No digest has this value.
+export const UNKNOWN_TEXT = 'unknown';
 /** What makes two posts the same one: what they are for, what they say, and what they answer or correct. */
 export interface Like {
   intentId: string;
@@ -84,11 +86,13 @@ export class Claims {
     const row = r
       .prepare(
         `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
-           AND (intent_id = :intent OR text_digest = :text OR answers = :answers OR edits = :edits)
+           AND (intent_id = :intent OR text_digest = :text OR answers = :answers OR edits = :edits
+                OR text_digest = :unknown OR :text = :unknown)
          ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
       )
       .get({
         ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
+        unknown: UNKNOWN_TEXT,
         ...{ answers: like.answers ?? null, edits: like.edits ?? null },
       });
     if (row === undefined) return;

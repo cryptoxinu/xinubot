@@ -3,13 +3,19 @@ import type { PressGate } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
 import { readRun } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
-import { type Claims, digestOfPost } from './claims.ts';
+import { type Claims, UNKNOWN_TEXT, digestOfPost } from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
 
 /** The class of an act that puts nothing anywhere, as the browser judged it. */
 const HARMLESS: ReadonlySet<unknown> = new Set(['read', 'lookup']);
-const HOSTS = /^(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com$/;
-const STATUS = /^https:\/\/(?:[a-z]+\.)?(?:x|twitter)\.com\/[^/]+\/status\/(\d{1,20})/;
+const HOSTS = /(?:^|\.)(?:x|twitter)\.com\.?$/;
+const COMPOSE = /^\/(?:compose|intent\/(?:tweet|post|reply))(?:\/|$)/i;
+const statusOf = (url: string): string | undefined => {
+  const at = URL.parse(url);
+  return at !== null && at.protocol === 'https:' && HOSTS.test(at.hostname)
+    ? /^\/[^/]+\/status\/(\d{1,20})(?:\/|$)/.exec(at.pathname)?.[1]
+    : undefined;
+};
 const POSTS_INTO = /[?&]in_reply_to(?:_status_id)?=(\d{1,20})/;
 const MOST_TABS = 100;
 
@@ -29,27 +35,36 @@ export function xPressGate(p: {
   /** Nothing goes out there yet, and the owner has to hear of it. */
   mustLook: () => void;
 }): PressGate {
-  /** What was typed into a tab since the last post. The page of X tells nobody reliably what stands in its editor. */
-  const written = new Map<string, string>();
-  const note = (tab: string, text: string): void => {
+  // Keep just the last editor of each tab. The browser checks a step twice, even when typing appends.
+  type Editor = { url: string; field: string; stepId: string; text: string };
+  const written = new Map<string, Editor>();
+  const note = (tab: string, editor: Editor): void => {
     written.delete(tab);
-    written.set(tab, text);
+    written.set(tab, editor);
     const [oldest] = written.keys();
     if (written.size > MOST_TABS && oldest !== undefined) written.delete(oldest);
   };
   const tabOf = new Map<string, string>();
   return {
     watches: (host) => HOSTS.test(host),
-    before({ runId, tab, actionId, url, typed, isHarmless, fields }) {
+    before({ runId, tab, actionId, url, typed, isHarmless, fields, control }) {
+      if (written.get(tab)?.url !== url) written.delete(tab);
+      const previous = written.get(tab);
+      const page = URL.parse(url);
+      const compose = COMPOSE.test(page?.pathname ?? '');
+      const initial = compose ? (page?.searchParams.get('text') ?? '') : '';
       if (typed !== undefined) {
-        note(tab, typed.replace ? typed.text : `${written.get(tab) ?? ''}${typed.text}`);
+        if (typed.search === true || previous?.stepId === typed.stepId) return;
+        const { field, stepId } = typed;
+        const prefix = previous?.field === field ? previous.text : initial;
+        note(tab, { url, field, stepId, text: typed.replace ? typed.text : prefix + typed.text });
         return;
       }
       if (isHarmless || actionId === undefined) return;
-      const inFields = fields.filter((f) => f.trim() !== '').join('\n');
-      const text = (written.get(tab) ?? inFields).trim();
-      // A press with nothing written, such as Follow, puts no post there.
-      if (text === '') return;
+      if (!compose && /^(?:follow|unfollow|like|unlike)$/i.test(control ?? '')) return;
+      const visible = fields.filter((f) => f.trim() !== '');
+      const text = (visible.length === 1 ? visible[0] : previous?.text) ?? initial;
+      if (!compose && text.trim() === '' && visible.length === 0) return;
       p.store().tx((t) => {
         try {
           mustBeLookedEverywhere(t);
@@ -57,9 +72,10 @@ export function xPressGate(p: {
           p.mustLook();
           throw e;
         }
-        const answers = (POSTS_INTO.exec(url) ?? STATUS.exec(url))?.[1];
+        const answers = POSTS_INTO.exec(url)?.[1] ?? statusOf(url);
         const intentId = intentOrNone(t, readRun(t, runId)) ?? `run:${runId}`;
-        const like = { intentId, textDigest: digestOfPost(t, text), answers };
+        const textDigest = text.trim() === '' ? UNKNOWN_TEXT : digestOfPost(t, text);
+        const like = { intentId, textDigest, answers };
         p.claims.claim(t, { from: 'browser', ref: actionId }, null, like);
       });
       tabOf.set(actionId, tab);
@@ -75,7 +91,7 @@ export function xPressGate(p: {
           p.claims.end(t, self, 'refused');
           return 'refused';
         }
-        const [now, before] = [STATUS.exec(done.url)?.[1], STATUS.exec(was)?.[1]];
+        const [now, before] = [statusOf(done.url), statusOf(was)];
         if (done.outcome === 'navigated' && now !== undefined && now !== before) {
           p.claims.end(t, self, 'posted', now);
           if (tab !== undefined) written.delete(tab);

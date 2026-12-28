@@ -549,9 +549,23 @@ const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 M
 /** One act as a site that is watched has to know it (`PressGate`). */
 const watched = (o: OpenTab, a: BrowserAct, now: Judged, url: string, ctx: ToolContext): WatchedPress => ({
   ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
-  ...(a.kind === 'type' ? { typed: { text: a.text, replace: a.replace === true } } : {}),
+  control: now.facts?.name ?? '',
+  ...(a.kind === 'type'
+    ? {
+        typed: {
+          ...{ text: a.text, replace: a.replace === true, stepId: ctx.stepId },
+          field: now.raw?.name || now.facts?.name || a.ref,
+          search:
+            now.facts?.role === 'searchbox' ||
+            now.raw?.inputType === 'search' ||
+            now.raw?.form?.isSearch === true,
+        },
+      }
+    : {}),
   isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
-  fields: (now.raw?.form?.fields ?? []).flatMap((f) => (f.value === null ? [] : [f.value])),
+  fields: (now.raw?.form?.fields ?? []).flatMap((f) =>
+    f.value === null || /^(?:search|query)$/i.test(f.label) ? [] : [f.value],
+  ),
 });
 
 /** Why an approved press has no page to show for it, although the site answered. */
