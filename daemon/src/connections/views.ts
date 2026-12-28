@@ -148,6 +148,7 @@ export class Views {
       ...(sign !== null && d?.isOldNews?.(a) === true ? { checkedLongAgo: true } : {}),
       ...(isListed ? {} : { own: this.#serviceOf(d, allRows(r)) }),
       ...(settings === null ? {} : { settings }),
+      ...(d?.botsKey === undefined ? {} : { botsKey: d.botsKey(a) }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
       bots: this.#bots(r).flatMap((b) =>

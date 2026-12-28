@@ -102,7 +102,7 @@ export function signInTool(p: SignInParts): Tool {
       .filter((o) => o.as !== 'public' && o.as.account === account);
     if (open !== undefined && browser.challenges.isWaiting(open.id)) {
       if (!(await browser.challenges.look(open.id, { asked: 'run' })))
-        return waits(open, site, browser.challenges.signIn(open, account), ctx);
+        return waits(open, site, browser.challenges.signIn(open, site), ctx);
       await browser.signedIn(open);
       return answer({ ok: true, how: 'owner' }, open);
     }

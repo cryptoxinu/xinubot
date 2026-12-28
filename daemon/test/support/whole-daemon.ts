@@ -1,5 +1,6 @@
 import './not-the-owners.ts';
 import assert from 'node:assert/strict';
+import type { Phone } from '../../src/calls/line.ts';
 import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
@@ -203,6 +204,8 @@ export async function wholeDaemon(
     forms?: true;
     /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
     vaultUse?: true;
+    /** A phone line that is not real. Without one no bot can call. */
+    phone?: Phone;
     /** GitHub may start work, whatever the switch of the build says. */
     github?: true;
     importer?: true;
@@ -387,6 +390,7 @@ export async function wholeDaemon(
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.vaultUse === undefined ? {} : { vaultUse: o.vaultUse }),
+          ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),

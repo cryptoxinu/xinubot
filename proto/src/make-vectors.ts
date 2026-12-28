@@ -360,6 +360,31 @@ good(
   owner('export', { space: 'work', recipients: { key: KEY_LOCK } }),
 );
 good(
+  'owner, one call to a business',
+  'OwnerBody',
+  owner('call', {
+    sheet: {
+      ...{ actionId: id('act'), service: { accountId: id('acc'), generation: 1 } },
+      ...{ business: 'Trattoria Größe', number: '+12125550123', country: 'US', about: 'table' },
+      facts: {
+        page: 'https://www.example.com/contact',
+        line: 'landline',
+        country: 'US',
+        calledSidePays: false,
+      },
+      callback: { number: '+12125550188', provedAt: NOW },
+      opening: 'Hello, I am an automated assistant calling for Robin Lark. This call is not recorded.',
+      ...{ asks: 'A table for two at eight', tells: ['The name Lark'], mayAgree: ['Any time from 19:30'] },
+      hours: {
+        zone: 'America/New_York',
+        open: [{ days: [1, 2, 3, 4, 5], from: '11:00', to: '22:00' }],
+        said: 'Monday to Friday 11 am – 10 pm',
+      },
+      ...{ mostSeconds: 300, mostMicro: 250_000, until: NOW + 300 },
+    },
+  }),
+);
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),

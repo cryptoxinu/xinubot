@@ -64,6 +64,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/confirm': 'refused',
   'POST /mandates/{id}/shrink': 'named',
   'POST /mandates/{id}/stop': 'named',
+  // Nothing takes a call back.
+  'POST /calls/{id}/sign': 'refused',
   'POST /pause': 'named',
   'POST /resume': 'refused',
   'POST /host/readiness/{id}/leave': 'refused',
