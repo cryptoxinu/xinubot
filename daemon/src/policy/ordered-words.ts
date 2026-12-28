@@ -138,6 +138,7 @@ function ordersIn(
     return withLink(text, whole, l) ?? whole;
   });
   const all = [...things, ...linked, verb, ...details];
+  if (out.isSent && !things.every((x) => coversDictation(text, x, all))) return null;
   const isKnown = isKnownIn(text, things, out, l, isRow);
   if (!saysNoMore(text, all, l, { bot, isKnown, says: [l.today] })) return null;
   if (!isAllowedBy(without(text, [...things, ...linked]), verb, out)) return null;
@@ -187,6 +188,25 @@ export function withMarks(text: string, at: Span): Span {
   const closes = before === "'" ? /(?<!\p{L})'|'(?!\p{L})/u : MARKS;
   return closes.test(inside) ? at : { from: at.from - 1, to: at.to + 1 };
 }
+
+/** After a colon the reader cannot leave "Thanks," before the text or "!" after it for
+ * saysNoMore to treat as courtesy. The subject, receiver and other items have their own bounds. */
+function coversDictation(text: string, x: Quoted, all: readonly Span[]): boolean {
+  if (x.isMarked) return true;
+  let from = 0;
+  let to = text.length;
+  for (const part of all) {
+    if (part.to <= x.from) from = Math.max(from, part.to);
+    if (part.from >= x.to) to = Math.min(to, part.from);
+  }
+  const before = text.slice(from, x.from);
+  if (/:\s*\S/u.test(before)) return false;
+  const after = text.slice(x.to, to);
+  if (/^[.!?…]/u.test(after)) return false;
+  if (!x.isLed && !x.isPoint) return true;
+  return (to < text.length && !after.includes('\n')) || /^[^\S\n]*(?:\n|$)/u.test(after);
+}
+
 /** Compare sends and marked text before folding case, apostrophes, spaces or punctuation. The reader
  * can include the marks in its span. That still binds the wording, but does not establish
  * that the whole span is one quotation. A list may include items for another call. */

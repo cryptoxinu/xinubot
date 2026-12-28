@@ -121,8 +121,12 @@ const ON_EVENT = new RegExp(
   'iu',
 );
 /** "From my email" can choose the sender even though "email" is a noun. */
-const SENDER =
-  /(?<!\p{L})(?:from|via|using|through|with)\s+(?:(?:my|our|the|an?)\s+)?(?:(?:work|personal|private|business|other|primary|secondary|shared)\s+)?(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})/iu;
+const MAIL_KIND = words('work personal private business other primary secondary shared');
+const MAILBOX =
+  String.raw`(?:(?:my|our|the|an?)\s+)?(?:(?:${[...MAIL_KIND].join('|')})\s+)?` +
+  String.raw`(?:e-?mail|mail|mailbox|account|address|alias)(?!\p{L})`;
+const SENDER = new RegExp(String.raw`(?<!\p{L})(?:from|via|using|through|with)\s+${MAILBOX}`, 'iu');
+const USE_SENDER = new RegExp(String.raw`^use\s+${MAILBOX}`, 'u');
 /** In "help with my account", "with" introduces the topic. Keep looking for a separate sender choice. */
 const TOPIC =
   /(?<!\p{L})(help(?:\s+(?:me|us))?|assistance|trouble|difficulty|issues?|problems?)\s+with(?=\s)/giu;
@@ -148,9 +152,12 @@ const STATEMENT = words(`
   i we you they i'll we'll you'll they'll will can could would should may might must to
 `);
 
-/** In "your email" and "one message" the act is a noun, even with "just" elsewhere. */
-function isSending(word: string, before: string, l: Language): boolean {
-  if (l.things.has(word) && (l.its.has(before) || SMALL.has(before))) return false;
+/** In "your work email" and "one message" the act is a noun, even with "this" right after it. */
+function isSending(all: readonly string[], i: number, l: Language): boolean {
+  const word = all[i] ?? '';
+  const before = all[i - 1] ?? '';
+  const article = MAIL_KIND.has(before) ? (all[i - 2] ?? '') : before;
+  if (l.things.has(word) && (l.its.has(article) || SMALL.has(article))) return false;
   return l.sends.has(word) || l.sendings.has(word);
 }
 
@@ -162,9 +169,14 @@ export function isDispatch(raw: string, l: Language): boolean {
     const all = wordsIn(clause);
     return all.some((word, i) => {
       const before = all[i - 1] ?? '';
-      if (!isSending(word, before, l)) return false;
+      const chooses = word === 'use' && USE_SENDER.test(all.slice(i, i + 4).join(' '));
+      if (!chooses && !isSending(all, i, l)) return false;
       if (REQUEST.has(before) || l.asking.includes(`${all[i - 2] ?? ''} ${before}`)) return true;
+      // In "I want you to send it" the infinitive is directed at the bot.
+      if (before === 'to' && all[i - 2] === 'you') return true;
       if (STATEMENT.has(before)) return false;
+      // "Use my work account" chooses a sender. "I use my work account" describes one.
+      if (chooses) return true;
       const next = all[i + 1] ?? '';
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
       // "Email is working" can begin a clause too.
@@ -182,7 +194,7 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
     !holdsBack(tail, receivers) &&
     !qualifies(raw) &&
     // A second sending instruction can specify how to do it without a comma.
-    !(all.some((w, i) => isSending(w, all[i - 1] ?? '', l)) && all.some((w) => isHow(w, l))) &&
+    !(all.some((_, i) => isSending(all, i, l)) && all.some((w) => isHow(w, l))) &&
     !all.some((w) => l.depends.has(w) && CONDITIONS.has(w)) &&
     // "Reply to Ann: tomorrow" could be either.
     !all.every((w) => l.when.has(w) || l.stops.has(w) || isHow(w, l)) &&
