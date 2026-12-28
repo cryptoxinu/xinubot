@@ -1,23 +1,40 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HouseActAnswer, ProposalCard } from '@xinu/proto';
-import { FakeHousehold, type FakeSpeaker } from '../../../../fakes/house/index.ts';
+import { FakeHousehold, type FakeSpeaker, simulatedHouse } from '../../../../fakes/house/index.ts';
 import { XinuError } from '../../../src/errors.ts';
 import type { NearQuestion } from '../../../src/house/accounts.ts';
+import { houseModule } from '../../../src/house/module.ts';
 import { ByNear } from '../../../src/house/near-way.ts';
+import { PLACE } from '../../../src/house/simulated-host.ts';
+import { dataDir } from '../../../src/store/datadir.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
+import { tempRoot } from '../../support/temp-store.ts';
+import { wholeDaemon } from '../../support/whole-daemon.ts';
 import { nearHere } from '../support/near-here.ts';
-import { act, now, withHouse } from '../support/with-daemon.ts';
+import { act, now } from '../support/with-daemon.ts';
 
 async function rooms(t: TestContext) {
   const turns: Turn[] = [];
-  const { d, home } = await withHouse(
-    t,
-    (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'),
-    nearHere(),
-  );
+  // The same house stays up while the daemon stops and reopens its store.
+  const root = tempRoot(t);
+  const home = await simulatedHouse();
+  t.after(home.close);
+  mkdirSync(join(root, 'house'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(root, 'house', PLACE), JSON.stringify({ hub: home.hub.port }));
+  const start = (isNew: boolean) =>
+    wholeDaemon(t, (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'), {
+      root,
+      isNew,
+      swap: (m) => (m.name === 'house' ? houseModule({ dir: dataDir(root), near: nearHere() }) : m),
+    });
+  const d = await start(true);
+  await d.host.need('house');
+  await until('the server is at home', () => now(d).place === 'here');
   const speakers = new FakeHousehold();
   t.after(speakers.close);
   // Different tracks with the same title. A refresh cannot tell the rule whether Next happened.
@@ -75,13 +92,13 @@ async function rooms(t: TestContext) {
   const setSilent = (value: boolean) => {
     silent = value;
   };
-  return { d, lead, member, id, tap, make, run, log, skips, setSilent, lost };
+  return { d, lead, member, id, tap, make, run, log, skips, setSilent, lost, start };
 }
 
 for (const uncertain of [false, true]) {
   const answer = uncertain ? 'unanswered' : 'confirmed';
   test(`daemon.rule_next: restart after Next is ${answer} keeps one skip for the occurrence`, async (t) => {
-    const { d, lead, member, id, make, run, log, skips, setSilent, lost } = await rooms(t);
+    const { d, lead, member, id, make, run, log, skips, setSilent, lost, start } = await rooms(t);
     const slug = await make('Arrival music', 'i_arrive');
     const follower = id(member);
     setSilent(true);
@@ -100,10 +117,13 @@ for (const uncertain of [false, true]) {
     await d.stop();
     setSilent(false);
     lost.clear();
-    const { d: again } = await withHouse(t, [], nearHere(), { root: d.root });
+    const again = await start(false);
     await again.host.need('houseRules');
     await again.waited(10_001);
-    const retry = () => log(again).slice(2).findLast((r) => r['part_id'] === follower);
+    const retry = () =>
+      log(again)
+        .slice(2)
+        .findLast((r) => r['part_id'] === follower);
     await until('the follower retries', () => retry() !== undefined && retry()?.['result'] !== 'sent');
     assert.equal(retry()?.['cause'], cause);
     assert.equal(skips(), 1, 'one physical Next across daemon restart');
