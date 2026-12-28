@@ -7,8 +7,8 @@ import { itemOfCard } from '../../src/gateway/push/words.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { soon } from '../support/engine-start.ts';
-import { HOUR, IF_ALLOWED, actions, told as botHeard } from '../support/if-allowed.ts';
-import { MIRA, type OutboundTest, UNDO_MS, WORDS, outboundStart, toMira } from '../support/outbound-start.ts';
+import { HOUR, IF_ALLOWED, actions, knowsThreads, told as botHeard } from '../support/if-allowed.ts';
+import { MIRA, type OutboundTest, UNDO_MS, WORDS, toMira } from '../support/outbound-start.ts';
 import { ASKED, MINE, asks, only, own, questions, says, told } from '../support/who-asks.ts';
 
 /*
@@ -27,7 +27,7 @@ async function scene(
   t: TestContext,
   from = MIRA,
 ): Promise<{ x: OutboundTest; talk: FixtureThread; answers: () => void }> {
-  const x = await outboundStart(t);
+  const x = await knowsThreads(t);
   x.hasVoice();
   x.writes(WORDS, MORE);
   x.grants(toMira);

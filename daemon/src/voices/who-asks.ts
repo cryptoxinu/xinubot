@@ -108,7 +108,10 @@ export interface WhoAsksParts {
 
 /** So long the service may take to show an answer that has gone out through here. */
 const SHOWN_IN_MS = 10 * 60_000;
-/** They have typed their answer already: it is on its way, waits for them on a card of its own, or has gone just now. */
+/**
+ * They have typed their answer already: it is on its way, waits for them on a card of its own, or has gone just now. Or they
+ * have sent a draft there themself while this was asked.
+ */
 function isAnswered(r: Reader, { accountId, context }: Draft, now: number): boolean {
   const { asksWho, askedIn } = context;
   if (asksWho === undefined || askedIn === undefined) return false;
@@ -119,7 +122,18 @@ function isAnswered(r: Reader, { accountId, context }: Draft, now: number): bool
            OR d.state = 'sent' AND EXISTS (SELECT 1 FROM actions a WHERE a.id = d.action_id AND a.confirmed_at > ?))`,
     )
     .get([accountId, placeOf(askedIn.thread), digest(asksWho), now - SHOWN_IN_MS]);
-  return own !== undefined;
+  if (own !== undefined) return true;
+  const sent = r
+    .prepare(
+      `SELECT d.context ->> '$.askedIn.thread' AS thread FROM drafts d JOIN actions a ON a.id = d.action_id
+       WHERE d.account_id = ? AND d.context ->> '$.asksWho' = ? AND a.authorised_by GLOB 'approval:*'
+         AND (a.state IN ('dispatched', 'unconfirmed') OR a.state = 'confirmed' AND a.confirmed_at > ?)`,
+    )
+    .all([accountId, asksWho, now - SHOWN_IN_MS]);
+  const place = placeOf(askedIn.thread);
+  return sent.some(
+    ({ thread }) => typeof thread === 'string' && placeOf(JSON.parse(thread) as ThreadRef) === place,
+  );
 }
 /** Whether the owner has the question of this draft before them, or has answered it. */
 export function isAsked(r: Reader, d: Draft, now: number): boolean {
