@@ -190,22 +190,20 @@ export function houseTool(p: HouseToolParts): Tool {
       const all = readParts(r);
       return [...all.filter((p) => targets.some((x) => x.part === p.id)), ...calledIn(said, all)];
     });
-    const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
-    const done = outcomes.filter((o) => o.result === 'confirmed').length;
-    // Refused or out of reach: it never left, and that is proved.
-    if (done === 0 && outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
+    if (outcomes.length === 0) throw new EffectNotApplied();
+    // A failed start can already have turned down other rooms. Only definite refusals and absences did nothing.
+    if (outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
       const { code = 'house_refused', words = '' } = house.answerOf(outcomes);
       return { ...answer({ error: code, words }, labelsOf(rows)), isError: true, applied: false };
     }
-    if (outcomes.length === 0) throw new EffectNotApplied();
-    const receipt = {
-      level: 'read_back' as const,
-      at: ctx.clock.now(),
-      ref: { confirmed: done, of: outcomes.length },
-    };
+    const done = outcomes.filter((o) => o.result === 'confirmed').length;
     return {
-      ...result,
-      receipt: { ...receipt, level: done === outcomes.length ? 'read_back' : 'submitted' },
+      ...answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows)),
+      receipt: {
+        level: done === outcomes.length ? 'read_back' : 'submitted',
+        at: ctx.clock.now(),
+        ref: { confirmed: done, of: outcomes.length },
+      },
     };
   }
 

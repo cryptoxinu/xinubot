@@ -49,18 +49,21 @@ test('daemon.house_speakers: an approved start that only turned down another roo
     const state = await d.ask(await d.thread(), 'Could you try the Kitchen speaker for me?');
     assert.equal(state, 'needs_owner', d.lines.slice(-5).join(''));
     await signs(d);
-    return d.rows("SELECT state, receipt_level FROM actions WHERE tool = 'house' ORDER BY id DESC")[0];
+    const sql = "SELECT state, receipt_level, receipt FROM actions WHERE tool = 'house' ORDER BY id DESC";
+    return d.rows(sql)[0];
   };
   const partial = await start();
   assert.ok(study.volume <= 50);
   assert.deepEqual([bath.volume, kitchen.play, kitchen.asked.includes('Play')], [90, 'STOPPED', false]);
   assert.equal(partial?.['receipt_level'], 'submitted');
+  const receipt = JSON.parse(String(partial?.['receipt'])) as { ref: unknown };
+  assert.deepEqual(receipt.ref, { confirmed: 0, of: 1 });
   await until('the tile has the lower volume', () => shown() === study.volume);
   const [row] = d.rows("SELECT id FROM house_log WHERE cause LIKE 'bot:%' ORDER BY id DESC");
   const outcome = d.host.port('house').acts.outcomeOf(Number(row?.['id']));
   assert.equal(outcome?.result, 'failed');
-  assert.match(outcome.words ?? '', /Study speaker/);
-  assert.match(outcome.words ?? '', /Bath speaker/);
+  assert.match(outcome.words ?? '', /turned down Study speaker/);
+  assert.match(outcome.words ?? '', /Still too loud: Bath speaker/);
 
   // The study is now within its limit. This time nothing changed.
   const refused = await start();
