@@ -48,6 +48,7 @@ const NO_END = Number.MAX_SAFE_INTEGER;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
+const TITLE = 'SELECT title FROM threads WHERE id = ?';
 /** What follows the name of the work on its card. */
 const WAITS = '” waits for you after ';
 const DOLLAR = 1_000_000;
@@ -277,6 +278,9 @@ function taskWords(e: Engine, r: Reader, run: Run): string {
     const own = wordsOf(e, r, id);
     if (own !== null && flat(own.text) !== '') return cut(own.text, TASK_CHARS);
   }
+  // The talk of a task has the name of the task.
+  const talk = run.link !== 'handoff' ? undefined : r.prepare(TITLE).get([run.threadId])?.['title'];
+  if (typeof talk === 'string' && flat(talk) !== '') return cut(talk, TASK_CHARS);
   return 'Long work';
 }
 
@@ -472,7 +476,8 @@ export function waitFor(e: Engine, t: Tx, run: Run, w: { ref: string; until: num
 /** It waits for the owner, with the one card. */
 export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
   // What the owner has ordered waits for them, however long they are away. A firing makes room for the next one.
-  const isTheirs = run.attended && run.automation === undefined;
+  const { attended, automation } = run.link === 'handoff' ? readRun(t, run.parentId ?? run.id) : run;
+  const isTheirs = attended && automation === undefined;
   waitFor(e, t, run, { ref: why, until: isTheirs ? NO_END : e.clock.now() + LIMIT_WAIT_MS });
   showHold(e, t, readRun(t, run.id), why);
 }

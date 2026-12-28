@@ -197,7 +197,7 @@ test('fit.owner_whole: what was pasted is cut, and what was typed beside it is n
     { type: 'text', text: mine, inputKind: 'typed' },
     { type: 'text', text: filler(28_000, 'theirs'), inputKind: 'pasted' },
   ]);
-  assert.equal(x.run(run).state, 'failed', 'the script has no turn');
+  assert.equal(x.run(run).state, 'needs_owner', 'the script has no turn');
   const [seen] = x.script.seen;
   assert.ok(seen?.blocks.some((b) => b.text === mine));
   assert.match(textOf(seen), /characters are left out here/);

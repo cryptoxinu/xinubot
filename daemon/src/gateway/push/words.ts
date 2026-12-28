@@ -134,7 +134,9 @@ export function messageOf(
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
     const bot = find(String(row['bot']));
     const succeeded = row['state'] === 'succeeded';
-    const whatElse = succeeded ? (shownBy(r, id, visible) ?? 'It is done.') : 'It stopped before it was done.';
+    const whatElse = succeeded
+      ? (shownBy(r, id, visible) ?? 'It is done.')
+      : 'It stopped before it was done.';
     return {
       ...{
         kind: called || row['source'] === 'owner' ? 'answer' : 'result',

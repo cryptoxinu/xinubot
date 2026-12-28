@@ -6805,7 +6805,8 @@ A man who says five words has no key, and the first thing he met was a sheet.
    the time, what was spent of what, and Stop. There is no other card while the work goes on.
 4. **The end reaches him.** The answer of a run that worked in more than one leg is his own request answered: it
    is delivered with a push, through R-437, and is held back only by quiet hours.
-5. **A child is one leg.** A run that another run began ends at its step limit as before. A long build is the
+5. **A child is one leg.** A run that another run began ends at its step limit as before (a task that was handed to another
+   bot goes on since R-707, point 3). A long build is the
    work of the owner's run itself, and children do bounded parts (this corrects L41's rule 1).
 6. **"Wishes" can be handed on.** The installation has no way to the builders' tracker. A row offers "Share",
    the system's own sheet with the list as text: the kind, the tool, the operation, the count. No word of the
@@ -10506,7 +10507,9 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 2. **What stops it.** The owner, by "Stop everything", by pausing or switching it off, by an end, a number of results or a
    window of time that they gave it; a limit of money that they set, until its day or month is over; a sign-in that is no
    longer good, until they sign in; a restore, until they have signed it back.
-3. **Long work has no last hour** unless the owner named one. Without progress it asks.
+3. **Long work has no last hour** unless the owner named one. Without progress it asks. A task that one bot hands to another
+   is such work too, with money and a talk of its own (this takes tasks out of R-506, point 5): it goes on leg by leg, and what
+   it waits for waits as long as the order behind it does. A question to another bot and a child are bounded as before.
 4. **A time that was missed** is made up for once, however many there were, up to the next one, and is told when it was more
    than half an hour late. A reminder comes also when it is late. What older builds had stopped goes on from its next time;
    nothing of the time between is made up for.
@@ -10514,7 +10517,8 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
    began by itself, and without an end when the owner began it. A late yes still does the work, after everything is judged
    again. The next time of a routine does not wait for it: a newer question of the same routine takes the older one's place.
 6. **No model.** Another one that is allowed is asked first. When none answers, an order waits and goes on by itself, and the
-   owner is told why it waits. Work that began by itself waits a day.
+   owner is told why it waits. Work that began by itself waits a day. A line that broke while a model answered is another
+   thing: that request may be billed, so short work is sent again by one tap, and only long work by itself.
 7. **Silence.** The 72 hours without a sign of the owner count only for work that neither an order nor a signed routine stands
    behind. A mandate has the days that its sheet names, 90 where the owner chose none.
 8. **What the phone does itself.** It sends the message, and carries its files up in the background of the system. Until both

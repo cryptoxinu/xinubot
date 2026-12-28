@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { Today } from '@xinu/proto';
+import type { PushBody, Today } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -142,12 +142,12 @@ test('alone.told: the end of an order reaches a closed phone and a sleeping Mac 
   const bad = await x.orders('And the other room?');
   assert.equal(await x.d.settled(bad), 'failed', x.why());
   await x.hears((p) => p.body === 'It stopped before it was done.');
-  await until('all went out', () => x.d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0);
-  const ends = (shown: Awaited<ReturnType<typeof mac>>): string[] =>
-    shown.filter((p) => p.kind === 'answer').map((p) => p.body);
+  const ends = (shown: PushBody[]): string[] => shown.filter((p) => p.kind === 'answer').map((p) => p.body);
   const phone = ends(await x.heard());
   assert.equal(phone.length, 2, JSON.stringify(await x.heard()));
-  assert.deepEqual(ends(await mac()), phone);
+  const shown = await mac();
+  await until('the Mac is awake and shows both', () => ends(shown()).length >= 2);
+  assert.deepEqual(ends(shown()), phone);
   await x.d.phone.resume();
   const said = JSON.stringify(x.d.phone.applied().filter((e) => e.type === 'message.created'));
   assert.match(said, /The room is free\./);

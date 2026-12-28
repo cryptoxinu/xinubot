@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { setTimeout as rest } from 'node:timers/promises';
-import type { PushBody } from '@xinu/proto';
+import type { NoticeShow, PushBody } from '@xinu/proto';
+import type { Sender } from '../../src/gateway/push/sender.ts';
 import { asksCheckpoint, checkpoint } from '../support/checkpoints.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
 import { says } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { itIsMine, letIn } from '../support/strangers.ts';
@@ -26,8 +28,8 @@ export interface Alone {
   orders(text: string): Promise<string>;
   /** What the closed phone was shown, in the order in which it came. */
   heard(): Promise<PushBody[]>;
-  /** Lets a Mac of the owner in, whose lid is closed. Gives what it was shown. */
-  mac(): Promise<() => Promise<PushBody[]>>;
+  /** Lets a Mac of the owner in, whose lid is closed then. Opens it again, and says what it has been shown since. */
+  mac(): Promise<() => Promise<() => PushBody[]>>;
   /** The next time of this routine comes, and its work is over. Gives its state. */
   comes(slug: string): Promise<string>;
   /** Until so many firings of it were begun and are over. The time goes on slowly meanwhile. */
@@ -51,9 +53,11 @@ export async function alone(
     ? answer
     : (seen: Seen): Turn =>
         asksCheckpoint(seen) ? says(checkpoint(`Stretch ${++stretch} is done.`)) : answer(seen);
+  // Ten in the morning, for what comes of a routine at night waits for the morning.
+  const clockOff = new Date().setHours(24 + 10, 0, 0, 0) - Date.now();
   const start = (more: Parameters<typeof wholeDaemon>[2] = {}): Promise<WholeDaemon> =>
     wholeDaemon(t, turns, {
-      ...{ apple: apple.options, ...o, ...more },
+      ...{ apple: apple.options, clockOff, ...o, ...more },
       secrets: { 'push.apns': PUSH_SECRET },
     });
   let d = await start();
@@ -103,9 +107,21 @@ export async function alone(
     async mac() {
       const it = await letIn(d, phone);
       await itIsMine(d, it);
-      const shown = await registered(it);
-      it.close();
-      return shown;
+      const shows = (): PushBody[] => it.frames('show').map((f) => (f.frame as unknown as NoticeShow).body);
+      it.loses = (frame) => {
+        if (frame['type'] === 'show') it.ws?.send(JSON.stringify({ type: 'got', id: frame['id'] ?? '' }));
+        return false;
+      };
+      // Its app has a line for notices. What comes while it sleeps waits there.
+      const wakes = (): Promise<void> => it.connect({ path: '/notices' });
+      await wakes();
+      it.drop();
+      await until('it sleeps', () => !(d.host.port('push') as Sender).macs.isOpen(it.id));
+      const before = shows().length;
+      return async () => {
+        await wakes();
+        return () => shows().slice(before);
+      };
     },
     async comes(slug) {
       const [a] = d.rows('SELECT next_due_at AS at FROM automations WHERE slug = ?', slug);

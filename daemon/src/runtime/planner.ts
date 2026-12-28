@@ -73,7 +73,9 @@ export class Planner implements RunPlanner {
     const laneModel = this.#laneModel(run);
     const lane = laneModel === null ? 'native' : (this.#lane(laneModel) ?? 'native');
     // What the owner asked for, and nobody else: the engine adds the runs that a mandate stands behind.
-    const inLegs = run.source === 'owner' && run.link === undefined && run.automation === undefined;
+    const isOrder = run.source === 'owner' && run.link === undefined && run.automation === undefined;
+    // A task that was handed on is a piece of work with its own money and its own talk, so it goes on as an order does.
+    const inLegs = isOrder || run.link === 'handoff';
     return {
       ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, inLegs },
       budgetMicro: this.#budget(run, inLegs ? LONG * SUGGESTED_MICRO : SUGGESTED_MICRO),
