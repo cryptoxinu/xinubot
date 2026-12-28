@@ -7,6 +7,7 @@ import { XinuError } from '../errors.ts';
 import { WHO_WRITES, onQuestion, openAsked, putQuestion, takeBack } from '../gateway/asked.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
+import { heldFor } from '../outbound/words.ts';
 import { handleOf } from '../policy/case.ts';
 import { outsideName } from '../policy/outside-name.ts';
 import { TAKE_OVER, asksWhoWrites, whoWritesCard } from '../runtime/who-writes.ts';
@@ -149,6 +150,10 @@ export function giveBack(t: Tx, d: Draft): void {
     t.prepare('DELETE FROM meta WHERE key = ?').run([takenKey(d.accountId, p)]);
 }
 
+/** A card that says why its draft did not go by itself says this from now on. */
+const saidOf = (d: Draft): { notSent?: string } =>
+  d.context.notSent === undefined || d.context.ownAnswer !== undefined ? {} : heldFor({ takenOver: true });
+
 /** In `wire`: what follows when the owner answers the card. */
 export function onWhoAnswer(o: WhoAsksParts): void {
   const { clock, drafts, edit } = o;
@@ -172,7 +177,7 @@ export function onWhoAnswer(o: WhoAsksParts): void {
     for (const p of d.context.recipients) writeMeta(t, takenKey(d.accountId, p), now, now);
     for (const one of drafts.alive(t))
       if (one.accountId === d.accountId && isTakenOver(t, d.accountId, one.context.recipients, now))
-        drafts.save(t, { ...one, context: { ...one.context, takenOver: true } });
+        drafts.save(t, { ...one, context: { ...one.context, takenOver: true, ...saidOf(one) } });
   }
 
   /** A draft of the owner's own, to who asked, where they asked. No word of a bot is in it, and no signature block. */

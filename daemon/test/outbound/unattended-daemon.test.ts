@@ -138,7 +138,8 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
 test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Dana asks whether a bot writes', async (t) => {
   const x = await desk(t);
   const { d, mails, account } = x;
-  await mayAnswerDana(d, account, 't-1', false, { kind: 'contact', account, handle: DANA });
+  // Also with something private in its hand: how the owner has written to Dana before is that.
+  await mayAnswerDana(d, account, 't-1', true, { kind: 'contact', account, handle: DANA });
   mails.box(samAtWork).put({
     ...{ id: 'm-2', thread: 't-2', at: d.host.clock.now() - MINUTE, subject: 'One question' },
     ...{ text: 'Am I writing with a bot?', headers: proofLines('google', 'firm.example') },
@@ -183,7 +184,8 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   });
   x.writesNew();
   await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
-  await x.over('later', 1);
+  await until('it is over', () => mails.taken.length > 1 || held() !== undefined);
+  assert.equal(held(), undefined);
   assert.equal(mails.taken.length, 2, d.lines.slice(-8).join(''));
 });
 
