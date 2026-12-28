@@ -74,61 +74,90 @@ export class IdentityLimit extends Error {
   }
 }
 
-/** A transcript digest proves a prefix, but not its id or path. Only keep looking
- * past a ledger hit for actual retained prefixes of this file. The same probes
- * must still verify the full key before assigning it to an opening. */
+// A fixed-size hint for the reverse case: a shorter file cannot supply the
+// retained digest. The full key and the saved messages still have to match.
+const FIRST_BYTES = 32;
+type Saved = { key: string; count: number };
+type Candidates = { rows: Saved[]; after: number };
+
+/** Keep looking past a ledger hit for either a retained prefix of this file
+ * or a longer conversation that starts with the same words. */
 class Retained {
-  readonly #byDigest = new Map<string, Set<string>>();
-  readonly #byKey = new Map<string, Set<string>>();
+  readonly #byDigest = new Map<string, Saved[]>();
+  readonly #byFirst = new Map<string, Saved[]>();
+  readonly #unfound = new Set<string>();
   readonly #lengths: number[];
 
-  constructor(r: Reader, limit: number) {
+  constructor(r: Reader, space: string, limit: number) {
     const lengths = new Set<number>();
     if (isAnyGone(r)) {
       const rows = r
         .prepare(
-          `SELECT key, said_digest, said_count,
-             (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1) AS space
-           FROM import_items i WHERE said_family IS NULL AND said_digest IS NOT NULL LIMIT ?`,
+          `SELECT i.key, i.said_digest, i.said_count, c.speaker,
+             lower(hex(substr(CAST(c.text AS BLOB), 1, ?))) AS start
+           FROM import_items i LEFT JOIN imported_chats c ON c.chat = i.key AND c.position = 0
+           WHERE i.said_family IS NULL AND i.said_digest IS NOT NULL
+             AND coalesce(c.space, (SELECT space FROM imported_chats WHERE chat = i.key LIMIT 1)) = ?
+           LIMIT ?`,
         )
-        .all([limit + 1]);
+        .all([FIRST_BYTES, space, limit + 1]);
       for (const row of rows) {
-        const name = String(row['space']) + ':' + String(row['said_digest']);
-        const keys = this.#byDigest.get(name) ?? new Set<string>();
-        const key = String(row['key']);
-        keys.add(key);
-        this.#byDigest.set(name, keys);
-        this.#byKey.set(key, keys);
-        lengths.add(Number(row['said_count']));
+        const saved = { key: String(row['key']), count: Number(row['said_count']) };
+        this.#unfound.add(saved.key);
+        lengths.add(saved.count);
+        const digest = String(row['said_digest']);
+        const same = this.#byDigest.get(digest) ?? [];
+        same.push(saved);
+        this.#byDigest.set(digest, same);
+        // A missing or erased first message is already covered by the ledger.
+        if (!row['start']) continue;
+        const first = String(row['speaker']) + ':' + String(row['start']);
+        const longer = this.#byFirst.get(first) ?? [];
+        longer.push(saved);
+        this.#byFirst.set(first, longer);
       }
+      for (const group of this.#byFirst.values()) group.sort((a, b) => a.count - b.count);
     }
     this.#lengths = [...lengths].sort((a, b) => a - b);
   }
 
   get size(): number {
-    return this.#byKey.size;
+    return this.#unfound.size;
   }
 
-  prefixes(c: OldChat, space: string, keyed: (text: string) => string): Set<string>[] {
+  prefixes(c: OldChat, keyed: (text: string) => string): Candidates[] {
     const read = new Reach(c.said);
-    const hits: Set<string>[] = [];
+    const hits: Candidates[] = [];
     for (const n of this.#lengths) {
       if (n > c.said.length) break;
-      const keys = this.#byDigest.get(space + ':' + keyed(read.to(n).plain));
-      if (keys?.size) hits.push(keys);
+      const rows = this.#byDigest.get(keyed(read.to(n).plain));
+      if (rows?.length) hits.push({ rows, after: 0 });
     }
+    const first = c.said[0]!;
+    const start = Buffer.from(first.text.slice(0, FIRST_BYTES)).subarray(0, FIRST_BYTES).toString('hex');
+    const rows = this.#byFirst.get(first.who + ':' + start);
+    if (rows?.length) hits.push({ rows, after: c.said.length });
     return hits;
   }
 
+  /** Every opening shares the same stacks. Pop each recovered key at most
+   * once per index, even when many files have the same first message. */
+  pending(hits: Candidates[]): boolean {
+    while (hits.length) {
+      const { rows, after } = hits.at(-1)!;
+      while (rows.length && !this.#unfound.has(rows.at(-1)!.key)) rows.pop();
+      if ((rows.at(-1)?.count ?? 0) > after) return true;
+      hits.pop();
+    }
+    return false;
+  }
+
   found(key: string): boolean {
-    const keys = this.#byKey.get(key);
-    if (!keys) return false;
-    keys.delete(key);
-    return this.#byKey.delete(key);
+    return this.#unfound.delete(key);
   }
 }
 
-type Opening = { base: string; sources: Map<string, string>; last: number; prefixes: Set<string>[] };
+type Opening = { base: string; sources: Map<string, string>; last: number; prefixes: Candidates[] };
 
 /** Recover sparse ledger keys. Keep matches by opening for the rest of the folder,
  * including a second file with the same id. Never run a database query per possible ordinal. */
@@ -144,10 +173,10 @@ export class SparseKeys {
   // Bound both stored rows and cached candidates, independently of legacy probes.
   #rows = 4 * LIMITS.chatCount;
 
-  constructor(r: Reader) {
+  constructor(r: Reader, space: string) {
     this.#missing = ledgerKeys(r);
     this.#keyed = digests(r);
-    this.#retained = new Retained(r, this.#rows);
+    this.#retained = new Retained(r, space, this.#rows);
     this.#rows -= this.#retained.size;
   }
 
@@ -164,7 +193,7 @@ export class SparseKeys {
     if (!this.#missing.size && !this.#retained.size) return true;
     const pending = new Map<string, Opening>();
     for (const c of all) {
-      const prefixes = this.#retained.size ? this.#retained.prefixes(c, space, this.#keyed) : [];
+      const prefixes = this.#retained.size ? this.#retained.prefixes(c, this.#keyed) : [];
       if (!this.#missing.size && !prefixes.length) continue;
       const opening = openingOf(c, day);
       const last = lastOrdinal(c);
@@ -200,14 +229,10 @@ export class SparseKeys {
       for (let i = work.length - 1; i >= 0; i--) {
         const item = work[i];
         if (!item) continue;
-        if (!this.#missing.size) {
-          // A hit removes the key from every prefix sharing that digest.
-          while (item.prefixes.at(-1)?.size === 0) item.prefixes.pop();
-          if (!item.prefixes.length) {
-            const last = work.pop();
-            if (last !== undefined && i < work.length) work[i] = last;
-            continue;
-          }
+        if (!this.#missing.size && !this.#retained.pending(item.prefixes)) {
+          const last = work.pop();
+          if (last !== undefined && i < work.length) work[i] = last;
+          continue;
         }
         const inner = item.prefix
           .copy()
