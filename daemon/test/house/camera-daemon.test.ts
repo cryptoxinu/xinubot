@@ -311,7 +311,10 @@ async function watching(t: TestContext) {
     next.camera.tell({ jpeg: picture() });
     await until('the new tap shows a picture', () => l.frames().some((f) => f.look === next.id));
     const media = l.frames().filter((f) => f.picture !== undefined || f.sound !== undefined);
-    assert.deepEqual(media.map((f) => f.look), [next.id]);
+    assert.deepEqual(
+      media.map((f) => f.look),
+      [next.id],
+    );
   };
   return { ...l, first, phone, id, camera, again, fresh };
 }
@@ -351,10 +354,10 @@ test('house.camera_stream: another socket of the same device receives neither pi
 });
 
 test('house.camera_stream: another foreground stream ends the look even while the first stays open', async (t) => {
-  const { again, fresh, ends, id } = await watching(t);
-  await again();
-  await fresh();
-  await ends(id, 'device');
+  const l = await watching(t);
+  await l.again();
+  await l.fresh();
+  await l.ends(l.id, 'device');
 });
 
 test('house.camera_stream: immediate reconnect cannot continue a look before the next clock check', async (t) => {
