@@ -232,8 +232,8 @@ test('git.crash: a fetch by itself that has ended Xinu Bot twice does not begin 
   assert.equal(counted(d), 2, 'a fetch that never began is no third crash');
   assert.ok(!('fetches' in (await ended(d, id)).report));
   assert.deepEqual(
-    (await shown(d)).map((p) => [p.id, p.state]),
-    [['small', 'files_changed']],
+    (await shown(d)).map((p) => [p.id, p.state, p.off?.found]),
+    [['small', 'files_changed', 'import_again']],
   );
   // The owner can still have it by asking for it.
   const own = await readImport(d, source);

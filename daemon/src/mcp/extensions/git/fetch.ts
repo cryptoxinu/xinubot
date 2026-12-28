@@ -65,14 +65,15 @@ export class GitFetcher {
         ...[lineOf('deepen 1\n'), lineOf('done\n'), FLUSH],
       ].join(''),
     };
-    const pack = packIn(await this.#ask(url, 'git-upload-pack', signal, asked));
+    const reply = await this.#ask(url, 'git-upload-pack', signal, asked);
     const at: GitAt = {
       ...{ url, commit },
       ...(version === undefined ? {} : { version }),
       ...(subdir === undefined ? {} : { subdir }),
     };
     try {
-      return { ...(await filesIn(pack, at, signal)), at };
+      // A complete reply can be damaged in its packet lines as well as in its compressed objects.
+      return { ...(await filesIn(packIn(reply), at, signal)), at };
     } catch (e) {
       if (signal.aborted || !(e instanceof XinuError) || e.code !== 'tool_failed') throw e;
       throw new XinuError(e.code, e.message, { reason: DAMAGED });

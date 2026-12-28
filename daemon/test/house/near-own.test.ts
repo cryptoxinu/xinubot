@@ -96,6 +96,25 @@ test('house.near.text: the owner reads which thing it is and that its key goes u
   });
 });
 
+for (const older of [false, true])
+  test(`house.near.text: saved names before quotation changes, kind shown: ${!older}`, () => {
+    const d = ownDescription(but({ name: 'Desk: Lamp', origin: 'near:wled:Desk: Lamp' }));
+    const current = textOfOwn(d, 'Desk: “Lamp”', older);
+    const saved = current
+      .replace('announces itself as "Desk \'Lamp\'"', 'announces itself as "Desk: “Lamp”"')
+      .replace('name or number "Desk Lamp"', 'name or number "Desk: Lamp"')
+      .replace('"Desk Lamp" is what', '"Desk: Lamp" is what');
+    assert.match(saved, /announces itself as "Desk: “Lamp”"/);
+    assert.deepEqual(ownFrom(saved), d);
+    assert.deepEqual(ownFrom(current), d);
+    for (const changed of [
+      saved.replace('name or number "Desk: Lamp"', 'name or number "Desk Lamp"'),
+      saved.replace('"Desk: Lamp" is what', '"Another" is what'),
+      saved.replace('unprotected', 'protected'),
+    ])
+      assert.throws(() => ownFrom(changed), { code: 'approval_mismatch' });
+  });
+
 test('house.near.text: nothing in it names an address, a port or a host, in whatever form', () => {
   const set = (path: string, body: JsonObject = {}): JsonObject =>
     power({ set: { method: 'PUT', path, body: { on: '{value}', ...body } } });

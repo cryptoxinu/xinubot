@@ -369,9 +369,17 @@ test('restore.owners_question: a question of the owner outlives a start at which
 });
 
 test('restore.damaged: what a repository gives out damaged is fetched once, and not with every answer of the owner', async (t) => {
+  await damaged(t, packed(packOf([behindEmptyBlocks(5_000)])));
+});
+
+test('restore.damaged: a complete answer with broken packet framing waits for the timer too', async (t) => {
+  await damaged(t, Buffer.from('000dpackfile\n0006\x01x0003'));
+});
+
+async function damaged(t: TestContext, body: Buffer): Promise<void> {
   const { x, web } = await spoiled(t, [named('beds')]);
   web.set(`${GARDEN}/info/refs`, greeting(HELLO));
-  web.set(`${GARDEN}/git-upload-pack`, answer(packed(packOf([behindEmptyBlocks(5_000)]))));
+  web.set(`${GARDEN}/git-upload-pack`, answer(body));
   const files = `${GARDEN}/git-upload-pack`;
   const before = web.hits(files);
   const y = await startAgain(t, x, web);
@@ -388,4 +396,4 @@ test('restore.damaged: what a repository gives out damaged is fetched once, and 
   // One day the server may give it out whole.
   await d.waited(61 * 60_000);
   await until('the timer looks', () => looked() === 2);
-});
+}

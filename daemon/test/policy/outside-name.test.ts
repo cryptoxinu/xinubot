@@ -129,6 +129,7 @@ const KNOWN: Record<string, readonly string[]> = {
     "tools/tracker/extract.ts plainName(names[0] ?? '')",
   ],
   'letters, digits and a few signs are all that it can hold': [
+    'house/describe/own.ts legacy ? id : outsideName(id)',
     "skills/library.ts name.replace(/[^\\w:/ -]/g, '').slice(0, 80)",
     'skills/proposing.ts title',
     'skills/settings.ts ALLOWED',

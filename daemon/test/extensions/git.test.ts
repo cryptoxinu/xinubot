@@ -124,6 +124,16 @@ test('git.wire: only the second version of the protocol is spoken, and no word o
     );
 });
 
+test('git.wire: the allowance for framing buys no extra byte of packed data', () => {
+  const piece = Buffer.alloc(50_001);
+  piece[0] = 1;
+  const pieces = Array<Buffer>(1_000).fill(piece);
+  const full = lines('packfile\n', ...pieces);
+  assert.ok(full.length > 50_000_000);
+  assert.equal(packIn(full).length, 50_000_000);
+  assert.throws(() => packIn(lines('packfile\n', ...pieces, '\x01x')), refused(/50 MB/));
+});
+
 test('git.wire: a pack in millions of small pieces is refused, and the pieces without a byte that git sends are not', () => {
   const sent = (...pieces: string[]): Buffer => lines('packfile\n', ...pieces);
   const many = (n: number, piece: string): string[] => Array.from({ length: n }, () => piece);
