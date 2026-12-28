@@ -127,6 +127,36 @@ import XinuSync
     #expect(look.picture == nil && speaker.stops == 1 && host.kepts.isEmpty)
   }
 
+  @Test(arguments: [HouseFrame.Over.changed, .away, .closed, .time])
+  func explicitEndStopsQueuedMediaImmediately(over: HouseFrame.Over) async throws {
+    let (host, part, look) = open()
+    let id = try await shows(host, part, look)
+    host.show(HouseFrame(look: id, n: 2, sound: "AAAB"))
+    try await eventually("the speaker started") { speaker.played.count == 1 }
+    // Keep the main actor until the end arrives, so neither queued piece can be consumed yet.
+    host.show(HouseFrame(look: id, n: 3, sound: "AAAA"))
+    host.show(HouseFrame(look: id, n: 4, picture: Self.jpeg))
+    host.show(HouseFrame(look: id, n: 5, over: over))
+    #expect(look.state == CameraLook.state(after: over))
+    #expect(look.picture == nil && speaker.stops == 1)
+    host.feed.endLooks()
+    #expect(look.state == CameraLook.state(after: over))
+    look.begin(part)
+    try await eventually("a fresh tap opens again") { host.looks.count == 2 }
+    #expect(speaker.played.count == 1 && speaker.stops == 1)
+    look.end()
+  }
+
+  @Test func aTapCarriesTheScreenFromBeforeTheAskRuns() async throws {
+    let (host, part, look) = open()
+    host.lookScreen = "first"
+    look.begin(part)
+    host.lookScreen = "second"
+    try await eventually("the tap is sent") { host.looks.count == 1 }
+    #expect(host.looks.first?.screen == "first")
+    look.end()
+  }
+
   @Test func whatIsRefusedSaysWhy() async throws {
     let (host, part, look) = open()
     host.looking = .success(.conflict)

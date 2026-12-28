@@ -28,6 +28,9 @@ const CODE = 'the-code-of-the-camera';
 /** Noise that is found again wherever it lies, as it is or in base64. */
 const picture = (): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2_996)]);
 
+const screen = (it: ScriptedDevice) =>
+  it.frames('ping').findLast(({ frame }) => typeof frame['lookScreen'] === 'string')?.frame['lookScreen'];
+
 async function lab(t: TestContext, turns: Turn[] = []) {
   const parts: { driver?: FakeDriver } = {};
   /** The house as it ships, on another host: its program runs in this process and has a fake camera. */
@@ -84,17 +87,18 @@ async function lab(t: TestContext, turns: Turn[] = []) {
       await it.sync();
       await it.connect();
     }
+    const before = screen(it);
     it.presence('active');
     const isActive = () =>
       d.host
         .port('presence')
         .active()
         .some((a) => a.deviceId === it.id);
-    await until('the app is in front', isActive);
+    await until('the app is in front', () => isActive() && screen(it) !== before);
   };
-  const tap = async (o: JsonObject = {}): Promise<JsonObject> => ({
+  const tap = async (o: JsonObject = {}, by = d.phone): Promise<JsonObject> => ({
     ...{ requestId: randomUUID(), part: prt(CAMERA), partRev: (await of()).look?.rev ?? 0 },
-    ...{ view: 'view_1', at: d.host.clock.now(), ...o },
+    ...{ view: 'view_1', at: d.host.clock.now(), lookScreen: screen(by) ?? null, ...o },
   });
   const look = async (q: JsonObject, by = d.phone) =>
     (await by.call('POST', '/house/look', q)) as unknown as HouseLookAnswer;
@@ -111,7 +115,7 @@ async function lab(t: TestContext, turns: Turn[] = []) {
     /** A tap, and the camera that was asked because of it. */
     async opens(o: JsonObject = {}, by = d.phone): Promise<{ id: string; camera: FakeLook }> {
       const count = driver.looks.length;
-      const { id } = await look(await tap(o), by);
+      const { id } = await look(await tap(o, by), by);
       assert.ok(id !== undefined);
       await until('the camera is asked', () => driver.looks.length > count);
       const camera = driver.looks.at(-1);
@@ -295,12 +299,10 @@ async function watching(t: TestContext) {
   t.after(() => first.terminate());
   const { id, camera } = await l.opens();
   const again = async () => {
+    const before = screen(phone);
     await phone.connect();
-    phone.presence('active', 'Asia/Tokyo');
-    await until(
-      'the new stream has said it is active',
-      () => l.d.rows("SELECT 1 FROM devices WHERE time_zone = 'Asia/Tokyo'").length === 1,
-    );
+    phone.presence('active');
+    await until('the new stream has said it is active', () => screen(phone) !== before);
   };
   const fresh = async () => {
     await assert.rejects(phone.call('POST', `/house/look/${id}/open`), /not_found/);
@@ -365,6 +367,32 @@ test('house.camera_stream: immediate reconnect cannot continue a look before the
   phone.drop();
   await again();
   await fresh();
+});
+
+test('house.camera_tap: a delayed first delivery cannot open on a reconnected phone', async (t) => {
+  const l = await watching(t);
+  const delayed = await l.tap();
+  l.phone.drop();
+  await l.again();
+  assert.deepEqual(await l.look(delayed), { refused: 'stale' });
+  assert.deepEqual(await l.look(delayed), { refused: 'replayed' });
+  const legacy = await l.tap();
+  delete legacy['lookScreen'];
+  assert.deepEqual(await l.look(legacy), { refused: 'stale' });
+  await l.fresh();
+  assert.equal(l.driver.looks.length, 2, 'only the two explicit taps asked the camera');
+});
+
+test('house.camera_tap: returning to the foreground on the same socket requires a new tap', async (t) => {
+  const l = await watching(t);
+  const delayed = await l.tap();
+  l.phone.presence('idle');
+  await l.ends(l.id, 'device');
+  await l.inFront(l.phone);
+  const current = await l.opens();
+  assert.deepEqual(await l.look(delayed), { refused: 'stale' });
+  await l.phone.call('POST', `/house/look/${current.id}/open`);
+  assert.equal(l.driver.looks.length, 2);
 });
 
 test('house.camera_no_bot, ST-312: a bot that asks for a picture gets none, and neither does an act of the app', async (t) => {

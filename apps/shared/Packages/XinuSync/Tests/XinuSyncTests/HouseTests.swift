@@ -94,11 +94,14 @@ private struct Story: Decodable {
       $0.parts[0].look = HouseLookable(rev: 3, picture: true, sound: false)
     }
     let id = "look-of-this-test-1"
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
     var frames = workspace.house.frames(of: id).makeAsyncIterator()
     let answer = try await workspace.look(lamp, rev: 3, view: "view", id: id)
     #expect(answer.id == id && answer.refused == nil)
     let asked = try #require(await daemon.house?.looks.first)
     #expect(asked.requestId == id && asked.partRev == 3 && asked.at > 0)
+    #expect(asked.lookScreen == screen)
     await daemon.show(HouseFrame(look: "another", n: 1, picture: "AAAA"))
     await daemon.show(HouseFrame(look: id, n: 1, picture: "BBBB"))
     #expect(await frames.next()?.picture == "BBBB")
@@ -115,6 +118,8 @@ private struct Story: Decodable {
 
   @Test func aNewLinkCannotResumeACameraFeed() async throws {
     let workspace = try await open()
+    try await eventually("the foreground stream answered") { workspace.house.lookScreen != nil }
+    let screen = try #require(workspace.house.lookScreen)
     let id = "one-look"
     var frames = workspace.house.frames(of: id).makeAsyncIterator()
     var news = workspace.house.news.makeAsyncIterator()
@@ -122,6 +127,12 @@ private struct Story: Decodable {
     #expect(await frames.next()?.n == 1)
     await daemon.cut()
     #expect(await news.next() == .linked)
+    try await eventually("the new stream answered") { workspace.house.lookScreen != nil }
+    #expect(workspace.house.lookScreen != screen)
+    await #expect(throws: HouseError.notSent) {
+      _ = try await workspace.look(lamp, rev: 3, view: "view", id: id, screen: screen)
+    }
+    #expect(await daemon.house?.looks.isEmpty == true)
     await daemon.show(HouseFrame(look: id, n: 2, picture: "BBBB"))
     #expect(await frames.next() == nil)
   }
