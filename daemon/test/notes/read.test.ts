@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, ThreadEventsPage } from '@xinu/proto';
 import { NOTES_WAIT_MS } from '../../src/gateway/notes.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
@@ -139,6 +139,19 @@ test('notes.only_signed: what a Mac brings from another account or folder is not
   for (const q of x.mac.asked) assert.deepEqual([q.accounts, q.folders], [[CLOUD.id], [HOUSE.id]]);
 });
 
+test('notes.changed_while_reading: a folder taken away while the Mac answers stays out', async (t) => {
+  const x = await notesDesk(t);
+  const account = await connectNotes(x);
+  x.mac.says = 'silent';
+  const heard = run(x, [notes('find', {})]);
+  await until(() => x.mac.asked.at(-1)?.what === 'find', 'the search reached the Mac');
+  const { askId } = x.mac.asked.at(-1) ?? assert.fail();
+  await only(x, account, [plain(HOUSE)]);
+  const { text, ...note } = x.mac.notes[0] ?? assert.fail();
+  await x.mac.answer({ askId, notes: [{ ...note, folderName: PLAIN.name, excerpt: text }] });
+  assert.doesNotMatch((await heard)[0] ?? '', /Packing list|A tent/);
+});
+
 test('notes.other_space: a bot of another space finds no notes there, not even by the name of the connection', async (t) => {
   const x = await notesDesk(t);
   const account = await connectNotes(x, 'work');
@@ -250,6 +263,13 @@ test('notes.choose: a bot asks for some folders on a card, and only the signatur
   assert.match(cards[0] ?? '', /Only this folder counts: \\"House\\"/);
 });
 
+test('notes.blank: a card with no visible text cannot offer a save', async (t) => {
+  const x = await notesDesk(t);
+  const [said] = await run(x, [notes('hand_over', { text: ' \n ' })]);
+  assert.doesNotMatch(said ?? '', /Nothing is saved yet/);
+  assert.deepEqual(x.d.rows("SELECT id FROM cards WHERE kind = 'text'"), []);
+});
+
 test('notes.never_written: there is no way to make or change a note, and a text is handed over on a card', async (t) => {
   const x = await notesDesk(t);
   const heard = await run(x, [
@@ -262,6 +282,20 @@ test('notes.never_written: there is no way to make or change a note, and a text 
     .rows("SELECT body FROM cards WHERE kind = 'text'")
     .map((r) => JSON.parse(String(r['body'])) as Json);
   assert.deepEqual(cards, [{ markdown: '# Packing\nA tent.', saveIn: 'notes' }]);
+  assert.deepEqual(x.mac.asked, [], 'saving works without connecting');
+  const thread = await x.d.thread();
+  const markdown = '  # Packing\n\nA tent and a stove.\n';
+  await connectNotes(x);
+  x.mac.asked.length = 0;
+  await run(x, [notes('hand_over', { text: markdown })], thread);
+  const page = await x.d.phone.call('GET', `/threads/${thread}/events`);
+  const { events } = page as unknown as ThreadEventsPage;
+  assert.deepEqual(
+    events.flatMap((e) =>
+      e.type === 'card.created' && e.payload.card.kind === 'text' ? [e.payload.card.body] : [],
+    ),
+    [{ markdown, saveIn: 'notes' }],
+  );
   assert.deepEqual(x.mac.asked, [], 'no Mac was asked for it');
   const tool = x.d.host
     .port('toolRegistry')

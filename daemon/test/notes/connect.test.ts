@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { jobs } from '../../src/engine/registry.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
   CLOUD,
@@ -176,6 +177,51 @@ test('notes.mac_changed: a Mac or an account that is gone brings the guide back,
   await allow(x, id);
   await works(x, id);
   assert.equal((await look(x, id)).status, 'connected');
+});
+
+test('notes.resume: a signature in another space leaves a fresh choice on the waiting Mac', async (t) => {
+  const x = await notesDesk(t);
+  const { id } = await x.phone.add('apple_notes', 'work');
+  await look(x, id);
+  assert.match(await sheet(x, id), /iCloud/);
+  await connectNotes(x);
+  assert.equal(await sheet(x, id), '', 'the earlier sheet has lapsed');
+  x.mac.accounts = [CLOUD, OFFICE];
+  await look(x, id);
+  const fresh = await sheet(x, id);
+  assert.match(fresh, /Exchange/);
+  assert.doesNotMatch(fresh, /iCloud/);
+  await allow(x, id);
+  await works(x, id);
+  assert.equal(signedIn(x).length, 2);
+});
+
+test('notes.one_space: a setting cannot put a Mac account in two spaces', async (t) => {
+  const x = await notesDesk(t);
+  await connectNotes(x);
+  const { id } = await x.phone.add('apple_notes', 'work');
+  const [value] = signedIn(x) as [Json];
+  const item = { kind: 'thing_setting', key: notesKey(id), value };
+  await assert.rejects(x.d.phone.change('POST', '/policy/pending', { items: [item] }), {
+    code: 'invalid_argument',
+  });
+});
+
+test('notes.tidy: only the signature of a connection that disappeared is cleared', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connectNotes(x);
+  x.mac.accounts = [OFFICE];
+  const other = await connectNotes(x, 'work');
+  const tidy = jobs.get('notes.tidy') ?? assert.fail('no daily tidy');
+  x.d.store.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([id]));
+  await tidy.fn();
+  await tidy.fn();
+  assert.deepEqual(
+    x.d
+      .rows("SELECT key FROM policy_items WHERE key LIKE 'notes.%' AND state = 'in_force'")
+      .map((r) => r['key']),
+    [notesKey(other)],
+  );
 });
 
 test('notes.removed: with the connection goes what was signed, and what waited', async (t) => {
