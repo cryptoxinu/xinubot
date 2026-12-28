@@ -12,9 +12,15 @@ struct SharedFile: Transferable, Sendable {
   /// The copy goes with the store, or at the next start: nobody says when the other app is done with it.
   private let copy: @MainActor @Sendable () async throws -> URL
 
-  @MainActor init(_ file: ShownFile, host: any StageHost) {
+  /// The stage goes with what shows it. Behind the lock there is none, and a drag that was begun before has nothing to give.
+  @MainActor init(_ file: ShownFile, from stage: Stage) {
     name = file.name
-    copy = { try await host.viewerCopy(try await host.blob(file.blob), named: file.name) }
+    copy = { [weak stage] in
+      guard let host = stage?.host, !host.isOver else { throw CancellationError() }
+      let data = try await host.blob(file.blob)
+      guard stage != nil, !host.isOver else { throw CancellationError() }
+      return try await host.viewerCopy(data, named: file.name)
+    }
     type = UTType(filenameExtension: (file.name as NSString).pathExtension)
   }
 
@@ -48,7 +54,7 @@ extension View {
     if file.isLost || file.isSigned {
       self
     } else {
-      draggable(SharedFile(file, host: stage.host)) { Text(verbatim: file.name) }
+      draggable(SharedFile(file, from: stage)) { Text(verbatim: file.name) }
     }
   }
 }

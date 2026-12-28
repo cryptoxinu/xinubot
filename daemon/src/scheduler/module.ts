@@ -40,6 +40,7 @@ import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
 import { compareMandates, freeUnder, holdUnder } from './mandate-holds.ts';
+import { hasNoNetwork } from './network.ts';
 import {
   type Fired,
   type Firing,
@@ -98,6 +99,7 @@ export interface SchedulerOptions {
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
   disk?: Disk;
+  isOffline?: () => boolean;
 }
 
 /** What can change which reminders are an alarm, and on which phone. */
@@ -390,6 +392,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
     firstCost: () => h.optional('firstCost'),
+    isOffline: o.isOffline ?? hasNoNetwork,
   };
 }
 
