@@ -53,7 +53,8 @@ const LOOKS = [
   `\\bi(?:'d| would|'ll| will)? (?:want|need|like) to (?:first )?(?:see|look at|check|read|review|approve) ${TEXT}\\b`,
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
-  '\\b(?:only )?(?:after|once|when|if) i (?:approve|confirm|review|check|read|see|agree)\\b',
+  "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b",
+  '\\b(?:after|once|when|if|until) my (?:ok|okay|approval|confirmation|review)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
 
@@ -101,6 +102,7 @@ function isTold(clause: string, { handle, names }: Called): boolean {
 
 /**
  * What these words of the owner come to for a message to `readers`. What they say later counts before what they said first.
+ * Before a handoff has readers, no named refusal can be ruled out.
  * `isHere`: the talk is about it, so that "send it" means this one.
  */
 export function wishOf(said: string, readers: readonly Called[], isHere: boolean): Wish {
@@ -116,7 +118,10 @@ export function wishOf(said: string, readers: readonly Called[], isHere: boolean
         const isAll = isHere && NO_MORE.test(clause);
         if (isAll || told.length > 0)
           wish = { isHeld: false, isAll: wish.isAll || isAll, who: new Set([...wish.who, ...told]) };
-      } else if (NO.test(clause) || (REFUSAL.test(clause) && (told.length > 0 || !namesSomebody(clause))))
+      } else if (
+        NO.test(clause) ||
+        (REFUSAL.test(clause) && (readers.length === 0 || told.length > 0 || !namesSomebody(clause)))
+      )
         wish = { isHeld: true, isAll: false, who: new Set() };
     }
   }
