@@ -63,13 +63,7 @@ async function start(t: TestContext) {
       apple.alerts.map((p, i) => [String(p.headers['apns-collapse-id']), String(bodies[i]?.body)]),
     );
   };
-  const seen = async (what: string, is: () => Promise<boolean>): Promise<void> => {
-    let isSo = false;
-    await until(what, () => {
-      void is().then((v) => (isSo = v));
-      return isSo;
-    });
-  };
+  const seen = untilTold;
   const pushed = (): Promise<PushBody[]> => open(apple.alerts);
   return { apple, box, x, mac, told, says, seen, pushed, app: automationApp(mac), phone: x.phone };
 }
