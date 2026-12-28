@@ -563,8 +563,7 @@ for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found', 
 test('daemon.slack_reply_grant: a departure ends write access signed during the reply check', async (t) => {
   const { d, there, web, account, sign } = await watchingMentions(t);
   const key = slackConversationKey(account, 'C0TEAM');
-  const signed = () =>
-    d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key).length;
+  const signed = () => d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key).length;
   const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
   const reply = Promise.withResolvers<void>();
   let asked: string | null = null;
@@ -607,7 +606,8 @@ for (const [name, bad] of Object.entries({
     web.set('slack.com/api/conversations.replies', (_, request) => {
       asked.push(new URL(request.path, 'https://slack.com').searchParams.get('ts') ?? '');
       // A matching timestamp is enough even when Slack also offers another page.
-      const page = asked.length === 1 ? bad : { messages: [post], has_more: true };
+      const found = { messages: [post], has_more: true, response_metadata: { next_cursor: 'next' } };
+      const page = asked.length === 1 ? bad : found;
       return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
     });
     const rows = () =>

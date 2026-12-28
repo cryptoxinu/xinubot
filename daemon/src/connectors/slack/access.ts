@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { changeRow, findRow } from '../../connections/rows.ts';
+import { changeRow, findRow, signInOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -43,18 +43,35 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
   changeRow(t, clock, account, { config: { conversations: [...others, ...mine], ...opened } });
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
-export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: string) => boolean): void {
-  const a = findRow(t, account);
-  if (a?.kind !== 'slack') return;
+export function endLeft(
+  t: Tx,
+  clock: Clock,
+  started: Account,
+  isThere: (id: string) => boolean,
+  beforeEnd?: (r: Reader) => void,
+): void {
+  // Signing a room while Slack answers changes the account revision but keeps this sign-in.
+  const a = findRow(t, started.id);
+  if (
+    a?.kind !== 'slack' ||
+    a.paused ||
+    a.state !== 'ok' ||
+    a.generation !== started.generation ||
+    signInOf(t, a) !== signInOf(t, started)
+  )
+    return;
   // Read access has no entry in conversations, but can still have an opening time.
-  const opened = Object.entries(configOf(a).reopened ?? {});
+  const { conversations = [], reopened = {} } = configOf(a);
+  const opened = Object.entries(reopened);
   const kept = opened.filter(([id]) => isThere(id));
+  const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
+  if (kept.length === opened.length && writes.length === 0) return;
+  beforeEnd?.(t);
   if (kept.length !== opened.length)
-    changeRow(t, clock, account, { config: { reopened: Object.fromEntries(kept) } });
-  for (const { id, access } of configOf(a).conversations ?? []) {
-    if (access !== 'write' || isThere(id)) continue;
-    setAccess(t, clock, account, id, 'read');
-    dropSettings(t, [slackConversationKey(account, id)]);
+    changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
+  for (const { id } of writes) {
+    setAccess(t, clock, a.id, id, 'read');
+    dropSettings(t, [slackConversationKey(a.id, id)]);
   }
 }
 /** The account may be somebody else's now, so nothing that was signed for it holds. */

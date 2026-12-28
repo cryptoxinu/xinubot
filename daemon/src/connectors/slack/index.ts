@@ -13,7 +13,7 @@ import {
 import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
-import { SlackBusy, SlackRefused, SlackRoomGone, type ReadOptions, type SlackApi } from './api.ts';
+import { SlackBusy, SlackRefused, SlackRoomGone, cursorIn, type ReadOptions, type SlackApi } from './api.ts';
 import { callsMany, idsIn, readable } from './text.ts';
 import {
   type Conversation,
@@ -435,10 +435,13 @@ export class SlackConnector {
       const page = await this.#p.api.read(c, a.id, 'conversations.replies', {
         ...{ channel: of.id, ts, oldest: ts, latest: ts, inclusive: 'true', limit: 5 },
       });
-      // Only a readable list can establish that the requested message has gone.
       const { items, isWhole } = pageIn(page, 'messages');
       if (!isWhole || items.some((m) => !isTs(textIn(m, 'ts')))) throw new MessageUncertain();
       const raw = items.filter((m) => textIn(m, 'ts') === ts && isSaid(m));
+      // A match stands on its own. Absence counts only when Slack has finished the list.
+      const more = page['has_more'];
+      if (raw.length === 0 && (cursorIn(page) !== '' || (more !== undefined && more !== false)))
+        throw new MessageUncertain();
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
       if (e instanceof SlackRoomGone && check !== undefined) this.#left(a, of.id, check);
@@ -574,16 +577,7 @@ export class SlackConnector {
   }
   #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions): void {
     const { store, clock } = this.#p;
-    const { conversations = [], reopened = {} } = configOf(a);
-    if (
-      conversations.some((x) => x.access === 'write' && !isThere(x.id)) ||
-      Object.keys(reopened).some((id) => !isThere(id))
-    ) {
-      store().tx((t) => {
-        o.beforeEnd?.(t);
-        endLeft(t, clock, a.id, isThere);
-      });
-    }
+    store().tx((t) => endLeft(t, clock, a, isThere, o.beforeEnd));
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {
