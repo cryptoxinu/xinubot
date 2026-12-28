@@ -51,7 +51,7 @@ export function whyNotIn(text: string): NotAsked | null {
   const isShort = stem !== second && (DID.has(stem) || ['do', 'have', 'would'].includes(stem));
   const at = isShort ? 1 : words.findIndex((w, i) => i > 1 && NOT.has(w));
   if (!isShort && (at < 0 || !(DID.has(second) || ['do', 'have'].includes(second)))) return null;
-  const rest = words.slice(2).filter((w, i) => isShort || i + 2 !== at);
+  const rest = words.slice(2).filter((_, i) => isShort || i + 2 !== at);
   const last = rest.at(-1) ?? '';
   const state = RAN.has(last) ? null : STATES[last];
   let end = rest.length - 1;
@@ -69,6 +69,8 @@ interface Known {
   s: Stored;
   name: string;
   rule: HouseRule;
+  /** It is of a talk that who asks may not see. Its name and what became of it are not told here. */
+  isHidden: boolean;
 }
 
 export function whyNotHandler(p: WhyNotParts) {
@@ -89,17 +91,17 @@ function answerTo(
   there: Audience,
 ): { line: string; parts: string[] } | null {
   const h = houseOf(p.house, r);
-  // One of a talk that is not for who asks is not there for this answer.
-  const rules = automationsWhere(r, 'true').flatMap((s): Known[] => {
-    if (!mayHear(there, audienceOf(r, s))) return [];
+  const all = automationsWhere(r, 'true').flatMap((s): Known[] => {
     const a = p.automations().latest(r, s, () => true)?.a ?? null;
     const rule = ruleIn(a);
-    return a === null || rule === null ? [] : [{ s, name: a.name, rule }];
+    return a === null || rule === null
+      ? []
+      : [{ s, name: a.name, rule, isHidden: !mayHear(there, audienceOf(r, s)) }];
   });
   const { state } = q;
   if (state === null) {
     const named = bare(q.thing.join(' '));
-    const meant = rules.filter((x) => bare(asWords(x.name)) === named);
+    const meant = all.filter((x) => !x.isHidden && bare(asWords(x.name)) === named);
     return meant.length === 0 ? null : { line: linesOf(r, p, h, meant, q, []), parts: [] };
   }
   const meant = new Names(p.house.view(r), languageOf('en')).resolve(q.thing);
@@ -109,7 +111,7 @@ function answerTo(
     return part === null || look === null ? [] : [{ part, look }];
   });
   if (parts.length === 0) return null;
-  const setsIt = rules.filter(({ rule }) =>
+  const setsIt = all.filter(({ rule }) =>
     [
       ...allTargets(rule.do, rule.except ?? [], h),
       ...allTargets(rule.then?.do ?? [], rule.except ?? [], h),
@@ -119,12 +121,15 @@ function answerTo(
   );
   const ids = parts.map(({ part }) => part.id);
   const what = together(parts.map(({ part }) => part));
+  const shown = setsIt.filter((x) => !x.isHidden);
+  if (shown.length > 0) return { parts: ids, line: linesOf(r, p, h, shown, q, ids) };
+  const act = `${ASKED[state]} ${what}`;
   return {
     parts: ids,
     line:
       setsIt.length === 0
-        ? `No routine of yours is there to ${ASKED[state]} ${what}.`
-        : linesOf(r, p, h, setsIt, q, ids),
+        ? `No routine of yours is there to ${act}.`
+        : `Another routine is there to ${act}, and this chat does not show it.`,
   };
 }
 const bare = (words: string): string => words.replace(/^(the|my) /, '').replace(/ (routine|rule)$/, '');
