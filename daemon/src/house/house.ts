@@ -35,9 +35,9 @@ import {
   serviceOf,
   whyStopped,
 } from './accounts.ts';
-import { type Cause, Acts, type Started, type Target } from './acts.ts';
+import { type Cause, Acts, type HeardAgain, type Started, type Target } from './acts.ts';
 import { type Adopted, adopt, adoptFrom, askOldThings, forget, knowOldRooms, setReach } from './adopting.ts';
-import { houseCard } from './cards.ts';
+import { houseCard, labelsOf } from './cards.ts';
 import type { Description } from './describe/check.ts';
 import { isNearOrigin, nearOf, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
@@ -46,7 +46,7 @@ import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
-import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
+import { type Ability, type Value, dangersIn, isAct, isOfNow, isOn, isWatched } from './model.ts';
 import { isSpoken, makerNamed } from './makers/index.ts';
 import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
 import { ByNear } from './near-way.ts';
@@ -68,6 +68,7 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
+import { WINDOW } from './rules/types.ts';
 import { sentence } from './sentence.ts';
 import { type Doing, KEYS, type Unfinished, begin, finish, readUnfinished } from './unfinished.ts';
 import { Use } from './use.ts';
@@ -165,6 +166,7 @@ export class House {
         return this.#throughMaker(via, m);
       },
       moved: (part) => this.#say(part),
+      again: (t, a) => this.#heardAgain(t, a),
       up: () => o.up?.() ?? null,
     });
     this.edits = new Edits(o);
@@ -302,11 +304,12 @@ export class House {
     if (readUnfinished(t).some((d) => d.kind === 'forget')) return;
     const added = all.paired.flatMap((p) => this.#adopted(t, p).added);
     const known = new Set(all.reach.map((r) => String(r.device)));
-    for (const { device, state, since, isAwaited } of all.reach) {
+    for (const reach of all.reach) {
+      const { device, state, since, isAwaited } = reach;
       setReach(t, device, state, since);
       const parts = partsOf(t, device);
       this.acts.awaits(parts, isAwaited === true);
-      this.#listens(parts, { state, since, isAwaited });
+      this.#listens(parts, reach);
     }
     // What the program does not hold cannot be reached: its part of the keys is gone, or could not be read yet.
     const now = this.#o.clock.now();
@@ -387,13 +390,24 @@ export class House {
     }
   }
 
-  /** Whether the program listens to these now. One that sleeps between two words is listened to. */
-  #listens(
-    parts: readonly string[],
-    { state, since, isAwaited }: Pick<Reach, 'state' | 'since'> & { isAwaited?: true | undefined },
-  ): void {
-    if (isAwaited === true || state === 'no_answer' || state === 'away') this.acts.fallSilent(parts, since);
+  /** Whether the program listens to these now. Their silence began when they were last heard, and not when it was noticed. */
+  #listens(parts: readonly string[], { state, since, isAwaited, heardAt }: Reach): void {
+    if (heardAt !== undefined || isAwaited === true || state === 'no_answer' || state === 'away')
+      this.acts.fallSilent(parts, heardAt ?? since);
     else this.acts.areBack(parts);
+  }
+  /** A danger that is found when a thing is heard again goes on, so the owner hears of it, whatever the rules do. */
+  #heardAgain(t: Tx, { part, value, since }: HeardAgain): void {
+    const ms = this.#o.clock.now() - since;
+    const found = dangersIn(value);
+    const its = found.length === 0 || ms <= WINDOW * 1000 ? null : readPart(t, part);
+    const threadId = its === null ? null : noticeThread(t, ['personal']);
+    if (its === null || threadId === null) return;
+    const text = words.stillInDanger(its.name, found, since === 0 ? null : ms);
+    t.putCard({
+      ...{ kind: 'notice', threadId, createdBy: 'engine', labels: labelsOf([its]) },
+      body: { code: 'house_danger', text, actions: ['open', 'ack'] },
+    });
   }
 
   #adopted(t: Tx, p: Paired): Adopted {

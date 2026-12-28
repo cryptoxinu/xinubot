@@ -40,7 +40,7 @@ export interface FakePart {
 export class FakeDriver implements HouseDriver {
   readonly name = 'matter';
   readonly abilities = ABILITIES;
-  readonly #clock: FakeClock;
+  readonly #clock: Pick<FakeClock, 'now'>;
   readonly parts = new Map<string, FakePart & { device: DeviceId }>();
   readonly links = new Map<string, { link: Paired['link']; devices: Set<DeviceId> }>();
   /** Every request that got here, by its name. */
@@ -67,7 +67,7 @@ export class FakeDriver implements HouseDriver {
   #paired: ((p: Paired) => void) | null = null;
   #anew: (() => void) | null = null;
 
-  constructor(clock: FakeClock) {
+  constructor(clock: Pick<FakeClock, 'now'>) {
     this.#clock = clock;
   }
 
@@ -93,9 +93,8 @@ export class FakeDriver implements HouseDriver {
     if (part !== undefined) part.told[ability] = value;
     this.#tell?.(this.#state(prt(n), ability, value, 'told'), by);
   }
-  isNow(n: number, state: Reach['state'], isAwaited?: true): void {
-    const since = this.#clock.now();
-    this.#reach?.({ device: dev(n), state, since, ...(isAwaited === undefined ? {} : { isAwaited }) });
+  isNow(n: number, state: Reach['state'], more: Pick<Reach, 'isAwaited' | 'heardAt'> = {}): void {
+    this.#reach?.({ device: dev(n), state, since: this.#clock.now(), ...more });
   }
   isAnew = (): void => this.#anew?.();
   says(link: string): void {

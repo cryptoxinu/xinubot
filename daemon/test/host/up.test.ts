@@ -120,6 +120,15 @@ test('up.record: held for 90 seconds, the record shows one gap with its length',
   assert.match(x.says(), /^Xinu Bot was last away at \d\d:\d\d, for 90 seconds\.$/);
 });
 
+test('up.record: right after a sleep it is known, before the next line is written', async (t) => {
+  const x = lab(t);
+  await x.begin();
+  await x.f.clock.advance(MINUTE);
+  x.f.clock.set(5 * 60 * MINUTE);
+  assert.match(x.says(), /^Xinu Bot was last away at \d\d:\d\d, for 5 hours\.$/);
+  assert.deepEqual(x.gaps(), []);
+});
+
 test('up.record: a stop, a kill in the middle of a line and a daemon that never began each leave the gap as it was', async (t) => {
   const x = lab(t);
   await x.begin();

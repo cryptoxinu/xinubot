@@ -39,7 +39,23 @@ test('house.find: a silent thing takes another number when TCP has the one it wa
 });
 
 test('house.find: one thing is one candidate, a home hub is none, and nobody is asked for more', async (t) => {
-  const r = await runningHouse(t);
+  // A loopback port may receive a late datagram from another test. Count what this house sends.
+  const sent: number[] = [];
+  const dialled = t.mock.method(Socket.prototype, 'connect');
+  const r = await runningHouse(t, {
+    dialer: (d) => ({
+      ...d,
+      async udp(to, options) {
+        const socket = await d.udp(to, options);
+        const send = socket.send.bind(socket);
+        socket.send = (data, target) => {
+          if (target !== undefined) sent.push(target.port);
+          return send(data, target);
+        };
+        return socket;
+      },
+    }),
+  });
   const { others } = r.house;
   const silent = await Promise.all(
     Array.from({ length: 10 }, async () => {
@@ -101,10 +117,9 @@ test('house.find: one thing is one candidate, a home hub is none, and nobody is 
   assert.equal(found.get('apple_home:02:13')?.shown, 'x'.repeat(64));
 
   // ST-303: the ten that said nothing got nothing, and no description that lies at a thing was read (R-624).
-  assert.deepEqual(
-    silent.map((s) => s.heard),
-    silent.map(() => 0),
-  );
+  const toSilent = sent.filter((port) => silent.some((s) => s.port === port));
+  assert.deepEqual(toSilent, []);
+  assert.equal(dialled.mock.callCount(), 0);
   assert.deepEqual([tradfri.asked, router.asked], [[], []]);
   assert.equal(brandNew.manners.received, 0);
   assert.ok(!r.house.hub.said.some((s) => s.group === 'ssdp'), 'nobody is asked where his description lies');
