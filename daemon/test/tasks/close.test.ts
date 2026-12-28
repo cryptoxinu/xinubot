@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
+import { codesOf } from '../../src/tasks/teach/codes.ts';
+import { filesOf } from '../../src/tasks/teach/files.ts';
+import { putItem } from '../support/vault-row.ts';
 import { asksCheckpoint, checkpoint, withShortLegs } from '../support/checkpoints.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
@@ -245,4 +248,57 @@ test('close: what one leg has checked is in the row, and the end in a later leg 
     row(run).plan.rules?.map((r) => r.state),
     ['broken', 'kept'],
   );
+});
+
+test('close: a complete table cannot stand in for a visit, even in the next leg', async (t) => {
+  const { d, trip, lines, row } = await day(t, 4);
+  const cheap = TABLE.replace('950 EUR', '750 EUR');
+  let before: unknown;
+  const run = await trip({ events: [{ text: cheap }, ...fetches(ORG).events] }, writesNotes(1), () => {
+    [before] = d.rows("SELECT end, plan -> '$.sources' AS places FROM task_runs");
+    return says('All done.');
+  });
+  const [now] = d.rows('SELECT state, leg FROM runs WHERE id = ?', run);
+  assert.deepEqual([now?.['state'], Number(now?.['leg']) >= 2], ['succeeded', true]);
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /No sign that step 2/);
+  const saved = before as { end: null; places: string };
+  assert.equal(saved.end, null);
+  const places = JSON.parse(saved.places) as { state: string; rows: number }[];
+  assert.deepEqual(places.map((x) => [x.state, x.rows]), [
+    ['read', 1],
+    ['waiting', 0],
+  ]);
+});
+
+test('close: a complete table alone leaves both visits open', async (t) => {
+  const { trip, lines, row } = await day(t);
+  const run = await trip(says(TABLE.replace('950 EUR', '750 EUR')));
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /No sign that step 1/);
+  assert.match(lines(run), /No sign that step 2/);
+});
+
+test('close: only a membership, not a login, calls for a code result at its place', async (t) => {
+  const { d, trip, lines, row } = await day(t);
+  const task = d.task('trip') ?? assert.fail();
+  const login = putItem(d, { kind: 'login', title: 'Trip access' });
+  const membership = putItem(d, { kind: 'membership', title: 'Trip club' });
+  const rule = task.rules[0] ?? assert.fail();
+  const given = {
+    ...task,
+    sources: task.sources.map((s, i) => ({ ...s, items: [i === 0 ? login : membership] })),
+    rules: [{ ...rule, words: 'Try every code.', check: { kind: 'codes_all' as const } }],
+  };
+  d.store.tx((tx) => {
+    d.host.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' } },
+      files: filesOf('primary', given, 'personal'),
+    });
+    assert.deepEqual([...codesOf(tx, 'personal', given).has], [given.sources[1]?.id]);
+  });
+  const run = await trip(fetches(ORG), fetches(COM), says(TABLE));
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /Not kept: "Try every code", by example\.com\./);
+  assert.doesNotMatch(lines(run), /by example\.org/);
 });

@@ -155,3 +155,24 @@ test('closing: whether an answer without rows holds a place that was read, code 
   const one = at(task, { reached: reachedOf(task, { state: 'done' }) });
   assert.match(says(task, one)[1].join(), /Not kept: "Check them all", by Wayline\./);
 });
+
+test('closing: one read at a place cannot finish a second step there', () => {
+  const task = taskOf([], {
+    steps: [step(1, 'Look at Kestrel', 'kestrel'), step(2, 'Book at Kestrel', 'kestrel')],
+  });
+  const reached = reachedOf(task, { state: 'done' });
+  reached.sources.push({ id: 'wayline', state: 'read', rows: 0 });
+  const now = at(task, { reached, result: resultIn(table('400 EUR'), task) });
+  assert.equal(says(task, now)[0], 'partly');
+  assert.match(says(task, now)[1].join(), /No sign that step 2/);
+});
+
+test('closing: a row cannot overwrite a failed visit or account for an unvisited place', () => {
+  const task = taskOf([['Check them all.', { kind: 'sources_all' }]], { steps: [] });
+  const result = resultIn(`${table('400 EUR')}\n| Wayline | 300 EUR |`, task);
+  const blocked: SourceRow = { id: 'kestrel', state: 'not_checked', why: 'sign_in', rows: 0 };
+  const now = at(task, { reached: { steps: [], sources: [blocked] }, result });
+  assert.deepEqual(closingOf(task, now).sources, [blocked, { id: 'wayline', state: 'waiting', rows: 0 }]);
+  assert.equal(says(task, now)[0], 'needs_you');
+  assert.match(says(task, now)[1].join(), /Not kept: .*Wayline/);
+});

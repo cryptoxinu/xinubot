@@ -181,3 +181,40 @@ test('gone: a server that moves a thing into a Trash is held back, and one that 
   assert.match(body, /Your rule for \W+Tidying\W+: \W*never delete anything/);
   assert.match(body, /Nobody can tell beforehand whether this takes something away, so you are asked\./);
 });
+
+test('gone: one holdings file adds two lots and the next cannot take one away under the rule', async (t) => {
+  const folder = join(ownerRoot(t), 'exports');
+  mkdirSync(folder, { recursive: true });
+  const first = join(folder, 'first.csv');
+  const next = join(folder, 'next.csv');
+  const header = 'Account,Name,Quantity,Average cost,Purchase date,Currency,As of';
+  const one = 'Depot,Wren Foods,10,20.00,2023-02-01,EUR,2024-12-30';
+  const two = 'Depot,Wren Foods,20,26.00,2024-05-06,EUR,2024-12-30';
+  writeFileSync(first, [header, one, two].join('\n'));
+  writeFileSync(next, [header, two.replace('2024-12-30', '2024-12-31')].join('\n'));
+  const { d, teach, tidies } = await tidyDay(t, {
+    swap: (m, root) =>
+      m.name === 'documents'
+        ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+        : onOneDisk(m, root),
+  });
+  await openFolder(d, folder);
+  await turnOn(d);
+  await teach();
+  const fill = (source: string) => tidies(calls('tracker', { op: 'fill', collection: 'holdings', source }));
+  const held = () =>
+    d.rows(
+      `SELECT collection, data ->> '$.quantity' AS quantity FROM records
+       WHERE collection IN ('holdings', 'holding-lots') AND deleted_at IS NULL ORDER BY quantity`,
+    ).map((r) => [r['collection'], r['quantity']]);
+  const added = await fill(first);
+  const before = held();
+  assert.deepEqual(before, [
+    ['holding-lots', 10],
+    ['holding-lots', 20],
+    ['holdings', 30],
+  ], added.answer + tail(d));
+  const changed = await fill(next);
+  assert.deepEqual(held(), before, changed.answer);
+  assert.match(changed.answer, FORBIDDEN);
+});
