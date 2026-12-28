@@ -51,17 +51,33 @@ const refOf = (thread: ThreadRef): SlackRef => {
 };
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => slackRow(r, id));
 
-/** So long the thread that a draft was just written for serves its other questions as well. */
+/** So long the thread that a draft was just written for serves its other questions as well, and the conversation it is in. */
 const KEPT_MS = 60_000;
+const OPENED_MS = 10_000;
 /**
  * The threads as they were read last. One draft asks for the same one several times, and Slack counts every question of a
- * minute. The conversation itself is opened anew each time, so one that is closed by now is closed here too.
+ * minute: what is left of it the owner's own Send needs.
  */
 class Threads {
   readonly #p: VoiceParts;
+  readonly #opened = new Map<string, { at: number; of: Conversation }>();
   readonly #kept = new Map<string, { at: number; all: Read[] }>();
   constructor(p: VoiceParts) {
     this.#p = p;
+  }
+  async open(c: Credentials, a: Account, id: string): Promise<Conversation> {
+    const now = this.#p.clock.now();
+    const of = await this.#p.slack.open(c, a, id);
+    for (const [key, { at }] of this.#opened) if (now - at >= OPENED_MS) this.#opened.delete(key);
+    this.#opened.set(`${a.id}/${a.binding}/${id}`, { at: now, of });
+    return of;
+  }
+  /** One that was opened for this very draft. Whether the owner has closed it to bots is asked each time. */
+  async opened(c: Credentials, a: Account, id: string): Promise<Conversation> {
+    this.#p.slack.mustBeOn(a, id);
+    const kept = this.#opened.get(`${a.id}/${a.binding}/${id}`);
+    const isYoung = kept !== undefined && this.#p.clock.now() - kept.at < OPENED_MS;
+    return isYoung ? kept.of : this.open(c, a, id);
   }
   async read(
     c: Credentials,
@@ -109,7 +125,7 @@ async function talkOf(
   a: Account,
   ref: SlackRef,
 ): Promise<Talk> {
-  const of = await slack.open(c, a, ref.conversation);
+  const of = await threads.open(c, a, ref.conversation);
   const { all: thread, leftOut } = await threads.read(c, a, of, ref.threadTs);
   const named = thread.some((m) => m.ts === ref.ts) ? null : await slack.message(c, a, of, ref.ts);
   // The message that is named must be of this thread, and of no other one.
@@ -165,7 +181,7 @@ export const slackThreads = (p: VoiceParts, threads = new Threads(p)): ThreadSou
     if (id === undefined) return [];
     try {
       return await p.slack.at(a, async (c) => {
-        const of = await p.slack.open(c, a, id);
+        const of = await threads.opened(c, a, id);
         const own = (all: readonly Read[]): Read[] =>
           all.filter((m) => m.isOwn && m.text !== '').toReversed();
         const found = ref === null ? [] : own(await threads.recent(c, a, of, ref.threadTs, null));
@@ -215,7 +231,7 @@ async function waitingIn(
   a: Account,
   id: string,
 ): Promise<Read[]> {
-  const of = await slack.open(c, a, id);
+  const of = await kept.opened(c, a, id);
   const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: LOOKED_AT });
   const said = await slack.read(c, a, of, listIn(page, 'messages'));
   const begun = said

@@ -178,11 +178,12 @@ test('slack.one_reading: all that a draft asks of its thread costs one reading, 
   const of = { id: account, kind: 'slack', label: 'Slack' };
   const waiting = async (): Promise<string[]> =>
     ((await x.soon(Promise.resolve(threads.waiting?.(of, ['D0DANA'], ref)))) ?? []).map((w) => w.text);
-  const before = repliesAsked(x);
+  const opened = (): number => x.there.asked.filter((a) => a.method === 'conversations.info').length;
+  const [before, openedBefore] = [repliesAsked(x), opened()];
   await x.soon(threads.excerpt(ref, TOKENS));
   await x.soon(threads.ownLast(of, ['D0DANA'], ref));
   assert.deepEqual(await waiting(), ['Where is the key?', 'Are you a bot?']);
-  assert.equal(repliesAsked(x) - before, 1);
+  assert.deepEqual([repliesAsked(x) - before, opened() - openedBefore], [1, 1]);
   x.there.say('D0DANA', DANA, 'Hello?', { thread: root.ts });
   assert.deepEqual(await waiting(), ['Where is the key?', 'Are you a bot?', 'Hello?']);
   assert.equal(repliesAsked(x) - before, 2);
