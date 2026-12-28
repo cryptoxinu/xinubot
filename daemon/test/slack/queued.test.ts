@@ -1,15 +1,41 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { slackStartsKey } from '../../src/policy/slack-items.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
+import { findSource } from '../../src/scheduler/triggers/port.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { app as connections } from '../support/connections-journey.ts';
+import { SLACK_CLIENT } from '../support/connections-start.ts';
+import { alex } from '../support/fake-auth/profiles.ts';
+import { DANA, KIM } from '../support/fake-slack/index.ts';
+import { askedOnceRead, signIn } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
-import { call, says, slackDaemon } from '../support/slack-daemon.ts';
+import { type SlackDaemon, call, says, slackDaemon } from '../support/slack-daemon.ts';
 
 const LOOK = 61_000;
 
-async function mentions(t: TestContext, group = false) {
+async function setting({ phone }: SlackDaemon['d'], key: string, value: boolean) {
+  const items = [{ kind: 'thing_setting', key, value }];
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(phone, items);
+  const authority = phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+}
+
+async function secondAccount({ d, there, auth }: SlackDaemon) {
+  there.is(alex, { id: KIM, name: 'Kim Lee' });
+  const app = connections(d.phone);
+  const { id } = await app.add('slack', 'personal');
+  for (let n = 0; n < 20 && (await app.view(id))?.next === 'guide'; n += 1) {
+    await app.enter(id, 'client_id', SLACK_CLIENT);
+    await app.check(id);
+  }
+  await signIn(d, auth, alex, id);
+  await setting(d, slackStartsKey(id), true);
+  return id;
+}
+
+async function mentions(t: TestContext, group: boolean | 'accounts' = false) {
   const x = await slackDaemon(t);
   const { account, d, next, there } = x;
   await x.sign('starts_work', true);
@@ -19,10 +45,11 @@ async function mentions(t: TestContext, group = false) {
     account,
     filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
   };
+  const second = group === 'accounts' ? await secondAccount(x) : account;
   const team: Trigger = {
     kind: 'message',
-    account,
-    filter: [{ field: 'channel', op: 'equals', value: 'team' }],
+    account: second,
+    filter: group === 'accounts' ? named.filter : [{ field: 'channel', op: 'equals', value: 'team' }],
   };
   const made = await app.put(
     automation({
@@ -40,7 +67,7 @@ async function mentions(t: TestContext, group = false) {
   next.push(call('send_card', { op: 'text', markdown: 'Dana has a question.' }), says('Done.'));
   const rows = () =>
     d.rows(
-      `SELECT o.trigger_key, coalesce(h.state, o.state) AS state, o.run_id, o.started_at
+      `SELECT o.trigger_key, coalesce(h.state, o.state) AS state, o.run_id, o.started_at, o.unknown_since
        FROM occurrences o LEFT JOIN occurrences h ON h.id = o.folded_into
        WHERE o.automation = 'watch' ORDER BY o.trigger_key`,
     );
@@ -50,7 +77,7 @@ async function mentions(t: TestContext, group = false) {
     assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 1);
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'text' AND state = 'open'").length, 1);
   };
-  return { ...x, rows, replies, ranOnce };
+  return { ...x, second, rows, replies, ranOnce };
 }
 
 const membership = (id: string, member: boolean) => ({
@@ -85,18 +112,75 @@ for (const pause of ['account', 'global']) {
     const key = `slack:${account}:C0TEAM:${pending.ts}`;
     assert.deepEqual(states(), [old, [key, 'due', false]]);
     back = true;
-    if (pause === 'account') {
-      const asked = await phone.change('POST', '/policy/pending', {
-        items: [{ kind: 'thing_setting', key: `connection.${account}.paused`, value: false }],
-      });
-      const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
-      const authority = phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
-      await phone.change('POST', '/policy/confirm', { authority: { ...authority } });
-    } else await phone.change('POST', '/resume', { authority: { ...phone.own({ kind: 'resume' }) } });
+    if (pause === 'account') await setting(d, `connection.${account}.paused`, false);
+    else await phone.change('POST', '/resume', { authority: { ...phone.own({ kind: 'resume' }) } });
     await until('the pending question', () => rows().some((r) => r['state'] === 'done'));
     assert.deepEqual(states(), [old, [key, 'done', true]]);
     assert.deepEqual(checked, ['C0PLAN', 'C0TEAM', 'C0TEAM']);
     assert.deepEqual(replies(), [pending.ts]);
+    ranOnce();
+  });
+}
+
+for (const first of ['live', 'paused']) {
+  test(`daemon.slack_queue: two accounts resume once when the ${first} check finishes first`, async (t) => {
+    const x = await mentions(t, 'accounts');
+    const { account, second, d, there, web, rows, replies, ranOnce } = x;
+    assert.notEqual(account, second);
+    const info = 'slack.com/api/conversations.info';
+    // An unanswered check lets the next account's message fold into the same waiting occurrence.
+    web.set(info, { type: 'application/json', body: JSON.stringify({ ok: true, channel: { id: 'C0PLAN' } }) });
+    const a = there.say('C0PLAN', DANA, '<@U0SAM> First question', { at: d.host.clock.now() + 1000 });
+    await d.waited(LOOK);
+    await until('the first check to wait', () => rows().some((r) => typeof r['unknown_since'] === 'number'));
+
+    const finished: number[] = [];
+    const source = findSource('message:slack') ?? assert.fail();
+    const confirm = source.confirm ?? assert.fail();
+    source.confirm = async (w, ...args) => {
+      try {
+        return await confirm.call(source, w, ...args);
+      } finally {
+        finished.push(w.member);
+      }
+    };
+    t.after(() => {
+      source.confirm = confirm;
+    });
+    let stalled = false;
+    let back = false;
+    const release = Promise.withResolvers<void>();
+    web.set(info, async (_, request) => {
+      const id = new URL(request.path, 'https://slack.com').searchParams.get('channel') ?? '';
+      if (!back && id === 'C0PLAN') {
+        stalled = true;
+        return { stall: 'start' };
+      }
+      if (first === 'paused') await release.promise;
+      return membership(id, true);
+    });
+    const b = there.say('C0TEAM', DANA, '<@U0KIM> Second question', { at: d.host.clock.now() + 1000 });
+    await d.waited(2000);
+    d.host.port('sourceChanged')('message:slack');
+    await until('both accounts in one check', () => stalled && rows().length === 2);
+    if (first === 'live') await until('live answer', () => finished.includes(1));
+    await d.phone.change('POST', `/accounts/${account}/pause`, {});
+    await until('paused answer', () => finished.includes(0));
+    release.resolve();
+    await until('the check to end', () => rows().every((r) => r['started_at'] === null || r['state'] !== 'due'));
+    assert.deepEqual(finished, first === 'live' ? [1, 0] : [0, 1]);
+    assert.deepEqual(replies(), [b.ts]);
+    const keys = [`m0:slack:${account}:C0PLAN:${a.ts}`, `m1:slack:${second}:C0TEAM:${b.ts}`];
+    const states = () => rows().map((r) => [r['trigger_key'], r['state']]);
+    assert.deepEqual(states(), keys.map((key) => [key, 'due']));
+    assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 0);
+    back = true;
+    await setting(d, `connection.${account}.paused`, false);
+    await until('the combined run', () => rows().some((r) => r['state'] === 'done'));
+    assert.deepEqual(states(), keys.map((key) => [key, 'done']));
+    assert.deepEqual(replies().slice(1).sort(), [a.ts, b.ts]);
+    assert.match(x.given(), /First question/);
+    assert.match(x.given(), /Second question/);
     ranOnce();
   });
 }
