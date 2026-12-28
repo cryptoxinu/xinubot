@@ -76,7 +76,7 @@ export function askToLook(t: Tx, deviceId: string | null = null): void {
   const notices = t
     .prepare(
       `SELECT id, body ->> '$.opens.values.account' AS account FROM cards
-       WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ? ORDER BY id`,
+       WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ? ORDER BY rowid`,
     )
     .all([MUST_LOOK]);
   const current = first === undefined ? undefined : notices.shift();
