@@ -420,6 +420,28 @@ let madeUpLogin = [
     await workspace.close()
   }
 
+  /// The list can arrive between the new value and the owner's choice. The item answer alone
+  /// does not say which items still wait for a choice.
+  @Test(arguments: [VaultChoice.always, .never])
+  func aChoiceClearsAnAlreadyVisibleRenewal(_ choice: VaultChoice) async throws {
+    let (_, workspace, desk) = try await openOnAlways()
+    _ = try await desk.save(typed("Trout77!x"))
+    try await eventually("waiting for a choice") {
+      desk.content.wereAlways == ["itm_1"] && desk.content.renewed == ["itm_1"]
+    }
+    let item = try #require(desk.item("itm_1"))
+    #expect(item.version == 2 && item.choice == .ask)
+    let changes = desk.content.changes
+    var wish = VaultWish(of: item)
+    wish.choice = choice
+    try await desk.choose(wish, for: item, reason: "Choose again")
+    try await eventually("the choice reached the whole list") {
+      desk.content.changes > changes && desk.item("itm_1")?.choice == choice
+        && desk.content.wereAlways.isEmpty && desk.content.renewed.isEmpty
+    }
+    await workspace.close()
+  }
+
   /// Without that signature, and from anywhere else, it asks again, and the list says why.
   @Test(arguments: [true, false]) func aNewValueWithoutASignatureAsks(declines: Bool) async throws {
     let (device, workspace, desk) = try await openOnAlways()

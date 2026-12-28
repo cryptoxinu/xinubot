@@ -264,8 +264,6 @@
       kept[index].item.limit = signed.limit
       kept[index].item.count = signed.count
       kept[index].item.closing = nil
-      wereAlways.removeAll { $0 == id }
-      renewed.remove(id)
       if signed.choice == .always {
         kept[index].item.lastSigned = VaultSignedScope(
           places: signed.places, everyBot: signed.everyBot, bots: signed.bots)
@@ -289,6 +287,14 @@
       // The row says it at once, and Xinu Host as soon as it answers.
       kept[index].item.closing = hostIsSilent ? true : nil
       try close(index)
+    }
+
+    /// As in vault/choice.ts, either kind of choice settles the reminder and changes the list.
+    mutating func chosen(_ id: ItemId) throws -> VaultChanged {
+      let item = kept[try index(id)].item
+      wereAlways.removeAll { $0 == id }
+      renewed.remove(id)
+      return VaultChanged(chip: FakeDaemon.chip(item), version: item.version)
     }
 
     /// Another value for an item. It is on "Ask me" until the owner signs for this version (L18, rule 32).

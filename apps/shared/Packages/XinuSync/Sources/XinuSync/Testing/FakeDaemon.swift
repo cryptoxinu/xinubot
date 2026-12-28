@@ -1357,6 +1357,7 @@
         } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
           try room.choose(words[2], signed)
         }
+        append(.vaultChanged(try room.chosen(words[2])), in: nil)
         return try json(vault(["vault", "items", words[2]], { _ in nil }, device))
       case ("vault", "forget") where chipped[words[2]] == nil:
         room.kept.remove(at: try room.index(words[2]))
