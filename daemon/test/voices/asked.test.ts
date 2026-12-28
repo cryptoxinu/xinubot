@@ -191,6 +191,35 @@ test('owner.reader: coordinated infinitives keep the same recipient', () => {
   }
 });
 
+const dana = { names: ['Dana'], handle: 'dana@firm.example' };
+for (const text of [
+  'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
+  'Email Dana and tell her to wait, but you need written permission from me first.',
+  'Email Dana only with final sign-off directly from me.',
+  'Email Dana after I give her the code and ask her to check my dates and my approval is required to send it.',
+  'Email Dana and ask her to confirm she received approval from me yesterday, but wait for my final consent.',
+  'Email Dana and ask her to confirm she received the file, then get written approval from me.',
+])
+  test(`owner.condition: ${text}`, () => {
+    assert.ok(wishOf(text, [], true).isHeld);
+    const wish = wishOf(text, [dana], false);
+    assert.ok(wish.isHeld);
+    assert.ok(!isAsked(wish, [dana.handle]));
+  });
+
+for (const text of [
+  'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
+  'Email Dana and ask her to confirm she received written approval from me yesterday.',
+  'Email Dana once I send the file and tell him to check my dates, review my itinerary and sign off.',
+  'Email Dana after I give her the code and ask her to check my dates and then review the itinerary.',
+  'Email Dana after I give her the details and ask her to confirm she already received my written consent.',
+  'Email Dana about the approval from me last week.',
+])
+  test(`owner.content: ${text}`, () => {
+    assert.ok(!wishOf(text, [], true).isHeld);
+    assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]));
+  });
+
 test('owner.reader: approval from the owner ends the recipient request', () => {
   for (const text of [
     'Email Mira after I give her the code and ask her to wait — send only with written approval from me.',

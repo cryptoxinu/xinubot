@@ -72,6 +72,8 @@ async function letters(t: TestContext) {
 for (const said of [
   'Email Dana after I give her the confirmation number, and ask her to quickly review the itinerary.',
   'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
+  'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
+  'Email Dana and ask her to confirm she received written approval from me yesterday.',
 ])
   test(`daemon.recipient: ${said}`, async (t) => {
     const { d, mails, draft } = await letters(t);
@@ -96,6 +98,7 @@ for (const said of [
   'Email Dana only after I give the draft a final review.',
   'Email Dana after I give her the code and ask her to wait until I give the draft a final review.',
   'Email Dana after I give her the code and ask her to wait — send only with written approval from me.',
+  'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
   'Email Dana only after I give this one my explicit approval.',
   'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
   'Email Dana only after I give the revised draft my approval.',
