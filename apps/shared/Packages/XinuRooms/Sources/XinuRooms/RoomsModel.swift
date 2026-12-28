@@ -49,6 +49,8 @@ public final class RoomsModel {
   private(set) var asked: [PartId: Asked] = [:]
   /// What another device, a routine or a bot asked for.
   private(set) var assumed: [PartId: HouseSetting] = [:]
+  /// A refusal can reach the slider before the stream takes back the assumed volume.
+  private var refusedVolumes: Set<PartId> = []
   private var notes: [PartId: (note: Note, failedMedia: Bool)] = [:]
   /// The house has not said since the link was made that things are still so. A lock is not called locked then.
   public private(set) var isOld = true
@@ -137,7 +139,9 @@ public final class RoomsModel {
   }
 
   /// What is on its way to a part: the owner's own act first.
-  func doing(_ id: PartId) -> HouseSetting? { asked[id]?.setting ?? assumed[id] }
+  func doing(_ id: PartId) -> HouseSetting? {
+    asked[id]?.setting ?? (refusedVolumes.contains(id) ? nil : assumed[id])
+  }
 
   /// What stands beside the rooms: devices that have not said yet what they are.
   var bare: [HouseDevice] { view?.bare ?? [] }
@@ -309,6 +313,7 @@ public final class RoomsModel {
   /// The whole house, in the place of what was known.
   private func take(_ new: HouseView, age: Int) {
     told.take(new, age: age)
+    refusedVolumes.removeAll()
     if told.isWhole {
       aging?.cancel()
       (aging, isStale, lastRead) = (nil, false, now())
@@ -329,6 +334,7 @@ public final class RoomsModel {
     // Words that contradict each other, out of their order: the house is asked which one holds.
     case .older(let isOther): if isOther { read() }
     case .taken(let before):
+      refusedVolumes.remove(new.id)
       show()
       guard let part = told.part(new.id) else { return }
       // The lower volume can arrive after the answer saying that play failed.
@@ -360,6 +366,8 @@ public final class RoomsModel {
   /// The device has said what was asked of it.
   private func settle(_ part: HousePart) {
     guard let setting = asked[part.id]?.setting, part.answers, part.has(setting) else { return }
+    // During an assumption HouseTold keeps the previous sound. Its volume can be only one step away.
+    if setting.ability == .media, told.assumed[part.id]?.ability == .media { return }
     end(part.id)
   }
 
@@ -460,6 +468,12 @@ public final class RoomsModel {
 
   private func stop(_ id: PartId, _ ask: Asked, _ note: Note?) {
     guard asked[id] == ask else { return }
+    if case .refused? = note, ask.setting.ability == .media,
+      let volume = ask.setting.value.fields["volume"],
+      told.assumed[id]?.value.fields["volume"] == volume
+    {
+      refusedVolumes.insert(id)
+    }
     end(id)
     say(note, of: id)
   }
