@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pause, withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { BrowserShutdown } from '../shutdown.ts';
+import type { ChromeGroup } from './group.ts';
 import {
   type BrowserSystem,
   type ExecutablePin,
@@ -18,6 +18,7 @@ export const START_MS = 60_000;
 /** From the order to end until nothing of it is left. */
 export const GONE_MS = 10_000;
 const LOOK_MS = 250;
+const GROUP_LOOK_MS = 10;
 const MAIN_LOOKS = 5;
 /** So long may one answer of the Mac take. */
 const ANSWER_MS = 25_000;
@@ -37,6 +38,9 @@ interface Launch {
   marker: string;
   /** What the library knows of it. */
   how: 'pending' | 'open' | 'failed';
+  group: ChromeGroup | null;
+  /** Its group was ended and nobody is in it. Whoever waits for this Chrome, a page or the Mac has nothing more to wait for. */
+  emptied: AbortController;
   /** Its first process was seen. A launch has one, which leads a group of its own. */
   isSeen: boolean;
 }
@@ -50,7 +54,6 @@ interface Launch {
  */
 export class ProfileFolder {
   readonly #p: FolderParts;
-  readonly #shutdown: BrowserShutdown;
   readonly path: string;
   /** By number and start. */
   readonly #own = new Map<number, Proc>();
@@ -65,8 +68,7 @@ export class ProfileFolder {
   #stopped = false;
   #isReleased = false;
 
-  constructor(p: FolderParts, path: string, shutdown = new BrowserShutdown(p.clock)) {
-    this.#shutdown = shutdown;
+  constructor(p: FolderParts, path: string) {
     [this.#p, this.path] = [p, path];
   }
 
@@ -82,7 +84,6 @@ export class ProfileFolder {
     this.#isReleased = true;
   }
   #mayAct(): void {
-    if (this.#shutdown.left === 0) throw new XinuError('timeout', 'the browser did not finish closing');
     if (this.#isReleased) throw new XinuError('tool_failed', 'this start of the browser is over');
   }
 
@@ -153,10 +154,14 @@ export class ProfileFolder {
     executable: ExecutablePin,
     marker: string,
     launchAt = this.#p.clock.now(),
+    group: ChromeGroup | null = null,
   ): void {
     this.#stopped = false;
     const since = Math.floor(launchAt / 1000) - 1;
-    const one: Launch = { since, executable, marker, how: 'pending', isSeen: false };
+    const one: Launch = {
+      ...{ since, executable, marker, group, how: 'pending', isSeen: false },
+      emptied: new AbortController(),
+    };
     [this.#launch, this.#isClear] = [one, false];
     launch.then(
       () => void (one.how = 'open'),
@@ -166,6 +171,31 @@ export class ProfileFolder {
 
   stopRecording(): void {
     this.#stopped = true;
+  }
+
+  /** Of the Chrome that was begun here last: its group was ended, and that end was seen. */
+  get emptied(): AbortSignal | undefined {
+    return this.#launch?.emptied.signal;
+  }
+  /**
+   * The same as `clear` for whoever has no time to ask the Mac what is there: the whole group ends with one signal, and its
+   * end is seen without an answer of anybody. `signal`: nobody waits any more.
+   */
+  async endGroup(signal: AbortSignal): Promise<void> {
+    const launch = this.#launch;
+    if (launch !== null && launch.group !== null && !this.#isClear && !this.#isReleased) {
+      const { group, emptied } = launch;
+      group.end();
+      while (!group.isOver) {
+        if (signal.aborted) return;
+        await pause(this.#p.clock, GROUP_LOOK_MS, signal);
+      }
+      // One that went out of the group, or that we never held as our child, only the Mac can tell of.
+      const isHeld = group.id !== null || launch.how !== 'open';
+      if (isHeld && [...this.#own.values()].every((p) => p.pgid === group.id))
+        emptied.abort(new XinuError('tool_failed', 'this browser has ended'));
+    }
+    await this.clear();
   }
 
   /** A late boot answer has no right to publish. Once a write begins, clear waits for it. */
@@ -238,23 +268,17 @@ export class ProfileFolder {
   async #clear(): Promise<'gone' | 'other'> {
     const { clock, system } = this.#p;
     // Publication errors go to the starter. A failed write must not prevent process cleanup.
-    if (this.#publishing !== null) await this.#shutdown.wait(this.#publishing.catch(() => undefined));
+    if (this.#publishing !== null) await this.#publishing.catch(() => undefined);
     const began = clock.elapsed();
-    const wait = (signals: number): Promise<void> => {
-      // Leave time for a second signal and the look that proves it worked, even on a short turn.
-      const left = this.#shutdown.left;
-      if (left === Infinity) return pause(clock, LOOK_MS, this.#shutdown.grace);
-      const ms = signals <= 2 ? Math.min(LOOK_MS, Math.max(1, left / 4)) : LOOK_MS;
-      return pause(clock, ms, this.#shutdown.signal);
-    };
-    for (let [signals, silent] = [0, 0]; ; await wait(signals)) {
+    for (let [signals, silent] = [0, 0]; ; await pause(clock, LOOK_MS, this.emptied)) {
       try {
         // What is known before the look: one that comes to be while the Mac answers is not in its answer.
         const launch = this.#launch;
         const how = launch?.how;
         const seen = launch?.isSeen;
         const known = this.#own.size;
-        const all = await this.#look();
+        const isEmptied = launch?.emptied.signal.aborted === true;
+        const all = isEmptied ? [] : await this.#look();
         this.#mayAct();
         // Send the original identity, including the launch pin, for the last lookup before signalling.
         const mine = all.flatMap((p) => {
@@ -265,7 +289,11 @@ export class ProfileFolder {
           mine.length === 0 &&
           launch === this.#launch &&
           known === this.#own.size &&
-          (launch === null || seen === true || how === 'failed' || (how === 'open' && all.length === 0))
+          (isEmptied ||
+            launch === null ||
+            seen === true ||
+            how === 'failed' ||
+            (how === 'open' && all.length === 0))
         ) {
           for (const [file, text] of this.#records) {
             const current = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
@@ -278,6 +306,8 @@ export class ProfileFolder {
             this.#records.delete(file);
           }
           if (known !== this.#own.size) continue;
+          // One that the library may still begin is ended at its birth.
+          if (how !== 'pending' || seen === true) launch?.group?.forget();
           [this.#launch, this.#isClear] = [null, true];
           this.#own.clear();
           this.#leaders.clear();
@@ -285,13 +315,14 @@ export class ProfileFolder {
           return this.#occupied ? 'other' : 'gone';
         }
         if (mine.length > 0) {
-          const may = (): boolean => !this.#isReleased && this.#shutdown.left > 0;
-          const signal = signals++ === 0 ? 'SIGTERM' : 'SIGKILL';
-          await this.#shutdown.wait(system.end(mine, signal, may, this.#shutdown.signal));
+          const may = (): boolean => !this.#isReleased && launch?.emptied.signal.aborted !== true;
+          await untilEmptied(system.end(mine, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', may), launch);
         }
         silent = 0;
       } catch (e) {
         this.#mayAct();
+        // Its group has ended meanwhile, and then no answer is needed.
+        if (e === this.emptied?.reason) continue;
         // A Mac that is full of other work can be too slow to say it: it is asked again, or they would stay.
         if (++silent >= MOST_SILENT) throw e;
         // Its silence is not the time that a Chrome has to end.
@@ -306,17 +337,10 @@ export class ProfileFolder {
   async #look(): Promise<Proc[]> {
     const { clock, system } = this.#p;
     const l = this.#launch;
-    this.#mayAct();
-    const said = system.processesOf(
-      this.path,
-      new Set(this.#leaders.keys()),
-      new Set(this.#own.keys()),
-      'profile',
-      this.#shutdown.signal,
-    );
+    const said = system.processesOf(this.path, new Set(this.#leaders.keys()), new Set(this.#own.keys()));
     const silent = (): Error =>
       new XinuError('tool_failed', 'the Mac does not say which processes there are');
-    const all = await withDeadline(clock, ANSWER_MS, this.#shutdown.wait(said), silent);
+    const all = await withDeadline(clock, ANSWER_MS, untilEmptied(said, l), silent);
     if (l !== this.#launch || this.#isReleased) return [];
     const first = all.find(
       (p) =>
@@ -366,6 +390,18 @@ export class ProfileFolder {
     const known = this.#own.get(p.pid);
     return known !== undefined && sameProcess(known, p);
   }
+}
+
+/** An answer about processes, for as long as there can be one of this launch. */
+function untilEmptied<T>(work: Promise<T>, launch: Launch | null): Promise<T> {
+  if (launch === null) return work;
+  const { signal } = launch.emptied;
+  return new Promise((resolve, reject) => {
+    const over = (): void => reject(signal.reason as Error);
+    if (signal.aborted) over();
+    else signal.addEventListener('abort', over, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', over));
+  });
 }
 
 export const occupied = (): XinuError =>

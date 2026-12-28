@@ -162,8 +162,7 @@ export class Browser implements BrowserService {
       allowance: () => p.downloads(),
     });
     this.running = new Running({
-      ...{ clock, system: p.system, build: p.build, app: () => p.app() },
-      start: (o) => p.start(o),
+      ...{ clock, system: p.system, build: p.build, app: () => p.app(), start: (o) => p.start(o) },
       ...{ profiles: join(folder, 'profiles'), downloads: this.files.downloads, tryOut },
       refuses: (host) => this.#withAds.size === 0 && this.ads.has(host),
       mayOpen: (key) => this.sites.mayOpen(key),

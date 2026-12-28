@@ -6,9 +6,9 @@ import { pause } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
-import type { BrowserShutdown } from '../shutdown.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
+import { ChromeGroup } from './group.ts';
 import { type BrowserSystem, type Proc, faultsIn, pinExecutable } from './system.ts';
 
 const PRIME_MS = 15_000;
@@ -39,7 +39,6 @@ export interface ChromeStart {
   refuses?: (host: string) => boolean;
   /** Ends it while it starts: nothing of it is left, and `start` fails. */
   signal?: AbortSignal;
-  shutdown?: BrowserShutdown;
   /** It was told to end, by `signal` or because its own time is over. */
   onStop?(): void;
   /** What it begins and ends, before it does either. */
@@ -85,11 +84,10 @@ export class Chrome {
     });
     const signal = AbortSignal.any([limit.signal, ...(o.signal === undefined ? [] : [o.signal])]);
     signal.addEventListener('abort', () => o.onStop?.(), { once: true });
-    const folder = new ProfileFolder(p, o.profile, o.shutdown);
+    const folder = new ProfileFolder(p, o.profile);
     o.onFolder?.(folder);
     try {
-      const work = Chrome.#started(p, { ...o, signal }, folder);
-      return await (o.shutdown?.wait(work) ?? work);
+      return await Chrome.#started(p, { ...o, signal }, folder);
     } finally {
       timer.cancel();
     }
@@ -128,7 +126,7 @@ export class Chrome {
         } catch (e) {
           signal.throwIfAborted();
           if (n === TRIES || !folder.isClear || !isWayOut(e)) throw e;
-          await pause(p.clock, AGAIN_MS, signal);
+          await after(p.clock, AGAIN_MS);
           signal.throwIfAborted();
           await Promise.race([folder.prepare(signal), told.promise]);
         }
@@ -154,6 +152,7 @@ export class Chrome {
       const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');
       const pin = pinExecutable(executablePath);
       const marker = `--xinu-launch=${randomUUID()}`;
+      const group = new ChromeGroup(marker);
       const launchAt = p.clock.now();
       const launch = chromium.launchPersistentContext(o.profile, {
         executablePath,
@@ -165,7 +164,7 @@ export class Chrome {
         args: [...OURS, marker, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      folder.begins(launch, pin, marker, launchAt);
+      folder.begins(launch, pin, marker, launchAt, group);
       const context = await Promise.race([launch, ended]);
       c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);
@@ -194,7 +193,6 @@ export class Chrome {
     if (bad.length > 0) throw new XinuError('tool_failed', `the browser was started with ${bad.join(', ')}`);
     await this.#noFault(credential);
     await prime(clock, await this.blank(), credential);
-    signal.throwIfAborted();
     this.#look = clock.setTimer(SECOND_LOOK_MS, () => void this.#lookAgain(credential, true));
   }
   async #lookAgain(credential: EgressCredential, isAskedAgain: boolean): Promise<void> {
@@ -339,13 +337,15 @@ export class Chrome {
     if (atOnce) await this.#closeProfile();
     this.#o.onGone();
   }
-
+  /** Waits for the library and its pages, but not for long, and no longer than there is a Chrome. */
   #closeProfile(): Promise<void> {
-    const closed = new AbortController();
-    const done = (): void => closed.abort();
-    void this.profile.close().then(done, done);
-    const endGrace = this.#o.shutdown?.grace;
-    const signal = endGrace === undefined ? closed.signal : AbortSignal.any([closed.signal, endGrace]);
+    const over = new AbortController();
+    void this.profile
+      .close()
+      .catch(() => undefined)
+      .then(() => over.abort());
+    const { emptied } = this.#folder;
+    const signal = emptied === undefined ? over.signal : AbortSignal.any([over.signal, emptied]);
     return pause(this.#p.clock, GONE_MS / 2, signal);
   }
 }

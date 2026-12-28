@@ -1,12 +1,11 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDeadline } from '../clock.ts';
+import { pause, withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Chrome, ChromeStart } from './chrome/chrome.ts';
 import { type ProfileFolder, occupied } from './chrome/folder.ts';
 import type { BrowserSystem } from './chrome/system.ts';
-import { BrowserShutdown } from './shutdown.ts';
 
 const GB = 1024 ** 3;
 /** 07, section 11: measured by spike E3 with the advertising hosts blocked. */
@@ -30,6 +29,9 @@ export const STUCK_MS = 2 * 60_000;
 export const LEFT_MS = 25_000;
 /** So long does whoever closes it wait for one that is only starting. */
 const END_MS = 30_000;
+/** Of the turn that the end of the daemon gives: the part in which Chrome closes by itself, and that in which its end is seen. */
+const POLITE = 0.5;
+const SEEN = 0.85;
 
 export interface RunningParts {
   clock: Clock;
@@ -80,7 +82,6 @@ interface Off {
 /** The one Chrome that may be open: when it starts, when it ends, and why there is none now (rules 1, 12, 13 and 42). */
 export class Running {
   readonly #p: RunningParts;
-  readonly #shutdown: BrowserShutdown;
   readonly #purging = new Set<string>();
   #now: { key: string; chrome: Chrome } | null = null;
   /** One that is no longer used and was not seen to end. No other one starts before that. */
@@ -90,6 +91,8 @@ export class Running {
    * it is at work any more, also when nobody waits for it: until then no other Chrome starts, and no profile is cleared.
    */
   #starting: Starting | null = null;
+  /** Where a Chrome was begun, until it was seen to be over. */
+  readonly #begun = new Set<ProfileFolder>();
   #stuck: { cancel(): void } | null = null;
   /** The look at what such a one has left. It is void as soon as that start ends or goes on. */
   #clearing: object | null = null;
@@ -104,7 +107,6 @@ export class Running {
 
   constructor(p: RunningParts) {
     this.#p = p;
-    this.#shutdown = new BrowserShutdown(p.clock);
   }
 
   /** The profile that is open: a space, or `space/account`. */
@@ -152,7 +154,7 @@ export class Running {
     const end = clock.elapsed() + MOST_WAIT_MS;
     const late = (): XinuError => new XinuError('tool_failed', 'the browser did not start in time');
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
-      withDeadline(clock, Math.max(0, end - clock.elapsed()), this.#shutdown.wait(work), why);
+      withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
       if ([...this.#purging].some((k) => isWithin(key, k))) throw occupied();
       if (this.#p.mayOpen?.(key) === false) throw new XinuError('not_found', 'this account is gone');
@@ -208,7 +210,7 @@ export class Running {
   }
   /** It was told to end, by whoever closes it or because its time is over. The first word counts. */
   #told(it: Pick<Starting, 'over'>): void {
-    if (!this.#isStopped && this.#starting?.over === it.over && this.#stuck === null) this.#lookLater();
+    if (this.#starting?.over === it.over && this.#stuck === null) this.#lookLater();
   }
   /** One Chrome that was told to end did so, and the start goes on with another. */
   #inTimeAgain(it: Pick<Starting, 'over'>): void {
@@ -235,13 +237,12 @@ export class Running {
     const mine = (this.#clearing = {});
     // Each ends only what is its own, so what comes of it later does no harm to anybody.
     const all = Promise.all([...it.folders].map((f) => f.clear()));
-    const check = this.#shutdown.wait(all);
-    const isOver = await withDeadline(this.#p.clock, LEFT_MS, check, () => new Late()).then(
+    const isOver = await withDeadline(this.#p.clock, LEFT_MS, all, () => new Late()).then(
       () => isClear(it),
       () => false,
     );
     // It can have ended by itself meanwhile, and the next one is at work.
-    if (this.#clearing !== mine || this.#shutdown.signal.aborted) return;
+    if (this.#clearing !== mine) return;
     this.#clearing = null;
     if (isOver) {
       const why = new Late();
@@ -285,10 +286,13 @@ export class Running {
     const { clock, downloads } = this.#p;
     let mine: Chrome | null = null;
     const begun = this.#p.start({
-      shutdown: this.#shutdown,
       ...{ app, profile, downloads, signal, refuses: (h: string) => this.#p.refuses(h) },
       onStop: () => this.#told(it),
-      onFolder: (folder) => void it.folders.add(folder),
+      onFolder: (folder) => {
+        it.folders.add(folder);
+        for (const f of this.#begun) if (f.isClear) this.#begun.delete(f);
+        this.#begun.add(folder);
+      },
       onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
       onGone: () => {
         if (mine === null || this.#now?.chrome !== mine) return;
@@ -345,7 +349,7 @@ export class Running {
       const over = new AbortController();
       const either = AbortSignal.any([signal, over.signal]);
       const begun = this.#start(app, profile, it, either);
-      const work = this.#shutdown.wait(begun.then((c) => this.#p.tryOut(c)));
+      const work = begun.then((c) => this.#p.tryOut(c));
       const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) => {
         if (isOccupied(e)) throw e;
         return e instanceof Late ? 'late' : 'failed';
@@ -472,7 +476,7 @@ export class Running {
     await this.#closeOpen(o);
     if (under === null) return;
     const still = (): XinuError => new XinuError('conflict', 'the browser that was starting does not end');
-    await withDeadline(this.#p.clock, END_MS, this.#shutdown.wait(under.over.promise), still);
+    await withDeadline(this.#p.clock, END_MS, under.over.promise, still);
   }
   async #closeOpen(o: { atOnce?: true } = {}): Promise<void> {
     this.#gone();
@@ -506,7 +510,7 @@ export class Running {
     const ps = await withDeadline(
       clock,
       LEFT_MS,
-      this.#shutdown.wait(system.processesOf(profile, undefined, undefined, scope, this.#shutdown.signal)),
+      system.processesOf(profile, undefined, undefined, scope),
       () => new XinuError('tool_failed', 'the Mac does not say which processes there are'),
     );
     return ps.length === 0;
@@ -523,15 +527,28 @@ export class Running {
       }
   }
 
+  /**
+   * The end of the daemon, by `deadline`. Chrome has a fixed part of the time to close by itself. Then its group is ended
+   * with one signal, whatever a page, the library or the list of processes is doing, and only that is waited for.
+   */
   async stop(deadline: number): Promise<void> {
     this.#isStopped = true;
     this.#calm?.cancel();
-    this.#stuck?.cancel();
-    const finish = this.#shutdown.begin(deadline);
+    const { clock } = this.#p;
+    const began = clock.elapsed();
+    const turn = Math.max(0, deadline - clock.now());
+    const left = (part: number): number => Math.max(0, turn * part - (clock.elapsed() - began));
+    const [polite, over] = [new AbortController(), new AbortController()];
+    const closed = this.close().catch(() => undefined);
+    void closed.then(() => polite.abort());
     try {
-      await this.#shutdown.wait(this.close());
+      await pause(clock, left(POLITE), polite.signal);
+      const ends = [...this.#begun].map((f) => f.endGroup(over.signal));
+      const late = (): XinuError => new XinuError('timeout', 'the browser did not finish closing');
+      await withDeadline(clock, left(SEEN), Promise.all([...ends, closed]), late);
     } finally {
-      finish();
+      over.abort();
+      this.#stuck?.cancel();
     }
   }
 }

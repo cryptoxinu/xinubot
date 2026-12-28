@@ -1,25 +1,56 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { ChromeGroup } from '../../src/browser/chrome/group.ts';
 import type { Proc } from '../../src/browser/chrome/system.ts';
-import { FakeClock } from '../support/fake-clock.ts';
+import { systemClock } from '../../src/clock.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
-async function opened(t: TestContext) {
+/** Stands for a Chrome with a helper: neither of them minds a polite signal, and nothing in them ends by itself. */
+const DEAF = `
+process.on('SIGTERM', () => undefined);
+if (process.argv.includes('--helper')) process.stdout.write('ready');
+else require('node:child_process')
+  .spawn(process.execPath, ['-e', process.env.DEAF, '--', '--helper'], { stdio: ['ignore', 'inherit', 'ignore'] });
+setInterval(() => undefined, 1000);
+`;
+/** As the library begins one: the first of a group of its own. Resolves when both are there and deaf. */
+async function begin(t: TestContext, args: readonly string[]): Promise<number> {
+  const child = spawn(process.execPath, ['-e', DEAF, '--', ...args], {
+    ...{ detached: true, env: { ...process.env, DEAF }, stdio: ['ignore', 'pipe', 'ignore'] },
+  });
+  const pid = child.pid ?? 0;
+  assert.ok(pid > 1);
+  t.after(() => {
+    if (isThere(pid)) process.kill(-pid, 'SIGKILL');
+  });
+  await new Promise((resolve) => child.stdout?.once('data', resolve));
+  return pid;
+}
+/** Whether anybody is left in the group. */
+function isThere(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+const done = (): Promise<void> => Promise.resolve();
+
+/** A daemon whose browser is a group of real processes. Its library never says that a profile is closed. */
+async function opened(t: TestContext, o: { hangs?: true } = {}) {
   const app = join(tempRoot(t), 'Chrome.app');
   const executable = join(app, 'Contents', 'MacOS', 'Google Chrome');
   mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
   writeFileSync(executable, '');
-  const pid = process.pid + 1;
-  let ps: Proc[] = [];
-  const order: string[] = [];
-  const state = { ignoresTerm: false, wait: 'none' as 'none' | 'inspect' | 'signal' };
-  const waiting = Promise.withResolvers<void>();
-  const resume = Promise.withResolvers<void>();
-  const done = () => Promise.resolve();
+  const state = { ps: [] as Proc[], isSilent: false, pid: 0 };
+  const born = Promise.withResolvers<void>();
   const d = await wholeDaemon(t, [], {
     browser: {
       app: () => app,
@@ -28,24 +59,10 @@ async function opened(t: TestContext) {
         version: () => Promise.resolve('1'),
         isSafe: () => Promise.resolve(true),
         isGenuine: () => Promise.resolve(true),
-        async processesOf() {
-          if (state.wait === 'inspect') {
-            waiting.resolve();
-            await resume.promise;
-          }
-          return ps;
-        },
+        processesOf: () => (state.isSilent ? never() : Promise.resolve(state.ps)),
         socketsOf: () => Promise.resolve([]),
         footprint: () => Promise.resolve(0),
-        async end(ours, signal, may = () => true) {
-          if (state.wait === 'signal') {
-            waiting.resolve();
-            await resume.promise;
-          }
-          if (!may()) return;
-          order.push(`${signal} ${ours.map((p) => p.pid).join()}`);
-          if (!state.ignoresTerm || signal === 'SIGKILL') ps = [];
-        },
+        end: () => (state.isSilent ? never() : done()),
       },
     },
   });
@@ -58,105 +75,98 @@ async function opened(t: TestContext) {
     title: () => Promise.resolve('Check'),
     close: done,
   };
-  t.mock.method(chromium, 'launchPersistentContext', (profile: string, options: { args: string[] }) => {
-    ps = [
+  t.mock.method(chromium, 'launchPersistentContext', async (profile: string, made: { args: string[] }) => {
+    const args = [...made.args, `--user-data-dir=${profile}`];
+    const isChecked = !profile.endsWith('/personal');
+    const pid = isChecked ? process.pid + 1 : await begin(t, args);
+    state.ps = [
       {
-        pid,
-        ppid: process.pid,
-        pgid: pid,
-        uid: process.getuid?.() ?? -1,
-        startedAt: Math.floor(d.host.clock.now() / 1000),
-        startedMicros: 42,
-        executable,
-        command: `${executable} ${options.args.join(' ')} --user-data-dir=${profile}`,
+        ...{ pid, ppid: process.pid, pgid: pid, uid: process.getuid?.() ?? -1 },
+        ...{ startedAt: Math.floor(d.host.clock.now() / 1000), startedMicros: 42, executable },
+        command: `${executable} ${args.join(' ')}`,
       },
     ];
-    return Promise.resolve({
+    if (!isChecked) {
+      state.pid = pid;
+      born.resolve();
+      if (o.hangs === true) return never();
+    }
+    return {
       on: () => undefined,
       addInitScript: done,
       pages: () => [page],
       newPage: () => Promise.resolve(page),
       close() {
-        if (profile.endsWith('/personal')) {
-          order.push('close');
-          return new Promise<void>(() => undefined);
-        }
-        // The version check closes normally.
-        ps = [];
+        if (!isChecked) return never();
+        // The check of the version closes as it should.
+        state.ps = [];
         return done();
       },
-    });
+    };
   });
   assert.equal(await d.host.need('browser'), 'ready');
-  await d.host.port('signInBrowser').running.need('personal');
-  const record = join(d.root, 'run', 'processes', `${pid}.json`);
+  const need = d.host.port('signInBrowser').running.need('personal');
+  need.catch(() => undefined);
+  await Promise.race([need, born.promise]);
+  if (o.hangs !== true) await need;
+  const record = join(d.root, 'run', 'processes', `${state.pid}.json`);
+  return { d, state, record };
+}
+const failures = (lines: readonly string[]): string[] =>
+  lines.filter((l) => l.includes('stop.failed') && l.includes('browser'));
+
+test('lifecycle.shutdown: neither a page nor a deaf Chrome keeps the daemon from ending all of it', async (t) => {
+  const { d, state, record } = await opened(t);
   assert.ok(existsSync(record));
-  return { d, pid, order, record, state, waiting, resume };
-}
-
-test('lifecycle.shutdown: a silent profile does not keep the daemon from ending its Chrome', async (t) => {
-  const { d, pid, order, record } = await opened(t);
+  assert.ok(isThere(state.pid));
   await d.stop();
-  assert.deepEqual(order, ['close', `SIGTERM ${pid}`]);
+  assert.equal(isThere(state.pid), false, 'a process of the browser is left');
   assert.equal(existsSync(record), false);
-  assert.deepEqual(
-    d.lines.filter((l) => l.includes('stop.failed') && l.includes('browser')),
-    [],
-  );
+  assert.deepEqual(failures(d.lines), []);
 });
 
-/** Hold only the browser's turn still. The rest of the daemon shuts down on its own clock. */
-async function turn(t: TestContext) {
-  const x = await opened(t);
-  const { host } = x.d;
-  const browser = host.port('signInBrowser');
-  const clock = new FakeClock(host.clock.now());
-  t.mock.method(host.clock, 'now', () => clock.now());
-  t.mock.method(host.clock, 'elapsed', () => clock.elapsed());
-  t.mock.method(host.clock, 'setTimer', (ms: number, fn: () => void) => clock.setTimer(ms, fn));
-  const tabs = t.mock.method(browser.tabs, 'endAll');
-  const stop = async (): Promise<void> => {
-    let result = 'waiting';
-    void browser.stop(clock.now() + 900).then(
-      () => (result = 'done'),
-      () => (result = 'failed'),
-    );
-    await clock.advance(899);
-    assert.equal(result, x.state.wait === 'none' ? 'done' : 'failed');
-    assert.equal(tabs.mock.callCount(), 1);
-    assert.deepEqual(clock.due, []);
-  };
-  return { ...x, browser, clock, stop };
-}
-
-test('lifecycle.shutdown: escalate and confirm exit despite a silent profile in 900 ms', async (t) => {
-  const { state, stop, order, pid, record } = await turn(t);
-  state.ignoresTerm = true;
-  try {
-    await stop();
-    assert.deepEqual(order, ['close', `SIGTERM ${pid}`, `SIGKILL ${pid}`]);
-    assert.equal(existsSync(record), false);
-  } finally {
-    t.mock.restoreAll();
-  }
+test('lifecycle.shutdown: a Mac that no longer says which processes there are leaves no Chrome behind', async (t) => {
+  const { d, state, record } = await opened(t);
+  state.isSilent = true;
+  await d.stop();
+  assert.equal(isThere(state.pid), false, 'a process of the browser is left');
+  assert.equal(existsSync(record), false);
+  assert.deepEqual(failures(d.lines), []);
 });
 
-for (const wait of ['inspect', 'signal'] as const) {
-  test(`lifecycle.shutdown: bound an in-flight ${wait} and leave the record for restart`, async (t) => {
-    const { browser, clock, state, stop, order, record, waiting, resume } = await turn(t);
-    state.wait = wait;
-    const closing = browser.running.close({ atOnce: true }).catch(() => 'failed');
-    await waiting.promise;
-    try {
-      await stop();
-      assert.equal(await closing, 'failed');
-    } finally {
-      resume.resolve();
-      await clock.advance(30_000);
-      t.mock.restoreAll();
-    }
-    assert.deepEqual(order, []);
-    assert.ok(existsSync(record));
-    assert.deepEqual(clock.due, []);
+test('lifecycle.shutdown: a Chrome that is only starting ends too, though the library never answers', async (t) => {
+  const { d, state } = await opened(t, { hangs: true });
+  state.isSilent = true;
+  assert.ok(isThere(state.pid));
+  await d.stop();
+  assert.equal(isThere(state.pid), false, 'a process of the browser is left');
+  assert.deepEqual(failures(d.lines), []);
+});
+
+test('lifecycle.shutdown: one that is born after the order to end ends at its birth, and no other child does', async (t) => {
+  const [mine, other] = [new ChromeGroup('--xinu-launch=mine'), new ChromeGroup('--xinu-launch=other')];
+  t.after(() => {
+    mine.forget();
+    other.forget();
   });
-}
+  mine.end();
+  const stands = await begin(t, ['--xinu-launch=other']);
+  const child = spawn(
+    process.execPath,
+    ['-e', 'setInterval(() => undefined, 1000)', '--', '--xinu-launch=mine'],
+    {
+      ...{ detached: true, stdio: 'ignore' },
+    },
+  );
+  t.after(() => child.kill('SIGKILL'));
+  const signal = await new Promise((resolve) => child.once('exit', (_code, by) => resolve(by)));
+  assert.equal(signal, 'SIGKILL');
+  assert.ok(mine.isOver);
+  assert.ok(isThere(stands), 'a child of another launch was ended');
+  assert.equal(other.isOver, false);
+  other.end();
+  const end = systemClock.elapsed() + 10_000;
+  while (!other.isOver && systemClock.elapsed() < end)
+    await new Promise<void>((resolve) => void systemClock.setTimer(10, resolve));
+  assert.equal(isThere(stands), false);
+});
