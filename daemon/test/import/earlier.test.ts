@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { countedIn } from '../../src/bots/import/chats/counted.ts';
+import { handedIn, putInput } from '../../src/bots/import/handed.ts';
 import {
   type ImportLab,
   bringAgain,
@@ -58,19 +60,72 @@ test('chats.earlier: a waiting archive and its report follow a legacy prefix pur
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
 });
 
+/** The waiting input itself held four fields per conversation before 0176. */
+function earlierCount(x: ImportLab, id: string): void {
+  const blobs = x.d.host.port('blobs');
+  const [row] = x.d.rows('SELECT source_blob FROM imports WHERE id = ?', id);
+  const blob = String(row?.['source_blob']);
+  const handed = handedIn(blobs, blob);
+  assert.ok(handed);
+  const files = countedIn(handed.more ?? {});
+  assert.ok(files);
+  const counted = Object.fromEntries(
+    [...files].map(([path, { chats, beyond }]) => [
+      path,
+      { chats: chats.map((c) => [c.key, c.count, c.digest, c.name]), beyond },
+    ]),
+  );
+  x.d.store.tx((tx) => {
+    const old = putInput(tx, blobs, { ...handed, more: { counted } });
+    assert.notEqual(old, blob);
+    tx.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([old, id]);
+    blobs.dropNow(tx, blob);
+  });
+}
+
+test('chats.earlier: a renamed transcript in a four-field count leaves its archive and report', async (t) => {
+  const x = await importStart(t);
+  await x.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  await bringAgain(x, { root: oldFolder(t, { [first]: talkOf(5) }) });
+  const chat = earlierChat(x);
+  const yard = 'sessions/yard.jsonl';
+  const sibling = talkOf(5).replace('Line 4', 'A different turn');
+  const archive = await x.upload(oldZip({ [moved]: talkOf(5), [yard]: sibling }));
+  const other = await x.upload(oldZip({ [yard]: sibling }));
+  const { id } = await x.bring({ archive });
+  const waiting = await x.bring({ archive: other });
+  earlierCount(x, id);
+  earlierCount(x, waiting.id);
+  earlierReports(x);
+  assert.deepEqual(hasArchive(x, archive), [1, true]);
+  await purge(x, chat);
+  const { report } = await ended(x.d, id);
+  const files = report.items.map((item) => item.source);
+  assert.deepEqual([hasArchive(x, archive), files.includes(moved)], [[0, false], false]);
+  assert.ok(files.includes(yard));
+  assert.deepEqual(isKept(x, 'Zorvelin'), []);
+  assert.equal((await x.list(id)).conversations?.pickAgain, true);
+  await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+  assert.deepEqual(hasArchive(x, other), [1, true]);
+  await x.keepChats(waiting.id);
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 5);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'A different turn of the log.'"), 1);
+});
+
+const path = 'sessions/main.json';
+const file = (...answers: string[]) =>
+  JSON.stringify({
+    conversations: answers.map((answer) => ({
+      id: 'main',
+      messages: [
+        { role: 'user', content: 'When is the tide?', timestamp: '2026-05-02T07:00:00Z' },
+        { role: 'assistant', content: answer },
+      ],
+    })),
+  });
+
 test('chats.earlier: a third branch before two removed answers keeps only the new answer', async (t) => {
   const x = await importStart(t);
-  const path = 'sessions/main.json';
-  const file = (...answers: string[]) =>
-    JSON.stringify({
-      conversations: answers.map((answer) => ({
-        id: 'main',
-        messages: [
-          { role: 'user', content: 'When is the tide?', timestamp: '2026-05-02T07:00:00Z' },
-          { role: 'assistant', content: answer },
-        ],
-      })),
-    });
   const root = oldFolder(t, { [path]: file('Noon.', 'Dusk.') });
   await bringAgain(x, { root });
   const refs = x.d.rows('SELECT DISTINCT chat FROM imported_chats').map((r) => 'och:' + String(r['chat']));
@@ -82,6 +137,25 @@ test('chats.earlier: a third branch before two removed answers keeps only the ne
     x.d.rows('SELECT text FROM imported_chats ORDER BY position').map((r) => r['text']),
     ['When is the tide?', 'Dawn.'],
   );
+});
+
+test('chats.earlier: a surviving answer keeps its key when a third branch comes first', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file('Noon.', 'Dusk.') });
+  await bringAgain(x, { root });
+  const keys = (answer: string) =>
+    x.d.rows('SELECT chat FROM imported_chats WHERE text = ?', answer).map((r) => String(r['chat']));
+  const noon = keys('Noon.');
+  const dusk = keys('Dusk.');
+  assert.equal(noon.length, 1);
+  assert.equal(dusk.length, 1);
+  await purge(x, 'och:' + String(noon[0]));
+  writeFileSync(join(root, path), file('Dawn.', 'Noon.', 'Dusk.'));
+  for (const attempt of [1, 2]) {
+    await bringAgain(x, { root });
+    assert.deepEqual([keys('Dawn.').length, keys('Noon.'), keys('Dusk.')], [1, [], dusk], 'try ' + attempt);
+    assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
+  }
 });
 
 /** Earlier reports have no card id or file membership. */
