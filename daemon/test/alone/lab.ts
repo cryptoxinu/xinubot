@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import { setTimeout as rest } from 'node:timers/promises';
 import type { PushBody } from '@xinu/proto';
 import { asksCheckpoint, checkpoint } from '../support/checkpoints.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
 import { says } from '../support/loop-lab.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { itIsMine, letIn } from '../support/strangers.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 export const MINUTE = 60_000;
@@ -23,6 +26,14 @@ export interface Alone {
   orders(text: string): Promise<string>;
   /** What the closed phone was shown, in the order in which it came. */
   heard(): Promise<PushBody[]>;
+  /** Lets a Mac of the owner in, whose lid is closed. Gives what it was shown. */
+  mac(): Promise<() => Promise<PushBody[]>>;
+  /** The next time of this routine comes, and its work is over. Gives its state. */
+  comes(slug: string): Promise<string>;
+  /** Until so many firings of it were begun and are over. The time goes on slowly meanwhile. */
+  over(slug: string, times: number): Promise<string[]>;
+  /** The daemon stops, and so much later another one starts with what it has left. */
+  restarts(later: number): Promise<void>;
   /** Waits until the closed phone was shown one like this. */
   hears(what: (p: PushBody) => boolean): Promise<void>;
   /** Everything of which a failed test wants to know. */
@@ -40,20 +51,76 @@ export async function alone(
     ? answer
     : (seen: Seen): Turn =>
         asksCheckpoint(seen) ? says(checkpoint(`Stretch ${++stretch} is done.`)) : answer(seen);
-  const d = await wholeDaemon(t, turns, {
-    ...{ apple: apple.options, ...o },
-    secrets: { 'push.apns': PUSH_SECRET },
-  });
+  const start = (more: Parameters<typeof wholeDaemon>[2] = {}): Promise<WholeDaemon> =>
+    wholeDaemon(t, turns, {
+      ...{ apple: apple.options, ...o, ...more },
+      secrets: { 'push.apns': PUSH_SECRET },
+    });
+  let d = await start();
   assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-5).join(''));
-  const box = new PhoneBox();
-  await d.phone.change('POST', '/push/register', {
-    ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
-    pushKey: box.pushKey,
-  });
-  const heard = (): Promise<PushBody[]> =>
-    Promise.all(apple.alerts.map((p) => box.open(d.phone.id, p.payload)));
+  const { phone } = d;
+  const registered = async (it: ScriptedDevice): Promise<() => Promise<PushBody[]>> => {
+    const box = new PhoneBox();
+    await it.change('POST', '/push/register', {
+      ...{ kind: 'alert', token: `of-${it.id}`, environment: 'production', topic: 'bot.xinu.test' },
+      pushKey: box.pushKey,
+    });
+    return () =>
+      Promise.all(
+        apple.alerts.filter((p) => p.token === `of-${it.id}`).map((p) => box.open(it.id, p.payload)),
+      );
+  };
+  const heard = await registered(phone);
+  const over = async (slug: string, times: number): Promise<string[]> => {
+    const states = (): string[] =>
+      d
+        .rows("SELECT state FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced') ORDER BY id", slug)
+        .map((r) => String(r['state']));
+    const isOver = (s: string): boolean => s !== 'due' && s !== 'running';
+    for (const end = performance.now() + 60_000; ; await rest(100)) {
+      const now = states();
+      if (now.length >= times && now.every(isOver)) return now;
+      if (performance.now() > end) assert.fail(`${slug} is not over ${times} times: ${why()}`);
+      // What waits a moment, as after a start, is reached.
+      if (now.every((s) => s !== 'running')) await d.waited(5000);
+    }
+  };
+  const why = (): string =>
+    JSON.stringify([
+      d.rows('SELECT id, state, state_reason, needs, wait_ref, leg, link, automation FROM runs'),
+      d.rows('SELECT id, state, reason, trigger_key FROM occurrences'),
+      d.rows("SELECT kind, state, json_extract(body, '$.text') AS text FROM cards"),
+      d.lines.filter((l) => /"level":"(error|warn)"/.test(l)).slice(-8),
+    ]);
   return {
-    ...{ d, heard },
+    get d() {
+      return d;
+    },
+    ...{ heard, over, why },
+    async mac() {
+      const it = await letIn(d, phone);
+      await itIsMine(d, it);
+      const shown = await registered(it);
+      it.close();
+      return shown;
+    },
+    async comes(slug) {
+      const [a] = d.rows('SELECT next_due_at AS at FROM automations WHERE slug = ?', slug);
+      const at = a?.['at'];
+      if (typeof at !== 'number') assert.fail(`${slug} has no next time: ${why()}`);
+      const before = d.rows("SELECT 1 FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced')", slug);
+      await d.waited(at - d.host.clock.now() - MINUTE);
+      await d.waited(MINUTE + 1000);
+      return (await over(slug, before.length + 1)).at(-1) ?? '';
+    },
+    async restarts(later) {
+      const off = d.host.clock.now() - Date.now() + later;
+      await d.stop();
+      const { memory, vault, secrets } = d.mac;
+      const again = { root: d.root, secrets: Object.fromEntries(secrets), mac: { memory, vault } };
+      d = await start({ again, clockOff: off });
+      assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-5).join(''));
+    },
     async hears(what) {
       const end = performance.now() + 15_000;
       while (!(await heard()).some(what)) {
@@ -73,12 +140,5 @@ export async function alone(
       d.phone.close();
       return runId as string;
     },
-    why: () =>
-      JSON.stringify([
-        d.rows('SELECT id, state, state_reason, needs, wait_ref, leg, link, automation FROM runs'),
-        d.rows('SELECT id, state, reason, trigger_key FROM occurrences'),
-        d.rows("SELECT kind, state, json_extract(body, '$.text') AS text FROM cards"),
-        d.lines.filter((l) => /"level":"(error|warn)"/.test(l)).slice(-8),
-      ]),
   };
 }
