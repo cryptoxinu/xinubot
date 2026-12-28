@@ -176,7 +176,7 @@ test('slack.partial_post: a split or truncated response remains unconfirmed and 
     const s = await x.draft('C0TEAM');
     const answer = await x.send(s);
     const row = x.d.rows('SELECT state FROM actions WHERE id = ?', answer.actionId)[0];
-    assert.equal(row?.['state'], 'unknown');
+    assert.equal(row?.['state'], 'unconfirmed');
   }
   await x.d.waited(HOUR);
   assert.equal(x.there.writes().length, 2);

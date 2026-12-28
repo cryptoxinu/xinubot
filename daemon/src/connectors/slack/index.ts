@@ -273,6 +273,8 @@ export class SlackConnector {
     threadTs: string,
   ): Promise<{ all: Read[]; leftOut: number | null }> {
     const begin = await this.#replies(c, a, of, threadTs, { most: PAGE });
+    if (textIn(begin.items[0], 'ts') !== threadTs)
+      throw new XinuError('not_found', 'there is no such thread in this conversation');
     if (begin.isWhole) return { all: await this.read(c, a, of, begin.items.filter(isSaid)), leftOut: 0 };
     const root = begin.items.find((m) => textIn(m, 'ts') === threadTs);
     if (root === undefined)
@@ -285,11 +287,6 @@ export class SlackConnector {
       all: await this.read(c, a, of, raw.filter(isSaid)),
       leftOut: isNext ? 0 : between > 0 ? between : null,
     };
-  }
-  /** Whether anybody has answered this message in a thread. */
-  async hasReplies(c: Credentials, a: Account, of: Conversation, threadTs: string): Promise<boolean> {
-    const { items } = await this.#replies(c, a, of, threadTs, { most: PAGE });
-    return items.filter(isSaid).length > 1;
   }
   /**
    * Slack gives the oldest replies of a time first and has no way to ask for the newest. So the time is halved until all
