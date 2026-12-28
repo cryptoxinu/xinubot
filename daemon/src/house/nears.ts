@@ -33,8 +33,8 @@ export interface Aim {
   signal?: AbortSignal | undefined;
   /** Asked right before the line is written, in the same breath. After a `go` it is written. */
   last: () => Last;
-  /** A read on this very channel, with the same address and end time. */
-  check?: { question: Asked; accept: (answer: Answer) => void };
+  /** Reads on this very channel, with the same address and end time. */
+  checks?: readonly { question: Asked; accept: (answer: Answer) => void }[];
 }
 export interface NearsOptions {
   host: NearSide;
@@ -99,7 +99,7 @@ export class Nears {
     let answer: Answer | 'again' | 'over';
     try {
       const near = await at.near;
-      answer = await near.ask(q, aim.until, may, aim.check);
+      answer = await near.ask(q, aim.until, may, aim.checks);
       // Of another network by now, it says nothing of a thing in this one.
       this.#needIn(aim.home);
     } catch (e) {
@@ -314,11 +314,11 @@ class Near {
     q: Asked,
     until: number,
     may: () => Last | 'over',
-    check?: Aim['check'],
+    checks: Aim['checks'] = [],
   ): Promise<Answer | 'again' | 'over'> {
     const mine = this.#last.then(async () => {
-      // Queueing the read behind this write would wait on ourselves. Both lines still pass may() separately.
-      if (check !== undefined) {
+      // Queueing a read behind this write would wait on ourselves. Every line still passes may() separately.
+      for (const check of checks) {
         const answer = await this.#ask(check.question, until, may);
         if (typeof answer === 'string') return answer;
         check.accept(answer);

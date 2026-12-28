@@ -9,7 +9,7 @@ import { type Node, allOf, escaped, readXml, textOf } from './xml.ts';
 /** Asks the speaker with this id. It is found anew by its announcement; no address of an answer is ever used. */
 export type AskPlayer = (
   ref: string,
-  q: NearQuestion,
+  q: NearQuestion & { volume?: number },
   what: NearAsk,
   affected?: readonly Membership[],
 ) => Promise<{ status: number; body: Json }>;
@@ -124,8 +124,10 @@ function groupsIn(answer: Node): Group[] {
   return groups;
 }
 
+type Check = NonNullable<NearQuestion['checks']>[number];
+
 /** A failed read here must never look like a refusal or a lost answer to the write. */
-export function groupCheck(check: (groups: Group[]) => void): NonNullable<NearQuestion['check']> {
+export function groupCheck(check: (groups: Group[]) => void): Check {
   const action = 'GetZoneGroupState';
   return {
     question: question('ZoneGroupTopology', action, {}, 'question'),
@@ -137,6 +139,27 @@ export function groupCheck(check: (groups: Group[]) => void): NonNullable<NearQu
         if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
       }
       check(groups);
+    },
+  };
+}
+
+/** A room may already name a leader while its group still appears separate. */
+export function sourceCheck(check: (own: boolean) => void): Check {
+  const action = 'GetMediaInfo';
+  return {
+    question: question('AVTransport', action, { InstanceID: '0' }, 'question'),
+    accept(said) {
+      let own = false;
+      try {
+        if (said !== null) {
+          const sources = allOf(response(action, said), 'CurrentURI');
+          const [uri] = sources;
+          own = sources.length === 1 && uri !== undefined && !uri.text.trim().startsWith(FOLLOWS);
+        }
+      } catch (e) {
+        if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
+      }
+      check(own);
     },
   };
 }
@@ -155,16 +178,25 @@ export class Player {
     action: string,
     args: Record<string, string>,
     affected?: readonly Membership[] | 'own',
+    volume?: number,
   ): Promise<Node> {
     const what = affected === undefined ? 'question' : 'act';
     const q = question(service, action, args, what);
-    const said = await this.#ask(this.ref, q, what, affected === 'own' ? undefined : affected);
+    const ask = volume === undefined ? q : { ...q, volume };
+    const said = await this.#ask(this.ref, ask, what, affected === 'own' ? undefined : affected);
     return response(action, said);
   }
   #transport = (action: string, args: Record<string, string> = {}, affected?: readonly Membership[]) =>
     this.#call('AVTransport', action, { InstanceID: '0', ...args }, affected);
-  #sound = (action: string, args: Record<string, string> = {}, affected?: readonly Membership[] | 'own') =>
-    this.#call('RenderingControl', action, { InstanceID: '0', Channel: 'Master', ...args }, affected);
+  #sound = (
+    action: string,
+    args: Record<string, string> = {},
+    affected?: readonly Membership[] | 'own',
+    volume?: number,
+  ) => {
+    const fields = { InstanceID: '0', Channel: 'Master', ...args };
+    return this.#call('RenderingControl', action, fields, affected, volume);
+  };
 
   // What it is.
 
@@ -234,8 +266,8 @@ export class Player {
   pause = (groups: readonly Membership[]) => this.#transport('Pause', {}, groups);
   next = (groups: readonly Membership[]) => this.#transport('Next', {}, groups);
   setVolume = (n: number, groups: readonly Membership[] | 'own' = 'own') =>
-    this.#sound('SetVolume', { DesiredVolume: String(n) }, groups);
-  unmute = () => this.#sound('SetMute', { DesiredMute: '0' }, 'own');
+    this.#sound('SetVolume', { DesiredVolume: String(n) }, groups, n);
+  unmute = (volume: number) => this.#sound('SetMute', { DesiredMute: '0' }, 'own', volume);
   take = (groups: readonly Membership[], uri: string, meta = '') =>
     this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, groups);
   follow = (groups: readonly Membership[], lead: string) => this.take(groups, `${FOLLOWS}${lead}`);

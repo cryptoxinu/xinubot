@@ -151,7 +151,8 @@ export class Doings {
         step.outcome = { ...end, result: 'no_answer', words };
         return;
       }
-      const started = this.#p.house.start(t, [volume], f.cause);
+      const restore = target.value === 'alone' ? { ...volume, requireAlone: true as const } : volume;
+      const started = this.#p.house.start(t, [restore], f.cause);
       noteCard(t, cardId, started);
       return started;
     });
