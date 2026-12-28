@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { DigestCard, DigestItem, Json, JsonObject, Labels } from '@xinu/proto';
 import { signInOf } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
@@ -6,6 +7,7 @@ import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import { stateAccount } from '../../scheduler/occurrences.ts';
 import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import { pendingOf } from '../../scheduler/runs.ts';
@@ -57,6 +59,8 @@ type State = {
   id: string;
   account: string;
   signIn?: string;
+  /** The last settled digest, so a late membership check cannot change its successor. */
+  previous?: string;
   starts?: Record<string, string>;
   /** When it was made. */
   at: number;
@@ -149,7 +153,8 @@ export class SlackUnread {
           .map(([id, item]) => [id, { before: item.before }]),
       );
       starts = Object.fromEntries(Object.entries(before?.starts ?? {}).filter(stays));
-      for (const id of refused) starts[id] ??= before?.starts === undefined ? first : tsAt(i.now);
+      // A refusal preserves the initial day's work, but cannot reopen a former room.
+      if (before?.starts === undefined) for (const id of refused) starts[id] = first;
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
       // Remember the baseline even for quiet or deferred channels. A newly discovered DM
@@ -249,6 +254,24 @@ export class SlackUnread {
       };
     }
     state.isNews = true;
+    if (before !== null) state.previous = before.id;
+    // A gate can itself see a departure or a return, even if the run never reads its digest.
+    const changed =
+      before === null
+        ? channels !== null && unreadable.length > 0
+        : !isDeepStrictEqual(before.starts, starts);
+    if (changed) {
+      const key = stateAccount({ bot: i.bot, slug: i.automation });
+      this.#p.store().tx((t) => {
+        const live = t
+          .prepare(
+            `SELECT 1 FROM occurrences WHERE id = ? AND bot = ? AND automation = ?
+             AND state = 'due' AND started_at IS NOT NULL`,
+          )
+          .get([i.occurrenceId, i.bot, i.automation]);
+        if (live !== undefined) saveMembership(t, key, state);
+      });
+    }
     this.#keep(state, built);
     const labels: Labels = {
       ...{ spaces: [space], private: true, untrusted: true },
@@ -320,8 +343,10 @@ export class SlackUnread {
   }
   async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
-    const current = () =>
+    const current = (recheck = false) =>
       store().readTx((r) => {
+        if (recheck && !isDeepStrictEqual(pendingOf(r, { id: runId }), state))
+          throw new XinuError('superseded', 'The Slack digest changed since the check');
         const a = slackRow(r, state.account);
         if (a.paused || a.state !== 'ok')
           throw new XinuError('paused', 'the Slack account is paused or unavailable');
@@ -336,26 +361,27 @@ export class SlackUnread {
       });
     const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
-    if (there !== undefined) {
-      // A local read setting can outlive membership. A partial list alone proves no departure.
-      const left = await slack.at(a, async (c) => {
-        const { all, isWhole } = await slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
-        const ids = new Set(all.map((of) => of.id));
-        if (isWhole) return Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
-        const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
-        const refused = new Set<string>();
-        for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
-        // No card may settle this range while its audience is still in doubt.
-        if (refused.size > 0)
-          throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
-        return missing.filter((id) => !ids.has(id));
-      });
-      for (const id of current().closed) closed.add(id);
-      if (left.length > 0) {
-        for (const id of left) if (state.made[id] !== undefined) closed.add(id);
-        this.#retire(runId, state, left);
+    // A local read setting can outlive membership. A partial list alone proves no departure.
+    const { left, uncertain } = await slack.at(a, async (c) => {
+      const { all, isWhole } = await slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
+      const ids = new Set(all.map((of) => of.id));
+      if (isWhole) {
+        const left = Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
+        return { left, uncertain: false };
       }
-      if (closed.size === 0 && left.length === 0) return there;
+      const missing = Object.keys(state.made).filter((id) => !closed.has(id) && !ids.has(id));
+      const refused = new Set<string>();
+      for (const of of await slack.byId(c, a, missing, refused)) ids.add(of.id);
+      const left = missing.filter((id) => !ids.has(id) && !refused.has(id));
+      return { left, uncertain: refused.size > 0 };
+    });
+    for (const id of current(true).closed) closed.add(id);
+    if (left.length > 0) {
+      for (const id of left) if (state.made[id] !== undefined) closed.add(id);
+      this.#retire(runId, state, left);
+    }
+    if (there !== undefined) {
+      if (!uncertain && closed.size === 0 && left.length === 0) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
       const omittedBy = Object.fromEntries(
         Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)),
@@ -373,8 +399,11 @@ export class SlackUnread {
         names,
       );
       this.#keep(state, made);
-      return made;
+      if (!uncertain) return made;
     }
+    // Keep confirmed departures even when another room prevents delivery.
+    if (uncertain)
+      throw new XinuError('policy_blocked', 'Slack could not confirm membership. Try again later.');
     const looked = await slack.at(a, async (c) => {
       const all: Looked[] = [];
       for (const [id, ranges] of Object.entries(state.made)) {
@@ -391,7 +420,7 @@ export class SlackUnread {
       }
       return all;
     });
-    const blocked = current().closed;
+    const blocked = current(true).closed;
     const visible = looked.filter(({ of }) => !blocked.has(of.id));
     const names = new Map(visible.map(({ of }) => [of.id, of.name]));
     const made = build(
@@ -417,14 +446,18 @@ export class SlackUnread {
     }
     state.unreadable = [...unreadable];
     this.#p.store().tx((t) => {
-      const { changes } = t
+      const updated = t
         .prepare(
           `UPDATE cursors SET position = ?
-           WHERE account_id GLOB 'aut:*' AND position = ?
-             AND stream = 'pending:' || (SELECT occurrence_id FROM runs WHERE id = ?)`,
+           WHERE position = ? AND (account_id, stream) = (
+             SELECT 'aut:' || o.bot || '/' || o.automation, 'pending:' || o.id
+             FROM occurrences o JOIN runs x ON x.occurrence_id = o.id WHERE x.id = ? AND o.state = 'running')
+           RETURNING account_id`,
         )
-        .run([t.clean(JSON.stringify(state), null), before, runId]);
-      if (changes !== 1) throw new XinuError('superseded', 'The Slack digest changed since the check');
+        .get([t.clean(JSON.stringify(state), null), before, runId]);
+      if (updated === undefined)
+        throw new XinuError('superseded', 'The Slack digest changed since the check');
+      saveMembership(t, String(updated['account_id']), state);
     });
   }
   #keep(state: State, made: Made): void {
@@ -461,6 +494,38 @@ export class SlackUnread {
       .map(timesOf)
       .filter((g) => g.from < to && from < g.to)
       .map((g) => ({ source: 'slack', ...g }));
+}
+
+/** Membership outlives an unsuccessful run. Only a delivered card may advance coverage. */
+function saveMembership(t: Tx, key: string, state: State): void {
+  const row = t.prepare("SELECT position FROM cursors WHERE account_id = ? AND stream = 'state'").get([key]);
+  const { id, account, signIn, at, first, starts } = state;
+  if (starts === undefined) return;
+  if (row === undefined) {
+    if (state.previous !== undefined) return;
+    const initial = {
+      ...{ id, account, signIn, at, first, starts },
+      ...{ ranges: {}, made: {}, unreadable: [], skipped: 0 },
+    };
+    t.prepare(
+      "INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, 'state', ?, ?)",
+    ).run([key, t.clean(JSON.stringify(initial), null), at]);
+    return;
+  }
+  const saved = stateIn(JSON.parse(String(row['position'])), account);
+  if (saved === null || saved.id !== (state.previous ?? id) || saved.signIn !== signIn) return;
+  for (const room of Object.keys(saved.starts ?? saved.ranges)) {
+    if (starts[room] === saved.starts?.[room]) continue;
+    delete saved.ranges[room];
+    delete saved.made[room];
+    delete saved.lookedAt?.[room];
+    delete saved.olderThreads?.[room];
+  }
+  saved.starts = starts;
+  t.prepare("UPDATE cursors SET position = ? WHERE account_id = ? AND stream = 'state'").run([
+    t.clean(JSON.stringify(saved), null),
+    key,
+  ]);
 }
 
 function build(state: State, looked: readonly Looked[], names: Map<string, string>): Made {
