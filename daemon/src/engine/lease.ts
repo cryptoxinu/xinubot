@@ -161,11 +161,14 @@ export class Workers {
       // Never past the day on which the mandate behind it ends.
       const ends = queued.mandate === undefined ? Infinity : readMandate(t, queued.mandate).notAfter;
       if (inLegs) openLeg(t, queued.id, 1, now);
+      const lane = laneAfterBreak(t, queued, { lane: plan.lane, now });
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro, limit_seq: 0 },
-          lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
+          // The sign-in the choice resolved to, for the owner-first wait to read (R-637 point 5); only on the plan lane.
+          lane,
+          plan_account: lane === 'runtime' && plan.planAccount !== undefined ? plan.planAccount : null,
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
           input_seq: headOf(t),

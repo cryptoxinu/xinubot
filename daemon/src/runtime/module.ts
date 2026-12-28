@@ -72,6 +72,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
       // modules are loaded; idempotent, so a second plan module's own end would change nothing.
       h.extend('mandates', (m) => m.onStop((t, id) => void planLeaves.endForMandate(t, id)));
+      // A leave scoped to one automation ends when that automation goes or a bot replaces it with a free edit of its own
+      // (A2): the owner signed it for the work he tapped, which a removal or an unbidden bot edit is not. Wired from the
+      // one core place, beside the mandate hook, in the scheduler's own ending transaction; idempotent.
+      h.extend('automations', (a) =>
+        a.onEnded((t, id) => void planLeaves.endForAutomation(t, id.bot, id.slug)),
+      );
       const pickModels = modelPicker({
         ...{ store, sources, control, choice },
         leaveCovers: (run, account) => planLeaves.probe(run, account),

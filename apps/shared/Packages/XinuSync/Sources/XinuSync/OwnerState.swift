@@ -172,7 +172,7 @@ public actor OwnerState: OwnerStateStore {
   /// on its way, or have arrived without an answer.
   func putUnsent(_ thread: ThreadId) async {
     // A quick question belongs to this device alone until it is sent.
-    guard !QuickQuestion.isOnlyHere(thread) else { return }
+    guard !QuickQuestion.isOnlyHere(thread), !Dictated.isPlace(thread) else { return }
     let key = StateKey.unsent(thread: thread)
     guard !sending.contains(key) else {
       late.insert(thread)
