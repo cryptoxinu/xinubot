@@ -211,12 +211,15 @@ test('code.read: the owner is asked when none comes in time, when two come, and 
   const s = await lab(t);
   await s.agreed();
   const began = s.x.clock.now();
-  assert.equal(await s.read(s.begins()), null);
+  const late = s.begins();
+  assert.equal(await s.read(late), null);
   assert.ok(s.x.clock.now() - began <= LOOK_MS + 5000);
+  s.ends(late, 'unconfirmed');
   const two = s.begins();
   for (const code of ['730218', '551204']) s.comes({ text: words(code) });
   await s.x.clock.advance(2000);
   assert.equal(await s.read(two), null);
+  s.ends(two, 'unconfirmed');
   await s.x.clock.advance(2000);
   const forged = s.begins();
   s.comes({ text: words('730218'), headers: [] });

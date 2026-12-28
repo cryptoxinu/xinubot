@@ -26,6 +26,8 @@ test('daemon.credentials_codes: once the owner has signed the sender, the code o
       .run([TEXTS]),
   );
   const signsInOnce = async (): Promise<string> => {
+    // The site has asked for a password since, or else nobody has to sign in there.
+    for (const use of x.uses()) host.port('signInBrowser').sites.signedOut(String(use['account_id']));
     const run = (await phone.send(await x.d.thread(), ASK))['runId'] as string;
     assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
     await x.allow();

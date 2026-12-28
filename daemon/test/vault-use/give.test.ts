@@ -115,7 +115,7 @@ test('sink.request: with “Always” for this header at this address nobody is 
 
 test('sink.request: when the line breaks after the key went out, that is said and nothing is sent again', async (t) => {
   const internet = await service(t);
-  internet.set(`${HOST}/v1/pay`, { stall: 'cut' });
+  internet.set(`${HOST}/v1/pay`, { stall: 'gone' });
   const { at, turns } = turnsOf((item) => [
     gives({ item, request: { url: `${ORIGIN}/v1/pay`, method: 'POST', into: 'key', json: { act: 'go' } } }),
     says('Nobody knows.'),
