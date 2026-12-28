@@ -79,7 +79,7 @@ test('finders.daemon: a bill that lay in the mailbox and one that comes are foun
   box.put(bill(520, now() + 5 * DAY));
   await look();
   await until('it is told', () => cards('find').length === 1);
-  const [{ body }] = cards('find') as [{ body: FindCard }];
+  const { body } = cards('find')[0] ?? assert.fail('there is no card');
   assert.match(body.title, /^Pay €520\.00 to Northern Power by /);
   const talk = d.rows(
     "SELECT title FROM threads WHERE id = (SELECT thread_id FROM cards WHERE kind = 'find')",

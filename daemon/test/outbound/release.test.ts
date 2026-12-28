@@ -82,7 +82,7 @@ test('reply.release: what a bot sends by itself waits the undo time, stands in t
   assert.deepEqual([row?.state, row?.undoUntil, row?.cardId], ['waiting', until, d().cardId]);
   assert.match(row?.title ?? '', /^Mail to .*mira/i);
   assert.ok(row?.text?.includes(WORDS));
-  assert.match(row.why, /signed/);
+  assert.match(row?.why ?? '', /signed/);
 
   await passes(x, UNDO_MS - 1);
   assert.equal(x.service.done.length, 0, 'not a moment before');
