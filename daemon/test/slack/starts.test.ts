@@ -430,3 +430,35 @@ test('slack.first_open: the first readable look begins at reopening', async (t) 
   const m = x.there.say('C0TEAM', DANA, 'After');
   assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${m.ts}`]);
 });
+
+test('slack.active_roots: a watch checkpoints replies before the minute runs out', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'channel', op: 'equals', value: 'C0TEAM' }]);
+  const expected = Array.from({ length: 51 }, () => {
+    const root = x.there.say('C0TEAM', OWNER, 'Question');
+    const reply = x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts });
+    return `slack:${account}:C0TEAM:${reply.ts}`;
+  });
+  await w.look();
+  assert.ok(w.got.length > 0 && w.got.length <= 50);
+  const post = x.there.say('C0TEAM', DANA, 'Another message');
+  expected.push(`slack:${account}:C0TEAM:${post.ts}`);
+  await w.look();
+  await w.look();
+  assert.deepEqual(w.got.map((f) => f.key).sort(), expected.sort());
+  assert.equal(x.there.asked.filter((a) => a.method === 'conversations.replies').length, 51);
+});
+
+test('slack.rejoin: a named watch forgets the old opening when membership ends', async (t) => {
+  const { x, account, w } = await ready(t, [{ field: 'channel', op: 'equals', value: 'C0TEAM' }]);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await w.look();
+  const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  room.members = [DANA];
+  await w.look();
+  x.there.say('C0TEAM', DANA, 'While away');
+  room.members.push(OWNER);
+  assert.deepEqual(await w.look(), []);
+  const next = x.there.say('C0TEAM', DANA, 'Welcome back');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+});

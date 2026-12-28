@@ -174,3 +174,26 @@ test('digest.quiet_gap: a quiet look still reports the older threads it could no
   assert.equal(quiet.wake, false);
   assert.match(JSON.stringify(quiet.card) ?? '', /older threads of: team/);
 });
+
+test('digest.short_budget: ten slow direct messages leave a turn for a skipped channel', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 9; n += 1) x.there.room(`D7${n}`, '', [OWNER, DANA]);
+  x.there.say('C0TEAM', DANA, 'Channel news', { at: x.clock.now() - HOUR });
+  x.there.before = async (method) => {
+    if (method === 'conversations.history' && x.there.asked.at(-1)?.args['channel']?.startsWith('D'))
+      await x.clock.advance(25_000);
+  };
+  const look = (state: Json) =>
+    x.slackPort.unread.gate(
+      {
+        ...{ v: 1, bot: 'primary', automation: 'missed', occurrenceId: 'occ_1' },
+        ...{ dueAt: x.clock.now(), now: x.clock.now(), state, events: [] },
+      },
+      { account },
+    );
+  let got = await look(null);
+  assert.equal(got.wake, false);
+  for (let n = 0; n < 2 && !got.wake; n += 1) got = await look(got.state ?? null);
+  assert.equal(got.wake, true);
+  assert.equal(toldOf((await digestOf(x, got.state)).digest).get('C0TEAM'), 1);
+});

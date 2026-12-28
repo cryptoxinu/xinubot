@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { DigestCard } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
-import { DANA } from '../support/fake-slack/index.ts';
+import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
@@ -95,4 +95,36 @@ test('digest.unavailable: the daemon delivers a coverage card without asking the
   assert.equal(rows.length, 1);
   assert.match(String(rows[0]?.['body']), /Could not be read: C0ELSE/);
   assert.equal(d.script.seen.length, asked);
+});
+
+test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies without a model', async (t) => {
+  const { d, account, there } = await slackDaemon(t);
+  const now = d.host.clock.now();
+  const root = there.say('C0TEAM', OWNER, 'Question', { at: now - 120_000 });
+  for (let n = 0; n < 1001; n += 1)
+    there.say('C0TEAM', OWNER, 'Update', { thread: root.ts, at: now - 60_000 + n });
+  there.say('C0TEAM', DANA, 'Still unread', { thread: root.ts, at: now - 1000 });
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'slack', name: 'Slack', prompt: 'Make the digest.', tools: ['slack'] },
+      trigger: every('25 7 29 2 *'),
+      gate: { builtin: 'slack.unread', params: { account } },
+      delivery: { space: 'personal', notify: 'inbox' },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const asked = d.script.seen.length;
+  await app.run('slack');
+  await until('the look has ended', () =>
+    d.rows("SELECT state FROM occurrences WHERE automation = 'slack'").some((o) =>
+      !['due', 'running'].includes(String(o['state'])),
+    ),
+  );
+  const rows = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  assert.equal(rows.length, 1);
+  const card = JSON.parse(String(rows[0]?.['body'])) as DigestCard;
+  assert.equal(card.range.gaps.at(-1)?.to, now - 1000);
+  assert.equal(d.script.seen.length, asked);
+  assert.deepEqual(there.writes(), []);
 });
