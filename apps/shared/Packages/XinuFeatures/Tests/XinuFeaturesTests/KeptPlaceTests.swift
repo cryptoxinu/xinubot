@@ -189,15 +189,15 @@ import XinuProtocol
   }
 
   /// A place that landed while the talk coasts, with a correction of 160 just asked for.
-  private static func coasting() -> KeptPlace {
+  private static func coasting(direction: CGFloat = 1) -> KeptPlace {
     var place = KeptPlace()
     _ = place.move(before, before, oldest: "m2", isAtEnd: false, isRunning: true)
     _ = place.move(before, grown, oldest: "m1", isAtEnd: false, isRunning: true) {
       KeptPlace.Row(id: "read", at: 800)
     }
     _ = place.move(grown, landed, oldest: "m1", isAtEnd: false, isRunning: true)
-    let off = place.correct(KeptPlace.Row(id: "read", at: 800 + 3910 + 160), isCoasting: true)
-    #expect(off == 160)
+    let measured = KeptPlace.Row(id: "read", at: 800 + 3910 + direction * 160)
+    #expect(place.correct(measured, isCoasting: true) == direction * 160)
     return place
   }
 
@@ -401,13 +401,15 @@ import XinuProtocol
     #expect(place.endCoasting(atRest: true) == nil)
   }
 
-  @Test func aRowRequestCanAlsoLandPastItsRevision() {
-    var place = Self.coasting()
-    let first = KeptPlace.Look(y: 4760, length: Self.landed.length)
-    let revised = KeptPlace.Look(y: 4713, length: first.length)
-    let next = place.move(Self.landed, Self.coasted, oldest: "m1", isAtEnd: false, isRunning: true)
+  @Test(arguments: [1, -1] as [CGFloat])
+  func aRowRequestCanAlsoLandPastItsRevision(direction: CGFloat) {
+    var place = Self.coasting(direction: direction)
+    let coast = KeptPlace.Look(y: 4600 - direction * 47, length: Self.landed.length)
+    let first = KeptPlace.Look(y: 4600 + direction * 160, length: coast.length)
+    let revised = KeptPlace.Look(y: first.y - direction * 47, length: first.length)
+    let next = place.move(Self.landed, coast, oldest: "m1", isAtEnd: false, isRunning: true)
     #expect(next == revised.y)
-    let retry = place.move(Self.coasted, first, oldest: "m1", isAtEnd: false, isRunning: true)
+    let retry = place.move(coast, first, oldest: "m1", isAtEnd: false, isRunning: true)
     #expect(retry == revised.y)
     #expect(place.move(first, revised, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
     #expect(place.endCoasting(atRest: true) == nil)
