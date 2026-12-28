@@ -474,3 +474,55 @@ test('digest.rejoin: a previous reopening no longer counts after departure with 
   x.there.say('C0TEAM', DANA, 'Welcome back');
   assert.equal((await unread(x, account, back.state ?? null)).wake, true);
 });
+
+test('digest.rejoin_refused: a partial list and a refusal do not start a departed room', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2001; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const room = x.there.rooms.get('C82000') ?? assert.fail();
+  const look = (state: Json = null) => unread(x, account, state, { channels: [room.id] });
+  const before = await look();
+  room.members = [DANA];
+  const away = await look(before.state);
+  await x.clock.advance(MINUTE);
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+  const refused = await look(away.state);
+  await x.clock.advance(MINUTE);
+  x.there.say(room.id, DANA, 'Still away');
+  await x.clock.advance(MINUTE);
+  room.members.push(OWNER);
+  const back = await look(refused.state);
+  assert.equal(back.wake, false, 'a refused lookup did not establish membership');
+  await x.clock.advance(MINUTE);
+  x.there.say(room.id, DANA, 'Back now');
+  x.there.refuse({ error: 'channel_is_limited_access' }, { when: /conversations\.info/ });
+  const waiting = await look(back.state);
+  assert.equal(waiting.wake, false);
+  assert.equal((await look(waiting.state)).wake, true, 'an existing unread position survives a refusal');
+});
+
+test('digest.mixed_lookup: a refused room waits while a confirmed departure survives a retry', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2002; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const room = x.there.rooms.get('C82000') ?? assert.fail();
+  const channels = [room.id, 'C82001'];
+  for (const id of channels) x.there.say(id, DANA, '<@U0SAM> Where is the key?');
+  const { state } = await unread(x, account, null, { channels });
+  const run = runWith(x, state);
+  room.members = [DANA];
+  x.there.before = (method) => {
+    if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
+      x.there.refuse({ error: 'channel_is_limited_access' });
+  };
+  await assert.rejects(x.soon(x.slackPort.unread.checked(run, cardOf([]))), /confirm membership/);
+  x.there.mends();
+  room.members.push(OWNER);
+  const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(state)));
+  assert.deepEqual(
+    digest.threads.map((th) => th.channelId),
+    ['C82001'],
+  );
+  assert.deepEqual(digest.unreadable, [room.id]);
+  const checked = await x.soon(x.slackPort.unread.checked(run, cardOf([])));
+  assert.ok(checked?.items.some((i) => i.source.ref.startsWith(`${account}/C82001/`)));
+  assert.ok(!checked?.items.some((i) => i.source.ref.startsWith(`${account}/${room.id}/`)));
+});

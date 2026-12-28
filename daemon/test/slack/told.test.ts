@@ -173,3 +173,49 @@ test('digest.quiet_limit: the daemon reports a gap beyond the owner’s replies 
   assert.equal(d.script.seen.length, asked);
   assert.deepEqual(there.writes(), []);
 });
+
+for (const prior of ['first', 'later']) {
+  test(`digest.untold_departure: a ${prior} run without a card retires only the former room`, async (t) => {
+    const { d, there, account, next, gathers, reads } = await digestRun(t);
+    if (prior === 'later') assert.equal(await gathers(), 'gated_out');
+    const room = there.rooms.get('C0TEAM') ?? assert.fail();
+    there.say(room.id, DANA, '<@U0SAM> Former room');
+    const direct = there.say('D0DANA', DANA, 'Still unread');
+    const plan = there.say('C0PLAN', DANA, '<@U0SAM> Keep this too');
+    next.push(
+      {
+        get events() {
+          room.members = [DANA];
+          return reads.events;
+        },
+      },
+      says('No card.'),
+    );
+    assert.equal(await gathers(), 'failed', d.lines.slice(-8).join(''));
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 0);
+    there.say(room.id, DANA, '<@U0SAM> While away');
+    await d.waited(1000);
+    room.members.push(OWNER);
+    const ref = `${account}/D0DANA/${direct.ts}`;
+    next.push(
+      reads,
+      call('send_card', {
+        ...{ op: 'digest', title: 'From Slack', range: { from: 1, to: 2 }, leftOut: 0 },
+        items: [
+          {
+            ...{ title: 'Dana wrote', summary: 'Still unread', asksOwner: true },
+            ...{ source: { kind: 'slack', ref }, actions: ['open', 'dismiss'] },
+          },
+        ],
+      }),
+      says('Done.'),
+    );
+    assert.equal(await gathers(), 'done', d.lines.slice(-8).join(''));
+    const cards = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+    assert.equal(cards.length, 1);
+    const card = JSON.parse(String(cards[0]?.['body'])) as DigestCard;
+    const refs = card.items.map((i) => i.source.ref).filter((r) => !r.startsWith(`${account}/dig_`));
+    assert.deepEqual(refs.sort(), [ref, `${account}/C0PLAN/${plan.ts}`].sort());
+    assert.equal(await gathers(), 'gated_out');
+  });
+}
