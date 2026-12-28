@@ -45,8 +45,15 @@ test('vault.repeat: the pending save stays private live and on replay after a co
   await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
   const repeat = await x.say(shared, first);
   assert.equal(await sees(), 200);
-  const end = x.g.host.store.head().seq;
-  await until(() => mac.cursor >= end);
+  await x.phone.sync();
+  const confirmed = x.phone
+    .applied()
+    .find((e) => e.type === 'vault.saved' && e.payload.messageId === repeat.messageId);
+  assert.ok(confirmed?.type === 'vault.saved');
+  const legacy = x.g.host.store.tx((tx) =>
+    tx.append({ type: 'vault.saved', threadId: shared, payload: confirmed.payload }),
+  );
+  await until(() => mac.cursor >= legacy.seq);
   const replay = (await mac.call('GET', `/sync?after=${after}&epoch=${mac.epoch}`)) as unknown as SyncPage;
   for (const events of [mac.applied(), replay.events]) {
     assert.equal(events.find((e) => e.seq === saved.seq)?.type, 'withheld');
@@ -55,6 +62,7 @@ test('vault.repeat: the pending save stays private live and on replay after a co
     const same = events.find((e) => e.type === 'vault.saved' && e.payload.messageId === repeat.messageId);
     assert.ok(same?.type === 'vault.saved' && same.payload.how === 'same');
     assert.equal(same.payload.chip.title, title);
+    assert.equal(events.find((e) => e.seq === legacy.seq)?.type, 'vault.saved');
   }
 });
 
@@ -175,4 +183,11 @@ test('vault.repeat: a recorded stand-in stays private in history, edits and snap
   }
   const own = (await x.phone.snapshot()).messages.find((m) => m.id === messageId);
   assert.deepEqual(own?.blocks, blocks);
+  // A later shared copy makes the current chip visible, but the old name was never shared.
+  x.g.host.store.tx((tx) => tx.prepare("UPDATE vault_items SET title = 'Spruce' WHERE id = ?").run([id]));
+  await x.choose(id, 'always', { places: [{ kind: 'site', origin: 'https://netflix.com' }] });
+  await x.say(shared, first);
+  const later = (await mac.call('GET', `/threads/${shared}/events`))['events'];
+  assert.match(JSON.stringify(later), /Spruce/u);
+  assert.ok(!JSON.stringify(later).includes(title));
 });
