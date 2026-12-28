@@ -156,7 +156,8 @@ function saysIt(
   if (answer === 'later' && (!isDay(from) || from <= today)) return false;
   const own = d.from?.place ?? null;
   const about = (c: Place): boolean => {
-    if (own !== null && c.start < own.end && own.start < c.end) return true;
+    // When we know which mention was read, the same words elsewhere are not evidence of this change.
+    if (own !== null) return c.start < own.end && own.start < c.end;
     const text = words.slice(c.start, c.end);
     return (
       d.isEnd !== true &&
