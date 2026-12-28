@@ -331,6 +331,8 @@ for (const text of [
   'Answer Dana: Friday works, see you there.',
   'Write to Nora, Ben and Dana.',
   'I want you to email Dana the plan.',
+  'Email Dana the plan.\nNow you may. Send it.',
+  'Email Dana the plan. Yes, do it.',
 ])
   test(`owner.plain: ${text}`, () => {
     assert.ok(!wishOf(text, [dana], false).isHeld);
@@ -469,6 +471,9 @@ const notUnderstood = [
   'Make it wait.',
   'Send me a copy.',
   'Reply to me.',
+  'You may not.',
+  'You may ask me.',
+  'Do it later.',
   'It is on Monday.',
   'Espera mi permiso.',
   'Ich will noch drüberschauen.',

@@ -56,6 +56,8 @@ const PLAIN: readonly RegExp[] = [
   ),
   form(`^(?:${FILLER}\\s+)*${NOT} (?:mention|include|add|say|change|rewrite) ${THING}${MORE}{0,2}`),
   form(`^(?:${FILLER}\\s+)*let me know`),
+  // A yes to what was asked for before. Of "do it" the caller has taken the "do" away with the other small words.
+  form(`^(?:${FILLER}[\\s,]+)*(?:you (?:may|can)|it)${HOW}*`),
 ];
 /** The message itself behind a colon, to the end of the sentence: only the words that stand there can go out. */
 const DICTATED = form(
