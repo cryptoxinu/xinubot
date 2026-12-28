@@ -34,6 +34,7 @@ import { calls } from '../documents/support/talk.ts';
 
 const [MILK, TWICE] = ['Add milk for 3.', 'Yes, I want milk in there twice.'];
 const [JAM, BOTH] = ['Add jam for 2.', 'Add both rows.'];
+const [PAIR, REVERSED] = ['Add two milk rows.', 'Add jam then milk.'];
 const source = { fileId: 'prices-of-spring' };
 const append = {
   ...{ op: 'append', table: { sheet: 'Data', range: 'A1:B3', headerRows: 1 } },
@@ -53,7 +54,15 @@ const turns = (seen: Seen): Turn => {
   const [, again = replay] = /again: "(\w+)"/.exec(edits.at(-1) ?? '') ?? [];
   const more = again === undefined ? {} : { again };
   const jam = { Item: 'Jam', Price: { n: '2' } };
-  const rows = request.includes(BOTH) ? [...append.rows, jam] : request.includes(JAM) ? [jam] : append.rows;
+  const rows = request.includes(BOTH)
+    ? [...append.rows, jam]
+    : request.includes(REVERSED)
+      ? [jam, ...append.rows]
+      : request.includes(PAIR)
+        ? [...append.rows, ...append.rows]
+        : request.includes(JAM)
+          ? [jam]
+          : append.rows;
   return calls('sheet', { op: 'edit', source, baseTag, changes: [{ ...append, rows }], ...more });
 };
 const toldBy = (d: WholeDaemon): string => plain(resultsIn(d.script.seen.at(-1)).at(-1) ?? '');
@@ -83,7 +92,7 @@ interface Unseen {
   shutsAfterWrite: () => void;
 }
 /** The row is in the sheet, and the service answered nothing any more once it had taken it. */
-async function unseen(t: TestContext): Promise<Unseen> {
+async function unseen(t: TestContext, order = MILK): Promise<Unseen> {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
@@ -101,9 +110,9 @@ async function unseen(t: TestContext): Promise<Unseen> {
     backup: { root: disk, key: JSON.stringify(key) },
   });
   const account = await connectSheets(d, world);
-  assert.equal(await d.ask(await d.thread(), MILK), 'outcome_unknown');
+  assert.equal(await d.ask(await d.thread(), order), 'outcome_unknown');
   const [action] = d.rows("SELECT id FROM actions WHERE state = 'unconfirmed'");
-  assert.deepEqual([sheet.batches.length, milk(sheet)], [1, 1]);
+  assert.deepEqual([sheet.batches.length, milk(sheet)], [1, order === PAIR ? 2 : 1]);
   const id = String(action?.['id']);
   return {
     d,
@@ -121,13 +130,18 @@ async function unseen(t: TestContext): Promise<Unseen> {
 const stateOf = (d: WholeDaemon, id: string): unknown =>
   d.rows('SELECT state FROM actions WHERE id = ?', id)[0]?.['state'];
 
-async function restored(t: TestContext, x: Unseen, set: string, isOld = false): Promise<WholeDaemon> {
+async function restored(
+  t: TestContext,
+  x: Unseen,
+  set: string,
+  mode: 'old' | 'offline' | 'normal' = 'normal',
+): Promise<WholeDaemon> {
   const { d, web, world, account, key, disk, opens } = x;
   await d.stop();
   opens();
 
   const mac = newMac(t, { disk, key, set });
-  if (isOld) {
+  if (mode === 'old') {
     // As a set of an earlier version has it.
     await step3(mac);
     const db = new DatabaseSync(dataDir(mac.root).database);
@@ -149,7 +163,7 @@ async function restored(t: TestContext, x: Unseen, set: string, isOld = false): 
   n.signIn();
   for (const name of ['connections', 'cloud-files', 'documents'])
     assert.equal(await n.host.need(name), 'ready', n.lines.slice(-8).join(''));
-  await connectSheetsAgain(n, world, account);
+  if (mode !== 'offline') await connectSheetsAgain(n, world, account);
   return n;
 }
 
@@ -200,7 +214,7 @@ for (const isOld of [false, true])
       db.prepare('SELECT count(*) AS n FROM blobs WHERE sha256 = ?').get(bytes)?.['n'],
     ]);
     assert.deepEqual(kept, [[{ action_id: id, earlier: null }], 0], 'its lines, and not the file as it was');
-    const n = await restored(t, x, set, isOld);
+    const n = await restored(t, x, set, isOld ? 'old' : 'normal');
     assert.equal(stateOf(n, id), 'unconfirmed');
     // "Check again" on the card: nothing here knows of the edit any more, which is no proof that it was not done.
     if (isOld) assert.equal((await n.host.port('effects').reconcile(id)).state, 'unconfirmed');
@@ -223,6 +237,106 @@ for (const isOld of [false, true])
       assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(n));
       assert.match(toldBy(n), /nothing to repeat/);
     }
+  });
+
+async function backup({ d, disk, key }: Unseen): Promise<string> {
+  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  await rested(d);
+  await d.host.port('backupService').idle();
+  return setsIn(disk)[0] ?? assert.fail('missing backup');
+}
+
+test('online.repeat: a clock jump cannot release a restored action without a journal row', async (t) => {
+  const x = await unseen(t);
+  const n = await restored(t, x, await backup(x), 'old');
+  assert.equal(stateOf(n, x.id), 'unconfirmed');
+  assert.equal(n.rows('SELECT id FROM doc_edits').length, 0);
+  n.setClock(31 * 24 * 60 * 60_000);
+  assert.equal(await n.ask(await n.thread(), MILK), 'succeeded');
+  assert.deepEqual([x.sheet.batches.length, milk(x.sheet)], [1, 1], toldBy(n));
+  assert.ok(toldBy(n).includes(`again: "${x.id}"`), toldBy(n));
+});
+
+test('online.repeat: offline purge of a repeat backed up before dispatch keeps the first id used', async (t) => {
+  const x = await unseen(t);
+  const { d, id, sheet } = x;
+  x.opens();
+  assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+  const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
+  const second = await d.thread();
+  const repeat = `Repeat ${edit}`;
+  let set = '';
+  watchFaults(async (point) => {
+    if (point !== 'online_after_row') return;
+    watchFaults(null);
+    set = await backup(x);
+  });
+  t.after(() => watchFaults(null));
+  assert.equal(await d.ask(second, repeat), 'succeeded');
+  assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(d));
+  const n = await restored(t, x, set, 'offline');
+  const [row] = n.rows(
+    `SELECT action_id, online ->> '$.sentAt' AS sent, online ->> '$.again[0]' AS original
+       FROM doc_edits WHERE thread_id = ?`,
+    second,
+  );
+  assert.deepEqual([row?.['sent'], row?.['original']], [null, edit]);
+  const action = String(row?.['action_id']);
+  assert.equal(stateOf(n, action), 'unconfirmed');
+  await purgeThread(n, second);
+  assert.equal(n.rows('SELECT id FROM doc_edits WHERE thread_id = ?', second).length, 0);
+  await connectSheetsAgain(n, x.world, x.account);
+  assert.equal(await n.ask(await n.thread(), repeat), 'succeeded');
+  assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(n));
+  assert.match(toldBy(n), /nothing to repeat/);
+});
+
+test('online.repeat: a current repeat stopped before sending does not consume the first id', async (t) => {
+  const { d, id, sheet, opens } = await unseen(t);
+  opens();
+  assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+  const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
+  const second = await d.thread();
+  const repeat = `Repeat ${edit}`;
+  watchFaults((point) => {
+    if (point === 'online_after_row') throw new Error('stopped before sending');
+  });
+  t.after(() => watchFaults(null));
+  await d.ask(second, repeat);
+  watchFaults(null);
+  assert.equal(sheet.batches.length, 1);
+  assert.equal(d.rows('SELECT id FROM doc_edits WHERE thread_id = ?', second).length, 1);
+  await purgeThread(d, second);
+  assert.equal(await d.ask(await d.thread(), repeat), 'succeeded');
+  assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(d));
+});
+
+for (const [order, subset, rest] of [
+  [BOTH, MILK, JAM],
+  [PAIR, MILK, MILK],
+  [MILK, BOTH, MILK],
+] as const)
+  test(`online.repeat: a different batch cannot use the name of "${order}" for "${subset}"`, async (t) => {
+    const { d, sheet, id, opens } = await unseen(t, order);
+    opens();
+    assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
+    const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
+    const counts = () => [
+      sheet.batches.length,
+      milk(sheet),
+      sheet.column('A').filter((v) => v === 'Jam').length,
+    ];
+    const before = counts();
+    assert.equal(await d.ask(await d.thread(), `${subset} Repeat ${edit}`), 'succeeded');
+    const partial = toldBy(d);
+    assert.equal(await d.ask(await d.thread(), rest), 'succeeded');
+    assert.deepEqual(counts(), before, [partial, toldBy(d)].join(' '));
+    assert.match(partial, /same rows.*same number/);
+    assert.match(toldBy(d), /same rows.*same number|again: "dce_/);
+    d.later(60_000);
+    const full = order === BOTH ? REVERSED : order;
+    assert.equal(await d.ask(await d.thread(), `${full} Repeat ${edit}`), 'succeeded');
+    assert.deepEqual(counts(), [2, order === PAIR ? 4 : 2, order === BOTH ? 2 : 0], toldBy(d));
   });
 
 test('online.repeat: naming just the last of two recovered appends cannot repeat both', async (t) => {

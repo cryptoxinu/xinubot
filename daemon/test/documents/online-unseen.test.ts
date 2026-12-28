@@ -208,7 +208,7 @@ for (const point of ['online_copy_taken', 'online_copy_ended'])
 const tagIn = (result: string): string =>
   /"tag":"([0-9a-f]{64})"/.exec(result.replaceAll('\\', ''))?.[1] ?? assert.fail(result);
 
-for (const kind of ['cells', 'text'])
+for (const kind of ['cells', 'text', 'renamed', 'hidden', 'kind'])
   test(`online.repeat: the immediate answer names the limit when the copy differs in its ${kind}`, async (t) => {
     const web = await startFixtureWeb(t);
     const world = oneDriveWorld(web);
@@ -216,18 +216,30 @@ for (const kind of ['cells', 'text'])
       ...{ id: 'letter', name: 'Letter.docx', body: makeWord({ body: para(run('The rent is 900.')) }) },
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     };
-    const original = world.one.add(kind === 'cells' ? BOOK : letter);
-    world.one.marks = (f) => void (f.body = original.body);
+    const isBook = kind !== 'text';
+    const original = world.one.add(isBook ? BOOK : letter);
+    // The service changes only the sheet list. Even the new price is exactly as sent.
+    const rows = [
+      ['Item', 'Price'],
+      ['Tea', 5],
+      ['Bread', 6],
+    ];
+    world.one.marks = (f) => {
+      if (kind === 'renamed') f.body = oneSheet(rows, { name: 'Spring' });
+      else if (kind === 'hidden') f.body = oneSheet(rows, { state: 'hidden' });
+      else if (kind === 'kind') f.body = letter.body;
+      else f.body = original.body;
+    };
     const source = { fileId: original.id };
     const script = (seen: Seen): Turn => {
       const [read, edit] = resultsIn(seen);
       if (read === undefined)
-        return kind === 'cells'
+        return isBook
           ? calls('sheet', { op: 'describe', source })
           : calls('doc', { op: 'read', source, part: 'outline' });
       if (edit !== undefined) return says('I checked the copy.');
       const args = { op: 'edit', source, baseTag: tagIn(read) };
-      return kind === 'cells'
+      return isBook
         ? calls('sheet', { ...args, changes: [set(['B2', { n: '5' }])] })
         : calls('doc', { ...args, edits: [{ find: '900', replace: '950' }] });
     };
@@ -242,11 +254,19 @@ for (const kind of ['cells', 'text'])
     assert.equal(await d.ask(await d.thread(), 'Make a changed copy.'), 'succeeded');
     const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
     assert.match(reply, /"state":"partial"/);
-    assert.match(
-      reply,
-      kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
-    );
-    assert.match(reply, /Nobody has compared the rest/);
+    if (kind === 'cells' || kind === 'text') {
+      assert.match(
+        reply,
+        kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
+      );
+      assert.match(reply, /Nobody has compared the rest/);
+    } else {
+      assert.match(reply, kind === 'kind' ? /file types differ/ : /sheet names, order or visibility differ/);
+      assert.match(reply, /No cells were compared/);
+      assert.doesNotMatch(reply, /cells alone were compared/);
+      const [row] = d.rows("SELECT online ->> '$.compared' AS scope FROM doc_edits");
+      assert.equal(row?.['scope'], kind === 'kind' ? 'kind' : 'sheets');
+    }
     assert.doesNotMatch(reply, /each value and formula is there|That is the same/);
   });
 
