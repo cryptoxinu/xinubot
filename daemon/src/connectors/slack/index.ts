@@ -238,7 +238,12 @@ export class SlackConnector {
     return { all, isWhole };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
-  async byId(c: Credentials, a: Account, ids: readonly string[]): Promise<Conversation[]> {
+  async byId(
+    c: Credentials,
+    a: Account,
+    ids: readonly string[],
+    refused?: Set<string>,
+  ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     for (const id of new Set(ids)) {
       try {
@@ -246,6 +251,7 @@ export class SlackConnector {
         if (of.isMember && !of.isArchived) found.push(of);
       } catch (e) {
         if (!(e instanceof XinuError && ['not_found', 'policy_blocked'].includes(e.code))) throw e;
+        if (e.code === 'policy_blocked') refused?.add(id);
       }
     }
     return found;

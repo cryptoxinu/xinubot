@@ -191,6 +191,13 @@ export class SlackSource implements TriggerSource<ByMessage> {
       a,
       async (c) => {
         const wanted = await this.#wanted(c, a, filter);
+        // A refusal to describe the named conversation says nothing about whether the owner left.
+        if (wanted.refused !== undefined) {
+          refused.add(wanted.refused);
+          places[wanted.refused] ??= known.began;
+          Object.assign(looked, known.looked);
+          return;
+        }
         const { all } = wanted;
         incomplete = wanted.incomplete;
         // Of one that has come since then nothing was missed before now.
@@ -363,12 +370,15 @@ export class SlackSource implements TriggerSource<ByMessage> {
     c: Credentials,
     a: Account,
     filter: MessageFilter,
-  ): Promise<{ all: Conversation[]; incomplete: boolean; joined: Set<string> }> {
+  ): Promise<{ all: Conversation[]; incomplete: boolean; joined: Set<string>; refused?: string }> {
     const { slack, store } = this.#p;
     const channels = filter.filter((e) => e.field === 'channel');
     const id = channels.find((e) => e.op === 'equals' && isConversation(e.value.trim()))?.value.trim();
+    const refused = new Set<string>();
     const { all, isWhole } =
-      id === undefined ? await slack.joined(c, a) : { all: await slack.byId(c, a, [id]), isWhole: true };
+      id === undefined
+        ? await slack.joined(c, a)
+        : { all: await slack.byId(c, a, [id], refused), isWhole: true };
     const named = await slack.named(c, a, all);
     const wanted = store().readTx((r) => {
       const now = findRow(r, a.id) ?? a;
@@ -376,7 +386,12 @@ export class SlackSource implements TriggerSource<ByMessage> {
         .filter((of) => accessOf(r, now, of.id) !== 'none' && channels.every((e) => isNamed(e, of)))
         .toSorted((x, y) => Number(y.kind.endsWith('dm')) - Number(x.kind.endsWith('dm')));
     });
-    return { all: wanted, incomplete: !isWhole, joined: new Set(all.map((of) => of.id)) };
+    return {
+      all: wanted,
+      incomplete: !isWhole,
+      joined: new Set(all.map((of) => of.id)),
+      ...(id !== undefined && refused.has(id) ? { refused: id } : {}),
+    };
   }
   #itemOf(r: Reader, a: Account, of: Conversation, m: Read): NewItem {
     const facts: MessageFacts = {
