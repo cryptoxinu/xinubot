@@ -279,6 +279,33 @@ for (const change of ['narrowed', 'revoked'] as const) {
   });
 }
 
+test('notes.socket_answered: the other socket takes only the next question', async (t) => {
+  const { x, hold } = await heldMac(t);
+  const { socket, waiting, sent } = await hold();
+  await x.mac.device.resume();
+  const ask = () =>
+    x.d.host.port('ownerNotes').ask({
+      mac: x.mac.device.id,
+      question: { what: 'look' },
+      signal: new AbortController().signal,
+    });
+
+  const first = ask();
+  const askId = await waiting();
+  const reply = await first;
+  assert.ok(typeof reply === 'object');
+  assert.equal(reply.askId, askId);
+  socket.take();
+  assert.equal(sent(), 0, 'the other socket must not repeat an answered question');
+
+  const next = await ask();
+  assert.ok(typeof next === 'object');
+  assert.notEqual(next.askId, askId);
+  assert.equal(sent(), 1);
+  assert.equal(socket.closed, null);
+  assert.deepEqual(x.mac.asked.map((q) => q.askId), [askId, next.askId]);
+});
+
 for (const end of ['stopped', 'late'] as const) {
   test(`notes.socket_${end}: a finished question stays off the socket`, async (t) => {
     const { x, hold } = await heldMac(t);
