@@ -174,6 +174,9 @@ test('access.words: every item that the owner can sign is said in a sentence', a
       [
         ['undo_seconds', 0],
         ['undo_seconds', 20],
+        ['send.replies_per_day', 0],
+        ['send.replies_per_day', 5],
+        ['send.replies_per_day', null],
         ['mac_approval_on_host', 'allow'],
         ['mac_approval_on_host', null],
         ['mac:licence_confirmed', { at: 1, text: 'You run one copy of macOS.' }],

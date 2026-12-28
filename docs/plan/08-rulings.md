@@ -10509,3 +10509,17 @@ until the desk has seen it work with a real account.
 6. **A first look tells once,** in one card with numbers and the most important things, however much it finds.
 
 *Tests:* `finds.*`, `finders.*`, `lang.*`.
+
+**R-667. The wait before a bot's own message (L42d).** Amends R-107 and R-164.
+
+1. **The run waits, the message does not.** Nothing is given to a service before the undo time is over. A run that ends, a
+   pause or a restart in that time sends nothing.
+2. **After the wait everything is asked again:** the rules, the permission, the pause, the audience and the text. What
+   changed meanwhile wins.
+3. **Undo is a no to this message.** It is a draft again, and from then on only the owner sends it.
+4. **The number of a day counts what goes by rules alone.** A signed permission has limits of its own and is not counted
+   against it. Lowering the number needs no signature, raising it does.
+5. **"Done for you" shows what happened, not what was planned,** with the reason in words, and says so when nobody knows
+   whether a message went.
+
+*Tests:* part of ST-94, `reply.*`, `activity.one_list`.

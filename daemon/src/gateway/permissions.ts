@@ -155,6 +155,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /attention/held': 'read',
   'POST /attention/less': 'write',
   'GET /finds': 'read',
+  'GET /activity': 'read',
   'POST /finds/{id}/state': 'write',
   'GET /accounts': 'read',
   'POST /accounts': 'write',

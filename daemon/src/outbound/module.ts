@@ -6,12 +6,15 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFloor, registerGrantLimit } from '../policy/index.ts';
 import { mount } from '../routes.ts';
+import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerDraftAnswer, registerSendIfAllowed, registerSettling } from '../voices/ports.ts';
+import { mountActivity, morningLine } from './activity.ts';
 import { sendEffect } from './effect.ts';
 import { SEND } from './facts.ts';
 import { floorsOfSend } from './floors.ts';
 import { HandoffBook, type Handoffs } from './handoff.ts';
 import { prepareRoute } from './prepare.ts';
+import { UndoTime } from './release.ts';
 import { repairDrafts } from './repair.ts';
 import { type ReplyDrafts, startReplyDraft } from './reply-draft.ts';
 import { heldToDraft, sendIfAllowedBy } from './send-if-allowed.ts';
@@ -69,7 +72,11 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   const effect = sendEffect({ store, drafts, policy });
   const voices = () => h.port('voices');
   registerEffect(heldToDraft(effect, { store, clock, drafts, voices }));
-  onActionState(SEND.tool, SEND.operation, (t, a) => follow.follow(t, a));
+  const undoTime = new UndoTime({ store, clock });
+  onActionState(SEND.tool, SEND.operation, (t, a) => {
+    undoTime.moved(t, a);
+    follow.follow(t, a);
+  });
   h.extend('drafts', (d) => {
     d.onChange((t, draft, change) => {
       follow.changing(t, draft, change);
@@ -83,6 +90,10 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     floorsOfSend((account, handle) => contacts().isFirstContact(account, handle, [])),
   );
   mount('POST /drafts/{id}/prepare', prepareRoute({ store, clock, log, drafts, policy, effects, voices }));
+  mountActivity({ clock, drafts });
+  registerBriefSection('Done for you', (space, _, since) =>
+    Promise.try(() => ({ items: store().readTx((r) => morningLine(r, space, since)), accounts: [] })),
+  );
   const taps = sendTaps({
     store,
     log,
@@ -100,7 +111,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
   registerSendIfAllowed(
-    sendIfAllowedBy({ store, clock, log, drafts, policy, effects, states, effect, voices }),
+    sendIfAllowedBy({ store, clock, log, drafts, policy, effects, states, effect, voices, undoTime }),
   );
   h.provide('handoffs', handoffs);
   h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });

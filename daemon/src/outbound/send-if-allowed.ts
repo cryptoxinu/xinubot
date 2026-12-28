@@ -26,6 +26,7 @@ import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { accountRow, bytesIn, draftOfAction } from './effect.ts';
 import { factsOf } from './facts.ts';
+import type { UndoTime } from './release.ts';
 import { refusalOf, waysOf } from './senders.ts';
 import { heldBack } from './words.ts';
 
@@ -43,6 +44,7 @@ export interface SendIfParts {
   effects: () => Pick<Effects, 'freeze' | 'insert' | 'dispatch'>;
   states: () => ActionStates;
   effect: EffectSpec;
+  undoTime: Pick<UndoTime, 'over'>;
 }
 
 /** The draft as it was before anything was asked outside, and all that may not have moved since (R-128). */
@@ -251,11 +253,11 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       const { id } = o.effects().insert(t, frozen);
       o.drafts().save(t, { ...d, state: 'prepared', actionId: id });
       const who = decision.grantId === undefined ? 'policy' : (`grant:${decision.grantId}` as const);
-      o.states().approve(t, id, who, { run, runId: by.runId });
+      o.states().approve(t, id, who, { run, runId: by.runId }, true);
       return { id };
     });
     if (made === null) return MOVED;
-    return 'id' in made ? out(made.id) : made;
+    return 'id' in made ? out(made.id, by.signal) : made;
   }
 
   /** The draft as it is now. Throws when the owner, or anybody else, has done something to it since. */
@@ -335,9 +337,20 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
     });
   }
 
-  /** Under the lease of the run, with no time to undo it: nobody is asked, so nobody waits for one. */
-  async function out(actionId: string): Promise<Came> {
+  /** Under the lease of the run, once the undo time is over. The run waits for it, so what it says of it is so. */
+  async function out(actionId: string, signal: AbortSignal): Promise<Came> {
     const { effect } = o;
+    await o.undoTime.over(actionId, signal);
+    const kept = o.store().tx((t): Came | null => {
+      const a = readAction(t, actionId);
+      if (a.stateReason === 'undone') return { came: not('needs_approval', 'the owner has taken it back') };
+      if (a.state !== 'approved') return { came: stands(a) };
+      if (!signal.aborted) return null;
+      // Whoever has the run after this knows nothing of it.
+      o.states().supersede(t, actionId, 'run_ended');
+      return STOPPED;
+    });
+    if (kept !== null) return kept;
     try {
       const a = await o.effects().dispatch(actionId, (key, signal, a, payload) => {
         if (effect.run === undefined) throw new XinuError('unsupported', 'nothing sends this');

@@ -41,14 +41,19 @@ export class StoredActionStates implements ActionStates {
     this.#announce(t, a, null);
   }
 
-  approve(t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen): void {
+  approve(
+    ...[t, id, by, gen, waits = false]: [
+      ...[t: Tx, id: string, by: 'policy' | `grant:${string}` | `approval:${string}`, gen: Gen],
+      waits?: boolean,
+    ]
+  ): void {
     FAULT: fault('before_approve_commit');
     const a = readAction(t, id);
     const signed = by.startsWith('approval:');
     if (!signed && a.decision.answer !== 'allow')
       throw new XinuError('needs_approval', 'the policy did not allow this action');
     const undo =
-      signed && sentByEngine(a) && !isPaused(t)
+      (signed || waits) && sentByEngine(a) && !isPaused(t)
         ? { undo_until: this.#e.clock.now() + undoSeconds(t) * 1000 }
         : {};
     this.#move(t, id, ['proposed'], 'approved', { gen, set: { authorised_by: by, ...undo } });

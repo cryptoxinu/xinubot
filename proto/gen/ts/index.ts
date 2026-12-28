@@ -6244,6 +6244,29 @@ export interface AlarmsAnswer {
   alarms: AlarmView[];
 }
 
+export interface ActivityQuery {
+  days?: number;
+}
+
+/** Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called. */
+export interface ActivityRow {
+  actionId: ActionId;
+  title: string;
+  text?: string;
+  why: string;
+  state: "waiting" | "sent" | "confirmed" | "unknown";
+  at: Millis;
+  undoUntil?: Millis;
+  threadId: ThreadId;
+  cardId?: CardId;
+  bot: Slug;
+  space: Slug;
+}
+
+export interface ActivityAnswer {
+  rows: ActivityRow[];
+}
+
 export interface HeldBackQuery {
   days?: number;
 }
@@ -6310,9 +6333,9 @@ export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "dra
 
 export type TodayMore = "not_right" | "less" | "open_source";
 
-/** What a row stands for. inbox and held_back are screens. */
+/** What a row stands for. inbox, held_back and activity are screens. */
 export interface TodayPlace {
-  screen?: "inbox" | "held_back";
+  screen?: "inbox" | "held_back" | "activity";
   threadId?: ThreadId;
   cardId?: CardId;
   itemId?: string;
@@ -9271,6 +9294,7 @@ export const ROUTES = {
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /activity": {"method":"GET","path":"/activity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /finds": {"method":"GET","path":"/finds","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /finds/{id}/state": {"method":"POST","path":"/finds/{id}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

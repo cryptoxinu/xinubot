@@ -4196,6 +4196,38 @@
         "alarms": { "type": "array", "items": { "$ref": "#/$defs/AlarmView" } }
       }
     },
+    "ActivityQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 30 } }
+    },
+    "ActivityRow": {
+      "description": "Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actionId", "title", "why", "state", "at", "threadId", "bot", "space"],
+      "properties": {
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "text": { "type": "string", "maxLength": 600 },
+        "why": { "type": "string", "maxLength": 200 },
+        "state": { "type": "string", "enum": ["waiting", "sent", "confirmed", "unknown"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "undoUntil": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
+    "ActivityAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/ActivityRow" }, "maxItems": 200 }
+      }
+    },
     "HeldBackQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -4311,11 +4343,11 @@
     },
     "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
     "TodayPlace": {
-      "description": "What a row stands for. inbox and held_back are screens.",
+      "description": "What a row stands for. inbox, held_back and activity are screens.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "screen": { "type": "string", "enum": ["inbox", "held_back", "activity"] },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "itemId": { "type": "string", "maxLength": 400 },
@@ -7063,6 +7095,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/AttentionLessRequest" },
       "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
+    "GET /activity": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ActivityQuery" },
+      "response": { "$ref": "#/$defs/ActivityAnswer" }
     },
     "GET /finds": {
       "auth": "device",

@@ -9,6 +9,7 @@ import type { Reminders } from '../scheduler/reminders.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { cardRecord, cardWaits } from '../store/index.ts';
 import { heldBack } from './held.ts';
+import { doneTodayWords } from '../outbound/activity.ts';
 import { asToday, registeredRows } from './today-parts.ts';
 
 /** The item that stands for a card which is no list, as the morning card names it. */
@@ -136,7 +137,7 @@ const threadOf = (r: Reader, cardId: string): string | null => {
 const spaceOf = ({ section }: DigestItem): string =>
   SPACES.find((space) => section?.startsWith(`${SPACE_NAMES[space] ?? space} · `) === true) ?? 'personal';
 
-/** One line for the work that was done today without being asked for (R-156, point 6). */
+/** One line for the work that was done today without being asked for (R-156, point 6), and one for what went outside. */
 function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibility): TodayRow[] {
   const n = r
     .prepare(
@@ -145,9 +146,19 @@ function doneToday(r: Reader, day: { from: number; to: number }, seen: Visibilit
     )
     .all([day.from, day.to])
     .filter((x) => typeof x['thread_id'] !== 'string' || seen.thread(x['thread_id'])).length;
-  if (n === 0) return [];
   const title = `${n === 1 ? 'One piece of work was' : `${n} pieces of work were`} done by itself today`;
-  return [{ id: 'done', kind: 'done', title, actions: [], more: [] }];
+  const acts = doneTodayWords(r, day, seen);
+  return [
+    ...(n === 0 ? [] : [{ id: 'done', kind: 'done', title, actions: [], more: [] }]),
+    ...(acts === null
+      ? []
+      : [
+          {
+            ...{ id: 'activity', kind: 'done', title: acts, actions: ['open' as const], more: [] },
+            on: { screen: 'activity' as const },
+          },
+        ]),
+  ];
 }
 /** The last line: how much made no sound, with the list behind it (R-441). */
 function heldToday(r: Reader, day: { from: number }, { now, seen }: TodayInput): TodayRow[] {

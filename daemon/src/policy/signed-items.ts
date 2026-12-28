@@ -12,11 +12,14 @@ import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
 import { SIGNS_RULES, type SignedBody, revisionOf, untoldBefore } from './earlier.ts';
 import {
+  DEFAULT_REPLIES,
   DEFAULT_UNDO_SECONDS,
   FIRST_BOT,
   type HostRule,
+  MAX_REPLIES,
   MAX_UNDO_SECONDS,
   NAMED_LIMIT,
+  REPLIES_PER_DAY,
   closedValue,
   heardFrom,
   hostRule,
@@ -27,7 +30,7 @@ import {
 } from './host-view.ts';
 import { isOff, narrower } from './narrower.ts';
 
-export { DEFAULT_UNDO_SECONDS, FIRST_BOT, MAX_UNDO_SECONDS };
+export { DEFAULT_REPLIES, DEFAULT_UNDO_SECONDS, FIRST_BOT, MAX_REPLIES, MAX_UNDO_SECONDS, REPLIES_PER_DAY };
 
 /** Accepted risk 20: the item by which a key of the Mac that runs Xinu Host counts (rule 28). */
 export const HOST_APPROVAL = 'mac_approval_on_host';
@@ -361,6 +364,15 @@ export function undoSeconds(r: Reader): number {
   return item?.trust === 'in_force' ? set : Math.max(set, DEFAULT_UNDO_SECONDS);
 }
 
+/** How many messages of a day go by the rules alone. A number that the owner did not sign can only be lower than the usual one. */
+export function repliesPerDay(r: Reader): number {
+  const item = findItem(r, 'thing_setting', REPLIES_PER_DAY);
+  const set = item?.value;
+  if (item === null) return DEFAULT_REPLIES;
+  if (typeof set !== 'number' || !Number.isInteger(set) || set < 0 || set > MAX_REPLIES) return 0;
+  return item.trust === 'in_force' ? set : Math.min(set, DEFAULT_REPLIES);
+}
+
 export interface ItemInForce extends Checked {
   id: string;
   kind: string;
@@ -425,6 +437,7 @@ function counting({
   if (trust === 'old') return closedValue(kind, key);
   if (kind === 'thing_setting') {
     if (key === 'undo_seconds') return Math.max(Number(value) || 0, DEFAULT_UNDO_SECONDS);
+    if (key === REPLIES_PER_DAY) return Math.min(Number(value) || 0, DEFAULT_REPLIES);
     if (isAccessKey(key) || SEND_KEY.test(key)) return countingAccess(key, value, trust);
     // "This Mac only" switched off by nobody is still on.
     if (value === false) return true;
@@ -461,6 +474,7 @@ export function isBroken(r: Reader, { kind, key, value, trust, waits }: ItemInFo
     case 'thing_setting':
       // A block or a question only takes away, and so does a longer time to undo.
       if (key === 'undo_seconds') return typeof value === 'number' && value < DEFAULT_UNDO_SECONDS;
+      if (key === REPLIES_PER_DAY) return typeof value === 'number' && value > DEFAULT_REPLIES;
       if (isAccessKey(key) || SEND_KEY.test(key)) return isWideAccess(value);
       return value === 'allow' || value === false;
     case 'bot_permission':

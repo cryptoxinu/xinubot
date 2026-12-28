@@ -4,6 +4,7 @@ import type { DraftCard, JsonObject } from '@xinu/proto';
 import { DANA, LEE } from '../support/fake-slack/index.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { ownTexts } from '../support/own-texts.ts';
+import { pastUndo, signsShortUndo } from '../support/past-undo.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type Shown, type SlackDaemon, WROTE, call, says, slackDaemon } from '../support/slack-daemon.ts';
 import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
@@ -100,7 +101,7 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
   // -- The owner signs for this conversation: the same draft goes, in its thread, and nobody is asked.
   await allow();
   x.next.push(sends({ ...where, replaces: { draftId: first.draftId, rev: first.rev } }), says('It is out.'));
-  assert.equal(await d.ask(chat, 'Now you may.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(await pastUndo(d, d.ask(chat, 'Now you may.')), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual(texts(), [WROTE]);
   assert.equal(there.posted[1]?.post.thread, (where['thread'] as { ts: string }).ts);
   assert.equal(x.now(first).state, 'sent');
@@ -115,7 +116,7 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
   const car = asked('And the car?');
   there.thenSays.push({ stall: 'cut' });
   x.next.push(sends(car), sends(car));
-  assert.equal(await d.ask(chat, 'Answer that too.'), 'needs_owner', whyHere(x));
+  assert.equal(await pastUndo(d, d.ask(chat, 'Answer that too.')), 'needs_owner', whyHere(x));
   assert.deepEqual(texts(), [WROTE, 'The car stands behind the old house.'], whyHere(x));
 
   // -- A call of everybody is asked about each time.
@@ -156,6 +157,8 @@ test('slack.post_once: killed when a post that was allowed has just gone, the ne
   await allow();
   x.next.push(sends({ ...where, replaces: { draftId, rev } }));
 
+  // The next program has a clock of its own, on which the undo time really passes.
+  await signsShortUndo(d.phone);
   const start = await programsOf(x);
   const running = await start('after_effect_call');
   const { runId } = (await d.phone.send(chat, 'Now you may.')) as { runId: string };

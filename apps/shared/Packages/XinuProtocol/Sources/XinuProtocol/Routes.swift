@@ -7708,6 +7708,78 @@ public struct AlarmsAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct ActivityQuery: Codable, Sendable, Equatable {
+  public var days: Int?
+
+  public init(days: Int? = nil) {
+    self.days = days
+  }
+}
+
+/// Something a bot did outside without a tap. waiting: it goes at undoUntil, and the answer undo on the card with this actionId takes it back. sent: it is out, and nobody has confirmed it yet. unknown: nobody could find out. text: what was sent, or what the thing is called.
+public struct ActivityRow: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var title: String
+  public var text: String?
+  public var why: String
+  public var state: State
+  public var at: Millis
+  public var undoUntil: Millis?
+  public var threadId: ThreadId
+  public var cardId: CardId?
+  public var bot: Slug
+  public var space: Slug
+
+  public init(actionId: ActionId, title: String, text: String? = nil, why: String, state: State, at: Millis, undoUntil: Millis? = nil, threadId: ThreadId, cardId: CardId? = nil, bot: Slug, space: Slug) {
+    self.actionId = actionId
+    self.title = title
+    self.text = text
+    self.why = why
+    self.state = state
+    self.at = at
+    self.undoUntil = undoUntil
+    self.threadId = threadId
+    self.cardId = cardId
+    self.bot = bot
+    self.space = space
+  }
+
+  public enum State: OpenEnum {
+    case waiting
+    case sent
+    case confirmed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .sent, .confirmed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "sent": self = .sent
+      case "confirmed": self = .confirmed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .sent: "sent"
+      case .confirmed: "confirmed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ActivityAnswer: Codable, Sendable, Equatable {
+  public var rows: [ActivityRow]
+
+  public init(rows: [ActivityRow]) {
+    self.rows = rows
+  }
+}
+
 public struct HeldBackQuery: Codable, Sendable, Equatable {
   public var days: Int?
 
@@ -8021,7 +8093,7 @@ public enum TodayMore: OpenEnum {
   }
 }
 
-/// What a row stands for. inbox and held_back are screens.
+/// What a row stands for. inbox, held_back and activity are screens.
 public struct TodayPlace: Codable, Sendable, Equatable {
   public var screen: Screen?
   public var threadId: ThreadId?
@@ -8046,14 +8118,16 @@ public struct TodayPlace: Codable, Sendable, Equatable {
   public enum Screen: OpenEnum {
     case inbox
     case heldBack
+    case activity
     case unknown(String)
 
-    public static let known: [Self] = [.inbox, .heldBack]
+    public static let known: [Self] = [.inbox, .heldBack, .activity]
 
     public init(rawValue: String) {
       switch rawValue {
       case "inbox": self = .inbox
       case "held_back": self = .heldBack
+      case "activity": self = .activity
       default: self = .unknown(rawValue)
       }
     }
@@ -8062,6 +8136,7 @@ public struct TodayPlace: Codable, Sendable, Equatable {
       switch self {
       case .inbox: "inbox"
       case .heldBack: "held_back"
+      case .activity: "activity"
       case .unknown(let value): value
       }
     }
@@ -12164,6 +12239,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/activity", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/finds", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/finds/{id}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),

@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { ActivityRow, DraftCard, Json } from '@xinu/proto';
+import { morningLine } from '../../src/outbound/activity.ts';
+import { REPLIES_PER_DAY } from '../../src/policy/signed-items.ts';
+import { routes } from '../../src/routes.ts';
+import type { Draft } from '../../src/voices/types.ts';
+import { rest } from '../support/engine-start.ts';
+import {
+  HOUR,
+  IF_ALLOWED,
+  account,
+  again,
+  answer,
+  codeOf,
+  everything,
+  signed,
+  uses,
+  waiting,
+  withThread,
+} from '../support/if-allowed.ts';
+import {
+  OTHER,
+  type OutboundTest,
+  UNDO_MS,
+  WORDS,
+  outboundStart,
+  toMira,
+} from '../support/outbound-start.ts';
+import { putItem } from '../support/signer.ts';
+import { DEVICE } from '../support/temp-store.ts';
+
+/** "Done for you", as a device reads it. */
+const list = (x: OutboundTest, deviceId = DEVICE): ActivityRow[] => {
+  const c = { deviceId, kind: 'phone', epoch: 1 } as const;
+  const input = { params: {}, query: {}, body: null };
+  const said = x.tx((t) => routes.get('GET /activity')?.handle(t, input as never, c, undefined));
+  return (said as unknown as { response: { rows: ActivityRow[] } }).response.rows;
+};
+
+interface Waits {
+  x: OutboundTest;
+  d: () => Draft;
+  /** Its card, as the owner sees it. */
+  card: () => DraftCard;
+  over: Promise<unknown>;
+}
+/** A bot sends by itself, and its undo time has just begun. */
+async function waits(x: OutboundTest, begin: () => Promise<Draft>): Promise<Waits> {
+  x.staysInUndo = true;
+  const over = begin().catch(() => undefined);
+  for (let i = 0; i < 400 && x.count("SELECT count(*) AS n FROM actions WHERE state = 'approved'") === 0; i++)
+    await rest(1);
+  const d = (): Draft => x.drafts().at(-1) ?? assert.fail('there is no draft');
+  assert.equal(d().state, 'prepared', x.f.lines.slice(-4).join(''));
+  return { x, d, card: () => x.card(d()).body, over };
+}
+async function byGrant(t: TestContext): Promise<Waits> {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  return waits(x, () => x.mail(IF_ALLOWED));
+}
+const passes = async (x: OutboundTest, ms = UNDO_MS): Promise<void> => {
+  await x.wait(ms);
+  await rest();
+};
+/** It is the owner's again: nothing went, and nothing goes later. */
+async function stays({ x, d }: Waits): Promise<void> {
+  await passes(x, HOUR);
+  assert.deepEqual([d().state, d().actionId, x.service.done.length, uses(x)], ['open', null, 0, 0]);
+  assert.deepEqual(list(x), [], 'nothing was done');
+}
+
+test('reply.release: what a bot sends by itself waits the undo time, stands in the list at once, and goes once', async (t) => {
+  const w = await byGrant(t);
+  const { x, d, card } = w;
+  const until = x.clock.now() + UNDO_MS;
+  assert.deepEqual([card().state, card().undoUntil, card().held], ['prepared', until, undefined]);
+  const [row, ...more] = list(x);
+  assert.equal(more.length, 0);
+  assert.deepEqual([row?.state, row?.undoUntil, row?.cardId], ['waiting', until, d().cardId]);
+  assert.match(row?.title ?? '', /^Mail to .*mira/i);
+  assert.ok(row?.text?.includes(WORDS));
+  assert.match(row.why, /signed/);
+
+  await passes(x, UNDO_MS - 1);
+  assert.equal(x.service.done.length, 0, 'not a moment before');
+  await passes(x, 1);
+  await w.over;
+  assert.deepEqual([d().state, x.service.done.length, uses(x)], ['sent', 1, 1]);
+  const [gone] = list(x);
+  assert.deepEqual([gone?.state, gone?.undoUntil], ['confirmed', undefined]);
+  await passes(x, HOUR);
+  assert.equal(x.service.done.length, 1);
+});
+
+test('reply.undo: taken back it is the draft of the owner, and no bot sends it any more', async (t) => {
+  const w = await byGrant(t);
+  const { x, d, card } = w;
+  await x.tap(d(), { action: 'undo', actionId: card().actionId ?? '' });
+  await rest();
+  assert.deepEqual(waiting(x, d()), ['needs_owner', 'draft_review']);
+  assert.deepEqual([card().state, card().undoUntil], ['open', undefined]);
+  await stays(w);
+  assert.equal(codeOf(await again(x, d())), 'needs_approval');
+  await stays(w);
+  // The owner's own Send works as ever.
+  await x.send(d());
+  assert.deepEqual([d().state, x.service.done.length], ['sent', 1]);
+});
+
+const MEANWHILE: [what: string, happens: (w: Waits) => void][] = [
+  [
+    'its permission is taken back',
+    ({ x }) => x.tx((t) => t.prepare("UPDATE grants SET state = 'revoked'").run([])),
+  ],
+  ['its account is paused', ({ x }) => account(x, 'paused = 1')],
+  ['its account belongs to somebody else', ({ x }) => account(x, 'binding = binding + 1')],
+];
+for (const [what, happens] of MEANWHILE)
+  test(`reply.changed: when ${what} in the undo time it does not go`, async (t) => {
+    const w = await byGrant(t);
+    happens(w);
+    await stays(w);
+  });
+
+for (const [who, from] of [
+  ['the other side writes again', 'mira@holt.example'],
+  ['the owner has answered', null],
+] as const)
+  test(`reply.changed: when ${who} in the undo time it does not go`, async (t) => {
+    const { x, thread, talk } = await withThread(t);
+    const w = await waits(x, () => answer(x, thread));
+    talk.messages.push({
+      ...{ id: 'm2', from, at: x.clock.now() + 1, text: 'Never mind, it is here.' },
+    });
+    await stays(w);
+  });
+
+test('reply.kill: after a kill in the undo time it is an ordinary draft', async (t) => {
+  const w = await byGrant(t);
+  await w.x.crash();
+  await rest();
+  await stays(w);
+});
+
+test('reply.pause: a pause of everything takes it back, and going on sends nothing', async (t) => {
+  const w = await byGrant(t);
+  const { x } = w;
+  await x.e.pause('owner');
+  await passes(x);
+  assert.equal(x.service.done.length, 0);
+  x.e.resume('owner');
+  await stays(w);
+});
+
+test('reply.at_once: with no undo time it goes at once', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  signed(x, 'thing_setting', 'undo_seconds', 0);
+  x.staysInUndo = true;
+  const d = await x.mail(IF_ALLOWED);
+  assert.deepEqual([x.now(d).state, x.service.done.length], ['sent', 1]);
+});
+
+const NEWS = [
+  'The kitchen is ready, so you can bring the boxes in tomorrow.',
+  'Nobody has found the second key yet, so we look for it again today.',
+  'Please leave the garden gate open, because the wood comes early.',
+];
+const says = async (x: OutboundTest, n: number): Promise<Draft> => {
+  const text = NEWS[n] ?? assert.fail('there are no more');
+  x.writes(text);
+  return x.now(await x.draft({ ...IF_ALLOWED, brief: text }));
+};
+const putAway = async (x: OutboundTest, d: Draft): Promise<void> => {
+  await x.tap(d, { action: 'discard', rev: d.rev });
+  await rest();
+};
+test('reply.count: by the rules alone so many go in a day and the next one says why it stays; tomorrow counts anew', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 1);
+  assert.equal((await says(x, 0)).state, 'sent');
+  const second = await says(x, 1);
+  assert.equal(second.state, 'open');
+  assert.match(
+    x.card(second).body.notSent ?? '',
+    /By your rules no more messages go out today without being shown to you/,
+  );
+  assert.equal(x.service.done.length, 1);
+  await putAway(x, second);
+  await x.wait(25 * HOUR);
+  const third = await says(x, 2);
+  assert.equal(third.state, 'sent', JSON.stringify(x.card(third).body));
+});
+test('reply.changed: a number that the owner lowers in the undo time counts for what waits', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  const w = await waits(x, () => x.mail(IF_ALLOWED));
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 0);
+  await passes(x, HOUR);
+  assert.deepEqual([w.d().state === 'sent', x.service.done.length], [false, 0]);
+});
+test('reply.off: zero shows every one first, and what the owner signed for by itself goes on', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  signed(x, 'thing_setting', REPLIES_PER_DAY, 0);
+  const d = await says(x, 0);
+  assert.equal(d.state, 'open');
+  assert.match(
+    x.card(d).body.notSent ?? '',
+    /By your rules no more messages go out today without being shown to you/,
+  );
+  await putAway(x, d);
+  x.grants(toMira);
+  const next = await says(x, 1);
+  assert.equal(next.state, 'sent', JSON.stringify(x.card(next).body));
+});
+test('reply.count: a number that the owner did not sign lets no more go than the usual one, and nonsense none', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  const planted = (value: Json): void =>
+    x.tx((tx) => {
+      tx.prepare("DELETE FROM policy_items WHERE key = 'send.replies_per_day'").run([]);
+      putItem(tx, { kind: 'thing_setting', key: REPLIES_PER_DAY, value, signature: null, at: x.clock.now() });
+    });
+  planted('many');
+  const none = await says(x, 0);
+  assert.equal(none.state, 'open');
+  await putAway(x, none);
+  planted(200);
+  assert.equal((await says(x, 1)).state, 'sent');
+});
+
+test('activity.one_list: only what a device may see, and nothing private on the morning card', async (t) => {
+  const w = await byGrant(t);
+  const { x, d } = w;
+  await passes(x);
+  await w.over;
+  const line = (): string[] => x.store.readTx((r) => morningLine(r, 'work', 0).map((i) => i.title));
+  assert.equal(list(x, OTHER).length, 1);
+  assert.deepEqual(line(), ['One thing was done for you without asking']);
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([DEVICE, d().threadId]));
+  assert.deepEqual([list(x).length, list(x, OTHER).length, line()], [1, 0, []]);
+});
+test('activity.one_list: what the owner sent with a tap is not in it', async (t) => {
+  const x = await outboundStart(t);
+  await x.send(await x.mail());
+  assert.equal(x.service.done.length, 1);
+  assert.deepEqual(list(x), []);
+});
