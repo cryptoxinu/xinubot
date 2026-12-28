@@ -1,5 +1,5 @@
-import type { Json, XLookedAnswer, XLookedRequest } from '@xinu/proto';
-import { noticeThread, putNotice } from '../../engine/health.ts';
+import type { DraftCard, Json, NoticeCard, XLookedAnswer, XLookedRequest } from '@xinu/proto';
+import { putNotice } from '../../engine/health.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -8,6 +8,7 @@ import type { RouteInput } from '../../routes.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { TransientHandler } from '../../gateway/ports.ts';
 import type { Drafts } from '../../voices/drafts.ts';
+import { without } from '../../voices/without.ts';
 import type { Payer } from './meter.ts';
 import { X, type XConnector, whoOf, xRow } from './index.ts';
 
@@ -69,17 +70,45 @@ export function askInBrowser(t: Tx): void {
     other: { label: 'My newest posts are right' },
   });
 }
-/** At a start: one card says that nothing goes out, for as long as that is so. */
-export function askToLook(t: Tx): void {
+/** One notice leads to the next account, even if that account has no draft of its own. */
+export function askToLook(t: Tx, deviceId: string | null = null): void {
   const first = accountsIn(t).find((id) => !isLooked(t, id));
-  const row = t
-    .prepare("SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ?")
-    .get([MUST_LOOK]);
-  if (first === undefined || row !== undefined || noticeThread(t) === null) return;
-  putNotice(t, {
-    ...{ code: MUST_LOOK, text: LOOK_FIRST, actions: ['open', 'ack'] },
+  const notices = t
+    .prepare(
+      `SELECT id, body ->> '$.opens.values.account' AS account FROM cards
+       WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ? ORDER BY id`,
+    )
+    .all([MUST_LOOK]);
+  const current = first === undefined ? undefined : notices.shift();
+  for (const row of notices) {
+    t.updateCard(String(row['id']), { state: 'resolved', resolvedBy: deviceId });
+  }
+  if (first === undefined || current?.['account'] === first) return;
+  const body: NoticeCard = {
+    code: MUST_LOOK,
+    text: LOOK_FIRST,
+    actions: ['open', 'ack'],
     opens: { place: 'connection_sheet', values: { service: X, space: xRow(t, first).space, account: first } },
-  });
+  };
+  if (current === undefined) putNotice(t, body);
+  else t.updateCard(String(current['id']), { body });
+}
+
+/** Reopening can leave the pause on the card. Keep the draft, its other warnings and its revision intact. */
+function refreshCards(t: Tx, account: string): void {
+  const cards = t
+    .prepare(
+      `SELECT c.id, c.body FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE d.account_id = ? AND d.state IN ('open', 'prepared') AND c.state = 'open'
+         AND c.kind = 'draft' AND c.body ->> '$.x.mustLook' = 1`,
+    )
+    .all([account]);
+  for (const row of cards) {
+    const body = JSON.parse(String(row['body'])) as DraftCard;
+    if (body.x === undefined) continue;
+    const x = { ...without(body.x, 'mustLook'), says: body.x.says.filter((line) => line !== LOOK_FIRST) };
+    t.updateCard(String(row['id']), { body: { ...body, x } });
+  }
 }
 
 export interface LookParts {
@@ -108,7 +137,7 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       .all([account, MOST_DRAFTS])
       .map((row) => {
         const d = book.read(r, String(row['id']));
-        return { draftId: d.id, text: book.textOf(r, d), at: d.editedAt };
+        return { draftId: d.id, rev: d.rev, text: book.textOf(r, d), at: d.editedAt };
       });
   };
   const page = (r: Reader, account: string): XLookedAnswer => {
@@ -156,15 +185,19 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
         xRow(t, account);
         if (right.epoch !== epochOf(t))
           throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
-        const open = new Set<string>(drafts(t, account).map((d) => d.draftId));
-        for (const id of right.there) if (open.has(id)) p.stands(t, id, c.deviceId);
+        // Older apps can still confirm without marking anything. Never infer a revision from the current draft.
+        const { there, revs = [] } = right;
+        const open = new Map(drafts(t, account).map((d) => [d.draftId, d.rev]));
+        if (
+          revs.length !== there.length ||
+          new Set(there).size !== there.length ||
+          there.some((id, index) => open.get(id) !== revs[index])
+        )
+          throw new XinuError('conflict', 'Review the latest drafts before marking them as posted.');
         setLooked(t, account, c.deviceId, p.clock.now());
-        const waits = accountsIn(t).some((id) => !isLooked(t, id));
-        if (!waits)
-          for (const row of t
-            .prepare("SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND body ->> 'code' = ?")
-            .all([MUST_LOOK]))
-            t.updateCard(String(row['id']), { state: 'resolved', resolvedBy: c.deviceId });
+        for (const id of there) p.stands(t, id, c.deviceId);
+        refreshCards(t, account);
+        askToLook(t, c.deviceId);
         return page(t, account);
       });
       return { status: 200, response: said as unknown as Json };

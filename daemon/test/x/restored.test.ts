@@ -82,10 +82,16 @@ test('x.restored: an edit on another device invalidates the whole selection', as
   await tablet.answer(two.cardId, { action: 'edit', rev: two.rev, text: 'Three gardens.' });
   assert.ok(x.card(two).rev > two.rev);
   await refused(looked(x, { epoch: seen.epoch, there, revs }), 'conflict');
-  assert.deepEqual([x.card(one).state, x.card(two).state, x.card(two).text], ['open', 'open', 'Three gardens.']);
+  assert.deepEqual(
+    [x.card(one).state, x.card(two).state, x.card(two).text],
+    ['open', 'open', 'Three gardens.'],
+  );
   assert.deepEqual(x.d.rows('SELECT id FROM handoffs'), []);
   assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
-  assert.deepEqual(there.map((id) => seen.drafts.find((d) => d.draftId === id)?.rev), revs);
+  assert.deepEqual(
+    there.map((id) => seen.drafts.find((d) => d.draftId === id)?.rev),
+    revs,
+  );
   const fresh = await looked(x);
   assert.equal(fresh.looked, false);
   const current = fresh.drafts.find((d) => d.draftId === two.draftId);
@@ -129,6 +135,7 @@ test('x.restored: reviewing an unmarked reopened draft clears only its restore p
   assert.ok(!now.x?.says.some((line) => line.includes('Review your recent posts')));
   assert.deepEqual([now.rev, now.state, now.mayHaveGone], [back.rev, 'open', back.mayHaveGone]);
   assert.equal(x.card(old).state, 'expired');
+  assert.equal((await x.prepare(now)).mayHaveGone, back.mayHaveGone);
   assert.equal(postings(x.x), 0);
 });
 
