@@ -137,6 +137,10 @@ export class SlackUnread {
       for (const id of channels ?? []) kept[id] = first;
     }
     const departed = new Set<string>();
+    const beforeEnd = (r: Reader): void => {
+      if (!liveGate(r, i, membership))
+        throw new XinuError('superseded', 'The Slack check is no longer current');
+    };
     const onLeft = (left: readonly string[]): void => {
       for (const id of left) {
         departed.add(id);
@@ -156,7 +160,7 @@ export class SlackUnread {
       looked.length = 0;
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
-      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
+      const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS, beforeEnd });
       incomplete = !isWhole && channels === null;
       const refused = new Set<string>();
       const joined = new Set(all.map((x) => x.id));
@@ -165,7 +169,7 @@ export class SlackUnread {
         if (left.length > 0) onLeft(left);
       } else if (channels !== null) {
         const missing = channels.filter((id) => !joined.has(id));
-        all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft })));
+        all.push(...(await this.#p.slack.byId(c, a, missing, refused, { onLeft, beforeEnd })));
       }
       // A room can have a place in the rotation even without a recorded opening.
       const stays = ([id]: [string, unknown]): boolean => !departed.has(id) && (!isWhole || joined.has(id));
@@ -293,14 +297,7 @@ export class SlackUnread {
   #saveGate(i: GateInput, state: Membership): void {
     const key = stateAccount({ bot: i.bot, slug: i.automation });
     this.#p.store().tx((t) => {
-      const live = t
-        .prepare(
-          `SELECT 1 FROM occurrences WHERE id = ? AND bot = ? AND automation = ?
-           AND state = 'due' AND started_at IS NOT NULL`,
-        )
-        .get([i.occurrenceId, i.bot, i.automation]);
-      if (live !== undefined && signInOf(t, slackRow(t, state.account)) === state.signIn)
-        saveMembership(t, key, state);
+      if (liveGate(t, i, state)) saveMembership(t, key, state);
     });
   }
   #accountFor(r: Reader, space: string, given: unknown): Account {
@@ -367,24 +364,24 @@ export class SlackUnread {
   }
   async #madeOf(runId: string, state: State): Promise<Made> {
     const { slack, store } = this.#p;
-    const current = (recheck = false) =>
-      store().readTx((r) => {
-        const run = readRun(r, runId);
-        const changed = recheck && !isDeepStrictEqual(pendingOf(r, run), state);
-        if (!isActive(run.state) || cancelledBy(run) !== null || changed)
-          throw new XinuError('superseded', 'The Slack digest changed since the check');
-        const a = slackRow(r, state.account);
-        if (a.paused || a.state !== 'ok')
-          throw new XinuError('paused', 'the Slack account is paused or unavailable');
-        if (state.signIn !== undefined && signInOf(r, a) !== state.signIn)
-          throw new XinuError('superseded', 'the Slack account changed since the check');
-        const closed = new Set(
-          Object.keys(state.made).filter(
-            (id) => accessOf(r, a, id) === 'none' || (configOf(a).reopened?.[id] ?? 0) > state.at,
-          ),
-        );
-        return { a, closed };
-      });
+    const check = (r: Reader, recheck = false) => {
+      const run = readRun(r, runId);
+      const changed = recheck && !isDeepStrictEqual(pendingOf(r, run), state);
+      if (!isActive(run.state) || cancelledBy(run) !== null || changed)
+        throw new XinuError('superseded', 'The Slack digest changed since the check');
+      const a = slackRow(r, state.account);
+      if (a.paused || a.state !== 'ok')
+        throw new XinuError('paused', 'the Slack account is paused or unavailable');
+      if (state.signIn !== undefined && signInOf(r, a) !== state.signIn)
+        throw new XinuError('superseded', 'the Slack account changed since the check');
+      const closed = new Set(
+        Object.keys(state.made).filter(
+          (id) => accessOf(r, a, id) === 'none' || (configOf(a).reopened?.[id] ?? 0) > state.at,
+        ),
+      );
+      return { a, closed };
+    };
+    const current = (recheck = false) => store().readTx((r) => check(r, recheck));
     const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
     const retire = (left: readonly string[]): void => {
@@ -396,7 +393,10 @@ export class SlackUnread {
     };
     // A local read setting can outlive membership. A partial list alone proves no departure.
     const uncertain = await slack.at(a, async (c) => {
-      const { all, isWhole } = await slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
+      const { all, isWhole } = await slack.joined(c, a, {
+        mostWaitMs: MOST_WAIT_MS,
+        beforeEnd: (r) => check(r, true),
+      });
       const ids = new Set(all.map((of) => of.id));
       if (isWhole) {
         const left = Object.keys(state.starts ?? state.made).filter((id) => !ids.has(id));
@@ -526,6 +526,16 @@ export class SlackUnread {
       .map(timesOf)
       .filter((g) => g.from < to && from < g.to)
       .map((g) => ({ source: 'slack', ...g }));
+}
+
+function liveGate(r: Reader, i: GateInput, state: Membership): boolean {
+  const live = r
+    .prepare(
+      `SELECT 1 FROM occurrences WHERE id = ? AND bot = ? AND automation = ?
+       AND state = 'due' AND started_at IS NOT NULL`,
+    )
+    .get([i.occurrenceId, i.bot, i.automation]);
+  return live !== undefined && signInOf(r, slackRow(r, state.account)) === state.signIn;
 }
 
 // signInOf names epoch.binding.slot. Only settled positions may follow a person to a new slot.

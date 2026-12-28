@@ -40,6 +40,11 @@ export interface SlackParts extends WorkParts {
   mask: MaskSecrets;
 }
 
+interface MembershipOptions extends ReadOptions {
+  /** A digest can stop while Slack answers. Check it before changing the account's permissions. */
+  beforeEnd?: (r: Reader) => void;
+}
+
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
 export const LIST_LIMIT =
@@ -228,7 +233,7 @@ export class SlackConnector {
   async joined(
     c: Credentials,
     a: Account,
-    o: ReadOptions = {},
+    o: MembershipOptions = {},
   ): Promise<{ all: Conversation[]; isWhole: boolean }> {
     const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
       ...o,
@@ -242,7 +247,7 @@ export class SlackConnector {
     const isWhole = page.isWhole && all.length === page.items.length;
     if (isWhole) {
       const there = new Set(all.map((x) => x.id));
-      this.#endLeft(a, (id) => there.has(id));
+      this.#endLeft(a, (id) => there.has(id), o);
     }
     return { all, isWhole };
   }
@@ -252,7 +257,7 @@ export class SlackConnector {
     a: Account,
     ids: readonly string[],
     refused?: Set<string>,
-    o: ReadOptions & { onLeft?: (left: readonly string[]) => void } = {},
+    o: MembershipOptions & { onLeft?: (left: readonly string[]) => void } = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
     for (const id of new Set(ids)) {
@@ -272,7 +277,7 @@ export class SlackConnector {
       }
       // Check the caller is still live and record this answer before the next request can stall.
       o.onLeft?.([id]);
-      this.#endLeft(a, (other) => other !== id);
+      this.#endLeft(a, (other) => other !== id, o);
     }
     return found;
   }
@@ -544,14 +549,18 @@ export class SlackConnector {
     // As the row is now, and not as it was when the work began.
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
   }
-  #endLeft(a: Account, isThere: (id: string) => boolean): void {
+  #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions): void {
     const { store, clock } = this.#p;
     const { conversations = [], reopened = {} } = configOf(a);
     if (
       conversations.some((x) => x.access === 'write' && !isThere(x.id)) ||
       Object.keys(reopened).some((id) => !isThere(id))
-    )
-      store().tx((t) => endLeft(t, clock, a.id, isThere));
+    ) {
+      store().tx((t) => {
+        o.beforeEnd?.(t);
+        endLeft(t, clock, a.id, isThere);
+      });
+    }
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {
