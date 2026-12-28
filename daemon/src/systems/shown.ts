@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels, SystemPage, View } from '@xinu/proto';
+import type { JsonObject, Labels, SystemPage, View } from '@xinu/proto';
 import { type Audience, audienceOfThreads } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
@@ -381,9 +381,9 @@ function composed(
   const now = omit(o.isOn ? all : withoutForms(all), 'v', 'id', 'rev');
   const isPaper = o.isPaper ?? fixed.some((f) => f.kind === 'paper');
   return {
-    ...now,
+    ...(now as unknown as JsonObject),
     ...(isPaper ? { fixed: [{ kind: 'paper' }] } : {}),
-    sources: [{ id: SYSTEM_VIEW, name: SYSTEM_VIEW, query: { ...o.query } }] as unknown as Json,
+    sources: [{ id: SYSTEM_VIEW, name: SYSTEM_VIEW, query: { ...o.query } }],
   };
 }
 /** Whoever fills in a form that nothing reads has typed for nothing, so it goes with its button. */
