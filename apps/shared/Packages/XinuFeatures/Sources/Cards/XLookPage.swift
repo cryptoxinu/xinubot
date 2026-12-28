@@ -229,6 +229,9 @@ struct XLookContent: View {
   private func row(_ post: XNewestPost) -> some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       Text(MarkedText.attributed(post.text)).font(Letters.message).exactly()
+      if let id = post.replyToPostId, id.wholeMatch(of: #/[0-9]{1,20}/#) != nil {
+        Text(verbatim: "Reply to post \(id)").font(Letters.small).foregroundStyle(Tint.text2)
+      }
       if let at = post.at {
         Text(verbatim: Words.moment(Date(millis: at), now: Date())).font(Letters.small)
           .foregroundStyle(Tint.text2)

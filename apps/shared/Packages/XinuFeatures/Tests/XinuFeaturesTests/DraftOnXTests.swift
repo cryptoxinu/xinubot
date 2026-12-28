@@ -1026,26 +1026,27 @@ import XinuSync
 
   @Test(arguments: Self.sizes) func theLookIsDrawn(size: DynamicTypeSize) async throws {
     let host = HarnessHost()
+    let reply = "Bring boots, the lower path is wet."
     let answer = XLookedAnswer(
       epoch: 2, looked: false,
       posts: [
         XNewestPost(
-          postId: "9", text: "The garden opens on Friday.", url: "https://x.com/a/status/9"),
+          postId: "9", text: reply, url: "https://x.com/a/status/9", replyToPostId: "13"),
         XNewestPost(postId: "8", text: "The roses are cut.", url: "https://x.com/a/status/8"),
       ],
       drafts: [
         XOpenDraft(
-          draftId: "drf_0", rev: 1, text: "The garden opens on Friday.", at: 1_770_000_000_000,
-          newPost: true),
+          draftId: "drf_0", rev: 1, text: reply, at: 1_770_000_000_000,
+          replyTo: XReplyTo(postId: "12", author: "mara_lind")),
         XOpenDraft(
-          draftId: "drf_1", rev: 1, text: "Bring boots, the lower path is wet.",
-          at: 1_770_000_060_000, replyTo: XReplyTo(postId: "12", author: "mara_lind")),
+          draftId: "drf_1", rev: 1, text: reply, at: 1_770_000_060_000,
+          replyTo: XReplyTo(postId: "13", author: "mara_lind")),
       ],
       url: "https://x.com/a")
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
     await model.load()
-    model.mark("drf_0")
+    model.mark("drf_1")
     expectAlike(XLookContent(model: model), "x-look", size)
   }
 

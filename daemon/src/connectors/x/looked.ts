@@ -220,9 +220,10 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
     try {
       const posts = await p.x.mine(row, NEWEST, { by, beside: true });
       return {
-        posts: posts.map(({ id, text, at }) => ({
+        posts: posts.map(({ id, text, at, answers }) => ({
           ...{ postId: id, text, url: `https://x.com/${me.handle}/status/${id}` },
           ...(at === null ? {} : { at }),
+          ...(answers === undefined ? {} : { replyToPostId: answers }),
         })),
       };
     } catch (e) {
