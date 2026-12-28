@@ -68,8 +68,8 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
           const state = now.state === 'on' && now.id === wanted.id ? 'on' : 'making';
           return { status: 200, response: { state, limitMicro: now.limitMicro, ...wanted } };
         },
-        // By what stands in the store: this can be a late repeat, and the copy it asked for long gone.
-        after: () => void tryOut.settle().catch(() => undefined),
+        // A repeat gets the original answer, even when the request named no copy.
+        after: ({ id }) => void tryOut.settle(id).catch(() => undefined),
       });
       mount<RouteInput<TryEnd>, { deleted: boolean }>('DELETE /try', {
         handle(t, { body: { id } }) {

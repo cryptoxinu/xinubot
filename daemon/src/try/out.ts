@@ -134,13 +134,13 @@ export class TryOut {
   }
 
   /**
-   * Makes it so, as the store says that the owner wants it: ends a copy that is not the one, and begins the one that is. A
-   * second call changes nothing. It resolves when what had to end has ended; what begins goes on by itself.
+   * Ends an unwanted copy, but starts only the one named by this answer or checked at startup.
+   * A late repeat must leave a stopped replacement alone. What begins goes on by itself.
    */
-  settle(): Promise<void> {
+  settle(id: string | undefined): Promise<void> {
     const wanted = this.#h.store.readTx((r) => this.wanted(r));
     const over = this.#endUnwanted(wanted);
-    if (wanted !== null) this.#begin(wanted);
+    if (wanted !== null && wanted.id === id) this.#begin(wanted);
     return over;
   }
   #endUnwanted(wanted: Wanted | null): Promise<void> {
@@ -198,7 +198,7 @@ export class TryOut {
       note.epoch === store.head().epoch &&
       note.forgotten === store.readTx(forgottenIn);
     const isShort = isGood && (await this.#free()) < LEAST;
-    if (isGood && !isShort) return this.settle();
+    if (isGood && !isShort) return this.settle(note.id);
     const over = this.end();
     // Said at once, as it may take a while until nothing is left.
     if (isShort) this.#fault = 'no_room';
