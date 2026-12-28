@@ -16,9 +16,10 @@ struct KeptPlace {
   private var rowTarget: CGFloat?
   var owed: CGFloat { max(0, pageTarget - last.y) }
 
-  /// Coasting can leave a step behind while an earlier page request is still on its way.
+  /// A step can be undone. Separately, a request can arrive after another one has landed.
   private var stepStarts: Set<CGFloat> = []
-  private var earlierTargets: Set<CGFloat> = []
+  private enum Request { case page, row }
+  private var outstanding: [CGFloat: Request] = [:]
   /// Only the reader's own motion changes where this row should lie on screen.
   private var anchor: Row?
   private var anchorTop: CGFloat = 0
@@ -58,18 +59,23 @@ struct KeptPlace {
     oldest = first
     let waiting = owed > 0
     defer { last = new }
-    let retry = isRunning && step < 0 && new.y < pageTarget && isPageStop(new.y)
+    let landing = isRunning && step != 0 ? takeRequest(at: new.y) : nil
     let correction = onMac ? (macCorrection ?? 0) : (rowTarget ?? old.y) - old.y
     let correcting = Self.isCorrectionStep(step, toward: correction)
-    if !isRunning || (!waiting && !retry && step != 0 && !correcting) {
+    let retry =
+      isRunning && step < 0 && new.y < pageTarget && landing != .row
+      && (landing == .page || stepStarts.contains { abs($0 - new.y) < 1 })
+    if !isRunning {
       forgetPage()
+    } else if !waiting && !retry && step != 0 && !correcting && landing == nil {
+      // Once the reader coasts on, even crossing an old page position is ordinary motion.
+      stepStarts.removeAll()
+      outstanding = rowTarget == nil ? [:] : outstanding.filter { $0.value == .row }
     }
     if waiting && !retry {
       if step > 0, isRunning { stepStarts.insert(old.y) }
-      if step < 0 {
-        // Keep the old request in case it arrives late. Carry the destination with the
-        // reader before adding any page that came with this same geometry report.
-        if isRunning { earlierTargets.insert(pageTarget) }
+      if step < 0, landing == nil {
+        // Carry the destination with the reader before adding any page in this same report.
         stepStarts.removeAll()
         pageTarget += step
         anchorTop -= step
@@ -77,26 +83,26 @@ struct KeptPlace {
     }
 
     if inserted {
-      let continuing = waiting || retry || correction != 0
-      let previous = waiting || retry ? pageTarget : old.y + correction
+      let continuing = waiting || retry || landing != nil || correction != 0
+      let fromPage = waiting || retry || (landing == .page && rowTarget == nil)
+      let previous = fromPage ? pageTarget : old.y + correction
       if !continuing {
         anchor = inView()
         let start = onMac ? min(old.y, new.y) : new.y
         anchorTop = (anchor?.at ?? 0) - start
-      } else if !waiting, !retry, step < 0, !correcting {
+      } else if !waiting, !retry, landing == nil, step < 0, !correcting {
         anchorTop -= step
       }
-      if isRunning && continuing { earlierTargets.insert(previous) }
       pageTarget = max(new.y, previous + (new.length - old.length))
       rowTarget = nil
       macCorrection = onMac ? 0 : nil
       isRight = false
-      return pageTarget > new.y ? pageTarget : nil
+      return request(.page, at: pageTarget > new.y ? pageTarget : nil, isRunning: isRunning)
     }
     if retry {
       // Ask for the page again, but its measured destination can still arrive first.
       isRight = false
-      return pageTarget
+      return request(.page, at: pageTarget, isRunning: isRunning)
     }
     if waiting {
       if let rowTarget,
@@ -106,14 +112,18 @@ struct KeptPlace {
         pageTarget = new.y
         self.rowTarget = nil
       } else if pageTarget - new.y < 1 {
-        if !onMac { anchorTop -= new.y - pageTarget }
-        pageTarget = new.y
+        if !onMac && landing == nil {
+          anchorTop -= new.y - pageTarget
+          if new.y - pageTarget >= 1 { forgetPage() }
+        }
+        // The revised request may still arrive before the row reports its position.
+        if landing != .page || new.y < pageTarget { pageTarget = new.y }
         rowTarget = nil
       }
-      return pageTarget > new.y ? pageTarget : nil
+      return request(.page, at: pageTarget > new.y ? pageTarget : nil, isRunning: isRunning)
     }
 
-    pageTarget = new.y
+    if landing != .page, step != 0 || outstanding.isEmpty { pageTarget = new.y }
     if correcting {
       let remaining = abs(correction - step) < 1 ? 0 : correction - step
       if onMac {
@@ -121,7 +131,12 @@ struct KeptPlace {
       } else if remaining == 0 {
         rowTarget = nil
       }
-      return remaining == 0 ? nil : new.y + remaining
+      return request(.row, at: remaining == 0 ? nil : new.y + remaining, isRunning: isRunning)
+    }
+    if landing != nil {
+      // Keep the correction on its way or ask the same row to measure from this landing.
+      if rowTarget == nil { isRight = false }
+      return request(.row, at: rowTarget, isRunning: isRunning)
     }
     if abs(step) >= 1 {
       // The talk went on, and the row was not there to ask. A correction would only come as a jump now.
@@ -132,23 +147,29 @@ struct KeptPlace {
       anchorTop -= step
       self.rowTarget = rowTarget + step
     }
-    return rowTarget
+    return request(.row, at: rowTarget, isRunning: isRunning)
   }
 
   private static func isCorrectionStep(_ step: CGFloat, toward correction: CGFloat) -> Bool {
     step * correction > 0 && abs(step) < abs(correction) + 1
   }
 
-  private mutating func forgetPage() {
-    stepStarts.removeAll()
-    earlierTargets.removeAll()
+  private mutating func request(_ kind: Request, at y: CGFloat?, isRunning: Bool) -> CGFloat? {
+    if isRunning, let y { outstanding[y] = kind }
+    return y
   }
 
-  /// Only a return to a position from this page move is evidence of an undo.
-  /// Once the reader coasts on, even crossing the same position later is ordinary motion.
-  private func isPageStop(_ y: CGFloat) -> Bool {
-    stepStarts.contains(where: { abs($0 - y) < 1 })
-      || earlierTargets.contains(where: { abs($0 - y) < 1 })
+  private mutating func takeRequest(at y: CGFloat) -> Request? {
+    if let exact = outstanding.removeValue(forKey: y) { return exact }
+    guard let target = outstanding.keys.min(by: { abs($0 - y) < abs($1 - y) }),
+      abs(target - y) < 1
+    else { return nil }
+    return outstanding.removeValue(forKey: target)
+  }
+
+  private mutating func forgetPage() {
+    stepStarts.removeAll()
+    outstanding.removeAll()
   }
 
   /// How much further the scroll has to move, now that the older rows are drawn and the row that is being read lies here.
@@ -163,6 +184,7 @@ struct KeptPlace {
     }
     isRight = true
     rowTarget = isCoasting && abs(off) >= 1 ? last.y + off : nil
+    if let rowTarget { outstanding[rowTarget] = .row }
     return abs(off) < 1 ? nil : off
   }
 
@@ -187,12 +209,18 @@ struct KeptPlace {
       cancel(oldest: oldest)
       return nil
     }
-    forgetPage()
-    guard owed == 0, let rowTarget else { return nil }
-    self.rowTarget = nil
-    let correction = rowTarget - last.y
+    defer { forgetPage() }
+    guard owed == 0 else { return nil }
+    defer { rowTarget = nil }
     // The phase may be ahead of the geometry that last reported progress.
-    let step = offset.map { $0 - (last.y + last.topInset) } ?? 0
+    let y = offset.map { $0 - last.topInset } ?? last.y
+    if y != last.y, takeRequest(at: y) != nil {
+      let remaining = (rowTarget ?? pageTarget) - y
+      return abs(remaining) < 1 ? nil : remaining
+    }
+    guard let rowTarget else { return nil }
+    let correction = rowTarget - last.y
+    let step = y - last.y
     guard Self.isCorrectionStep(step, toward: correction) else { return correction }
     return abs(correction - step) < 1 ? nil : correction - step
   }
