@@ -28,9 +28,15 @@ try {
 `,
   );
   const line = [process.execPath, program];
-  const args =
-    process.platform === 'darwin' ? ['-q', '/dev/null', ...line] : ['-qc', line.join(' '), '/dev/null'];
-  const child = spawn('/usr/bin/script', args, { stdio: 'pipe' });
+  // What Node gives a child to read from is a socket, and since macOS 27 `script` ends at once on one. `cat` hands it a pipe.
+  const [file, args] =
+    process.platform === 'darwin'
+      ? [
+          '/bin/bash',
+          ['-c', 'exec /usr/bin/script -q /dev/null "$@" < <(cat 2>/dev/null)', 'script', ...line],
+        ]
+      : ['/usr/bin/script', ['-qc', line.join(' '), '/dev/null']];
+  const child = spawn(file, args, { stdio: 'pipe' });
   t.after(() => child.kill('SIGKILL'));
   return new Promise((resolve, reject) => {
     let all = '';
