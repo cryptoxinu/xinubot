@@ -332,10 +332,7 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
     [`“${body}”`, true, body] as const,
     [`“${body}”`, true, body, ' with '] as const,
   ]),
-  ...statements.flatMap((body) => [
-    [body, true] as const,
-    [body, true, body, ' with '] as const,
-  ]),
+  ...statements.flatMap((body) => [[body, true] as const, [body, true, body, ' with '] as const]),
   ['Thanks, email is working', true],
   ['Thanks, email notifications are working', true],
   ['Thanks, email Will upon approval', false],
