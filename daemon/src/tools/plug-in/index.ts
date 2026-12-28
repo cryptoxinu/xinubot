@@ -1,4 +1,4 @@
-import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
+import type { ErrorCode, JsonObject } from '@xinu/proto';
 import type { Importers } from '../../bots/import/registry.ts';
 import { XinuError } from '../../errors.ts';
 import type { CatalogueEntry } from '../../mcp/extensions/types.ts';
@@ -108,13 +108,13 @@ export function plugInTool(p: PlugInToolParts): Tool {
     },
 
     async run(_op, given, ctx): Promise<ToolResult> {
-      const { state, report } = await read(given, ctx);
+      const { state, report } = await read(given as AddArgs, ctx);
       if (state !== 'ready')
         throw new XinuError(
           (report.error ?? 'internal') as ErrorCode,
           report.message ?? 'the plug-in was not read',
         );
-      return { content: facts(answerOf(report) as Json), origin: 'untrusted', labels: NONE };
+      return { content: facts(answerOf(report)), origin: 'untrusted', labels: NONE };
     },
   };
 }
