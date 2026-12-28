@@ -65,7 +65,7 @@ export const EN: Language = {
     add put create make write note log enter insert append jot save record file drop pop stick post
     submit open new
   `),
-  sends: words('send post forward share email mail message text write submit reply answer'),
+  sends: words('send post forward share email e-mail mail message text write submit reply answer'),
   infinitives: words('-'),
   sendings: words('-'),
   asking: phrases('can you, could you, would you, will you, can u, could u, would u, can ya'),
@@ -85,7 +85,7 @@ export const EN: Language = {
     thanks in advance, real quick, one more
   `),
   things: words(`
-    task todo note ticket item entry card issue row line message mail email text comment post reminder
+    task todo note ticket item entry card issue row line message mail email e-mail text comment post reminder
     record
   `),
   called: phrases(`

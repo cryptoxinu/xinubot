@@ -3,7 +3,7 @@ import { holdsBack } from '../bots/delegation/order-words.ts';
 import { SMALL } from '../capture/tables.ts';
 import { Pieces } from '../reminders/pieces.ts';
 import { EN, type Token, tokensOf } from '../reminders/words.ts';
-import { type Language, isHow, words } from './ordered-lists.ts';
+import { EN as ENGLISH, type Language, isHow, words } from './ordered-lists.ts';
 
 // How far the thing itself reaches in an order (R-023). A model has quoted it, and whatever it takes in is no word for the
 // bot any more: "Add Red, tomorrow, to Tickets" would go now if "tomorrow" were a second thing. So code sets the bounds.
@@ -155,11 +155,11 @@ const DIRECTS =
   /(?:^| )(?:(?:be sure|make sure|remember|try|you) to|(?:be sure|make sure|ensure|remember)(?: that)? you(?:'ll| will)?)$/u;
 /** Follow a stated subject through its own verbs, up to the act being checked. In "I often
  * use my work account to send it" this covers both verbs. A new instruction, even in the
- * same clause, breaks the match. "Remember to" on its own has no stated subject. */
+ * same clause, breaks the match. "Remember that you" needs a subject of its own too. */
 const DESCRIBES = new RegExp(
   String.raw`(?:^| )(?:i|we|they)(?:'ll|'d)?(?: (?:will|can|could|would|should|may|might|must))?` +
     String.raw`(?: (?:often|sometimes|always|seldom))?` +
-    String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure|used) to)?` +
+    String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure|used) to| remember(?: that)? you(?:'ll| will)?)?` +
     String.raw`(?: use ${MAILBOX} to)?$`,
   'u',
 );
@@ -172,6 +172,11 @@ function isSending(all: readonly string[], i: number, l: Language): boolean {
   if (l.things.has(word) && (l.its.has(article) || SMALL.has(article))) return false;
   return l.sends.has(word) || l.sendings.has(word);
 }
+
+/** At the start of a new instruction, "email" can take a recipient just like "send".
+ * In "email is working" and "email delivery has resumed" it is part of the subject. */
+const PREDICATE = words('is was has had works worked seems looks sounds arrived came went');
+const MAIL_NOUN = words('address account delivery service server provider system inbox');
 
 /** A second instruction can specify any time or condition. Recognise the act itself, even
  * without a comma. "I will send it" is a statement and "Send flowers" can be a task. */
@@ -191,8 +196,10 @@ export function isDispatch(raw: string, l: Language): boolean {
       if (chooses) return true;
       const next = all[i + 1] ?? '';
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
-      // "Email is working" can begin a clause too.
-      return !l.things.has(word) && (before === 'to' || l.joins.has(before) || (index > 0 && i === 0));
+      const starts = l.joins.has(before) || (index > 0 && i === 0);
+      if (!l.things.has(word)) return before === 'to' || starts;
+      if (l !== ENGLISH || !starts || !next || PREDICATE.has(next)) return false;
+      return !(MAIL_NOUN.has(next) && PREDICATE.has(all[i + 2] ?? ''));
     });
   });
 }

@@ -238,11 +238,12 @@ function withPlace(text: string, { from, to }: Span): Span {
 }
 
 /** One preposition and an optional article or possessive: "to our Tickets", "with the subject".
- * Stop at the preposition. In "the deal is on with subject", "on" still belongs to the message. */
+ * Stop at the preposition and stay on the same line. A new field cannot take the last word
+ * of the preceding line as its preposition. */
 function withLink(text: string, at: Span, l: Language): Span | null {
   let { from } = at;
   for (;;) {
-    const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)\s+$/u.exec(text.slice(0, from));
+    const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)[\p{Zs}\t]+$/u.exec(text.slice(0, from));
     if (word === null) return null;
     const w = word[1]?.toLowerCase() ?? '';
     if (l.to.has(w)) return { from: word.index, to: at.to };
