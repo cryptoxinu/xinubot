@@ -16,6 +16,13 @@ export function labelOf(input: Field): RegExp {
 export const prefixOf = (input: Field): RegExp =>
   new RegExp(String.raw`(${labelOf(input).source}\s*)[:–—-](\s*)`, 'giu');
 
+/** A field can follow its price. Stop before another clause or a modifier of the price. */
+export function subjectPhrase(words: string): string {
+  const boundary = /[;!?？\r\n]|[.,](?!\d)|\b(?:and|und|excluding|including|without|except|minus|ohne)\b/iu;
+  const end = words.search(boundary);
+  return end < 0 ? words : words.slice(0, end);
+}
+
 /** Only a correction about the same subject can continue an empty field. */
 export function startsField(words: string, previous: Field | undefined, fields: readonly Field[]): boolean {
   const heading = /^(\p{L}(?:[\p{L}\p{M}\p{Zs}\t'’-]|\([^()\r\n]*\))*)(?:[:–—]|[ \t]-)/u.exec(words);
@@ -23,11 +30,14 @@ export function startsField(words: string, previous: Field | undefined, fields: 
   const title = heading[1];
   const name = title.replaceAll(/\([^()]*\)/gu, '').trim();
   if (!previous || !/^(?:correction|actually|update|korrektur)$/iu.test(name)) return true;
-  // The subject can be in parentheses or after the heading. Stop at the value or the next clause.
-  const [lead] = words.slice(heading[0].length).split(/[\d,;.!?？\r\n]/u, 1);
-  const topic = meant(`${title} ${lead}`);
-  const current = meant(previous.name);
-  return fields.some((field) => [...meant(field.name)].some((w) => topic.has(w) && !current.has(w)));
+  // Use the first distinctive subject, whether in the heading, before the price or after it.
+  // A shared word like "budget" says nothing about which field owns the correction.
+  const names = fields.map((field) => ({ field, words: meant(field.name) }));
+  for (const word of meant(subjectPhrase(words))) {
+    const matches = names.filter((n) => n.words.has(word));
+    if (matches.length === 1) return matches[0]!.field !== previous;
+  }
+  return false;
 }
 
 const COUNT_BEFORE = new RegExp(

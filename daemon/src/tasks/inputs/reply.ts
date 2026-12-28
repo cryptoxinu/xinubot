@@ -78,10 +78,13 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     const clause = text.slice(clauseStart, m.index);
     const lead = QUESTION.exec(clause);
     if (question === undefined && lead) {
-      // A question can give its own amount before or after the label. "Is that ...?" still
-      // refers back across the comma, even if another number follows the pronoun.
-      const refersBack = /^\s+(?:that|this|it|those|these|das|es)\b/iu.test(clause.slice(lead[0].length));
-      question = first < index && !refersBack ? cuts.length : (subject ?? cuts.length);
+      // A field can stand on either side of its value. A quantity in a modifier ("for two
+      // nights") is not itself the subject of a new question.
+      const body = clause.slice(lead[0].length).trimStart();
+      const refersBack = /^(?:that|this|it|those|these|das|es)\b/iu.test(body);
+      const namesField = spans.slice(first, index).some((span) => span.kind === 'label');
+      const startsWithValue = first < index && spans[first]!.start === m.index - body.length;
+      question = !refersBack && (namesField || startsWithValue) ? cuts.length : (subject ?? cuts.length);
     }
     if (/^[?？]/u.test(m[0])) cuts.length = question ?? subject ?? cuts.length;
     if (/^[.!?？;]/u.test(m[0])) question = undefined;

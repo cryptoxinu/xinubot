@@ -1112,7 +1112,12 @@ for (const words of [
 }
 
 for (const [correction, field, replacement, old] of [
-  ['Correction: Hotel excluding flights is 180 EUR instead of 150 EUR.', 'hotel budget', '180 EUR', '150 EUR'],
+  [
+    'Correction: Hotel excluding flights is 180 EUR instead of 150 EUR.',
+    'hotel budget',
+    '180 EUR',
+    '150 EUR',
+  ],
   ['Correction: 900 EUR instead of 800 EUR for flights.', 'flight budget', '900 EUR', '800 EUR'],
   ['Update: Flights without hotel are 900 EUR instead of 800 EUR.', 'flight budget', '900 EUR', '800 EUR'],
   ['Update: 180 EUR instead of 150 EUR for the hotel.', 'hotel budget', '180 EUR', '150 EUR'],
