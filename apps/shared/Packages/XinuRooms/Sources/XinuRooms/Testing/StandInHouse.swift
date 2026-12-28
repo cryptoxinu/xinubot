@@ -106,7 +106,11 @@
       return pairing
     }
     public func putAway(candidate key: String) async throws { putAway.append(key) }
-    public func frames(of look: String) -> AsyncStream<HouseFrame> { feed.frames(of: look) }
+    public func frames(
+      of look: String, onLoss: @escaping @MainActor () -> Void
+    ) -> AsyncStream<HouseFrame> {
+      feed.frames(of: look, onLoss: onLoss)
+    }
     public func show(_ frame: HouseFrame) { feed.show(frame) }
     public func look(
       _ part: PartId, rev: Int, view: String, id: String

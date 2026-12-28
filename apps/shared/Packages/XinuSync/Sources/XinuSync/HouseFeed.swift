@@ -18,7 +18,11 @@ public enum HouseNews: Sendable, Equatable {
 @MainActor
 public final class HouseFeed {
   private var listeners: [UUID: AsyncStream<HouseNews>.Continuation] = [:]
-  private var looks: [String: AsyncStream<HouseFrame>.Continuation] = [:]
+  private struct Look {
+    let frames: AsyncStream<HouseFrame>.Continuation
+    let lost: @MainActor () -> Void
+  }
+  private var looks: [String: Look] = [:]
 
   public init() {}
 
@@ -38,10 +42,12 @@ public final class HouseFeed {
 
   /// What the look with this id shows, until it is over. Of what a screen is too slow for, the oldest is left out: the
   /// end is always the newest.
-  public func frames(of look: String) -> AsyncStream<HouseFrame> {
+  public func frames(
+    of look: String, onLoss: @escaping @MainActor () -> Void = {}
+  ) -> AsyncStream<HouseFrame> {
     let (stream, continuation) = AsyncStream.makeStream(
       of: HouseFrame.self, bufferingPolicy: .bufferingNewest(16))
-    looks[look] = continuation
+    looks[look] = Look(frames: continuation, lost: onLoss)
     continuation.onTermination = { [weak self] _ in
       Task { @MainActor in self?.looks[look] = nil }
     }
@@ -50,13 +56,18 @@ public final class HouseFeed {
 
   /// A piece of a look that nobody listens to goes nowhere.
   public func show(_ frame: HouseFrame) {
-    looks[frame.look]?.yield(frame)
-    if frame.over != nil { looks[frame.look]?.finish() }
+    looks[frame.look]?.frames.yield(frame)
+    if frame.over != nil { looks[frame.look]?.frames.finish() }
   }
 
   /// A new stream needs new taps, even when the device reconnects at once.
   public func endLooks() {
-    for look in looks.values { look.finish() }
+    let ended = looks.values
     looks.removeAll()
+    for look in ended {
+      // Stop playback before a consumer can drain any buffered media.
+      look.lost()
+      look.frames.finish()
+    }
   }
 }

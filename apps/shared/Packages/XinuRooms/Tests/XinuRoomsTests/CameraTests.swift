@@ -107,12 +107,16 @@ import XinuSync
       try await eventually("the returned deadline is armed") { clock.waits.contains(.seconds(4)) }
       clock.pass(.seconds(4))
     } else {
+      // A finished AsyncStream can still deliver buffered sound.
+      host.show(HouseFrame(look: id, n: 3, sound: "AAAA"))
       host.feed.endLooks()
+      #expect(!look.isOn && look.picture == nil && speaker.stops == 1)
     }
     try await eventually("the look ends without a reply") { !look.isOn }
     #expect(look.picture == nil && speaker.stops == 1)
     #expect(look.state == CameraLook.state(after: expired ? .time : .unseen))
     #expect(host.kepts == [id])
+    #expect(speaker.played.count == 1)
   }
 
   @Test func anAlreadyExpiredAnswerEndsAtOnce() async throws {
