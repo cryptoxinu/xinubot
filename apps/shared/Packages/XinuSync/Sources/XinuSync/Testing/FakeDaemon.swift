@@ -103,7 +103,8 @@
       ways: .ready)
     public var waitsForUpdate = false
     /// The bots of a try-out, on a daemon of their own that is reached through this one alone (R-569).
-    public private(set) var tryOut: FakeDaemon?
+    public var tryOut: FakeDaemon? { tryStatus.state == .on ? currentCopy : nil }
+    private var currentCopy: FakeDaemon?
     public var tryStatus = TryStatus(state: .none, limitMicro: 1_000_000)
     private var copies = 0
     /// The copy that the next one is made of. Without it one is never done.
@@ -298,7 +299,7 @@
     public func tries(on other: FakeDaemon, model: Bool = false, version: String? = nil) async {
       await other.knows(devices)
       let ended = tryOut
-      tryOut = other
+      currentCopy = other
       copies += 1
       tryStatus = TryStatus(
         state: .on, id: "copy\(copies)", limitMicro: 1_000_000, at: now().millis,
@@ -317,7 +318,12 @@
       async
     {
       let ended = tryOut
-      (tryOut, tryStatus) = (nil, status)
+      // A fixture can start with a stopped copy. Only then does it need its initial devices here.
+      let supplied = status.state == .stopped && status.id != tryStatus.id
+      if supplied { currentCopy = copyToTry }
+      if status.state != .stopped { currentCopy = nil }
+      tryStatus = status
+      if supplied { await currentCopy?.knows(devices) }
       await ended?.cut(TransportError.closed(1001))
     }
 
@@ -967,19 +973,11 @@
         if let id = asked.id, id != tryStatus.id {
           throw refusal(.notFound, ["reason": .string("no_try")])
         }
-        if let id = tryStatus.id {
+        if tryStatus.id != nil {
           // Starting it again keeps the same copy, including its deadline and what it has spent.
           guard tryStatus.state == .stopped else { return try json(tryStatus) }
-          tryStatus.state = .making
+          tryStatus.state = currentCopy == nil ? .making : .on
           tryStatus.fault = nil
-          if let copyToTry {
-            await copyToTry.knows(devices)
-            guard tryStatus.id == id else {
-              throw refusal(.notFound, ["reason": .string("no_try")])
-            }
-            tryOut = copyToTry
-            tryStatus.state = .on
-          }
           return try json(tryStatus)
         }
         let (model, version) = (asked.model, asked.version)
