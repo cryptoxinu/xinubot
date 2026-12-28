@@ -113,6 +113,8 @@ they turn down. They see it on one page and can put it right.
 | `ways.past` | integration | 12 |
 | `ways.measure` | integration | 14 |
 | `daemon.ways` | journey | acts over HTTP to the request of the next run, the page, why, purge |
+| `daemon.ways_killed` | journey | 11 over a kill in the middle |
+| `daemon.ways_past` | journey | 12 from the tap to the run, over a played mailbox |
 | `ways.foresee` | evaluation | an invented owner, 30 examples, with and without this |
 
 ## Gate

@@ -10,26 +10,32 @@ const ZONE = 'Europe/Vienna';
 const day = (n: number): string =>
   Temporal.Now.zonedDateTimeISO(ZONE).toPlainDate().add({ days: n }).toString();
 const DANA = 'dana@firm.example';
-const invites = (at: string): Turn => ({
+const creates = (more: JsonObject): Turn => ({
   events: [
     {
       tool_call: {
         name: 'tool_call',
         args: {
           ...{ op: 'call', name: 'calendar', operation: 'create' },
-          args: { title: 'Offer', start: { at }, attendees: [DANA] },
+          args: { title: 'Offer', ...more },
         },
       },
     },
     { stop: 'tool_calls' },
   ],
 });
+const invites = (at: string): Turn => creates({ start: { at }, attendees: [DANA] });
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const NOT_ORDERED = JSON.stringify({ ordered: false });
 const TITLE = 'How the owner decides:';
 
 async function played(t: TestContext) {
   const next: Turn[] = [];
-  const x = await calendarDaemon(t, () => next.shift(), { zone: ZONE });
+  /** Whether a message of theirs is the order for it already is another question to the model. Here it never is. */
+  const isOrdered = (seen: Parameters<typeof textOf>[0]): boolean => textOf(seen).includes('<owner_said>');
+  const x = await calendarDaemon(t, (seen) => (isOrdered(seen) ? says(NOT_ORDERED) : next.shift()), {
+    zone: ZONE,
+  });
   const { d } = x;
   assert.equal(await d.host.need('ways'), 'ready', d.lines.slice(-8).join(''));
   const latest = (): string => d.lines.slice(-8).join('');
@@ -93,6 +99,18 @@ test('daemon.ways: what the owner declines and signs reaches the next run, with 
   await x.act({ act: 'area', area: 'scheduling', on: false });
   assert.deepEqual((await x.page()).off, ['scheduling']);
   assert.ok(!(await x.told(await d.thread(), 'Find a time for a meeting.')).includes('customer asks”'));
+  // A press on Undo is an act of theirs as well. What invites nobody is done without a card, and can be undone.
+  x.next.push(creates({ start: { at: `${day(5)}T15:00` } }), says('It is in.'));
+  assert.equal(await d.ask(await d.thread(), 'Keep an hour for the offer.'), 'succeeded', x.latest());
+  const [notice] = d.rows(
+    "SELECT id, action_id FROM cards WHERE body ->> 'code' = 'calendar_changed' AND state = 'open'",
+  );
+  await d.phone.change('POST', `/cards/${String(notice?.['id'])}/answer`, { answer: { action: 'undo' } });
+  assert.notEqual(notice?.['action_id'], null);
+  assert.deepEqual(
+    d.rows('SELECT ref, kind FROM way_presses').map((p) => [p['ref'], p['kind']]),
+    [[notice?.['id'], 'undo']],
+  );
   // The other space knows nothing of all this, and a space that is not there is not there.
   await assert.rejects(d.phone.call('GET', '/ways?space=nowhere'), { code: 'not_found' });
   await assert.rejects(x.act({ act: 'correct', key: 'health', text: 'x' }), { code: 'invalid_argument' });
