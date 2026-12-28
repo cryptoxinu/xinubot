@@ -104,6 +104,8 @@ test('unlock.session: it outlives a restart of the daemon, and no restore', asyn
     g.host.store.readTx((r) => g.host.port('ownerSessions').anyOpen(r)),
     false,
   );
+  // As after the first answer of a daemon that was restored, which names its new epoch.
+  a.device.epoch = 2;
   // One look, and the order that was refused goes out as it stands.
   const op = randomUUID();
   const words = typed('after the restore');

@@ -1,16 +1,15 @@
-import type { MessageBlock } from '@xinu/proto';
-import { atReset } from '../engine/rows.ts';
-import { ownWords } from '../memory/pass/own-words.ts';
+import type { JsonObject } from '@xinu/proto';
 import { isLockOn } from '../unlock/settings.ts';
 import { askOf } from './asks.ts';
 import { changesCalendar } from './calendar-limits.ts';
-import { type Case, handleOf } from './case.ts';
+import { audienceNow } from './audience.ts';
+import { type Case, handleOf, recipientsOf, sameJson, sendTargetOf } from './case.ts';
 import { WHILE_CLOSED } from './closed-app.ts';
 import { isWithin } from './ordered-sum.ts';
 import { isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
-import { isFromOwner } from './steps.ts';
-import type { Installed, KeptUse, OrderAnswer, OwnOrder, ProposedAction, Which } from './types.ts';
+import { BACK_MS, MOST_SAID, type Said, botSaidBefore, ownerSaid } from './owner-said.ts';
+import type { Installed, KeptUse, OrderAnswer, OwnOrder, Place, ProposedAction, Which } from './types.ts';
 import { Whom, holds } from './whom.ts';
 
 // R-703, R-708: the one place that says whether the owner has ordered an act. They have opened their app with their face, and
@@ -18,68 +17,23 @@ import { Whom, holds } from './whom.ts';
 // words mean whom (`owner-reader.ts`). It alone judges "not", "later", verbs and kinds of things. The code here holds what
 // needs no reading:
 //
-// 1. every word of theirs in this work was proved in an open app, on a device of theirs, and is their own;
+// 1. every word of theirs in this work was proved in an open app, on a device of theirs, and is their own (`owner-said.ts`);
 // 2. whoever gets something is the one they meant: by the address, as the one known person of that name or relation, or as
 //    the one who wrote what is answered;
-// 3. an order sends once to the same people, and nothing of this work was refused by them;
-// 4. where somebody else had a word in the work, a place outside that has no person is named by them;
+// 3. an order sends once to the same people, and they have not refused this very act since they ordered it;
+// 4. a place outside that has no person is the one that their words can mean, whatever else was read in the work (R-709);
 // 5. a sum, the name of what is installed, and the site of a kept login are held against their words or against the item.
 //
 // No list of words may come back here: a wrong reading is mended in the text of the reader and in its test set.
 
-export interface Said {
-  id: string;
-  text: string;
-  /** It is of this work, and not of the talk before it. */
-  isHere: boolean;
-}
-/** So far back in the talk "send it" may point. */
-const BACK_MS = 24 * 60 * 60_000;
-const MOST = 10;
-
-const textOf = (m: Record<string, unknown>): string =>
-  ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]).trim();
-const isClosedOne = (m: Record<string, unknown>): boolean => /^(?:closed|denied):/.test(String(m['proof']));
-
-/** The words of this work, and of a day before it in its talk, oldest first. */
-function wordsOf({ run, t, now }: Case): ReturnType<ReturnType<Case['t']['prepare']>['all']> {
-  return t
-    .prepare(
-      `SELECT m.id, m.blocks, m.source, m.proof, m.run_id IN (?1, ?2) AS here,
-         (m.proof GLOB 'session:*' OR m.proof GLOB 'held:*') AS proven, d.state = 'enrolled' AND d.is_owners = 1 AS theirs
-       FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
-         AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')))
-       ORDER BY m.n DESC LIMIT 200`,
-    )
-    .all([run.id, run.rootId, run.threadId, now - BACK_MS])
-    .reverse();
-}
-
-/** What came there while the app was closed, or was not the owner. */
-export const closedSaid = (c: Case): string[] =>
-  wordsOf(c)
-    .filter(isClosedOne)
-    .map(textOf)
-    .filter((text) => text !== '')
-    .slice(-MOST);
-
-/** The owner's proven words, oldest first. Null: some of this work are not proven, or are not theirs alone. */
+/** The owner's proved words, oldest first. Null: some of this work are not proved, or are not theirs alone. */
 export function provenSaid(c: Case): Said[] | null {
   const { run, t } = c;
-  if (!isLockOn(t)) return null;
-  if (!run.attended || c.isLeftBehind || run.mandate !== undefined || !isFromOwner(t, run)) return null;
-  const rows = wordsOf(c);
-  // What came while the app was closed orders nothing. The owner may have gone on with such a talk in their open app.
-  const here = rows.filter((m) => m['here'] === 1 && !isClosedOne(m));
-  const isProven = (m: (typeof rows)[number]): boolean =>
-    m['proven'] === 1 && m['theirs'] === 1 && m['source'] === 'owner';
-  if (here.length === 0 || !here.every(isProven)) return null;
-  const said = rows.filter(isProven).flatMap((m): Said[] => {
-    const text = textOf(m);
-    return text === '' ? [] : [{ id: String(m['id']), text, isHere: m['here'] === 1 }];
-  });
-  return said.some((m) => m.isHere) ? said.slice(-MOST) : null;
+  if (!isLockOn(t) || !run.attended || c.isLeftBehind || run.mandate !== undefined) return null;
+  const all = ownerSaid(t, run, c.now);
+  if (all === null || !all.every((m) => m.isProved || !m.isHere)) return null;
+  const said = all.filter((m) => m.isProved);
+  return said.some((m) => m.isHere) ? said.slice(-MOST_SAID) : null;
 }
 
 // -- What an order answers
@@ -90,9 +44,12 @@ const ANSWERS: ReadonlySet<string> = new Set([
   ...['desktop_commit', 'bulk_trash', 'bulk_move', 'shared_calendar', 'permanent_delete'],
   ...['answers_invitation', 'whole_series', 'many_events', 'no_way_back', 'books_room', 'leaves_list'],
 ]);
+/** These only where code has stated which site it is, or which bot is told. */
+const ANSWERS_AT_SITE: ReadonlySet<string> = new Set(['new_site', 'ends_login']);
+const ANSWERS_TO_BOT: ReadonlySet<string> = new Set(['sensitive', 'crossing']);
 const ANSWERS_START: ReadonlySet<string> = new Set([
   ...['mode.ask', 'mode.run_everything', 'ask_first', 'calendar.many'],
-  ...['store.shared', 'store.unknown', WHILE_CLOSED],
+  ...['store.shared', 'store.unknown', 'mode.computer', 'errand.site', WHILE_CLOSED],
 ]);
 const ANSWERS_TIGHT: ReadonlySet<string> = new Set(['tight.untrusted', 'tight.disclosure', 'tight.typed']);
 
@@ -116,7 +73,7 @@ export const deletes = (asking: readonly Asking[]): boolean =>
 const isInPlace = (k: KeptUse | undefined): boolean =>
   k !== undefined && k.isFilled && k.isOnly && k.at !== '' && k.at === k.savedFor;
 
-/** Whether an order can answer this rule at all. These three only where code has stated what it needs to hold them. */
+/** Whether an order can answer this rule at all. Some only where code has stated what it needs to hold them. */
 export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
   const { step, ruleId } = asking;
   if (step === 4) {
@@ -124,6 +81,8 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
     const reason = reasonOf(asking);
     if (reason === 'credential_release') return isInPlace(a.kept);
     if (reason === 'install') return (a.installs ?? []).length > 0;
+    if (ANSWERS_AT_SITE.has(reason)) return a.sites !== undefined;
+    if (ANSWERS_TO_BOT.has(reason)) return a.tells !== undefined;
     return reason === 'money' ? a.pays !== undefined : ANSWERS.has(reason);
   }
   if (step === 5) return ANSWERS_START.has(ruleId) || /^full_access\.(?:asks|show)\./.test(ruleId);
@@ -134,19 +93,23 @@ export function isAnswered({ a }: Pick<Case, 'a'>, asking: Asking): boolean {
 /** Xinu Host checks some acts once more by the owner's signature on them, which a session is not. */
 export const mayGoByOrder = (c: Case): boolean => !isHelperGated(c.where);
 
-/** What is read anew for each such act, as only its reader sees whether it is the very thing that the owner meant. */
-export const isReadEach = (a: ProposedAction, isDeletion: boolean, isTainted: boolean): boolean =>
+/**
+ * What is read anew for each act, also where one order is for many: a page that was read on the way can have changed what is
+ * done, though not which of the ordered pages is opened next.
+ */
+export const isReadEach = (a: ProposedAction, isTainted: boolean): boolean =>
   a.isReadAlone === true ||
   a.kept !== undefined ||
   a.pays !== undefined ||
   a.installs !== undefined ||
-  (isDeletion && isTainted);
+  (isTainted && a.effect !== 'read');
 
 // -- The act against the words
 
 export const NOBODY = { answer: 'nobody could say' } as const;
 export const NOT = { answer: 'not' } as const;
 
+const wordsOf = (said: readonly Said[]): string => said.map((m) => m.text).join('\n');
 /** What a model has read, held against the words and the act of this moment. */
 export function answerOf(c: Case): OrderAnswer {
   const { own, pays, installs = [] } = c.a;
@@ -154,19 +117,26 @@ export function answerOf(c: Case): OrderAnswer {
   if (own === undefined || said === null) return NOBODY;
   // It is an order of this work: an older one of the talk only says what "it" is.
   if (!said.some((m) => m.isHere && m.id === own.message)) return NOT;
-  const words = said.map((m) => m.text).join('\n');
-  const which = whichOf(c, own, words);
+  const words = wordsOf(said);
+  // "Yes, do that": whom the bot had named to them. An address counts only in their own words or by a person they know.
+  const agreed =
+    own.isAgreed === true && said.at(-1)?.id === own.message
+      ? (botSaidBefore(c.t, own.message)?.text ?? '')
+      : '';
+  const which = whichOf(c, own, words, `${words}\n${agreed}`);
   if (which !== null) return which === 'other' ? NOT : { answer: 'not', which };
   if (!installs.every((x) => isNamed(own, words, x))) return NOT;
   if (pays !== undefined && !isPaid(c, own, words)) return NOT;
-  const isElsewhere = c.a.typed !== undefined || (c.a.labels.untrusted && goesOut(c));
-  if (isElsewhere && !isPlaceNamed(c, words)) return NOT;
-  if (hasRefused(c) || (c.sends && isSent(c, own.message))) return NOT;
+  const where = whereOf(c, own, wordsOf(said.filter((m) => m.isHere)));
+  if (where !== null) return where === 'other' ? NOT : { answer: 'not', which: where };
+  if (hasRefused(c, own.message) || (c.sends && isSent(c, own.message))) return NOT;
   return { answer: 'ordered', message: own.message };
 }
 
 /** Everybody who gets something by it, or hears of it; of a routine also those to whom it is to send each time. */
-export const peopleOf = (c: Case): string[] => {
+export const peopleOf = (
+  c: Pick<Case, 'recipients'> & { a: Pick<ProposedAction, 'audience' | 'standing'> },
+): string[] => {
   const now = [...c.recipients, ...(c.a.audience?.recipients ?? [])].map(({ handle }) => handle);
   const later = (c.a.standing ?? []).flatMap(({ people }) => people);
   return [...new Set([...now, ...later].map(handleOf))];
@@ -178,23 +148,30 @@ const stands = (words: string, name: string): boolean =>
     words,
   );
 
-/** Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. */
-function whichOf(c: Case, own: OwnOrder, words: string): Which | 'other' | null {
+/**
+ * Null: everybody is the one they meant. Else two people who fit, or that somebody else is among them. Whoever is in the
+ * conversation or the event already needs no naming, unless the owner named only people who are not.
+ */
+function whichOf(c: Case, own: OwnOrder, words: string, named: string): Which | 'other' | null {
   const people = peopleOf(c);
   if (people.length === 0) return null;
   const whom = new Whom(c);
-  const wrote = (c.a.repliedTo ?? []).map(handleOf);
+  const isThere = new Set([...(c.a.repliedTo ?? []), ...(c.a.threadPeople ?? [])].map(handleOf));
   const meant = own.receivers
-    .filter((said) => holds(words, said))
+    .filter((said) => holds(named, said))
     .map((said) => ({ said, people: whom.meantBy(said) }));
+  const isReached = meant.some(
+    (m) => m.people.length === 1 && m.people[0]?.handles.some((h) => people.includes(h)) === true,
+  );
   let which: Which | null = null;
   for (const who of people) {
     if (stands(words, who) || whom.isOwner(who)) continue;
     const mine = meant.filter((m) => m.people.some((p) => p.handles.includes(who)));
     if (mine.some((m) => m.people.length === 1)) continue;
-    // "Reply to the plumber": nobody of that name is known, and this one wrote.
-    const isOpen = meant.length === 0 || mine.length > 0 || meant.some((m) => m.people.length === 0);
-    if (wrote.includes(who) && isOpen) continue;
+    // "Reply to the plumber": nobody of that name is known, and this one wrote. "Move the lunch with Anna": the others in it.
+    const isOpen =
+      isReached || meant.length === 0 || mine.length > 0 || meant.some((m) => m.people.length === 0);
+    if (isThere.has(who) && isOpen) continue;
     const [open] = mine;
     if (open === undefined) return 'other';
     which ??= { said: open.said, people: open.people.map(({ name, handles }) => ({ name, handles })) };
@@ -203,27 +180,44 @@ function whichOf(c: Case, own: OwnOrder, words: string): Which | 'other' | null 
 }
 
 /** A place that is not the owner's own. Their calendar, lists, notes, files and home are, also where others can see them. */
-const goesOut = (c: Case): boolean => {
+function goesOut(c: Case): boolean {
   const { a } = c;
-  if (peopleOf(c).length > 0 || a.kept !== undefined || a.pays !== undefined) return false;
+  if (a.kept !== undefined || a.pays !== undefined || a.installs !== undefined) return false;
+  if (a.typed !== undefined) return true;
+  if (peopleOf(c).length > 0 || a.effect === 'read') return false;
   if (mcpServer(a.tool) !== null || siteOf(c) !== undefined) return true;
   if (a.audience?.group === true || a.audience?.public === true) return true;
   return c.account !== null && a.reach !== 'own' && !changesCalendar(a);
-};
-/** The service, the account or the site, by the name that the owner sees. */
-function isPlaceNamed(c: Case, words: string): boolean {
+}
+const MOST_PLACES = 40;
+export function placeOf(c: Case): Place | null {
+  if (c.a.sites !== undefined) return c.a.sites;
+  if (!goesOut(c)) return null;
+  const site = siteOf(c);
+  if (site !== undefined) return { name: site, others: [] };
   const label = mcpServer(c.a.tool) === null ? undefined : serverToolsRule()?.wordsOf(c.t, c.a.tool)?.label;
-  const account =
-    c.account === null
-      ? undefined
-      : c.t.prepare('SELECT label FROM accounts WHERE id = ?').get([c.account.id])?.['label'];
-  return [label, account, siteOf(c)].some((x) => typeof x === 'string' && holds(words, x));
+  const all = c.t
+    .prepare(
+      "SELECT id, label FROM accounts WHERE space = ? AND kind = ? AND state <> 'removing' ORDER BY id",
+    )
+    .all([c.run.space, c.account?.kind ?? 'mcp'])
+    .map((x) => ({ id: String(x['id']), label: String(x['label']) }));
+  const name = label ?? all.find((x) => x.id === c.account?.id)?.label ?? c.a.tool;
+  const others = all.filter((x) => x.id !== c.account?.id && x.label !== name).map((x) => x.label);
+  return { name, others: [...new Set(others)].slice(0, MOST_PLACES) };
+}
+/** Null: it goes where they meant, or to nobody's place. Of two that fit the one that they named themself is meant. */
+function whereOf(c: Case, own: OwnOrder, words: string): Which | 'other' | null {
+  const place = placeOf(c);
+  if (place === null) return null;
+  const isTheirWord = holds(words, place.name);
+  const meant = [place.name, ...place.others].filter((name) => own.places?.includes(name) === true);
+  if (meant.length === 0 ? !isTheirWord : !meant.includes(place.name)) return 'other';
+  return isTheirWord || meant.length === 1 ? null : { said: '', people: [], places: meant };
 }
 function siteOf({ a }: Case): string | undefined {
   const address = a.target['origin'] ?? a.target['url'];
-  return typeof address === 'string'
-    ? /^https?:\/\/(?:www\.)?([^/:]+)\.[^./:]+(?:[/:]|$)/.exec(address)?.[1]
-    : undefined;
+  return typeof address === 'string' ? URL.parse(address)?.hostname.replace(/^www\./, '') : undefined;
 }
 
 /** They named this very package, and no other version or manager than what would come. "18" is any 18. */
@@ -244,14 +238,34 @@ function isPaid({ a }: Case, own: OwnOrder, words: string): boolean {
 }
 
 const OF_WORK = 'run_id IN (SELECT id FROM runs WHERE root_id = ?)';
-/** They have refused something of this work: what is tried again is not ordered any more. */
-const hasRefused = (c: Case): boolean =>
-  c.t
+/** What they have refused of this kind of act since they said this: the newest first. */
+export function refusedSince(c: Case, message: string): { id: string; target: JsonObject; people: string }[] {
+  return c.t
     .prepare(
-      `SELECT 1 AS n FROM approvals WHERE decision IN ('deny', 'never')
-         AND action_id IN (SELECT id FROM actions WHERE ${OF_WORK}) LIMIT 1`,
+      `SELECT p.id, a.target, a.facts FROM approvals p JOIN actions a ON a.id = p.action_id
+       WHERE p.decision IN ('deny', 'never') AND a.${OF_WORK} AND a.tool = ? AND a.operation = ?
+         AND p.created_at >= (SELECT created_at FROM messages WHERE id = ?) ORDER BY p.rowid DESC LIMIT ${MOST_SAID}`,
     )
-    .get([c.run.rootId]) !== undefined;
+    .all([c.run.rootId, c.a.tool, c.a.operation, message])
+    .map((x) => {
+      const target = JSON.parse(String(x['target'])) as JsonObject;
+      const { recipients = [], standing } = JSON.parse(String(x['facts'])) as Partial<ProposedAction>;
+      const audience = audienceNow(c.where, target);
+      const people = peopleOf({
+        recipients: recipientsOf(sendTargetOf(target), recipients),
+        a: {
+          ...(audience === undefined ? {} : { audience }),
+          ...(standing === undefined ? {} : { standing }),
+        },
+      });
+      return { id: String(x['id']), target, people: people.sort().join('\n') };
+    });
+}
+/** They have refused this very act, and have said nothing since that orders it. Any other is an act of its own. */
+function hasRefused(c: Case, message: string): boolean {
+  const mine = peopleOf(c).sort().join('\n');
+  return refusedSince(c, message).some((x) => (c.sends ? x.people === mine : sameJson(x.target, c.a.target)));
+}
 
 /** By this message something has gone to these people already. */
 function isSent(c: Case, message: string): boolean {
@@ -282,7 +296,11 @@ export const wasAskedWhich = (c: Case): boolean =>
 /** They said "yes, do it" where somebody asked for something while their app was closed. */
 export const WHICH_ASKER =
   'something was asked in this talk while the app of the owner was closed, by them or by somebody else, and their last words do not say whether they mean that or what they asked for themself. Tell them in one short sentence what was asked then and ask whether they mean it, and do not do it before they have said so';
-export const whichWords = ({ said, people }: Which): string =>
+export const whichWords = ({ said, people, places }: Which): string =>
+  places === undefined ? whoWords(said, people) : placeWords(places);
+const placeWords = (places: readonly string[]): string =>
+  `the owner did not say where, and more than one place can be meant: ${places.join(' or ')}. Ask them in one short sentence which one they mean, and do not do it before they have said so`;
+const whoWords = (said: string, people: Which['people']): string =>
   `the owner said "${said}", and more than one person they know can be meant: ${people
     .map(({ name, handles }) => `${name} (${handles.join(', ')})`)
     .join(

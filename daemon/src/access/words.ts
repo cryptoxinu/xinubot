@@ -52,7 +52,7 @@ const HOME_PLACE =
  * tab shows is text from outside, and after that no mode answers.
  */
 const BY_MODE =
-  'A bot whose own mode is to work without asking does this unasked while you are there, until it has read something from outside';
+  'A bot whose own mode is to work without asking does this unasked while you are there. Once it has read something from outside it asks before what you did not order';
 /** The classes `open` and `safer` of `house/classes.ts`. What is `guarded` there stands under `house_guarded`. */
 const ACTS = `Setting lamps, blinds, scenes and other things at home, also a thermostat within its limits, and locking doors, closing garage doors, gates and valves, arming alarms and switching off what heats. ${BY_MODE}`;
 /** What the owner's word for the task covers, also after text from outside (`policy/errand.ts`). */
@@ -262,7 +262,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
   'errand.submit': SENDS_FORM,
-  outside_text: `Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
+  outside_text: `Sending a message, or anything else with an effect outside, that you did not order, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',

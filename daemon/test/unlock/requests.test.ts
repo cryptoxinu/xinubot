@@ -125,6 +125,8 @@ test('unlock.requests: a private talk shows its request to its own device alone,
 
 test('unlock.attempts: tries that are alike are one line, all share one notice, and a new device is named', async (t) => {
   const { add, notices, phone, g } = await lab(t);
+  // A notice needs a talk to stand in.
+  g.thread();
   const note = (who: string): string =>
     g.host.store.tx((x) =>
       g.host.port('ownerAttempts').note(x, {

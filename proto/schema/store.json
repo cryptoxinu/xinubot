@@ -3274,6 +3274,7 @@
         "most_micro": { "type": "integer", "mark": "metadata" },
         "seconds": { "type": "integer", "optional": true, "mark": "metadata" },
         "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_cut": { "type": "integer", "mark": "metadata" },
         "note": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },

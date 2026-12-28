@@ -4,12 +4,15 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, typed } from '../support/open-app.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
+import { FakeLabels } from '../support/policy-start.ts';
 
 // R-707: a job that the owner ordered goes on, whatever comes while their app is closed.
 
 async function lab(t: TestContext) {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const labels = fakeModule('labels', { wire: (h) => h.provide('labels', new FakeLabels()) });
+  const p = await paired(t, { modules: [labels, unlockModule()] });
   const thread = p.g.thread();
   const open = async (): Promise<OpenApp> => {
     const app = new OpenApp(p.phone, () => p.g.clock.now());

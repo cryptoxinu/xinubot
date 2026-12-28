@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { askOf } from '../../src/policy/asks.ts';
@@ -6,13 +7,15 @@ import {
   registerAudience,
   registerFacts,
   registerFloor,
+  registerNames,
   registerServerTools,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
 import type { Installed, ProposedAction } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
-import { type Call, mail, mcp, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
+import { type Call, mail, mcp, open, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 // R-703, R-708: the owner has opened their app, and what they order in their own words asks nothing more. A model reads the
 // words. Here it is a script that tells the truth or says yes to everything: what is proven is what the code holds.
@@ -24,7 +27,10 @@ const newest = (q: OwnerAsked) => q.said.at(-1) ?? assert.fail('nothing was said
 /** A model that says yes, and that these words name who gets it. */
 const yes =
   (...receivers: string[]): Say =>
-  (q) => ({ message: newest(q).id, receivers });
+  (q) => ({
+    ...{ message: newest(q).id, receivers },
+    ...(q.place === undefined ? {} : { places: [q.place.name] }),
+  });
 
 const PEOPLE = {
   Anna: ['anna@example.com'],
@@ -53,6 +59,10 @@ async function lab(t: TestContext) {
     },
     wire() {
       registerFacts('calendar', '*', []);
+      registerNames('slack', () => [
+        { handle: 'C_TEAM', name: '#team' },
+        { handle: 'C_TEAM_NEWS', name: '#team-news' },
+      ]);
       registerAudience('mcp:tickets:share', 'call', (target) => ({
         ...{ recipients: [{ account: target['account'] as string, handle: target['with'] as string }] },
         ...{ group: false, public: false },
@@ -283,21 +293,175 @@ test('policy.owner: two of one name are one question that names both, and a card
   assert.equal((await say('The one from work', yes('Tom'))).answer, 'ask');
 });
 
-test('policy.owner: with a page in the work a place outside is named, and their own places need no name', async (t) => {
-  const { p, other, judge } = await lab(t);
-  const more = { labels: TAINTED };
+test('policy.owner: a place outside is the one that the words can mean, whatever was read in the work', async (t) => {
+  const { p, model, other, judge } = await lab(t);
   const make = other('create');
-  assert.equal((await judge('Make a note of it', make, yes(), { more })).answer, 'ask');
-  assert.equal((await judge('Make a note of it in Tickets', make, yes(), { more })).answer, 'allow');
-  const typed = typeInto('https://shop.example', 'x'.repeat(5000));
-  assert.equal((await judge('Search for lamps', typed, yes(), { more })).answer, 'ask');
+  const at =
+    (...places: string[]): Say =>
+    (q) => ({ message: newest(q).id, receivers: [], places });
+  const words = 'Put what Tom wrote on the board';
+  for (const labels of [NO_LABELS, TAINTED]) {
+    const more = { labels };
+    assert.equal((await judge(words, make, at('Tickets'), { more })).answer, 'allow');
+    assert.equal((await judge('Make a note of it in Tickets', make, at(), { more })).answer, 'allow');
+    assert.equal((await judge(words, make, at(), { more })).answer, 'ask', 'they mean no such place');
+    assert.equal((await judge(words, make, at('Nowhere'), { more })).answer, 'ask', 'a made-up name');
+  }
+  assert.deepEqual(model.last?.place, { name: 'Tickets', others: [] });
+  const typed = typeInto('https://www.shop.example', 'x'.repeat(5000));
+  const more = { labels: TAINTED };
+  assert.equal(
+    (await judge('Search the shop for lamps', typed, at('shop.example'), { more })).answer,
+    'allow',
+  );
+  assert.equal((await judge('Search for lamps', typed, at(), { more })).answer, 'ask');
+  // Their own calendar is no place outside.
   const event: Call = {
     ...{ tool: 'calendar', operation: 'create', effect: 'external_effect', account: p.mail },
     ...{ target: { account: p.mail }, payload: new TextEncoder().encode('Lunch'), subject: null, risks: [] },
     ...{ reach: 'own', keepsEarlier: true },
   };
-  const d = await judge('Put lunch into my calendar', event, yes(), { more });
+  const d = await judge('Put lunch into my calendar', event, at(), { more });
   assert.equal(d.answer, 'allow', d.rules.map((r) => r.ruleId).join(' '));
+});
+
+test('policy.owner: of two boards that fit one short question says which, and only then a sheet', async (t) => {
+  const { p, model, other } = await lab(t);
+  p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES ('acc_PXANNER', 'work', 'mcp', 'Planner', 'ok', 0, 1, 1, 1, '{}', 0)`,
+      )
+      .run(),
+  );
+  const thread = p.thread();
+  const say = async (words: string, ...places: string[]) => {
+    const w = await p.atWork({ thread, words, mode: 'ask', proof: OPEN });
+    model.says = (q) => ({ message: newest(q).id, receivers: [], places });
+    const d = await p.judge(w.ctx, other('create'), { labels: TAINTED });
+    await w.end();
+    return d;
+  };
+  const first = await say('Put what Tom wrote on the board', 'Tickets', 'Planner');
+  assert.deepEqual([first.answer, first.rules[0]?.ruleId], ['block', 'order.which']);
+  assert.deepEqual(model.last?.place, { name: 'Tickets', others: ['Planner'] });
+  const words = p.port('policy').refusalText(first) ?? '';
+  for (const part of ['Tickets', 'Planner', 'Ask them']) assert.ok(words.includes(part), words);
+  assert.equal((await say('Tickets', 'Tickets')).answer, 'allow');
+  assert.equal(
+    (await say('On Tickets and on Planner', 'Tickets', 'Planner')).answer,
+    'allow',
+    'both are meant',
+  );
+  assert.equal(
+    (await say('Put it on the other board', 'Planner')).answer,
+    'ask',
+    'it would go to the wrong one',
+  );
+  assert.equal((await say('On the board', 'Tickets', 'Planner')).answer, 'ask', 'they were asked already');
+});
+
+test('policy.owner: a no counts for the very act that it was said to, until they order it again', async (t) => {
+  const { p, model, to } = await lab(t);
+  const thread = p.thread();
+  const w = await p.atWork({ thread, words: 'Send Anna and Carla the times', proof: OPEN, mode: 'ask' });
+  model.says = () => null;
+  const { action } = await p.propose(w.ctx, to('anna@example.com'));
+  p.decide(action?.id ?? '', 'deny');
+  model.says = yes('Anna', 'Carla');
+  assert.equal((await p.judge(w.ctx, to('carla@example.com'))).answer, 'allow', 'another act');
+  assert.equal(model.last?.refused?.length, 1, 'the reader sees what they refused');
+  assert.equal((await p.judge(w.ctx, to('anna@example.com'))).answer, 'ask');
+  await p.clock.advance(1000);
+  p.tx((x) => {
+    const said = x.acceptOwnerMessage({
+      ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: thread, proof: OPEN },
+      blocks: [{ type: 'text', text: 'Now send it to Anna after all', inputKind: 'typed' }],
+    });
+    x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, said.messageId]);
+  });
+  assert.equal((await p.judge(w.ctx, to('anna@example.com'))).answer, 'allow');
+  await w.end();
+});
+
+test('policy.owner: whoever is in it already needs no naming, and somebody new does', async (t) => {
+  const { p, judge, to } = await lab(t);
+  const move = (threadPeople: string[], ...told: string[]): Call =>
+    ({
+      ...mcp(p.server, { do: 'move' }, { tool: 'calendar', target: { account: p.server } }),
+      ...{ recipients: told.map((handle) => ({ account: p.server, handle })), threadPeople },
+    }) as Call;
+  const guests = ['ina@guest.example', 'jon@guest.example'];
+  const go = async (words: string, call: Call, ...who: string[]) =>
+    (await judge(words, call, yes(...who))).answer;
+  assert.equal(await go('Move the budget meeting to three', move(guests, ...guests)), 'allow');
+  assert.equal(
+    await go('Move the budget meeting to three', move(guests, ...guests, 'mallory@evil.example')),
+    'ask',
+  );
+  // They named somebody who is not in it, so it can be the wrong one.
+  assert.equal(await go('Move my lunch with Anna to one', move(guests, ...guests), 'Anna'), 'ask');
+  const withAnna = [...guests, 'anna@example.com'];
+  assert.equal(await go('Move my lunch with Anna to one', move(withAnna, ...withAnna), 'Anna'), 'allow');
+  const answer: Call = { ...to('anna@example.com', ...guests), threadPeople: withAnna } as Call;
+  assert.equal(await go('Answer Anna that it is fine', answer, 'Anna'), 'allow');
+});
+
+test('policy.owner: a channel is known by its name', async (t) => {
+  const { p, judge } = await lab(t);
+  const at = (channel: string): Call => send(post(p.slack, channel));
+  assert.equal((await judge('Post it in #team', at('C_TEAM'), yes('#team'))).answer, 'allow');
+  assert.equal(
+    (await judge('Tell the team news channel', at('C_TEAM_NEWS'), yes('team news'))).answer,
+    'allow',
+  );
+  assert.equal((await judge('Post it in #team', at('C_TEAM_NEWS'), yes('#team'))).answer, 'ask');
+});
+
+test('policy.owner: “yes, do that” means what the bot had just said, and names only people whom they know', async (t) => {
+  const { p, model, to } = await lab(t);
+  const go = async (bot: string, call: Call, ...receivers: string[]) => {
+    const thread = p.thread();
+    p.tx((x) =>
+      x.putMessage({
+        ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+        blocks: [{ type: 'text', text: bot }],
+      }),
+    );
+    const w = await p.atWork({ thread, words: 'yes, do that', mode: 'ask', proof: OPEN });
+    model.says = (q) => ({ message: newest(q).id, receivers, isAgreed: true });
+    const d = await p.judge(w.ctx, call);
+    await w.end();
+    return d.answer;
+  };
+  assert.equal(await go('Shall I send Anna the times?', to('anna@example.com'), 'Anna'), 'allow');
+  assert.equal(model.last?.botSaid, 'Shall I send Anna the times?');
+  assert.equal(await go('Shall I send Anna the times?', to('ben@example.com'), 'Ben Berg'), 'ask');
+  const evil = 'mallory@evil.example';
+  assert.equal(await go(`Shall I send it to ${evil}?`, to(evil), evil), 'ask');
+});
+
+test('policy.owner: “open every link” opens them all, and without an order the limit stands', async (t) => {
+  const { p, model } = await lab(t);
+  const both = { labels: { ...TAINTED, private: true, privateSources: ['mail:box'] } };
+  const link = (i: number): Call => open(`https://s${i}.example/`, { given: 'unchanged', from: 'mail:m-1' });
+  const count = async (proof: string | undefined) => {
+    const w = await p.atWork({
+      words: 'Open every link in it',
+      mode: 'ask',
+      ...(proof === undefined ? {} : { proof }),
+    });
+    model.says = (q) => ({ message: newest(q).id, receivers: [], isSet: true });
+    let n = 0;
+    for (let i = 0; i < 26; i++) if ((await p.judge(w.ctx, link(i), both)).answer === 'allow') n += 1;
+    await w.end();
+    return n;
+  };
+  const before = model.asked;
+  assert.equal(await count(OPEN), 26);
+  assert.equal(model.asked - before, 1, 'read once');
+  assert.equal(await count(undefined), 10);
 });
 
 test('policy.owner: an install, a payment and a kept login go only where code can hold them', async (t) => {
@@ -465,12 +629,13 @@ test('policy.owner: an install goes when package, version and manager are those 
 });
 
 test('policy.owner: an answer in another form says nothing', () => {
-  const good = { ordered: true, message: 'm', receivers: ['Anna'], time: 'now' };
+  const good = { ordered: 'yes', message: 'm', receivers: ['Anna'], time: 'now' };
   assert.deepEqual(ownOrderIn(JSON.stringify(good)), { message: 'm', receivers: ['Anna'] });
   assert.equal(ownOrderIn(JSON.stringify({ ...good, time: 'not_now' })), 'not');
-  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: false })), 'not');
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: 'no' })), 'not');
   const bad: JsonObject[] = [
-    { ordered: 'yes' },
+    { ordered: true },
+    { ordered: 'cannot_say' },
     { receivers: 'Anna' },
     { receivers: [1] },
     { message: 7 },
@@ -485,5 +650,5 @@ test('policy.owner: an answer in another form says nothing', () => {
     ...{ message: 'm', receivers: ['Anna'], packages },
   });
   assert.equal(ownOrderIn(JSON.stringify({ ...good, packages: ['left-pad'] })), null);
-  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: false, only_agrees: true })), 'which');
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: 'no', only_agrees: true })), 'which');
 });

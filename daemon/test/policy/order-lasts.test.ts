@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
@@ -27,11 +28,12 @@ async function lab(t: TestContext) {
   const model: {
     asked: number;
     isDown: boolean;
+    isSet: boolean;
     receivers: string[];
     says: OwnerRead;
     last: OwnerAsked | null;
   } = {
-    ...{ asked: 0, isDown: false, receivers: ['Mira'], says: null, last: null },
+    ...{ asked: 0, isDown: false, isSet: false, receivers: ['Mira'], says: null, last: null },
   };
   const p = await policyStart(t, {
     readOwner(q: OwnerAsked): Promise<OwnerRead> {
@@ -39,7 +41,11 @@ async function lab(t: TestContext) {
       model.last = q;
       if (model.isDown) return Promise.reject(new Error('no model answers'));
       if (model.says !== null) return Promise.resolve(model.says);
-      return Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: model.receivers });
+      return Promise.resolve({
+        ...{ message: q.said.at(-1)?.id ?? '', receivers: model.receivers },
+        ...(q.place === undefined ? {} : { places: [q.place.name] }),
+        ...(model.isSet ? { isSet: true } : {}),
+      });
     },
     wire() {
       setAutomationGate(() => null, { work: () => FRIDAY });
@@ -81,14 +87,34 @@ test('policy.lasts: an order has force long after the app was closed, over legs,
   }
 });
 
-test('policy.lasts: an order is read once for each kind of act, however many follow', async (t) => {
+test('policy.lasts: another act is read anew, and one order for many is read once', async (t) => {
   const { p, model, to, ticket } = await lab(t);
   const w = await p.atWork({ words: WORDS, proof: OPEN, mode: 'ask' });
   for (let i = 0; i < 5; i++) await p.judge(w.ctx, ticket);
-  await p.judge(w.ctx, to('mira@example.com'));
-  await p.judge(w.ctx, to('sam@known.example'));
-  assert.equal(model.asked, 2);
+  assert.equal(model.asked, 1, 'the very same act');
+  await p.judge(w.ctx, to('mira@example.com', 'We meet on Friday'));
+  model.says = 'not';
+  assert.equal((await p.judge(w.ctx, to('mira@example.com', 'We meet on Monday'))).answer, 'ask');
+  assert.equal(model.asked, 3, 'other words to the same person are another act');
   await w.end();
+
+  model.says = null;
+  model.isSet = true;
+  const many = await p.atWork({ words: `${WORDS}, one for each offer`, proof: OPEN, mode: 'ask' });
+  const offer = (i: number): Call => mcp(p.server, { do: 'create', title: `Offer ${i}` });
+  const before = model.asked;
+  for (let i = 0; i < 20; i++)
+    assert.equal(rule(await p.judge(many.ctx, offer(i))), 'allow order.session', String(i));
+  assert.equal(model.asked - before, 1);
+  await p.judge(many.ctx, to('mira@example.com'));
+  const last = model.asked;
+  assert.equal((await p.judge(many.ctx, to('sam@known.example'))).answer, 'ask');
+  assert.equal(model.asked - last, 1, 'whoever is not of that order is read by themself');
+  // What was read on the way can have changed what is written next.
+  await p.judge(many.ctx, offer(21), { labels: TAINTED });
+  await p.judge(many.ctx, offer(22), { labels: TAINTED });
+  assert.equal(model.asked - last, 3);
+  await many.end();
 });
 
 test('policy.fault: a reader that is down leaves the question on a card', async (t) => {
@@ -121,7 +147,7 @@ test('policy.closed: the owner joins a talk where a request waits, and nothing o
   const joins = (words: string): void => {
     p.tx((x) => {
       const said = x.acceptOwnerMessage({
-        ...{ deviceId: p.phone.deviceId, clientOpId: words, threadId: thread, proof: OPEN },
+        ...{ deviceId: p.phone.deviceId, clientOpId: randomUUID(), threadId: thread, proof: OPEN },
         blocks: [{ type: 'text', text: words, inputKind: 'typed' }],
       });
       x.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([w.run.id, said.messageId]);
