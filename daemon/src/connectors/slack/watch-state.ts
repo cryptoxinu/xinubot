@@ -47,9 +47,11 @@ export function retireMentions(
   watches: readonly Watched[],
   isThere: (id: string) => boolean,
   now: number,
+  departed: readonly string[],
 ): void {
   const floor = tsAt(now);
-  const retired = new Map<string, string>();
+  // A picker can see the departure after discovery but before even the first firing is queued.
+  const retired = new Map(departed.map((id) => [id, floor]));
   const left = (key: string): boolean => {
     const n = namedIn(key);
     if (n?.account !== account || isThere(n.channel)) return false;

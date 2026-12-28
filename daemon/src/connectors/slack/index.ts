@@ -14,6 +14,7 @@ import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/ap
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
 import { SlackBusy, SlackRefused, SlackRoomGone, cursorIn, type ReadOptions, type SlackApi } from './api.ts';
+import { Membership } from './membership.ts';
 import { callsMany, idsIn, readable } from './text.ts';
 import {
   type Conversation,
@@ -108,6 +109,7 @@ export class SlackConnector {
   readonly #p: SlackParts;
   readonly #work: AccountWork;
   readonly #people = new Map<string, { person: Person; at: number }>();
+  readonly #rooms = new Map<string, Membership>();
 
   constructor(p: SlackParts) {
     [this.#p, this.#work] = [p, new AccountWork(p)];
@@ -239,27 +241,37 @@ export class SlackConnector {
 
   // -- For code that holds the credentials already
 
+  #membership(a: Account): Membership {
+    const key = `${a.id}/${a.generation}/${a.binding}/${a.connection?.inForce}`;
+    const rooms = this.#rooms.get(key) ?? new Membership();
+    this.#rooms.set(key, rooms);
+    return rooms;
+  }
+
   /** Every conversation that the owner is in, those that they have switched off among them. */
   async joined(
     c: Credentials,
     a: Account,
     o: MembershipOptions = {},
   ): Promise<{ all: Conversation[]; isWhole: boolean }> {
+    const rooms = this.#membership(a);
+    const order = rooms.begin();
     const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
       ...o,
       most: MOST_CONVERSATIONS,
     });
     const own = configOf(a).workspaceId ?? '';
-    const all = page.items
+    const listed = page.items
       .filter((x) => isConversation(textIn(x, 'id')))
       .map((x) => conversationIn(x, own, true));
+    const all = listed.filter((of) => rooms.joined(of.id, order));
     // Any unidentified row could be a room that would otherwise appear to have been left.
-    const isWhole = page.isWhole && all.length === page.items.length;
-    if (isWhole) {
-      const there = new Set(all.map((x) => x.id));
-      this.#endLeft(a, (id) => there.has(id), o);
-    }
-    return { all, isWhole };
+    if (!page.isWhole || listed.length !== page.items.length) return { all, isWhole: false };
+    const there = new Set(listed.map((x) => x.id));
+    const current = rooms.inventory(there, order, (isThere, departed) =>
+      this.#endLeft(a, isThere, o, departed),
+    );
+    return { all, isWhole: current && all.length === listed.length };
   }
   /** A conversation named by id need not occur in the first pages. Slack must still confirm membership. */
   async byId(
@@ -270,7 +282,9 @@ export class SlackConnector {
     o: MembershipOptions = {},
   ): Promise<Conversation[]> {
     const found: Conversation[] = [];
+    const rooms = this.#membership(a);
     for (const id of new Set(ids)) {
+      const order = rooms.begin();
       try {
         const of = await this.conversation(c, a, id, o);
         if (of.isMember && !of.isArchived) {
@@ -285,13 +299,15 @@ export class SlackConnector {
         }
         if (e.code !== 'not_found') throw e;
       }
-      this.#left(a, id, o);
+      if (!this.#left(a, id, o, rooms, order)) refused?.add(id);
     }
     return found;
   }
   /** One conversation as it is now, whether or not anybody may read it. */
   async conversation(c: Credentials, a: Account, id: string, o?: ReadOptions): Promise<Conversation> {
     mustBeConversation(id);
+    const rooms = this.#membership(a);
+    const order = rooms.begin();
     const said = await this.#p.api.read(
       ...([c, a.id, 'conversations.info', { channel: id, include_num_members: 'true' }, o] as const),
     );
@@ -302,6 +318,7 @@ export class SlackConnector {
     if (!of.isArchived && !of.kind.endsWith('dm') && typeof channel['is_member'] !== 'boolean')
       throw new MembershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
+    if (of.isMember && !of.isArchived && !rooms.joined(id, order)) throw new MembershipUncertain();
     return named;
   }
   /** The same, for whoever wants to read it. */
@@ -430,6 +447,8 @@ export class SlackConnector {
     check?: MembershipOptions,
   ): Promise<Read | null> {
     mustBeTs(ts);
+    const rooms = this.#membership(a);
+    const order = rooms.begin();
     try {
       // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
       const page = await this.#p.api.read(c, a.id, 'conversations.replies', {
@@ -444,7 +463,8 @@ export class SlackConnector {
         throw new MessageUncertain();
       return (await this.read(c, a, of, raw))[0] ?? null;
     } catch (e) {
-      if (e instanceof SlackRoomGone && check !== undefined) this.#left(a, of.id, check);
+      if (e instanceof SlackRoomGone && check !== undefined && !this.#left(a, of.id, check, rooms, order))
+        throw new MessageUncertain();
       if (e instanceof XinuError && e.code === 'not_found') return null;
       throw e;
     }
@@ -571,13 +591,17 @@ export class SlackConnector {
     return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
   }
   /** Check the caller is still live and record this answer before the next request can stall. */
-  #left(a: Account, id: string, o: MembershipOptions): void {
-    this.#endLeft(a, (other) => other !== id, o);
+  #left(a: Account, id: string, o: MembershipOptions, rooms: Membership, order: number): boolean {
+    const current = rooms.left(id, order, (departed) =>
+      this.#endLeft(a, (other) => other !== id, o, departed),
+    );
+    if (!current) return false;
     o.onLeft?.([id]);
+    return true;
   }
-  #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions): void {
+  #endLeft(a: Account, isThere: (id: string) => boolean, o: MembershipOptions, departed: string[]): void {
     const { store, clock } = this.#p;
-    store().tx((t) => endLeft(t, clock, a, isThere, o.beforeEnd));
+    store().tx((t) => endLeft(t, clock, a, isThere, o.beforeEnd, departed));
   }
   #channelOf(a: Account, x: Conversation): SlackChannel {
     return {
