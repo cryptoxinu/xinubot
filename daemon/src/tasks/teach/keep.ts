@@ -78,7 +78,7 @@ import {
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
-import { type Places, type Proposal, madeOf } from './proposal.ts';
+import { type Places, type Proposal, madeOf, requireFits } from './proposal.ts';
 import { codesOf } from './codes.ts';
 import { doubtedCodes, learntLine, listed } from './receipt.ts';
 import {
@@ -392,6 +392,7 @@ export class Keep {
       (known === undefined ? undefined : tasks.find((x) => x.id === known)) ?? this.sameAs(tasks, task);
     if (old != null) {
       const more = joined(old, task);
+      requireFits(more);
       if (same(old, more)) return iDoThat(old);
       const isMore = this.#isBeingTaught(t, w, old);
       const info = this.#write(t, w, more, 'edit');
