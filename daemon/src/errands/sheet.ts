@@ -101,7 +101,7 @@ function stepsOf({ pages, isWhole }: Plan): number {
  */
 export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?: true } = {}): Sheet {
   const { plan } = e;
-  if (e.by === null) throw new Error('nobody has named this address yet');
+  if (e.by === null) throw new Error('nobody has ordered this form yet');
   const lines: ErrandLine[] = [];
   const consents: ErrandConsent[] = [];
   const gaps: ErrandGap[] = [];

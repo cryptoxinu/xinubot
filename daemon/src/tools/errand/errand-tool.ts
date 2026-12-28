@@ -90,11 +90,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     const { learnedFrom } = await o.addresses().facts(ctx.threadId, a.address);
     const e = errands.begin(a, ctx, learnedFrom);
     if (e.state === 'proposed')
-      return waits(
-        ctx,
-        e,
-        'the owner did not name this address: they decide on the card whether it is opened',
-      );
+      return waits(ctx, e, 'the owner did not ask for this: they decide on the card whether it is opened');
     if (e.state !== 'planning') return status(e, ctx);
     return readForm(e.id, ctx);
   };

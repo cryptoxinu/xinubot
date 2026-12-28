@@ -5,7 +5,7 @@ import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from './app-key.ts';
 import { drawCard } from './card.ts';
-import { namedBy } from './instruction.ts';
+import { orderedBy } from './instruction.ts';
 import type { ErrandParts } from './parts.ts';
 import { errandsWhere, putErrand, readErrand } from './store.ts';
 import type { Errand } from './types.ts';
@@ -31,8 +31,8 @@ function requireRow(r: Reader, space: string, id: string): void {
 }
 
 /**
- * Writes down whom the owner has asked for what, before any page is read (rule 1). An address that they never named stays a
- * proposal: nothing is opened before they press "Start".
+ * Writes down whom the owner has asked for what, before any page is read (rule 1). What a run wants that began by itself
+ * stays a proposal: nothing is opened before they press "Start".
  */
 export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | undefined): Errand {
   if (isLocalOnly(t, who.space))
@@ -51,7 +51,7 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
   const there = mine.find((e) => !OVER.has(e.state) && e.state !== 'interrupted');
   if (there !== undefined) return there;
   const now = p.clock.now();
-  const by = namedBy(t, { runId: who.runId, origin: url.origin });
+  const by = orderedBy(t, who.runId);
   const id = p.newId('ern');
   putErrand(t, {
     ...{ id, ...who, appKey, formDigest, address: a.address, origin: url.origin, purpose: a.purpose, by },
