@@ -5,7 +5,7 @@ import type { EventChanges, FoundEvent } from './types.ts';
 export const plainText = (s: string | undefined): string => (s ?? '').replaceAll('\r\n', '\n').trim();
 
 /** An old copy or a cancellation says nothing about a change or an answer that was just sent. */
-export const isLater = (e: FoundEvent, version: string | undefined): boolean =>
+export const isLater = (e: FoundEvent, version: string | null): boolean =>
   e.status !== 'cancelled' && e.version !== '' && e.version !== version;
 
 /** Whether an event has these values, as far as they are said. */

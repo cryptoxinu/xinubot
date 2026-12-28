@@ -191,7 +191,9 @@ both('calendar.undo, the old version does not confirm a delayed undo', async (x)
   x.calendars.acceptsNext = 'later';
   await x.undo();
   assert.equal(event.title, 'Doctor');
-  assert.match(String(x.cards('notice').at(-1)?.body['text']), /can’t confirm whether Undo worked/);
+  const text = x.cards('notice').at(-1)?.body['text'];
+  assert.ok(typeof text === 'string');
+  assert.match(text, /can’t confirm whether Undo worked/);
   assert.equal(x.calendars.writes().length, 2);
 });
 

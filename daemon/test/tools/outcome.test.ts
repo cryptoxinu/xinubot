@@ -784,7 +784,8 @@ for (const [compared, wordsOf, card] of [
   test(`executor.unseen: partial answers keep the comparison of ${compared} now and later`, async (t) => {
     const does = (): ToolResult =>
       words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
-    const found = (): Promise<LookedUp> => Promise.resolve({ state: 'applied', ref: { part: true, compared } });
+    const found = (): Promise<LookedUp> =>
+      Promise.resolve({ state: 'applied', ref: { part: true, compared } });
     const { x, result, w } = await approved(t, 'external_effect', does, found);
     const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
     const later = x.store.readTx((r) => standing(r, x.action(id)));
@@ -800,7 +801,8 @@ for (const [compared, wordsOf, card] of [
     await w.end();
     await ends({ state: 'applied', ref: { part: true, compared } });
     assert.deepEqual(codes(), ['outcome_not_done']);
-    const text = String(x.cards('notice')[0]?.body['text']);
+    const text = x.cards('notice')[0]?.body['text'];
+    assert.ok(typeof text === 'string');
     assert.match(text, /was done only in part/);
     assert.match(text, card);
   });
