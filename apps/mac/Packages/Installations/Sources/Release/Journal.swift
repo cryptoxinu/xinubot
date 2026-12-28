@@ -1,0 +1,39 @@
+import Foundation
+
+/// How far a change of the build came, for whoever looks after a power cut (R-254). It stands beside the builds.
+public struct Journal: Codable, Sendable, Equatable {
+  public enum Step: String, Codable, Sendable { case ready, stopped, placed, healthy, back }
+  public var op: String
+  /// The versions. `from` is nil for the first one.
+  public var from: String?
+  public var to: String
+  public var step: Step
+  /// One that was stopped before stays stopped after.
+  public var ranBefore: Bool
+
+  static func path(_ paths: HostPaths, _ generation: Int) -> String {
+    "\(paths.releases(generation))/journal.json"
+  }
+  public static func read(_ paths: HostPaths, _ generation: Int) -> Journal? {
+    FileManager.default.contents(atPath: path(paths, generation))
+      .flatMap { try? JSONDecoder().decode(Journal.self, from: $0) }
+  }
+  func write(_ paths: HostPaths, _ generation: Int) throws {
+    // The helper reads it: after a way back it puts its snapshot back.
+    try RootFile.write(json(self), to: Self.path(paths, generation), mode: 0o644)
+  }
+
+  /// What the helper of this installation does at a start, by the build it is of.
+  public enum AtStart: Sendable, Equatable {
+    case nothing
+    /// The operator went back from this build: its snapshot takes the place of a store that the newer one has changed, and it
+    /// starts paused.
+    case putSnapshotBack(from: String)
+  }
+  public static func atStart(_ journal: Journal?, version: String) -> AtStart {
+    guard let journal, journal.step == .back, journal.to == version, let from = journal.from else {
+      return .nothing
+    }
+    return .putSnapshotBack(from: from)
+  }
+}
