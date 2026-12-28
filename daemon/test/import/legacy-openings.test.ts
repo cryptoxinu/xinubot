@@ -226,10 +226,15 @@ test('chats.legacy: competing extensions of a restored answer stay out in either
   const { x, root } = await restoredAnswer(t);
   const north = ['Dusk.', 'Which pier?', 'North pier.'];
   const east = ['Dusk.', 'Which beach?', 'East beach.'];
-  for (const answers of [[north, east], [east, north]]) {
+  for (const answers of [
+    [north, east],
+    [east, north],
+  ]) {
     writeFileSync(join(root, path), file(...answers));
     const { id, report } = await x.bring({ root });
-    assert.equal(report.chats?.leftOut, 2);
+    const item = report.items.find((i) => i.source === path);
+    assert.ok(item);
+    assert.match(item.notes.join(' '), /2 conversations because .*earlier deletions/);
     assert.equal((await x.list(id)).conversations, undefined);
     assert.equal(x.count('SELECT count(*) FROM imported_chats'), 2);
   }
@@ -239,7 +244,9 @@ test('chats.legacy: identical saved answers cannot identify which one continued'
   const { x, root } = await restoredAnswer(t, 2);
   writeFileSync(join(root, path), file(['Dusk.'], ['Dusk.'], ['Dusk.', 'Which pier?', 'North pier.']));
   const { id, report } = await x.bring({ root });
-  assert.equal(report.chats?.leftOut, 1);
+  const item = report.items.find((i) => i.source === path);
+  assert.ok(item);
+  assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
   assert.equal((await x.list(id)).conversations, undefined);
   assert.equal(x.count('SELECT count(*) FROM imported_chats'), 4);
 });
