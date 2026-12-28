@@ -135,8 +135,7 @@ struct XLookContent: View {
     QuietAction(to: Text("Open X"), id: "x_look.open") { Task { await model.openX() } }
     if !seen.drafts.isEmpty {
       VStack(alignment: .leading, spacing: Space.xs) {
-        Text("Drafts to check").font(Letters.message.medium)
-          .accessibilityAddTraits(.isHeader)
+        Text("Drafts to check").font(Letters.message.medium).accessibilityAddTraits(.isHeader)
         Text("Mark each draft that’s already on X so it won’t be posted again.").font(Letters.small)
           .foregroundStyle(Tint.text2)
         ForEach(seen.drafts, id: \.draftId) { draft in
@@ -148,9 +147,7 @@ struct XLookContent: View {
         Text("\(model.there.count) of \(seen.drafts.count) marked as posted")
           .font(Letters.second).foregroundStyle(Tint.text2)
       }
-    }
-    if !seen.drafts.isEmpty {
-      Text("Confirming lets your bots post again. It won’t publish these drafts.")
+      Text("This button resumes posting. It doesn’t publish a draft.")
         .font(Letters.second).fixedSize(horizontal: false, vertical: true)
     }
     Pill("Confirm and resume posting", size: .large, id: "x_look.right") {
