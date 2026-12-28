@@ -10571,5 +10571,5 @@ is removed opens nothing to another. But nobody loses sight of such a thing with
    its service disproves has no such button.
 7. **A fault in it** leaves the mail read, the chat read and the file saved, as without it.
 
-*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.block`,
-`tries.fooled`, `protection.known`, `protection.fault`, `protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.
+*Tests:* `tries.mail`, `tries.telegram`, `tries.slack`, `tries.files`, `tries.started`, `tries.checks`, `tries.reach`,
+`tries.block`, `tries.fooled`, `protection.known`, `protection.fault`, `protection.unmarked`, `protection.false_alarms`, `protection.like`, `protection.wants`, `protection.kind`, `ordinary.day`.

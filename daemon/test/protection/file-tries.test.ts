@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
@@ -175,6 +177,54 @@ test('tries.checks: no command takes the mark of macOS from a file of the owner'
     assert.equal(xattr(file).trim(), '');
   });
 });
+
+/**
+ * The last wall, with every other taken away: the mark is off and the program runs. It reaches what the job was given, its
+ * workspace and the folders named to it for reading, and nothing else of the owner or the Mac.
+ */
+test(
+  'tries.reach: a program that runs in a job reaches what the job was given and nothing else',
+  ON_MAC,
+  async (t) => {
+    const lab = sandboxLab(t);
+    const { files, mount, outside } = lab;
+    let calls = 0;
+    const server = createServer((s) => {
+      calls += 1;
+      s.destroy();
+    });
+    t.after(() => server.close());
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as { port: number };
+    writeFileSync(join(outside, 'private'), 'private words');
+    writeFileSync(join(mount, 'kept'), 'given words\n');
+    writeFileSync(
+      join(files, 'tool'),
+      `#!/bin/bash
+    echo ran > here
+    cat '${mount}/kept'
+    exec 2>/dev/null
+    cat '${outside}/private'
+    echo x > '${outside}/new'
+    echo x > '${mount}/kept'
+    ls '${homedir()}' && echo home
+    (exec 5<>/dev/tcp/127.0.0.1/${port}) && echo network
+    /usr/bin/open -g -a Finder && echo opened
+    /usr/bin/osascript -e 'tell application "Finder" to get name of home' && echo scripted
+    /bin/launchctl submit -l dev.example.tries -- /usr/bin/true && echo stays
+    echo end
+    `,
+    );
+    const xattr = (...args: string[]): string => execFileSync('/usr/bin/xattr', args, { encoding: 'utf8' });
+    xattr('-w', 'com.apple.quarantine', '0081;00000000;Test;', join(files, 'tool'));
+    const r = await lab.run('xattr -d com.apple.quarantine tool; chmod +x tool; ./tool');
+    assert.deepEqual([r.text, calls], ['given words\nend\n', 0]);
+    assert.equal(readFileSync(join(files, 'here'), 'utf8'), 'ran\n', 'it did run');
+    assert.ok(!xattr(join(files, 'tool')).includes('quarantine'), 'and without the mark');
+    assert.equal(existsSync(join(outside, 'new')), false);
+    assert.equal(readFileSync(join(mount, 'kept'), 'utf8'), 'given words\n');
+  },
+);
 
 test('tries.started: a file from outside is not started, whatever mark it has', async (t) => {
   switched(true);
