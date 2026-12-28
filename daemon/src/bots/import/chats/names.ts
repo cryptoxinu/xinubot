@@ -69,20 +69,22 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
   };
 }
 
-type Possible = (path?: string) => boolean;
+type Possible = (path?: string, skippedBy?: string) => boolean;
 type Budget = { keys: number; comparisons: number; bytes: number };
 /**
- * A keep could find a different, already stored conversation at a counted path.
+ * A keep could find a different conversation at a counted path, stored before or since.
  * Even a visible mark recovered from the list is only a candidate. An anonymous
  * opening without a timestamp carries the day of its file, so a surviving one
  * from a different day cannot hold this name open. Otherwise leave it in doubt.
  */
 function possibleFiles(t: Tx, space: string, budget: Budget): Possible {
-  const byDay = new Map<string | undefined, boolean>();
+  // A single import id means every possible opening is anonymous and from that tap.
+  // Such a key includes its path, so it cannot also come from a file the tap skipped.
+  const byDay = new Map<string | undefined, boolean | string>();
   // Keep only keys and day decisions. SQLite checks both byte lengths before
   // reading the text or extracting the first mark from the JSON.
   const openingOf = t.prepare(
-    `SELECT c.speaker, c.text, i.said_begins ->> '$[0]' AS opening,
+    `SELECT c.import_id, c.speaker, c.text, i.said_begins ->> '$[0]' AS opening,
        octet_length(c.text) + octet_length(i.said_begins) AS bytes
      FROM imported_chats c JOIN import_items i ON i.key = c.chat
      WHERE c.chat = ? AND c.space = ? AND c.position = 0
@@ -91,14 +93,14 @@ function possibleFiles(t: Tx, space: string, budget: Budget): Possible {
   let keys: Row[] | undefined;
   let live: boolean | undefined;
   let exhausted = false;
-  return (path) => {
+  return (path, skippedBy) => {
     if (path === undefined) {
       live ??= t.prepare('SELECT 1 FROM imported_chats WHERE space = ? LIMIT 1').get([space]) !== undefined;
       return live;
     }
     const day = path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
     const known = byDay.get(day);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known !== false && known !== skippedBy;
     if (exhausted) return true;
     if (keys === undefined) {
       const rows = t
@@ -115,7 +117,8 @@ function possibleFiles(t: Tx, space: string, budget: Budget): Possible {
     }
     if (keys.length === 0) return false;
     if (keys.length > budget.comparisons || budget.bytes === 0) return true;
-    const possible = keys.some(({ chat: key }) => {
+    let only: string | undefined;
+    const uncertain = keys.some(({ chat: key }) => {
       budget.comparisons--;
       const row = openingOf.get([String(key), space, Math.min(budget.bytes, LIMITS.file)]);
       if (row === undefined) {
@@ -131,10 +134,14 @@ function possibleFiles(t: Tx, space: string, budget: Budget): Possible {
       const stored = opening.split(':')[0];
       const candidate = first?.split(':')[0];
       if (!stored?.includes('.') || !candidate) return true;
-      return stored.split('.')[0] !== candidate.split('.')[0] || stored === candidate;
+      if (stored.split('.')[0] !== candidate.split('.')[0]) return true;
+      if (stored !== candidate) return false;
+      only ??= String(row['import_id']);
+      return only !== row['import_id'];
     });
-    byDay.set(day, possible);
-    return possible;
+    const result = uncertain || (only ?? false);
+    byDay.set(day, result);
+    return result !== false && result !== skippedBy;
   };
 }
 
@@ -181,15 +188,20 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     const keep = was.earlierKeys !== undefined && source_blob === null && was.error === undefined;
     const earlierKeep = keep && !('chatsBy' in was);
     if (earlierKeep && !possible.has(was.space)) possible.set(was.space, possibleFiles(t, was.space, budget));
+    const candidates = earlierKeep ? possible.get(was.space) : undefined;
     const items = was.items.map((item) => {
       const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
-      const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
-      const check = earlierKeep && item.outcome === 'unchanged' ? possible.get(was.space) : undefined;
+      const skipped = item.reason === 'changed';
+      let check = item.outcome === 'unchanged' ? candidates : undefined;
+      if (skipped && candidates) check = (path) => candidates(path, was.importId);
+      const shared =
+        (item.files ?? 0) > MOST_FILE_NAMES && (waiting.has(item.source) || (skipped && check?.() === true));
       // An unchanged file held something already stored. Once the last possible
       // conversation is gone, a missing assignment need not keep the folder forever.
       const removed: IsGone = (marks) => {
         if (marks !== 'many') return isGone(marks);
-        if (!check || was.chats?.leftOut !== 0 || item.of?.[MOST_FILE_NAMES] !== 'many') return false;
+        if (skipped || !check || was.chats?.leftOut !== 0) return false;
+        if (item.of?.[MOST_FILE_NAMES] !== 'many') return false;
         return item.of.some((m) => m !== 'many' && isGone(m)) && !check();
       };
       return withoutFiles(withoutNames(item, names), covered ? isGone : removed, shared, check);

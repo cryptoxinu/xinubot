@@ -280,6 +280,58 @@ test('chats.earlier: a visible unchanged path can hold another stored conversati
   }
 });
 
+async function changedAtRestart(t: TestContext, grouped: boolean): Promise<void> {
+  const before = await importStart(t);
+  const original = { ...(grouped ? piers(199) : {}), [fresh]: talkOf(2, 'the buoy') };
+  const files = grouped ? { ...original, [hidden]: talkOf(2, 'the cove') } : original;
+  await bringAgain(before, { root: oldFolder(t, files) });
+  const counted = chats(before);
+  assert.equal(counted.length, grouped ? 201 : 1);
+  const missing = 'sessions/2025-12-01 quay.jsonl';
+  const root = oldFolder(t, { ...files, [missing]: talkOf(2, 'the quay') });
+  const list = await before.bring({ root });
+  rmSync(join(root, missing));
+  const replacements: Record<string, string> = { [fresh]: talkOf(2, 'the skiff') };
+  if (grouped) replacements[hidden] = talkOf(2, 'the inlet');
+  for (const path of Object.keys(files)) {
+    writeFileSync(join(root, path), replacements[path] ?? talkOf(2, 'new ' + path));
+  }
+  const keep = await before.keepChats(list.id);
+  const changed = keep.report.items.find((i) => i.reason === 'changed');
+  assert.ok(changed);
+  assert.equal(changed.files, grouped ? 201 : undefined);
+  assert.equal(keep.report.chats?.kept, 0);
+  earlier(before, keep.id);
+  const x = await restart(t, before);
+  await bringAgain(x, { root: oldFolder(t, replacements) });
+  await purge(x, ...counted);
+  assert.equal(chats(x).length, grouped ? 2 : 1);
+  const read = async (lab: ImportLab) =>
+    (await ended(lab.d, keep.id)).report.items.find((i) => i.reason === 'changed');
+  const waiting = await read(x);
+  assert.equal(waiting?.source, grouped ? 'sessions/' : fresh);
+  if (grouped) {
+    assert.deepEqual(waiting.notes, [
+      '2026-03-01 buoy.jsonl',
+      ...Array<string>(199).fill(removed),
+      'and 1 more',
+    ]);
+    await purge(x, ...chats(x, 'Line 0 of the inlet.'));
+    const last = await read(x);
+    assert.equal(last?.source, 'sessions/');
+    assert.deepEqual(last.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+  }
+  const y = await restart(t, x);
+  await purge(y, ...chats(y));
+  assert.equal((await read(y))?.source, removed);
+}
+
+test('chats.earlier: a changed replacement keeps its counted path until the last purge', (t) =>
+  changedAtRestart(t, false));
+
+test('chats.earlier: a changed replacement keeps its visible name and then its hidden group', (t) =>
+  changedAtRestart(t, true));
+
 async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewhere'): Promise<void> {
   const before = await importStart(t);
   const old = piers(201);
