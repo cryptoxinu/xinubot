@@ -8,10 +8,11 @@ import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
+import type { ImportReport } from '../../src/bots/import/types.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
 import { type ImportLab, bringAgain, ended, importStart, isKept, purge } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
-import { oldFolder } from '../support/old-assistant.ts';
+import { oldFolder, oldZip } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const path = 'sessions/main.json';
@@ -829,6 +830,49 @@ for (const [whole, byTap] of [
     }
     if (byTap) assert.deepEqual((await ended(x.d, tap.id)).report, {});
     if (whole) assert.deepEqual(isKept(x, 'safe.json'), []);
+  });
+}
+
+for (const evidence of ['count', 'note', 'both']) {
+  test(`chats.remember: earlier unresolved file after restart and tap purge with ${evidence}`, async (t) => {
+    const before = await importStart(t);
+    await before.d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    await replay(before, 'och_01JZ0000000000000000000002', [ordinal(before, 0), ordinal(before, 2)], '1-1');
+    const safe = 'sessions/safe.json';
+    const files = { [path]: file(full), [safe]: file(['Tomorrow.']).replace('"main"', '"other"') };
+    const input =
+      evidence === 'note' ? { archive: await before.upload(oldZip(files)) } : { root: oldFolder(t, files) };
+    const { id } = await before.bring(input);
+    const tap = await before.keepChats(id);
+    assert.equal(tap.report.chats?.kept, 1);
+    const blobs = before.count('SELECT count(source_blob) FROM imports WHERE id = ?', id);
+    assert.equal(blobs, evidence === 'note' ? 0 : 1);
+    before.d.store.tx((tx) => {
+      const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([id]);
+      const report = JSON.parse(String(row?.['report'])) as ImportReport;
+      const unresolved = report.items.find((item) => item.source === path);
+      const kept = report.items.find((item) => item.source === safe);
+      assert.ok(unresolved && kept);
+      assert.equal(unresolved.reason, 'not_converted');
+      assert.match(unresolved.notes.join(' '), /earlier deletions/);
+      // The earlier writer marked this file as 'many'. Exercise each surviving proof separately.
+      unresolved.talks = 'many';
+      if (evidence === 'count') unresolved.notes = [];
+      // Neither a shared total nor 'many' proves an omission in the other file.
+      if (evidence !== 'both') kept.talks = 'many';
+      tx.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify(report), id]);
+    });
+    await before.d.stop();
+
+    const x = await importStart(t, { root: before.d.root });
+    await purge(x, tap.id);
+    assert.deepEqual(history(x), []);
+    assert.deepEqual((await ended(x.d, tap.id)).report, {});
+    const { report } = await ended(x.d, id);
+    assert.equal(report.chats?.leftOut, 1);
+    assert.ok(report.items.some((item) => item.source === path), 'keep the unresolved file name');
+    assert.deepEqual(isKept(x, 'safe.json'), []);
+    assert.doesNotMatch(JSON.stringify(report), /Tomorrow\.|"other"/);
   });
 }
 
