@@ -129,7 +129,7 @@ async function turn(t: TestContext) {
   return { ...x, browser, clock, stop };
 }
 
-test('lifecycle.shutdown: a silent profile leaves time to escalate and confirm exit before 900 ms', async (t) => {
+test('lifecycle.shutdown: escalate and confirm exit despite a silent profile in 900 ms', async (t) => {
   const { state, stop, order, pid, record } = await turn(t);
   state.ignoresTerm = true;
   try {

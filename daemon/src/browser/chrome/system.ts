@@ -37,6 +37,7 @@ export interface BrowserSystem {
     groups?: ReadonlySet<number>,
     known?: ReadonlySet<number>,
     scope?: 'profile' | 'tree',
+    stop?: AbortSignal,
   ): Promise<Proc[]>;
   /** The sum of what the system charges to them, swapped and compressed pages included (H10). */
   footprint(pids: readonly number[]): Promise<number>;
@@ -49,15 +50,26 @@ export interface BrowserSystem {
   /** Names this start of the Mac, for the record that Stop reads. */
   boot(): Promise<string>;
   /** Ends those that are still the ones that were seen. `may` is asked right before each signal, with no wait between. */
-  end(ps: readonly Proc[], signal: 'SIGTERM' | 'SIGKILL', may?: () => boolean): Promise<void>;
+  end(
+    ps: readonly Proc[],
+    signal: 'SIGTERM' | 'SIGKILL',
+    may?: () => boolean,
+    stop?: AbortSignal,
+  ): Promise<void>;
 }
 
 const TEAM = 'EQHXZ8M8AV';
 const ANSWER_MS = 20_000;
 
-function out(file: string, args: readonly string[]): Promise<{ code: number; text: string }> {
+function out(
+  file: string,
+  args: readonly string[],
+  signal?: AbortSignal,
+): Promise<{ code: number; text: string }> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const o = {
+      signal,
       maxBuffer: 64 << 20,
       timeout: ANSWER_MS,
       env: { LC_ALL: 'C', TZ: 'UTC', PATH: '/usr/bin:/bin' },
@@ -71,8 +83,9 @@ function out(file: string, args: readonly string[]): Promise<{ code: number; tex
   });
 }
 
-async function all(): Promise<Proc[]> {
-  const { code, text } = await out('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,command=']);
+async function all(stop?: AbortSignal): Promise<Proc[]> {
+  const args = ['-axww', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,command='];
+  const { code, text } = await out('/bin/ps', args, stop);
   return wholeTable(code, text, process.pid);
 }
 
@@ -149,15 +162,16 @@ for (const pid of process.argv.slice(1).map(Number)) {
 }
 `;
 
-async function identified(ps: readonly Proc[]): Promise<Proc[]> {
+async function identified(ps: readonly Proc[], stop?: AbortSignal): Promise<Proc[]> {
   if (ps.length === 0) return [];
-  const { code, text } = await out(process.execPath, [
+  const args = [
     '--experimental-ffi',
     '--disable-warning=ExperimentalWarning',
     '-e',
     IDENTITIES.replaceAll('\n', ' '),
     ...ps.map((p) => String(p.pid)),
-  ]);
+  ];
+  const { code, text } = await out(process.execPath, args, stop);
   const lines = text.trimEnd().split('\n');
   if (code !== 0 || lines.length !== ps.length) throw new Error('incomplete process identities');
   return ps.map((p, i) => {
@@ -311,10 +325,10 @@ async function isSafe(app: string): Promise<boolean> {
 }
 
 export const macBrowserSystem: BrowserSystem = {
-  async processesOf(profile, groups, known, scope) {
-    const ps = await all();
+  async processesOf(profile, groups, known, scope, stop) {
+    const ps = await all(stop);
     const family = familyOf(profile, ps, process.pid, groups, known, scope);
-    return identified(family);
+    return identified(family, stop);
   },
   async footprint(pids) {
     if (pids.length === 0) return 0;
@@ -353,9 +367,10 @@ export const macBrowserSystem: BrowserSystem = {
       ? text.trim()
       : '';
   },
-  async end(ps, signal, may = () => true) {
+  async end(ps, signal, may = () => true, stop) {
     const wanted = new Set(ps.map((p) => p.pid));
-    const now = await identified((await all()).filter((p) => wanted.has(p.pid)));
+    const current = (await all(stop)).filter((p) => wanted.has(p.pid));
+    const now = await identified(current, stop);
     endMatching(ps, now, signal, may);
   },
 };

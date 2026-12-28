@@ -6,6 +6,7 @@ import { pause } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
+import type { BrowserShutdown } from '../shutdown.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
 import { type BrowserSystem, type Proc, faultsIn, pinExecutable } from './system.ts';
@@ -38,8 +39,7 @@ export interface ChromeStart {
   refuses?: (host: string) => boolean;
   /** Ends it while it starts: nothing of it is left, and `start` fails. */
   signal?: AbortSignal;
-  /** At daemon shutdown the wait for the library ends early, leaving time to check the processes. */
-  endGrace?: AbortSignal;
+  shutdown?: BrowserShutdown;
   /** It was told to end, by `signal` or because its own time is over. */
   onStop?(): void;
   /** What it begins and ends, before it does either. */
@@ -85,10 +85,11 @@ export class Chrome {
     });
     const signal = AbortSignal.any([limit.signal, ...(o.signal === undefined ? [] : [o.signal])]);
     signal.addEventListener('abort', () => o.onStop?.(), { once: true });
-    const folder = new ProfileFolder(p, o.profile);
+    const folder = new ProfileFolder(p, o.profile, o.shutdown);
     o.onFolder?.(folder);
     try {
-      return await Chrome.#started(p, { ...o, signal }, folder);
+      const work = Chrome.#started(p, { ...o, signal }, folder);
+      return await (o.shutdown?.wait(work) ?? work);
     } finally {
       timer.cancel();
     }
@@ -127,7 +128,7 @@ export class Chrome {
         } catch (e) {
           signal.throwIfAborted();
           if (n === TRIES || !folder.isClear || !isWayOut(e)) throw e;
-          await after(p.clock, AGAIN_MS);
+          await pause(p.clock, AGAIN_MS, signal);
           signal.throwIfAborted();
           await Promise.race([folder.prepare(signal), told.promise]);
         }
@@ -193,6 +194,7 @@ export class Chrome {
     if (bad.length > 0) throw new XinuError('tool_failed', `the browser was started with ${bad.join(', ')}`);
     await this.#noFault(credential);
     await prime(clock, await this.blank(), credential);
+    signal.throwIfAborted();
     this.#look = clock.setTimer(SECOND_LOOK_MS, () => void this.#lookAgain(credential, true));
   }
   async #lookAgain(credential: EgressCredential, isAskedAgain: boolean): Promise<void> {
@@ -342,7 +344,7 @@ export class Chrome {
     const closed = new AbortController();
     const done = (): void => closed.abort();
     void this.profile.close().then(done, done);
-    const { endGrace } = this.#o;
+    const endGrace = this.#o.shutdown?.grace;
     const signal = endGrace === undefined ? closed.signal : AbortSignal.any([closed.signal, endGrace]);
     return pause(this.#p.clock, GONE_MS / 2, signal);
   }

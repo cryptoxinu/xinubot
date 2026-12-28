@@ -169,8 +169,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
     async stop(deadline) {
       unhook?.();
       unhook = null;
-      await begun;
-      await browser?.stop(deadline);
+      await browser?.stop(deadline, begun);
     },
   };
 }

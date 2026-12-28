@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Labels } from '@xinu/proto';
+import { withDeadline } from '../clock.ts';
 import type { Downloads } from '../engine/downloads.ts';
 import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
@@ -131,7 +132,6 @@ export class Browser implements BrowserService {
   readonly #last = new Map<string, string>();
   readonly #listeners = new Set<() => void>();
   readonly #stop = new AbortController();
-  readonly #endGrace = new AbortController();
   readonly #newId: ReturnType<typeof idMaker>;
 
   constructor(p: BrowserParts) {
@@ -151,7 +151,7 @@ export class Browser implements BrowserService {
     });
     this.running = new Running({
       ...{ clock, system: p.system, build: p.build, app: () => p.app() },
-      start: (o) => p.start({ ...o, endGrace: this.#endGrace.signal }),
+      start: (o) => p.start(o),
       ...{ profiles: join(folder, 'profiles'), downloads: this.files.downloads, tryOut },
       refuses: (host) => this.#withAds.size === 0 && this.ads.has(host),
       inUse: () => this.tabs.inUse,
@@ -927,19 +927,17 @@ export class Browser implements BrowserService {
     for (const { space } of spaces) this.#endForbidden(String(space));
     await Promise.all([this.running.tidy(), this.files.tidy(this.#p.clock.now(), true)]);
   }
-  async stop(deadline: number): Promise<void> {
+  async stop(deadline: number, begun: Promise<void> | null = null): Promise<void> {
     this.#stop.abort(new XinuError('tool_failed', 'the browser is off'));
     this.challenges.stop();
-    // Leave half our turn for process cleanup and the tabs, even if a close was already waiting on the library.
     const { clock } = this.#p;
-    const grace = Math.max(0, deadline - clock.now()) / 2;
-    const timer = clock.setTimer(grace, () => this.#endGrace.abort());
     try {
-      await this.running.stop();
+      await this.running.stop(deadline);
     } finally {
-      timer.cancel();
-      this.#endGrace.abort();
-      await this.tabs.endAll();
+      const left = Math.max(0, deadline - clock.now());
+      await withDeadline(clock, left * 0.9, Promise.all([begun, this.tabs.endAll()]), () =>
+        new XinuError('timeout', 'the browser did not finish closing its tabs'),
+      );
     }
   }
 

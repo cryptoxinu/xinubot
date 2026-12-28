@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pause, withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import { BrowserShutdown } from '../shutdown.ts';
 import {
   type BrowserSystem,
   type ExecutablePin,
@@ -49,6 +50,7 @@ interface Launch {
  */
 export class ProfileFolder {
   readonly #p: FolderParts;
+  readonly #shutdown: BrowserShutdown;
   readonly path: string;
   /** By number and start. */
   readonly #own = new Map<number, Proc>();
@@ -63,7 +65,8 @@ export class ProfileFolder {
   #stopped = false;
   #isReleased = false;
 
-  constructor(p: FolderParts, path: string) {
+  constructor(p: FolderParts, path: string, shutdown = new BrowserShutdown(p.clock)) {
+    this.#shutdown = shutdown;
     [this.#p, this.path] = [p, path];
   }
 
@@ -79,6 +82,7 @@ export class ProfileFolder {
     this.#isReleased = true;
   }
   #mayAct(): void {
+    if (this.#shutdown.left === 0) throw new XinuError('timeout', 'the browser did not finish closing');
     if (this.#isReleased) throw new XinuError('tool_failed', 'this start of the browser is over');
   }
 
@@ -234,9 +238,16 @@ export class ProfileFolder {
   async #clear(): Promise<'gone' | 'other'> {
     const { clock, system } = this.#p;
     // Publication errors go to the starter. A failed write must not prevent process cleanup.
-    if (this.#publishing !== null) await this.#publishing.catch(() => undefined);
+    if (this.#publishing !== null) await this.#shutdown.wait(this.#publishing.catch(() => undefined));
     const began = clock.elapsed();
-    for (let [signals, silent] = [0, 0]; ; await pause(clock, LOOK_MS)) {
+    const wait = (signals: number): Promise<void> => {
+      // Leave time for a second signal and the look that proves it worked, even on a short turn.
+      const left = this.#shutdown.left;
+      if (left === Infinity) return pause(clock, LOOK_MS, this.#shutdown.grace);
+      const ms = signals <= 2 ? Math.min(LOOK_MS, Math.max(1, left / 4)) : LOOK_MS;
+      return pause(clock, ms, this.#shutdown.signal);
+    };
+    for (let [signals, silent] = [0, 0]; ; await wait(signals)) {
       try {
         // What is known before the look: one that comes to be while the Mac answers is not in its answer.
         const launch = this.#launch;
@@ -273,8 +284,11 @@ export class ProfileFolder {
           this.#occupied = all.length > 0;
           return this.#occupied ? 'other' : 'gone';
         }
-        if (mine.length > 0)
-          await system.end(mine, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', () => !this.#isReleased);
+        if (mine.length > 0) {
+          const may = (): boolean => !this.#isReleased && this.#shutdown.left > 0;
+          const signal = signals++ === 0 ? 'SIGTERM' : 'SIGKILL';
+          await this.#shutdown.wait(system.end(mine, signal, may, this.#shutdown.signal));
+        }
         silent = 0;
       } catch (e) {
         this.#mayAct();
@@ -292,10 +306,17 @@ export class ProfileFolder {
   async #look(): Promise<Proc[]> {
     const { clock, system } = this.#p;
     const l = this.#launch;
-    const said = system.processesOf(this.path, new Set(this.#leaders.keys()), new Set(this.#own.keys()));
+    this.#mayAct();
+    const said = system.processesOf(
+      this.path,
+      new Set(this.#leaders.keys()),
+      new Set(this.#own.keys()),
+      'profile',
+      this.#shutdown.signal,
+    );
     const silent = (): Error =>
       new XinuError('tool_failed', 'the Mac does not say which processes there are');
-    const all = await withDeadline(clock, ANSWER_MS, said, silent);
+    const all = await withDeadline(clock, ANSWER_MS, this.#shutdown.wait(said), silent);
     if (l !== this.#launch || this.#isReleased) return [];
     const first = all.find(
       (p) =>
