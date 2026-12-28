@@ -17,13 +17,18 @@ export const VERSION_TALK = `CASE WHEN v.source_thread = '' THEN '' ELSE
    FROM threads h WHERE h.id = v.source_thread) END`;
 
 export function vaultTalk(r: Reader, item: string, version?: number): string | null {
+  const { talks } = evidence(r, item);
+  const known = talks.get(version);
+  if (known !== undefined) return known;
   const row = r
     .prepare(
       `SELECT ${VERSION_TALK} AS talk FROM vault_items i JOIN vault_versions v
        ON v.item_id = i.id AND v.version = ifnull(?, i.version) WHERE i.id = ? AND i.state <> 'removed'`,
     )
     .get([version ?? null, item]);
-  return typeof row?.['talk'] === 'string' ? row['talk'] : null;
+  const talk = typeof row?.['talk'] === 'string' ? row['talk'] : null;
+  talks.set(version, talk);
+  return talk;
 }
 
 export const showsVault = (talk: unknown, shows: (threadId: string) => boolean): boolean =>
@@ -122,17 +127,11 @@ function showsHistoricalChip(
   // A confirmed repeat can inherit the original take's role. A copy made while pending cannot
   // establish its own audience even if the value is in force by now.
   if (how === 'same' && source !== null && origin.confirmed) {
-    const take = r
-      .prepare(
-        `SELECT 1 FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
-         JOIN vault_items i ON i.id = k.item_id
-         WHERE k.source = ? AND k.item_id = ? AND k.version = ? AND k.how <> 'pending'
-           AND v.version <= i.version AND v.offered IS NULL AND v.held_by IS NULL AND NOT EXISTS (
-             SELECT 1 FROM vault_takes p WHERE p.item_id = k.item_id AND p.version = k.version
-               AND p.how = 'pending')`,
-      )
-      .get([source, item, version]);
-    if (take !== undefined) return true;
+    // One range check per version. Each repeat then needs just its own (source, item) key.
+    const pending = "SELECT 1 FROM vault_takes WHERE item_id = ? AND version = ? AND how = 'pending'";
+    origin.noPending ??= r.prepare(pending).get([item, version]) === undefined;
+    const take = 'SELECT 1 FROM vault_takes WHERE source = ? AND item_id = ? AND version = ?';
+    if (origin.noPending && r.prepare(take).get([source, item, version]) !== undefined) return true;
   }
   const audience = how === undefined && !origin.direct ? origin.named : origin.through;
   return audience !== null && (audience === '' || shows(audience.thread));
@@ -141,7 +140,13 @@ function showsHistoricalChip(
 // Each private talk belongs to exactly one device. Two different devices have no common reader.
 // Keep a representative thread for the caller's visibility check, never a device's decision.
 type Audience = '' | { thread: string; device: string } | null;
-type Origin = { named: Audience; through: Audience; direct: boolean; confirmed: boolean };
+type Origin = {
+  named: Audience;
+  through: Audience;
+  direct: boolean;
+  confirmed: boolean;
+  noPending?: boolean;
+};
 
 function audience(thread: unknown, device: unknown): Audience {
   if (typeof thread !== 'string') return null;
@@ -154,22 +159,38 @@ function both(a: Audience, b: Audience): Audience {
   return a !== null && b !== null && a.device === b.device ? a : null;
 }
 
-type History = { changes: number; origins: Map<number, Origin> };
+type History = {
+  changes: number;
+  talks: Map<number | undefined, string | null>;
+  origins?: Map<number, Origin>;
+};
 const histories = new WeakMap<Reader, Map<string, History>>();
+
+// Replaying many saves can otherwise search the same takes for a shared source on every event.
+function evidence(r: Reader, item: string): History {
+  const changes = Number(r.prepare('SELECT total_changes() AS n').get()?.['n']);
+  const items = histories.get(r) ?? new Map<string, History>();
+  const known = items.get(item);
+  if (known?.changes === changes) return known;
+  const fresh: History = { changes, talks: new Map() };
+  items.set(item, fresh);
+  histories.set(r, items);
+  return fresh;
+}
 
 /** Before the chip's audience was recorded, a pending save could show any earlier version.
  * Fold the surviving and original talks once per item and transaction, including reused numbers.
  * A gap defeats a prefix but not a change known to name just its own version. */
 function history(r: Reader, item: string): Map<number, Origin> {
-  const changes = Number(r.prepare('SELECT total_changes() AS n').get()?.['n']);
-  const items = histories.get(r) ?? new Map<string, History>();
-  const known = items.get(item);
-  if (known?.changes === changes) return known.origins;
+  const known = evidence(r, item);
+  if (known.origins !== undefined) return known.origins;
   const versions = r
     .prepare(
       `SELECT v.version, v.source_thread, h.id AS thread, h.private_to, e.seq,
+         v.version <= i.version AND v.offered IS NULL AND v.held_by IS NULL AS eligible,
          original.id AS original, original.private_to AS owner, json_extract(e.payload, '$.how') AS how
-       FROM vault_versions v LEFT JOIN threads h ON h.id = v.source_thread
+       FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
+       LEFT JOIN threads h ON h.id = v.source_thread
        LEFT JOIN events e ON e.type = 'vault.saved' AND json_extract(e.payload, '$.chip.item') = ?1
          AND json_extract(e.payload, '$.version') = +v.version AND json_extract(e.payload, '$.how') <> 'same'
        LEFT JOIN threads original ON original.id = e.thread_id
@@ -188,10 +209,12 @@ function history(r: Reader, item: string): Map<number, Origin> {
     const named = both(previous === undefined ? current : previous.named, original);
     through = both(through, named);
     const inForce = v['how'] === 'new' || v['how'] === 'version' || (direct && v['seq'] === null);
-    const confirmed = named !== null && previous?.confirmed !== false && inForce;
+    // Two known private origins may have no common reader. Only a missing origin defeats
+    // the evidence for a confirmed repeat in its own talk.
+    const knownTalks = current !== null && original !== null;
+    const confirmed = knownTalks && previous?.confirmed !== false && inForce && v['eligible'] === 1;
     origins.set(version, { named, through, direct, confirmed });
   }
-  items.set(item, { changes, origins });
-  histories.set(r, items);
+  known.origins = origins;
   return origins;
 }
