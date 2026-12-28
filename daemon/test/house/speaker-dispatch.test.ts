@@ -72,7 +72,10 @@ for (const [value, action] of [
       release.resolve();
     }
     const answer = await pending;
-    assert.deepEqual(kitchen.asked.filter((a) => a.startsWith(action)), []);
+    assert.deepEqual(
+      kitchen.asked.filter((a) => a.startsWith(action)),
+      [],
+    );
     assert.equal(answer?.result, 'refused');
     assert.match(answer.words ?? '', /Not mine/);
     assert.equal((await tap({ volume: 17 }))?.result, 'confirmed');
@@ -90,7 +93,10 @@ test('daemon.speaker_dispatch: a mark outside the group allows Next after a fres
   };
   assert.equal((await tap('next'))?.result, 'confirmed');
   assert.ok(changed);
-  assert.deepEqual(kitchen.asked.filter((a) => a === 'Next'), ['Next']);
+  assert.deepEqual(
+    kitchen.asked.filter((a) => a === 'Next'),
+    ['Next'],
+  );
   assert.equal(kitchen.at, 1);
 });
 
@@ -100,7 +106,10 @@ test('daemon.speaker_dispatch: a queued join still checks the room being left', 
     if (action === 'SetAVTransportURI') await exclude(hall);
   };
   const answer = await tap({ with: id(study) });
-  assert.deepEqual(kitchen.asked.filter((a) => a.startsWith('SetAVTransportURI')), []);
+  assert.deepEqual(
+    kitchen.asked.filter((a) => a.startsWith('SetAVTransportURI')),
+    [],
+  );
   assert.equal(answer?.result, 'refused');
   assert.match(answer.words ?? '', /Not mine/);
 });
@@ -113,7 +122,10 @@ test('daemon.speaker_dispatch: a fresh lookup keeps the check and an earlier red
     if (action === 'Play') await exclude(hall);
   };
   const answer = await tap('playing');
-  assert.deepEqual(kitchen.asked.filter((a) => a === 'Play' || a.startsWith('SetVolume')), ['SetVolume 50']);
+  assert.deepEqual(
+    kitchen.asked.filter((a) => a === 'Play' || a.startsWith('SetVolume')),
+    ['SetVolume 50'],
+  );
   assert.equal(answer?.result, 'failed');
   assert.match(answer.words ?? '', /Not mine/);
   assert.match(answer.words ?? '', /turned down Kitchen/);

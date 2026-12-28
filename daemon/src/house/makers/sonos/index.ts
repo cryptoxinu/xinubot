@@ -332,7 +332,7 @@ export class Sonos {
       let affected: string[] = [];
       const isAlone = async (): Promise<boolean> => {
         const group = (await p.groups()).find((g) => g.members.some((m) => m.ref === p.ref));
-        if (group === undefined) throw new CannotDo('The speaker group changed.');
+        if (group === undefined) throw new ConnectionError('bad_answer');
         affected = [group.lead, ...refsOf([group])];
         this.#ours(affected);
         return group.lead === p.ref && group.members.length === 1;
