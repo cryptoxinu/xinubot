@@ -12,14 +12,16 @@ export function fitting(
   texts: readonly string[],
   most: number,
   must: readonly number[] = [],
+  between = 0,
 ): Map<number, string> {
   const last = texts.length - 1;
   const sure = [...new Set(must)].filter((n) => n >= 0 && n < last);
   const share = (n: number): number => Math.min(texts[n]?.length ?? 0, Math.floor(most / 4));
   const kept = new Map<number, string>();
-  let left = most - sure.reduce((sum, n) => sum + share(n), 0);
+  let left = most - sure.reduce((sum, n) => sum + share(n) + between, 0);
   for (let n = last; n >= 0; n -= 1) {
     if (sure.includes(n)) continue;
+    if (n < last) left -= between;
     const text = texts[n] ?? '';
     if (n < last && text.length > left && left < LEAST_CHARS) break;
     kept.set(n, cutText(text, Math.max(left, 0)));

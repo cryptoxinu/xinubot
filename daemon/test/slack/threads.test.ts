@@ -10,7 +10,7 @@ import { type SlackTest, factsOf, messagesOf, slackStart } from '../support/slac
 const [MINUTE, HOUR, DAY] = [60_000, 60 * 60_000, 24 * 60 * 60_000];
 const TOKENS = 1500;
 function words(value: unknown): string {
-  assert.equal(typeof value, 'string');
+  assert.ok(typeof value === 'string');
   return value;
 }
 

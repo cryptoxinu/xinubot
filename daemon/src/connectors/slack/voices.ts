@@ -135,6 +135,7 @@ function textOf({ all, holes, must }: Talk, most: number): string {
     all.map((m) => `${headLine(m)}\n${m.text}`),
     most,
     must.map((ts) => all.findIndex((m) => m.ts === ts)),
+    '\n\n'.length,
   );
   const out: string[] = [];
   let before = -1;
