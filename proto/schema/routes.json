@@ -1304,7 +1304,13 @@
       "required": ["epoch", "there"],
       "properties": {
         "epoch": { "type": "integer", "minimum": 0 },
-        "there": { "type": "array", "items": { "$ref": "common.json#/$defs/DraftId" }, "maxItems": 200 }
+        "there": { "type": "array", "items": { "$ref": "common.json#/$defs/DraftId" }, "maxItems": 200 },
+        "revs": {
+          "description": "The displayed revision of each marked draft, in the order of there. Required for every nonempty selection.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "maxItems": 200
+        }
       }
     },
     "XNewestPost": {
@@ -1324,6 +1330,7 @@
       "required": ["draftId", "text", "at"],
       "properties": {
         "draftId": { "$ref": "common.json#/$defs/DraftId" },
+        "rev": { "type": "integer", "minimum": 0 },
         "text": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" }
       }

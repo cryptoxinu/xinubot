@@ -2365,10 +2365,12 @@ public struct XLookedRequest: Codable, Sendable, Equatable {
 public struct XLookedRight: Codable, Sendable, Equatable {
   public var epoch: Int
   public var there: [DraftId]
+  public var revs: [Int]?
 
-  public init(epoch: Int, there: [DraftId]) {
+  public init(epoch: Int, there: [DraftId], revs: [Int]? = nil) {
     self.epoch = epoch
     self.there = there
+    self.revs = revs
   }
 }
 
@@ -2388,11 +2390,13 @@ public struct XNewestPost: Codable, Sendable, Equatable {
 
 public struct XOpenDraft: Codable, Sendable, Equatable {
   public var draftId: DraftId
+  public var rev: Int?
   public var text: String
   public var at: Millis
 
-  public init(draftId: DraftId, text: String, at: Millis) {
+  public init(draftId: DraftId, rev: Int? = nil, text: String, at: Millis) {
     self.draftId = draftId
+    self.rev = rev
     self.text = text
     self.at = at
   }

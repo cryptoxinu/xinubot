@@ -3709,6 +3709,7 @@ export interface XLookedRequest {
 export interface XLookedRight {
   epoch: number;
   there: DraftId[];
+  revs?: number[];
 }
 
 export interface XNewestPost {
@@ -3720,6 +3721,7 @@ export interface XNewestPost {
 
 export interface XOpenDraft {
   draftId: DraftId;
+  rev?: number;
   text: string;
   at: Millis;
 }
