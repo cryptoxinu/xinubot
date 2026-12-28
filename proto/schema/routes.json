@@ -1367,6 +1367,11 @@
           "type": "array",
           "items": { "type": "integer", "minimum": 0 },
           "maxItems": 200
+        },
+        "reviewId": {
+          "description": "Echo the opaque ID from the displayed page, including for an empty selection. A missing ID cannot confirm a review.",
+          "type": "string",
+          "maxLength": 128
         }
       }
     },
@@ -1403,7 +1408,12 @@
         "posts": { "type": "array", "items": { "$ref": "#/$defs/XNewestPost" } },
         "why": { "type": "string" },
         "drafts": { "type": "array", "items": { "$ref": "#/$defs/XOpenDraft" } },
-        "url": { "type": "string" }
+        "url": { "type": "string" },
+        "reviewId": {
+          "description": "Identifies the account, X identity and restore epoch of this review. Older daemons may omit it.",
+          "type": "string",
+          "maxLength": 128
+        }
       }
     },
     "PrepareRequest": {

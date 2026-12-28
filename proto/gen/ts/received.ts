@@ -3763,6 +3763,7 @@ export interface XLookedRight {
   epoch: number;
   there: DraftId[];
   revs?: number[];
+  reviewId?: string;
 }
 
 export interface XNewestPost {
@@ -3787,6 +3788,7 @@ export interface XLookedAnswer {
   why?: string;
   drafts: XOpenDraft[];
   url: string;
+  reviewId?: string;
 }
 
 export interface PrepareRequest {

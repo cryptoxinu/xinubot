@@ -97492,7 +97492,7 @@ return errors === 0;
 
 const checkXLookedRequest = validate2335;
 const schema779 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"right":{"$ref":"#/$defs/XLookedRight"}}};
-const schema780 = {"type":"object","additionalProperties":false,"required":["epoch","there"],"properties":{"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"there":{"type":"array","items":{"$ref":"#/$defs/DraftId"},"maxItems":200},"revs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxItems":200}}};
+const schema780 = {"type":"object","additionalProperties":false,"required":["epoch","there"],"properties":{"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"there":{"type":"array","items":{"$ref":"#/$defs/DraftId"},"maxItems":200},"revs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991},"maxItems":200},"reviewId":{"type":"string","maxLength":128}}};
 
 function validate2337(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -97507,7 +97507,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "epoch") || (key0 === "there")) || (key0 === "revs"))){
+if(!((((key0 === "epoch") || (key0 === "there")) || (key0 === "revs")) || (key0 === "reviewId"))){
 validate2337.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -97627,6 +97627,28 @@ var valid0 = _errs7 === errors;
 else {
 var valid0 = true;
 }
+if(valid0){
+if(data.reviewId !== undefined){
+let data5 = data.reviewId;
+const _errs11 = errors;
+if(errors === _errs11){
+if(typeof data5 === "string"){
+if(data5.length > 128){
+validate2337.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate2337.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
@@ -97713,7 +97735,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "epoch") || (key0 === "there")) || (key0 === "revs"))){
+if(!((((key0 === "epoch") || (key0 === "there")) || (key0 === "revs")) || (key0 === "reviewId"))){
 validate2340.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -97832,6 +97854,28 @@ var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.reviewId !== undefined){
+let data5 = data.reviewId;
+const _errs11 = errors;
+if(errors === _errs11){
+if(typeof data5 === "string"){
+if(data5.length > 128){
+validate2340.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate2340.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -98033,7 +98077,7 @@ return errors === 0;
 }
 
 const checkXLookedAnswer = validate2347;
-const schema784 = {"type":"object","additionalProperties":false,"required":["epoch","looked","drafts","url"],"properties":{"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"looked":{"type":"boolean"},"posts":{"type":"array","items":{"$ref":"#/$defs/XNewestPost"}},"why":{"type":"string"},"drafts":{"type":"array","items":{"$ref":"#/$defs/XOpenDraft"}},"url":{"type":"string"}}};
+const schema784 = {"type":"object","additionalProperties":false,"required":["epoch","looked","drafts","url"],"properties":{"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"looked":{"type":"boolean"},"posts":{"type":"array","items":{"$ref":"#/$defs/XNewestPost"}},"why":{"type":"string"},"drafts":{"type":"array","items":{"$ref":"#/$defs/XOpenDraft"}},"url":{"type":"string"},"reviewId":{"type":"string","maxLength":128}}};
 
 function validate2347(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -98048,7 +98092,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "epoch") || (key0 === "looked")) || (key0 === "posts")) || (key0 === "why")) || (key0 === "drafts")) || (key0 === "url"))){
+if(!(((((((key0 === "epoch") || (key0 === "looked")) || (key0 === "posts")) || (key0 === "why")) || (key0 === "drafts")) || (key0 === "url")) || (key0 === "reviewId"))){
 validate2347.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -98176,6 +98220,28 @@ var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.reviewId !== undefined){
+let data8 = data.reviewId;
+const _errs16 = errors;
+if(errors === _errs16){
+if(typeof data8 === "string"){
+if(data8.length > 128){
+validate2347.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate2347.errors = [{instancePath:instancePath+"/reviewId",schemaPath:"#/properties/reviewId/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

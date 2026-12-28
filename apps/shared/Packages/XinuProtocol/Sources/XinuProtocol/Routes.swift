@@ -2473,11 +2473,13 @@ public struct XLookedRight: Codable, Sendable, Equatable {
   public var epoch: Int
   public var there: [DraftId]
   public var revs: [Int]?
+  public var reviewId: String?
 
-  public init(epoch: Int, there: [DraftId], revs: [Int]? = nil) {
+  public init(epoch: Int, there: [DraftId], revs: [Int]? = nil, reviewId: String? = nil) {
     self.epoch = epoch
     self.there = there
     self.revs = revs
+    self.reviewId = reviewId
   }
 }
 
@@ -2517,14 +2519,16 @@ public struct XLookedAnswer: Codable, Sendable, Equatable {
   public var why: String?
   public var drafts: [XOpenDraft]
   public var url: String
+  public var reviewId: String?
 
-  public init(epoch: Int, looked: Bool, posts: [XNewestPost]? = nil, why: String? = nil, drafts: [XOpenDraft], url: String) {
+  public init(epoch: Int, looked: Bool, posts: [XNewestPost]? = nil, why: String? = nil, drafts: [XOpenDraft], url: String, reviewId: String? = nil) {
     self.epoch = epoch
     self.looked = looked
     self.posts = posts
     self.why = why
     self.drafts = drafts
     self.url = url
+    self.reviewId = reviewId
   }
 }
 
