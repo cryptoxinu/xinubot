@@ -23,6 +23,7 @@ final class ConnectionFlow {
     case tools
     /// The conversations of an account, and what bots may do in each.
     case conversations
+    case notes
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     /// The page on which the owner would sign in has letters in its name that can pass for others.
@@ -104,6 +105,7 @@ final class ConnectionFlow {
   var tools: ToolChoices?
   /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
   var conversations: ConversationChoices?
+  var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
   private(set) var isDone = false
@@ -138,6 +140,12 @@ final class ConnectionFlow {
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
+  var waitingWords: String {
+    if service?.signIn == .macPermission {
+      return "Looking for Notes on your Mac. If macOS asks, choose Allow there."
+    }
+    return "Sign in at \(name). Xinu Bot looks whether it works as soon as you are back."
+  }
   /// Where a new connection can go, the one that was asked for first.
   var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
@@ -197,6 +205,7 @@ final class ConnectionFlow {
         await signIn()
       }
     // Without a page to sign in at, all that is left is to look once more.
+    case _ where row.next == nil && service?.signIn == .macPermission: await check()
     case _ where row.next == nil && service?.signIn != ServiceView.SignIn.none: await signIn()
     default: await run { try await self.go(on: row) }
     }
@@ -347,6 +356,24 @@ final class ConnectionFlow {
   func signConversations() async {
     guard let choices = conversations, choices.canGoOn else { return }
     await run { try await self.sign(choices.items) }
+  }
+
+  func signNotes() async {
+    guard page == .notes, let id, let item = notes?.item(for: id) else { return }
+    await run { try await self.sign([item]) }
+  }
+
+  private func chooseNotes(_ id: AccountId) async throws {
+    notes = nil
+    show(.waiting)
+    let found = try await host.connections(choicesOf: id)
+    guard let choices = NotesChoices(found.choices ?? []) else {
+      show(.guide)
+      missing = "The list of notes is no longer available. Check again."
+      return
+    }
+    notes = choices
+    show(.notes)
   }
 
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
@@ -527,6 +554,8 @@ final class ConnectionFlow {
     if row.pendingId != nil { return try await lookAtWhatWaits() }
     let service = model.service(of: row)
     switch row.next {
+    // What macOS allows on the owner's own Mac is found out there, so nobody has to press "Check" first.
+    case .guide where service?.signIn == .macPermission, .mac: try await look()
     case .guide, .signature:
       // The daemon still names the signing step until we check it after the signature.
       let isSigned = row.step.flatMap { service?.guide?.kind(at: $0) } == .sign
@@ -537,7 +566,6 @@ final class ConnectionFlow {
       }
     case .key: show(.key)
     case .resume: show(.detail)
-    case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
     // A choice of an earlier sheet is gone with it, so the owner signs in again.
     case .signIn, .choose, nil:
@@ -657,6 +685,9 @@ final class ConnectionFlow {
       (missing, found) = (looked.missing, looked.found)
       // It stays for the steps after it, which lead to the same place.
       if let page = looked.url.flatMap({ URL(string: $0) }) { ownPage = page }
+      if service?.id == "apple_notes", let step = row?.step, step.n == step.of {
+        try await chooseNotes(id)
+      }
     // The set-up is done, and the sign-in follows by itself. Where the guide has asked for the key, that is tried.
     case "ready":
       if isGuide, service?.signIn == .key {
@@ -690,12 +721,16 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, let thing = row.settings else {
+    // Even a pending sheet left by an earlier version must go through the owner's choices.
+    if service?.id == "apple_notes", let id { return try await chooseNotes(id) }
+    guard let row, let settings = row.settings else {
       return show(row?.step == nil ? .detail : .guide)
     }
     let choices: ToolChoices
     do {
-      choices = try ToolChoices(try await host.policy(), of: thing, waiting: row.pendingId)
+      // One without tools has only the change that waits.
+      choices = try ToolChoices(
+        try await host.policy(), of: settings, waiting: row.pendingId)
     } catch is ToolChoices.Unreadable {
       return show(.trouble(Trouble(sentence: ConnectionWords.unreadable)))
     }
@@ -800,6 +835,7 @@ final class ConnectionFlow {
   func sentence(_ reason: String, _ details: JSONObject = [:]) -> String {
     let known = details["accountId"]?.text.flatMap { model.row($0) }
     var about = ConnectionWords.About(service: name)
+    about.isOnMac = service?.signIn == .macPermission
     // The account whose set-up was tried for this one.
     let first = model.connected.first { $0.service == row?.service && $0.id != id }
     about.account = (reason == "setup_incomplete" ? first : known)?.label ?? ""
@@ -835,6 +871,7 @@ final class ConnectionFlow {
     case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
+    case "host_permission" where service?.signIn == .macPermission: .checkAgain
     case "not_supported", "not_available", "host_permission", "issuer_changed": nil
     default: .signIn
     }

@@ -36,6 +36,8 @@
       public var telegram = Telegram.nothing
       /// The owner does there what each step asks for, before the Mac looks.
       public var telegramGoesOn = false
+      /// What stands in the way in Notes on the Mac.
+      public var missingOnMac: String?
       public internal(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
@@ -388,6 +390,15 @@
       }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
+      // The daemon ends the set-up by itself.
+      if item.key.hasPrefix("notes.") {
+        let id = String(item.key.split(separator: ".")[1])
+        change(&state, id) {
+          ($0.words, $0.next, $0.step, $0.pendingId) = (.working, nil, nil, nil)
+          $0.label = "On Desk"
+        }
+        return id
+      }
       guard
         let row = state.rows.first(where: { row in
           row.settings.map { item.key == $0 || item.key.hasPrefix($0 + ":") } == true
@@ -437,6 +448,22 @@
         throw refusal("not_supported")
       }
       if row.service == telegram.id, row.step != nil { return lookAtBot(&state, row) }
+      if let at = row.step, service.signIn == .macPermission {
+        if let missing = state.missingOnMac { return Step(step: at, missing: missing) }
+        let step = ConnectionStep(guide: at.guide, n: at.of, of: at.of)
+        if state.conversations[id] == nil {
+          state.conversations[id] = [
+            ConnectionChoice(id: "desk", title: "Desk", kind: "mac"),
+            ConnectionChoice(id: "cloud", title: "iCloud", kind: "account"),
+            ConnectionChoice(id: "house", title: "House", kind: "folder:cloud"),
+            ConnectionChoice(id: "plain", title: "Notes", kind: "folder:cloud"),
+            ConnectionChoice(id: "office", title: "Office", kind: "account"),
+            ConnectionChoice(id: "work", title: "Work", kind: "folder:office"),
+          ]
+        }
+        Self.change(&state, row.id) { $0.step = step }
+        return Step(step: step, missing: "Allow this first. Nothing is read before that.")
+      }
       if let at = row.step, let guide = service.guide {
         var n = at.n
         let entered = state.entered[row.id] ?? [:]
@@ -611,6 +638,22 @@
         id: "notes", name: "Notes", aliases: [], group: "other", route: "mcp", setup: .none,
         available: true, signIn: .oauth, redirect: .appScheme,
         can: ConnectionCan(reads: ["your notes"], asks: ["changes a note"])),
+      ServiceView(
+        id: "apple_notes", name: "Apple Notes", aliases: [], group: "apple", route: "built_in",
+        setup: .once, minutes: 1, place: "Your Mac", available: true,
+        note:
+          "Notes are read on your Mac, by the Xinu Bot app there, while it is open. Xinu Bot changes nothing in Notes.",
+        signIn: .macPermission,
+        can: ConnectionCan(reads: ["your notes in Apple's Notes"], asks: []),
+        guide: ServiceGuide(
+          id: "apple_notes", name: "Notes on your Mac", ownedBy: .personalAccount,
+          steps: [
+            GuideStep(
+              say:
+                "Open Xinu Bot on the Mac with your notes. macOS asks there once whether it may use Notes: choose Allow.",
+              kind: .check),
+            GuideStep(say: "Look through what your bots may read, and allow it.", kind: .check),
+          ])),
       ServiceView(
         id: "lists", name: "Lists", aliases: [], group: "other", route: "built_in", setup: .none,
         available: true, signIn: .key,

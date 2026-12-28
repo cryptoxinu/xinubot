@@ -241,7 +241,8 @@ export class Views {
     // The first sign-in of the owner is the one that tries it.
     const isUntried =
       d.isUntried === true && !rows.some((a) => isConnected(a) && stateOf(a).service === d.id);
-    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [UNTRIED] : [])];
+    const untried = d.signIn === 'mac_permission' ? 'Not tried by us yet.' : UNTRIED;
+    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [untried] : [])];
     return {
       ...{
         id: d.id,

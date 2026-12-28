@@ -41,7 +41,8 @@ struct ConnectionSheet: View {
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
     case .conversations: ConversationsPage(flow: flow)
-    case .waiting: WaitingPage(name: flow.name)
+    case .notes: NotesPage(flow: flow)
+    case .waiting: WaitingPage(name: flow.name, words: flow.waitingWords)
     case .strange(let site):
       LookAlikeSheet([site]) {
         flow.close()
@@ -144,12 +145,13 @@ private struct UnansweredPage: View {
 
 private struct WaitingPage: View {
   let name: String
+  let words: String
 
   var body: some View {
     AskSheet {
       Avatar(.app, state: .working, size: Size.Avatar.sheet)
       HeroWords(title: Text(verbatim: name).exactly(), line: nil)
-      Say("Sign in at \(name). Xinu Bot looks whether it works as soon as you are back.")
+      Say(words)
     } buttons: {
       EmptyView()
     }

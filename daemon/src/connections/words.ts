@@ -40,7 +40,9 @@ export function troubleOf(name: string, reason: ConnectionReason | null): string
 export const waitsWith = (name: string, reason: ConnectionReason | null): string =>
   mayPass(reason)
     ? `${name} does not answer. Xinu Bot asks it again by itself, and the owner has nothing to sign in to.`
-    : `${name} wants the owner to sign in again. The owner has been asked.`;
+    : reason === 'host_permission'
+      ? `${name} cannot be read until the owner allows it on the Mac. The owner has been asked.`
+      : `${name} wants the owner to sign in again. The owner has been asked.`;
 export const manyNeedYou = (n: number): string =>
   n === 1 ? 'One connection needs you.' : `${n} connections need you.`;
 export const forgotten = (name: string, removeBy: string | undefined): string =>

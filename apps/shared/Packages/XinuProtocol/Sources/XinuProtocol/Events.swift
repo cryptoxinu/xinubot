@@ -988,6 +988,60 @@ public struct PlaceAsked: Codable, Sendable, Equatable {
   }
 }
 
+/// A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted".
+public struct NotesAsked: Codable, Sendable, Equatable {
+  public var askId: String
+  public var what: What
+  public var accounts: [String]?
+  public var folders: [String]?
+  public var text: String?
+  public var within: String?
+  public var since: Millis?
+  public var until: Millis?
+  public var limit: Int?
+  public var id: String?
+
+  public init(askId: String, what: What, accounts: [String]? = nil, folders: [String]? = nil, text: String? = nil, within: String? = nil, since: Millis? = nil, until: Millis? = nil, limit: Int? = nil, id: String? = nil) {
+    self.askId = askId
+    self.what = what
+    self.accounts = accounts
+    self.folders = folders
+    self.text = text
+    self.within = within
+    self.since = since
+    self.until = until
+    self.limit = limit
+    self.id = id
+  }
+
+  public enum What: OpenEnum {
+    case look
+    case find
+    case get
+    case unknown(String)
+
+    public static let known: [Self] = [.look, .find, .get]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "look": self = .look
+      case "find": self = .find
+      case "get": self = .get
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .look: "look"
+      case .find: "find"
+      case .get: "get"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct HousePartNow: Codable, Sendable, Equatable {
   public var id: PartId
   public var reach: HouseReach
@@ -1328,6 +1382,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case stateChanged(OwnerStateEntry)
     case houseNow(HouseNow)
     case placeAsked(PlaceAsked)
+    case notesAsked(NotesAsked)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1336,6 +1391,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .stateChanged: "state.changed"
       case .houseNow: "house.now"
       case .placeAsked: "place.asked"
+      case .notesAsked: "notes.asked"
       case .unknown(let tag, _): tag
       }
     }
@@ -1361,6 +1417,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
     case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
+    case "notes.asked": self.payload = .notesAsked(try values.decode(NotesAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1375,6 +1432,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
     case .houseNow(let value): try values.encode(value, forKey: .payload)
     case .placeAsked(let value): try values.encode(value, forKey: .payload)
+    case .notesAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

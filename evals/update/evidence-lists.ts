@@ -39,11 +39,9 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
 };
 
 /**
- * What the chat app may hold and need not hold yet: all of it or nothing. A bot that reads or writes in Apple's Notes
- * needs both rights, for the app is in the sandbox (`docs/plan/spike-results/Notes.md`). Without the first macOS never
- * asks the owner, and without the second Notes is refused though the owner said yes. The exception names Notes and no
- * other app. The text is what macOS asks with. CHANGES 1415 brings the code: it moves these to `RIGHTS` and
- * `PERMISSIONS`, and this goes.
+ * A client that reads Apple's Notes needs both sandbox rights and the text macOS shows the owner (CHANGES 1433).
+ * The exception names Notes alone. A build without Notes has none of the three. Keep these out of the common lists
+ * so the release check can distinguish the two builds and reject a partial set.
  */
 export const FOR_NOTES = {
   rights: {

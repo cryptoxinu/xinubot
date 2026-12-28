@@ -2715,6 +2715,20 @@ export interface PlaceAsked {
   askId: string;
 }
 
+/** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
+export interface NotesAsked {
+  askId: string;
+  what: "look" | "find" | "get";
+  accounts?: string[];
+  folders?: string[];
+  text?: string;
+  within?: string;
+  since?: Millis;
+  until?: Millis;
+  limit?: number;
+  id?: string;
+}
+
 export interface HousePartNow {
   id: PartId;
   reach: HouseReach;
@@ -2758,6 +2772,7 @@ export interface CardFields {
 
 export interface TextCard {
   markdown: string;
+  saveIn?: "notes";
 }
 
 export interface QuestionCard {
@@ -3964,6 +3979,44 @@ export interface PhonePoint {
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
+}
+
+export interface NotesAccount {
+  id: string;
+  name: string;
+}
+
+export interface NotesFolder {
+  id: string;
+  name: string;
+  account: string;
+  shared?: boolean;
+}
+
+/** excerpt: some words around what was looked for. A locked note has its title alone. */
+export interface FoundNote {
+  id: string;
+  title: string;
+  account: string;
+  folder: string;
+  folderName: string;
+  changed: Millis;
+  created?: Millis;
+  locked?: boolean;
+  shared?: boolean;
+  excerpt?: string;
+}
+
+/** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
+export interface NotesAnswer {
+  askId: string;
+  reason?: "waiting" | "refused" | "closed" | "gone" | "failed";
+  accounts?: NotesAccount[];
+  folders?: NotesFolder[];
+  notes?: FoundNote[];
+  text?: string;
+  cut?: boolean;
+  more?: boolean;
 }
 
 export interface LedgerRequest {
@@ -8863,7 +8916,8 @@ export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
-  | (LiveFields & { type: "place.asked"; payload: PlaceAsked });
+  | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -8957,6 +9011,7 @@ export interface LiveEventPayloads {
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
   "place.asked": PlaceAsked;
+  "notes.asked": NotesAsked;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
@@ -9181,6 +9236,7 @@ export const ROUTES = {
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /notes/answers": {"method":"POST","path":"/notes/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

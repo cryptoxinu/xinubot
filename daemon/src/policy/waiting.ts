@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { RulesFile } from './file-state.ts';
 import { readGrant } from './grants.ts';
+import { NOTES_KEYS, notesIn } from './notes-items.ts';
 import { type FolderItem, type SettingItem, endedGrantText, itemTexts, textOf } from './staging.ts';
 
 /** One edit in a file on the disk. A grant can only be taken out there: one that comes is a term of a mandate. */
@@ -34,7 +35,16 @@ export interface Asked {
   bot: string;
   by: string;
   reason: string;
+  /** Only a new choice checked against the Mac's full list may grant Notes access. */
+  notesChecked?: true;
 }
+
+export const grantsNotes = (i: SettingItem): boolean =>
+  i.kind === 'thing_setting' && i.value !== null && notesIn(i.key) !== null;
+
+export const uncheckedNotes = (w: Waiting): boolean =>
+  w.of === 'items' && w.notesChecked !== true && w.items.some(grantsNotes);
+
 const AGAIN =
   'These bots had this before. Its signatures have ended, so it does not count: sign once to give it back.';
 const TAKEN_BACK =
@@ -83,8 +93,13 @@ function lineTexts(r: Reader, w: FileChange): string[][] {
     item !== undefined ? (ofItems.shift() ?? []) : [...(ends === undefined ? [] : [endedText(r, ends)])],
   );
 }
-export const fileText = (r: Reader, w: FileChange): string =>
-  textOf([[`Changed in the file rules/${w.file}`], ...lineTexts(r, w)]);
+export function fileText(r: Reader, w: FileChange): string {
+  // Both staging and signing (including an older proposal) come here. A file has no live Mac selection.
+  for (const { item } of w.lines)
+    if (item?.kind === 'thing_setting' && item.key.startsWith(NOTES_KEYS) && item.value !== null)
+      throw new XinuError('invalid_argument', 'Choose Notes access in Connections on a device');
+  return textOf([[`Changed in the file rules/${w.file}`], ...lineTexts(r, w)]);
+}
 
 function endedText(r: Reader, id: string): string {
   const row = r.prepare("SELECT * FROM grants WHERE id = ? AND state <> 'revoked'").get([id]);

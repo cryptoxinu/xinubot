@@ -56,7 +56,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["markdown"],
-      "properties": { "markdown": { "type": "string" } }
+      "properties": {
+        "markdown": { "type": "string" },
+        "saveIn": {
+          "description": "The card has a button that hands its text to the share sheet, for this app. Whether it was saved nobody knows.",
+          "type": "string",
+          "enum": ["notes"]
+        }
+      }
     },
     "QuestionCard": {
       "type": "object",
