@@ -4219,8 +4219,10 @@ export interface MeetingLines {
   lines: MeetingLine[];
 }
 
+/** state: the owner may have ended it on another device while this Mac could not be reached. */
 export interface MeetingLinesAnswer {
   lines: number;
+  state: MeetingState;
 }
 
 /** From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away. */

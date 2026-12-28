@@ -1,13 +1,16 @@
 import Foundation
 import XinuPlatform
 import XinuSecurity
+import XinuSpeech
 
 extension Platform {
   /// The Mac's side of the seams.
-  @MainActor static func mac(keys: any KeyVault, mirror: any MirrorVault) -> Platform {
+  @MainActor static func mac(
+    keys: any KeyVault, mirror: any MirrorVault, meetings: (any OwnerMeetings)? = nil
+  ) -> Platform {
     Platform(
       keys: keys, mirror: mirror, notifier: MacNotifier(), links: MacLinks(), session: MacSession(),
-      notes: MacOwnerNotes())
+      notes: MacOwnerNotes(), meetings: meetings)
   }
 }
 
@@ -18,18 +21,22 @@ struct MacKeys {
   let identities: any IdentityStore
   let vault: any KeyVault
   let mirror: any MirrorVault
+  /// Where what was heard in a meeting waits, sealed.
+  let meetings: @MainActor @Sendable () throws -> MeetingSpool
 
   static var standard: MacKeys {
     #if DEBUG
       // An unsigned build has no Keychain of its own, and only a development daemon accepts its software keys.
       MacKeys(
         identities: MemoryIdentityStore(), vault: SoftwareVault(),
-        mirror: MemoryVault(persistent: true))
+        mirror: MemoryVault(persistent: true),
+        meetings: { MeetingSpool(folder: nil, seal: OpenSeal()) })
     #else
-      MacKeys(
+      let store = MacVault(keys: KeychainStoreKey(service: service))
+      return MacKeys(
         identities: KeychainIdentityStore(service: service),
         vault: EnclaveVault(service: service, prompt: SystemPrompt.afterName),
-        mirror: MacVault(keys: KeychainStoreKey(service: service)))
+        mirror: store, meetings: { try store.meetings() })
     #endif
   }
 }

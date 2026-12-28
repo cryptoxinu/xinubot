@@ -8,6 +8,7 @@ import XinuSync
 @MainActor
 final class MacPresence {
   let around: MacAround
+  let meetings: MeetingDesk?
   let kept = KeptWindows()
   private(set) lazy var own: OwnWindows = OwnWindows(around: around) { [weak self] in
     self?.showMain()
@@ -15,7 +16,7 @@ final class MacPresence {
   private(set) lazy var menuBar: MenuBar = MenuBar(around: around) { [weak self] _ in
     MenuActs(
       showMain: { self?.showMain() }, ask: { self?.quick.toggle() }, quit: { NSApp.terminate(nil) },
-      close: { self?.menuBar.close() })
+      close: { self?.menuBar.close() }, meetings: self?.meetings)
   }
   private(set) lazy var quick: QuickPanel = QuickPanel(around: around) { [weak self] in
     self?.showMain()
@@ -33,8 +34,9 @@ final class MacPresence {
   /// SwiftUI alone can bring the main window back. It says how when that window is there for the first time.
   private var openMain: (@MainActor () -> Void)?
 
-  init(client: Client, desk: Desk, options: MacOptions) {
+  init(client: Client, desk: Desk, meetings: MeetingDesk? = nil, options: MacOptions) {
     around = MacAround(client: client, desk: desk, options: options)
+    self.meetings = meetings
   }
 
   /// `holdsKeys` is off in a test: the keys and the Services menu belong to the whole Mac.
@@ -52,6 +54,11 @@ final class MacPresence {
     ) { [weak self] _ in
       // The window that closes is still there at this moment.
       Task { @MainActor [weak self] in self?.windowClosed() }
+    }
+    // Asked for in a talk or in the menu bar, and the reason why not stands on the page of the meetings.
+    meetings?.onProblem = { [weak self] in
+      self?.showMain()
+      self?.around.desk.goToMeetings()
     }
     guard holdsKeys else { return }
     menuBar.start()

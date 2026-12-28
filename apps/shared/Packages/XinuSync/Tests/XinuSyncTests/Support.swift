@@ -205,13 +205,14 @@ struct Device {
   private let notices: NoticeWay
   private let whereabouts: (any Whereabouts)?
   private let notes: (any OwnerNotes)?
+  private let meetings: (any OwnerMeetings)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
     notices: NoticeWay = .push, whereabouts: (any Whereabouts)? = nil,
-    notes: (any OwnerNotes)? = nil,
+    notes: (any OwnerNotes)? = nil, meetings: (any OwnerMeetings)? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -234,9 +235,10 @@ struct Device {
     self.notices = notices
     self.whereabouts = whereabouts
     self.notes = notes
+    self.meetings = meetings
     client = Self.app(
       self.ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes,
-      clock, now, setsUpVault)
+      meetings, clock, now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -245,10 +247,10 @@ struct Device {
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
     (locks, notices, whereabouts) = (before.locks, before.notices, before.whereabouts)
-    notes = before.notes
+    (notes, meetings) = (before.notes, before.meetings)
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes, clock,
-      now, setsUpVault)
+      ways, vault, mirror, notifier, session, identities, locks, notices, whereabouts, notes,
+      meetings, clock, now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -261,14 +263,15 @@ struct Device {
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ locks: LockRules, _ notices: NoticeWay,
-    _ whereabouts: (any Whereabouts)?, _ notes: (any OwnerNotes)?, _ clock: any Clock<Duration>,
+    _ whereabouts: (any Whereabouts)?, _ notes: (any OwnerNotes)?,
+    _ meetings: (any OwnerMeetings)?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Opened.note(
       Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-          whereabouts: whereabouts, notes: notes),
+          whereabouts: whereabouts, notes: notes, meetings: meetings),
         identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
         now: now, setsUpVault: setsUpVault))
   }

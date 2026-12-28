@@ -316,6 +316,28 @@ test('export.journal: of a journal that names its spaces, each line goes with it
   assert.equal(countsOf(work.files)['not_known_of_which'], 1);
 });
 
+test('export.meetings: a meeting is a page beside the notes, and one of the other space is not there', async (t) => {
+  const lab = await exportLab(t);
+  const take = (space: string, title: string, words: string): void => {
+    const id = lab.newId('mtg');
+    const at = lab.clock.now();
+    insert(lab.store, 'meetings', [
+      {
+        ...{ id, thread_id: lab.chat(space, title), device_id: DEVICE, bot: 'main', space, title },
+        ...{ state: 'ended', sound: 'microphone', told: 1, started_at: at, ended_at: at, created_at: at },
+      },
+    ]);
+    insert(lab.store, 'meeting_lines', [
+      { meeting_id: id, n: 1, at: 65_000, who: 'room', text: words, created_at: at },
+    ]);
+  };
+  take('work', 'The pier', 'IN-SAID');
+  take('personal', 'OUT-MEETING', 'OUT-SAID');
+  const { files } = await lab.export('work');
+  assert.match(files.get('Notes/Meetings/The pier.md') ?? '', /1:05.*IN-SAID/);
+  assert.doesNotMatch(everythingIn(files), /OUT-/);
+});
+
 test('export.goes_on: a chat that goes on from another one names it, or says that it is not there', async (t) => {
   const lab = await exportLab(t);
   const next = async (title: string, chat: string): Promise<void> => {

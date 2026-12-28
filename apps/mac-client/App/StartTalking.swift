@@ -28,6 +28,32 @@ struct StartLiveTalk: AppIntent {
   }
 }
 
+/// Begins without any window. A second one while notes are being taken changes nothing.
+struct TakeMeetingNotes: AppIntent {
+  static let title: LocalizedStringResource = "Take Meeting Notes"
+  static let description = IntentDescription(
+    "Writes down on this Mac what is said, until you end it.")
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+    guard let desk = MacMeetings.desk else { return .result(dialog: "Open Xinu Bot first.") }
+    do { try await desk.begin() } catch .busy {
+      return .result(dialog: "I take notes already.")
+    } catch { return .result(dialog: "\(MeetingDesk.words(error))") }
+    return .result(dialog: "I take notes.")
+  }
+}
+
+struct EndMeetingNotes: AppIntent {
+  static let title: LocalizedStringResource = "End Meeting Notes"
+  static let description = IntentDescription("Stops listening. Your bot then writes the notes.")
+
+  @MainActor func perform() async throws -> some IntentResult {
+    await MacMeetings.desk?.end()
+    return .result()
+  }
+}
+
 struct TalkShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -37,5 +63,11 @@ struct TalkShortcuts: AppShortcutsProvider {
       intent: StartLiveTalk(),
       phrases: ["Talk live in \(.applicationName)", "Talk to \(.applicationName)"],
       shortTitle: "Talk Live", systemImageName: "waveform")
+    AppShortcut(
+      intent: TakeMeetingNotes(), phrases: ["Take meeting notes with \(.applicationName)"],
+      shortTitle: "Meeting Notes", systemImageName: "record.circle")
+    AppShortcut(
+      intent: EndMeetingNotes(), phrases: ["End meeting notes with \(.applicationName)"],
+      shortTitle: "End Meeting Notes", systemImageName: "stop.circle")
   }
 }

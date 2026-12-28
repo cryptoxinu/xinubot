@@ -103,6 +103,12 @@ public final class TalkSettings {
     defaults.removeObject(forKey: key)
   }
 
+  /// In which language the owner speaks here, for work that has no pairing at hand.
+  public static func language(in defaults: UserDefaults = .standard) -> Locale {
+    let kept = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
+    return kept?.values.language.map(Locale.init(identifier:)) ?? .current
+  }
+
   public var locale: Locale { values.language.map(Locale.init(identifier:)) ?? .current }
 
   private func save() {

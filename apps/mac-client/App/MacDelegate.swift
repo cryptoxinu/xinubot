@@ -10,10 +10,12 @@ import XinuSync
 @MainActor
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
+  /// Nil in a test and in a demo, which hear nothing of this Mac.
+  let meetings: MacMeetings?
   /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
   let window = Desk()
   private(set) lazy var presence = MacPresence(
-    client: client, desk: window,
+    client: client, desk: window, meetings: meetings?.desk,
     options: Self.isOnlyShown
       ? MacOptions(defaults: nil, login: .none) : MacOptions(defaults: .standard, login: .system))
   private let desk: NoticeDesk
@@ -25,8 +27,10 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
   override init() {
     let keys = MacKeys.standard
+    meetings = Self.isOnlyShown ? nil : MacMeetings(spool: keys.meetings)
     client = Client(
-      platform: .mac(keys: keys.vault, mirror: keys.mirror), identities: keys.identities,
+      platform: .mac(keys: keys.vault, mirror: keys.mirror, meetings: meetings?.desk),
+      identities: keys.identities,
       transport: AppWays.standard,
       offers: OfferWays(
         place: AppWays.offered, hasHost: { HostApp.isHere() },
@@ -59,6 +63,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     desk.open()
     keepFresh()
     presence.start()
+    meetings?.start()
+    Task { [meetings, client] in await meetings?.desk.start(with: client) }
     // Opened by the login, it waits in the menu bar.
     if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
   }
@@ -88,6 +94,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     guard !Self.isOnlyShown else { return .terminateNow }
     presence.stop()
     Task {
+      await meetings?.stop()
       await client.quit()
       sender.reply(toApplicationShouldTerminate: true)
     }

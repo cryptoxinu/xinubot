@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 public final class EarSign {
   public enum Ear: Int, Sendable, Comparable {
-    case live
+    case live, meeting, wake
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
   }
@@ -16,7 +16,7 @@ public final class EarSign {
 
   init() {}
 
-  func set(_ ear: Ear, _ isOn: Bool) {
+  public func set(_ ear: Ear, _ isOn: Bool) {
     if isOn { ears.insert(ear) } else { ears.remove(ear) }
   }
 }

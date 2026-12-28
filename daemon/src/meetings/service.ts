@@ -1,4 +1,4 @@
-import type { MeetingLine, MeetingRecord, MeetingStart } from '@xinu/proto';
+import type { MeetingLine, MeetingLinesAnswer, MeetingRecord, MeetingStart } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { MeetingMacs } from '../gateway/meetings.ts';
 import { openThread } from '../gateway/open-thread.ts';
@@ -99,11 +99,11 @@ export class Meetings {
   }
 
   /** Only the Mac that listens says what was said there. What it could not send in time it may still send later. */
-  heard(t: Tx, id: string, lines: readonly MeetingLine[], deviceId: string): { lines: number } {
+  heard(t: Tx, id: string, lines: readonly MeetingLine[], deviceId: string): MeetingLinesAnswer {
     const m = this.visible(t, id, deviceId);
     if (m.deviceId !== deviceId) return hidden('meeting');
     addLines(t, m, lines, this.#h.clock.now());
-    return { lines: readMeeting(t, id)?.lines ?? 0 };
+    return { lines: readMeeting(t, id)?.lines ?? 0, state: m.state };
   }
 
   end(t: Tx, id: string, o: { at: number; deviceId: string }): Done {

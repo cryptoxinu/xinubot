@@ -141,7 +141,10 @@ public final class Desk {
   /// The window of a pairing stands, and nothing is being signed.
   public var isReady: Bool { roster != nil && !isSigning }
 
-  public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
+  public var isInTalk: Bool { openTalk != nil }
+  public var openTalk: ThreadId? { if case .thread(let id)? = spot { id } else { nil } }
+
+  public func goToMeetings() { go(to: .surface(MeetingsSurface.route())) }
 
   /// A page under a talk, or an item that took the place of its list. The list itself has its own way out, and so have
   /// the rooms, which the sidebar leads to.

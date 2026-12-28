@@ -74,6 +74,8 @@ extension WindowTests {
 
   @Test func theItemSaysANumberAndNothingElse() {
     #expect(MenuBar.number(0).isEmpty && MenuBar.number(3) == " 3")
+    let ears: [EarSign.Ear?] = [nil, .live, .meeting, .wake]
+    #expect(Set(ears.map(MenuBar.symbol)).count == ears.count, "each has a sign of its own")
     #expect(MenuBar.label(1) == "Xinu Bot, 1 thing needs you")
   }
 

@@ -50,7 +50,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
   case newTalk, newWindow, newBot, addDevice, goTo
   case find, findNext, stop, notNow, pause
   case bigger, smaller, usualSize, unread, sidebar, computer, closePanel
-  case inbox, rooms, write, talk, liveTalk, nextBot, previousBot
+  case inbox, rooms, write, talk, liveTalk, meeting, nextBot, previousBot
 
   public enum Menu: CaseIterable, Sendable {
     case app, file, edit, view, go
@@ -75,7 +75,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .newTalk, .newWindow, .newBot, .addDevice, .goTo: .file
     case .find, .findNext, .stop, .notNow, .pause: .edit
     case .bigger, .smaller, .usualSize, .unread, .sidebar, .computer, .closePanel: .view
-    case .inbox, .rooms, .write, .talk, .liveTalk, .nextBot, .previousBot: .go
+    case .inbox, .rooms, .write, .talk, .liveTalk, .meeting, .nextBot, .previousBot: .go
     }
   }
 
@@ -104,6 +104,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .write: "Write"
     case .talk: "Start or Stop Talking"
     case .liveTalk: "Start or End Live Talk"
+    case .meeting: "Start or End Meeting Notes"
     case .nextBot: "Next Bot"
     case .previousBot: "Previous Bot"
     }
@@ -135,6 +136,8 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .write: MacKey("l")
     case .talk: MacKey("t", [.command, .shift])
     case .liveTalk: MacKey("t", [.command, .option])
+    // With the option key the letter M puts away every window.
+    case .meeting: MacKey("m", [.command, .shift])
     case .nextBot: MacKey(KeyEquivalent.downArrow.character, [.command, .option])
     case .previousBot: MacKey(KeyEquivalent.upArrow.character, [.command, .option])
     }

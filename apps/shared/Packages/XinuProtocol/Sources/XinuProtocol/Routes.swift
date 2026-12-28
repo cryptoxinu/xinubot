@@ -781,11 +781,14 @@ public struct MeetingLines: Codable, Sendable, Equatable {
   }
 }
 
+/// state: the owner may have ended it on another device while this Mac could not be reached.
 public struct MeetingLinesAnswer: Codable, Sendable, Equatable {
   public var lines: Int
+  public var state: MeetingState
 
-  public init(lines: Int) {
+  public init(lines: Int, state: MeetingState) {
     self.lines = lines
+    self.state = state
   }
 }
 

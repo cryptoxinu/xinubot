@@ -48,6 +48,7 @@ public actor SyncEngine {
   private let house: HouseFeed
   private let whereabouts: (any Whereabouts)?
   private let notes: (any OwnerNotes)?
+  private let meetings: (any OwnerMeetings)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -90,7 +91,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
-    notes: (any OwnerNotes)? = nil,
+    notes: (any OwnerNotes)? = nil, meetings: (any OwnerMeetings)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
@@ -103,6 +104,7 @@ public actor SyncEngine {
     self.news = news
     self.house = house
     self.whereabouts = whereabouts
+    self.meetings = meetings
     self.notes = notes
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
@@ -629,7 +631,8 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked":
+    case "message.delta", "state.changed", "house.now", "place.asked", "notes.asked",
+      "meeting.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -651,6 +654,7 @@ public actor SyncEngine {
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .placeAsked(let ask): Task { await answer(ask) }
     case .notesAsked(let ask): Task { await answer(ask) }
+    case .meetingAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
   }
@@ -669,6 +673,12 @@ public actor SyncEngine {
   private func answer(_ ask: NotesAsked) async {
     let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
     let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
+  }
+
+  /// Begins or ends the notes of a meeting on this Mac. macOS may have to ask the owner first, so this can take a minute.
+  private func answer(_ ask: MeetingAsked) async {
+    let answer = await meetings?.answer(ask) ?? MeetingSaid(askId: ask.askId, reason: .unsupported)
+    let _: JSONObject? = try? await daemon.call("POST", "/meetings/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
@@ -699,7 +709,9 @@ public actor SyncEngine {
         }
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
-      case .purgeApplied: Task { await uploads.look() }
+      case .purgeApplied(let purge):
+        Task { await uploads.look() }
+        await meetings?.forget(purge.refs.filter { $0.hasPrefix("mtg_") })
       case .linkChanged(let change): await onLink(change.link)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)

@@ -65,11 +65,15 @@ final class MenuBar: NSObject {
     switch ear {
     case nil: "bubble.left.fill"
     case .live: "waveform"
+    case .meeting: "record.circle"
+    case .wake: "ear"
     }
   }
   static func words(_ ear: EarSign.Ear) -> String {
     switch ear {
     case .live: String(localized: "A live talk is on")
+    case .meeting: String(localized: "Taking notes of a meeting")
+    case .wake: String(localized: "Listening for a name")
     }
   }
 

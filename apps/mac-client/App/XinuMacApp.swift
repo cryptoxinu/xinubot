@@ -36,7 +36,9 @@ struct XinuMacApp: App {
     .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentMinSize)
     .defaultSize(Size.Mac.window)
-    .commands { MacCommands(desk: desk, own: presence.own) }
+    .commands {
+      MacCommands(desk: desk, own: presence.own, meetings: presence.meetings)
+    }
     Window(KeySheet.title, id: KeySheet.window) {
       KeySheet(
         desk: desk, options: presence.around.options, isOpen: presence.around.open != nil)
@@ -79,6 +81,7 @@ private struct MacRoot: View {
       .environment(\.macOptions, presence.around.options)
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
+      .environment(\.meetingDesk, presence.meetings)
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }
         presence.kept.start(client: client, desk: desk) { [presence] in presence.showMain() }

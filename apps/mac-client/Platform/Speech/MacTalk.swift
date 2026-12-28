@@ -1,4 +1,3 @@
-import AppKit
 import XinuFeatures
 import XinuSpeechSystem
 
@@ -8,9 +7,6 @@ extension TalkGear {
   @MainActor static let mac = TalkGear(
     input: SystemSpeechInput(), output: SystemSpeechOutput(), voices: InstalledVoices(),
     audio: MacAudio(), microphone: SystemMicrophone(),
-    openSettings: {
-      let page = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-      if let settings = URL(string: page) { NSWorkspace.shared.open(settings) }
-    },
+    openSettings: { MacSettings.openMicrophone() },
     live: LiveGear(input: SystemSpeechInput(in: room), output: room))
 }

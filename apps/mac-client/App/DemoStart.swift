@@ -56,6 +56,7 @@
     let desk: Desk
     @State private var demo: Demo?
     @State private var windows = KeptWindows(defaults: nil)
+    @State private var meetings: MeetingDesk?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -72,6 +73,7 @@
         .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }
         .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.talkGear, demo.gear(hearing: start.hears))
+        .environment(\.meetingDesk, meetings)
         .overlay(alignment: .top) {
           if start.showsFacts { DemoFacts(demo, looksForSound: start.hears != nil) }
         }
@@ -81,6 +83,7 @@
         Tint.canvas.task {
           demo = try? await Demo(
             start.scenario, trouble: start.trouble, biometry: .touchID, pace: start.pace)
+          meetings = demo?.meetings()
         }
       }
     }
@@ -96,6 +99,10 @@
       if tries {
         try? await demo?.client.openTryOut()
         await wait { demo?.client.tryOut?.link.isLive == true }
+      }
+      if start.layers.contains("meeting"), let demo {
+        await meetings?.start(with: demo.client)
+        try? await meetings?.begin(title: "The kitchen, with the carpenter")
       }
       for layer in start.layers where !pairs && !tries { desk.show(layer: String(layer)) }
       await start.picture?.take()

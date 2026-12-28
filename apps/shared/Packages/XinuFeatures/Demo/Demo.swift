@@ -269,7 +269,10 @@
       if trouble.contains(.inQuestion) { await daemon.set { $0.sayFirst = Self.sayFirst } }
       if !isNew, scenario != .empty {
         await DemoTalks(daemon).know()
-        await daemon.turn { $0.ideas = FakeIdeas(Samples.ideas, signed: Samples.ideaTexts) }
+        await daemon.turn {
+          $0.ideas = FakeIdeas(Samples.ideas, signed: Samples.ideaTexts)
+          $0.meetings = DemoMeetings.all(now: Date())
+        }
       }
       await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }

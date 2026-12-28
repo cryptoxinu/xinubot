@@ -277,9 +277,9 @@ test('meetings.phone: from the phone the Mac is asked to stop, and when it is aw
   x.next.push(says('First.'));
   assert.equal((await x.end(m.id, d.phone)).state, 'ended');
   await x.rested(m.threadId);
-  // The Mac comes back with what it could not send. Nothing of it is lost, and the bot looks again.
+  // The Mac comes back with what it could not send, and hears that it can stop. Nothing is lost, and the bot looks again.
   x.next.push(meeting('write_up', NOTES), says('Now all of it.'));
-  await x.heard(m.id, LINES.slice(2));
+  assert.equal((await x.heard(m.id, LINES.slice(2)))['state'], 'ended');
   await x.end(m.id);
   await x.rested(m.threadId);
   assert.deepEqual(ownersIn(x, m.threadId), [WRITE_UP, WRITE_AGAIN]);
