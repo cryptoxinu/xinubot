@@ -106,9 +106,13 @@ function matchKept(
   let unknownThrough = 0;
   for (const slot of saved) {
     for (const [key, spans] of slot.positions) {
-      if (slot.marks.some((m) => !m.counted && m.key === key)) continue;
+      // A restored digest can predate the deletion. It identifies only the
+      // messages it covers, so a later blank still needs its original key.
+      let through = 0;
+      for (const span of spans) through = Math.max(through, (span.to ?? Infinity) + 1);
+      if (slot.marks.some((m) => !m.counted && m.key === key && m.count >= through)) continue;
       unknown.add(key);
-      for (const span of spans) unknownThrough = Math.max(unknownThrough, (span.to ?? Infinity) + 1);
+      unknownThrough = Math.max(unknownThrough, through);
     }
   }
 
@@ -253,7 +257,11 @@ function matchKept(
     for (const b of remaining) b.omit = true;
     return;
   }
-  for (const b of remaining) assigned.set(b, only(key));
+  for (const b of remaining) {
+    // A spare copy ending before the blank cannot establish whose key this is.
+    if (b.said.length < unknownThrough) b.omit = true;
+    else assigned.set(b, only(key));
+  }
 }
 
 /** A backup may predate every key in a whole-import purge. Only an actual opening mark on
