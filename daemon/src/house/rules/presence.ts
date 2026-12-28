@@ -34,10 +34,13 @@ export interface PresenceRow {
   device: string;
   state: Known;
   at: number;
+  /** The host cannot act on a report before it arrives. */
+  receivedAt: number;
 }
 const rowOf = (row: Record<string, unknown>): PresenceRow => ({
   ...{ id: Number(row['id']), device: String(row['device_id']) },
   ...{ state: row['state'] as Known, at: Number(row['at']) },
+  receivedAt: Number(row['created_at']),
 });
 /** Only of phones that are the owner's now: one that was sent away keeps nobody at home. */
 const THEIRS = `EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.state = 'enrolled' AND d.is_owners = 1)`;
@@ -54,14 +57,18 @@ export function readPhones(r: Reader, now: number): Phones {
 }
 export const presenceSince = (r: Reader, from: number): PresenceRow[] =>
   r
-    .prepare(`SELECT p.* FROM house_presence p WHERE p.at >= ? AND ${THEIRS} ORDER BY p.at, p.id`)
+    .prepare(
+      `SELECT p.* FROM house_presence p WHERE p.created_at >= ? AND ${THEIRS} ORDER BY p.created_at, p.id`,
+    )
     .all([from])
     .map(rowOf);
 /** What each phone had said before that. */
 export const reportsBefore = (r: Reader, at: number): ReadonlyMap<string, PresenceRow> =>
   new Map(
     r
-      .prepare(`SELECT p.* FROM house_presence p WHERE p.at < ? AND ${THEIRS} ORDER BY p.at, p.id`)
+      .prepare(
+        `SELECT p.* FROM house_presence p WHERE p.created_at < ? AND ${THEIRS} ORDER BY p.created_at, p.id`,
+      )
       .all([at])
       .map(rowOf)
       .map((row) => [row.device, row]),
@@ -73,7 +80,7 @@ export const reportsBefore = (r: Reader, at: number): ReadonlyMap<string, Presen
  */
 export function writePresence(
   t: Tx,
-  p: Omit<PresenceRow, 'id' | 'state'> & { state: Whereabouts },
+  p: Pick<PresenceRow, 'device' | 'at'> & { state: Whereabouts },
   now: number,
 ): PresenceRow | null {
   const last = t
