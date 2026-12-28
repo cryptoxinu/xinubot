@@ -21,7 +21,7 @@ export const X_SIGN_IN = {
   revoke: 'https://api.x.com/2/oauth2/revoke',
 } as const;
 export const X_READS = ['tweet.read', 'users.read', 'offline.access'];
-export const X_WRITES = ['tweet.write', 'media.write'];
+export const X_WRITES = ['tweet.write', 'media'];
 
 const CONSOLE = 'https://console.x.com';
 /** Said once each, before the owner signs in, and nowhere again. */
@@ -131,8 +131,9 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
     oauth: (_a, use) => xRequest(use),
     granted(_a, _c, scopes, use) {
       if (scopes === null) return Promise.resolve(use === 'read' ? 'yes' : 'unknown');
-      const needs = use === 'read_write' ? [...X_READS, 'tweet.write'] : X_READS;
-      return Promise.resolve(needs.every((s) => scopes.includes(s)) ? 'yes' : 'no');
+      const needs = xRequest(use).scopes;
+      const has = (s: string): boolean => scopes.includes(s) || (s === 'media' && scopes.includes('media.write'));
+      return Promise.resolve(needs.every(has) ? 'yes' : 'no');
     },
     async identity(_a, c) {
       const me = await who(c);
@@ -149,7 +150,7 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
       return {
         ...{ account: `@${me.handle}`, item: me.name === '' ? 'You are signed in' : me.name },
         keep: (t) => {
-          const now = whoIn({ id: me.id, handle: me.handle, ownApp: true });
+          const now = whoIn({ id: me.id, handle: me.handle, ownApp: false });
           t.prepare("UPDATE accounts SET config = json_set(config, '$.x', json(?)) WHERE id = ?").run([
             ...[JSON.stringify(now), a.id],
           ]);

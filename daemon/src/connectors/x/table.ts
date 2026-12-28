@@ -31,7 +31,7 @@ const TABLE = {
   conversation: (q) => ({ x_read: q.limit ?? 1, ...named(q) }),
   post,
   answer: ({ link = false }) => ({ [link ? 'x_post_create_link' : 'x_reply_called']: 1 }),
-  look: own,
+  look: () => ({ x_read: 1 }),
   correction: post,
   media: () => ({ x_media: 1 }),
   media_note: () => ({ x_media_note: 1 }),

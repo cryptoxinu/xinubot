@@ -22,7 +22,8 @@ export function whoOf(a: Pick<Account, 'config'>): XWho | null {
   const v = a.config['x'];
   if (!isObject(v)) return null;
   const [id, handle] = [textIn(v, 'id'), textIn(v, 'handle')];
-  return id === '' || handle === '' ? null : { id, handle, ownApp: v['ownApp'] === true };
+  // Older sign-ins assumed the app belonged to the user. A sign-in proves only who the user is.
+  return id === '' || handle === '' ? null : { id, handle, ownApp: false };
 }
 export const whoIn = (w: XWho): JsonObject => ({ ...w });
 
@@ -92,7 +93,7 @@ export class XConnector {
   }
   /** An own post, read right before it is corrected. */
   look(a: Account, id: string, g: Going, under?: Under): Promise<XPost> {
-    return this.at(a, (c, me) => this.api.one(c, id, { own: me.ownApp ? 'cheap' : 'dear' }, g), under);
+    return this.at(a, (c) => this.api.one(c, id, { correction: true }, g), under);
   }
 }
 

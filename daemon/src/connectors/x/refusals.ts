@@ -8,13 +8,15 @@ import { isObject, jsonOf, listIn, textIn } from '../shared/api-reader.ts';
  * Why X said no. `credits`: what was bought is used up. `ceiling`: the owner's own limit at X. `not_called`: X lets no program
  * answer that post, and says so clearly. `same_text`: it says that this text stands there already.
  */
-export type XNo = 'credits' | 'ceiling' | 'wait' | 'not_called' | 'same_text' | 'refused';
+export type XNo = 'credits' | 'monthly' | 'ceiling' | 'wait' | 'not_called' | 'same_text' | 'refused';
 const CODE: Readonly<Record<XNo, ErrorCode>> = {
+  monthly: 'provider_quota',
   ...{ credits: 'provider_quota', ceiling: 'provider_quota', wait: 'provider_capacity' },
   ...{ not_called: 'unsupported', same_text: 'conflict', refused: 'provider_error' },
 };
 const WORDS: Readonly<Record<Exclude<XNo, 'wait' | 'refused'>, string>> = {
   credits: 'Your credit at X is used up. You can buy more at console.x.com',
+  monthly: 'X’s monthly usage cap is reached. Check when it resets at console.x.com',
   ceiling: 'The spending limit that you set at X is reached. You can change it at console.x.com',
   not_called: 'X lets no program answer this post, because its author has not named or quoted you',
   same_text: 'X refused it, because the same text stands there already',
@@ -61,10 +63,10 @@ function secondsIn({ headers }: Got, now: number): number {
 export function refusalOf(got: Got, now: number, isAnswer: boolean): Error {
   const words = wordsIn(jsonOf(got.body));
   if (got.status === 401) return new ConnectionError('expired');
+  if (/usage-capped|usagecapexceeded/.test(words)) return new XRefused('monthly', got.status);
+  if (/spend(ing)?[- ]?(cap|limit)/.test(words)) return new XRefused('ceiling', got.status);
   if (got.status === 402 || /problems\/credits|creditsdepleted/.test(words))
     return new XRefused('credits', got.status);
-  if (/usage-capped|usagecapexceeded|spend(ing)?[- ]?(cap|limit)/.test(words))
-    return new XRefused('ceiling', got.status);
   if (got.status === 429) return new XRefused('wait', got.status, secondsIn(got, now));
   if (got.status === 404) return new XinuError('not_found', 'there is no such post on X');
   if (got.status !== 403) return new XRefused('refused', got.status);

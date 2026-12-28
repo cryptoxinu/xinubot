@@ -154,23 +154,19 @@ export class XApi {
     });
     return postsIn(got).slice(0, limit);
   }
-  /** One post as it stands now. `own`: it is the account's, read before a correction. */
+  /** One post as it stands now. `correction`: it is the account's, read before a correction. */
   async one(
     c: Credentials,
     id: string,
-    o: { names?: boolean; own?: 'cheap' | 'dear' },
+    o: { names?: boolean; correction?: true },
     g: Going,
   ): Promise<XPost> {
     const names = o.names === true;
-    const unit = o.own === 'cheap' ? 'x_own_read' : 'x_read';
     const got = await this.#ask(c, g, {
       ...{ method: 'GET', path: `/2/tweets/${postId(id)}` },
       query: { 'tweet.fields': FIELDS, ...namesAsked(names) },
-      q:
-        o.own === undefined
-          ? { op: 'conversation', limit: 1, names }
-          : { op: 'look', ownApp: o.own === 'cheap' },
-      counted: (b) => ({ [unit]: isObject(b['data']) ? 1 : 0, ...namesCounted(b) }),
+      q: o.correction === true ? { op: 'look' } : { op: 'conversation', limit: 1, names },
+      counted: (b) => ({ x_read: isObject(b['data']) ? 1 : 0, ...namesCounted(b) }),
     });
     const [post] = postsIn(got);
     // X says 200 with an error in it for a post that is gone or hidden.

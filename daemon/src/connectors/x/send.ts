@@ -104,7 +104,7 @@ export class XSender implements Sender {
         return 'copy_only';
     }
     this.costOf(target, text, mine);
-    if (edits !== undefined) this.#p.meter.most({ op: 'look', ownApp: whoOf(row)?.ownApp === true });
+    if (edits !== undefined) this.#p.meter.most({ op: 'look' });
     return 'ok';
   }
   /** The most that it can cost, in micro-dollars. Throws `price_unknown`. */
@@ -225,8 +225,8 @@ export class XSender implements Sender {
       line.isOut = false;
     }
   }
-  async #fresh(q: { c: Credentials; me: XWho; target: XTarget }, id: string, g: Going): Promise<XPost> {
-    const post = await this.#p.x.api.one(q.c, id, { own: q.me.ownApp ? 'cheap' : 'dear' }, g);
+  async #fresh(q: { c: Credentials; target: XTarget }, id: string, g: Going): Promise<XPost> {
+    const post = await this.#p.x.api.one(q.c, id, { correction: true }, g);
     this.#p.seen.put(q.target.account, id, post, 'mine');
     return post;
   }
