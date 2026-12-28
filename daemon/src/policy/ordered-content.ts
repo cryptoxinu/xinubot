@@ -115,7 +115,9 @@ const APPROVAL = words('approval confirmation permission consent clearance signo
 const CONDITIONAL = words('upon pending awaiting');
 const SUBJECT = words('i we they he she you it');
 const ABOUT = words('agreed decided worked focused');
-const TOPIC_HEAD = words('criteria process procedures rules policy policies requirements guidelines standards');
+const TOPIC_HEAD = words(
+  'criteria process procedures rules policy policies requirements guidelines standards',
+);
 /** In "approval criteria", approval modifies a noun of its own. */
 const isTopic = (all: readonly string[], i: number): boolean =>
   APPROVAL.has(all[i] ?? '') && TOPIC_HEAD.has(all[i + 1] ?? '');
