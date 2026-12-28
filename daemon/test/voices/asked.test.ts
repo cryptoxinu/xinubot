@@ -206,6 +206,7 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
     'Email Dana: “Red”, pending my verbal approval with subject: “Travel”.',
     'Email Dana only with my consent: “Red”.',
     'Email Dana: “Red, pending my verbal approval.',
+    "Email Dana: 'Red, pending my approval once you've checked.",
   ]) {
     assert.ok(wishOf(text, [], true).isHeld, text);
     assert.ok(wishOf(text, [dana], false).isHeld, text);
@@ -214,6 +215,7 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
 
 for (const text of [
   ...waitForApproval,
+  'Email Dana and ask if she got my approval before lunch and whether the dates work before the reply can go out.',
   'Email Dana and ask if she got the dates before lunch, then ask if she received my consent and the file before the reply can go out.',
   'Email Dana and ask whether she got my approval before lunch, but get the itinerary along with my written permission before sending.',
   'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
