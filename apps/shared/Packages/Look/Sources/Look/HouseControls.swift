@@ -312,11 +312,10 @@ public struct LevelBar: View {
             .foregroundStyle(filled > Self.foot ? Tint.onInk : Tint.ink)
             .padding(.bottom, filled > Self.foot ? Space.l : filled + Space.l)
         case .volume:
-          let y = min(size.height - Space.m, max(Space.m, size.height - filled))
           Capsule().fill(Tint.ink)
             .overlay { Capsule().strokeBorder(Tint.onInk, lineWidth: Space.hair) }
             .frame(width: size.width / 3, height: Space.ten)
-            .position(x: size.width / 2, y: y)
+            .position(x: size.width / 2, y: handleY(for: shown))
             .allowsHitTesting(false)
         }
       }
@@ -326,16 +325,32 @@ public struct LevelBar: View {
       .animation(Motion.unless(reduceMotion || moved != nil), value: shown)
       .highPriorityGesture(
         DragGesture(minimumDistance: 0)
-          .updating($moved) { touch, moved, _ in moved = Self.level(at: touch.location.y) }
-          .onEnded { pick(Self.level(at: $0.location.y)) }
+          .updating($moved) { touch, moved, _ in moved = pickedLevel(at: touch.location.y) }
+          .onEnded { pick(pickedLevel(at: $0.location.y)) }
       )
       .sensoryFeedback(.selection, trigger: shown) { $1 == 0 || $1 == 100 }
       .goesUpAndDown(name, value, at: shown, pick: pick)
       .accessibilityIdentifier(id)
   }
 
-  static func level(at y: CGFloat) -> Int {
-    Int((100 * (1 - min(1, max(0, y / Size.House.level.height)))).rounded())
+  /// A speaker's handle stays inside the bar. Touches follow the same path as its centre.
+  private var track: (top: CGFloat, height: CGFloat) {
+    let height = Size.House.level.height
+    switch caption {
+    case .foot: return (0, height)
+    case .volume: return (Space.m, height - 2 * Space.m)
+    }
+  }
+
+  func handleY(for level: Int) -> CGFloat {
+    let (top, height) = track
+    return top + height * CGFloat(100 - level) / 100
+  }
+
+  func pickedLevel(at y: CGFloat) -> Int {
+    let (top, height) = track
+    let fraction = min(1, max(0, (y - top) / height))
+    return Int((100 * (1 - fraction)).rounded())
   }
 
   /// So much has to be dark before the number stands on it.
