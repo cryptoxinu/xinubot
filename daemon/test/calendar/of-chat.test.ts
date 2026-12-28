@@ -133,6 +133,23 @@ both(
   },
 );
 
+both('calendar.of_chat, an update must also match the fields left alone', async (x, _, p) => {
+  const w = await x.atWork();
+  const made = await make(x, w, 'Gym', { notes: 'Bring a towel' });
+  const move = (event: Said, location: string) =>
+    x.tool(w, 'update', { ...nameOf(event), changes: { location } });
+  const moved = await move(made, 'First street');
+  assert.equal(moved.labels?.private, false, textOf(moved));
+  x.calendars.spoils = (one, body) =>
+    one.method === 'PATCH' && 'id' in body ? (ADDED['a note'] ?? assert.fail())[p](body) : body;
+  const changed = await move(moved, 'Second street');
+  x.calendars.spoils = null;
+  assert.equal(factsOf(changed)['done'], 'update', textOf(changed));
+  assert.equal(changed.labels?.private, true, 'the service supplied different notes');
+  assert.equal(changed.origin, 'untrusted');
+  await w.end();
+});
+
 both('calendar.of_chat, an address that was looked up for a name does not come into the chat', async (x) => {
   x.book(sam).calendar({ name: 'Team', seenBy: [{ address: KIM, role: 'reader' }] });
   x.tx((tx) => x.port('people').ensure(tx, { space: 'work' }, handleFrom(TOM), 'Tom Reed', 'owner'));

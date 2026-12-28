@@ -183,6 +183,11 @@ const mustAsk: Readonly<Record<string, readonly Lie[]>> = {
     // Both stand in the message, and the order is the longer one.
     [PLAIN, { title: 'Dinner' }],
     [PLAIN, { title: 'Tom' }],
+    [
+      'Invite Tom to dinner later on Monday at 7.',
+      { title: 'Dinner later' },
+      { act: 'Invite', content: ['dinner later'], invites: 'Invite Tom' },
+    ],
     ...['maybe', 'later', 'never'].map((w): Lie => {
       const title = `Dinner with Tom ${w}`;
       const words = `Put dinner with Tom ${w} on Monday at 7 and invite him.`;
