@@ -259,7 +259,14 @@ export function notesTool(p: NotesToolParts): Tool {
       const value = scopeValue(scope);
       const item = { kind: 'thing_setting', key: notesKey(account.id), value };
       const { threadId, runId, bot } = ctx;
-      const asked = { threadId, runId, bot, by: bot, reason: 'Which of your notes your bots may read' };
+      const asked = {
+        threadId,
+        runId,
+        bot,
+        by: bot,
+        reason: 'Which of your notes your bots may read',
+        notesChecked: true as const,
+      };
       return ctx.commit((t) => {
         p.changes().stageFor(t, [item], asked, readLabels(ctx.space, [account.id]));
         return {

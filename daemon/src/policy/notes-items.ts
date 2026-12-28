@@ -10,7 +10,7 @@ export const notesIn = (key: string): string | null =>
 /** Raised whenever `notesWords` says something else. What was signed before counts no more then. */
 const VERSION = 1;
 export const MOST_FOLDERS = 50;
-const MOST_ACCOUNTS = 20;
+export const MOST_ACCOUNTS = 20;
 
 /** Something on that Mac: by its own id, and by the name that the owner was shown. */
 export interface Named {

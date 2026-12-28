@@ -1,6 +1,6 @@
 import type { ConnectionChoice, NotesAnswer } from '@xinu/proto';
 import { plain } from '../../connections/identity.ts';
-import type { Named, NotesScope } from '../../policy/notes-items.ts';
+import { MOST_ACCOUNTS, type Named, type NotesScope } from '../../policy/notes-items.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 
@@ -30,7 +30,9 @@ export function notesChoices(
     const line = visible(plain(mask(name).text, MOST_NAME)).replaceAll('"', "'");
     return plain(line, line.length > MOST_SIGNED ? MOST_SIGNED / 2 : MOST_NAME) || 'Notes';
   };
-  const partial = said.more === true || said.cut === true || said.folders === undefined;
+  // Older Macs silently stopped after 20 accounts. Only an explicit end proves that page is complete.
+  const unverified = said.accounts?.length === MOST_ACCOUNTS && said.more !== false;
+  const partial = unverified || said.more === true || said.cut === true || said.folders === undefined;
   const rows: ConnectionChoice[] = [{ id: mac.id, title: title(mac), kind: partial ? 'mac_partial' : 'mac' }];
   const accounts = (said.accounts ?? []).map((a) => ({ id: a.id, title: title(a) }));
   // Even an account already used in another space can have the same name on the Mac.
