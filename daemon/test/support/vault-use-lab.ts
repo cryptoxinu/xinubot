@@ -189,7 +189,11 @@ export async function useLab(
     },
     outside: {
       labels: { readsPrivate: false, returnsUntrusted: true },
-      does: ({ text }) => words(String(text), { origin: 'untrusted', labels: { ...NONE, untrusted: true } }),
+      does: ({ text }) =>
+        words(typeof text === 'string' ? text : '', {
+          origin: 'untrusted',
+          labels: { ...NONE, untrusted: true },
+        }),
     },
     see: {
       async does(_, { blobs }) {

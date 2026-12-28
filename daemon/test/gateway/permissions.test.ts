@@ -129,7 +129,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 25);
+  assert.equal(own.length, 27);
   for (const { id, route, path } of own) {
     const byName = ['POST /devices/enrol', 'POST /lock/pin', 'POST /lock/let-back'];
     const field = byName.includes(id) ? 'owner' : 'authority';
