@@ -68,7 +68,7 @@ async function talkOf({ slack }: VoiceParts, c: Credentials, a: Account, ref: Sl
           ];
     return { of, all, holes: new Map(holes), must: [ref.threadTs, ref.ts] };
   }
-  const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: TALK });
+  const page = await slack.historyPage(c, a, { channel: of.id, limit: TALK });
   const newest = await slack.read(c, a, of, listIn(page, 'messages'));
   const isThere = newest.some((m) => m.ts === ref.ts);
   return isThere
@@ -110,7 +110,7 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
           all.filter((m) => m.isOwn && m.text !== '').toReversed();
         const found = ref === null ? [] : own((await p.slack.threadOf(c, a, of, ref.threadTs)).all);
         if (found.length < MOST_OWN) {
-          const page = await p.slack.api.read(c, a.id, 'conversations.history', {
+          const page = await p.slack.historyPage(c, a, {
             ...{ channel: id, limit: LOOKED_AT },
           });
           const before = own(await p.slack.read(c, a, of, listIn(page, 'messages')));

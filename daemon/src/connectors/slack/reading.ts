@@ -67,7 +67,7 @@ async function historyOf(
       ...(ceiling === null ? {} : { latest: ceiling }),
       ...(cursor === '' ? {} : { cursor }),
     };
-    const page = await slack.api.read(c, a.id, 'conversations.history', query, wait);
+    const page = await slack.historyPage(c, a, query, wait);
     const got = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
     if (n === 1) {
       head = timesOf(got).reduce(newestOf, afterTs);
@@ -202,7 +202,7 @@ export async function olderReplies(
     ...{ channel: of.id, latest: before, oldest: tsAt(now - LONGEST_MS), limit: PAGE },
     ...(known.round.inclusive ? { inclusive: 'true' } : {}),
   };
-  const page = await slack.api.read(c, a.id, 'conversations.history', query);
+  const page = await slack.historyPage(c, a, query);
   const starts = listIn(page, 'messages').filter((m) => isTs(textIn(m, 'ts')));
   const last = starts.at(-1);
   const hasMore = textIn(objectIn(page, 'response_metadata'), 'next_cursor') !== '';

@@ -20,6 +20,9 @@ import type { Access, SlackConfig } from './types.ts';
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
 
+/** The clocks of Slack and of this Mac differ by less. */
+export const CLOCKS_MS = 5 * 60_000;
+
 export const configOf = (a: Pick<Account, 'config'>): SlackConfig => a.config;
 
 /** A yes to posting is one of this installation: after a restore the conversation is read, until the owner says it again. */
@@ -35,7 +38,7 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
   const mine =
     access === 'read'
       ? []
-      : [{ id: conversation, access, ...(access === 'write' ? { epoch: epochOf(t) } : {}) }];
+      : [{ id: conversation, access, ...(access === 'write' ? { epoch: epochOf(t), at: clock.now() } : {}) }];
   const opened =
     accessOf(t, a, conversation) === 'none'
       ? { reopened: { ...configOf(a).reopened, [conversation]: clock.now() } }
@@ -44,16 +47,8 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
 export function endLeft(t: Tx, clock: Clock, started: Account, isThere: (id: string) => boolean): void {
-  // Signing a room while Slack answers changes the account revision but keeps this sign-in.
-  const a = findRow(t, started.id);
-  if (
-    a?.kind !== 'slack' ||
-    a.paused ||
-    a.state !== 'ok' ||
-    a.generation !== started.generation ||
-    signInOf(t, a) !== signInOf(t, started)
-  )
-    return;
+  const a = stillThat(t, started);
+  if (a === null) return;
   // Read access has no entry in conversations, but can still have an opening time.
   const { conversations = [], reopened = {} } = configOf(a);
   const opened = Object.entries(reopened);
@@ -61,10 +56,32 @@ export function endLeft(t: Tx, clock: Clock, started: Account, isThere: (id: str
   const writes = conversations.filter(({ id, access }) => access === 'write' && !isThere(id));
   if (kept.length !== opened.length)
     changeRow(t, clock, a.id, { config: { reopened: Object.fromEntries(kept) } });
-  for (const { id } of writes) {
-    setAccess(t, clock, a.id, id, 'read');
-    dropSettings(t, [slackConversationKey(a.id, id)]);
-  }
+  for (const { id } of writes) endPosting(t, clock, a.id, id);
+}
+/**
+ * Slack says when the owner came into this room. After the yes to posting there, they had left it in between, whether or not
+ * anybody saw that.
+ */
+export function endBefore(t: Tx, clock: Clock, started: Account, id: string, joined: number): void {
+  const a = stillThat(t, started);
+  const { at } = (a === null ? [] : (configOf(a).conversations ?? [])).find((x) => x.id === id) ?? {};
+  if (a === null || at === undefined || joined <= at + CLOCKS_MS) return;
+  if (accessOf(t, a, id) === 'write') endPosting(t, clock, a.id, id);
+}
+function endPosting(t: Tx, clock: Clock, account: string, id: string): void {
+  setAccess(t, clock, account, id, 'read');
+  dropSettings(t, [slackConversationKey(account, id)]);
+}
+/** Signing a room while Slack answers changes the account revision but keeps this sign-in. */
+function stillThat(t: Tx, started: Account): Account | null {
+  const a = findRow(t, started.id);
+  return a?.kind === 'slack' &&
+    !a.paused &&
+    a.state === 'ok' &&
+    a.generation === started.generation &&
+    signInOf(t, a) === signInOf(t, started)
+    ? a
+    : null;
 }
 /** The account may be somebody else's now, so nothing that was signed for it holds. */
 export function endAll(t: Tx, clock: Clock, account: string): void {

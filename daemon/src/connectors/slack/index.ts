@@ -10,9 +10,9 @@ import {
   accountsOf,
   reasonIn as reasonOf,
 } from '../shared/account-work.ts';
-import { eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
+import { type Query, eachOf, isObject, listIn, objectIn, pageIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
-import { accessOf, configOf, endLeft } from './access.ts';
+import { accessOf, configOf, endBefore, endLeft } from './access.ts';
 import { type ReadOptions, type SlackApi, SlackBusy, SlackRefused, SlackRoomGone, cursorIn } from './api.ts';
 import { Membership } from './membership.ts';
 import { callsMany, idsIn, readable } from './text.ts';
@@ -57,6 +57,8 @@ const NAME_LASTS_MS = 10 * 60_000;
 const KIND_LASTS_MS = 60_000;
 const MOST_NAMES = 10_000;
 const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
+/** Slack writes these when somebody comes into a room, the second of them in a private one of old. */
+const CAME: ReadonlySet<string> = new Set(['channel_join', 'group_join']);
 /** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
 const SAID: ReadonlySet<string> = new Set([
   '',
@@ -176,13 +178,36 @@ export class SlackConnector {
       a,
       async (c) => {
         const of = await this.open(c, a, channelId);
-        const page = await this.#p.api.read(c, a.id, 'conversations.history', {
+        const page = await this.historyPage(c, a, {
           ...{ channel: channelId, limit: q.limit, latest: q.beforeTs, oldest: q.afterTs },
         });
         return (await this.read(c, a, of, saidIn(page))).map(shownOf);
       },
       o,
     );
+  }
+  /**
+   * One page of what stands in a room. Slack says there, though not always, when somebody came in: so a way back shows
+   * here that no look has seen.
+   */
+  async historyPage(
+    c: Credentials,
+    a: Account,
+    q: Query & { channel: string },
+    o?: ReadOptions,
+  ): Promise<JsonObject> {
+    const page = await this.#p.api.read(c, a.id, 'conversations.history', q, o);
+    const { ownerUserId = '' } = configOf(a);
+    const came = listIn(page, 'messages')
+      .filter((m) => CAME.has(textIn(m, 'subtype')) && textIn(m, 'user') === ownerUserId)
+      .map((m) => textIn(m, 'ts'))
+      .filter(isTs);
+    if (ownerUserId !== '' && came.length > 0) {
+      const { store, clock } = this.#p;
+      const joined = atOf(came.reduce(newestOf));
+      store().tx((t) => endBefore(t, clock, a, q.channel, joined));
+    }
+    return page;
   }
   /** The first message of the thread and the newest of its replies, oldest first, and how many lie between them. */
   async thread(
