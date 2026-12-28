@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { DigestCard, DraftCard, JsonObject } from '@xinu/proto';
 import { withFront } from '../../src/bots/front-matter.ts';
 import { cardPath, shippedVoices } from '../../src/voices/load.ts';
@@ -163,7 +163,7 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
 });
 
-test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
+async function orderedMail(t: TestContext) {
   const turns: Turn[] = [];
   const subject = 'Travel';
   let text = '';
@@ -218,11 +218,13 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
         intent: 'send_if_allowed',
       }),
     );
+    const before = questions.length;
     const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
     const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
     const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
     assert.equal(shown.text, text);
-    assert.ok(questions.at(-1)?.includes(text), JSON.stringify([shown.flags, shown.notes, shown.lint]));
+    assert.equal(questions.length, before + 1, JSON.stringify([shown.notSent, shown.noGrant, shown.flags]));
+    assert.ok(questions.at(-1)?.includes(text));
     if (state === 'needs_owner') {
       assert.equal(shown.state, 'open');
       // Another open draft for this recipient would itself require review on the next turn.
@@ -230,6 +232,11 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     }
     return state;
   };
+  return { d, mails, questions, send };
+}
+
+test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
+  const { d, mails, questions, send } = await orderedMail(t);
   const plain = 'Yes, I had a lovely trip';
   assert.equal(await send(plain), 'succeeded');
   assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
@@ -252,22 +259,29 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     await send('Red as soon as Max agrees'),
   ];
   assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'needs_owner']);
-  const thanks = 'Thanks for your help with my work email this morning';
-  const request = 'I need help with my account, I want you to send it upon approval';
-  const sender = 'I need help with my account, use my work account to send it';
-  const boundaries = [
-    await send('Call US', 'Call US', 'Call US!'),
-    await send(request),
-    await send(sender),
-    await send(thanks),
-    await send('Call US!'),
-  ];
-  assert.deepEqual(boundaries, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'succeeded']);
-  assert.equal(questions.length, 17);
+  assert.equal(questions.length, 12);
   assert.deepEqual(
     mails.taken.map((m) => m.text),
-    [plain, friendly, 'Call US!', prose, thanks, 'Call US!'],
+    [plain, friendly, 'Call US!', prose],
   );
-  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 11);
-  assert.equal(d.rows("SELECT id FROM actions WHERE authorised_by LIKE 'grant:%'").length, 6);
+  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 8);
 });
+
+for (const [dictated, goes, read = dictated] of [
+  ['Call US!', false, 'Call US'],
+  ['Call US!', true],
+  ['I need help with my account, I want you to send it upon approval', false],
+  ['I need help with my account, I want you to send it around 7pm', false],
+  ['I need help with my account, use my work account to send it', false],
+  ['Thanks for your help with my work email this morning', true],
+] as const) {
+  test(`daemon.ordered_mail: grant with ${dictated} read as ${read}`, async (t) => {
+    const { d, mails, send } = await orderedMail(t);
+    assert.equal(await send(read, read, dictated), goes ? 'succeeded' : 'needs_owner');
+    assert.deepEqual(mails.taken.map((m) => m.text), goes ? [dictated] : []);
+    const [grant] = d.rows('SELECT id, uses FROM grants');
+    assert.equal(grant?.['uses'], goes ? 1 : 0);
+    const actions = d.rows('SELECT authorised_by FROM actions');
+    assert.deepEqual(actions.map((a) => a['authorised_by']), goes ? [`grant:${String(grant?.['id'])}`] : []);
+  });
+}
