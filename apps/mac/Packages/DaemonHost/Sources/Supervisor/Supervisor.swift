@@ -77,8 +77,8 @@ public actor Supervisor {
     /// Asks the daemon for an orderly end.
     public var askToEnd: @Sendable () async -> Void
     public var notify: @Sendable (_ code: String, _ text: String) async -> Void
-    /// Writes Xinu Host itself down for Stop. False when that failed; nothing is started then.
-    public var isRecorded: @Sendable () -> Bool
+    /// Writes Xinu Host itself down for Stop. Why that failed, or nil; nothing is started without it.
+    public var unrecorded: @Sendable () -> Unrecorded?
     /// Why the daemon is not started again after an end, when only the owner can go on from there.
     public var staysDown: @Sendable () -> String?
     /// Ends what was cut in the middle of the data folder. Why nothing may start, when that did not work.
@@ -92,7 +92,7 @@ public actor Supervisor {
       serve: @escaping @Sendable (any RunningDaemon, @escaping @Sendable () -> Void) async -> Void,
       askToEnd: @escaping @Sendable () async -> Void,
       notify: @escaping @Sendable (String, String) async -> Void,
-      isRecorded: @escaping @Sendable () -> Bool,
+      unrecorded: @escaping @Sendable () -> Unrecorded?,
       staysDown: @escaping @Sendable () -> String? = { nil },
       beforeStart: @escaping @Sendable () -> String? = { nil }, run: RunFolder,
       table: any ProcessTable, clock: any HostClock
@@ -102,7 +102,7 @@ public actor Supervisor {
       self.serve = serve
       self.askToEnd = askToEnd
       self.notify = notify
-      self.isRecorded = isRecorded
+      self.unrecorded = unrecorded
       self.staysDown = staysDown
       self.beforeStart = beforeStart
       self.run = run
@@ -258,11 +258,12 @@ public actor Supervisor {
       starts.removeAll { end.timeIntervalSince($0) >= Self.window }
       if starts.count >= Self.mostStarts {
         let why = Self.reason(ended)
+        let isFull = Self.isFull(ended)
         condition = .down(why)
         // It is said once, not each time that it was tried again.
         if rescues == 0 { await parts.notify("daemon_down", why) }
         rescues += 1
-        guard await sayWhatIsWrong() else { return }
+        guard await sayWhatIsWrong(isFull: isFull) else { return }
         starts = []
         continue
       }
@@ -286,10 +287,12 @@ public actor Supervisor {
   }
 
   /// It answers the devices of the owner, and does nothing else. False when nothing may be started after it.
-  private func sayWhatIsWrong() async -> Bool {
+  private func sayWhatIsWrong(isFull: Bool) async -> Bool {
     if isEnding { return false }
     let clock = parts.clock
-    let lasts = min(Self.rescueLasts * Double(1 << min(rescues - 1, 10)), Self.longestRescue)
+    // A full disk is over as soon as somebody makes room, and nothing else has to be put right.
+    let times = isFull ? 0 : min(rescues - 1, 10)
+    let lasts = min(Self.rescueLasts * Double(1 << times), Self.longestRescue)
     rescue = Rescue()
     let time = Task {
       guard (try? await clock.sleep(seconds: lasts)) != nil else { return }
@@ -325,20 +328,24 @@ public actor Supervisor {
   private enum Run {
     /// Why nothing was started, or was not left running.
     case refused(String)
+    case unrecorded(Unrecorded)
     case ended(DaemonExit)
   }
 
   private func runOnce(rescues: Bool = false) async -> Run {
     // Without its record Stop would not find a process, so then it does not run.
-    let unrecorded =
-      "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
-    guard parts.isRecorded() else { return .refused(unrecorded) }
+    if let why = parts.unrecorded() { return .unrecorded(why) }
     guard let daemon = try? parts.launcher.launch(rescues: rescues) else {
       return .refused("Xinu Bot could not be started.")
     }
     self.daemon = daemon
-    let record = parts.run.add(.daemon, daemon, parts.table)
-    if record == nil { daemon.signal(SIGKILL) }
+    let record: Result<ProcessRecord, Unrecorded>
+    do throws(Unrecorded) {
+      record = .success(try parts.run.add(.daemon, daemon, parts.table))
+    } catch {
+      record = .failure(error)
+      daemon.signal(SIGKILL)
+    }
     let serve = parts.serve
     let served = Task {
       await serve(daemon) { Task { await self.greeted(daemon.pid) } }
@@ -348,14 +355,17 @@ public actor Supervisor {
     let exit = await daemon.ended()
     self.daemon = nil
     await served.value
-    guard let record else {
+    let written: ProcessRecord
+    switch record {
+    case .success(let one): written = one
+    case .failure(let why):
       // It can end before it was looked at. Then how it ended counts, if nothing of it is left.
       let isOver = parts.table.look(daemon.pid) == .gone
       return isOver && parts.table.members(of: daemon.pid)?.isEmpty == true
-        ? .ended(exit) : .refused(unrecorded)
+        ? .ended(exit) : .unrecorded(why)
     }
     // A child of it may live on, and Stop finds it only through this record.
-    parts.run.settle(record, parts.table)
+    parts.run.settle(written, parts.table)
     return .ended(exit)
   }
 
@@ -388,12 +398,26 @@ public actor Supervisor {
     return nil
   }
 
+  static let fullDisk =
+    "The disk of this Mac is full, so Xinu Bot cannot start. Make some room: "
+    + "it tries again by itself every ten minutes."
+
+  private static func isFull(_ run: Run) -> Bool {
+    switch run {
+    case .refused: false
+    case .unrecorded(let why): why.isFull
+    case .ended(let how): how.failure?.error == "disk_low"
+    }
+  }
+
   private static func reason(_ run: Run) -> String {
     let exit: DaemonExit
     switch run {
     case .refused(let why): return why
+    case .unrecorded(let why): return why.isFull ? fullDisk : why.sentence
     case .ended(let how): exit = how
     }
+    if isFull(run) { return fullDisk }
     if let failure = exit.failure {
       return "Xinu Bot stopped at the step \(failure.step). \(failure.message)"
     }

@@ -17,6 +17,7 @@ public struct AppView: View {
   @State private var deskOfTryOut: Desk
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
+  @Environment(\.takesFile) private var takesFile
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -41,7 +42,7 @@ public struct AppView: View {
         } leave: {
           await client.leave(about: $0)
         }
-        .tint(Tint.ink)
+        .tint(Tint.ink).environment(client)
       }
       .cover(item: offering) { item in
         OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
@@ -66,7 +67,13 @@ public struct AppView: View {
         desk.forget()
         TalkSettings.forget()
       }
-      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
+      .onOpenURL { url in
+        if url.isFileURL {
+          takesFile?(url)
+        } else {
+          client.destination = AppLink(url) ?? client.destination
+        }
+      }
   }
 
   private var isOpen: Bool { if case .open = client.phase { true } else { false } }

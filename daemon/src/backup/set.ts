@@ -104,6 +104,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['documents', 'doc_versions'],
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
+  // With what words a model made a picture, and what it cost. The picture lies with its card.
+  'made_pictures',
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */

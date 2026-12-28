@@ -57,6 +57,8 @@ public protocol StageHost: AnyObject {
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   /// Sends one file that the owner picked to the Mac, and says which it is.
   func handOver(_ picked: URL) async throws -> Sha256
+  /// The app was locked. What was begun before gives nothing away after it.
+  var isOver: Bool { get }
   func browse(_ url: URL) async -> Bool
   /// False: a text can only be taken along to Messages, and not filled in there.
   var fillsInMessages: Bool { get }
@@ -100,6 +102,7 @@ extension StageHost {
   public var purges: Int { 0 }
   public var isUnsure: Bool { false }
   public var jumps: Int { 0 }
+  public var isOver: Bool { false }
   public func storedList(_ name: String) async -> ListCopy? { nil }
   public func listKeeper(_ name: String) async -> ListKeeper? { nil }
 }

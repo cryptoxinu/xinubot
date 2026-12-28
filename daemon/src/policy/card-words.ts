@@ -29,6 +29,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
+  'picture.unasked': 'You did not ask for this picture in your own words, and it costs money.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
@@ -88,9 +89,13 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
-/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
-const OF_THE_FILE = new Set([
+/**
+ * What a file would do, or what a picture costs, that no word given before answers. The card says that, and what the run
+ * has read beside it.
+ */
+const OF_ITSELF = new Set([
   ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
+  'picture.unasked',
   'full_access.asks.brought',
 ]);
 
@@ -105,7 +110,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
-    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
+    rules.find((r) => OF_ITSELF.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);

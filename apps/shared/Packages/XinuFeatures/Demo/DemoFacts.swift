@@ -149,7 +149,7 @@
     /// What a new Mac shows now. Nobody has the key any more after this.
     public nonisolated static func macCode(hostInstalled: Bool = false) -> String {
       let (key, approval) = (P256.Signing.PrivateKey(), P256.Signing.PrivateKey())
-      let now = Date().millis
+      let now = SampleTime.now().millis
       var offer = PairingOffer(
         offerId: "off_" + UUID().uuidString.lowercased(), name: "Desk Mac", kind: .mac,
         signPub: base64url(key.publicKey.x963Representation),

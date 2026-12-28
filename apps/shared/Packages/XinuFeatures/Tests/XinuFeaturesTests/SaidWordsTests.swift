@@ -46,7 +46,9 @@
       let end = Date(millis: offer.sheet.notAfter).formatted(date: .abbreviated, time: .shortened)
       let words = heard(body, on: stage).joined(separator: "\n")
       #expect(words.contains("Send a message") && words.contains("me@example.com"))
-      #expect(words.contains("Act on a website") && words.contains("https://xn--pple-43d.example"))
+      #expect(
+        words.contains("Act on a website") && words.contains("xn--pple-43d.example")
+          && !words.contains("https://"))
       #expect(words.contains("without asking until \(end)"))
       #expect(words.contains("Renew permission") && words.contains("End permission"))
     }

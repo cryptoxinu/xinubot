@@ -949,6 +949,22 @@
         "proof": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerVaultShow": {
+      "description": "What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_show" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "items": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
     "OwnerVaultRekey": {
       "description": "Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.",
       "type": "object",
@@ -1269,7 +1285,8 @@
         { "$ref": "#/$defs/OwnerVaultChoice" },
         { "$ref": "#/$defs/OwnerVaultDevice" },
         { "$ref": "#/$defs/OwnerVaultRekey" },
-        { "$ref": "#/$defs/OwnerCall" }
+        { "$ref": "#/$defs/OwnerCall" },
+        { "$ref": "#/$defs/OwnerVaultShow" }
       ]
     },
     "OfferedRelay": {

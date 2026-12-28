@@ -14,6 +14,7 @@ import {
   type AccessAnswer,
   isNewSinceSigned,
   goesUnopened,
+  isUnaskedPicture,
   leavesOwner,
   movesRows,
   runsBrought,
@@ -176,7 +177,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture'],
 ]);
 
 /**
@@ -211,6 +212,7 @@ export function startOf(
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
   if (goesUnopened(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.place')] };
+  if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };

@@ -77,7 +77,8 @@ struct SharesView: View {
       }
       ForEach(access.folders) { folder in
         row(
-          Text(MarkedText.attributed(folder.label)), Text(MarkedText.attributed(folder.path)),
+          Text(MarkedText.attributed(folder.label)),
+          Text(MarkedText.attributed(PlainPlace.folder(folder.path))),
           id: "access.folder.\(folder.id)"
         ) {
           Sentence {

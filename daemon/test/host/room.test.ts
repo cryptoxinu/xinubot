@@ -13,6 +13,8 @@ import {
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
+import type { DaemonModule } from '../../src/host.ts';
 import { HostSpace } from '../../src/host/room.ts';
 import type { Clock } from '../../src/ports.ts';
 import type { BlobStore } from '../../src/store/blobs.ts';
@@ -100,6 +102,17 @@ test('disk.makes_room: when that is not enough, one notice names what takes the 
     'Programs of the model providers: 101 MB',
   ]);
   assert.match(text ?? '', /^The disk is nearly full\. Xinu Bot answers your questions/);
+});
+
+test('disk.first_words: without room for the homes of the bots the owner hears of the disk, and not of the model', async (t) => {
+  const full = (): Promise<never> => Promise.reject(new XinuError('disk_low', 'the disk is nearly full'));
+  const swap = (m: DaemonModule): DaemonModule => (m.name === 'bots' ? { ...m, work: full } : m);
+  const d = await wholeDaemon(t, [], { swap });
+  assert.equal(await d.ask(await d.thread(), 'Hello'), 'failed');
+  const said = d.rows("SELECT blocks FROM messages WHERE role <> 'owner'").map((m) => String(m['blocks']));
+  assert.match(said.join(), /because the disk of the Mac that Xinu Bot runs on is nearly full/);
+  assert.doesNotMatch(said.join(), /the model did not answer/);
+  assert.equal(d.rows('SELECT state_reason FROM runs')[0]?.['state_reason'], 'disk_low');
 });
 
 test('disk.makes_room: under the last mark too it clears before it tells, and again when it gets worse, at most once an hour', async (t) => {

@@ -1,5 +1,6 @@
 import type { HealthComponent, PostureCheck } from '@xinu/proto';
 import { type HostPower, LOW_PERCENT, percentOf } from './power.ts';
+import type { ClockWaits } from './time-said.ts';
 
 const MOST_CLOCK_MS = 30_000;
 
@@ -25,8 +26,10 @@ export interface HostReading {
   hasDisplay: boolean | null;
   restartsAfterPowerCut: boolean | null;
   installsUpdates: boolean | null;
-  /** How far its clock is from the time that two providers gave. */
+  /** How far its clock is from the time that others gave. */
   clockOffMs: number | null;
+  /** What that waits for while it is null. */
+  clockWaits: ClockWaits | null;
   loginDoorOpen: boolean | null;
 }
 
@@ -70,18 +73,32 @@ const UNMEASURED = 'has not been measured on this Mac yet.';
 const judge = (isRight: boolean | null, right: string, wrong: string): Judged =>
   isRight === null ? UNREAD : isRight ? ['right', right] : ['wrong', wrong];
 
-function battery({ onMains, battery: level }: HostPower): Judged {
+function battery({ onMains, battery: level, isUps }: HostPower): Judged {
   if (level === 'none') return ['right', 'This Mac has no battery, so a power cut switches it off at once.'];
   const percent = percentOf(level);
+  if (isUps === true) return box(onMains, percent);
   if (onMains === null || percent === null) return UNREAD;
   const words = `The battery is at ${percent} percent.`;
   return judge(onMains || percent >= LOW_PERCENT, words, `${words} Plug this Mac in.`);
 }
 
+/** A UPS says how full it is, or only that it is there. */
+function box(onMains: boolean | null, percent: number | null): Judged {
+  if (percent === null) return ['unknown', 'This Mac has a UPS, and how full it is cannot be read.'];
+  if (onMains === null) return UNREAD;
+  const words = `This Mac has a UPS, which is at ${percent} percent.`;
+  return judge(
+    onMains || percent >= LOW_PERCENT,
+    words,
+    `${words} Get the power back, or shut this Mac down.`,
+  );
+}
+
 /** What no hold of ours can keep off, said before it matters: macOS does it whatever keeps the Mac awake. */
 export const LID_ON_BATTERY =
   'On its battery this Mac falls asleep as soon as its lid is closed, and Xinu Bot cannot stop that.';
-export const isLaptop = ({ battery }: HostPower): boolean => typeof battery === 'number';
+export const isLaptop = ({ battery, isUps }: HostPower): boolean =>
+  typeof battery === 'number' && isUps !== true;
 
 function lid(r: HostReading, needs: Measured['lidNeeds']): Judged {
   if (!isLaptop(r.power)) return judgeLid(r, needs);
@@ -114,13 +131,27 @@ function loginDoor(isOpen: boolean | null, wanted: Measured['loginDoor']): Judge
   );
 }
 
+/** Nothing is asked for the time alone, so this can last a day. */
+const CLOCK_WAITS: Readonly<Record<ClockWaits, string>> = {
+  first: 'Not known yet. It is compared with the time that comes with the next answer from the internet.',
+  second:
+    'Not known yet. One service on the internet gives another time than this Mac, and it counts once a second one says the same.',
+  agreement: 'Not known yet. The services on the internet that answered give different times.',
+};
+
 const within = (n: number | null, isRight: (n: number) => boolean): boolean | null =>
   n === null || !Number.isFinite(n) ? null : isRight(n);
 const not = (is: boolean | null): boolean | null => (is === null ? null : !is);
 
 const JUDGES: Readonly<Record<ReadinessId, (r: HostReading, m: Measured) => Judged>> = {
   mains: (r) =>
-    judge(r.power.onMains, 'This Mac is plugged in.', 'This Mac runs on its battery. Plug it in.'),
+    judge(
+      r.power.onMains,
+      'This Mac is plugged in.',
+      r.power.isUps === true
+        ? 'This Mac runs on its UPS. The power is out, or the UPS is not plugged in.'
+        : 'This Mac runs on its battery. Plug it in.',
+    ),
   battery: (r) => battery(r.power),
   sleep: (r) =>
     judge(
@@ -142,11 +173,13 @@ const JUDGES: Readonly<Record<ReadinessId, (r: HostReading, m: Measured) => Judg
       'macOS may restart this Mac for an update, and your bots then wait until somebody signs in there. Switch it off in System Settings, under General and Software Update.',
     ),
   clock: (r) =>
-    judge(
-      within(r.clockOffMs, (n) => Math.abs(n) <= MOST_CLOCK_MS),
-      'The clock of this Mac is right.',
-      'The clock of this Mac is wrong. Let it set itself in System Settings, under General and Date & Time.',
-    ),
+    r.clockOffMs === null && r.clockWaits !== null
+      ? ['unknown', CLOCK_WAITS[r.clockWaits]]
+      : judge(
+          within(r.clockOffMs, (n) => Math.abs(n) <= MOST_CLOCK_MS),
+          'The clock of this Mac is right.',
+          'The clock of this Mac is wrong. Let it set itself in System Settings, under General and Date & Time.',
+        ),
   login_door: (r, m) => loginDoor(r.loginDoorOpen, m.loginDoor),
 };
 

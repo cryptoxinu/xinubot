@@ -343,7 +343,7 @@ test('rekey.nobody_added: while a new key waits no device is let in with the old
 
 test('rekey: when no device opens the vault any more, a new key begins it again, and what is closed stays there', async (t) => {
   const x = await vaultLab(t);
-  const { cabin, threadId } = await twoItems(x);
+  const { cabin, office, threadId } = await twoItems(x);
   const mac = await x.add('mac');
   await isTheirs(x, mac);
   await mac.change('POST', `/devices/${x.phone.id}/revoke`);
@@ -368,12 +368,19 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
   await mac.change('POST', '/vault/rekey', { authority: mac.own(body) as unknown as JsonObject });
   await assert.rejects(own.open(cabin), { code: 'vault_unavailable' });
   assert.equal((await mac.call('GET', '/vault/items'))['closed'], undefined);
+  const newest = (): Rows => versions(x).filter((v) => String(v['envelope']).includes(keyIdOf(next.pub)));
+  // “Always” ended with the phone that signed it. Xinu Host could still open that one, so it is the owner's again.
+  await until(() => newest().length > 0, 'the office is sealed for the new key');
+  assert.deepEqual(
+    newest().map((v) => [v['item_id'], v['host_wrap']]),
+    [[office, null]],
+  );
+  assert.equal((await own.open(office))['password'], 'fjord-lamp-31');
   await x.say(threadId, HARBOUR, mac);
-  const harbour = x.items().find((i) => i.versions.length === 1 && i.id !== cabin && i.version === 1);
-  const newest = versions(x).filter((v) => String(v['envelope']).includes(keyIdOf(next.pub)));
-  assert.equal(newest.length, 1);
-  assert.ok(harbour !== undefined);
-  assert.equal((await own.open(String(newest[0]?.['item_id'])))['password'], 'sparrow-tin-95');
+  const others = newest().filter((v) => v['item_id'] !== office);
+  assert.equal(others.length, 1);
+  assert.equal((await own.open(String(others[0]?.['item_id'])))['password'], 'sparrow-tin-95');
+  await assert.rejects(own.open(cabin), { code: 'vault_unavailable' });
 });
 
 test('rekey.closed: with only a paper key left that was replaced a new key begins the vault again, and with one that may open it none does', async (t) => {

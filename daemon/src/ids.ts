@@ -21,6 +21,7 @@ export const ID_PREFIXES = [
     'och',
     'exp',
   ] as const),
+  ...(['mpc'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;
