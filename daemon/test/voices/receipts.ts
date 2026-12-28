@@ -2,6 +2,7 @@
 export const waitForApproval = [
   'Email Dana with body: ‘The clients’ meeting is at noon.’ Wait.',
   "Email Dana with body: 'The clients' meeting starts' wait.",
+  'Email Dana with body: ‘The clients’ notes’ Wait. Check the guests’ schedule.',
   "Email Dana with subject: 'The clients' meeting', body: 'It’s on the partners' calendar.' Cancel it.",
   'Email Dana with body: ‘Thanks’ wait. Check the clients’ schedule.',
   'Email Dana with body: ‘Thanks’ Wait. Verify James’ details first.',
@@ -90,6 +91,7 @@ export const askAboutReceipt = [
   'Email Dana after you ask whether she received the itinerary and my written approval for her business trip yesterday.',
   'Email Dana once you ask if they got the tickets and permission from me for the school visit last week.',
   'Email Dana with body: ‘The clients’ meeting is at noon. Wait for my consent.’',
+  'Email Dana with body: ‘The clients’ meeting is pending my approval.’',
   "Email Dana with subject: 'The clients' meeting', body: 'It’s on the partners' calendar. Don’t send it.'",
   'Email Dana only after you ask if she got the itinerary and my written approval for the trip.',
   'Email Dana with body: ‘It’s fine. Don’t send it yet.’',
