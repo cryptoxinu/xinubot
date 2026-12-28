@@ -160,6 +160,7 @@ const names = new Registry<AccountKind, NamesRule>('names of the channels');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const work = new Registry<'work', WorkRules>('rules of the work');
+const unread = new Registry<'work', () => WorkRules | null>('rules of a work that nobody can read');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
 const changeRules = new Registry<string, { kind: AppliedKind; keyPrefix: string; rule: ChangeRule }>(
@@ -349,8 +350,14 @@ export const unattendedGate = (): UnattendedGate => unattended.get('gate') ?? ((
 export const setWorkRules = (rules: WorkRules): void => {
   work.add('work', rules);
 };
+/** What holds while nobody has given the rules: null when this daemon is taught no work at all. */
+export const setUnreadWork = (fn: () => WorkRules | null): void => {
+  unread.add('work', fn);
+};
+/** Whether the rules are the owner's own. */
+export const isWorkRead = (): boolean => work.get('work') !== undefined;
 /** Null in a daemon that is taught no work. */
-export const workRules = (): WorkRules | null => work.get('work') ?? null;
+export const workRules = (): WorkRules | null => work.get('work') ?? unread.get('work')?.() ?? null;
 
 /** How often a grant may be used. A limit that is reached leaves the ask. */
 export function registerGrantLimit(tool: string, operation: string, fn: GrantLimit): void {

@@ -4,6 +4,7 @@ import { type TestContext, test } from 'node:test';
 import { setAutomationGate } from '../../src/engine/registry.ts';
 import type { AutomationWork } from '../../src/engine/types.ts';
 import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
+import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
 import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
@@ -49,6 +50,8 @@ async function lab(t: TestContext) {
     },
     wire() {
       setAutomationGate(() => null, { work: () => FRIDAY });
+      registerFacts('mail', '*', []);
+      registerStoreAccess('mail', () => Promise.resolve({ ref: 'mine', access: 'only_owner', version: '1' }));
     },
   });
   p.tx((x) =>
@@ -115,6 +118,42 @@ test('policy.lasts: another act is read anew, and one order for many is read onc
   await p.judge(many.ctx, offer(22), { labels: TAINTED });
   assert.equal(model.asked - last, 3);
   await many.end();
+});
+
+test('policy.lasts: an ordered job over twenty mails after text from outside waits for as few readings as can be', async (t) => {
+  const { p, model } = await lab(t);
+  model.receivers = [];
+  model.isSet = true;
+  const own = { reach: 'own', keepsEarlier: true } as const;
+  const change = (operation: string, i: number): Call => ({
+    ...{ tool: 'mail', operation, effect: 'external_effect', account: p.mail, risks: [] },
+    ...{ target: { account: p.mail, messageId: `mail-${i}` }, subject: null, ...own },
+    payload: new TextEncoder().encode(`${operation} ${i}`),
+    ...(operation === 'trash' ? { trashes: 1 } : {}),
+  });
+  const readings = async (words: string, call: (i: number) => Call): Promise<number> => {
+    const before = model.asked;
+    const w = await p.atWork({ words, proof: OPEN, mode: 'ask' });
+    for (let i = 0; i < 20; i++)
+      assert.match(rule(await p.judge(w.ctx, call(i), { labels: TAINTED })), /^allow /, `${words} ${i}`);
+    await w.end();
+    return model.asked - before;
+  };
+  assert.equal(await readings('Archive the mails of the shop', (i) => change('archive', i)), 0);
+  assert.equal(await readings('Label them all as done', (i) => change('label', i)), 0);
+  assert.equal(await readings('Throw away the mails of the shop', (i) => change('trash', i)), 1);
+  // What leaves is read each time: a text that was read on the way can have changed what is written.
+  model.receivers = Array.from({ length: 20 }, (_, i) => `guest${i}@example.com`);
+  const all = `Write to each of them that we moved: ${model.receivers.join(', ')}`;
+  const write = (i: number): Call => send(mail(p.mail, { to: [`guest${i}@example.com`] }), `Dear ${i}`);
+  assert.equal(await readings(all, write), 20);
+  // A mail that others see or that cannot be brought back is no such harmless thing.
+  const w = await p.atWork({ words: 'Throw them away', proof: OPEN, mode: 'ask' });
+  const before = model.asked;
+  for (let i = 0; i < 3; i++)
+    await p.judge(w.ctx, { ...change('trash', i), keepsEarlier: false }, { labels: TAINTED });
+  assert.equal(model.asked - before, 3);
+  await w.end();
 });
 
 test('policy.fault: a reader that is down leaves the question on a card', async (t) => {
@@ -236,7 +275,7 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.match(await asks(to('mira@example.com', 'one more')), /^ask /, 'once each time');
   await w.end();
 
-  // Another plan, a lost phone and the owner's word each end it.
+  // Another plan, a device that was never the owner's and their word each end it. A phone that is gone does not.
   const next = await friday();
   const may = async (): Promise<boolean> =>
     (await p.judge(next.ctx, to('mira@example.com', 'next week'))).answer === 'allow';
@@ -248,8 +287,12 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   assert.equal(await may(), false, 'another plan');
   set("UPDATE automations SET approved_digest = 'plan-1'");
   set("UPDATE devices SET state = 'revoked'");
-  assert.equal(await may(), false, 'a lost phone');
-  set("UPDATE devices SET state = 'enrolled'");
+  set("UPDATE approval_keys SET state = 'retired'");
+  assert.equal(await may(), true, 'a phone that was replaced or lost');
+  set('UPDATE devices SET disowned_at = 1');
+  assert.equal(await may(), false, 'never theirs');
+  set("UPDATE devices SET disowned_at = NULL, state = 'enrolled'");
+  set("UPDATE approval_keys SET state = 'active'");
   assert.equal(await may(), true);
   p.tx((x) => {
     endStanding(x, routine, p.clock.now());

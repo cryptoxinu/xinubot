@@ -45,6 +45,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
   file_jobs: { state: 'done', ended_at: 8e15 },
+  made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
   // One that is over, and nothing of it is looked up at the start.
@@ -58,8 +59,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   plan_leaves: { ended_by: 'owner' },
   plan_turns: { state: 'released' },
   // Sessions that are over.
-  unlock_sessions: { opened_by: 'face', ended_at: 1, why: 'closed' },
-  unlock_devices: { proves: 0, locked_at: null, last_wrong_at: null },
+  unlock_devices: { proves: 0, last_wrong_at: null },
   owner_pin: { id: 1 },
   owner_attempts: { count: 1, at: 8e15 },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.

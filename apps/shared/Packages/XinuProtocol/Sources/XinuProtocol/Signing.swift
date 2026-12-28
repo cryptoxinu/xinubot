@@ -2455,6 +2455,54 @@ public struct OwnerVaultDevice: Codable, Sendable, Equatable {
   }
 }
 
+/// What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.
+public struct OwnerVaultShow: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var items: Int
+  public var digest: String
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, items: Int, digest: String) {
+    self.v = 1
+    self.kind = "vault_show"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.items = items
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, items, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_show", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.items = try values.decode(Int.self, forKey: .items)
+    try decoder.require((1...9007199254740991).contains(self.items), "items")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
 /// Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.
 public struct OwnerVaultRekey: Codable, Sendable, Equatable {
   public let v: Int
@@ -2896,39 +2944,39 @@ public struct MandateBody: Codable, Sendable, Equatable {
   }
 }
 
-/// What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said.
-public struct OwnerVaultShow: Codable, Sendable, Equatable {
+/// The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703).
+public struct OwnerUnlock: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
   public var expiresAt: Int
   public var epoch: Int
   public var deviceId: String
   public var nonce: String
-  public var items: Int
-  public var digest: String
+  public var sessionId: String
+  public var sessionPub: String
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, items: Int, digest: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, sessionId: String, sessionPub: String) {
     self.v = 1
-    self.kind = "vault_show"
+    self.kind = "unlock"
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
     self.nonce = nonce
-    self.items = items
-    self.digest = digest
+    self.sessionId = sessionId
+    self.sessionPub = sessionPub
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, items, digest
+    case v, kind, expiresAt, epoch, deviceId, nonce, sessionId, sessionPub
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "items", "digest"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sessionId", "sessionPub"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
     self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "vault_show", "kind")
+    try decoder.require(self.kind == "unlock", "kind")
     self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
     try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
     self.epoch = try values.decode(Int.self, forKey: .epoch)
@@ -2937,10 +2985,108 @@ public struct OwnerVaultShow: Codable, Sendable, Equatable {
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
     try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.items = try values.decode(Int.self, forKey: .items)
-    try decoder.require((1...9007199254740991).contains(self.items), "items")
-    self.digest = try values.decode(String.self, forKey: .digest)
-    try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.sessionId = try values.decode(String.self, forKey: .sessionId)
+    try decoder.require(self.sessionId.utf16.count <= 64, "sessionId")
+    self.sessionPub = try values.decode(String.self, forKey: .sessionPub)
+    try decoder.require(self.sessionPub.utf16.count <= 128, "sessionPub")
+  }
+}
+
+/// How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open.
+public struct OwnerLock: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var isOn: Bool
+  public var idleMinutes: Int
+  public var pausesStanding: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, isOn: Bool, idleMinutes: Int, pausesStanding: Bool) {
+    self.v = 1
+    self.kind = "lock"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.isOn = isOn
+    self.idleMinutes = idleMinutes
+    self.pausesStanding = pausesStanding
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, isOn, idleMinutes, pausesStanding
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "isOn", "idleMinutes", "pausesStanding"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "lock", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.isOn = try values.decode(Bool.self, forKey: .isOn)
+    self.idleMinutes = try values.decode(Int.self, forKey: .idleMinutes)
+    try decoder.require((1...240).contains(self.idleMinutes), "idleMinutes")
+    self.pausesStanding = try values.decode(Bool.self, forKey: .pausesStanding)
+  }
+}
+
+/// The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body.
+public struct OwnerPin: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var purpose: Purpose
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, purpose: Purpose) {
+    self.v = 1
+    self.kind = "pin"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.purpose = purpose
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, purpose
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "purpose"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "pin", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.purpose = try values.decode(Purpose.self, forKey: .purpose)
+  }
+
+  public enum Purpose: String, Codable, Sendable, CaseIterable {
+    case set = "set"
+    case off = "off"
   }
 }
 
@@ -3204,246 +3350,6 @@ public struct OwnerCall: Codable, Sendable, Equatable {
   }
 }
 
-/// The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703).
-public struct OwnerUnlock: Codable, Sendable, Equatable {
-  public let v: Int
-  public let kind: String
-  public var expiresAt: Int
-  public var epoch: Int
-  public var deviceId: String
-  public var nonce: String
-  public var sessionId: String
-  public var sessionPub: String
-
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, sessionId: String, sessionPub: String) {
-    self.v = 1
-    self.kind = "unlock"
-    self.expiresAt = expiresAt
-    self.epoch = epoch
-    self.deviceId = deviceId
-    self.nonce = nonce
-    self.sessionId = sessionId
-    self.sessionPub = sessionPub
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, sessionId, sessionPub
-  }
-
-  public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "sessionId", "sessionPub"])
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.v = try values.decode(Int.self, forKey: .v)
-    try decoder.require(self.v == 1, "v")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "unlock", "kind")
-    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
-    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
-    self.epoch = try values.decode(Int.self, forKey: .epoch)
-    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
-    self.deviceId = try values.decode(String.self, forKey: .deviceId)
-    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
-    self.nonce = try values.decode(String.self, forKey: .nonce)
-    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.sessionId = try values.decode(String.self, forKey: .sessionId)
-    try decoder.require(self.sessionId.utf16.count <= 64, "sessionId")
-    self.sessionPub = try values.decode(String.self, forKey: .sessionPub)
-    try decoder.require(self.sessionPub.utf16.count <= 128, "sessionPub")
-  }
-}
-
-/// How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open.
-public struct OwnerLock: Codable, Sendable, Equatable {
-  public let v: Int
-  public let kind: String
-  public var expiresAt: Int
-  public var epoch: Int
-  public var deviceId: String
-  public var nonce: String
-  public var isOn: Bool
-  public var idleMinutes: Int
-  public var alsoPin: Bool
-  public var passcode: Bool
-  public var pausesStanding: Bool
-
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, isOn: Bool, idleMinutes: Int, alsoPin: Bool, passcode: Bool, pausesStanding: Bool) {
-    self.v = 1
-    self.kind = "lock"
-    self.expiresAt = expiresAt
-    self.epoch = epoch
-    self.deviceId = deviceId
-    self.nonce = nonce
-    self.isOn = isOn
-    self.idleMinutes = idleMinutes
-    self.alsoPin = alsoPin
-    self.passcode = passcode
-    self.pausesStanding = pausesStanding
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, isOn, idleMinutes, alsoPin, passcode, pausesStanding
-  }
-
-  public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "isOn", "idleMinutes", "alsoPin", "passcode", "pausesStanding"])
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.v = try values.decode(Int.self, forKey: .v)
-    try decoder.require(self.v == 1, "v")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "lock", "kind")
-    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
-    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
-    self.epoch = try values.decode(Int.self, forKey: .epoch)
-    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
-    self.deviceId = try values.decode(String.self, forKey: .deviceId)
-    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
-    self.nonce = try values.decode(String.self, forKey: .nonce)
-    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.isOn = try values.decode(Bool.self, forKey: .isOn)
-    self.idleMinutes = try values.decode(Int.self, forKey: .idleMinutes)
-    try decoder.require((1...240).contains(self.idleMinutes), "idleMinutes")
-    self.alsoPin = try values.decode(Bool.self, forKey: .alsoPin)
-    self.passcode = try values.decode(Bool.self, forKey: .passcode)
-    self.pausesStanding = try values.decode(Bool.self, forKey: .pausesStanding)
-  }
-}
-
-/// The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body.
-public struct OwnerPin: Codable, Sendable, Equatable {
-  public let v: Int
-  public let kind: String
-  public var expiresAt: Int
-  public var epoch: Int
-  public var deviceId: String
-  public var nonce: String
-  public var purpose: Purpose
-
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, purpose: Purpose) {
-    self.v = 1
-    self.kind = "pin"
-    self.expiresAt = expiresAt
-    self.epoch = epoch
-    self.deviceId = deviceId
-    self.nonce = nonce
-    self.purpose = purpose
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, purpose
-  }
-
-  public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "purpose"])
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.v = try values.decode(Int.self, forKey: .v)
-    try decoder.require(self.v == 1, "v")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "pin", "kind")
-    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
-    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
-    self.epoch = try values.decode(Int.self, forKey: .epoch)
-    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
-    self.deviceId = try values.decode(String.self, forKey: .deviceId)
-    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
-    self.nonce = try values.decode(String.self, forKey: .nonce)
-    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.purpose = try values.decode(Purpose.self, forKey: .purpose)
-  }
-
-  public enum Purpose: String, Codable, Sendable, CaseIterable {
-    case set = "set"
-    case off = "off"
-  }
-}
-
-/// Opens a device again that was locked after ten wrong PINs. Another device signs it.
-public struct OwnerLetBack: Codable, Sendable, Equatable {
-  public let v: Int
-  public let kind: String
-  public var expiresAt: Int
-  public var epoch: Int
-  public var deviceId: String
-  public var nonce: String
-  public var lockedDevice: String
-
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, lockedDevice: String) {
-    self.v = 1
-    self.kind = "let_back"
-    self.expiresAt = expiresAt
-    self.epoch = epoch
-    self.deviceId = deviceId
-    self.nonce = nonce
-    self.lockedDevice = lockedDevice
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, lockedDevice
-  }
-
-  public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "lockedDevice"])
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.v = try values.decode(Int.self, forKey: .v)
-    try decoder.require(self.v == 1, "v")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "let_back", "kind")
-    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
-    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
-    self.epoch = try values.decode(Int.self, forKey: .epoch)
-    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
-    self.deviceId = try values.decode(String.self, forKey: .deviceId)
-    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
-    self.nonce = try values.decode(String.self, forKey: .nonce)
-    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.lockedDevice = try values.decode(String.self, forKey: .lockedDevice)
-    try decoder.require(self.lockedDevice.utf16.count <= 128, "lockedDevice")
-  }
-}
-
-/// A second key of this device, which its own code opens too. It opens the app and signs nothing else.
-public struct OwnerUnlockKey: Codable, Sendable, Equatable {
-  public let v: Int
-  public let kind: String
-  public var expiresAt: Int
-  public var epoch: Int
-  public var deviceId: String
-  public var nonce: String
-  public var pub: String
-
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, pub: String) {
-    self.v = 1
-    self.kind = "unlock_key"
-    self.expiresAt = expiresAt
-    self.epoch = epoch
-    self.deviceId = deviceId
-    self.nonce = nonce
-    self.pub = pub
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, pub
-  }
-
-  public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "pub"])
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    self.v = try values.decode(Int.self, forKey: .v)
-    try decoder.require(self.v == 1, "v")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "unlock_key", "kind")
-    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
-    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
-    self.epoch = try values.decode(Int.self, forKey: .epoch)
-    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
-    self.deviceId = try values.decode(String.self, forKey: .deviceId)
-    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
-    self.nonce = try values.decode(String.self, forKey: .nonce)
-    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
-    self.pub = try values.decode(String.self, forKey: .pub)
-    try decoder.require(self.pub.utf16.count <= 128, "pub")
-  }
-}
-
 public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
@@ -3471,8 +3377,6 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case unlock(OwnerUnlock)
   case lock(OwnerLock)
   case pin(OwnerPin)
-  case letBack(OwnerLetBack)
-  case unlockKey(OwnerUnlockKey)
   case call(OwnerCall)
   case vaultShow(OwnerVaultShow)
 
@@ -3505,8 +3409,6 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "unlock": self = .unlock(try OwnerUnlock(from: decoder))
     case "lock": self = .lock(try OwnerLock(from: decoder))
     case "pin": self = .pin(try OwnerPin(from: decoder))
-    case "let_back": self = .letBack(try OwnerLetBack(from: decoder))
-    case "unlock_key": self = .unlockKey(try OwnerUnlockKey(from: decoder))
     case "call": self = .call(try OwnerCall(from: decoder))
     case "vault_show": self = .vaultShow(try OwnerVaultShow(from: decoder))
     default: throw decoder.fault("a kind that is not known")
@@ -3541,8 +3443,6 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .unlock(let value): try value.encode(to: encoder)
     case .lock(let value): try value.encode(to: encoder)
     case .pin(let value): try value.encode(to: encoder)
-    case .letBack(let value): try value.encode(to: encoder)
-    case .unlockKey(let value): try value.encode(to: encoder)
     case .call(let value): try value.encode(to: encoder)
     case .vaultShow(let value): try value.encode(to: encoder)
     }

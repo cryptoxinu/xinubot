@@ -179,7 +179,10 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
-    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFactKind": {
+      "type": "string",
+      "enum": ["calls_everyone", "other_company", "first_post", "readers"]
+    },
     "DraftFact": {
       "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
       "type": "object",
@@ -774,7 +777,22 @@
       "properties": { "label": { "type": "string", "maxLength": 80 } }
     },
     "NoticeRaise": {
-      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
+      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "ceilingMicro"],
+      "properties": {
+        "limit": { "type": "string", "enum": ["run", "day", "month"] },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "ceilingMicro": { "type": "integer", "minimum": 0 },
+        "also": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NoticeRaisePart" },
+          "maxItems": 2
+        }
+      }
+    },
+    "NoticeRaisePart": {
       "type": "object",
       "additionalProperties": false,
       "required": ["limit", "ceilingMicro"],
@@ -785,14 +803,27 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work.",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
         "place": {
           "type": "string",
-          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on", "closed_requests", "attempts", "vault_unseen"]
+          "enum": [
+            "connection_sheet",
+            "import_folder",
+            "import_list",
+            "editor_at",
+            "host",
+            "host_restart",
+            "lost_device",
+            "vault_turn_on",
+            "vault_unseen",
+            "closed_requests",
+            "attempts",
+            "routines"
+          ]
         },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
@@ -1695,7 +1726,11 @@
         "number": { "type": "string", "maxLength": 16 },
         "site": { "description": "Whose page has the number.", "type": "string", "maxLength": 300 },
         "asks": { "type": "string", "maxLength": 400 },
-        "ordered": { "description": "The owner's own words that asked for it.", "type": "string", "maxLength": 300 },
+        "ordered": {
+          "description": "The owner's own words that asked for it.",
+          "type": "string",
+          "maxLength": 300
+        },
         "sheet": { "$ref": "signing.json#/$defs/CallSheet" },
         "lookUps": { "$ref": "#/$defs/CallLookUps" },
         "changes": {
@@ -1707,10 +1742,17 @@
         "callback": { "description": "Where the code went.", "type": "string", "maxLength": 16 },
         "problem": { "type": "string", "maxLength": 300 },
         "outcome": { "$ref": "#/$defs/CallOutcome" },
-        "said": { "description": "The note: what came of it, or why nothing was dialled.", "type": "string", "maxLength": 1000 },
+        "said": {
+          "description": "The note: what came of it, or why nothing was dialled.",
+          "type": "string",
+          "maxLength": 1000
+        },
         "seconds": { "type": "integer", "minimum": 0 },
         "costMicro": { "type": "integer", "minimum": 0 },
-        "again": { "description": "Another try is offered: a new sheet, with a new signature.", "type": "boolean" },
+        "again": {
+          "description": "Another try is offered: a new sheet, with a new signature.",
+          "type": "boolean"
+        },
         "stopped": { "description": "This number is never called again.", "type": "boolean" }
       }
     },

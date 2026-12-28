@@ -1,27 +1,22 @@
--- R-703, R-704. One opening of an app by the owner. `pub` is the public half of a key that only that app holds, in memory:
--- whoever copies this row can prove nothing with it. A session of an earlier epoch counts for nothing.
+-- R-703, R-704, R-708. One opening of an app by the owner. `pub` is the public half of a key that only that app holds, in
+-- memory: whoever copies this row can prove nothing with it. The app drops the key when it closes, so a row has no end of its
+-- own. One of an earlier epoch counts for nothing.
 CREATE TABLE unlock_sessions (
   id TEXT PRIMARY KEY NOT NULL,
   device_id TEXT NOT NULL REFERENCES devices ON DELETE CASCADE,
   pub TEXT NOT NULL,
-  opened_by TEXT NOT NULL CHECK (opened_by IN ('face', 'code', 'pin', 'face_and_pin', 'code_and_pin')),
   epoch INTEGER NOT NULL,
-  started_at INTEGER NOT NULL,
-  used_at INTEGER NOT NULL,
-  ended_at INTEGER,
-  why TEXT CHECK (why IN ('closed', 'idle', 'revoked', 'newer', 'locked')),
   created_at INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX unlock_sessions_open ON unlock_sessions (device_id) WHERE ended_at IS NULL;
+CREATE INDEX unlock_sessions_device ON unlock_sessions (device_id);
 
 -- `proves`: this device has opened a session before, so an order from it without a proof came while its app was closed.
+-- After ten wrong PINs the PIN rests there until the owner opens the app with their face or finger.
 CREATE TABLE unlock_devices (
   device_id TEXT PRIMARY KEY NOT NULL REFERENCES devices ON DELETE CASCADE,
   proves INTEGER NOT NULL CHECK (proves IN (0, 1)),
-  code_pub TEXT,
   wrong_pins INTEGER NOT NULL CHECK (wrong_pins >= 0),
   last_wrong_at INTEGER,
-  locked_at INTEGER,
   created_at INTEGER NOT NULL
 ) STRICT;
 

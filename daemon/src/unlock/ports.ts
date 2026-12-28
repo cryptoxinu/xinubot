@@ -7,12 +7,8 @@ import type { Tx } from '../store/index.ts';
 export interface LockSettings {
   /** Off: the apps open as before, and each act asks for its own signature. */
   isOn: boolean;
-  /** So long without use, then the app closes. */
+  /** So long without use, then the app closes. Only the app counts it. */
   idleMinutes: number;
-  /** The PIN is asked beside the face or finger. */
-  alsoPin: boolean;
-  /** The code of the device opens too. */
-  passcode: boolean;
   /** What the owner set up before rests while no app is open. */
   pausesStanding: boolean;
 }
@@ -33,9 +29,6 @@ export type OrderProof = `session:${string}` | `held:${string}` | `closed:${Requ
 
 /** The owner's sessions (R-703). */
 export interface OwnerSessions {
-  settings(r: Reader): LockSettings;
-  /** Whether an app of the owner is open now, on any device. */
-  anyOpen(r: Reader): boolean;
   /** Whether work that goes on alone rests now, because no app is open and the owner chose that. */
   isPaused(r: Reader, run: Run): boolean;
   /** The owner is told that something rested, once until they open an app. */
@@ -46,9 +39,9 @@ export interface OwnerSessions {
    */
   check(o: GivenOrder): void;
   /**
-   * The same in the transaction that stores the order, which counts as use of the app. Where the session that it names is
-   * over it throws `needs_approval` with the reason `app_closed` and nothing is stored: the app has the owner in front of
-   * it, so it asks for their face there and sends the same order again.
+   * The same in the transaction that stores the order. It counts for a day after it was signed, however late it arrives. Where
+   * its session is unknown it throws `needs_approval` with the reason `app_closed` and nothing is stored: the app has the
+   * owner in front of it, so it asks for their face there and sends the same order again.
    */
   proofOf(t: Tx, o: GivenOrder): OrderProof;
   /**

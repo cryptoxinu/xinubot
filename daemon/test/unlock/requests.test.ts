@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { EngineSignals } from '../../src/engine/types.ts';
+import type { Tx } from '../../src/store/index.ts';
 import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { putAction } from '../support/cards.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { OpenApp, isMine } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
 
@@ -14,6 +17,8 @@ const DECISION = { answer: 'ask', rules: [{ step: 5, ruleId: 'while_closed' }] }
 
 interface Lab extends Paired {
   app: OpenApp;
+  /** The sheets that were taken away. */
+  ended: string[];
   /** Somebody asks with the app closed, and the work comes to an act that has a sheet. */
   asks: (words: string, thread?: string) => Promise<{ id: string; run: string; act: string; thread: string }>;
   waiting: (device?: Paired['phone']) => Promise<JsonObject[]>;
@@ -21,13 +26,17 @@ interface Lab extends Paired {
   end: (act: string, state: string) => void;
 }
 async function lab(t: TestContext): Promise<Lab> {
-  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
+  const ended: string[] = [];
+  const engine = fakeModule('signals', {
+    wire: (h) => {
+      h.provide('signals', { replaced: (_t: Tx, id: string) => ended.push(id) } as unknown as EngineSignals);
+    },
+  });
+  const p = await paired(t, { modules: [engine, triesModule(), unlockModule()] });
   const { g } = p;
-  const first = new OpenApp(p.phone, () => g.clock.now());
-  await first.open();
-  await first.end();
+  await new OpenApp(p.phone, () => g.clock.now()).open();
   return {
-    ...p,
+    ...{ ...p, ended },
     app: new OpenApp(p.phone, () => g.clock.now()),
     async asks(words, thread = g.thread()) {
       const { messageId, runId } = await p.phone.send(thread, words, { way: 'siri' });
@@ -73,7 +82,7 @@ test('unlock.requests: one notice says who, how and what, and “It was me” is
 });
 
 test('unlock.requests: many share one notice, “Not me” ends one, and it stands on “Who tried”', async (t) => {
-  const { asks, waiting, notices, phone, g } = await lab(t);
+  const { asks, waiting, notices, phone, g, ended } = await lab(t);
   const one = await asks('one');
   await asks('two');
   await asks('three');
@@ -83,6 +92,7 @@ test('unlock.requests: many share one notice, “Not me” ends one, and it stan
   assert.equal((await waiting()).length, 2);
   assert.match(notices('while_closed')[0]?.text ?? '', /^2 requests came/);
   assert.equal(g.rows('SELECT proof FROM messages WHERE id = ?', one.id)[0]?.['proof'], 'denied:siri');
+  assert.deepEqual(ended, [one.act]);
   assert.ok(g.engine.told.some((x) => x.startsWith(`cancel ${one.run}`)));
   const { attempts } = (await phone.call('GET', '/lock/attempts')) as { attempts: JsonObject[] };
   const [tried] = attempts.filter((a) => a['kind'] === 'while_closed');

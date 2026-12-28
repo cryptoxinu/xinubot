@@ -78,6 +78,8 @@ export type DocFileId = string;
 
 export type PictureId = string;
 
+export type MadePictureId = string;
+
 export type ExportId = string;
 
 /** A lock of the kind X25519 of the format age: the public half of a key. It opens nothing. */
@@ -783,6 +785,18 @@ export interface OwnerVaultDevice {
   proof: string;
 }
 
+/** What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said. */
+export interface OwnerVaultShow {
+  v: 1;
+  kind: "vault_show";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  items: number;
+  digest: string;
+}
+
 /** Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them. */
 export interface OwnerVaultRekey {
   v: 1;
@@ -889,16 +903,40 @@ export interface MandateBody {
   notAfter: number;
 }
 
-/** What no device of the owner can see any more is shown on all of them (R-691). `items` and `digest`: how many, and which, as the list of the vault said. */
-export interface OwnerVaultShow {
+/** The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703). */
+export interface OwnerUnlock {
   v: 1;
-  kind: "vault_show";
+  kind: "unlock";
   expiresAt: number;
   epoch: number;
   deviceId: string;
   nonce: string;
-  items: number;
-  digest: string;
+  sessionId: string;
+  sessionPub: string;
+}
+
+/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then the app closes by itself. `pausesStanding`: what the owner set up before rests while no app is open. */
+export interface OwnerLock {
+  v: 1;
+  kind: "lock";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  isOn: boolean;
+  idleMinutes: number;
+  pausesStanding: boolean;
+}
+
+/** The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body. */
+export interface OwnerPin {
+  v: 1;
+  kind: "pin";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  purpose: "set" | "off";
 }
 
 /** What the look-ups found, in the one form that is signed and compared again right before dialling. calledSidePays: false on every sheet, as no other number is called. page: the page of the business that has the number and the opening hours. When and from what bytes they were read is kept beside the call and is not signed. */
@@ -966,67 +1004,7 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-/** The app was opened by the owner's face or finger. `sessionPub` is the public half of a key that lives in the memory of this app alone and ends with it; what the owner orders is proved with it (R-703). */
-export interface OwnerUnlock {
-  v: 1;
-  kind: "unlock";
-  expiresAt: number;
-  epoch: number;
-  deviceId: string;
-  nonce: string;
-  sessionId: string;
-  sessionPub: string;
-}
-
-/** How the lock of the apps works. `isOn`: whether there is one; without it every act asks for a signature of its own, as before. `idleMinutes`: so long without use, then it closes. `alsoPin`: the PIN is asked beside the face or finger. `passcode`: the code of the device opens too. `pausesStanding`: what the owner set up before rests while no app is open. */
-export interface OwnerLock {
-  v: 1;
-  kind: "lock";
-  expiresAt: number;
-  epoch: number;
-  deviceId: string;
-  nonce: string;
-  isOn: boolean;
-  idleMinutes: number;
-  alsoPin: boolean;
-  passcode: boolean;
-  pausesStanding: boolean;
-}
-
-/** The PIN that comes with this request is the new one, or with `off` there is none any more. The PIN itself is not in the body. */
-export interface OwnerPin {
-  v: 1;
-  kind: "pin";
-  expiresAt: number;
-  epoch: number;
-  deviceId: string;
-  nonce: string;
-  purpose: "set" | "off";
-}
-
-/** Opens a device again that was locked after ten wrong PINs. Another device signs it. */
-export interface OwnerLetBack {
-  v: 1;
-  kind: "let_back";
-  expiresAt: number;
-  epoch: number;
-  deviceId: string;
-  nonce: string;
-  lockedDevice: string;
-}
-
-/** A second key of this device, which its own code opens too. It opens the app and signs nothing else. */
-export interface OwnerUnlockKey {
-  v: 1;
-  kind: "unlock_key";
-  expiresAt: number;
-  epoch: number;
-  deviceId: string;
-  nonce: string;
-  pub: string;
-}
-
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerLetBack | OwnerUnlockKey | OwnerCall | OwnerVaultShow;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2815,9 +2793,10 @@ export interface HostRestarting {
   expectedBackAt: Millis;
 }
 
-/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). */
+/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside. */
 export interface HostLowPower {
   percent: number;
+  source?: "ups";
 }
 
 /** The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17). */
@@ -3293,16 +3272,23 @@ export interface NoticeOther {
   label: string;
 }
 
-/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing. */
 export interface NoticeRaise {
+  limit: "run" | "day" | "month";
+  runId?: RunId;
+  ceilingMicro: number;
+  also?: NoticeRaisePart[];
+}
+
+export interface NoticeRaisePart {
   limit: "run" | "day" | "month";
   runId?: RunId;
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "closed_requests" | "attempts" | "vault_unseen";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_unseen" | "closed_requests" | "attempts" | "routines";
   id?: string;
   values?: JsonObject;
 }
@@ -3926,6 +3912,13 @@ export interface Operation {
 export interface SignedOperation {
   clientOpId: ClientOpId;
   authority: OwnerSigned;
+}
+
+/** A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again. */
+export interface LimitRaise {
+  clientOpId: ClientOpId;
+  authority: OwnerSigned;
+  card?: CardId;
 }
 
 /** rev is the one that the owner saw. */
@@ -4563,11 +4556,6 @@ export interface OpenedSession {
   pub: string;
 }
 
-export interface LockedDevice {
-  id: DeviceId;
-  name: string;
-}
-
 /** Made while the app is open, with the key of its session, over the canonical JSON of `{at, kind: "order", op, session, thread, v: 1, words}`. `words` is the SHA-256 of the canonical JSON of the blocks. Without it the app counts as closed. */
 export interface SessionProof {
   id: string;
@@ -4578,7 +4566,7 @@ export interface SessionProof {
 /** By which way a request came. */
 export type RequestWay = "app" | "siri" | "shortcut" | "widget" | "share" | "notice" | "telegram" | "slack" | "mail" | "text" | "device";
 
-/** `opened`: the signed `unlock`, by the approval key or by the key that the code of the device opens. Without it the PIN stands alone, and `session` names the key. */
+/** `opened`: the signed `unlock`. Without it the PIN opens, and `session` names the key. */
 export interface UnlockRequest {
   clientOpId: ClientOpId;
   opened?: OwnerSigned;
@@ -4586,53 +4574,38 @@ export interface UnlockRequest {
   pin?: string;
 }
 
-/** `left`: so many tries before the device is locked. */
+/** `left`: so many tries before the PIN rests on this device. The face or finger opens it all the same. */
 export interface UnlockAnswer {
-  state: "open" | "needs_pin" | "wrong_pin" | "wait" | "locked";
+  state: "open" | "wrong_pin" | "wait" | "rests";
   sessionId?: string;
   idleMinutes?: number;
   waitUntil?: Millis;
   left?: number;
 }
 
-export interface SessionRequest {
-  clientOpId: ClientOpId;
-  sessionId: string;
-}
-
-/** The present proof is a signature of the kind `pin`, or the PIN of before. Without `pin` there is none from now on. */
+/** The present proof is a signature of the kind `pin`, the PIN of before, or the recovery key. Without `pin` there is none from now on. */
 export interface PinRequest {
   clientOpId: ClientOpId;
   owner?: OwnerSigned;
   old?: string;
+  recoveryKey?: string;
   pin?: string;
 }
 
 export interface PinAnswer {
-  state: "set" | "off" | "wrong_pin" | "wait" | "locked";
+  state: "set" | "off" | "wrong_pin" | "wait" | "rests";
   waitUntil?: Millis;
   left?: number;
 }
 
-/** By the signature of another device, or by the recovery key. */
-export interface LetBackRequest {
-  clientOpId: ClientOpId;
-  deviceId: DeviceId;
-  owner?: OwnerSigned;
-  recoveryKey?: string;
-}
-
-/** `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
+/** `idleMinutes`: so long without use, then the app closes; only the app counts it. `pinRests`: ten wrong PINs were typed on this device. The face or finger still opens it, and that lets the PIN work again. `harmless`: what a request may do while the app is closed. `goesOn`: what works on with the app closed. */
 export interface LockAnswer {
   isOn: boolean;
   idleMinutes: number;
-  alsoPin: boolean;
-  passcode: boolean;
   pausesStanding: boolean;
   hasPin: boolean;
-  isLocked: boolean;
+  pinRests: boolean;
   waitUntil?: Millis;
-  lockedDevices: LockedDevice[];
   harmless: string[];
   goesOn: string[];
 }
@@ -7822,6 +7795,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }
@@ -7975,11 +7949,12 @@ export interface ReadinessResult {
   loginDoorOpen: boolean | null;
 }
 
-/** Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
+/** Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
 export interface HostPowerState {
   onMains: boolean | null;
   hasBattery: boolean | null;
   percent: number | null;
+  source?: "battery" | "ups";
   minutesLeft?: number;
   n?: number;
 }
@@ -8974,12 +8949,14 @@ export interface VmSpaceParams {
   space: string;
 }
 
+/** The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say. */
 export interface VmVolume {
   used: number;
   free: number;
+  reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -8988,11 +8965,13 @@ export interface VmHost {
   place: "data" | "open" | "closed" | "not_made";
   startDiskFree: number;
   volume?: VmVolume;
+  diskBytes?: number;
   liveHeld: number;
   copies: ("setup" | "before_run")[];
   hostOs: string;
   imageOs?: string;
   guestOs?: string;
+  guestFits?: boolean;
   shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
 }
 
@@ -9598,12 +9577,8 @@ export const ROUTES = {
   "POST /host/restart/prepare": {"method":"POST","path":"/host/restart/prepare","auth":"device","approvalKey":["restart"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /lock": {"method":"GET","path":"/lock","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /lock/unlock": {"method":"POST","path":"/lock/unlock","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /lock/used": {"method":"POST","path":"/lock/used","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /lock/end": {"method":"POST","path":"/lock/end","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /lock/settings": {"method":"POST","path":"/lock/settings","auth":"device","approvalKey":["lock"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /lock/pin": {"method":"POST","path":"/lock/pin","auth":"device","approvalKey":["pin"],"approvalKeyWhen":"always","mutation":true,"transient":false},
-  "POST /lock/let-back": {"method":"POST","path":"/lock/let-back","auth":"device","approvalKey":["let_back"],"approvalKeyWhen":"always","mutation":true,"transient":false},
-  "POST /lock/device-code": {"method":"POST","path":"/lock/device-code","auth":"device","approvalKey":["unlock_key"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /lock/face-failed": {"method":"POST","path":"/lock/face-failed","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /lock/requests": {"method":"GET","path":"/lock/requests","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /lock/requests/{id}": {"method":"POST","path":"/lock/requests/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
