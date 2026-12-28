@@ -144,6 +144,14 @@ export interface LookParts {
 }
 type Asked = RouteInput<XLookedRequest>;
 
+function checkReview(right: XLookedRequest['right'], epoch: number): void {
+  if (right === undefined) return;
+  if (right.epoch !== epoch)
+    throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
+  // Older apps interpret a conflict as an edited draft and suggest another paid read.
+  if (right.reviewId === undefined) throw new XinuError('client_too_old', 'Update the app to confirm.');
+}
+
 /** `POST /accounts/{id}/x-looked`: what is to be looked at, and with `right` the owner's one word that it is so. */
 export function lookedRoute(p: LookParts): TransientHandler<Asked> {
   const drafts = (r: Reader, account: string): XLookedAnswer['drafts'] => {
@@ -209,12 +217,12 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       if (right === undefined) {
         const seen = p.store().readTx((r) => page(r, account));
         p.store().setOp(op, { status: 'viewed', accountId: account, generation: seen.epoch });
-        return { status: 200, response: { ...seen, ...(await newest(account)) } as unknown as Json };
+        const response = seen.looked ? seen : { ...seen, ...(await newest(account)) };
+        return { status: 200, response: response as unknown as Json };
       }
       const said = p.store().tx((t) => {
         const who = reviewer(t, xRow(t, account));
-        if (right.epoch !== epochOf(t))
-          throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
+        checkReview(right, epochOf(t));
         if (right.reviewId !== reviewId(t, who) || isLookedBy(t, who))
           throw new XinuError('conflict', 'Review the current X account before confirming.');
         // Never infer a revision from the current draft.
@@ -230,18 +238,16 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
         for (const id of there) p.stands(t, id, c.deviceId);
         refreshCards(t, account);
         askToLook(t, c.deviceId);
+        t.setOp(op, { status: 'confirmed', accountId: account, generation: right.epoch });
         return page(t, account);
       });
-      // Record success only after commit. A failed or interrupted operation must never borrow another's success.
-      p.store().setOp(op, { status: 'confirmed', accountId: account, generation: said.epoch });
       return { status: 200, response: said as unknown as Json };
     },
     present(op, _c, { params, body }) {
       const account = params['id'] ?? '';
       const { right } = body;
       const seen = p.store().readTx((r) => page(r, account));
-      if (right !== undefined && right.epoch !== seen.epoch)
-        throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
+      checkReview(right, seen.epoch);
       if (
         op.accountId !== account ||
         op.generation !== seen.epoch ||
