@@ -199,9 +199,9 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
   t.prepare(`DELETE FROM plan_waits WHERE ${inAccounts}`).run([ids]);
   // The sign-in a run's lane choice resolved to is the purged account's name; it is moot once the sign-in is gone and must
   // not survive, so it is blanked (as a native-lane run's is), by the column `runs.plan_account`.
-  t.prepare(`UPDATE runs SET plan_account = NULL WHERE plan_account IN (SELECT value FROM json_each(?))`).run([
-    ids,
-  ]);
+  t.prepare(`UPDATE runs SET plan_account = NULL WHERE plan_account IN (SELECT value FROM json_each(?))`).run(
+    [ids],
+  );
 }
 
 export class PlanLeaves {

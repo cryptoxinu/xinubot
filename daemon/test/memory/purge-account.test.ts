@@ -155,7 +155,10 @@ test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp
          VALUES (?, ?, ?, 'primary', 'work', 'automation', 'ask', 0, 'needs_owner', '', 'runtime', 0, 0, 0,
            'plan_busy', ?, 0)`,
       ).run([runId, runId, thread, account]);
-      tx.prepare('INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, 0)').run([runId, account]);
+      tx.prepare('INSERT INTO plan_waits (run_id, account_id, created_at) VALUES (?, ?, 0)').run([
+        runId,
+        account,
+      ]);
     });
   };
   const [mine, theirs] = [`run_${'0'.repeat(25)}1`, `run_${'0'.repeat(25)}2`];
@@ -171,7 +174,9 @@ test('purge.account: the waits of a purged sign-in go whole, and a run’s stamp
   assert.equal(x.count('SELECT count(*) FROM plan_waits WHERE account_id = ?', OTHER), 1);
   // Not a byte of the purged account's name is left on the run that ran on its lane; a run on another sign-in keeps its own.
   const planAccount = (runId: string): unknown =>
-    x.store.readTx((r) => r.prepare('SELECT plan_account AS a FROM runs WHERE id = ?').get([runId])?.['a'] ?? null);
+    x.store.readTx(
+      (r) => r.prepare('SELECT plan_account AS a FROM runs WHERE id = ?').get([runId])?.['a'] ?? null,
+    );
   assert.equal(planAccount(mine), null, 'the run that ran on the purged sign-in names it no more');
   assert.equal(planAccount(theirs), OTHER, 'a run on another sign-in keeps its stamp');
 });

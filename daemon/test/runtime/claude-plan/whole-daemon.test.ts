@@ -1068,7 +1068,11 @@ test('kill.marked: a routine killed after its plan prompt was marked ends once, 
   assert.deepEqual(planTurns(d, run), [{ state: 'held', marked: true }], 'marked and in flight at the crash');
   const d2 = await restart(t, d, [answers('From the plan.')], { afterSnapshot: stall.release });
   assert.equal(await d2.settled(run), 'failed', d2.lines.slice(-12).join(''));
-  assert.deepEqual(planTurns(d2, run), [{ state: 'used', marked: true }], 'the marked turn counts used, exactly once');
+  assert.deepEqual(
+    planTurns(d2, run),
+    [{ state: 'used', marked: true }],
+    'the marked turn counts used, exactly once',
+  );
   assert.equal(
     d2.probe.sessions.flatMap((s) => s.pushed).length,
     0,
@@ -1083,8 +1087,16 @@ test('kill.stored: a routine whose answer was already stored is untouched by a r
   assert.ok(['succeeded', 'nothing_to_do'].includes(end), `${end}: ${d.lines.slice(-12).join('')}`);
   assert.deepEqual(planTurns(d, run), [{ state: 'used', marked: true }], 'its one turn settled used');
   const d2 = await restart(t, d, [answers('asked again?')]);
-  assert.equal(String(d2.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state']), end, 'left as it ended');
-  assert.deepEqual(planTurns(d2, run), [{ state: 'used', marked: true }], 'the settled turn stays used, not re-counted');
+  assert.equal(
+    String(d2.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state']),
+    end,
+    'left as it ended',
+  );
+  assert.deepEqual(
+    planTurns(d2, run),
+    [{ state: 'used', marked: true }],
+    'the settled turn stays used, not re-counted',
+  );
   assert.equal(d2.probe.sessions.flatMap((s) => s.pushed).length, 0, 'a done run is never asked again');
 });
 
@@ -1112,14 +1124,22 @@ test('kill.two_runs: a crash keeps the day’s one spent turn spent, so a second
   await d.host.need('scheduler');
   const account = planSignIn(d);
   // One turn for the whole day: the first routine to send spends it, and nobody else may.
-  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({ account, work: 'all', turnsPerDay: 1 });
+  new PlanLeaves({ store: () => d.store, clock: d.host.clock }).grant({
+    account,
+    work: 'all',
+    turnsPerDay: 1,
+  });
   const app = automationApp(d.phone);
   await app.on(automation({ slug: 'shop', prompt: 'Look at the shop.', why: WHY }));
   await app.run('shop');
   await until('the routine has a run', () => routineRun(d) !== undefined);
   const shop = routineRun(d) as string;
   await inFlight(d); // the day’s one turn is marked as sent
-  assert.deepEqual(planTurns(d, shop), [{ state: 'held', marked: true }], 'the one turn is held and marked at the crash');
+  assert.deepEqual(
+    planTurns(d, shop),
+    [{ state: 'held', marked: true }],
+    'the one turn is held and marked at the crash',
+  );
 
   const d2 = await restart(t, d, [answers('too late')], { afterSnapshot: stall.release });
   assert.equal(await d2.settled(shop), 'failed', d2.lines.slice(-12).join(''));
@@ -1142,5 +1162,9 @@ test('kill.two_runs: a crash keeps the day’s one spent turn spent, so a second
     'refused' in second && second.refused === 'share_used',
     `a second ask gets no turn; got ${JSON.stringify(second)}`,
   );
-  assert.equal(d2.probe.sessions.flatMap((s) => s.pushed).length, 0, 'the recovered daemon asks the plan for nothing');
+  assert.equal(
+    d2.probe.sessions.flatMap((s) => s.pushed).length,
+    0,
+    'the recovered daemon asks the plan for nothing',
+  );
 });
