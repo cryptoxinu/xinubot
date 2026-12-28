@@ -251,9 +251,28 @@ extension VaultDesk {
 
   /// Turns items on again that were on "Always" before a restore or before a new value, as the owner signed them then, under
   /// one gesture. Answers with those that need a look of their own: they changed, or nobody knows any more what was signed.
-  public func turnOn(_ items: [VaultItem], reason: String) async throws -> [ItemId] {
+  public func turnOn(
+    _ items: [VaultItem], reason: String, excluding excluded: Set<ItemId>? = nil
+  ) async throws -> [ItemId] {
     guard let workspace else { throw VaultProblem.needsLink }
     try mustOpen()
+    func candidates() -> [VaultItem] {
+      let byId = Dictionary(uniqueKeysWithValues: content.items.map { ($0.id, $0) })
+      return content.wereAlways.compactMap { byId[$0] }.filter { $0.lastSigned != nil }
+    }
+    // A choice can reach the list before its reply. Compare the full remaining selection,
+    // ignoring only unchecked rows and choices that already succeeded.
+    let unchecked = excluded ?? Set(candidates().map(\.id)).subtracting(items.map(\.id))
+    var submitted: Set<ItemId> = []
+    func checkReview() throws {
+      let current = candidates().filter { !unchecked.contains($0.id) && !submitted.contains($0.id) }
+      let remaining = items.filter { $0.lastSigned != nil && !submitted.contains($0.id) }
+      guard content.opens, current == remaining else {
+        if !submitted.isEmpty { refresh() }
+        throw VaultProblem.changed
+      }
+    }
+    try checkReview()
     let hostPub = try await heard().said.hostPub
     var left: [ItemId] = []
     var ready: [(VaultItem, VaultEnvelopeAnswer)] = []
@@ -269,22 +288,32 @@ extension VaultDesk {
     }
     guard !ready.isEmpty else { return left }
     let owed = await owed()
+    try checkReview()
     let gesture = try await workspace.gesture(.openAndSign, reason: reason + (owed?.words ?? ""))
     var bodies: [OwnerBody] = []
     for (item, sealed) in ready {
+      try checkReview()
+      let wrap: (String, [OwnerBody])
       do {
-        let wrap = try await Self.off {
+        wrap = try await Self.off {
           let owner = try OwnerKey(sealed.ownerWrap, for: sealed.ownerPub, with: gesture)
           try Self.compare(try owner.open(sealed.envelope), with: item)
           return (
             try owner.hostWrap(of: sealed.envelope, for: hostPub), try owed?.bodies(owner) ?? []
           )
         }
-        bodies = wrap.1
-        let signed = try await workspace.sign(
-          body(VaultWish(again: item), item, hostWrap: wrap.0), with: gesture)
+      } catch VaultProblem.another {
+        left.append(item.id)
+        continue
+      }
+      bodies = wrap.1
+      let signed = try await workspace.sign(
+        body(VaultWish(again: item), item, hostWrap: wrap.0), with: gesture, checking: checkReview)
+      try checkReview()
+      do {
         try await sendChoice(item, ["authority": json(signed)])
-      } catch VaultProblem.another, VaultProblem.changed { left.append(item.id) }
+        submitted.insert(item.id)
+      } catch VaultProblem.changed { left.append(item.id) }
     }
     try? await give(bodies, with: gesture)
     await read()

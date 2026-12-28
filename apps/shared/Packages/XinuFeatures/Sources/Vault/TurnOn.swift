@@ -59,7 +59,8 @@ private struct TurnOnSheet: View {
         return
       }
       let changed = try await desk.turnOn(
-        all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again.")
+        all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again.",
+        excluding: unticked.union(left))
       left.formUnion(changed)
     }
   }

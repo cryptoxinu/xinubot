@@ -1131,9 +1131,14 @@ public final class Workspace {
     }
   }
 
-  func sign(_ body: OwnerBody, with gesture: any OwnerGesture) async throws -> OwnerSigned {
+  func sign(
+    _ body: OwnerBody, with gesture: any OwnerGesture,
+    checking review: @MainActor () throws -> Void = {}
+  ) async throws -> OwnerSigned {
     let gate = try await gate()
-    return try gate.sign(try fill(body, epoch: await store.link().epoch), with: gesture)
+    let filled = try fill(body, epoch: await store.link().epoch)
+    try review()
+    return try gate.sign(filled, with: gesture)
   }
 
   func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
