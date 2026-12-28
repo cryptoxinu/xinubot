@@ -198,3 +198,102 @@ for (const version of [197, 202])
       now.store.readTx((r) => new Visibility(r, device).vault(item, n));
     assert.deepEqual([sees(owner, 1), sees(other, 1), sees(other, 2)], [true, false, false]);
   });
+
+for (const version of [196, 205])
+  test(`migration.vault_lost_source: upgrade from ${version} finds the talk where several saves agree`, (t) => {
+    const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version <= version) });
+    const [shared, one, two, others] = [old.thread(), old.thread(), old.thread(), old.thread()];
+    const [item, owner, other] = [old.newId('itm'), old.newId('dev'), old.newId('dev')];
+    const cases: [thread: string, how: string][][] = [
+      [
+        [one, 'version'],
+        [two, 'version'],
+      ],
+      [
+        [one, 'version'],
+        [shared, 'version'],
+      ],
+      [
+        [one, 'version'],
+        [others, 'version'],
+      ],
+      // A value that waits is no proof that everybody may see it.
+      [
+        [one, 'version'],
+        [shared, 'pending'],
+      ],
+      [
+        [one, 'version'],
+        ['lost', 'version'],
+      ],
+    ];
+    old.raw((db) => {
+      const set = db.prepare('UPDATE threads SET private_to = ? WHERE id = ?');
+      for (const thread of [one, two]) set.run(owner, thread);
+      set.run(other, others);
+      db.prepare(
+        `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state,
+           origin, created_at, updated_at)
+         VALUES (?, 'work', 'wifi', 'Oak', '[]', '[]', '{}', '{}', 1, 'ask', 'provisional', 'owner', 5, 5)`,
+      ).run(item);
+      let n = 0;
+      for (const [i, takes] of cases.entries()) {
+        db.prepare(
+          `INSERT INTO vault_versions (item_id, version, envelope, fields, hint, plain, created_at)
+           VALUES (?, ?, '{}', '[]', '{}', '{}', 5)`,
+        ).run(item, i + 1);
+        if (version > 196)
+          db.prepare('UPDATE vault_versions SET source_thread = NULL WHERE version = ?').run(i + 1);
+        for (const [thread, how] of takes) {
+          let source = `lost_${n}`;
+          if (thread !== 'lost') {
+            putCard(db, ++n, thread, 'secret_form');
+            source = String(all(db, 'SELECT id FROM cards ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+          }
+          db.prepare(
+            `INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
+             VALUES (?, ?, ?, ?, '', 5)`,
+          ).run(source, item, i + 1, how);
+        }
+      }
+    });
+    old.close();
+    const now = tempStore(t, { dir: old.dir });
+    const sees = (device: string) =>
+      now.store.readTx((r) => cases.map((_, i) => new Visibility(r, device).vault(item, i + 1)));
+    assert.deepEqual(
+      [sees(owner), sees(other)],
+      [
+        [true, true, false, false, false],
+        [false, true, false, false, false],
+      ],
+    );
+    now.raw((db) =>
+      assert.deepEqual(
+        all(db, 'SELECT source_thread FROM vault_versions ORDER BY version').map((v) => v['source_thread']),
+        [one, shared, null, null, null],
+      ),
+    );
+  });
+
+test('migration.vault_device_gone: a reminder of before is kept, and a new reason fits beside it', (t) => {
+  const old = tempStore(t, { migrations: shippedMigrations().filter((m) => m.version <= 266) });
+  const kept = [null, 'vault_were_always', 'vault_new_value'];
+  old.raw((db) => {
+    const add = db.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at, choice_reminder)
+       VALUES (?, 'work', 'wifi', 'Oak', '[]', '[]', '{}', '{}', 1, 'ask', 'in_force', 'owner', 5, 5, ?)`,
+    );
+    for (const [i, why] of kept.entries()) add.run(`itm_${i}`, why);
+  });
+  const next = tempStore(t, { dir: old.dir });
+  next.raw((db) => {
+    const reminders = (): unknown[] =>
+      all(db, 'SELECT choice_reminder AS why FROM vault_items ORDER BY id').map((r) => r['why']);
+    assert.deepEqual(reminders(), kept);
+    db.exec("UPDATE vault_items SET choice_reminder = 'vault_device_gone'");
+    assert.deepEqual(new Set(reminders()), new Set(['vault_device_gone']));
+    assert.throws(() => db.exec("UPDATE vault_items SET choice_reminder = 'else'"), /CHECK/);
+  });
+});
