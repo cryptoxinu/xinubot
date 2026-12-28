@@ -1,6 +1,5 @@
 import { backUpBoth, fetchBoth, fillBoth, ledToDisk, mailBoth, places } from './support/cases.ts';
-import { says } from './support/installation.ts';
-import { findsAll, has, swept } from './support/planted.ts';
+import { findsAll, swept } from './support/planted.ts';
 
 findsAll('where things lie', [
   {
