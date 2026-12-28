@@ -112,11 +112,21 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
     ];
     for (const account of accounts) {
       const selected = prior?.accounts.some((x) => x.id === account.id) === true;
-      rows.push({ id: account.id, title: title(account), kind: 'account', access: selected ? 'read' : 'none' });
+      rows.push({
+        id: account.id,
+        title: title(account),
+        kind: 'account',
+        access: selected ? 'read' : 'none',
+      });
       for (const f of said.folders ?? []) {
         if (f.account !== account.id) continue;
         const kept = selected && prior?.folders?.some((x) => x.id === f.id) === true;
-        rows.push({ id: f.id, title: title(f), kind: `folder:${account.id}`, access: kept ? 'read' : 'none' });
+        rows.push({
+          id: f.id,
+          title: title(f),
+          kind: `folder:${account.id}`,
+          access: kept ? 'read' : 'none',
+        });
       }
     }
     return rows;
@@ -127,7 +137,8 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
     const accounts = new Set(scope.accounts.map((x) => x.id));
     return (
       scope.accounts.every((x) => said.accounts?.some((y) => y.id === x.id)) &&
-      (scope.folders?.every((x) => said.folders?.some((y) => y.id === x.id && accounts.has(y.account))) ?? true)
+      (scope.folders?.every((x) => said.folders?.some((y) => y.id === x.id && accounts.has(y.account))) ??
+        true)
     );
   }
 
@@ -164,8 +175,9 @@ export function notesDescriptor(p: DescriptorParts): ConnectionDescriptor {
         return mac.isOpen ? {} : { missing: notOpen(mac.name) };
       }
       if (scope !== null) {
-        // The first signature is followed by proof. On repair, try exactly what was signed before.
-        if (stateOf(a).inForce === 0) return {};
+        // The first signature is followed by proof. If that proof failed, even a new row is a repair.
+        const { inForce, reason } = stateOf(a);
+        if (inForce === 0 && reason === undefined) return {};
         if (macFor(scope)?.id === scope.mac.id) {
           const said = await look(scope.mac.id, c.signal ?? NO_SIGNAL, scope);
           if (typeof said !== 'string' && said.reason === undefined && present(scope, said)) return {};
