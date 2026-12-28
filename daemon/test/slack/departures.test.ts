@@ -141,8 +141,16 @@ for (const [kind, id, restart] of [
   });
 }
 
-for (const answer of ['departure', 'late departure', 'temporary refusal']) {
-  test(`daemon.slack_left: history reports a ${answer} during a retry`, async (t) => {
+for (const [read, answer] of [
+  ['history', 'departure'],
+  ['history', 'late departure'],
+  ['history', 'temporary refusal'],
+  ['reply page two', 'departure'],
+  ['reply page two', 'late departure'],
+  ['reply page two', 'temporary refusal'],
+  ['reply catch-up', 'departure'],
+] as const) {
+  test(`daemon.slack_left: ${read} reports a ${answer} during a retry`, async (t) => {
     const x = await watching(t);
     const { d, account, there } = x;
     const picker = async (id: string) => {
@@ -155,33 +163,45 @@ for (const answer of ['departure', 'late departure', 'temporary refusal']) {
     there.refuse({ error: 'access_denied' }, { when: /conversations\.info/, times: 2 });
     await d.waited(LOOK);
     await until('a deferred confirmation', () => typeof rows(d)[0]?.['unknown_since'] === 'number');
-    let asked = false;
+    // The root takes one place on the first page. After five full pages Slack is
+    // asked again for just the replies since the watch position.
+    const count = { history: 0, 'reply page two': 200, 'reply catch-up': 1000 }[read];
+    for (let i = 0; i < count; i++) there.say('C0TEAM', KIM, 'Reply', { thread: old.ts });
+    const lookup = read === 'history' ? 'conversations.history' : 'conversations.replies';
+    let held = false;
+    let refused = false;
     const resume = Promise.withResolvers<void>();
     there.before = async (method) => {
-      if (asked || method !== 'conversations.history' || there.asked.at(-1)?.args['channel'] !== 'C0TEAM')
-        return;
-      asked = true;
-      await resume.promise;
+      const args = there.asked.at(-1)?.args;
+      if (refused || method !== lookup || args?.['channel'] !== 'C0TEAM') return;
+      const field = read === 'reply page two' ? 'cursor' : 'oldest';
+      const target = read === 'history' || args[field] !== undefined;
+      // Finish the picker while the preceding page is outstanding. For a late
+      // departure, let the refusing request start before the picker instead.
+      if (!held && (answer !== 'late departure' || target)) {
+        held = true;
+        await resume.promise;
+      }
+      if (!target) return;
+      refused = true;
       const error = answer === 'temporary refusal' ? 'channel_is_limited_access' : 'not_in_channel';
-      there.refuse({ error }, { when: /conversations\.history/ });
+      there.refuse({ error }, { when: /conversations\.(history|replies)/ });
     };
     try {
       await d.waited(LOOK);
-      await until('history after the inventory', () => asked);
+      await until(`${read} after the inventory`, () => held);
       await until('the second unresolved confirmation', () => there.refusals[0]?.times === 0);
-      if (answer === 'late departure') {
-        there.mends();
-        assert.equal(await picker('C0TEAM'), 'write');
-      }
+      if (read !== 'history' || answer === 'late departure') assert.equal(await picker('C0TEAM'), 'write');
     } finally {
       resume.resolve();
     }
     await until(
-      'the history poll to finish',
+      'the poll to finish',
       () =>
         d.rows("SELECT member FROM watches WHERE automation = 'watch' AND next_at > ?", d.host.clock.now())
           .length === 1,
     );
+    assert.ok(refused);
     there.mends();
     const left = answer === 'departure';
     assert.deepEqual(
