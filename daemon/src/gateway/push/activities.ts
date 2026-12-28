@@ -16,6 +16,11 @@ const ALIVE_MS = 10 * 60_000;
 export const LONGEST_MS = 7.5 * 60 * 60_000;
 /** How long the last word stays to be seen, and how long it is tried to say it. */
 export const FAREWELL_MS = 15 * 60_000;
+/**
+ * So long Apple keeps the last word for a phone that is switched off or has no connection. It is said once, and without it
+ * the lock screen would show a run at work that is over. The system takes every activity away by then.
+ */
+export const LAST_WORD_MS = 12 * 60 * 60_000;
 /** Swift counts the seconds of a date from the first day of 2001. */
 const SWIFT_EPOCH_MS = Date.UTC(2001, 0, 1);
 
@@ -198,7 +203,8 @@ export class Activities {
     const answer = await this.#apns
       .send({
         ...{ environment: f.environment, token: f.token, topic: f.topic, id: randomUUID() },
-        ...{ type: 'liveactivity', isQuiet: !isUrgent, expiresAt: now + STALE_MS, payload: { aps } },
+        ...{ type: 'liveactivity', isQuiet: !isUrgent, payload: { aps } },
+        expiresAt: now + (isOver ? LAST_WORD_MS : STALE_MS),
       })
       .catch(() => null);
     // Not the address, which names the phone at Apple.

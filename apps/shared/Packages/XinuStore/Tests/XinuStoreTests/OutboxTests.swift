@@ -145,6 +145,18 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(await can.next() == false)
   }
 
+  @Test func aRunIsOverOnlyWhenItSaidSo() async throws {
+    for (index, state) in RunState.known.enumerated() {
+      let change = RunStateChanged(runId: state.rawValue, state: state)
+      _ = try await store.apply([event(index + 1, .runState(change))])
+    }
+    let all = Set(RunState.known.map(\.rawValue))
+    let over = all.subtracting(["queued", "running", "needs_owner"])
+    #expect(try await store.overRuns(among: all.union(["never heard of"])) == over)
+    #expect(try await store.overRuns(among: ["running", "failed"]) == ["failed"])
+    #expect(try await store.overRuns(among: []).isEmpty)
+  }
+
   /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
   @Test(arguments: [true, false]) func aHeldAnswerEndsWithItsCard(live: Bool) async throws {
     func card(_ state: CardState) -> CardRecord {

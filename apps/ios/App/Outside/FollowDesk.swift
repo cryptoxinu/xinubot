@@ -57,6 +57,8 @@ final class FollowDesk {
     var device: DeviceId { workspace.deviceId }
     let isTryOut: Bool
     let mac: FollowedAddresses.Mac
+    /// Which of these runs are over, as far as this phone knows.
+    var over: @MainActor (Set<RunId>) async -> Set<RunId> = { _ in [] }
   }
 
   struct Connection: Equatable {
@@ -92,7 +94,9 @@ final class FollowDesk {
             $0, token: $1, environment: environment, topic: "\(app).push-type.liveactivity")
         },
         unfollow: { try await workspace.unfollow(token: $0) })
-      return Open(workspace: workspace, isTryOut: client.tryOut != nil, mac: mac)
+      return Open(
+        workspace: workspace, isTryOut: client.tryOut != nil, mac: mac,
+        over: { (try? await workspace.store.overRuns(among: $0)) ?? [] })
     }
   }
 
@@ -148,6 +152,7 @@ final class FollowDesk {
     workspace.onLive = { [weak self, weak workspace] in
       guard let self, let workspace, self.open()?.workspace === workspace else { return }
       await self.send(pairing)
+      await self.endFinished(pairing)
     }
     let shown = screen.shown()
     let ids = Set(shown.map(\.id))
@@ -164,6 +169,7 @@ final class FollowDesk {
     return Task {
       async let sending: Void = send(pairing)
       if !stale.isEmpty { await screen.remove(stale) }
+      await endFinished(pairing)
       await sending
     }
   }
@@ -251,9 +257,21 @@ final class FollowDesk {
   func stop(_ run: RunId, on device: DeviceId) async {
     guard controlDevice == device else { return }
     let pairing = begin(device)
-    let ids = Set(watches.filter { $0.value.run == run }.keys)
+    await remove(Set(watches.filter { $0.value.run == run }.keys), pairing)
+  }
+
+  /// The last word of the Mac can get lost. Then the lock screen would go on to say that a run is at work which is over.
+  private func endFinished(_ pairing: Pairing) async {
+    guard let current = open(), current.device == pairing.device, !watches.isEmpty else { return }
+    let over = await current.over(Set(watches.values.map { $0.run }))
+    guard owner == pairing, addresses.isCurrent(pairing) else { return }
+    let ids = Set(watches.filter { over.contains($0.value.run) }.keys)
+    if !ids.isEmpty { await remove(ids, pairing) }
+  }
+
+  private func remove(_ ids: Set<String>, _ pairing: Pairing) async {
     for id in ids { watches.removeValue(forKey: id)?.task.cancel() }
-    followed.remove(run)
+    followed = Set(watches.values.map { $0.run })
     addresses.keep(addresses.activities(for: pairing).subtracting(ids), for: pairing)
     async let sending: Void = send(pairing)
     await screen.remove(ids)

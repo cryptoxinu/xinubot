@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { FAREWELL_MS, LONGEST_MS, STALE_MS, STEP_MS } from '../../src/gateway/push/activities.ts';
+import { FAREWELL_MS, LAST_WORD_MS, LONGEST_MS, STALE_MS, STEP_MS } from '../../src/gateway/push/activities.ts';
 import { FakePush, PUSH_SECRET, PhoneBox, type Pushed } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { until } from '../support/scripted-client.ts';
@@ -151,6 +151,11 @@ test('activities: a step is told at most every 30 seconds, and what the owner ha
   x.ends(run, 'The secret answer');
   await until(() => activities(x.apple).length === 5);
   assert.deepEqual(stands(x.apple)[4], ['end', 'succeeded', 2]);
+  // Nobody says it again, so Apple keeps it for a phone that is out of reach now.
+  const keptUntil = (n: number): number => Number(activities(x.apple)[n]?.headers['apns-expiration']);
+  const said = apsOf(activities(x.apple)[4]).timestamp;
+  assert.equal(keptUntil(4), said + LAST_WORD_MS / 1000);
+  assert.equal(keptUntil(3), apsOf(activities(x.apple)[3]).timestamp + STALE_MS / 1000);
   assert.doesNotMatch(JSON.stringify(activities(x.apple).map((p) => p.payload)), /secret answer/);
   await until(() => addresses(x) === 0);
 });
