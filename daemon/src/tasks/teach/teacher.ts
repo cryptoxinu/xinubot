@@ -4,6 +4,8 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
+import { putQuestion } from '../../gateway/asked.ts';
+import type { QuestionKind } from '../../gateway/ports.ts';
 import { TALK } from '../route/cues.ts';
 import {
   ADDRESS,
@@ -57,6 +59,9 @@ export interface Taught {
 export type Doubted = Doubt & { messageId: string; words: string };
 
 const REDO_MS = 7 * 86_400_000;
+/** The kind of the questions of this part. */
+export const TAUGHT = 'taught';
+const GONE = 'What this was about is not there any more, so nothing was changed.';
 /** After the transaction that is under way, which no promise can cut into. */
 const later = (work: () => Promise<void>): void => void Promise.resolve().then(work);
 
@@ -268,15 +273,11 @@ export class Teacher {
     }
   }
   #ask(t: Tx, w: Where, ask: NonNullable<Reply['ask']>): { id: string; options: typeof ask.options } {
-    const id = t.putCard({
-      ...{
-        kind: 'question',
-        threadId: w.threadId,
-        runId: w.runId,
-        createdBy: 'engine',
-        labels: this.#labels(w),
-      },
-      body: { prompt: ask.prompt, options: Object.keys(ask.options), allowFreeText: false },
+    const { prompt } = ask;
+    const options = Object.keys(ask.options);
+    const id = putQuestion(t, {
+      ...{ kind: TAUGHT, asks: JSON.stringify([w.bot, w.space, prompt, options]), prompt, options },
+      ...{ threadId: w.threadId, runId: w.runId, labels: this.#labels(w) },
     });
     return { id, options: ask.options };
   }
@@ -459,7 +460,9 @@ export class Teacher {
     const of = all.filter((x) => !x.isPickedUp);
     if (of.length === 0) return;
     const seen = store().readTx((r) => {
-      const w = tooOld(r, messageId, clock.now()) ? null : whereOf(r, messageId);
+      // Who has just tapped for it wants it now, however long ago they said it.
+      const isOld = !of.some((x) => x.isTapped) && tooOld(r, messageId, clock.now());
+      const w = isOld ? null : whereOf(r, messageId);
       if (w === null) return null;
       const { said, statements } = this.read(r, w, [messageId]);
       const { tasks } = this.#p.keep.around(r, w);
@@ -509,6 +512,21 @@ export class Teacher {
     });
   }
 
+  /** Over when the message is gone, or every task and rule that a button names. */
+  readonly question: QuestionKind = {
+    ...{ tells: true, inTalk: true },
+    over: (r, { cardId }) => {
+      const row = askedBy(r, cardId);
+      const w = row === null ? null : whereOf(r, row.messageId);
+      const isThere =
+        row !== null &&
+        w !== null &&
+        Object.entries(row.options).some(
+          ([option, wish]) => wish.do !== 'nothing' && this.#p.keep.isThere(r, w, { wish, option }),
+        );
+      return isThere ? null : GONE;
+    },
+  };
   /** The owner has answered a card of this part. The answer of a device in question waits like what it says (R-541). */
   answered(cardId: string): void {
     this.#p.store().tx((t) => {
@@ -517,7 +535,8 @@ export class Teacher {
       const w = whereOf(t, row.messageId);
       const card = t
         .prepare(
-          `SELECT c.state, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by WHERE c.id = ?`,
+          `SELECT c.state, c.body, c.thread_id, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by
+           WHERE c.id = ?`,
         )
         .get([cardId]);
       if (card?.['is_owners'] === 0) return;
@@ -549,6 +568,12 @@ export class Teacher {
         { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
         this.#p.clock.now(),
       );
+      // A tap is answered, also when what it was for is gone.
+      if (reply === null && card?.['state'] === 'resolved' && wish !== undefined && wish.do !== 'nothing')
+        t.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'system', threadId: String(card['thread_id']) },
+          blocks: [{ type: 'text', text: GONE }],
+        });
       if (reply === null || w === null) return;
       this.#say(t, w, [reply]);
       this.#tell(t, w, [reply], row.messageId);

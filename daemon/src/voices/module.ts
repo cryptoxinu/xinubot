@@ -120,7 +120,7 @@ function build(h: Host) {
     else if (events.some((e) => e.type === 'draft.changed')) store().tx((t) => closeAnswered(t, figures));
     if (events.some(isUnanswered)) store().tx((t) => askForThemselves(t, figures));
   };
-  const figures = { clock, drafts, metricClaims };
+  const figures = { drafts, metricClaims };
   onFigureAnswer(figures);
   function lookAtFigures(): void {
     try {

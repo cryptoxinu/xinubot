@@ -10,6 +10,7 @@ import { Strangers } from '../engine/in-question.ts';
 import { onSpaceOpened, registerSystemJob } from '../engine/registry.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { mountMemory } from '../gateway/routes/memory.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
@@ -34,7 +35,7 @@ import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
-import { SETTLED, unsettle } from './pass/apply.ts';
+import { MEMORY, SETTLED, unsettle } from './pass/apply.ts';
 import { oldMemory } from './imported.ts';
 import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
@@ -42,6 +43,7 @@ import { Ledger } from './ledger.ts';
 import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
 import { OLD_CHAT, needsChatIndex } from './old-chats.ts';
 import { Capture } from './pass/capture.ts';
+import { whyMoot } from './pass/moot.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { InTime } from './retrieve/in-time.ts';
@@ -454,6 +456,7 @@ function build(h: Host, o: MemoryOptions) {
 
   // -- What the owner taps
 
+  onQuestion(MEMORY, { inTalk: true, over: (r, { cardId, answer }) => whyMoot(r, cardId, answer) });
   onNoticeAction(FORGOTTEN, (t, card, action) => {
     if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
     forgetter.undoCard(t, card.id);

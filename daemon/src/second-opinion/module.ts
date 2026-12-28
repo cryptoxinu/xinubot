@@ -42,7 +42,7 @@ export function secondOpinionModule(): DaemonModule {
         all.takeBack(t, card.id, c.deviceId);
         return 'stays';
       });
-      onQuestion(OFFER, (t, card, w, c) => all.offered(t, card.id, w, c.deviceId));
+      onQuestion(OFFER, all.offer);
       mount<RouteInput<Operation>, SecondOpinionAsked>('POST /messages/{id}/second-opinion', {
         handle(t, { params }, c) {
           const row = t

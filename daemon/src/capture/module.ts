@@ -1,4 +1,5 @@
 import { registerSystemJob } from '../engine/registry.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import type {} from '../pictures/types.ts';
@@ -8,10 +9,10 @@ import { registerBriefSection } from '../scheduler/brief.ts';
 import { ownWords } from '../skills/hints.ts';
 import { NONE } from '../tools/labels.ts';
 import { due } from './behind.ts';
-import { TrackerEnds } from './end.ts';
+import { TrackerEnds, onTrackerEnd } from './end.ts';
 import { captureHint } from './hint.ts';
 import { type Eyes, PhotoEntries } from './photo.ts';
-import { CaptureTalk, TRACKER_AGAIN, TRACKER_STOPPED } from './talk.ts';
+import { CaptureTalk, TRACKER_AGAIN, TRACKER_STOPPED, WHERE_TO } from './talk.ts';
 import { weeklyLines } from './trends.ts';
 
 export interface CaptureOptions {
@@ -50,6 +51,8 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
         }),
       });
       registerTurnHandler('capture-photo', 31, photos.answer, { ms: 5_000, pictures: true });
+      onQuestion(WHERE_TO, talk.where);
+      onTrackerEnd();
       onNoticeAction(TRACKER_STOPPED, talk.onUndo, { alsoSettled: true });
       onNoticeAction(TRACKER_AGAIN, talk.onUndo, { alsoSettled: true });
       promptPart(

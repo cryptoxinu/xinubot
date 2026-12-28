@@ -2,6 +2,7 @@ import { BROKE, NOT_SENT, hasGoneOn, mayGoOn } from '../../engine/again.ts';
 import type { RunIsOver } from '../../engine/registry.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run, TakenUp } from '../../engine/types.ts';
+import { onQuestion, putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { type TaskRun, reopen, taskRunsOf, writeNote } from '../pick/runs.ts';
@@ -30,14 +31,24 @@ export function offerToGoOn(
   { row, canLeaveOut }: { row: Pick<TaskRun, 'id' | 'runId'>; canLeaveOut: boolean },
 ): void {
   if (!mayGoOn(t, run, over.state) || hasOwnCard(t, run.id)) return;
-  const card = t.putCard({
-    ...{ kind: 'question', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
-    body: {
-      prompt: 'Not all of this was done. Shall I go on with it?',
-      ...{ options: [GO_ON, ...(canLeaveOut ? [WITHOUT] : []), LEAVE], allowFreeText: false },
-    },
+  const card = putQuestion(t, {
+    ...{ kind: TASK_END, asks: run.id, threadId: run.threadId, runId: run.id, labels: NONE },
+    prompt: 'Not all of this was done. Shall I go on with it?',
+    options: [GO_ON, ...(canLeaveOut ? [WITHOUT] : []), LEAVE],
   });
   writeNote(t, row, { card });
+}
+
+const TASK_END = 'task_end';
+/** In `wire`. It is over when the talk has gone on. */
+export function onTaskEnd(): void {
+  onQuestion(TASK_END, {
+    tells: true,
+    over: (r, { cardId, runId }) =>
+      rowOf(r, cardId) !== null && runId !== null && !hasGoneOn(r, readRun(r, runId))
+        ? null
+        : NOT_SENT.gone_on.trim(),
+  });
 }
 
 /** The row at whose end a card was shown, while the card has not been dealt with. */

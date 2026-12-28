@@ -1,7 +1,7 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { endQuestions } from '../../gateway/asked.ts';
 import type { Store, Tx } from '../../store/index.ts';
-import { OF_DRAFTS } from '../../voices/figure-question.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
@@ -150,8 +150,8 @@ export function questionEnded(
 }
 
 /**
- * Closes the questions and forms of runs that are over: nobody would read an answer. The buttons at the end of a task are
- * for a run that is over, so they stay until the talk goes on. The question for the figure of a draft ends with the draft.
+ * Closes the questions and forms of runs that are over: nobody would read an answer. What code has asked by itself stands for
+ * as long as its own rule says (`gateway/asked.ts`), and so do the buttons at the end of a task from before that rule.
  */
 export function closeQuestions(t: Tx): void {
   const left = t
@@ -160,8 +160,10 @@ export function closeQuestions(t: Tx): void {
        WHERE (c.kind IN ('question', 'screen_help', 'secret_form') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)
-         AND NOT EXISTS (SELECT 1 FROM cursors q WHERE q.account_id = ? AND q.stream = 'card:' || c.id)`,
+         AND NOT EXISTS (
+           SELECT 1 FROM cursors q WHERE q.stream = 'card:' || c.id AND q.account_id GLOB 'question:*')`,
     )
-    .all([`question:${OF_DRAFTS}`]);
+    .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
+  endQuestions(t);
 }
