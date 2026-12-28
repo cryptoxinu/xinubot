@@ -642,7 +642,7 @@ import XinuSync
   }
 
   #if os(macOS)
-    @Test func theLookSeparatesRecentPostsFromDraftsBeforeResuming() async throws {
+    @Test func theLookSeparatesRecentPostsFromDraftsBeforeConfirmation() async throws {
       let host = HarnessHost()
       let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
       try looking(host)
@@ -654,12 +654,33 @@ import XinuSync
       let drafts = try #require(first.range(of: "Drafts to check"))
       #expect(recent.upperBound <= post.lowerBound && post.upperBound <= drafts.lowerBound)
       #expect(first.contains("0 of 2 marked as posted"))
-      #expect(first.contains("Confirm and resume posting"))
+      #expect(first.contains("Confirm review"))
+      #expect(first.contains("This lifts the restore pause for this account only."))
+      #expect(first.contains("It doesn’t publish a draft."))
       model.mark("drf_2")
       #expect(heard().contains("1 of 2 marked as posted"))
       model.mark("drf_1")
       #expect(heard().contains("2 of 2 marked as posted"))
       #expect(host.sentNow.count == 1)
+    }
+
+    @Test func theReviewIsForOneAccountEvenWithoutDrafts() async throws {
+      let host = HarnessHost()
+      let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+      let answer = XLookedAnswer(
+        epoch: 2, looked: false, posts: [], drafts: [], url: "https://x.com/a")
+      host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+      await model.load()
+      func heard() -> String { Heard(XLookContent(model: model)).words.joined(separator: "\n") }
+      let first = heard()
+      #expect(first.contains("This lifts the restore pause for this account only."))
+      #expect(first.contains("It doesn’t publish a draft."))
+      #expect(first.contains("Confirm review"))
+      #expect(!first.contains("Drafts to check"))
+      try looking(host, true)
+      await model.areRight()
+      #expect(host.sentNow.last?.body["right"] == .object(["epoch": .integer(2), "there": .array([])]))
+      #expect(heard().contains("You’ve already reviewed this account."))
     }
   #endif
 
