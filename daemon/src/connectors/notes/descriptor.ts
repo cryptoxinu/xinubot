@@ -11,8 +11,9 @@ import type {
 } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { NotesMac, NotesSaid, OwnerNotes } from '../../gateway/notes.ts';
+import { sameJson } from '../../policy/case.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
-import { type NotesScope, notesIn, notesKey, scopeIn } from '../../policy/notes-items.ts';
+import { type NotesScope, notesIn, notesKey, scopeIn, scopeValue } from '../../policy/notes-items.ts';
 import type { ChangedItem } from '../../policy/registries.ts';
 import { dropSettings } from '../../policy/setting-rows.ts';
 import type { Clock } from '../../ports.ts';
@@ -54,16 +55,27 @@ export function notesDescriptor(
   const { clock, store } = p;
   const macsNow = (): NotesMac[] => store().readTx((r) => p.notes().macs(r));
   const signedOf = (a: Account): NotesScope | null => store().readTx((r) => signedScope(r, a.id));
-  const look = (mac: string, signal: AbortSignal, scope?: NotesScope): Promise<NotesSaid> =>
-    p.notes().ask({
-      mac,
-      signal,
+
+  /** A reply about a previous selection says nothing about the health of this one. */
+  async function signedLook(a: Account, c: Credentials, scope: NotesScope): Promise<NotesSaid> {
+    const checkScope = (): void => {
+      const now = signedOf(a);
+      if (now === null || !sameJson(scopeValue(scope), scopeValue(now)))
+        throw new XinuError('superseded', 'which notes may be read changed during this check');
+    };
+    const said = await p.notes().ask({
+      mac: scope.mac.id,
+      signal: c.signal ?? NO_SIGNAL,
+      checkScope,
       question: {
         what: 'look',
-        ...(scope === undefined ? {} : { accounts: scope.accounts.map((x) => x.id) }),
-        ...(scope?.folders === undefined ? {} : { folders: scope.folders.map((x) => x.id) }),
+        accounts: scope.accounts.map((x) => x.id),
+        ...(scope.folders === undefined ? {} : { folders: scope.folders.map((x) => x.id) }),
       },
     });
+    checkScope();
+    return said;
+  }
 
   /** The Mac is found and not asked for: the one that was signed for while it is there, else the one that is in use. */
   function macFor(before: NotesScope | null): NotesMac | undefined {
@@ -75,7 +87,7 @@ export function notesDescriptor(
   /** What stands in the way on that Mac, in one sentence, or what there is. */
   async function met(mac: NotesMac, signal: AbortSignal): Promise<string | NotesAnswer> {
     if (!mac.isOpen) return notOpen(mac.name);
-    const said = await look(mac.id, signal);
+    const said = await p.notes().ask({ mac: mac.id, signal, question: { what: 'look' } });
     if (said === 'late' || said === 'stopped' || said === 'private') return noAnswer(mac.name);
     if (said === 'away' || said === 'left') return notOpen(mac.name);
     const { reason } = said;
@@ -132,7 +144,7 @@ export function notesDescriptor(
   async function lookNow(a: Account, c: Credentials): Promise<ConnectionReason | null> {
     const scope = signedOf(a);
     if (scope === null || !macsNow().some((m) => m.id === scope.mac.id)) return again(a);
-    const said = await look(scope.mac.id, c.signal ?? NO_SIGNAL, scope);
+    const said = await signedLook(a, c, scope);
     if (typeof said === 'string') return 'server_unreachable';
     if (said.reason === 'refused' || said.reason === 'waiting') return 'host_permission';
     if (said.reason !== undefined) return 'server_unreachable';
@@ -157,7 +169,7 @@ export function notesDescriptor(
         const { inForce, reason } = stateOf(a);
         if (inForce === 0 && reason === undefined) return {};
         if (macFor(scope)?.id === scope.mac.id) {
-          const said = await look(scope.mac.id, c.signal ?? NO_SIGNAL, scope);
+          const said = await signedLook(a, c, scope);
           if (typeof said !== 'string' && said.reason === undefined && present(scope, said)) return {};
         }
       }

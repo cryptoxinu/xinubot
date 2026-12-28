@@ -26,7 +26,7 @@ import { signs } from '../support/fake-telegram/desk.ts';
 import { HeldSocket } from '../support/held-socket.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { onEnd } from '../support/on-end.ts';
-import { until } from '../support/scripted-client.ts';
+import { Refused, until } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 
 /** What the model read as the answer to its last call. */
@@ -278,6 +278,115 @@ for (const change of ['narrowed', 'revoked'] as const) {
     assert.deepEqual(x.mac.asked.at(-1)?.folders, [HOUSE.id]);
   });
 }
+
+/** Keep the first result until the replacement proof has had its turn on the Mac. */
+async function proofStatus(x: NotesDesk, account: string): Promise<string | undefined> {
+  try {
+    return (await look(x, account)).status;
+  } catch (error) {
+    if (error instanceof Refused) return error.code;
+    throw error;
+  }
+}
+
+async function proveHouse(x: NotesDesk, account: string): Promise<void> {
+  const { status, proof } = await look(x, account);
+  assert.equal(status, 'connected');
+  assert.ok(proof);
+  const next = x.mac.asked.at(-1) ?? assert.fail();
+  assert.equal(next.what, 'look');
+  assert.deepEqual(next.accounts, [CLOUD.id]);
+  assert.deepEqual(next.folders, [HOUSE.id]);
+}
+
+for (const change of ['narrowed', 'revoked'] as const) {
+  test(`notes.proof_socket_${change}: only the current selection reaches the Mac`, async (t) => {
+    const { x, hold } = await heldMac(t);
+    const account = await connectNotes(x);
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    const { socket, waiting, sent } = await hold();
+    const checking = proofStatus(x, account);
+    const askId = await waiting();
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    await x.mac.device.resume();
+    socket.take();
+    const count = sent();
+    if (count > 0) await x.mac.answer({ askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+    const status = await checking;
+    if (pending === null) await allow(x, await stageOnly(x, account, HOUSE));
+    await proveHouse(x, account);
+    assert.equal(count, 0, 'no superseded proof handed to the socket');
+    assert.equal(status, 'superseded');
+    await assert.rejects(x.mac.answer({ askId }), { code: 'not_found' });
+  });
+
+  test(`notes.proof_reply_${change}: a complete answer cannot prove the old selection`, async (t) => {
+    const x = await notesDesk(t);
+    const account = await connectNotes(x);
+    const pending = change === 'narrowed' ? await stageOnly(x, account, HOUSE) : null;
+    x.mac.asked.length = 0;
+    x.mac.says = 'silent';
+    const checking = proofStatus(x, account);
+    await until(() => x.mac.asked.length === 1, 'the proof reached the Mac');
+    const { askId, what, accounts } = x.mac.asked[0] ?? assert.fail();
+    assert.equal(what, 'look');
+    assert.deepEqual(accounts, [CLOUD.id]);
+    if (pending === null) await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+    else await allow(x, pending);
+
+    x.mac.says = undefined;
+    await x.mac.answer({ askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] });
+    const status = await checking;
+    if (pending === null) await allow(x, await stageOnly(x, account, HOUSE));
+    await proveHouse(x, account);
+    assert.equal(status, 'superseded');
+  });
+}
+
+test('notes.proof_refused: a refusal for the old selection cannot break the new one', async (t) => {
+  const x = await notesDesk(t);
+  const account = await connectNotes(x);
+  const pending = await stageOnly(x, account, HOUSE);
+  x.mac.asked.length = 0;
+  x.mac.says = 'silent';
+  const checking = look(x, account);
+  await until(() => x.mac.asked.length === 1, 'the proof reached the Mac');
+  const { askId } = x.mac.asked[0] ?? assert.fail();
+  await allow(x, pending);
+  await Promise.all([assert.rejects(checking), x.mac.answer({ askId, reason: 'refused' })]);
+  const words = (await x.phone.view(account))?.words;
+  await until(() => x.mac.asked.length === 2, 'the replacement proof reached the Mac');
+  const next = x.mac.asked[1] ?? assert.fail();
+  assert.deepEqual(next.folders, [HOUSE.id]);
+  x.mac.says = undefined;
+  await x.mac.answer({ askId: next.askId, accounts: [CLOUD], folders: [HOUSE] });
+  assert.equal(words, 'working');
+  await proveHouse(x, account);
+});
+
+test('notes.proof_health: a superseded answer cannot restore a connection', async (t) => {
+  const x = await notesDesk(t);
+  const account = await connectNotes(x);
+  x.mac.says = 'refused';
+  await assert.rejects(look(x, account), /"reason":"host_permission"/);
+  x.mac.asked.length = 0;
+  x.mac.says = 'silent';
+  const checking = look(x, account);
+  await until(() => x.mac.asked.length === 1, 'the health check reached the Mac');
+  const { askId } = x.mac.asked[0] ?? assert.fail();
+  await signs(x, { kind: 'thing_setting', key: notesKey(account), value: null });
+  await Promise.all([
+    assert.rejects(checking),
+    x.mac.answer({ askId, accounts: [CLOUD], folders: [PLAIN, HOUSE] }),
+  ]);
+  assert.equal((await x.phone.view(account))?.reason, 'host_permission');
+  x.mac.says = undefined;
+  await allow(x, await stageOnly(x, account, HOUSE));
+  await works(x, account);
+  await proveHouse(x, account);
+});
 
 test('notes.socket_answered: the other socket takes only the next question', async (t) => {
   const { x, hold } = await heldMac(t);
