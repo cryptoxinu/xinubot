@@ -88,8 +88,10 @@ test('x.review: interruption at the review commit leaves a replayable confirmati
   });
   const before = effects();
   assert.equal(before.reports.length, 1);
-  await x.process();
+  const restarted = await x.process();
   assert.equal((await review(tablet, x.account, right)).looked, true);
+  restarted.child.kill('SIGTERM');
+  await restarted.ended;
   assert.deepEqual(effects(), before);
 });
 
@@ -107,9 +109,11 @@ test('x.review: a failed confirmation write rolls back the review and the draft 
   assert.deepEqual(x.d.rows('SELECT id FROM handoffs'), []);
   assert.deepEqual(x.d.rows('SELECT ref FROM x_holds'), []);
   assert.equal(x.card(draft).state, 'open');
-  await x.process();
+  const restarted = await x.process();
   await refused(review(tablet, x.account, right), 'conflict');
   assert.equal((await review(tablet, x.account, { ...right, clientOpId: randomUUID() })).looked, true);
+  restarted.child.kill('SIGTERM');
+  await restarted.ended;
   assert.equal(x.card(draft).state, 'sent');
 });
 
