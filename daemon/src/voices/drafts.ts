@@ -61,6 +61,8 @@ export interface Drafts {
     file: StoredFile,
     labels: Labels,
   ): { rev: number };
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft;
   /** The owner has switched sending on for this account: what met the switch at its last try can be tried again. */
   mayGoAgain(t: Tx, accountId: string): void;
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */

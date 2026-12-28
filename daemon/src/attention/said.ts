@@ -1,5 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import type { ItemClass } from './classes.ts';
+import type { Word } from './less.ts';
 
 /** What the owner has said about things alike. Null: nothing. */
 export function wordOf(

@@ -7,6 +7,7 @@ import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { primaryOf, spacesOf } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
+import { without } from '../voices/without.ts';
 import { takeBackDraft } from './drafts.ts';
 import { isBeingLookedThrough } from './looked.ts';
 import {
@@ -274,7 +275,7 @@ export class Finds {
     // A yes of which nothing is left asks once more.
     const to = last.before === 'yes' && !back.prepared.some((p) => isKept(p)) ? 'told' : last.before;
     note(t, f, to, by, now);
-    const { closedBy: _, ...fields } = back.fields;
+    const fields = without(back.fields, 'closedBy');
     const next = this.#change(t, { ...back, state: to }, { state: to, overAt: null, fields });
     this.#drawEnded(t, next, false);
     this.#say(t, next, next.state);

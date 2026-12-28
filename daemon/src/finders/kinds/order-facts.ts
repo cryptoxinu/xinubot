@@ -46,7 +46,7 @@ const objectsIn = (v: Json, depth: number): JsonObject[] => {
 };
 function factOf(o: JsonObject): OrderFacts[] {
   const type = o['@type'];
-  const status = String(o['paymentStatus'] ?? o['deliveryStatus'] ?? '');
+  const status = text(o['paymentStatus'] ?? o['deliveryStatus'], 200) ?? '';
   if (type === 'Invoice') {
     const due = isObject(o['totalPaymentDue'])
       ? o['totalPaymentDue']
