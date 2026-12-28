@@ -220,6 +220,9 @@ test('slack.thread_target: neither a reply as the root nor a message from anothe
   await assert.rejects(written('C0TEAM', answer.ts), /thread/);
   const voice = { id: account, kind: 'slack', label: 'Acorn' };
   const ref = { channel: 'slack', account, conversation: 'C0TEAM', threadTs: other.ts, ts: answer.ts };
-  await assert.rejects(x.soon(x.slackPort.targets.build(voice, [{handle: 'C0TEAM'}] as never, undefined, ref)), /thread/);
-  await assert.rejects(x.soon(x.slackPort.threads.excerpt({...ref, threadTs: answer.ts}, 200)), /thread/);
+  await assert.rejects(
+    x.soon(x.slackPort.targets.build(voice, [{ handle: 'C0TEAM' }] as never, undefined, ref)),
+    /thread/,
+  );
+  await assert.rejects(x.soon(x.slackPort.threads.excerpt({ ...ref, threadTs: answer.ts }, 200)), /thread/);
 });

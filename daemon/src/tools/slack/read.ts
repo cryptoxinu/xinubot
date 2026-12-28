@@ -98,7 +98,11 @@ export async function readChannels(
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
   const all = got.flatMap(({ account, value }) => value.items.map((x) => ({ account: account.id, ...x })));
   return answer(
-    { channels: all.slice(0, limit), ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}), ...notRead(p, unread) },
+    {
+      channels: all.slice(0, limit),
+      ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}),
+      ...notRead(p, unread),
+    },
     [],
     labelsOf(
       ctx.space,
@@ -170,7 +174,11 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   return messagesAnswer(
     found.toReversed(),
     { kind: 'search' },
-    { ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}), searched: got.map((x) => ({ account: x.account.id, label: x.account.label })), ...notRead(p, unread) },
+    {
+      ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}),
+      searched: got.map((x) => ({ account: x.account.id, label: x.account.label })),
+      ...notRead(p, unread),
+    },
     ctx,
     // That nothing was found is something the account has told, too.
     found.length === 0
@@ -190,7 +198,10 @@ async function readDigest(p: SlackToolParts, id: string, ctx: ToolContext): Prom
     })),
     leftOut: digest.omittedBy,
     ...(digest.unreadable.length === 0 ? {} : { notRead: digest.unreadable }),
-    note: ['Replies in threads older than 14 days are not in it.', ...(digest.incomplete ? [LIST_LIMIT] : [])].join(' '),
+    note: [
+      'Replies in threads older than 14 days are not in it.',
+      ...(digest.incomplete ? [LIST_LIMIT] : []),
+    ].join(' '),
   };
   const sources = digest.threads.map((t) => sourceRef(account, t.channelId));
   return answer(facts, texts, labelsOf(ctx.space, sources.length === 0 ? [account] : sources));

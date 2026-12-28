@@ -191,14 +191,16 @@ export const slackTargets = (p: VoiceParts): TargetBuilder => ({
       if (ref !== null) {
         if (root === null || root.threadTs !== null)
           throw new XinuError('not_found', 'there is no such thread in this conversation');
-        if (ref.ts !== ref.threadTs && (await p.slack.message(c, a, now.of, ref.ts))?.threadTs !== ref.threadTs)
+        if (
+          ref.ts !== ref.threadTs &&
+          (await p.slack.message(c, a, now.of, ref.ts))?.threadTs !== ref.threadTs
+        )
           throw new XinuError('not_found', 'there is no such message in this thread');
       }
       return {
         ...{ channel: 'slack', account: a.id, conversation },
         // Between two people one goes on in the talk itself, and in a thread only where there is one.
-        ...(ref === null ||
-        (now.of.kind === 'dm' && root?.replyCount === 0)
+        ...(ref === null || (now.of.kind === 'dm' && root?.replyCount === 0)
           ? {}
           : { threadTs: ref.threadTs }),
         ...{ audienceDigest: noteAudience(p, a, now), attachments: [] },

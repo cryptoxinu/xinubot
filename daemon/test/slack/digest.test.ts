@@ -282,7 +282,10 @@ test('digest.between_pages: messages arriving between two history pages are told
   await x.clock.advance(MINUTE);
   const next = await unread(x, account, first.state ?? null);
   const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
-  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), ['New mention', 'New reply']);
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), [
+    'New mention',
+    'New reply',
+  ]);
   assert.equal((await unread(x, account, next.state ?? null)).wake, false);
 });
 
@@ -302,7 +305,10 @@ test('digest.joined: only a new direct message counts before discovery and close
   x.there.say('C0TEAM', DANA, 'After reopening');
   const next = await unread(x, account, before.state ?? null);
   const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
-  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), ['After reopening', 'Hello']);
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), [
+    'After reopening',
+    'Hello',
+  ]);
 });
 
 test('digest.access_again: closing, pausing and changing accounts also apply to a saved digest', async (t) => {
@@ -314,7 +320,10 @@ test('digest.access_again: closing, pausing and changing accounts also apply to 
   const read = () => x.soon(x.slackPort.unread.read(run, idOf(state)));
   assert.equal((await read()).digest.threads.length, 2);
   x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
-  assert.deepEqual((await read()).digest.threads.map((th) => th.channelId), ['D0DANA']);
+  assert.deepEqual(
+    (await read()).digest.threads.map((th) => th.channelId),
+    ['D0DANA'],
+  );
   const checked = await x.soon(x.slackPort.unread.checked(run, cardOf([])));
   assert.doesNotMatch(JSON.stringify(checked), /Closed words/);
   x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
@@ -328,8 +337,17 @@ test('digest.forgotten: removing the account clears both pending and saved diges
   x.there.say('C0TEAM', DANA, 'Here');
   const { state } = await unread(x, account);
   const run = runWith(x, state);
-  x.tx((tx) => tx.prepare("INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)").run([JSON.stringify(state)]));
-  const count = () => x.read((r) => r.prepare("SELECT stream FROM cursors WHERE account_id = 'aut:primary/missed'").all([]).length);
+  x.tx((tx) =>
+    tx
+      .prepare(
+        "INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)",
+      )
+      .run([JSON.stringify(state)]),
+  );
+  const count = () =>
+    x.read(
+      (r) => r.prepare("SELECT stream FROM cursors WHERE account_id = 'aut:primary/missed'").all([]).length,
+    );
   assert.equal(count(), 2);
   await x.route('DELETE /accounts/{id}', { params: { id: account } });
   await assert.rejects(x.soon(x.slackPort.unread.read(run, idOf(state))));

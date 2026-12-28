@@ -80,7 +80,9 @@ export async function newsOf(
     cursor = next;
   }
   const times = raw.flatMap((m) => [textIn(m, 'ts'), textIn(m, 'latest_reply')].filter(isTs));
-  const upto = untilTs ?? times.filter((ts) => ceiling === null || compareTs(ts, ceiling) <= 0).reduce(newestOf, afterTs);
+  const upto =
+    untilTs ??
+    times.filter((ts) => ceiling === null || compareTs(ts, ceiling) <= 0).reduce(newestOf, afterTs);
   const threadsFrom = isWhole || compareTs(back, floor) <= 0 ? null : back;
   // The last one that was read is told again with the rest that lies before it, so it counts there alone.
   const from = isWhole || compareTs(back, afterTs) <= 0 ? afterTs : back;
@@ -106,7 +108,11 @@ export async function newsOf(
   const threads = new Map<string, Read[]>();
   for (const { ts, all } of began) {
     const news = all.filter((x) => x.ts !== ts && isNew(x.ts));
-    if (news.length > 0 || isNew(ts)) threads.set(ts, all.filter((x) => compareTs(x.ts, end) <= 0));
+    if (news.length > 0 || isNew(ts))
+      threads.set(
+        ts,
+        all.filter((x) => compareTs(x.ts, end) <= 0),
+      );
     for (const x of news) found.set(x.ts, x);
   }
   return {

@@ -50,7 +50,9 @@ test('slack.same_people: a conversation that is archived after the yes gets no p
   await d.waited(UNDO_MS + 500);
   await until('the owner is told', () => x.notices('slack_audience_changed').length === 1);
   assert.match(x.notices('slack_audience_changed')[0] ?? '', /It is archived now\./);
-  const [notice] = d.rows("SELECT labels FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'slack_audience_changed'");
+  const [notice] = d.rows(
+    "SELECT labels FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'slack_audience_changed'",
+  );
   assert.equal((JSON.parse(String(notice?.['labels'])) as JsonObject)['untrusted'], true);
   await until('it is the owner’s again', () => x.now(s).state === 'open');
   // Another yes does not help, and the card says that it cannot go.
@@ -156,7 +158,7 @@ test('slack.plain_post: the escaped text fits one post and the words stay litera
   const x = await slackDaemon(t);
   await x.mayPost();
   const s = await x.draft('C0TEAM');
-  const target = s.target as unknown as import('@xinu/proto').SendTarget;
+  const target = s.target;
   const sender = x.d.host.port('slack').sender;
   const encode = (text: string) => new TextEncoder().encode(text);
   assert.equal(await sender.canSend(target, encode('&'.repeat(801))), 'too_large');
@@ -171,8 +173,11 @@ test('slack.partial_post: a split or truncated response remains unconfirmed and 
   await x.mayPost();
   const { api } = x.d.host.port('slack').connector;
   const post = api.post.bind(api);
-  for (const warning of [{warning: 'message_truncated'}, {split_message_timestamps:['1.000001','1.000002']}]) {
-    api.post = async (...args) => ({ ...await post(...args), ...warning });
+  for (const warning of [
+    { warning: 'message_truncated' },
+    { split_message_timestamps: ['1.000001', '1.000002'] },
+  ]) {
+    api.post = async (...args) => ({ ...(await post(...args)), ...warning });
     const s = await x.draft('C0TEAM');
     const answer = await x.send(s);
     const row = x.d.rows('SELECT state FROM actions WHERE id = ?', answer.actionId)[0];

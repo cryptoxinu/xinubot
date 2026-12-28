@@ -161,9 +161,8 @@ test('slack.long_thread: the whole daemon drafts an answer to a long thread from
   assert.equal(s.text, 'The key is at the front desk.');
   const written = d.script.seen.map((seen) => JSON.stringify(seen)).filter((text) => text.includes('BRIEF '));
   assert.ok(
-    written.some(
-      (text) =>
-        /Where is the key kept\?[\s\S]*messages are left out here[\s\S]*So nobody knows\?/.test(text),
+    written.some((text) =>
+      /Where is the key kept\?[\s\S]*messages are left out here[\s\S]*So nobody knows\?/.test(text),
     ),
     'the writer had both ends of the thread',
   );

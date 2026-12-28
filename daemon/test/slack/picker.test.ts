@@ -60,14 +60,14 @@ test('slack.picker_limit: a cut list says so and a member can still close a conv
   const path = `/accounts?choices=${account}`;
   const list = await d.phone.call('GET', path);
   assert.equal(list['choicesIncomplete'], true);
-  const found = await d.phone.call('GET', `${path}&conversation=C82000`) as unknown as AccountsAnswer;
+  const found = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
   const [choice] = found.choices ?? [];
   assert.equal(choice?.id, 'C82000');
   const items = [{ kind: 'thing_setting', key: choice.setting ?? '', value: 'none' }];
   const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(d.phone, items);
   const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
-  const updated = await d.phone.call('GET', `${path}&conversation=C82000`) as unknown as AccountsAnswer;
+  const updated = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
   assert.equal(updated.choices?.[0]?.access, 'none');
   const other = await d.phone.call('GET', `${path}&conversation=C0ELSE`);
   assert.deepEqual(other['choices'], []);

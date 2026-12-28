@@ -37,12 +37,18 @@ test('slack.oldest_read: Health says within which time every conversation was re
   assert.deepEqual(rows(), [
     {
       ...{ component: `reading/${account}`, state: 'ok', title: 'New messages in Slack' },
-      detail: 'Watched conversations were checked within the last minute. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
+      detail:
+        'Watched conversations were checked within the last minute. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
     },
   ]);
   // Of two that wait, the one that is further behind counts.
   watch('two', { looked: { C0TEAM: now, C0PLAN: now - 12 * MINUTE } });
-  assert.deepEqual(said(), [['ok', 'Watched conversations were checked within the last 12 minutes. Replies in older threads can be late, and those in threads over 14 days old do not start work.']]);
+  assert.deepEqual(said(), [
+    [
+      'ok',
+      'Watched conversations were checked within the last 12 minutes. Replies in older threads can be late, and those in threads over 14 days old do not start work.',
+    ],
+  ]);
   watch('three', { looked: { C0TEAM: now - 3 * HOUR } });
   assert.deepEqual(said(), [
     [
@@ -70,10 +76,16 @@ test('slack.offline: repeated failed looks have a Health row even before the fir
   x.may(account, 'starts_work', true);
   putDigestAutomation(x, 'waiting');
   const now = x.clock.now();
-  x.tx((tx) => putWatched(tx, {
-    ...{ bot: 'primary', slug: 'waiting', member: 0, source: 'message:slack', accountId: account },
-    ...{ arming: 'a', state: JSON.stringify({ armed: now }), nextAt: now, failures: 3 },
-  }, now));
+  x.tx((tx) =>
+    putWatched(
+      tx,
+      {
+        ...{ bot: 'primary', slug: 'waiting', member: 0, source: 'message:slack', accountId: account },
+        ...{ arming: 'a', state: JSON.stringify({ armed: now }), nextAt: now, failures: 3 },
+      },
+      now,
+    ),
+  );
   const [row] = x.read((r) => readingHealth(r, now));
   assert.equal(row?.state, 'degraded');
   assert.match(row.detail ?? '', /could not check/i);

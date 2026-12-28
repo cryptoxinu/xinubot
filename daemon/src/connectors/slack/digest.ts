@@ -131,7 +131,7 @@ export class SlackUnread {
       incomplete = !isWhole && channels === null;
       if (!isWhole && channels !== null) {
         const missing = channels.filter((id) => !all.some((x) => x.id === id));
-        all.push(...await this.#p.slack.byId(c, a, missing));
+        all.push(...(await this.#p.slack.byId(c, a, missing)));
       }
       // Whatever is not reached this time keeps its place. The owner has left what a whole list does not name.
       const there = new Set(all.map((x) => x.id));
@@ -139,8 +139,11 @@ export class SlackUnread {
       made = {};
       ranges = Object.fromEntries(Object.entries(before?.ranges ?? {}).filter(stays));
       // What no card has said yet is said by the next one.
-      olderThreads = Object.fromEntries(Object.entries(before?.isNews ? {} : before?.olderThreads ?? {})
-        .filter(stays).map(([id, item]) => [id, { before: item.before }]));
+      olderThreads = Object.fromEntries(
+        Object.entries(before?.isNews ? {} : (before?.olderThreads ?? {}))
+          .filter(stays)
+          .map(([id, item]) => [id, { before: item.before }]),
+      );
       starts = Object.fromEntries(Object.entries(before?.starts ?? {}).filter(stays));
       lookedAt = Object.fromEntries(Object.entries(before?.lookedAt ?? {}).filter(stays));
       const readable = this.#readable(a, all, channels, lookedAt);
@@ -220,10 +223,16 @@ export class SlackUnread {
       if (!incomplete && skipped === 0 && unreadable.length === 0) return quiet;
       const items = restOf(state, built.digest, built.cut, limitsOf(state, built.digest, names));
       const gaps = Object.values(ranges).flatMap((x) => x.gaps.map(timesOf));
-      const body = { title: 'Slack could only be checked in part', range: { from: atOf(first), to: i.now, gaps }, leftOut: 0, items };
+      const body = {
+        title: 'Slack could only be checked in part',
+        range: { from: atOf(first), to: i.now, gaps },
+        leftOut: 0,
+        items,
+      };
       return {
-        ...quiet, card: {kind:'digest', body},
-        labels: {spaces: [space], private: true, untrusted: true, privateSources: [a.id]},
+        ...quiet,
+        card: { kind: 'digest', body },
+        labels: { spaces: [space], private: true, untrusted: true, privateSources: [a.id] },
       };
     }
     state.isNews = true;
@@ -294,21 +303,28 @@ export class SlackUnread {
   }
   async #madeOf(state: State): Promise<Made> {
     const { slack, store } = this.#p;
-    const current = () => store().readTx((r) => {
-      const a = slackRow(r, state.account);
-      if (a.paused || a.state !== 'ok') throw new XinuError('paused', 'the Slack account is paused or unavailable');
-      if (state.signIn !== undefined && signInOf(r, a) !== state.signIn)
-        throw new XinuError('superseded', 'the Slack account changed since the check');
-      const closed = new Set(Object.keys(state.made).filter((id) =>
-        accessOf(r, a, id) === 'none' || (configOf(a).reopened?.[id] ?? 0) > state.at));
-      return {a, closed};
-    });
-    const {a, closed} = current();
+    const current = () =>
+      store().readTx((r) => {
+        const a = slackRow(r, state.account);
+        if (a.paused || a.state !== 'ok')
+          throw new XinuError('paused', 'the Slack account is paused or unavailable');
+        if (state.signIn !== undefined && signInOf(r, a) !== state.signIn)
+          throw new XinuError('superseded', 'the Slack account changed since the check');
+        const closed = new Set(
+          Object.keys(state.made).filter(
+            (id) => accessOf(r, a, id) === 'none' || (configOf(a).reopened?.[id] ?? 0) > state.at,
+          ),
+        );
+        return { a, closed };
+      });
+    const { a, closed } = current();
     const there = this.#kept.get(state.id)?.made;
     if (there !== undefined) {
       if (closed.size === 0) return there;
       const visible = (thread: Ranked) => !closed.has(thread.channelId);
-      const omittedBy = Object.fromEntries(Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)));
+      const omittedBy = Object.fromEntries(
+        Object.entries(there.cut.omittedBy).filter(([id]) => !closed.has(id)),
+      );
       const cut = {
         given: there.cut.given.filter(visible),
         written: there.cut.written.filter(visible),
@@ -316,7 +332,11 @@ export class SlackUnread {
         omitted: Object.values(omittedBy).reduce((sum, n) => sum + n, 0),
       };
       const names = new Map([...there.names].filter(([id]) => !closed.has(id)));
-      const made = fromCut({...state, unreadable: [...new Set([...state.unreadable, ...closed])]}, cut, names);
+      const made = fromCut(
+        { ...state, unreadable: [...new Set([...state.unreadable, ...closed])] },
+        cut,
+        names,
+      );
       this.#keep(state, made);
       return made;
     }
@@ -337,9 +357,13 @@ export class SlackUnread {
       return all;
     });
     const blocked = current().closed;
-    const visible = looked.filter(({of}) => !blocked.has(of.id));
-    const names = new Map(visible.map(({of}) => [of.id, of.name]));
-    const made = build({...state, unreadable: [...new Set([...state.unreadable, ...blocked])]}, visible, names);
+    const visible = looked.filter(({ of }) => !blocked.has(of.id));
+    const names = new Map(visible.map(({ of }) => [of.id, of.name]));
+    const made = build(
+      { ...state, unreadable: [...new Set([...state.unreadable, ...blocked])] },
+      visible,
+      names,
+    );
     this.#keep(state, made);
     return made;
   }
@@ -416,12 +440,15 @@ function rangeOf(state: State, given: { from: number; to: number }): { from: num
 /** Whatever this digest does not speak of, in words of ours. Replies in old threads always belong to it: nothing tells of them. */
 function limitsOf(state: State, digest: SlackDigest, names: ReadonlyMap<string, string>): string[] {
   const { unreadable } = digest;
-  const named = unreadable.slice(0, MOST_NAMED).map((id) => names.get(id) ?? id).join(', ');
+  const named = unreadable
+    .slice(0, MOST_NAMED)
+    .map((id) => names.get(id) ?? id)
+    .join(', ');
   const more = unreadable.length - MOST_NAMED;
   const older = Object.entries(state.olderThreads ?? {});
   const cutOff = older
     .slice(0, MOST_NAMED)
-    .map(([id, {before}]) => `${names.get(id) ?? id} (threads that began before ${dayOf(before)})`)
+    .map(([id, { before }]) => `${names.get(id) ?? id} (threads that began before ${dayOf(before)})`)
     .join(', ');
   return [
     'Not read: replies in threads older than 14 days.',

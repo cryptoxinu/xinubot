@@ -43,12 +43,22 @@ export function readingHealth(r: Reader, now: number): HealthComponent[] {
   });
   return rows.map(({ a, at }) => {
     const isLate = now - at > LATE_MS;
-    const read = unavailable.has(a.id) ? 'Slack could not check some watched conversations. It will try again.' : `Watched conversations were checked within ${within(now - at)}.`;
-    const limits = 'Replies in older threads can be late, and those in threads over 14 days old do not start work.';
+    const read = unavailable.has(a.id)
+      ? 'Slack could not check some watched conversations. It will try again.'
+      : `Watched conversations were checked within ${within(now - at)}.`;
+    const limits =
+      'Replies in older threads can be late, and those in threads over 14 days old do not start work.';
     return {
-      ...{ component: `reading/${a.id}`, state: isLate || unavailable.has(a.id) || incomplete.has(a.id) ? 'degraded' : 'ok' },
+      ...{
+        component: `reading/${a.id}`,
+        state: isLate || unavailable.has(a.id) || incomplete.has(a.id) ? 'degraded' : 'ok',
+      },
       title: `New messages in ${nameOf(a)}${rows.length === 1 ? '' : `, ${a.label}`}`,
-      detail: [isLate ? `${read} A new message may start its work late.` : read, limits, ...(incomplete.has(a.id) ? [LIST_LIMIT] : [])].join(' '),
+      detail: [
+        isLate ? `${read} A new message may start its work late.` : read,
+        limits,
+        ...(incomplete.has(a.id) ? [LIST_LIMIT] : []),
+      ].join(' '),
     };
   });
 }

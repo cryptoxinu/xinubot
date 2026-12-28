@@ -347,8 +347,10 @@ test('slack.names: a busy directory never blocks reading and the next look fills
 
 test('slack.catch_up: a burst continues from the unread range, without replay or dropping later messages', async (t) => {
   const { x, account, w } = await ready(t);
-  const keys = Array.from({length: 1500}, (_,n) =>
-    `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, `Message ${n}`).ts}`);
+  const keys = Array.from(
+    { length: 1500 },
+    (_, n) => `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, `Message ${n}`).ts}`,
+  );
   await w.look();
   keys.push(`slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, 'Later').ts}`);
   await w.look();

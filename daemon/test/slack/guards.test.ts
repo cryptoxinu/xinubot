@@ -19,7 +19,7 @@ async function ready(t: TestContext) {
   await x.soon(x.finish(account, x.auth.slack.consent(url, { as: sam })));
   const { sender, targets } = x.slackPort;
   const voice = { id: account, kind: 'slack', label: 'Acorn' };
-  const target = await x.soon(targets.build(voice, [{ handle: room }] as never)) as unknown as JsonObject;
+  const target = (await x.soon(targets.build(voice, [{ handle: room }] as never))) as unknown as JsonObject;
   const { space, binding } = x.account(account);
   const change = (access: 'write' | 'read' | 'none') =>
     x.tx((tx) => setAccess(tx, x.clock, account, room, access));
@@ -84,7 +84,13 @@ test('slack.last_binding: a different account cannot read back or post an earlie
 test('slack.restored: the right to write from the earlier installation does not carry over', async (t) => {
   const { x, account } = await ready(t);
   const row = x.account(account);
-  assert.equal(x.read((r) => accessOf(r, row, room)), 'write');
+  assert.equal(
+    x.read((r) => accessOf(r, row, room)),
+    'write',
+  );
   (x.f.store ?? assert.fail('store missing')).bumpEpoch('restore', 7);
-  assert.equal(x.read((r) => accessOf(r, row, room)), 'read');
+  assert.equal(
+    x.read((r) => accessOf(r, row, room)),
+    'read',
+  );
 });

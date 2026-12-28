@@ -97,7 +97,8 @@ export class SlackSender implements Sender {
     }
     const { members } = now.audience;
     const wire = outgoing(text, (id) => (members.includes(id) ? now.people.get(id)?.name : undefined));
-    if (wire.length > MOST_CHARS) throw new XinuError('too_large', 'the escaped message exceeds 4,000 characters');
+    if (wire.length > MOST_CHARS)
+      throw new XinuError('too_large', 'the escaped message exceeds 4,000 characters');
     return {
       channel: target.conversation,
       text: wire,
@@ -117,12 +118,21 @@ export class SlackSender implements Sender {
       const said = await this.#p.slack.api.post(c, row.id, 'chat.postMessage', { ...body, ...more }, mayGo);
       const warnings = objectIn(said, 'response_metadata')?.['warnings'];
       const split = said['split_message_timestamps'];
-      if (said['warning'] === 'message_truncated' || (Array.isArray(warnings) && warnings.includes('message_truncated')) ||
-        (Array.isArray(split) && split.length > 0)) {
+      if (
+        said['warning'] === 'message_truncated' ||
+        (Array.isArray(warnings) && warnings.includes('message_truncated')) ||
+        (Array.isArray(split) && split.length > 0)
+      ) {
         // A mark on one fragment cannot later confirm the approved message.
-        this.#p.store().tx((t) => t.prepare(
-          "INSERT OR IGNORE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, '1', ?)",
-        ).run([row.id, `slack.partial.${mark}`, this.#p.clock.now()]));
+        this.#p
+          .store()
+          .tx((t) =>
+            t
+              .prepare(
+                "INSERT OR IGNORE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, '1', ?)",
+              )
+              .run([row.id, `slack.partial.${mark}`, this.#p.clock.now()]),
+          );
         throw new XinuError('provider_error', 'Slack split or shortened the message. Check it in Slack.');
       }
       const ts = textIn(said, 'ts');
@@ -148,9 +158,17 @@ export class SlackSender implements Sender {
     if (this.#p.store().readTx((r) => isStopped(r, row.id))) return null;
     const target = a.target as unknown as SlackTarget;
     const mark = markOf(a.idempotencyKey);
-    if (this.#p.store().readTx((r) => r.prepare(
-      'SELECT 1 FROM cursors WHERE account_id = ? AND stream = ?',
-    ).get([row.id, `slack.partial.${mark}`]) !== undefined)) return null;
+    if (
+      this.#p
+        .store()
+        .readTx(
+          (r) =>
+            r
+              .prepare('SELECT 1 FROM cursors WHERE account_id = ? AND stream = ?')
+              .get([row.id, `slack.partial.${mark}`]) !== undefined,
+        )
+    )
+      return null;
     const owner = configOf(row).ownerUserId ?? '';
     const found = await this.#p.connections().use(
       ...([row.id, row.space] as const),
@@ -189,7 +207,8 @@ export class SlackSender implements Sender {
     if (target.attachments.length > 0) return 'unsupported';
     if (access === 'none') return 'no_right';
     if (!mayWrite(row)) return 'out_of_scope';
-    if (text !== undefined && outgoing(new TextDecoder().decode(text), () => undefined).length > MOST_CHARS) return 'too_large';
+    if (text !== undefined && outgoing(new TextDecoder().decode(text), () => undefined).length > MOST_CHARS)
+      return 'too_large';
     try {
       const of = await this.#p.slack.at(row, (c) => this.#p.slack.conversation(c, row, target.conversation));
       // Nothing is looked at after this refusal, so the owner is told here that it was archived since the draft.

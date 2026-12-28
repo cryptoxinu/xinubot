@@ -95,7 +95,9 @@ export function slackModule(o: {
 
       const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
       registerGuide(slackGuide([...READ_SCOPES, ...WRITE_SCOPES]));
-      registerConnection(slackDescriptor({ clock, slack, mask, waited, forget: unread.forget, ask: () => connections().ask }));
+      registerConnection(
+        slackDescriptor({ clock, slack, mask, waited, forget: unread.forget, ask: () => connections().ask }),
+      );
       registerSlackSettings({ clock, waited });
 
       registerGate(UNREAD_GATE, unread.gate, { isTold: unread.isTold });

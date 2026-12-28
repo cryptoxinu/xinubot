@@ -225,7 +225,10 @@ export interface ConnectionDescriptor {
   forget?(a: Account): Promise<void>;
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
-  choices?(a: Account, conversation?: string): Promise<ConnectionChoice[] | { choices: ConnectionChoice[]; incomplete: boolean }>;
+  choices?(
+    a: Account,
+    conversation?: string,
+  ): Promise<ConnectionChoice[] | { choices: ConnectionChoice[]; incomplete: boolean }>;
   /** Its choices are conversations, and the owner signs for each what bots may do there. */
   hasConversations?: true;
   removeBy?: string;
