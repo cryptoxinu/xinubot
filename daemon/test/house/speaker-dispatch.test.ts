@@ -23,11 +23,15 @@ async function rooms(t: TestContext) {
   await until('all three rooms are here', () => now(d).parts.length === 3);
 
   // ByNear has queued the request. Let the phone change the mark before the process writes its line.
-  const ask = Nears.prototype.ask;
-  const gate: { before?: (action: string) => Promise<void> } = {};
+  const ask = Object.getOwnPropertyDescriptor(Nears.prototype, 'ask')?.value as Nears['ask'];
+  const gate: { before?: (action: string) => Promise<void>; again?: string } = {};
   t.mock.method(Nears.prototype, 'ask', async function (this: Nears, key: string, aim: Aim, q: Asked) {
     const soap = q.headers.find(([name]) => name === 'soapaction')?.[1];
     const action = /#(\w+)"$/.exec(soap ?? '')?.[1];
+    if (action !== undefined && action === gate.again) {
+      delete gate.again;
+      return 'again' as const;
+    }
     if (action !== undefined) await gate.before?.(action);
     return ask.call(this, key, aim, q);
   });
@@ -46,6 +50,7 @@ for (const [value, action] of [
   ['paused', 'Pause'],
   ['next', 'Next'],
   ['radio', 'SetAVTransportURI'],
+  ['alone', 'BecomeCoordinatorOfStandaloneGroup'],
 ] as const)
   test(`daemon.speaker_dispatch: excluding a follower stops a queued ${action}`, async (t) => {
     const { kitchen, hall, gate, exclude, tap } = await rooms(t);
@@ -72,9 +77,10 @@ for (const [value, action] of [
     assert.equal(kitchen.volume, 17);
   });
 
-test('daemon.speaker_dispatch: a mark outside the group leaves its queued Next alone', async (t) => {
+test('daemon.speaker_dispatch: a mark outside the group allows Next after a fresh lookup', async (t) => {
   const { kitchen, study, gate, exclude, tap } = await rooms(t);
   let changed = false;
+  gate.again = 'Next';
   gate.before = async (action) => {
     if (action !== 'Next') return;
     await exclude(study);
@@ -84,4 +90,29 @@ test('daemon.speaker_dispatch: a mark outside the group leaves its queued Next a
   assert.ok(changed);
   assert.deepEqual(kitchen.asked.filter((a) => a === 'Next'), ['Next']);
   assert.equal(kitchen.at, 1);
+});
+
+test('daemon.speaker_dispatch: a queued join still checks the room being left', async (t) => {
+  const { kitchen, hall, study, gate, exclude, tap } = await rooms(t);
+  gate.before = async (action) => {
+    if (action === 'SetAVTransportURI') await exclude(hall);
+  };
+  const answer = await tap({ with: study.ref });
+  assert.deepEqual(kitchen.asked.filter((a) => a.startsWith('SetAVTransportURI')), []);
+  assert.equal(answer?.result, 'refused');
+  assert.match(answer.words ?? '', /Not mine/);
+});
+
+test('daemon.speaker_dispatch: a fresh lookup keeps the check and an earlier reduction', async (t) => {
+  const { kitchen, hall, gate, exclude, tap } = await rooms(t);
+  kitchen.volume = 80;
+  gate.again = 'Play';
+  gate.before = async (action) => {
+    if (action === 'Play') await exclude(hall);
+  };
+  const answer = await tap('playing');
+  assert.deepEqual(kitchen.asked.filter((a) => a === 'Play' || a.startsWith('SetVolume')), ['SetVolume 50']);
+  assert.equal(answer?.result, 'failed');
+  assert.match(answer.words ?? '', /Not mine/);
+  assert.match(answer.words ?? '', /turned down Kitchen/);
 });
