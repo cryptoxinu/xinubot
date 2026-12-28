@@ -126,6 +126,8 @@ export const modules = (o: {
   forms?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
+  /** Only a test gives it: the real way to call, whatever the switch in `calls/open.ts` says, and where it comes in. */
+  calls?: { port: number };
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
   github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -218,6 +220,7 @@ export const modules = (o: {
             module: callsModule({
               ...(o.phone === undefined ? {} : { phone: o.phone }),
               port: callsBeside(o.address),
+              ...(o.calls === undefined ? {} : { isOpen: true, port: o.calls.port }),
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
             whenPaused: true as const,

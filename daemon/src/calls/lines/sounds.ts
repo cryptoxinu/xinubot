@@ -29,10 +29,10 @@ export class LineSounds {
   enters(wire: Wire): void {
     const { clock } = this.#p;
     const [hears, sounds] = [this.#speaks.hears(), this.#speaks.sound()];
-    const on = {
-      sound: (_pcm: Uint8Array): void => undefined,
-      mark: (_name: string): void => undefined,
-      key: (): void => undefined,
+    const on: { sound(pcm: Uint8Array): void; mark(name: string): void; key(): void } = {
+      sound: () => undefined,
+      mark: () => undefined,
+      key: () => undefined,
     };
     const enders: (() => void)[] = [];
     let call: string | null = null;

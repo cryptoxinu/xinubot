@@ -270,7 +270,7 @@ export class Exchange implements Phone {
       },
       news: async (id, after, signal) => (await this.#roomBy(id)?.news(after, signal)) ?? [],
       say: async (id, words) => this.#known(id).room.say(words),
-      hush: async (id) => this.#known(id).room.hush(),
+      hush: (id) => Promise.try(() => this.#known(id).room.hush()),
       press: async (id, { key, keys }) => {
         this.#known(id);
         await this.#lend((l) => carrier.press(l, id, { command: key, keys }));
@@ -283,7 +283,7 @@ export class Exchange implements Phone {
         room.ownerLeaves();
         if (owner !== null) await this.#hangUp(owner);
       },
-      sound: async (id) => this.#known(id).room.sound(),
+      sound: (id) => Promise.try(() => this.#known(id).room.sound()),
       ringing: (signal) => this.#rings(signal),
       take: (id, order) => this.#take(id, order),
       sendCode: (o) => this.#sendCode(o),

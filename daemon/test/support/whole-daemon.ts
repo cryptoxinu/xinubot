@@ -204,6 +204,8 @@ export async function wholeDaemon(
     forms?: true;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
+    /** Calls through the adapters of the build, whatever its switch says, and the port at which they are reached. */
+    calls?: { port: number };
     /** GitHub may start work, whatever the switch of the build says. */
     github?: true;
     importer?: true;
@@ -387,6 +389,7 @@ export async function wholeDaemon(
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.phone === undefined ? {} : { phone: o.phone }),
+          ...(o.calls === undefined ? {} : { calls: o.calls }),
           ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),

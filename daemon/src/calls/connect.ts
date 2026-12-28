@@ -59,10 +59,11 @@ export function lineConnection(clock: Clock, carrier: Carrier): ConnectionDescri
     note: 'Give the application at Telnyx your own address from outside, with /v1/phone/events behind it, and your number that application. Nothing is called before you sign for it under Calls.',
     removeBy: 'delete the API key in the Telnyx portal. The number costs money until you give it back there.',
     granted: (_a, _c, _scopes, use) => Promise.resolve(use === 'read' ? 'yes' : 'no'),
-    async identity(_a, c) {
-      const { publicKey } = entriesOf((name) => c.entry(name)) ?? missing();
-      return { service: carrier.id, principal: publicKey, shown: carrier.name };
-    },
+    identity: (_a, c) =>
+      Promise.try(() => {
+        const { publicKey } = entriesOf((name) => c.entry(name)) ?? missing();
+        return { service: carrier.id, principal: publicKey, shown: carrier.name };
+      }),
     async proof(a, c) {
       const { publicKey, outside } = entriesOf((name) => c.entry(name)) ?? missing();
       const numbers = await look(c);

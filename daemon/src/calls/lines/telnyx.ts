@@ -76,7 +76,7 @@ export function telnyx(http: Pick<Http, 'ask'>): Carrier {
   return {
     ...{ id: 'telnyx', name: 'Telnyx', model: 'call-control', keepsTime: true },
     rules:
-      'Telnyx forbids calls with a made voice that lead anybody to believe a person is speaking. It can close the account, and the number goes with it.',
+      'Telnyx forbids calls in which a made voice leads anybody to believe that a person is speaking, and it can close the account for that and take the number back.',
 
     async facts(l) {
       const { status, all } = await ask(l, 'GET', `${NUMBERS}?page[size]=50&filter[status]=active`);

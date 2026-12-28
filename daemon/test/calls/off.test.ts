@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CALL_MANIFEST, PRESENT } from '../../src/access/rows.ts';
+import { callsModule } from '../../src/calls/module.ts';
 import { CALLS } from '../../src/calls/open.ts';
+import { offered } from '../../src/connections/registry.ts';
 import { finds, says } from '../kept/talk.ts';
 import { HostMemory } from '../support/host-memory.ts';
+import { freePort } from '../support/program.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { ORDER, dialled, office, wish } from './support/office.ts';
 
@@ -41,16 +44,21 @@ test('call.switch: each operation of the tool has its row, which stands on the s
   assert.ok(rows.every((what) => said.includes(`"${what.replace('call.', 'calls.')}"`) === CALLS.open));
 });
 
-test('call.no_adapter: only the type of a line stands in the product, and nothing there makes one', () => {
-  const files = readdirSync(SOURCE, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
-  assert.ok(files.length > 500);
-  const makes = files.filter((f) =>
-    /\b(?:implements|satisfies) (?:PhoneLine|PhoneVoice|Phone)\b|: (?:PhoneLine|PhoneVoice) = |sendCode\s*[:(]\s*(?:async|\()/.test(
-      readFileSync(join(SOURCE, f), 'utf8'),
-    ),
+test('call.no_way: while the switch is off nobody is offered a phone service or a voice, and no door of theirs is open', async (t) => {
+  assert.equal(CALLS.open, false);
+  const port = await freePort();
+  const d = await wholeDaemon(t, [], { swap: (m) => (m.name === 'calls' ? callsModule({ port }) : m) });
+  for (const name of ['calls', 'connections']) assert.equal(await d.host.need(name), 'ready');
+  const names = offered().map((x) => x.id);
+  assert.ok(names.length > 5);
+  assert.deepEqual(
+    names.filter((x) => x === 'telnyx' || x.startsWith('call_voice_')),
+    [],
   );
-  assert.deepEqual(makes, []);
-  assert.doesNotMatch(readFileSync(join(SOURCE, 'main.ts'), 'utf8'), /\bphone\s*:/);
+  await assert.rejects(d.phone.change('POST', '/accounts', { service: 'telnyx', space: 'personal' }));
+  await assert.rejects(fetch(`http://127.0.0.1:${String(port)}/v1/phone/events`, { method: 'POST' }));
+  // The switch is the one place that lets them: the program itself gives no line of its own.
+  assert.doesNotMatch(readFileSync(join(SOURCE, 'main.ts'), 'utf8'), /\b(?:phone|calls)\s*:/);
 });
 
 test('call.off_kept: without a line a sheet of before can be closed, and its signature dials nothing', async (t) => {

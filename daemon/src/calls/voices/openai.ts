@@ -76,9 +76,10 @@ export function openai(open: OpenWire): VoiceMaker {
       wire.onClose(() => o.lost());
       wire.onMessage((text) => {
         const m = parsed(text);
+        const { delta } = m;
         const id = String(m['item_id']);
         if (m['type'] === 'conversation.item.input_audio_transcription.delta') {
-          known.set(id, `${known.get(id) ?? ''}${String(m['delta'] ?? '')}`);
+          known.set(id, `${known.get(id) ?? ''}${typeof delta === 'string' ? delta : ''}`);
           const now = (known.get(id) ?? '').trim();
           if (now !== '') o.heard(now, false);
         } else if (m['type'] === 'conversation.item.input_audio_transcription.completed') {

@@ -39,9 +39,13 @@ export class SoundApp {
     if (this.#ws.readyState === WebSocket.OPEN) this.#ws.send(JSON.stringify(m));
   }
   /** The owner says this into the app. */
-  speaks(words: string): void {
+  speaks(words: string | Buffer): void {
     this.#n += 1;
-    this.says({ kind: 'sound', n: this.#n, data: Buffer.from(words).toString('base64') });
+    this.says({
+      kind: 'sound',
+      n: this.#n,
+      data: (typeof words === 'string' ? Buffer.from(words) : words).toString('base64'),
+    });
   }
   get isOn(): boolean {
     return this.told.findLast((m) => m.kind === 'owner')?.speaks === true;

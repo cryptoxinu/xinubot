@@ -174,7 +174,7 @@ export class Room {
   }
   #tell(news: News): void {
     this.#n += 1;
-    this.#news.push({ n: this.#n, at: this.#p.clock.now(), ...news } as LineNews);
+    this.#news.push({ n: this.#n, at: this.#p.clock.now(), ...news });
     if (this.#news.length > NEWS_KEPT) this.#news.shift();
     for (const go of [...this.#waiters]) go();
   }
