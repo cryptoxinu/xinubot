@@ -47,8 +47,8 @@ enum NearSandbox {
     (allow system-socket)
     ; Of IPv4 alone: with IPv6 open too, the mapped addresses of this Mac get past the refusal. A rule with "local" in it
     ; would refuse the device as well.
-    ; This Mac is left out of the permission itself, and refused once more below.
-    (allow network-outbound (require-all (remote tcp4 "*:@PORT@") (require-not (remote tcp4 "localhost:*"))))
+    ; This Mac is asked about first: once the port fits, the system takes "localhost" for false.
+    (allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:@PORT@")))
     (deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
     """
 }

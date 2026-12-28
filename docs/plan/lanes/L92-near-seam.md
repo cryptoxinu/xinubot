@@ -70,7 +70,7 @@ Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `P
   (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
-(allow network-outbound (require-all (remote tcp4 "*:PORT") (require-not (remote tcp4 "localhost:*"))))
+(allow network-outbound (require-all (require-not (remote tcp4 "localhost:*")) (remote tcp4 "*:PORT")))
 (deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
 ```
 
