@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { HouseCard } from '@xinu/proto';
+import type { HouseActAnswer, HouseCard } from '@xinu/proto';
 import { FakeHousehold } from '../../../fakes/house/index.ts';
 import { quietUntil } from '../../src/attention/quiet.ts';
 import type { Value } from '../../src/house/model.ts';
@@ -9,7 +9,7 @@ import { until } from '../support/model-lab.ts';
 import { chatHouse } from './support/chat.ts';
 import { prt } from './support/fake-house.ts';
 import { nearHere } from './support/near-here.ts';
-import { now, withHouse } from './support/with-daemon.ts';
+import { act, now, withHouse } from './support/with-daemon.ts';
 
 type First = 'alone' | 'paused';
 
@@ -18,7 +18,7 @@ test('daemon.house_speakers: Undo from the phone leaves a room that failed to se
   const sonos = new FakeHousehold();
   t.after(sonos.close);
   const kitchen = sonos.speaker('Kitchen', { volume: 40 });
-  const hall = sonos.speaker('Hall', { play: 'PLAYING' });
+  const hall = sonos.speaker('Hall');
   for (const speaker of [kitchen, hall]) home.others.add(await sonos.on(speaker));
   const house = d.host.port('house');
   await house.find();
@@ -30,13 +30,17 @@ test('daemon.house_speakers: Undo from the phone leaves a room that failed to se
   await d.phone.change('POST', '/house/pair', { candidate, proof: {} });
   await until('both speakers are in Rooms', () => now(d).parts.length === 2);
   const id = (name: string) => now(d).parts.find((p) => p.name.startsWith(name))?.id ?? assert.fail(name);
+  // The owner tries the account before a rule may use it.
+  const play = { part: id('Hall'), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
+  assert.equal((await act<HouseActAnswer>(d, play)).outcomes[0]?.result, 'confirmed');
   const threadId = await d.thread();
   const night = () => d.store.readTx((r) => quietUntil(r, d.host.clock.now())) !== null;
   for (let i = 0; i < 24 && !night(); i++) d.setClock(60 * 60_000);
   assert.ok(night());
   const targets = [{ part: id('Kitchen'), ability: 'media' as const, value: { with: id('Hall') } }];
   const started = d.store.tx((x) => d.host.port('houseTalk').do(x, { threadId }, targets, 'rule:night'));
-  assert.equal((await house.ended(started))[0]?.result, 'confirmed');
+  const [join] = await house.ended(started);
+  assert.equal(join?.result, 'confirmed', join?.words);
   assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
   const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
   const cardId = String(card?.['id']);
