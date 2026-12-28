@@ -77,11 +77,11 @@ import XinuVaultBox
       kind: .login, site: "https://shop.example",
       fields: [VaultGivenField(name: "password", value: "Trout77!x")], space: "personal")
     let elsewhere = try await workspace.secrets.add(given) { _ in "Again" }
-    #expect(elsewhere == VaultSaved(chip: nil, isUnseen: false))
+    #expect(elsewhere == VaultTypedIn(chip: nil, isUnseen: false))
     // The other device is gone, so nobody can be sent there.
     await daemon.turn { $0.room.losesSaved = true }
     let unseen = try await workspace.secrets.add(given) { _ in "Again" }
-    #expect(unseen == VaultSaved(chip: nil, isUnseen: true))
+    #expect(unseen == VaultTypedIn(chip: nil, isUnseen: true))
   }
 
   /// What a device left that was never the owner's goes without a signature, and only what was counted (R-691).
