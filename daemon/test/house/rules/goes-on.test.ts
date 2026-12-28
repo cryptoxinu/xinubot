@@ -118,6 +118,32 @@ test('house.rules.goes_on: a danger that began right before the server went down
   assert.deepEqual(l.acts(), ['act power "on"']);
 });
 
+test('house.rules.goes_on: a leak is heard again before the scheduler has missed the old start', async (t) => {
+  const { l, up } = await lab(t, 'leak');
+  const slug = await l.on('Danger', warns('leak'));
+  const { clock } = l.b;
+  const tell = () =>
+    l.b.tx((x) =>
+      l.b.port('house').acts.told(x, {
+        ...{ part: prt(SENSOR), ability: 'sensor', value: { leak: true }, at: clock.now(), source: 'told' },
+      }),
+    );
+  // Sleep before the scheduler's microtask, and hear the sensor first on waking.
+  tell();
+  const from = clock.now();
+  clock.set(HOUR);
+  up.known = { since: 0, away: { from, until: clock.now() } };
+  assert.deepEqual(
+    l.lab.all(slug).map((o) => o.state),
+    ['due'],
+  );
+  tell();
+  const starts = l.lab.all(slug).map((o) => o.dueAt);
+  await l.passes(MINUTE, 1_000);
+  assert.deepEqual(starts, [from, from + HOUR], 'the old start was too late to act');
+  assert.deepEqual(l.acts(), ['act power "on"']);
+});
+
 for (const [what, before, after] of [
   ['motion', false, true],
   ['contact', true, false],
