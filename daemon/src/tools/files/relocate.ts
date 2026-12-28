@@ -17,7 +17,6 @@ import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
 import { countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
 import type { Brought } from './outside.ts';
-import { isOffice, isPage, officeLoads, withoutOutward } from './outward.ts';
 import {
   type FileParts,
   asNamed,
@@ -25,16 +24,16 @@ import {
   folderClosed,
   holdOf,
   isFree,
+  isUnopened,
   knownAt,
   knownOf,
   nameOf,
   readable,
   requireOpen,
-  writable,
 } from './parts.ts';
 import { isBesideBuild } from './plain-document.ts';
-import { textOf } from './read.ts';
-import { temporaryFor } from './safe-write.ts';
+import { quieted } from './quiet.ts';
+import { replaceFile, temporaryFor } from './safe-write.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, requireSame, treeDigest } from './tree.ts';
 
@@ -48,7 +47,7 @@ export interface TrashArgs {
 
 /** The path of something that is to go from where it is; the folders that the owner opened stay, wherever they lie. */
 function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
-  const at = writable(p, input, ctx.runId);
+  const at = readable(p, input, ctx.runId);
   requireWhole(p, input, at, ctx);
   const opened = p.folders.list().filter((f) => isIn(f.path, at.real));
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp' || opened.some((f) => f.path === at.real))
@@ -74,11 +73,12 @@ function requireWhole(p: FileParts, input: string, at: Resolved, ctx: ToolContex
       `${input} holds a folder that is closed to you; take its parts one by one`,
     );
 }
-/** What is taken into the workspace: a copy, so reading is enough, and the first one stays (R-535). */
+/**
+ * What is taken into the workspace: a copy, so reading is enough, and the first one stays (R-535). Out of no opened folder
+ * it is asked about, as reading it there is.
+ */
 function takeable(p: FileParts, input: string, ctx: ToolContext): Resolved {
   const at = readable(p, input, ctx.runId);
-  if (!isFree(at))
-    throw new XinuError('policy_blocked', `${input} is in no folder that the owner has opened to you`);
   requireWhole(p, input, at, ctx);
   return at;
 }
@@ -93,10 +93,17 @@ export interface Move {
   isCopy: boolean;
   /** The strictest of what its files do at their new place. */
   starts: Starts | undefined;
+  /** What was kept from loading or running by itself before it goes out, and the files that nobody could look into. */
+  quiet: Quiet;
 }
+interface Quiet {
+  removed: number;
+  unread: string[];
+}
+const AS_IT_IS: Quiet = { removed: 0, unread: [] };
 
 export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<Move> {
-  const found = writable(p, args.to, ctx.runId);
+  const found = readable(p, args.to, ctx.runId);
   const isCopy =
     found.inWorkspace !== undefined && p.guard.resolve(args.from, ctx.runId).inWorkspace === undefined;
   const from = isCopy ? takeable(p, args.from, ctx) : movable(p, args.from, ctx);
@@ -113,8 +120,8 @@ export async function planMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
     throw new XinuError('invalid_argument', 'a folder cannot be moved into itself');
   const files = countInside(from.real);
   const isDelivery = from.inWorkspace !== undefined && to.inWorkspace === undefined;
-  if (isDelivery) await requireQuiet(p, from, ctx);
-  const m = { from, to, files, isCopy, starts: undefined, tree: await treeDigest(from.real) };
+  const quiet = isDelivery ? await makeQuiet(p, from, ctx) : AS_IT_IS;
+  const m = { from, to, files, isCopy, quiet, starts: undefined, tree: await treeDigest(from.real) };
   if (isCopy || to.inWorkspace !== undefined) return m;
   const starts = await startsIn(m, asNamed(args.to, to.real), isDelivery);
   // The words of a stranger, which somebody or something would run: that asks, whoever has read them (R-535).
@@ -184,14 +191,28 @@ const thingsUnder = (real: string): Thing[] => {
 /** The plain files among them, whose bytes are read. */
 const filesUnder = (real: string): string[] => thingsUnder(real).flatMap((x) => (x.isLink ? [] : [x.real]));
 
-/** What a stranger had a word in leaves the workspace only when it loads nothing from outside (S1). */
-async function requireQuiet(p: FileParts, from: Resolved, ctx: ToolContext): Promise<void> {
+/**
+ * What a stranger had a word in goes where the owner says, and loads nothing from outside when it is opened (S1). It is
+ * changed in the workspace, before anybody is asked, so that the owner signs for the bytes that they get.
+ */
+async function makeQuiet(p: FileParts, from: Resolved, ctx: ToolContext): Promise<Quiet> {
+  const quiet: Quiet = { removed: 0, unread: [] };
   for (const real of thingsUnder(from.real).flatMap(fileBehind)) {
-    const { data } = await readWhole(real);
     const at = p.guard.zoneOf(real, ctx.runId);
-    if (!knownOf(p, at, sha256(data), ctx.runId).labels.untrusted) continue;
-    refuseLoads(nameOf(at), data);
+    // What a link leads to outside of the workspace is not brought by this.
+    if (at.inWorkspace === undefined) continue;
+    const { data } = await readWhole(real);
+    const old = sha256(data);
+    const { labels, origin } = knownOf(p, at, old, ctx.runId);
+    if (!labels.untrusted) continue;
+    const next = quieted(real, data, { isOwn: origin === 'agent' });
+    if (next.isUnread === true) quiet.unread.push(nameOf(at));
+    if (next.removed === 0) continue;
+    quiet.removed += next.removed;
+    p.workspaces.note(ctx.runId, { relPath: at.inWorkspace, sha256: sha256(next.data), origin, labels });
+    await replaceFile(real, next.data, { old });
   }
+  return quiet;
 }
 /** The file itself, or the one that a link leads to. */
 const fileBehind = ({ real, isLink }: Thing): string[] =>
@@ -204,31 +225,19 @@ function endOf(path: string): string {
     return path === dirname(path) ? path : join(endOf(dirname(path)), basename(path));
   }
 }
-export function refuseLoads(name: string, data: Buffer): void {
-  const text = textOf(data);
-  if (isOffice(name) && officeLoads(data))
-    throw new XinuError(
-      'policy_blocked',
-      `${name} would load something from outside when it is opened. Make it again without linked pictures or templates`,
-    );
-  if (text !== null && isPage(name, text) && withoutOutward(text).removed > 0)
-    throw new XinuError(
-      'policy_blocked',
-      `${name} holds scripts or would load something from outside. Write it again with files_write, which takes that out`,
-    );
-}
-
-export const targetOfMove = (m: Move): JsonObject => ({
+const thingsMoved = (m: Move): JsonObject => ({
   ...{ from: m.from.real, to: m.to.real, tree: m.tree, files: m.files },
   folderIds: folderIdsOf([m.from, m.to]),
 });
+/** With what was taken out before the owner was asked. Once it is done, nothing is left of that to be found again. */
+export const targetOfMove = (m: Move): JsonObject => ({ ...thingsMoved(m), quieted: m.quiet.removed });
 export const folderIdsOf = (all: readonly Resolved[]): string[] => [
   ...new Set(all.flatMap((r) => r.folderId ?? [])),
 ];
 
 export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): Promise<ToolResult> {
   const m = await planMove(p, args, ctx);
-  if (!m.isCopy) requireAllowed(ctx, [m.from, m.to], targetOfMove(m));
+  if (!m.isCopy || !isFree(m.from)) requireAllowed(ctx, [m.from, m.to], thingsMoved(m));
   p.room();
   // The labels stand under the new names before the files do.
   if (m.to.inWorkspace !== undefined)
@@ -270,7 +279,8 @@ async function carryOut(
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
-    if (m.to.inWorkspace !== undefined || folderId === undefined) await act();
+    const isUndone = ![m.from, m.to].some(isUnopened);
+    if (m.to.inWorkspace !== undefined || folderId === undefined || !isUndone) await act();
     else await p.kept.place({ ...placingOf(m), runId: ctx.runId, folderId, tree: m.tree, madeFolders }, act);
   } catch (e) {
     const isHere = lstatSync(m.from.real, { throwIfNoEntry: false }) !== undefined;
@@ -282,9 +292,25 @@ async function carryOut(
   }
   return {
     origin: 'system',
-    content: facts({ from: nameOf(m.from), to: nameOf(m.to) }),
+    content: facts({ from: nameOf(m.from), to: nameOf(m.to), ...saysQuiet(m, ctx) }),
     receipt: { level: 'read_back', ref: { path: m.to.real }, at: ctx.clock.now() },
   };
+}
+
+function saysQuiet({ quiet }: Move, ctx: ToolContext): JsonObject {
+  const before = ctx.approved?.target['quieted'];
+  const removed = quiet.removed + (typeof before === 'number' ? before : 0);
+  const notes = [
+    ...(removed === 0
+      ? []
+      : [
+          'Pictures, templates or scripts that it would have loaded or run by itself when somebody opens it were cut off; links to follow stay. Tell the owner.',
+        ]),
+    ...(quiet.unread.length === 0
+      ? []
+      : [`Nobody could look into ${quiet.unread.join(', ')}, so it may load something when it is opened.`]),
+  ];
+  return notes.length === 0 ? {} : { ...(removed === 0 ? {} : { cutOff: removed }), note: notes.join(' ') };
 }
 
 const placingOf = (m: Move): Pick<Placing, 'kind' | 'path' | 'movedTo'> =>
@@ -328,8 +354,8 @@ async function takeCopy(
 
 /** What came from outside stays that under its new name, for whoever reads it later (R-535). */
 async function noteOrigins(p: FileParts, m: Move, ctx: ToolContext): Promise<void> {
-  const { folderId } = m.to;
-  if (folderId === undefined) return;
+  if (m.to.inWorkspace !== undefined) return;
+  const { folderId = '' } = m.to;
   if (m.from.inWorkspace !== undefined) return p.outside.note(await broughtIn(p, m, ctx));
   const files = filesUnder(m.from.real).map((from) => ({
     ...{ from, to: `${m.to.real}${from.slice(m.from.real.length)}`, folderId },
@@ -420,7 +446,7 @@ export async function planTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
   for (const r of all) trees.push(await treeDigest(r.real));
   const sizes = all.map((r) => (r.inWorkspace === undefined ? sizeInside(r.real) : 0));
   const whole = sizes.reduce<number>((n, size) => n + (size ?? Infinity), 0);
-  const isKept = whole <= MAX_KEPT_AT_ONCE && p.kept.hasRoomFor(whole);
+  const isKept = !all.some(isUnopened) && whole <= MAX_KEPT_AT_ONCE && p.kept.hasRoomFor(whole);
   return { all, files, trees, isKept, hasPipe: sizes.includes(null), bytes: sizes.map((size) => size ?? 0) };
 }
 const thingsOf = ({ all, files, trees }: Trashing): JsonObject => ({
@@ -481,8 +507,12 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
       });
     }
   }
-  const isGone = trashed.length > 0 && !plan.isKept && plan.all.some((r) => r.folderId !== undefined);
-  const why = plan.hasPipe ? 'it holds a named pipe or a socket' : 'there was no room for it';
+  const isGone = trashed.length > 0 && !plan.isKept && plan.all.some((r) => r.inWorkspace === undefined);
+  const why = plan.all.some(isUnopened)
+    ? 'the owner has opened no folder there for writing'
+    : plan.hasPipe
+      ? 'it holds a named pipe or a socket'
+      : 'there was no room for it';
   const notes = [
     ...(isGone ? [`No copy is kept for Undo, because ${why}. It is in the Trash.`] : []),
     ...(failed.length === 0 ? [] : ['What failed is where it was. Nothing is ever deleted for good.']),

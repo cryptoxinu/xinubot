@@ -6,11 +6,10 @@ import type { JSONSchema } from '../../models/types.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { pictureType } from '../files/kinds.ts';
-import { isPage, withoutOutward } from '../files/outward.ts';
 import { type FileParts, isFree, knownAt, readable } from '../files/parts.ts';
 import { previewOf } from '../files/previews.ts';
 import { textOf } from '../files/read.ts';
-import { refuseLoads } from '../files/relocate.ts';
+import { type Quieted, quieted } from '../files/quiet.ts';
 import { TRIPS } from '../../trackers/domains.ts';
 import { findCollection, findRow } from '../../trackers/rows.ts';
 import { requireSight } from '../../trackers/store.ts';
@@ -130,20 +129,23 @@ export function registerOwnKinds(p: FileParts): void {
     await placeAttachments(p, ctx);
     const at = readable(p, args.path, ctx.runId);
     if (!isFree(at))
-      throw new XinuError('policy_blocked', `${args.path} is in no folder that the owner has opened to you`);
+      throw new XinuError(
+        'policy_blocked',
+        `${args.path} is in no folder that the owner has opened. Take a copy into your workspace first (files_write, move), and send that`,
+      );
     const { data } = await readWhole(at.real, MAX_FILE_BYTES);
     const known = await knownAt(p, at, sha256(data), ctx.runId);
     const name = basename(args.name ?? at.real);
-    let shown: Buffer = data;
-    let removed = 0;
-    if (known.labels.untrusted) {
-      const page = textOf(data);
-      if (page !== null && isPage(name, page)) {
-        const cleaned = withoutOutward(page);
-        removed = cleaned.removed;
-        shown = Buffer.from(cleaned.text);
-      } else refuseLoads(at.real, data);
-    }
+    // It is judged by both of its names: the one that it has, and the one that it is given on the card.
+    const quiet = [at.real, name].reduce<Quieted>(
+      (q, as) => {
+        if (!known.labels.untrusted) return q;
+        const next = quieted(as, q.data, { isOwn: known.origin === 'agent' });
+        return { ...q, ...next, removed: q.removed + next.removed };
+      },
+      { data, removed: 0 },
+    );
+    const { data: shown, removed } = quiet;
     const preview = await previewOf(name)?.({ name, data: shown, space: ctx.space });
     // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
     const stream = (async function* () {
@@ -160,7 +162,11 @@ export function registerOwnKinds(p: FileParts): void {
     const body = { blob, name, ...(typeof preview === 'string' ? { preview } : {}) };
     // The conversation has not read it, so the card alone says what whoever reads it from there is given.
     const id = ctx.cards.create('file', body, known.labels);
-    return made(id, { blob, ...(removed === 0 ? {} : { removed }) });
+    const note = `Nobody could look into ${name}, so it may load something when it is opened.`;
+    return made(id, {
+      ...{ blob, ...(removed === 0 ? {} : { removed }) },
+      ...(quiet.isUnread === true ? { note } : {}),
+    });
   }
 
   function progress(

@@ -7,11 +7,10 @@ import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../t
 import { placeAttachments } from './attachments.ts';
 import { type EditArgs, type WriteArgs, makeChange, planChange, targetOfChange } from './change.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { type FileParts, bytes, provably, textAt } from './parts.ts';
+import { type FileParts, bytes, isFree, isUnopened, provably, textAt } from './parts.ts';
 import {
   type MoveArgs,
   type TrashArgs,
-  folderIdsOf,
   makeMove,
   makeTrash,
   planMove,
@@ -76,8 +75,9 @@ export function filesWriteTool(p: FileParts): Tool {
   const effect = (args: unknown, ctx: ToolContext): Effect => {
     try {
       // Into the workspace goes a copy, which changes nothing where it comes from.
-      const { to } = args as Partial<MoveArgs>;
-      if (to !== undefined && p.guard.resolve(to, ctx.runId).zone === 'workspace') return 'internal_write';
+      const { from, to } = args as Partial<MoveArgs>;
+      if (to !== undefined && p.guard.resolve(to, ctx.runId).zone === 'workspace')
+        return isFree(p.guard.resolve(from ?? to, ctx.runId)) ? 'internal_write' : 'external_effect';
       return pathsIn(args).every((x) => p.guard.resolve(x, ctx.runId).zone === 'workspace')
         ? 'internal_write'
         : 'external_effect';
@@ -94,18 +94,20 @@ export function filesWriteTool(p: FileParts): Tool {
       const m = await planMove(p, args as MoveArgs, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
       return {
-        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says), keepsEarlier: true },
+        ...{ ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) },
+        ...([m.from, m.to].some(isUnopened) ? EACH_TIME : { keepsEarlier: true }),
         // Out of a folder of the owner, a large one counts as one to the Trash does (R-535).
-        ...(m.from.inWorkspace === undefined ? { trashes: m.files } : {}),
+        ...(m.from.inWorkspace === undefined && !m.isCopy ? { trashes: m.files } : {}),
         ...(m.starts === undefined ? {} : { starts: m.starts }),
       };
     }
     if (op === 'trash') {
       const t = await planTrash(p, args as TrashArgs, ctx);
-      const isOutside = folderIdsOf(t.all).length > 0;
+      const isOutside = t.all.some((at) => at.inWorkspace === undefined);
       return {
         ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
         ...(t.isKept ? { keepsEarlier: true } : {}),
+        ...(t.all.some(isUnopened) ? EACH_TIME : {}),
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
@@ -117,6 +119,7 @@ export function filesWriteTool(p: FileParts): Tool {
       ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
       ...(c.isKept ? { keepsEarlier: true } : {}),
       ...(c.isPlain ? { plain: true } : {}),
+      ...(isUnopened(c.at) ? EACH_TIME : {}),
       ...(c.starts === undefined ? {} : { starts: c.starts }),
     };
   }
@@ -159,6 +162,9 @@ export function filesWriteTool(p: FileParts): Tool {
       'Changing a file',
   };
 }
+
+/** The owner has opened no folder around it, so only their word for this one act lets it stand there. */
+const EACH_TIME = { asksEachTime: true as const };
 
 const aimed = (target: JsonObject): Pick<ActionFacts, 'target' | 'subject'> => ({
   target,

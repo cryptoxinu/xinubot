@@ -1,8 +1,15 @@
 import type { Json } from '@xinu/proto';
 import { SEPARATORS, type Separator } from '../../documents/csv/read.ts';
-import { type CellChange, type LocalChange, MOST_CELLS, valuesOf } from '../../documents/edits.ts';
+import {
+  type CellChange,
+  type LocalChange,
+  MOST_CELLS,
+  typedChanges,
+  typedValue,
+  valuesOf,
+} from '../../documents/edits.ts';
 import type { DocumentEditor } from '../../documents/editor.ts';
-import type { NewSheet } from '../../documents/make/spec.ts';
+import type { NewCell, NewSheet } from '../../documents/make/spec.ts';
 import { OPS } from '../../documents/query/conditions.ts';
 import type { SheetAsk, Workbooks } from '../../documents/reader.ts';
 import type { OwnersWord } from '../../documents/signed.ts';
@@ -10,7 +17,7 @@ import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { type Given, sourceOf } from '../../documents/source-of.ts';
 import type { OnlineEditor } from '../../documents/online/editor.ts';
-import { SIGNED, SOURCE, documentTool } from '../files/document-tool.ts';
+import { SIGNED, SIGNS, SOURCE, documentTool } from '../files/document-tool.ts';
 import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
@@ -99,7 +106,7 @@ const query = object(
 const tag: Json = { type: 'string', pattern: '^[0-9a-f]{64}$', description: '`file.tag` in describe' };
 const cell: Json = {
   description:
-    'a text, true or false, {"n": "12.50"} for a number, {"date": "2027-01-31"} for a day, null to empty it',
+    'a text (with \' before it if it begins with =), true or false, {"n": "12.50"} for a number, {"date": "2027-01-31"} for a day, null to empty it',
   anyOf: [
     { type: ['string', 'boolean', 'null'], maxLength: 32_767 },
     object({ n: { type: 'string', pattern: '^-?\\d+(\\.\\d+)?([eE][+-]?\\d{1,3})?$', maxLength: 60 } }, [
@@ -152,7 +159,7 @@ function changesOf(all: readonly CellChange[]): CellChange[] {
   }
   if (localIn(all).reduce((n, c) => n + valuesOf(c).length, 0) > MOST_CELLS)
     throw new XinuError('invalid_argument', `one edit names at most ${MOST_CELLS} cells`);
-  return [...all];
+  return typedChanges(all);
 }
 const localIn = (all: readonly CellChange[]): LocalChange[] => all.filter((c) => c.op !== 'structure');
 const newCell: Json = {
@@ -193,7 +200,7 @@ const WRITES: Record<string, WriteOperation> = {
         baseTag: tag,
         changes,
         to: { type: 'string', enum: ['in_place', 'copy'] },
-        signed: SIGNED,
+        ...{ signed: SIGNED, signs: SIGNS },
       },
       ['source', 'baseTag', 'changes'],
     ),
@@ -205,11 +212,13 @@ const WRITES: Record<string, WriteOperation> = {
         separator?: Separator;
         to?: string;
         signed?: OwnersWord;
+        signs?: boolean;
       };
       const [from, changes, { baseTag }] = [sourceOf(a.source), changesOf(a.changes), a];
       const how = {
         ...(a.separator === undefined ? {} : { separator: a.separator }),
         ...(a.signed === undefined ? {} : { onSigned: a.signed }),
+        ...(a.signs === true ? { signs: a.signs } : {}),
       };
       const isCopy = a.to === 'copy';
       if (typeof from !== 'string') return { op: 'online', given: from, baseTag, changes, isCopy, ...how };
@@ -224,18 +233,28 @@ const WRITES: Record<string, WriteOperation> = {
     },
   },
   create: {
-    schema: object({ path, kind: { type: 'string', enum: ['xlsx', 'csv'] }, sheets }, [
+    schema: object({ path, kind: { type: 'string', enum: ['xlsx', 'csv'] }, sheets, signs: SIGNS }, [
       'path',
       'kind',
       'sheets',
     ]),
     ask(args) {
-      const { path: to, ...file } = args as unknown as {
+      const {
+        path: to,
+        signs,
+        ...given
+      } = args as unknown as {
         path: string;
         kind: 'xlsx' | 'csv';
         sheets: NewSheet[];
+        signs?: boolean;
       };
-      return { op: 'make', file, to };
+      const typed = (v: NewCell): NewCell => typedValue(v, 'Give it as {"formula": "=…"}');
+      const file = {
+        ...given,
+        sheets: given.sheets.map((s) => ({ ...s, rows: s.rows.map((r) => r.map(typed)) })),
+      };
+      return { op: 'make', file, to, ...(signs === true ? { signs } : {}) };
     },
   },
   undo: {

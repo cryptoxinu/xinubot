@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Change } from '../../src/documents/work.ts';
@@ -11,7 +11,7 @@ import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf, makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
 import { DEARER, PRICES, digest, editTools, isDearer, made } from './support/edits.ts';
 import { asks, placeOf } from './support/hands.ts';
-import { certificate, signedBy } from './support/signed-office.ts';
+import { certificate, partsOf, signedBy, textOf } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
 import { readFile } from './support/books.ts';
 import { madeFile, madeForm } from './support/made.ts';
@@ -265,21 +265,48 @@ test('create.csv: a unit or a total that a CSV cannot hold is refused, and nothi
   assert.match(x.bytes('costs.csv').toString(), /^Item,Amount\r\nTea,4\.5\r\n$/);
 });
 
-test('create.asks: after private and outside words, an address that nobody gave brings a question', async (t) => {
+test('formulas.asked: what the owner asked for counts in a new book, also after words of a stranger, and none becomes a text in silence', async (t) => {
   const x = await editTools(t);
-  for (const [name, link, isAsked] of [
-    ['a.docx', 'https://shop.example/x?q=private', true],
-    ['b.docx', 'no link', false],
+  writeFileSync(x.path('prices.xlsx'), PRICES);
+  const w = await x.p.atWork();
+  x.taint(w);
+  const book = (name: string, last: JsonObject | string): JsonObject => ({
+    ...{ op: 'create', path: x.path(name), kind: 'xlsx' },
+    sheets: [{ name: 'Costs', columns: [{ name: 'Price' }], rows: [[{ n: '4' }], [{ n: '6' }], [last]] }],
+  });
+  const sheetOf = (name: string): string => partsOf(x.bytes(name)).get('xl/worksheets/sheet1.xml') ?? '';
+  made(await x.call(w, 'sheet', book('sum.xlsx', { formula: '=SUM(A2:A3)' })));
+  assert.match(sheetOf('sum.xlsx'), /<f>SUM\(A2:A3\)<\/f>/);
+  made(await x.call(w, 'sheet', book('text.xlsx', "'=SUM(A2:A3)")));
+  assert.doesNotMatch(sheetOf('text.xlsx'), /<f>/);
+  assert.match(textOf(partsOf(x.bytes('text.xlsx'))), />=SUM\(A2:A3\)</);
+
+  const before = x.names();
+  const unclear = await x.call(w, 'sheet', book('unclear.xlsx', '=SUM(A2:A3)'));
+  assert.equal(unclear.isError, true);
+  assert.match(words(unclear), /is a formula\. Give it as \{"formula": "=…"\}/);
+  const changes = [{ op: 'set', sheet: 'Data', cells: [{ ref: 'B2', value: '=1+1' }] }];
+  const into = await x.edit(w, x.path('prices.xlsx'), { changes });
+  assert.equal(into.isError, true);
+  assert.match(words(into), /None can be written into a sheet that is there yet/);
+  assert.deepEqual([x.names(), x.bytes('prices.xlsx').equals(PRICES)], [before, true], 'nothing was written');
+});
+
+test('create.asks: a new document goes again with Undo, so nobody asks about an address in it', async (t) => {
+  const x = await editTools(t);
+  for (const [name, link] of [
+    ['a.docx', 'https://shop.example/x?q=private'],
+    ['b.docx', 'no link'],
   ] as const) {
     const w = await x.p.atWork();
     x.taint(w, { private: true, privateSources: ['mail:box'] });
     const c = await x.call(w, 'doc', {
       ...{ op: 'create', path: x.path(name), kind: 'docx', markdown: `See ${link}` },
     });
-    assert.equal(c.wait?.needs, isAsked ? 'approval' : undefined, words(c));
-    if (isAsked) assert.match(JSON.stringify(x.p.card(x.actionOf(c).id).body), /shop\.example/);
+    made(c);
   }
-  assert.deepEqual(x.names(), ['b.docx']);
+  assert.deepEqual(x.names(), ['a.docx', 'b.docx']);
+  await x.undo();
 });
 
 test('formats: other code of the daemon gets the checked bytes of a new and of a changed document', async (t) => {

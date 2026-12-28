@@ -104,7 +104,10 @@ export const placeFinder =
  * Who can read a file in a folder of the owner. A copy elsewhere is unknown, unless the owner signed that bots may edit
  * here without asking although iCloud copies it. Of the services only iCloud says which folder in it is shared.
  */
-export function accessAt(place: Place, folder: Folder): StoreAccess {
+export function accessAt(
+  place: Place,
+  folder: Pick<Folder, 'label' | 'editsCopied' | 'copiedBy'>,
+): StoreAccess {
   const ref = folder.label;
   if (place.state === 'own') return { ref, access: 'only_owner', version: 'local' };
   if (place.state !== 'copied')
@@ -113,11 +116,14 @@ export function accessAt(place: Place, folder: Folder): StoreAccess {
   return { ref, access: isAllowed ? 'only_owner' : 'unknown', version: `copied:${place.by}` };
 }
 
+/** A place around which the owner has opened nothing, as the desktop. They are asked about each change there. */
+export const noFolder = (path: string): Pick<Folder, 'label'> => ({ label: dirname(path) });
+
 /** The same for the target of a change, which names its folder and its real path. */
 export const accessIn =
   (p: { folders: Pick<Folders, 'list'>; placeOf: PlaceOf }) =>
   async ({ folderId, path }: JsonObject): Promise<StoreAccess> => {
+    if (typeof path !== 'string') throw new XinuError('invalid_argument', 'it names no file');
     const folder = p.folders.list().find((f) => f.id === folderId);
-    if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
-    return accessAt(await p.placeOf(typeof path === 'string' ? path : ''), folder);
+    return accessAt(await p.placeOf(path), folder ?? noFolder(path));
   };
