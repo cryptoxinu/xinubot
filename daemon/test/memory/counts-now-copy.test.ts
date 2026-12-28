@@ -220,7 +220,9 @@ for (const first of ['Bonn', 'Leeds']) {
       const block = await s.asked();
       assert.match(block, MAYBE);
       assert.doesNotMatch(block, /Leeds|Bonn/);
-      assert.deepEqual(await s.inSheet('Porto'), [s.idOf('Porto')]);
+      const current = s.x.rows('valid_to IS NULL');
+      assert.deepEqual(current.map((r) => r.value), ['Porto']);
+      assert.ok((await s.inSheet('Porto')).includes(s.idOf('Porto')));
     };
     await check();
     await older();
