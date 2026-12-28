@@ -67,11 +67,10 @@ export class NotesReader {
 
   /** What the Mac says, without anything that lies outside of what was signed. */
   ask(a: Account, question: Bare, by: Asker): Promise<NotesAnswer> {
-    return this.#p.work.at(
-      a,
-      (c) => this.#said(a, question, { ...by, signal: c.signal ?? by.signal }),
-      { signal: by.signal, binding: by.binding },
-    );
+    return this.#p.work.at(a, (c) => this.#said(a, question, { ...by, signal: c.signal ?? by.signal }), {
+      signal: by.signal,
+      binding: by.binding,
+    });
   }
 
   /** The accounts and folders of the signed accounts as they are now, those that no bot may read among them. */
