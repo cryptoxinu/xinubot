@@ -391,3 +391,46 @@ for (const legacy of [false, true])
     assert.match(e.message, /on X’s website/);
     assert.equal(postings(x.x), 2);
   });
+
+test('x.correction: a remote history joins an earlier edit to a recovered correction', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const second = x.x.edit(first.id, 'Saturday.');
+  const correction = await x.post('Sunday.', { corrects: second.id });
+  const latest = first.history[2] ?? assert.fail('no correction');
+  const site = new Website(x);
+  const press = site.press('At dawn.', { url: `${COMPOSE}?in_reply_to=${latest}` });
+  assert.equal(site.after(press), 'unknown');
+  const purger = x.d.host.port('purger');
+  const all = await purger.gather([correction.draftId]);
+  x.d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  x.d.store.tx((tx) => tx.prepare('DELETE FROM x_post_versions').run([]));
+  const book = new Claims(systemClock);
+  book.recover(x.d.store);
+  const history = (id: string): string[] => x.d.store.readTx((r) => book.versionsOf(r, id));
+  assert.deepEqual(history(latest), [second.id, latest]);
+
+  // Reading through the daemon now reveals the first, external edit too.
+  await x.d.phone.snapshot();
+  await x.draft('At noon.', { answers: latest });
+  assert.throws(() => site.press('At dusk.', { url: `${COMPOSE}?in_reply_to=${first.id}` }), isDoubt);
+  for (const id of first.history) assert.deepEqual(history(id), first.history);
+  assert.equal(postings(x.x), 1);
+});
+
+test('x.correction: overlapping and incomplete reads keep every known version in order', async (t) => {
+  const x = await xDesk(t);
+  const book = new Claims(systemClock);
+  const ids = ['101', '102', '103', '104', '105'];
+  const remember = (...history: string[]): void => x.d.store.tx((tx) => book.remember(tx, [history]));
+  remember('102', '103');
+  remember('104', '105');
+  remember('101', '102', '104');
+  remember('101', '102');
+  remember('102', '104', '105');
+  for (const id of ids) {
+    const history = x.d.store.readTx((r) => book.versionsOf(r, id));
+    assert.deepEqual(history, ids);
+  }
+});

@@ -100,6 +100,42 @@ import XinuSync
     #expect(rev == saved.rev && text == link)
   }
 
+  @Test func revertingWhileSavingKeepsTheOriginalWordsUntilTheirEstimateReturns() throws {
+    let plain = "At nine."
+    let link = "See https://garden.org/a"
+    for (before, after) in [(plain, link), (link, plain)] {
+      var original = try draft(Samples.onX([before], price: before == link ? 200_000 : nil))
+      var saved = try draft(Samples.onX([after], price: after == link ? 200_000 : nil))
+      saved.rev = original.rev + 1
+      var typing = DraftTyping(original)
+      typing.now.text = after + "\n"
+      typing.submitting(rev: original.rev)
+      typing.now.text = before
+      typing.meet(original)
+      #expect(typing.needsXReview(original))
+      #expect(typing.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog).isEmpty)
+      let kept = typing.kept
+      typing.meet(saved)
+      #expect(typing.now.text == before)
+      #expect(typing.needsXReview(saved))
+      #expect(typing.actions(samples.card(.draft(saved)), CardStatus(), catalog: catalog).isEmpty)
+      var restored = DraftTyping(saved)
+      restored.goOn(from: try #require(kept))
+      #expect(restored.now.text == before && restored.needsXReview(saved))
+      typing.submitting(rev: saved.rev)
+      original.rev = saved.rev + 1
+      typing.meet(original)
+      #expect(typing.kept == nil && !typing.needsXReview(original))
+      let actions = typing.actions(samples.card(.draft(original)), CardStatus(), catalog: catalog)
+      let send = try #require(actions.first { $0.id == "send" })
+      guard case .sign(.draft(_, let rev, _, let text, _)) = send.effect else {
+        Issue.record("Missing signed draft")
+        return
+      }
+      #expect(rev == original.rev && text == before)
+    }
+  }
+
   @Test func anAddressOnlyReplyConfirmsTheExactPost() async throws {
     var reply = try draft(Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x))
     reply.x?.answers = nil

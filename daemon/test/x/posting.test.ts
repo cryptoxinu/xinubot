@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AccountsAnswer, JsonObject } from '@xinu/proto';
+import { KEEPS_FOR, type StoredDrafts } from '../../src/voices/drafts.ts';
 import { NOT_CALLED, NO_CREDIT, problem } from '../support/fake-x/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
@@ -248,3 +249,28 @@ for (const reason of ['copy_only', 'not_called'] as const)
     assert.equal(page.searchParams.get('in_reply_to'), question.id);
     assert.equal(postings(x.x), before);
   });
+
+test('x.fallback: reopening an expired not_called reply keeps the edited link by hand', async (t) => {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'When?', names: [x.me.id] });
+  const s = await x.draft('Friday.', { answers: question.id });
+  x.x.troubles.push({ on: isPosting, does: { status: 403, body: NOT_CALLED } });
+  await x.tap(s);
+  await x.out();
+  const text = 'See https://garden.org/a';
+  await x.d.phone.answer(s.cardId, { action: 'edit', rev: x.card(s).rev, text });
+  assert.equal(x.card(s).canSend, 'copy_only');
+  x.d.later(KEEPS_FOR);
+  const drafts = x.d.host.port('drafts') as unknown as StoredDrafts;
+  x.d.store.tx((tx) => drafts.expire(tx));
+  assert.equal(x.card(s).state, 'expired');
+  await x.d.phone.answer(s.cardId, { action: 'reopen' });
+  const back = x.cards().find((d) => d.draftId === s.draftId && d.cardId !== s.cardId);
+  assert.ok(back);
+  assert.deepEqual([back.canSend, back.byHand, back.x?.priceMicro], ['copy_only', 'x', undefined]);
+  await refused(x.prepare(back), 'unsupported');
+  const page = new URL((await x.open(back)).url ?? '');
+  assert.equal(page.searchParams.get('text'), text);
+  assert.equal(page.searchParams.get('in_reply_to'), question.id);
+  assert.equal(postings(x.x), 1);
+});
