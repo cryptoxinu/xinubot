@@ -365,6 +365,11 @@ import XinuProtocol
     #expect(place.move(earlier, corrected, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
     if measuredAgain { #expect(place.correct(measured, isCoasting: true) == nil) }
 
+    // The phase can also see this retry before geometry does.
+    var idle = place
+    #expect(idle.endCoasting(atRest: true, offset: both.y) == off)
+    #expect(idle.endCoasting(atRest: true, offset: both.y) == nil)
+
     let next = place.move(corrected, both, oldest: "m1", isAtEnd: false, isRunning: true)
     let adjustment = place.correct(measured, isCoasting: true)
     #expect((next ?? adjustment.map { both.y + $0 }) == corrected.y)
@@ -399,6 +404,16 @@ import XinuProtocol
     #expect(place.correct(measured, isCoasting: true) == expected)
     #expect(place.endCoasting(atRest: true) == expected)
     #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  @Test func aRevisedPageCanFollowTheOriginalBeforeTheRowReports() {
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let part = KeptPlace.Look(y: 756, length: first.length)
+    let coast = KeptPlace.Look(y: 709, length: first.length)
+    #expect(
+      moves(
+        [(first, "m1"), (part, "m1"), (coast, "m1"), (Self.landed, "m1"), (Self.coasted, "m1")],
+        isRunning: true) == [4600, 4600, 4553, nil, nil])
   }
 
   @Test(arguments: [1, -1] as [CGFloat])
