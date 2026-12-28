@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { FAREWELL_MS, LAST_WORD_MS, LONGEST_MS, STALE_MS, STEP_MS } from '../../src/gateway/push/activities.ts';
+import {
+  FAREWELL_MS,
+  LAST_WORD_MS,
+  LONGEST_MS,
+  STALE_MS,
+  STEP_MS,
+} from '../../src/gateway/push/activities.ts';
 import { FakePush, PUSH_SECRET, PhoneBox, type Pushed } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { until } from '../support/scripted-client.ts';
