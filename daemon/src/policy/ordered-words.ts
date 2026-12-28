@@ -237,19 +237,18 @@ function withPlace(text: string, { from, to }: Span): Span {
   return { from: from - before, to: to + behind };
 }
 
-/** The words before it that lead to it: "to our Tickets", "nella mia lista Tickets". Null: there are none. */
+/** One preposition and an optional article or possessive: "to our Tickets", "with the subject".
+ * Stop at the preposition. In "the deal is on with subject", "on" still belongs to the message. */
 function withLink(text: string, at: Span, l: Language): Span | null {
   let { from } = at;
-  let isLinked = false;
   for (;;) {
     const word = /(?<![\p{L}\p{N}\p{M}'])([\p{L}\p{M}']+)\s+$/u.exec(text.slice(0, from));
-    const w = word?.[1]?.toLowerCase() ?? '';
-    const isOneMore = l.to.has(w);
-    if (word === null || !(isOneMore || (!isLinked && l.its.has(w) && l.empty.has(w)))) break;
-    isLinked ||= isOneMore;
+    if (word === null) return null;
+    const w = word[1]?.toLowerCase() ?? '';
+    if (l.to.has(w)) return { from: word.index, to: at.to };
+    if (from !== at.from || !l.its.has(w) || !l.empty.has(w)) return null;
     from = word.index;
   }
-  return isLinked ? { from, to: at.to } : null;
 }
 interface Place extends Span {
   quote: string;

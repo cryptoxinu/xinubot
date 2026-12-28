@@ -149,13 +149,17 @@ const SENDER_ROLE =
 const REQUEST = words('please pls plz kindly then also bitte dann');
 const REFERENCE = words('it this that these those them es das sie');
 const STATEMENT = words("you you'll will can could would should may might must");
+/** An instruction can take an infinitive ("remember to email") or a clause ("make sure
+ * you send"). In either position even a word like "email" is a verb. */
+const DIRECTS =
+  /(?:^| )(?:(?:be sure|make sure|remember|try|you) to|(?:be sure|make sure|ensure|remember)(?: that)? you(?:'ll| will)?)$/u;
 /** Follow a stated subject through its own verbs, up to the act being checked. In "I often
  * use my work account to send it" this covers both verbs. A new instruction, even in the
  * same clause, breaks the match. "Remember to" on its own has no stated subject. */
 const DESCRIBES = new RegExp(
   String.raw`(?:^| )(?:i|we|they)(?:'ll|'d)?(?: (?:will|can|could|would|should|may|might|must))?` +
     String.raw`(?: (?:often|sometimes|always|seldom))?` +
-    String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure) to)?` +
+    String.raw`(?: (?:plan|intend|want|need|hope|like|try|remember|make sure|used) to)?` +
     String.raw`(?: use ${MAILBOX} to)?$`,
   'u',
 );
@@ -180,9 +184,11 @@ export function isDispatch(raw: string, l: Language): boolean {
       const chooses = word === 'use' && USE_SENDER.test(all.slice(i, i + 4).join(' '));
       if (!chooses && !isSending(all, i, l)) return false;
       if (REQUEST.has(before) || l.asking.includes(`${all[i - 2] ?? ''} ${before}`)) return true;
-      if (STATEMENT.has(before) || DESCRIBES.test(all.slice(0, i).join(' '))) return false;
-      // "I want you to email" directs even a word that could also be a noun.
-      if (chooses || (before === 'to' && all[i - 2] === 'you')) return true;
+      const prefix = all.slice(0, i).join(' ');
+      if (DESCRIBES.test(prefix)) return false;
+      if (DIRECTS.test(prefix)) return true;
+      if (STATEMENT.has(before)) return false;
+      if (chooses) return true;
       const next = all[i + 1] ?? '';
       if (REFERENCE.has(next) || (l.its.has(next) && l.things.has(all[i + 2] ?? ''))) return true;
       // "Email is working" can begin a clause too.
@@ -210,7 +216,7 @@ function isText(raw: string, receivers: readonly string[], l: Language): boolean
   );
 }
 /** Within the sentence of the order: nothing in it says when, how or whether. */
-function isPhrase(raw: string, receivers: readonly string[], l: Language): boolean {
+function isPhrase({ raw, isLed }: Quoted, receivers: readonly string[], l: Language): boolean {
   const all = wordsIn(raw);
   const [first = '', second = ''] = all;
   // "Don't forget milk" begins as a thing to do does. So does "Check the oven".
@@ -222,7 +228,9 @@ function isPhrase(raw: string, receivers: readonly string[], l: Language): boole
     !holdsBack(raw, receivers) &&
     !qualifies(raw) &&
     (isReminder || !isTurn(first, l) || (l.stops.has(first) && rest.length > 0)) &&
-    !rest.some((w) => isTurn(w, l) || l.detail.has(w))
+    !rest.some((w) => isTurn(w, l)) &&
+    // At the end of a dictated phrase ("Count me in"), a preposition has no detail to introduce.
+    !rest.some((w, i) => l.detail.has(w) && !(isLed && i === rest.length - 1 && l.to.has(w)))
   );
 }
 /** One of several in a row. What is said of the owner or the bot is no thing. */
@@ -288,5 +296,5 @@ export function isWholeThing(text: string, x: Quoted, receivers: readonly string
   if (x.isMarked) return true;
   if (x.raw.includes('\n') || goesOn(x.raw) || wordsIn(x.raw).length > MOST_WORDS) return false;
   const isEnd = (x.isLed || x.isPoint) && ENDS.test(text.slice(x.to));
-  return isEnd ? isText(x.raw, receivers, l) : isPhrase(x.raw, receivers, l);
+  return isEnd ? isText(x.raw, receivers, l) : isPhrase(x, receivers, l);
 }
