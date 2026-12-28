@@ -386,7 +386,8 @@ const OURS: Readonly<Record<string, (said: unknown) => boolean>> = {
 const bodyOf = (text: string): string => {
   try {
     const front = Object.entries(frontOf(text));
-    if (front.length === 0 || !front.every(([key, said]) => OURS[key]?.(said) === true)) return text.trim();
+    if (front.length === 0 || !front.every(([key, said]) => Object.hasOwn(OURS, key) && OURS[key]?.(said)))
+      return text.trim();
     const above = front.reduce((all, [key, said]) => withFront(all, [key], String(said)), '');
     return (text.startsWith(above) ? text.slice(above.length) : text).trim();
   } catch (e) {
