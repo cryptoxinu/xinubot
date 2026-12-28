@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { setAutomationGate } from '../../src/engine/registry.ts';
+import type { AutomationWork } from '../../src/engine/types.ts';
 import { INVITED, endStanding, giveStanding } from '../../src/policy/standing-order.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
@@ -19,7 +20,10 @@ const GYM = { bot: 'primary', automation: 'gym' };
 test('calendar.ordered_answers: a routine that was ordered to answer invitations gives the bare answer, and words of its own ask', async (t) => {
   const x = await calendarStart(t, {
     wire: () => {
-      const work = { tools: ['calendar'], perRunMicro: 0, model: 'background', models: [], labels: NO_LABELS };
+      const work: AutomationWork = {
+        ...{ tools: ['calendar'], perRunMicro: 0, model: 'background', models: [] },
+        labels: NO_LABELS,
+      };
       setAutomationGate(() => null, { work: () => work });
     },
   });

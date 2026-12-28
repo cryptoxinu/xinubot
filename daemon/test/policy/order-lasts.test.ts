@@ -276,7 +276,7 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
   const mira = to('mira@example.com');
   for (const more of [
     { pays: { names: ['Mira'], minor: 4200, currency: 'EUR' } },
-    { installs: ['a-package'] },
+    { installs: [{ manager: 'npm', name: 'a-package', version: '1.0.0' }] },
     { kept: { savedFor: 'https://power.example', at: 'https://power.example', isOnly: true, isFilled: true } },
   ])
     assert.doesNotMatch(await asks(mira, more), /order\.routine/, JSON.stringify(more));

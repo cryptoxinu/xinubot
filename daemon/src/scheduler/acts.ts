@@ -19,7 +19,8 @@ export const standingIn = ({ acts = [] }: Pick<Automation, 'acts'>): StandingAct
   acts.map(({ tool, operation, account = null, to = [] }) => ({ tool, operation, account, people: to }));
 
 /** The one act whose people nobody knows when it is ordered: they are whoever invites the owner. */
-const answers = ({ tool, operation }: Act): boolean => tool === INVITED.tool && operation === INVITED.operation;
+const answers = ({ tool, operation }: Act): boolean =>
+  tool === INVITED.tool && operation === INVITED.operation;
 const sends = ({ tool, operation }: Act): boolean => tool === SEND.tool && operation === SEND.operation;
 /** By which kind of account it is done. */
 const kindOf = (act: Act): string =>
@@ -64,9 +65,16 @@ export function checkActs({ acts = [], tools }: Pick<Automation, 'acts' | 'tools
     if (tool === SEND.tool && !sends(act)) refuse('a message has the operation send', 'acts.operation');
     if (answers(act) && to !== undefined) refuse('it answers whoever invites, so leave `to` out', 'acts.to');
     if (to === undefined && mcpServer(tool) === null && !answers(act))
-      refuse('name whom it reaches in `to`, or leave it out: what reaches nobody else needs no right', 'acts.to');
+      refuse(
+        'name whom it reaches in `to`, or leave it out: what reaches nobody else needs no right',
+        'acts.to',
+      );
     if (account === undefined) refuse('name the account', 'acts.account');
-    if (sends(act) && kindOf(act) === 'mail' && to?.some((x) => !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(x)) === true)
+    if (
+      sends(act) &&
+      kindOf(act) === 'mail' &&
+      to?.some((x) => !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(x)) === true
+    )
       refuse('give each of them by the address alone', 'acts.to');
   }
 }

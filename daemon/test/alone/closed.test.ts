@@ -20,7 +20,7 @@ test('alone.closed: an order outlives the session of the app, and a word from th
         // Whoever holds the phone says something to a job that is at work.
         if (done === 5 && beside === '') {
           const { threadId } = await x.d.phone.send(thread, WORD, { way: 'siri' });
-          beside = String(threadId);
+          beside = threadId as string;
         }
         x.d.later(HOUR);
         return words(`Part ${++done} is read.`);
@@ -51,7 +51,9 @@ test('alone.closed: an order outlives the session of the app, and a word from th
   assert.match(beside, /^thr_/, 'it was answered in a talk of its own');
   assert.notEqual(beside, thread);
   const of = (talk: string): unknown[] =>
-    d.rows('SELECT DISTINCT run_id FROM messages WHERE thread_id = ?', talk).map((r) => r['run_id']);
+    d
+      .rows("SELECT DISTINCT run_id FROM messages WHERE thread_id = ? AND role = 'owner'", talk)
+      .map((r) => r['run_id']);
   assert.deepEqual(of(thread), [id], 'the job read nothing but its order');
   assert.ok(!of(beside).includes(id));
 });

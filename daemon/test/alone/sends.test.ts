@@ -49,11 +49,17 @@ async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
     if (/^BRIEF /m.test(all)) return says(JSON.stringify({ text: REPORT, missing: [] }));
     if (all.includes('<act>')) {
       const message = /id: (\S+) \(new\)/.exec(all)?.[1] ?? '';
-      return says(JSON.stringify({ ordered: true, message, receivers: ['Dana'], time: 'now' }));
+      const read = { ordered: 'yes', time: 'now', is_set: false, message, receivers: ['Dana'] };
+      return says(JSON.stringify(read));
     }
     if (all.includes('This work began by itself')) {
       if (last?.type === 'tool_result') return says('Done.');
-      const letter = { op: 'draft', channel: 'mail', brief: 'the report of this week', subject: 'The report' };
+      const letter = {
+        op: 'draft',
+        channel: 'mail',
+        brief: 'the report of this week',
+        subject: 'The report',
+      };
       return calls({
         name: 'draft_message',
         args: { ...letter, intent: 'send_if_allowed', recipients: [{ handle: writes.to }] },

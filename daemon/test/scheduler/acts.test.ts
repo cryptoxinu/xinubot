@@ -126,7 +126,8 @@ test('acts.check: what could never fit an act of its runs is refused while the o
       () => {
         checkActs(friday([act]));
       },
-      (e) => codeIs('invalid_argument')(e) && (e as { details?: { field?: string } }).details?.field === field,
+      (e) =>
+        codeIs('invalid_argument')(e) && (e as { details?: { field?: string } }).details?.field === field,
       field,
     );
   checkActs(friday([{ ...SEND, account }]));
