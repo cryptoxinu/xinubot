@@ -108,7 +108,7 @@ extension Stage {
     }
   }
 
-  public static let lookFirst =
+  public nonisolated static let lookFirst =
     "Your Mac went back to older data. Look at your newest posts on X once, and it posts again."
 
   /// "on this Mac", or on the device that the owner calls so.
