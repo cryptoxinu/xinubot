@@ -29,9 +29,10 @@ export function vaultTalk(r: Reader, item: string, version?: number): string | n
 export const showsVault = (talk: unknown, shows: (threadId: string) => boolean): boolean =>
   typeof talk === 'string' && (talk === '' || shows(talk));
 
-/** Keep the private talk on the event itself, even if Undo later frees its version number. */
+/** The chip always shows the version in force, even for a pending direct save. Keep its talk on the event
+ * itself, so that neither Undo nor a later shared copy can change who sees this chip on replay. */
 export function vaultChanged(t: Tx, chip: VaultChip, version: number): void {
-  const talk = vaultTalk(t, chip.item, version);
+  const talk = vaultTalk(t, chip.item);
   if (talk === null) return;
   t.append({ type: 'vault.changed', payload: { chip, version }, ...(talk === '' ? {} : { threadId: talk }) });
 }
