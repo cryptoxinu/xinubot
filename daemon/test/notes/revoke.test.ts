@@ -11,6 +11,7 @@ import {
   CLOUD,
   HOUSE,
   type NotesDesk,
+  OFFICE,
   allow,
   connectNotes,
   notes,
@@ -62,6 +63,36 @@ test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh
   assert.notEqual(fresh.pendingId, old.pendingId);
   assert.equal(fresh.diff, current.diff);
   await allow(x, fresh);
+  assert.ok(!(await policy(x)).items.some((i) => i.key === notesKey(id)));
+});
+
+test('notes.revoke_names: the signed line and spoken words keep each name inside its quotes', async (t) => {
+  const x = await notesDesk(t);
+  const prefix = 'Archive. '.repeat(10);
+  x.mac.accounts = [
+    { ...CLOUD, name: `${prefix}«East»` },
+    { ...OFFICE, name: `${prefix}「West」` },
+  ];
+  x.d.store.tx((tx) =>
+    tx.prepare('UPDATE devices SET name = ? WHERE id = ?').run(['Desk “A”, v1.2', x.mac.device.id]),
+  );
+  const id = await connectNotes(x);
+  x.d.store.tx((tx) =>
+    tx.prepare('UPDATE accounts SET label = ? WHERE id = ?').run(['Café”"\u202e: Notes\n2', id]),
+  );
+  const removal = await device(x, id);
+  const current = (await policy(x)).pending.find((p) => p.pendingId === removal.pendingId) ?? assert.fail();
+  const line = removal.diff.split('\n').find((s) => s.startsWith('Your bots may no longer')) ?? assert.fail();
+  assert.ok(line.includes(`the Notes connection "Café'<U+202E>: Notes<U+000A>2" in Personal, added `), line);
+  assert.ok(
+    line.endsWith(
+      `UTC, ID ending in ${id.slice(-8)} ("${prefix}'East'", "${prefix}'West'" on the Mac "Desk 'A', v1.2").`,
+    ),
+    line,
+  );
+  assert.equal(current.words?.[0], line.slice(0, -1));
+  assert.equal(current.diffDigest, sha256Hex(removal.diff));
+  await allow(x, removal);
   assert.ok(!(await policy(x)).items.some((i) => i.key === notesKey(id)));
 });
 
