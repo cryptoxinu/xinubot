@@ -10,6 +10,7 @@ import {
   type Meets,
   Refused,
   type Speaks,
+  keyOf,
 } from './carrier.ts';
 import { RATE, Resampler, fromMuLaw, toMuLaw } from './pcm.ts';
 
@@ -43,15 +44,15 @@ const read = (body: string): Obj => {
 /** Telnyx, by its Call Control (developers.telnyx.com, read 2026-12-28). It reads and writes, and keeps nothing. */
 export function telnyx(http: Pick<Http, 'ask'>): Carrier {
   async function ask(
-    { c, signal }: Lent,
+    l: Lent,
     method: 'GET' | 'POST',
     path: string,
     body?: Obj,
   ): Promise<{ status: number; data: Obj; all: unknown }> {
     const { status, body: got } = await http.ask({
-      ...{ url: new URL(`${API}${path}`), method, signal, totalMs: ASK_MS, maxBytes: MOST_BYTES },
+      ...{ url: new URL(`${API}${path}`), method, signal: l.signal, totalMs: ASK_MS, maxBytes: MOST_BYTES },
       headers: {
-        ...{ authorization: `Bearer ${await c.token()}`, accept: 'application/json' },
+        ...{ authorization: `Bearer ${keyOf(l)}`, accept: 'application/json' },
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

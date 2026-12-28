@@ -1,4 +1,5 @@
 import type { CallAgreed, CallNeed } from '@xinu/proto';
+import { pause } from '../../clock.ts';
 import { asked } from '../look.ts';
 import { FIRST, type LineNews, type LineSound, type Phone, type Thought } from '../line.ts';
 import type { CallParts } from '../parts.ts';
@@ -273,15 +274,12 @@ export class Talk {
         ...{ signal, ms: NEWS_MS },
       }).catch(() => null);
       if (signal.aborted) return;
-      if (all === null) {
-        await new Promise<void>((resolve) => {
-          const timer = this.#p.clock.setTimer(AGAIN_MS, resolve);
-          signal.addEventListener('abort', () => (timer.cancel(), resolve()), { once: true });
-        });
+      const fresh = all?.filter((x) => x.n > after) ?? [];
+      // A line that has nothing more to say of this call answers at once, and nobody else would get a turn.
+      if (fresh.length === 0) {
+        await pause(this.#p.clock, all === null ? AGAIN_MS : 20, signal);
         continue;
       }
-      const fresh = all.filter((x) => x.n > after);
-      if (fresh.length === 0) continue;
       after = Math.max(...fresh.map((x) => x.n));
       writeNews(this.#p, this.#o.callId, fresh);
       this.#live.tell(this.#o.callId);

@@ -1,5 +1,5 @@
 import { NO_PRICE } from '../../models/prices.ts';
-import type { Lent } from '../lines/carrier.ts';
+import { type Lent, keyOf } from '../lines/carrier.ts';
 import { RATE, msOf } from '../lines/pcm.ts';
 import type { OpenWire } from '../lines/wire.ts';
 import type { Clock } from '../../ports.ts';
@@ -72,7 +72,7 @@ export function grok(open: OpenWire, clock: Clock): VoiceMaker {
       for (const name of o.names) url.searchParams.append('keyterm', name);
       const wire = await open({
         ...{ url, credentialId: 'voice', signal: l.signal },
-        headers: { authorization: `Bearer ${await l.c.token()}` },
+        headers: { authorization: `Bearer ${keyOf(l)}` },
       });
       await ready(wire, (m) => parsed(m)['type'] === 'transcript.created', l.signal);
       let sure = '';

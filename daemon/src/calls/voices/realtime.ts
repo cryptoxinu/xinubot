@@ -1,4 +1,4 @@
-import type { Lent } from '../lines/carrier.ts';
+import { type Lent, keyOf } from '../lines/carrier.ts';
 import { RATE } from '../lines/pcm.ts';
 import type { OpenWire } from '../lines/wire.ts';
 import { type Counts, NOTES, type OneTurn, asObject, isSilent, parsed } from './port.ts';
@@ -20,7 +20,7 @@ export async function realtimeTurn(
 ): Promise<OneTurn> {
   const wire = await open({
     ...{ url: new URL(o.url), credentialId: 'voice', signal: l.signal },
-    headers: { authorization: `Bearer ${await l.c.token()}` },
+    headers: { authorization: `Bearer ${keyOf(l)}` },
   });
   const isReady = ready(wire, (m) => isUpdated(parsed(m)), l.signal);
   const format = { type: 'audio/pcm', rate: VOICE_RATE };

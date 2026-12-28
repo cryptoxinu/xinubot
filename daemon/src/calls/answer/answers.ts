@@ -167,7 +167,7 @@ export class Answers implements AnsweredCalls {
         const all = await asked(clock, (s) => phone.line.ringing(s), { signal: both, ms: RING_ASK_MS });
         for (const ring of all) this.#rings(ring);
         // Those that are not taken are told of again at once.
-        if (all.length > 0) await pause(clock, 500, both);
+        await pause(clock, all.length > 0 ? 500 : 20, both);
       } catch (e) {
         if (e instanceof LineClosed) closed(this.#p, e);
         await pause(clock, AGAIN_MS, both);

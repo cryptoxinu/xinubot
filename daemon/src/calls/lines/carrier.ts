@@ -1,3 +1,4 @@
+import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import type { NumberFacts } from '../line.ts';
 
@@ -54,6 +55,12 @@ export class Refused extends Error {}
 export interface Lent {
   c: Credentials;
   signal: AbortSignal;
+}
+/** The one key of the account. The owner typed it in, so it is an entry, and no token of a sign-in. */
+export function keyOf({ c }: Lent): string {
+  const key = c.entry('token');
+  if (key === undefined || key === '') throw new ConnectionError('key_missing');
+  return key;
 }
 
 /**

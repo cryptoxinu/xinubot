@@ -127,7 +127,7 @@ for (const voice of ['gemini', 'openai', 'grok'] as const)
     telnyx.speaks(c);
     await isPlayed(() => c);
     telnyx.speaks(c);
-    await until(`it is over, after ${String(x.body()['step'])}`, () => x.body()['step'] === 'over');
+    await until(`it is over, after ${JSON.stringify(x.body()['step'])}`, () => x.body()['step'] === 'over');
     assert.ok(c.actions.includes('hangup'));
     assert.deepEqual(await x.lines(), [
       'them: Fennel Kitchen, hello.',
@@ -182,7 +182,7 @@ test('lines.take_phone: the owner is on the line once they press a key, and no m
   telnyx.speaks(c);
   await isPlayed(() => c);
   const card = d.rows("SELECT id FROM cards WHERE kind = 'call' ORDER BY rowid DESC")[0];
-  await d.phone.answer(String(card?.['id']), { kind: 'take' } as never);
+  await d.phone.answer(String(card?.['id']), { kind: 'take' });
   await until('their telephone rings', () => telnyx.newest().to === OWNERS);
   const own = telnyx.newest();
   await telnyx.picksUp(own);

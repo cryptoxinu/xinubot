@@ -1,5 +1,5 @@
 import { NO_PRICE } from '../../models/prices.ts';
-import type { Lent } from '../lines/carrier.ts';
+import { type Lent, keyOf } from '../lines/carrier.ts';
 import { RATE, Resampler, msOf } from '../lines/pcm.ts';
 import type { OpenWire } from '../lines/wire.ts';
 import {
@@ -50,7 +50,7 @@ export function openai(open: OpenWire): VoiceMaker {
     async listens(l, o, counts) {
       const wire = await open({
         ...{ url: new URL(URL_WRITES), credentialId: 'voice', signal: l.signal },
-        headers: { authorization: `Bearer ${await l.c.token()}` },
+        headers: { authorization: `Bearer ${keyOf(l)}` },
       });
       const isReady = ready(wire, (m) => isUpdated(parsed(m)), l.signal);
       wire.send(

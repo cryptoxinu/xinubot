@@ -1,6 +1,6 @@
 import type { OpenWire, Wire } from '../lines/wire.ts';
 import { RATE } from '../lines/pcm.ts';
-import type { Lent } from '../lines/carrier.ts';
+import { type Lent, keyOf } from '../lines/carrier.ts';
 import { NO_PRICE } from '../../models/prices.ts';
 import {
   type Counts,
@@ -41,7 +41,7 @@ const none = { cachedRead: 0, cacheWrite: 0, units: {} };
 export function gemini(open: OpenWire): VoiceMaker {
   const begin = async (l: Lent, setup: Record<string, unknown>): Promise<Wire> => {
     const url = new URL(LIVE);
-    url.searchParams.set('key', await l.c.token());
+    url.searchParams.set('key', keyOf(l));
     const wire = await open({ url, headers: {}, credentialId: 'voice', signal: l.signal });
     const isReady = ready(wire, (m) => 'setupComplete' in parsed(m), l.signal);
     wire.send(JSON.stringify({ setup }));
