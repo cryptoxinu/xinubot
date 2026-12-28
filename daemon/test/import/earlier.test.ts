@@ -107,10 +107,14 @@ test('chats.earlier: a legacy list keeps its file names until the last of two ta
   earlierReports(x);
   await purge(x, retry.id);
   assert.deepEqual([linesOf(x), linesOf(x, 'the yard')], [3, 0]);
-  const report = async () => JSON.stringify(await x.d.phone.call('GET', '/imports/' + id));
-  assert.match(await report(), /Zorvelin/);
+  const report = async () => (await x.d.phone.call('GET', '/imports/' + id))['report'];
+  const remaining = await report();
+  assert.match(JSON.stringify(remaining), /Zorvelin/);
+  assert.ok(remaining && typeof remaining === 'object' && !Array.isArray(remaining));
+  assert.notEqual(remaining['chatsGone'], true);
+  await assert.rejects(x.keepChats(id), conflict('conversations_removed'));
   await purge(x, partial.id);
-  assert.doesNotMatch(await report(), /Zorvelin/);
+  assert.doesNotMatch(JSON.stringify(await report()), /Zorvelin/);
   assert.deepEqual(isKept(x, 'Zorvelin'), []);
 });
 
