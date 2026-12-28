@@ -252,6 +252,19 @@ extension View {
     #endif
   }
 
+  /// Escape is for this first as long as it has something to end, also while a field has the keyboard. Otherwise it goes on
+  /// to whoever is around it.
+  @ViewBuilder public func onEscape(
+    while isWanted: Bool, _ act: @escaping @MainActor () -> Void
+  ) -> some View {
+    #if os(iOS)
+      self
+    #else
+      onExitCommand(perform: isWanted ? { act() } : nil)
+        .transformEnvironment(\.entryEscape) { if isWanted { $0 = act } }
+    #endif
+  }
+
   /// Moves the window of a Mac, as its title bar would.
   @ViewBuilder public func dragsWindow() -> some View {
     #if os(iOS)

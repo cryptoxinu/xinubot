@@ -4,7 +4,8 @@ import XinuSpeech
 import XinuStore
 import XinuSync
 
-/// Puts the words of a turn into the field of one talk. From there they go the way of typed ones.
+/// Where the words of a turn go in one talk. Until the turn is over they lie in a place of their own on this device.
+/// Then they are sent from there, or stand in the field and go the way of typed ones.
 @MainActor
 final class VoiceField: TurnSink {
   enum Problem: Error { case noConnection }
@@ -14,20 +15,17 @@ final class VoiceField: TurnSink {
   private let takesSetting: (String) -> Bool
   /// Called when a turn went by itself.
   var didSend: () -> Void = {}
+  var didBegin: () -> Void = {}
 
-  private(set) var wasEmpty = true
-  /// What stands in front of the words of this turn, and how the field looked when they were last put there.
-  private var base = ""
-  private var wasSpoken = false
-  private var shown = ""
-  /// Of the words of this turn, those that are part of `base`: the field was changed by hand or by another device while
-  /// they came.
-  private var settled = ""
-  private var held = ""
+  private var wasEmpty = false
+  private var editsBefore = 0
+  private let place: ThreadId
 
   init(_ model: ThreadModel, takesSetting: @escaping (String) -> Bool) {
     self.model = model
     self.takesSetting = takesSetting
+    place = Dictated.place(for: model.id)
+    bringBack()
   }
 
   private var composer: ComposerState { model.composer }
@@ -37,33 +35,63 @@ final class VoiceField: TurnSink {
     return run.state == .needsOwner && run.needs == .question ? .asking : .atWork
   }
 
+  var isUntouched: Bool { wasEmpty && composer.edits == editsBefore && composer.other == nil }
+
   func begin() {
-    (wasEmpty, wasSpoken) = (!composer.holdsSend && composer.about == nil, composer.isSpoken)
-    (base, shown, settled, held) = (composer.text, composer.text, "", "")
+    didBegin()
+    wasEmpty = !composer.holdsSend && composer.about == nil
+    editsBefore = composer.edits
   }
 
-  func hold(_ words: String) { write(words) }
-  func review(_ words: String) { write(words) }
-
-  private func write(_ words: String) {
-    if composer.text != shown { (base, settled) = (composer.text, held) }
-    let new = words.hasPrefix(settled) ? String(words.dropFirst(settled.count)) : words
-    held = words
-    let added = new.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !added.isEmpty else { return }
-    let gap = base.isEmpty || base.last?.isWhitespace == true ? "" : " "
-    shown = base + gap + added
-    composer.dictate(shown)
+  func keep(_ words: String) {
+    composer.afterSaving { [place] in
+      try? await $0.store.type(Self.unsent(words), in: place)
+    }
   }
 
-  func drop() {
-    // Whatever else came into the field meanwhile stays.
-    if composer.text == shown, shown != base { composer.dictate(base, isSpoken: wasSpoken) }
-    (shown, settled, held) = (base, "", "")
+  func drop() { keep("") }
+
+  /// The field is written down first, so there is no moment in which the words are nowhere.
+  func write(_ words: String) {
+    composer.add(spoken: words)
+    drop()
   }
 
-  func submit() async {
-    if await model.sendMessage() { didSend() }
+  /// In one step with emptying the place, and with nothing of what is in the field.
+  func send(_ words: String) async -> Bool {
+    let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken))]
+    let (id, place, isBeside) = (model.id, place, composer.isBeside)
+    let isKept = await withCheckedContinuation { answer in
+      composer.afterSaving { workspace in
+        do {
+          try await workspace.send(
+            blocks, in: id, typed: Self.unsent(words), from: place, beside: isBeside)
+          answer.resume(returning: true)
+        } catch { answer.resume(returning: false) }
+      }
+    }
+    if isKept {
+      if isBeside { composer.isBeside = false }
+      didSend()
+    }
+    return isKept
+  }
+
+  /// Words that a crash or a lock left in their place. Nobody sends them but the owner. It is the first step in the line,
+  /// so what it finds there is not of a turn that begins now.
+  private func bringBack() {
+    composer.afterSaving { [composer, place] workspace in
+      guard let left = try? await workspace.store.composer(place).text.text, !left.isEmpty else {
+        return
+      }
+      await composer.hydrate()
+      composer.add(spoken: left)
+      composer.afterSaving { try? await $0.store.type(Self.unsent(""), in: place) }
+    }
+  }
+
+  private static func unsent(_ words: String) -> UnsentText {
+    UnsentText(text: words, ranges: [], attachments: [])
   }
 
   /// Not by the outbox: there it would wait, and stop something else later.

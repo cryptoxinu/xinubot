@@ -15,22 +15,34 @@ final class ComposerState {
   let workspace: Workspace
 
   var text = "" {
-    didSet { if text != oldValue, !isTakingOver { changed() } }
+    didSet {
+      if text != oldValue { edits += 1 }
+      if text != oldValue, !isTakingOver { changed() }
+    }
   }
   private(set) var ranges: [TextSpan] = []
-  private(set) var attachments: [AttachmentBlock] = []
+  private(set) var attachments: [AttachmentBlock] = [] {
+    didSet { if attachments != oldValue { edits += 1 } }
+  }
+  /// Grows with whatever comes into the field or goes from it, by hand or from another device.
+  private(set) var edits = 0
   private(set) var other: UnsentText?
   var problem: String?
   /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
   var isBeside = false {
-    didSet { if isBeside != oldValue, !isTakingOver, !typed.isEmpty { changed() } }
+    didSet {
+      if isBeside != oldValue { edits += 1 }
+      if isBeside != oldValue, !isTakingOver, !typed.isEmpty { changed() }
+    }
   }
   /// Some of the words were spoken on this device. The bot takes them like typed ones, and its answer may be read aloud.
   private(set) var isSpoken = false
   /// The task that is being changed. Its name goes in front of what is sent.
-  private(set) var about: String?
+  private(set) var about: String? { didSet { if about != oldValue { edits += 1 } } }
   /// Files that are being read and copied, in the order they were picked.
-  var readings: [PickedReading] = []
+  var readings: [PickedReading] = [] {
+    didSet { if readings.count > oldValue.count { edits += 1 } }
+  }
   /// By the digest of either of the two.
   var originals: [Sha256: PickedOriginal] = [:]
   /// What does not go with the message, said once for it.
@@ -181,10 +193,11 @@ final class ComposerState {
 
   func edited(_ change: TextChange) { ranges = Composition.apply(change, to: ranges) }
 
-  /// The words of a turn by voice, with what stood in the field before them, or only that when they are taken out again.
-  func dictate(_ words: String, isSpoken: Bool = true) {
-    text = words
-    self.isSpoken = isSpoken && !words.isEmpty
+  /// The words of a turn by voice, behind what is in the field now.
+  func add(spoken words: String) {
+    let gap = text.isEmpty || text.last?.isWhitespace == true ? "" : " "
+    text += gap + words
+    isSpoken = true
   }
 
   private func changed() {
@@ -250,7 +263,10 @@ final class ComposerState {
   func settle(useOther: Bool) {
     let taken = other
     other = nil
-    if useOther, let taken { show(taken) }
+    if useOther, let taken {
+      show(taken)
+      isSpoken = false
+    }
     Task { await workspace.ownerState.settle(id, useOther: useOther) }
   }
 

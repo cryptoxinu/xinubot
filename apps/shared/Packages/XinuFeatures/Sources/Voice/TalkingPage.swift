@@ -46,13 +46,14 @@ struct TalkingPage: View {
       Text("Talking").titleLetters().accessibilityAddTraits(.isHeader)
       VStack(alignment: .leading, spacing: Space.xs) {
         reading
+        wearing
         sending
         listening
         sounding
       }
       .font(Letters.lead.medium).foregroundStyle(Tint.ink)
       Text(
-        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. A Bluetooth speaker counts as headphones."
+        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. \(TalkWords.overBluetooth) \(TalkWords.inEnglish)"
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .fixedSize(horizontal: false, vertical: true)
@@ -62,6 +63,7 @@ struct TalkingPage: View {
     } buttons: {
       Pill("Done", size: .large, id: "talking.done", action: close)
     }
+    .onAppear { voice.talk.lookAround() }
     .onDisappear { if voice.talk.sampling != nil { voice.talk.stopSpeaking() } }
   }
 
@@ -73,13 +75,30 @@ struct TalkingPage: View {
           when in Button(TalkWords.when(when)) { voice.reads(when) }
         }
       }
-      Text("at")
-      InlinePill(TalkWords.rate(values.rate), id: "talking.rate") {
-        ForEach(Self.rates.filter { $0 != values.rate }, id: \.self) { rate in
-          Button(TalkWords.rate(rate)) { voice.settings.values.rate = rate }
+      if values.speakReplies != .off {
+        Text("at")
+        InlinePill(TalkWords.speed(values.rate), id: "talking.rate") {
+          ForEach(Self.rates.filter { $0 != values.rate }, id: \.self) { rate in
+            Button(TalkWords.speed(rate)) { voice.settings.values.rate = rate }
+          }
         }
       }
-      Text("speed.")
+    }
+  }
+
+  /// Only while something plays of which the system cannot tell what it is.
+  @ViewBuilder private var wearing: some View {
+    if case .unsure(let device) = voice.talk.way {
+      let isWorn = values.wears(device)
+      Sentence {
+        Text(verbatim: "“\(device.name)”")
+        Text("is")
+        InlinePill(isWorn.map(TalkWords.isWorn) ?? TalkWords.isUnsaid, id: "talking.worn") {
+          ForEach([true, false].filter { $0 != isWorn }, id: \.self) { answer in
+            Button(TalkWords.isWorn(answer)) { voice.says(isWorn: answer, device) }
+          }
+        }
+      }
     }
   }
 
