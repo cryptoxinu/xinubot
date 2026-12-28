@@ -26,6 +26,11 @@ export type BeginTask = (
   run: { id: string; bot: string; space: string; threadId: string },
 ) => string;
 
+/** Why a task throws that has nothing more to do: a day that its routine names is behind us. Nothing is wrong with it. */
+export const TASK_OVER = 'task_over';
+export const isTaskOver = (e: unknown): boolean =>
+  e instanceof XinuError && e.details?.['reason'] === TASK_OVER;
+
 const MINUTE = 60_000;
 export const SHORTEST_MS = 5 * MINUTE;
 export const MODEL_EVERY_MS = 24 * 60 * MINUTE;

@@ -25,7 +25,8 @@ function lineOf(c: Change, label: (source: string) => string): string {
     cell(c.is ?? '') || 'nothing',
   ];
   const way = c.what === 'other' ? 'is now' : `went ${c.what} to`;
-  return `- ${row}: ${field} ${way} ${is}, before ${was}`;
+  const left = c.crossed === 'out' ? '. Your rules leave it out now' : '';
+  return `- ${row}: ${field} ${way} ${is}, before ${was}${left}`;
 }
 function tableOf({ rows, fields }: Result, label: (source: string) => string): string[] {
   if (rows.length === 0) return ['Nothing was found.'];

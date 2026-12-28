@@ -3,7 +3,6 @@ import type { Reader } from '../../engine/rows.ts';
 import { Registry } from '../../registry.ts';
 import type { ResultRow } from '../ends/rows.ts';
 import type { Route, TaskJson, TaskSource } from '../schema/types.ts';
-import { ACTS } from '../teach/bans.ts';
 
 /** Where a place of a task is read for a routine. */
 export interface SourceAt {
@@ -44,13 +43,13 @@ const WHY: Readonly<Record<Route, string>> = {
 };
 
 /**
- * Whether code alone can do a task (R-166, rule 42). Nobody says it: it follows from what the task is now, so it is worked
- * out again at each change and at each firing.
+ * Whether code alone can do a task (R-166, rule 42). Nobody says it: it follows from the places of the task and the tools of
+ * the routine, never from how a step is worded. It is worked out again at each change and at each firing.
  */
 export function classOf(
   r: Reader,
   task: TaskJson,
-  at: { bot: string; space: string; hasInputs: boolean },
+  at: { bot: string; space: string; hasInputs: boolean; hasTools: boolean },
 ): Class {
   if (task.sources.length === 0) return model('It names no place that code can read.');
   for (const source of task.sources) {
@@ -59,9 +58,13 @@ export function classOf(
       reader === undefined ? WHY[source.route] : reader.whyNot(r, { bot: at.bot, space: at.space, source });
     if (why !== null) return model(`“${source.label}” ${why}.`);
   }
-  const act = task.steps.find((s) => ACTS.some(([form]) => form.test(s.text)));
-  if (act !== undefined) return model(`Step ${act.n} does more than read.`);
+  // How a step is worded says nothing for sure. What does more than read needs a tool, and no code has one.
+  if (at.hasTools) return model('It asks for tools, and only a model uses them.');
   if (task.result.form === 'file') return model('It ends with a file, which code does not write.');
   if (at.hasInputs) return model('Code reads its places as they are, and cannot put your words into them.');
-  return { form: 'code', reason: 'Code reads every place of it, so no model is asked.' };
+  return {
+    form: 'code',
+    reason:
+      'Code reads every place of it and tells what is there, so no model is asked. It does nothing else.',
+  };
 }

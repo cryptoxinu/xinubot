@@ -14,7 +14,7 @@ import { type Automation, type AutomationId, isTimed, nameOf } from './automatio
 import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
-import { formOf } from './forms.ts';
+import { type Form, formOf, isTaskOver } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
@@ -248,9 +248,15 @@ export class Scheduler {
    */
   startNow(id: AutomationId): void {
     queueMicrotask(() => {
-      if (!this.#open || this.#p.store().readTx(isPaused)) return;
-      const o = this.#waiting().find((x) => x.bot === id.bot && x.slug === id.slug);
-      if (o !== undefined) this.#start(o.id);
+      // Nobody waits for this, so whatever is thrown here would end the daemon. The next pass looks at it again.
+      try {
+        if (!this.#open || this.#p.store().readTx(isPaused)) return;
+        const o = this.#waiting().find((x) => x.bot === id.bot && x.slug === id.slug);
+        if (o !== undefined) this.#start(o.id);
+      } catch (e) {
+        this.#p.log().error('scheduler.start_now', e, { automation: nameOf(id) });
+        this.pulse();
+      }
     });
   }
 
@@ -497,7 +503,14 @@ export class Scheduler {
         again: dueAt + WAIT_MS,
         why: 'It waits for what the others bring for the morning.',
       };
-    const form = formOf(a, s.bot, this.#p.taskForm());
+    let form: Form;
+    try {
+      form = formOf(a, s.bot, this.#p.taskForm());
+    } catch (e) {
+      if (!isTaskOver(e)) throw e;
+      this.#outcomes.dayOver(t, s, a);
+      return { ...this.#mayNot(t, s, o, 'expired'), why: 'The day that it is for is over.' };
+    }
     if (form === 'model' && this.#ranToday(t, s, dueAt))
       return skip('once_a_day', 'It has worked today already, and one like this works once a day.');
     // Without a check before it the model is the next thing, so nobody has to be asked first whether it is wanted.
@@ -566,10 +579,15 @@ export class Scheduler {
     const store = this.#p.store();
     FAULT: fault('before_occ_start');
     // Judged again: the look at the host took its time.
-    const f = store.tx((t) => {
-      const v = this.#look(t, occurrence);
-      return v.go && begin(this.#p, t, occurrence) ? v.f : null;
-    });
+    let f: Fired | null;
+    try {
+      f = store.tx((t) => {
+        const v = this.#look(t, occurrence);
+        return v.go && begin(this.#p, t, occurrence) ? v.f : null;
+      });
+    } catch (e) {
+      return this.#broken(occurrence, e);
+    }
     FAULT: fault('after_occ_start');
     if (f === null) return;
     const { a, s } = f;

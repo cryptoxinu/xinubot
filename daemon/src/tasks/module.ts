@@ -28,7 +28,7 @@ import {
 import { valueIn } from './inputs/values.ts';
 import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
-import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
+import { askedByName, startTask, taskOfRun, taskRunsOf, writeInputs } from './pick/runs.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -178,7 +178,7 @@ export function tasksModule(): DaemonModule {
       );
       const blockForPart = (r: Reader, runId: string): string | null => {
         const view = home().view(r);
-        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOf(view, x.bot, x.task) ?? []));
+        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOfRun(view, x) ?? []));
       };
       h.provide('taskBlock', (runId) => h.store.readTx((r) => blockForPart(r, runId)));
       promptPart(
@@ -252,7 +252,7 @@ export function tasksModule(): DaemonModule {
       const open = (r: Reader, runId: string) => {
         const run =
           taskRunsOf(r, runId).find((x) => x.missing.length > 0 || x.asked) ?? taskRunsOf(r, runId)[0];
-        const task = run === undefined ? null : taskOf(home().view(r), run.bot, run.task);
+        const task = run === undefined ? null : taskOfRun(home().view(r), run);
         return run === undefined || task === null ? null : { run, task };
       };
       h.provide('tasks', {

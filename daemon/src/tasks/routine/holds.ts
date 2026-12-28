@@ -1,32 +1,32 @@
-import type { HomeView } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import type { Clock } from '../../ports.ts';
 import { type AutomationId, fileOf, parseAutomation } from '../../scheduler/automation.ts';
-import { type TaskAutomation, isOfTask, requireForm } from '../../scheduler/forms.ts';
+import { type TaskAutomation, isOfTask } from '../../scheduler/forms.ts';
 import type { Holds } from '../../scheduler/holds.ts';
 import { stateAccount } from '../../scheduler/occurrences.ts';
-import { automationsWhere } from '../../scheduler/rows.ts';
+import { type Stored, automationsWhere } from '../../scheduler/rows.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Fits } from './fit.ts';
+import { behind, remember } from '../../tools/schedule/notices.ts';
+import { type Stands, type StandingParts, pin, pinOf, standsNow } from './standing.ts';
 
 export const TASK_HOLD = 'task';
-/** The id of the task that it was put in force for. Another one of the same name is another task. */
-const PINNED = 'task';
+/** The one question of a routine whose task was changed so that the two do not fit. */
+export const TASK_CHANGED = 'automation_task_changed';
+/** The card with that question. */
+const ASKED = 'task_asked';
 
-interface Parts {
-  view: (r: Reader) => HomeView | null;
-  clock: Clock;
+interface Parts extends StandingParts {
   /** Null: this start has no scheduler. */
   holds: () => Holds | null;
-  form: (r: Reader, bot: string, a: TaskAutomation) => Fits | null;
 }
 const TASK = /^bots\/([^/]+)\/skills\/([^/]+)\/(?:task\.json|SKILL\.md)$/;
 const AUTOMATION = /^bots\/([^/]+)\/automations\/([^/]+)\/automation\.json$/;
 
 /**
- * A task that is removed, or changed so that a routine asks for more than it has, holds its routines, with the one card that
- * any hold has (rule 43). It ends when the same task is back and fits, or when the routine is put in force anew.
+ * What becomes of the routines of a task when the owner changes it (rule 43, R-707). One that fits goes by the task as it is
+ * now. One that does not fit any more goes on by the task as it was, and the owner is asked once, with what changed. Only
+ * a task that is gone holds its routines, with the one card that any hold has, until the same task is back or the routine
+ * is put in force anew.
  */
 export class TaskHolds {
   readonly #p: Parts;
@@ -44,9 +44,11 @@ export class TaskHolds {
     for (const s of automationsWhere(t, '1')) {
       const isNew = automations.has(`${s.bot}/${s.slug}`);
       const a = this.#ofTask(t, s);
-      // One that names no task any more keeps no hold of one.
+      // One that names no task any more keeps no hold of one, and no question about one.
       if (a === null) {
-        if (isNew) this.#p.holds()?.end(t, s, TASK_HOLD);
+        if (!isNew) continue;
+        this.#p.holds()?.end(t, s, TASK_HOLD);
+        this.#ask(t, s, null);
       } else if (isNew || tasks.has(`${s.bot}/${a.task.name}`)) this.#settle(t, s, a, isNew);
     }
   }
@@ -57,9 +59,17 @@ export class TaskHolds {
       if (a !== null) this.#settle(t, s, a, false);
     }
   }
+  /** The answer to the question. "Go on" leaves it as it is; "Stop here" pauses the routine, as the owner does elsewhere. */
+  answered(t: Tx, cardId: string, action: string): void {
+    if (action !== 'go_on' && action !== 'stop_here')
+      throw new XinuError('unsupported', 'this notice has no such button');
+    const id = behind(t, cardId);
+    if (id === null) throw new XinuError('conflict', 'it is not there any more');
+    if (action === 'stop_here') this.#p.holds()?.add(t, id, 'owner');
+  }
 
   #ofTask(r: Reader, s: AutomationId): TaskAutomation | null {
-    const text = this.#p.view(r)?.read(fileOf(s)) ?? null;
+    const text = this.#p.home().view(r)?.read(fileOf(s)) ?? null;
     if (text === null) return null;
     try {
       const a = parseAutomation(text);
@@ -69,37 +79,42 @@ export class TaskHolds {
       throw e;
     }
   }
-  #settle(t: Tx, s: AutomationId, a: TaskAutomation, isNew: boolean): void {
+  #settle(t: Tx, s: Stored, a: TaskAutomation, isNew: boolean): void {
     const holds = this.#p.holds();
     if (holds === null) return;
-    const id = this.#idThatFits(t, s.bot, a);
-    const pinned = isNew ? null : this.#pinned(t, s);
-    if (id === null || (pinned !== null && pinned !== id)) return void holds.add(t, s, TASK_HOLD);
-    if (pinned === null) this.#pin(t, s, id);
-    holds.end(t, s, TASK_HOLD);
-  }
-  /** The id of the task when this may run it as it is now. */
-  #idThatFits(r: Reader, bot: string, a: TaskAutomation): string | null {
-    try {
-      const found = this.#p.form(r, bot, a);
-      if (found === null) return null;
-      requireForm(a, found.form);
-      return found.task.id;
-    } catch (e) {
-      if (e instanceof XinuError) return null;
-      throw e;
-    }
+    const own = pinOf(t, s);
+    let now = standsNow(this.#p, t, s.bot, a, isNew ? null : own);
+    // Only its time was changed, say: it goes on by the task as it was.
+    if (isNew && now.is === 'changed' && own !== null) now = standsNow(this.#p, t, s.bot, a, own);
+    if (now.is === 'fits') pin(this.#p, t, s, a, now.task);
+    if (now.is === 'gone' || (now.is === 'changed' && !now.goesOn)) holds.add(t, s, TASK_HOLD);
+    else holds.end(t, s, TASK_HOLD);
+    this.#ask(t, s, now.is === 'changed' && now.goesOn ? questionOf(a, now) : null);
   }
 
-  #pinned(r: Reader, s: AutomationId): string | null {
-    const row = r
-      .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
-      .get([stateAccount(s), PINNED]);
-    return row === undefined ? null : String(row['position']);
-  }
-  #pin(t: Tx, s: AutomationId, id: string): void {
-    t.prepare(
-      'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-    ).run([stateAccount(s), PINNED, id, this.#p.clock.now()]);
+  /** One card at a time, and no second one with the same words. `text` null: there is nothing to ask any more. */
+  #ask(t: Tx, s: Stored, text: string | null): void {
+    const at = [stateAccount(s), ASKED];
+    const last = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at);
+    const card =
+      last === undefined
+        ? undefined
+        : t
+            .prepare("SELECT id, state, body ->> '$.text' AS text FROM cards WHERE id = ?")
+            .get([String(last['position'])]);
+    if (text !== null && card?.['text'] === text) return;
+    if (card?.['state'] === 'open') t.updateCard(String(card['id']), { state: 'superseded' });
+    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run(at);
+    if (text === null) return;
+    const made = this.#p.holds()?.tell(t, s, TASK_CHANGED, text, ['go_on', 'stop_here', 'open']) ?? null;
+    if (made === null) return;
+    remember(t, this.#p.clock, s, made);
+    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+      ...at,
+      made,
+      this.#p.clock.now(),
+    ]);
   }
 }
+const questionOf = (a: TaskAutomation, { why, title }: Extract<Stands, { is: 'changed' }>): string =>
+  `“${title}” was changed, and “${a.name}” goes on by it as it was before. What changed: ${why} Shall it go on like this? To have it take up the change, say so in its chat.`;

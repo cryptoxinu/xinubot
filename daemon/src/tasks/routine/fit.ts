@@ -15,12 +15,13 @@ import { requireRights } from './rights.ts';
 /** A task as a routine of its bot may run it now. */
 export interface Fits extends Class {
   task: TaskJson;
+  space: string;
   inputs: InputValue[];
 }
 /**
- * Whether this automation may run the task that it names, and in which form. It is asked when it is made, when it is put
- * in force and at each firing, so a task that the owner has changed takes along each routine that works by it. Null: the
- * bot has no such task. It throws where the automation asks for something that the task does not have.
+ * Whether this automation may run the task that it names as `view` has it, and in which form. It is asked when it is made,
+ * when it is put in force and at each firing. Null: the bot has no such task. It throws where the automation asks for
+ * something that the task does not have.
  */
 export function fits(
   r: Reader,
@@ -31,8 +32,11 @@ export function fits(
   if (task === null) return null;
   const space = spaceOf(o.view, o.bot, a.task.name);
   if (space !== a.delivery.space)
-    throw new XinuError('invalid_argument', 'this task is of another space', { field: 'delivery.space' });
+    throw new XinuError('invalid_argument', 'this task is of another space', {
+      ...{ field: 'delivery.space', changed: 'It is in your other space now.' },
+    });
   requireRights(task, a.tools, o.tools);
   const inputs = givenInputs(task, a.task.inputs, dayIn(o.now, ownerZone(r)));
-  return { task, inputs, ...classOf(r, task, { bot: o.bot, space, hasInputs: inputs.length > 0 }) };
+  const has = { hasInputs: inputs.length > 0, hasTools: a.tools.length > 0 };
+  return { task, space, inputs, ...classOf(r, task, { bot: o.bot, space, ...has }) };
 }

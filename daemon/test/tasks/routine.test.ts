@@ -7,6 +7,7 @@ import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { logOf, reads, system, systemDay, tries } from '../systems/day.ts';
 import { PRICES, pricesOf, pull } from '../systems/samples.ts';
@@ -143,6 +144,67 @@ test('the rows of a routine keep the limits that the owner taught', async (t) =>
   assert.match(card, /left out 1 row/);
 });
 
+test('a watch compares all rows, and the limit of the owner only says which of them it tells', async (t) => {
+  const y = await day(t);
+  const { shop } = y;
+  y.teach(
+    task({
+      rules: [
+        {
+          ...{ id: 'r1', words: 'The price is at most 125', from: span },
+          check: { kind: 'limit', field: 'price', op: 'max', value: '125' },
+        },
+      ],
+    }),
+  );
+  const of = (name: string): Partial<Automation> => ({ name });
+  await y.app.on(ofTask('down', { field: 'price', only: 'down' }, of('down')));
+  await y.app.on(ofTask('any', {}, of('any')));
+  const both = async (): Promise<[down: string, any: string]> => {
+    const said: string[] = [];
+    for (const slug of ['down', 'any']) {
+      const n = y.told().length;
+      await y.fires(slug);
+      said.push(y.told().slice(n).join('\n'));
+    }
+    return [said[0] ?? '', said[1] ?? ''];
+  };
+  assert.deepEqual(await both(), ['', ''], 'the first time there is nothing to compare with');
+
+  shop.prices = { Rye: 120, Oats: 90 };
+  const [down, any] = await both();
+  assert.match(down, /Oats \(the grain shop\): price went down to 90, before 130/);
+  assert.match(any, /Oats \(the grain shop\): price went down to 90, before 130/);
+  assert.doesNotMatch(any, /New:/);
+
+  shop.prices = { Rye: 140, Oats: 90 };
+  const [up, left] = await both();
+  assert.equal(up, '');
+  assert.match(
+    left,
+    /Rye \(the grain shop\): price went up to 140, before 120\. Your rules leave it out now/,
+  );
+  assert.doesNotMatch(left, /Gone/);
+  shop.prices = { Rye: 130, Oats: 90 };
+  assert.deepEqual(await both(), ['', ''], 'beyond the limit before and after');
+  shop.prices = { Oats: 90 };
+  assert.deepEqual(await both(), ['', ''], 'what is left out goes without a word');
+});
+
+test('a place that stood still at the first firing has nothing new when it is read at last', async (t) => {
+  const y = await day(t);
+  await y.app.on(ofTask('watch', {}));
+  await y.state('morning-prices', 'pause');
+  await y.fires('watch');
+  assert.match(y.told().at(-1) ?? '', /Not checked: the grain shop/);
+  await y.state('morning-prices', 'resume');
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', y.told().at(-1));
+  y.shop.prices = { Rye: 120, Oats: 130, Barley: 80 };
+  await y.fires('watch');
+  assert.match(y.told().at(-1) ?? '', /New: Barley/);
+  assert.doesNotMatch(y.told().at(-1) ?? '', /Rye|Oats/);
+});
+
 test('hand-back-once: a failure of the code makes one run of a model that day, and then it is held', async (t) => {
   const y = await day(t);
   const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
@@ -175,10 +237,12 @@ test('routine-class: one place that only a model can read makes it a prompt, whi
     await refusal(app.put(ofTask('look', {}, money))),
     /only a task that runs as code can be watched/,
   );
-  assert.match(
-    await refusal(app.put(ofTask('look', undefined, { ...money, tools: ['mail.send'] }))),
-    /only what its task uses/,
-  );
+  for (const tools of [['mcp:elsewhere'], ['house'], ['mail']])
+    assert.match(
+      await refusal(app.put(ofTask('look', undefined, { ...money, tools }))),
+      /only what its task uses/,
+      tools[0],
+    );
   await app.on(ofTask('look', undefined, { ...money, tools: ['web_fetch'] }));
   assert.equal((await app.one('look')).form, 'model');
   y.d.script.add(
@@ -202,6 +266,114 @@ test('a task that is gone holds its routine, and the same task brings it back', 
   assert.match(await holds(y, 'watch'), /task/, 'another task of the same name is another task');
   y.teach(task());
   assert.deepEqual(await holds(y, 'watch'), '[]');
+});
+
+test('a routine goes on however the owner words its task', async (t) => {
+  const y = await day(t);
+  const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
+  await y.app.on(ofTask('watch', {}));
+  await y.app.on(ofTask('mail', undefined, { ...money, tools: ['mail.search'] }));
+  for (const text of ['Look at the order of the prices', 'Send word of the prices', 'Compare them']) {
+    y.teach(task({ title: 'Grain prices', when: text, steps: [{ n: 1, text, source: 's1', from: [span] }] }));
+    assert.deepEqual([await holds(y, 'watch'), await holds(y, 'mail')], ['[]', '[]'], text);
+  }
+  assert.equal((await y.app.one('watch')).form, 'code');
+  assert.deepEqual(y.notices('automation_task_changed'), []);
+  assert.deepEqual(y.notices('automation_held'), []);
+});
+
+/** With one more place, which no code can read. */
+const wider = (o: Partial<TaskJson> = {}): TaskJson =>
+  task({
+    sources: [...task().sources, { id: 's2', label: 'the mill', route: 'by_hand' }],
+    ...o,
+  });
+
+test('a task that does not fit its routine any more: the last version goes on, and one question says what changed', async (t) => {
+  const y = await day(t);
+  const questions = () => y.notices('automation_task_changed');
+  await y.app.on(ofTask('watch', {}));
+  await y.fires('watch');
+  y.teach(wider());
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+  assert.equal(questions().length, 1);
+  assert.match(questions()[0]?.text ?? '', /“Grain prices” was changed, and “watch” goes on by it as it was/);
+  assert.match(questions()[0]?.text ?? '', /“the mill” has no address that code can read/);
+  y.shop.prices = { Rye: 90, Oats: 130 };
+  assert.equal((await y.fires('watch'))['state'], 'done', logOf(y.d));
+  assert.match(y.told().at(-1) ?? '', /price went down to 90/);
+
+  // Other words for the same task ask nothing again, not after the answer either.
+  y.teach(wider({ when: 'Whenever I ask for the grain' }));
+  const [card] = questions();
+  await y.d.phone.answer(card?.id ?? '', { action: 'go_on' });
+  y.teach(wider({ when: 'Whenever grain is meant' }));
+  assert.deepEqual(
+    questions().map((q) => q.state),
+    ['resolved'],
+  );
+  assert.deepEqual(await holds(y, 'watch'), '[]');
+
+  // It takes up the task as soon as the two fit again, and a new question can be asked then.
+  y.teach(task());
+  y.teach(wider());
+  assert.equal(questions().length, 2);
+  await y.d.phone.answer(questions()[1]?.id ?? '', { action: 'stop_here' });
+  assert.match(await holds(y, 'watch'), /owner/);
+  y.teach(null);
+  assert.match(await holds(y, 'watch'), /task/, 'the owner has removed what it does');
+});
+
+test('a run of a model goes by the task as it was when its routine does', async (t) => {
+  const y = await day(t);
+  const at = { id: 's1', label: 'the grain shop', route: 'browser' } as const;
+  y.teach(task({ sources: [{ ...at, origin: 'https://example.com' }] }));
+  const money = { budget: { perRunMicro: 50_000, perDayMicro: 250_000 } };
+  await y.app.on(ofTask('look', undefined, { ...money, tools: ['web_fetch'] }));
+  y.teach(task({ steps: [{ n: 1, text: 'Ask the miller', source: 's1', from: [span] }] }));
+  assert.match(y.notices('automation_task_changed')[0]?.text ?? '', /It has no site any more/);
+  y.d.script.add(says('Nothing to tell.'));
+  const n = y.d.script.seen.length;
+  await y.fires('look');
+  assert.ok(y.d.script.seen.length > n, logOf(y.d));
+  const seen = JSON.stringify(y.d.script.seen.at(-1));
+  assert.match(seen, /Look at the prices/);
+  assert.doesNotMatch(seen, /Ask the miller/);
+});
+
+test('a call for a routine whose day is over ends that routine, and the daemon goes on', async (t) => {
+  const y = await day(t);
+  const { d } = y;
+  y.teach(task({ inputs: [{ name: 'day', type: 'date', required: true }], result: { form: 'text' } }));
+  const DAY = 86_400_000;
+  const day2 = new Date(d.host.clock.now() + 2 * DAY).toISOString().slice(0, 10);
+  await y.app.on(
+    ofTask('trip', undefined, {
+      ...{ task: { name: 'grain', inputs: { day: day2 } }, trigger: { kind: 'webhook', hook: 'trip' } },
+      budget: { perRunMicro: 50_000, perDayMicro: 250_000 },
+    }),
+  );
+  await y.app.on(ofTask('watch', {}));
+  await d.waited(5 * DAY);
+  const thrown: unknown[] = [];
+  const noted = (e: unknown): void => void thrown.push(e);
+  process.prependListener('uncaughtException', noted);
+  t.after(() => process.off('uncaughtException', noted));
+  d.store.tx((tx) =>
+    d.host.port('fire')(tx, { bot: 'primary', slug: 'trip' }, { key: 'h:one', labels: NO_LABELS }),
+  );
+  await until('the call is settled', () => y.firings('trip').every((o) => o['state'] !== 'due'));
+  assert.deepEqual(thrown, []);
+  assert.deepEqual(
+    y.firings('trip').map((o) => [o['state'], o['reason']]),
+    [['skipped', 'expired']],
+  );
+  assert.equal((await y.app.one('trip')).enabled, false);
+  assert.match(
+    y.notices('automation_over')[0]?.text ?? '',
+    /“trip” has ended: the day that it was for is over/,
+  );
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', 'the others go on');
 });
 
 test('a still day with three routines of a task asks no model', async (t) => {

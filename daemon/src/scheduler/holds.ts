@@ -48,6 +48,8 @@ export interface Holds {
   end(t: Tx, on: On, cause: HoldCause): void;
   /** What the owner calls this one. Null: there is none. */
   nameOf(r: Reader, id: AutomationId): string | null;
+  /** A card about this one, where the owner hears of it. Its id; null when there is no thread for it. */
+  tell(t: Tx, s: Stored, code: string, text: string, actions?: NoticeAction[]): string | null;
 }
 
 const words = new Registry<string, string>('words of a hold');

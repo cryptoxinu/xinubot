@@ -204,6 +204,36 @@ test('interview.over: the wish of a bot that is made says nothing of the next on
   refusedWith(await design(x, w, { interview: one.interview }), 'not_found', /.*/);
 });
 
+test('interview.older: one that the build before has begun goes on, with what it had', async (t) => {
+  const { x, w, interview } = await begun(t, 'I want a bot for trips that writes to Anna', {
+    fields: { outcome: heard('trips') },
+  });
+  await asks(x, w, interview, 'What must it never do?', 'never');
+  reply(x, 'Spend my money');
+  x.tx((tx) => {
+    const key = `bot_interview:${interview}`;
+    const now = JSON.parse(
+      String(tx.prepare('SELECT value FROM meta WHERE key = ?').get([key])?.['value']),
+    ) as {
+      thread: string;
+      wish: unknown;
+      from: number;
+      at: number;
+      said: unknown;
+      asked: { card: string }[];
+    };
+    const { thread, wish, from, at, said: places, asked } = now;
+    const older = { thread, wish, from, at, said: places, open: [], asked: asked.map((a) => a.card) };
+    tx.prepare('UPDATE meta SET value = ? WHERE key = ?').run([JSON.stringify(older), key]);
+  });
+  const later = await filled(x, w, {
+    interview,
+    fields: { people: heard('writes to Anna'), never: says('It buys nothing', 'Spend my money') },
+  });
+  assert.deepEqual(saidIn(later), { outcome: 'trips', people: 'writes to Anna', never: 'Spend my money' });
+  assert.equal(later.questionsLeft, 5);
+});
+
 test('interview.spelling: the same words are found however they are written, in every script', async (t) => {
   const x = await designerLab(t);
   const tries: [message: string, quote: string, stands?: string][] = [

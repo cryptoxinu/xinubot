@@ -2,14 +2,14 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { sessionOf } from '../skills/hints.ts';
-import { type TaskRun, taskRunsOf } from './pick/runs.ts';
+import { type TaskRun, taskOfRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
 import type { RuleRow } from './plan-types.ts';
 import { soFar } from './rules/so-far.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
-import { taskOf, tasksOf } from './teach/files.ts';
+import { tasksOf } from './teach/files.ts';
 import { listed } from './teach/receipt.ts';
 import { taughtOf } from './teach/taught.ts';
 
@@ -328,7 +328,7 @@ export function taskNote(
       '\n',
     );
   const runs = taskRunsOf(r, w.runId).flatMap((run) => {
-    const task = taskOf(view, w.bot, run.task);
+    const task = taskOfRun(view, run);
     return task === null ? [] : [{ run, task }];
   });
   const [current] = runs;

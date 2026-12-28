@@ -98,15 +98,11 @@ const listOf = (words: string): ReadonlySet<string> => new Set(words.split(/\s+/
 const FILLERS =
   listOf(`a an the this that these those it its of to in on at by for from with into as and or but if so
   then than is are was were be been am do does did has have had can could will would should shall may might must please
-  just only also too very really well um uh ok okay der die das den dem des ein eine einen einem einer eines und oder
-  aber wenn dann zu zum zur im am an auf bei von vom mit für aus ist sind war bitte mal doch auch nur el la los las un
-  una unos unas de del y o en con por para que es son le les du et ou au aux dans avec pour est sont il lo gli e di da
-  の は が を に で と も へ や か 的 了 是 在 和 吗 把 ที่ และ ของ ให้ ครับ ค่ะ`);
+  just only also too very really well um uh ok okay`);
 /** They say something beside another word, and nothing alone. */
-const ALONE =
-  listOf(`i me my mine you your yours he him his she her we us our they them their yes no not one some any
-  ich mich mir mein meine du dich dir dein er sie wir uns ihr ja nein nicht yo mi mí tú tu sí je moi mon toi oui non
-  私 僕 我 你 他 她 ฉัน ผม`);
+const ALONE = listOf(
+  `i me my mine you your yours he him his she her we us our they them their yes no not one some any`,
+);
 /** Whether these words are too little to stand for what somebody wants: a letter, or a word that only joins others. */
 export function saysNothing(words: string): boolean {
   const all = [...WORDS.segment(fold(words).text)].flatMap((w) => (w.isWordLike === true ? [w.segment] : []));
@@ -118,20 +114,11 @@ export function saysNothing(words: string): boolean {
 /** "Everything but my calendar" takes the calendar out. */
 const ALL_BUT =
   '(?<![\\p{L}\\p{N}])(?:every\\p{L}*|any\\p{L}*|all|no|nobody|nothing|none|nowhere)(?: \\p{L}+){0,3} but(?!\\p{L})';
-const NOT = [
-  "no|not|never|none|nobody|nothing|nowhere|neither|nor|without|except|excluding|cannot|\\p{L}+n't|dont|wont|cant",
-  'nicht|nichts|nie|niemals|niemand\\p{L}*|kein\\p{L}*|ohne|außer|ausser|weder',
-  "nunca|nadie|nada|jamás|ning[uú]n\\p{L}*|tampoco|excepto|salvo|sin|ne|n'\\p{L}+|pas|jamais|rien|sans|aucun\\p{L}*|sauf",
-  'non|senza|nessun\\p{L}*|niente|tranne|não|sem|nenhum\\p{L}*|ninguém|exceto|niet|geen|nooit|zonder|behalve',
-  'inte|ikke|ej|ingen|inget|aldrig|aldri|utan|uten|uden|nie|bez|nigdy|nikt|oprócz|değil|yok|hariç',
-  'не|нет|ни|без|никогда|никому|никто|кроме|لا|ليس|بدون|إلا|नहीं|मत|बिना',
-].join('|');
-/** Scripts that part no words, or build the no into one. */
-const NOT_WITHIN =
-  'ない|なく|なし|ません|ずに|以外|禁止|不|没|沒|别|勿|无|無|除了|除外|ไม่|อย่า|ห้าม|ยกเว้น|않|못|없|말고|제외|빼고';
-const HAS_NO = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NOT})(?![\\p{L}\\p{N}])|${NOT_WITHIN}|${ALL_BUT}`, 'u');
+const NOT =
+  "no|not|never|none|nobody|nothing|nowhere|neither|nor|without|except|excluding|cannot|\\p{L}+n't|dont|wont|cant";
+const HAS_NO = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NOT})(?![\\p{L}\\p{N}])|${ALL_BUT}`, 'u');
 /** Here the sentence turns round, and what was refused before it is not refused behind it. */
-const TURNS = /(?<=[\s,])(?:but|however|aber|sondern|pero|sino|mais|però|maar|но)(?=\s)|但是|(?<=[，,])但/giu;
+const TURNS = /(?<=[\s,])(?:but|however)(?=\s)/giu;
 const TAKES_OUT = new RegExp(`${ALL_BUT}$`, 'u');
 
 /** Where the clauses of a text begin and end. A comma ends none: "never touch my mail, my calendar or my files". */

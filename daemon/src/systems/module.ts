@@ -80,7 +80,12 @@ export function systemsModule(o: {
         changed: (t, id) => systems.changedOnDisk(t, id),
       });
       settleNow = () => {
-        systems.settle();
+        // Nobody waits for this, so what one of them throws here would end the daemon.
+        try {
+          systems.settle();
+        } catch (e) {
+          h.log.error('systems.settle', e);
+        }
         cleaning = cleaning
           .then(() => (isOpen ? cleanHistory(p) : undefined))
           .catch((e: unknown) => h.log.error('systems.history', e));

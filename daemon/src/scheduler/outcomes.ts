@@ -366,6 +366,11 @@ export class Outcomes {
     this.#countFailure(t, s, s.slug);
   }
 
+  /** The day that its task is for is behind us (rule 41 of L89). It ends with it, and says so. */
+  dayOver(t: Tx, s: Stored, a: Automation): void {
+    this.tell(t, s, 'automation_over', `“${a.name}” has ended: the day that it was for is over.`);
+  }
+
   /** Work for one time came too late for it (rule 13). It is over, and the owner may still have it (rule 58). */
   tooLate(t: Tx, s: Stored, a: Automation, dueAt: number): void {
     this.#offerNow(t, s, `“${a.name}” was due on ${timeWords(dueAt, ownerZone(t))} and did not run.`);

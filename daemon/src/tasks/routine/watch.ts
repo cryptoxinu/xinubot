@@ -3,6 +3,7 @@ import { canonicalJson } from '@xinu/proto/signing';
 import type { Watch } from '../../scheduler/automation.ts';
 import { between, measureOf } from '../ends/measure.ts';
 import { type ResultRow, figureOf, textOf } from '../ends/rows.ts';
+import type { TaskSource } from '../schema/types.ts';
 
 type Fields = Record<string, string>;
 /** What a watch saw the last time. */
@@ -10,7 +11,10 @@ export interface Seen {
   v: 1;
   /** What it was seen for: the task, what was asked, and what is watched. Another one begins anew. */
   of: string;
+  /** All that was read, also what the owner's rules leave out. */
   rows: Record<string, Fields>;
+  /** The places that were read once, and which place each was. Of another one there is nothing to compare with yet. */
+  read: Record<string, string>;
   /** The places that nobody could look at, with the reason that the owner was told. */
   open: Record<string, string>;
 }
@@ -23,6 +27,8 @@ export interface Change {
   field?: string;
   was?: string;
   is?: string;
+  /** The owner's rules leave its row out from now on (`out`), or did so until now (`in`). */
+  crossed?: 'in' | 'out';
 }
 export const seenFor = (o: { task: string; inputs: Fields; watch: Watch | undefined }): string =>
   canonicalJson({ task: o.task, inputs: o.inputs, watch: (o.watch ?? null) as unknown as Json });
@@ -30,7 +36,9 @@ export const seenFor = (o: { task: string; inputs: Fields; watch: Watch | undefi
 export function readSeen(state: Json, of: string): Seen | null {
   if (typeof state !== 'object' || state === null || Array.isArray(state)) return null;
   const s = state as JsonObject & Partial<Seen>;
-  return s.v === 1 && s.of === of && s.rows !== undefined && s.open !== undefined ? (s as Seen) : null;
+  return s.v === 1 && s.of === of && s.rows !== undefined && s.read !== undefined && s.open !== undefined
+    ? (s as Seen)
+    : null;
 }
 
 const keyOf = (r: ResultRow): string => `${r.source}/${r.id}`;
@@ -65,26 +73,64 @@ function ofRow(key: string, was: ResultRow, is: ResultRow, field: string | undef
   });
 }
 
+const placeOf = ({ origin, connection, tool }: TaskSource): string =>
+  canonicalJson({
+    ...(origin === undefined ? {} : { origin }),
+    ...(connection === undefined ? {} : { connection }),
+    ...(tool === undefined ? {} : { tool }),
+  });
+/** Whether a place was read before, and is the same one still. */
+const wasRead = (before: Seen, s: TaskSource): boolean =>
+  Object.hasOwn(before.read, s.id) && before.read[s.id] === placeOf(s);
+
+/** A row that comes within the owner's rules is as good as new to them, and one that leaves them as good as gone. */
+const isMeant = ({ what, crossed }: Change, only: Watch['only']): boolean =>
+  only === undefined ||
+  what === only ||
+  (only === 'new' && crossed === 'in') ||
+  (only === 'gone' && crossed === 'out');
+
 /**
  * What is different from the last time, compared by code (rule 44). A row of a place that nobody could look at this time is
- * not gone: its last ones stay as they were.
+ * not gone: its last ones stay as they were. What a place says at the first look at it is not new. All rows are compared,
+ * and `isTold` says which of them the owner wants to hear of: 130 and then 90 went down, also under "at most 125".
  */
 export function changesOf(
-  before: Seen,
+  before: Seen | null,
   now: readonly ResultRow[],
-  o: { watch: Watch; unread: ReadonlySet<string> },
+  o: {
+    watch: Watch;
+    sources: readonly TaskSource[];
+    unread: ReadonlySet<string>;
+    isTold: (row: ResultRow) => boolean;
+  },
 ): Change[] {
+  if (before === null) return [];
   const { field, only } = o.watch;
+  const known = new Set(o.sources.filter((s) => wasRead(before, s)).map((s) => s.id));
   const is = new Map(now.map((r) => [keyOf(r), r]));
   const all: Change[] = [];
   for (const [key, row] of is) {
-    const was = Object.hasOwn(before.rows, key) ? before.rows[key] : undefined;
-    if (was === undefined) all.push({ what: 'new', ...parted(key) });
-    else all.push(...ofRow(key, seenRow(key, was), row, field));
+    if (!known.has(row.source)) continue;
+    const fields = Object.hasOwn(before.rows, key) ? before.rows[key] : undefined;
+    if (fields === undefined) {
+      if (o.isTold(row)) all.push({ what: 'new', ...parted(key) });
+      continue;
+    }
+    const was = seenRow(key, fields);
+    const [then, today] = [o.isTold(was), o.isTold(row)];
+    if (!then && !today) continue;
+    const crossed = then === today ? {} : ({ crossed: today ? 'in' : 'out' } as const);
+    // Why it came within the rules or left them may stand in another field than the one that is watched.
+    const named = only === 'new' || only === 'gone' ? undefined : field;
+    all.push(...ofRow(key, was, row, named).map((c) => ({ ...c, ...crossed })));
   }
-  for (const key of Object.keys(before.rows))
-    if (!is.has(key) && !o.unread.has(parted(key).source)) all.push({ what: 'gone', ...parted(key) });
-  return only === undefined ? all : all.filter((c) => c.what === only);
+  for (const [key, fields] of Object.entries(before.rows)) {
+    const { source } = parted(key);
+    if (is.has(key) || !known.has(source) || o.unread.has(source)) continue;
+    if (o.isTold(seenRow(key, fields))) all.push({ what: 'gone', ...parted(key) });
+  }
+  return all.filter((c) => isMeant(c, only));
 }
 
 /** What the next firing compares with. */
@@ -92,9 +138,17 @@ export function seenNow(
   of: string,
   before: Seen | null,
   now: readonly ResultRow[],
-  open: Record<string, string>,
+  { sources, open }: { sources: readonly TaskSource[]; open: Record<string, string> },
 ): Seen {
-  const kept = Object.entries(before?.rows ?? {}).filter(([key]) => Object.hasOwn(open, parted(key).source));
+  const stays = new Set(
+    sources
+      .filter((s) => before !== null && Object.hasOwn(open, s.id) && wasRead(before, s))
+      .map((s) => s.id),
+  );
+  const kept = Object.entries(before?.rows ?? {}).filter(([key]) => stays.has(parted(key).source));
   const rows = Object.fromEntries([...kept, ...now.map((r) => [keyOf(r), r.fields] as const)]);
-  return { v: 1, of, rows, open };
+  const read = Object.fromEntries(
+    sources.filter((s) => stays.has(s.id) || !Object.hasOwn(open, s.id)).map((s) => [s.id, placeOf(s)]),
+  );
+  return { v: 1, of, rows, read, open };
 }

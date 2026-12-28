@@ -8,10 +8,17 @@ import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { type InputValue, doubtOf } from '../inputs/resolve.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
-import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
+import {
+  type TaskRun,
+  isNotFor,
+  taskOfRun,
+  taskRunAt,
+  taskRunsOf,
+  writeNote,
+  writeReached,
+} from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
 import type { Tx } from '../../store/index.ts';
-import { taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
 import { rowsAtWork } from './at-work.ts';
 import { type HeldTask, verdictOf } from './before.ts';
@@ -119,7 +126,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     // Not to know the rules is not to have none.
     if (home === null) throw new XinuError('unsupported', 'the tasks of this run cannot be read');
     return rows.flatMap(({ row, isLater }): AtWork[] => {
-      const json = taskOf(home, row.bot, row.task);
+      const json = taskOfRun(home, row);
       if (json === null) return [];
       if (!isLater) return [{ row, json, ...(row.reached === undefined ? {} : { reached: row.reached }) }];
       // "Not that one": what was taken for this task had nothing to do with it.
@@ -228,7 +235,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     wordsOf(r, id) {
       const [row = '', rule = '', n] = id.slice(WORK.length).split('.');
       const at = taskRunAt(r, row);
-      const task = at === null ? null : taskOf(view(r), at.bot, at.task);
+      const task = at === null ? null : taskOfRun(view(r), at);
       if (task === null) return null;
       const work = task.title;
       if (rule === DOUBT && at !== null) {

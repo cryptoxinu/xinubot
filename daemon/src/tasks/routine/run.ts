@@ -1,6 +1,4 @@
 import type { JsonObject, Labels } from '@xinu/proto';
-import type { HomeView } from '../../bots/home-repo.ts';
-import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { TaskAutomation } from '../../scheduler/forms.ts';
 import type { JobInput, JobOutput } from '../../scheduler/registries.ts';
@@ -10,8 +8,8 @@ import { isWithin, mended } from '../ends/checks.ts';
 import type { Result, ResultRow } from '../ends/rows.ts';
 import { checksOf } from '../rules/held.ts';
 import type { TaskJson, TaskSource } from '../schema/types.ts';
-import { spaceOf, taskAt } from '../teach/files.ts';
 import { type SourceRead, readerOf } from './class.ts';
+import type { Fits } from './fit.ts';
 import { reportOf } from './report.ts';
 import { changesOf, readSeen, seenFor, seenNow } from './watch.ts';
 
@@ -20,8 +18,8 @@ const AT_ONCE = 2;
 const FIELDS_SHOWN = 6;
 
 export interface RunParts {
-  readTx: <T>(fn: (r: Reader) => T) => T;
-  view: (r: Reader) => HomeView | null;
+  /** The task that this routine goes by now, with its space. Null: there is none any more. */
+  find: (bot: string, a: TaskAutomation) => Pick<Fits, 'task' | 'space'> | null;
 }
 
 /** Places in their order. The first failure is thrown once those beside it have ended, so that nothing goes on unseen. */
@@ -75,12 +73,8 @@ export async function runTask(
   signal: AbortSignal,
 ): Promise<JobOutput> {
   const { bot } = i;
-  const { name, inputs, watch } = a.task;
-  const found = p.readTx((r) => {
-    const view = p.view(r);
-    const task = taskAt(view, bot, name);
-    return task === null ? null : { task, space: spaceOf(view, bot, name) ?? '' };
-  });
+  const { inputs, watch } = a.task;
+  const found = p.find(bot, a);
   if (found === null) throw new XinuError('not_found', 'this bot has no such task', { reason: 'task_gone' });
   const { task, space } = found;
   const all = await readAll(task.sources, (source) => {
@@ -93,22 +87,22 @@ export async function runTask(
   const read = all.flatMap(([, x]) => (x.is === 'read' ? [x] : []));
   const labels = read.reduce<Labels>((sum, x) => unionLabels(sum, x.labels), NONE);
   const open = Object.fromEntries(all.flatMap(([s, x]) => (x.is === 'read' ? [] : [[s.id, x.why]])));
-  const { result, said } = byRules(
-    task,
-    read.flatMap((x) => x.rows),
-  );
+  const rows = read.flatMap((x) => x.rows);
+  const { result, said } = byRules(task, rows);
   const card = (markdown: string): Pick<JobOutput, 'card'> => ({
     card: { kind: 'text', body: { markdown } },
   });
 
   const of = seenFor({ task: task.id, inputs, watch });
   const before = readSeen(i.state, of);
-  const state = seenNow(of, before, result.rows, open) as unknown as JsonObject;
+  const { sources } = task;
+  const state = seenNow(of, before, rows, { sources, open }) as unknown as JsonObject;
   if (watch === undefined)
     return { result: 'report', ...card(reportOf(task, { result, said, open })), state, labels };
-  // The first time there is nothing to compare with.
-  const changes =
-    before === null ? [] : changesOf(before, result.rows, { watch, unread: new Set(Object.keys(open)) });
+  const changes = changesOf(before, rows, {
+    ...{ watch, sources, unread: new Set(Object.keys(open)) },
+    isTold: (row) => byRules(task, [row]).result.rows.length > 0,
+  });
   const news = Object.fromEntries(Object.entries(open).filter(([id, why]) => before?.open[id] !== why));
   if (changes.length === 0 && Object.keys(news).length === 0) return { result: 'nothing', state, labels };
   return {

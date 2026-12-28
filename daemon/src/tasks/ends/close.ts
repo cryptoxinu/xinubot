@@ -6,10 +6,9 @@ import type { RunIsOver } from '../../engine/registry.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import type { Tx } from '../../store/index.ts';
-import { isNotFor, writeEnd, writeNote, taskRunsOf, type TaskRun } from '../pick/runs.ts';
+import { isNotFor, writeEnd, writeNote, taskOfRun, taskRunsOf, type TaskRun } from '../pick/runs.ts';
 import { saysNotThis, wordsThatBegan } from '../pick/not-this.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { taskOf } from '../teach/files.ts';
 import { ownText } from '../../engine/stop-words.ts';
 import {
   type AtEnd,
@@ -32,7 +31,7 @@ interface AtWork {
 /** The tasks of a run that were begun, by the record. One that a message only spoke of has no rules to report on. */
 const tasksIn = (r: Reader, view: View, runId: string): AtWork[] =>
   taskRunsOf(r, runId).flatMap((row) => {
-    const task = taskOf(view(r), row.bot, row.task);
+    const task = taskOfRun(view(r), row);
     return task === null || row.reached === undefined ? [] : [{ row, task }];
   });
 const isBegun = ({ row }: AtWork): boolean =>

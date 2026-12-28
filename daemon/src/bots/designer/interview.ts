@@ -85,6 +85,20 @@ const put = (t: Tx, id: string, i: Kept): void => {
   writeMeta(t, keyOf(id), i as unknown as Json, i.at);
 };
 const isOver = (i: Kept | Over): i is Over => 'over' in i;
+/** As it is in the row. The build before kept fewer fields, and of its questions only their cards. */
+type InRow = Pick<Kept, 'thread' | 'wish' | 'from' | 'at'> &
+  Partial<Omit<Kept, 'thread' | 'wish' | 'from' | 'at' | 'asked'>> & {
+    asked?: (string | Kept['asked'][number])[];
+  };
+const inFull = (i: InRow | Over): Kept | Over =>
+  'over' in i
+    ? i
+    : {
+        ...{ said: {}, values: {}, open: [], meant: [] },
+        ...i,
+        // What one of those was about is not known, so its answer may be about anything.
+        asked: (i.asked ?? []).map((a) => (typeof a === 'string' ? { card: a, about: [...FIELDS] } : a)),
+      };
 
 const rowsOf = (r: Reader, threadId: string): [string, Kept | Over][] =>
   r
@@ -93,13 +107,14 @@ const rowsOf = (r: Reader, threadId: string): [string, Kept | Over][] =>
        ORDER BY key`,
     )
     .all([threadId])
-    .map((x) => [String(x['id']), JSON.parse(String(x['value'])) as Kept | Over]);
+    .map((x) => [String(x['id']), inFull(JSON.parse(String(x['value'])) as InRow | Over)]);
 const keptOf = (r: Reader, threadId: string): [string, Kept][] =>
   rowsOf(r, threadId).flatMap(([id, i]) => (isOver(i) ? [] : [[id, i] as [string, Kept]]));
 function requireKept(r: Reader, id: string, { threadId }: Pick<In, 'threadId'>): Kept {
-  const i = readMeta<Json>(r, keyOf(id), null) as unknown as Kept | Over | null;
-  if (i?.thread !== threadId)
+  const row = readMeta<Json>(r, keyOf(id), null) as unknown as InRow | Over | null;
+  if (row?.thread !== threadId)
     throw new XinuError('not_found', 'this chat has no such interview', { field: 'interview' });
+  const i = inFull(row);
   if (isOver(i))
     throw new XinuError('not_found', 'the bot of this interview is made, so it is over', {
       ...{ field: 'interview', reason: 'over' },
