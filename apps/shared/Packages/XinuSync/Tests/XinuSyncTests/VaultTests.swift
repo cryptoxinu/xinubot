@@ -428,8 +428,8 @@ let madeUpLogin = [
   @Test func aSaveAnswerWithoutAVersionDoesNotRenew() async throws {
     let (device, workspace, desk) = try await openOnAlways()
     await daemon.turn { $0.room.omitsSavedVersion = true }
-    let chip = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
-    #expect(chip?.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { _ in "Unproven" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always"])
     #expect(await daemon.openToTheMac.isEmpty)
     try await eventually("kept without a signature") { desk.content.renewed == ["itm_1"] }
@@ -492,8 +492,8 @@ let madeUpLogin = [
   /// the same act, with one face.
   @Test func aNewValueOfTheOwnersOwnIsSignedForAtOnce() async throws {
     let (device, workspace, desk) = try await openOnAlways()
-    let chip = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
-    #expect(chip?.item == "itm_1")
+    let saved = try await desk.add(typed("Trout77!x")) { "Keep \($0.title) on Always" }
+    #expect(saved.chip?.item == "itm_1")
     #expect(prompts(device) == ["Always", "Keep Shop on Always"])
     #expect(await daemon.openToTheMac == ["itm_1"])
     try await eventually("in the list") {
