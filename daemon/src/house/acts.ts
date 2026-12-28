@@ -192,6 +192,11 @@ export class Acts {
     this.#onNews = fn;
   }
 
+  /** Called in the transaction of each end of an act, and once more when the device says late that it was done. */
+  onEnd(fn: (t: Tx, row: number) => void): void {
+    this.#results.onEnd(fn);
+  }
+
   /**
    * Writes what is wanted, in the transaction of the caller, and sends it when that has committed. Nothing is sent for a
    * change that was taken back. Throws for a part or a value that cannot be; what may not be done is an outcome. What
@@ -584,7 +589,9 @@ export class Acts {
     if (pending !== undefined && isFailure(ability, value)) {
       // It has tried. When it gets there after all, that is a late word and counts.
       this.#pending.delete(key(s.part, ability));
-      this.#late.set(key(s.part, ability), { ...pending, over: this.#o.clock.now() });
+      // Acknowledgement can still be in flight. Keep the same act that receives it in #send.
+      pending.over = this.#o.clock.now();
+      this.#late.set(key(s.part, ability), pending);
       this.#write(t, s.part, { ability, value, at, source: s.source });
       const from = (pending.isSafer ? before : pending.before)?.value ?? null;
       writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });

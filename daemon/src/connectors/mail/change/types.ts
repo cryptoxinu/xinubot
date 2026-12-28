@@ -10,12 +10,17 @@ export interface LabelChange {
  * how the mail stands. It throws `EffectNotApplied` only when the service has clearly refused, or was never asked.
  */
 export interface Changer {
-  /** Null for a provider that knows folders alone. */
-  label: ((c: Credentials, id: string, was: Standing, change: LabelChange) => Promise<void>) | null;
+  /** Null for a provider that knows folders alone. It gives whether the answer shows the mail as it was to become. */
+  label: ((c: Credentials, id: string, was: Standing, change: LabelChange) => Promise<boolean>) | null;
   /** Whether a name is one of the provider's own, which does something else than to label: `Trash` deletes. */
   isTaken(name: string): boolean;
-  /** Gives the id that it has there, or null when the provider does not say it. */
-  move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string | null>;
+  move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved>;
+}
+export interface Moved {
+  /** The id that it has there, or null when the provider does not say it. */
+  id: string | null;
+  /** Whether the answer shows that it lies there. Else the provider has only taken it. */
+  isSeen: boolean;
 }
 /** Names of labels are the same for a provider, whatever capitals they have. */
 export const isSame = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();

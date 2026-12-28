@@ -4,6 +4,14 @@ import type { EventChanges, FoundEvent } from './types.ts';
 /** As it is compared: a service may end its lines in another way, and leaves out the empty ones around a text. */
 export const plainText = (s: string | undefined): string => (s ?? '').replaceAll('\r\n', '\n').trim();
 
+/** An old copy or a cancellation says nothing about a change or an answer that was just sent. */
+export const isLater = (e: FoundEvent, version: string | null): boolean =>
+  e.status !== 'cancelled' && e.version !== '' && e.version !== version;
+
+/** A change of guests needs the whole list in the reply, even when the last guest was taken off. */
+export const showsChanges = (e: FoundEvent, d: EventChanges): boolean =>
+  (d.attendees === undefined || (e.attendeesKnown && e.attendeesAbsent !== true)) && isLike(e, d);
+
 /** Whether an event has these values, as far as they are said. */
 export function isLike(e: FoundEvent, d: EventChanges): boolean {
   const texts = (['title', 'location', 'notes', 'recurrence'] as const).every(

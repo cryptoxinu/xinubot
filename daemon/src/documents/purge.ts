@@ -52,6 +52,14 @@ export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs'): string => `
       SELECT 1 FROM messages m WHERE m.id NOT IN ${REFS} AND m.thread_id NOT IN ${REFS} AND ${NEAR}
         AND m.blocks <> '${NOTHING_LEFT}')`;
 
+/**
+ * The changes at a service of which nobody knows what became of them. Without the lines of such a change nobody can look for
+ * it any more, so its action goes with them, and stays as one that is not known (CHANGES 1400).
+ */
+const OPEN_OF_EDITS = `
+  SELECT a.id AS ref FROM actions a JOIN doc_edits e ON e.action_id = a.id
+  WHERE e.id IN ${REFS} AND a.state IN ('dispatched', 'unconfirmed')`;
+
 /** Forgets files. The entries for the search hold the words of the file, and nobody else takes them out. */
 export function forgetFiles(t: Tx, ids: readonly string[]): void {
   const entries = t.prepare(DROP_ENTRIES);
@@ -76,7 +84,8 @@ export const documentRows: RowPlace[] = [
       table: 'doc_edits',
       kind: 'document',
     },
-    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: ofRunsThatGo('doc_edits') },
+    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'] },
+    goes: `${ofRunsThatGo('doc_edits')} UNION ${OPEN_OF_EDITS}`,
     remove: 'DELETE FROM doc_edits WHERE id = :key',
   },
 ];
