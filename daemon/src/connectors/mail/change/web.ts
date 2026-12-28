@@ -69,10 +69,10 @@ export class GmailChanger implements Changer {
       ids.set(name.toLowerCase(), made);
     }
     if (missing.length > 0) await beforeIt(() => plan.rememberCreated(ids));
-    const expected = {
-      add: wanted.add.map(idOf),
-      remove: wanted.remove.flatMap((name) => ids.get(name.toLowerCase()) ?? []),
-    };
+    // An id-only reply cannot show whether a previously unknown name appeared during the write.
+    const expected = wanted.remove.every((name) => ids.has(name.toLowerCase()))
+      ? { add: wanted.add.map(idOf), remove: wanted.remove.map(idOf) }
+      : null;
     return this.#modify(c, id, { add: add.map(idOf), remove: removeLabelIds }, expected);
   };
   async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
@@ -95,16 +95,17 @@ export class GmailChanger implements Changer {
     });
   }
   /** Google answers with the mail and all its labels as they are then. */
-  async #modify(c: Credentials, id: string, change: LabelChange, expected = change): Promise<boolean> {
+  async #modify(
+    c: Credentials,
+    id: string,
+    change: LabelChange,
+    expected: LabelChange | null = change,
+  ): Promise<boolean> {
     const at = await beforeIt(() => idIn(id));
     const body = { addLabelIds: [...change.add], removeLabelIds: [...change.remove] };
     const labels = namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds');
-    if (labels !== null && (holds(labels, 'TRASH') || holds(labels, 'SPAM'))) return false;
-    return (
-      labels !== null &&
-      expected.add.every((l) => labels.includes(l)) &&
-      !expected.remove.some((l) => labels.includes(l))
-    );
+    if (expected === null || labels === null || holds(labels, 'TRASH') || holds(labels, 'SPAM')) return false;
+    return expected.add.every((l) => labels.includes(l)) && !expected.remove.some((l) => labels.includes(l));
   }
   #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
     const url = `${GMAIL_ME}${path}`;
@@ -124,7 +125,7 @@ export class GraphChanger implements Changer {
     return false;
   }
   readonly label = async (
-    ...[c, id, was, { add, remove }]: [Credentials, string, WithLabels, LabelChange]
+    ...[c, id, was, { add, remove, wanted }]: [Credentials, string, WithLabels, LabelPlan]
   ): Promise<boolean> => {
     const at = await beforeIt(() => idIn(id));
     // Microsoft takes the whole list and no single change, so it is told of which state this is the next.
@@ -142,7 +143,7 @@ export class GraphChanger implements Changer {
       },
       NEVER,
     );
-    return shows(namesIn(now, 'categories'), { add, remove });
+    return shows(namesIn(now, 'categories'), wanted);
   };
   async move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved> {
     const at = await beforeIt(() => idIn(id));
