@@ -170,6 +170,102 @@ for (const change of [
     assert.deepEqual([actions, writes, m.labels, box.labels], [[['failed', null]], [], original, original]);
   });
 
+async function gmailLabels(t: TestContext) {
+  const x = await played(t);
+  const { d, mails, next } = x;
+  const box = mails.box(sam);
+  const m = box.put({ labels: ['Work', 'Old'] });
+  box.put({ labels: ['Later', 'Other'] });
+  const { mail: account } = await x.connect('google', sam);
+  await signIn(d, x.auth.google, sam, account, { use: 'read_write' });
+  const ref = { account, threadId: m.thread, messageId: m.id };
+  const ask = async (add: string[], remove: string[]) => {
+    next.push(
+      () => mail('label', { ref, add, remove }),
+      () => says('I checked the labels.'),
+    );
+    return d.ask(await d.thread(), 'Change the labels on the offer.');
+  };
+  const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
+  return { d, mails, m, box, ask, state };
+}
+
+const userLabel = (id: number, name?: string): JsonObject => ({
+  id: `Label_${id}`,
+  type: 'user',
+  ...(name === undefined ? {} : { name }),
+});
+const work = userLabel(1, 'Work');
+const old = userLabel(2, 'Old');
+const later = userLabel(3, 'Later');
+
+for (const [reason, at, labels, add, remove] of [
+  ['Old takes the id of Work', 2, [userLabel(1, 'Old')], ['New'], ['old']],
+  ['Old changes id', 2, [work, userLabel(5, 'Old')], [], ['Old']],
+  ['Later takes the id of Work', 2, [userLabel(1, 'Later'), old], ['Later'], []],
+  ['Later changes id', 2, [work, old, userLabel(4, 'Later')], ['New', 'Later'], []],
+  ['Old has two ids', 2, [work, userLabel(4, 'old'), old], [], ['Old']],
+  ['Old has two names', 1, [work, old, userLabel(2, 'Other')], [], ['Old']],
+  ['Later loses its name', 2, [work, old, userLabel(3)], ['Later'], []],
+  ['Old has no name', 1, [work, userLabel(2)], [], ['Old']],
+  ['Old has a blank name', 1, [work, userLabel(2, '  ')], [], ['Old']],
+  ['Old is unnamed before adding Later', 1, [work, userLabel(2, ''), later], ['Later'], []],
+] satisfies [string, number, JsonObject[], string[], string[]][])
+  test(`daemon.mail_label: Gmail writes nothing when ${reason}`, async (t) => {
+    const { d, mails, m, box, ask, state } = await gmailLabels(t);
+    const inFlight = (): boolean => d.rows("SELECT 1 FROM actions WHERE state = 'dispatched'").length > 0;
+    let directories = 0;
+    mails.before = ({ method, path }) => {
+      if (method === 'GET' && path === '/labels' && inFlight()) {
+        if (++directories === at) mails.refuse(json({ labels }), { when: /^\/labels$/ });
+      }
+      return Promise.resolve();
+    };
+    await ask(add, remove);
+    assert.equal(directories, at);
+    const writes = mails.writes().map((a) => a.path);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(state(), [['failed', null]]);
+    assert.deepEqual(m.labels, ['Work', 'Old']);
+    assert.deepEqual(box.labels, ['Work', 'Old', 'Later', 'Other']);
+  });
+
+test('daemon.mail_label: Gmail confirms a known no-op without writing', async (t) => {
+  const { mails, m, ask, state } = await gmailLabels(t);
+  assert.equal(await ask(['work'], ['Later']), 'succeeded');
+  assert.deepEqual(state(), [['confirmed', 'read_back']]);
+  assert.deepEqual(mails.writes(), []);
+  assert.deepEqual(m.labels, ['Work', 'Old']);
+});
+
+for (const [reason, name] of [
+  ['missing', undefined],
+  ['blank', '  '],
+] as const)
+  test(`daemon.mail_label: Gmail keeps a removal open with a ${reason} name`, async (t) => {
+    const { d, mails, m, ask, state } = await gmailLabels(t);
+    mails.before = ({ method, path }) => {
+      if (method !== 'GET') mails.refuse({ status: 202, body: '' });
+      else if (path === '/labels' && mails.writes().length > 0) {
+        d.later(31_000);
+        mails.refuse(json({ labels: [work, userLabel(2, name)] }), { when: /^\/labels$/ });
+      }
+      return Promise.resolve();
+    };
+    assert.equal(await ask([], ['Old']), 'outcome_unknown');
+    const [row] = d.rows('SELECT id FROM actions');
+    const reconcile = () => d.host.port('effects').reconcile(String(row?.['id']));
+    assert.equal((await reconcile()).state, 'unconfirmed');
+    assert.deepEqual(state(), [['unconfirmed', null]]);
+    assert.deepEqual(m.labels, ['Work', 'Old']);
+    mails.before = () => Promise.resolve();
+    assert.equal((await reconcile()).state, 'unconfirmed');
+    m.labels = ['Work'];
+    assert.equal((await reconcile()).state, 'confirmed');
+    assert.deepEqual(state(), [['confirmed', 'read_back']]);
+    assert.equal(mails.writes().length, 1);
+  });
+
 for (const p of ['google', 'microsoft'] as const)
   for (const op of ['label', 'archive'] as const)
     for (const reply of [
