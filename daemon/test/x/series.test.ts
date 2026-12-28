@@ -173,3 +173,38 @@ test('x.series: two parts that say the same, more than 25, and one that is too l
   }
   assert.equal(postings(x.x), 0);
 });
+
+test('x.review: only the first member answers the person who called', async (t) => {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'How?', names: [x.me.id] });
+  const text = [...PARTS, 'Six: tea.', 'Seven: rest.'].join('\n---\n');
+  const s = await x.draft(text, { answers: question.id });
+  assert.equal(s.x?.priceMicro, 100_000);
+  const p = await x.tap(s);
+  await x.d.waited(UNDO_MS);
+  await until('all seven stand', () => states(x, p).every((one) => one === 'confirmed'), 30_000);
+  assert.equal(x.booked().filter((b) => b.units['x_post_create'] === 1).length, 6);
+  assert.equal(x.booked().filter((b) => b.units['x_reply_called'] === 1).length, 1);
+});
+
+test('x.review: a resumed series reviews the last standing post, including an edit', async (t) => {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'What comes first?', names: [x.me.id] });
+  let n = 0;
+  x.x.troubles.push({ on: (r) => isPosting(r) && ++n === 2, does: { status: 403 } });
+  const s = await x.draft(TEXT, { answers: question.id });
+  const p = await x.tap(s);
+  await x.d.waited(UNDO_MS);
+  await until('the series stops', () => states(x, p)[1] === 'failed', 30_000);
+  const rest = x.cards()[1] ?? assert.fail('no card for the rest');
+  const first = x.x.standing(x.me)[0] ?? assert.fail('nothing stood');
+  assert.equal(rest.x?.answers?.postId, first.id);
+  assert.equal(rest.x.answers.text, first.text);
+  const changed = x.x.edit(first.id, 'One: the soil and the pot.');
+  await refused(x.prepare(rest), 'conflict');
+  const next = x.card(rest);
+  assert.ok(next.rev > rest.rev);
+  assert.equal(next.x?.answers?.text, changed.text);
+  assert.equal(next.target.channel === 'x' && next.target.replyTo?.postId, changed.id);
+  assert.equal(postings(x.x), 2);
+});

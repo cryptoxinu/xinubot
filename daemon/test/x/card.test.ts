@@ -57,3 +57,20 @@ test('x.card: a text that is too long stands whole on its card, which says so, a
   await assert.rejects(x.prepare(s, long), /too_large/);
   assert.deepEqual([standing(x), x.x.writes()], [[], []]);
 });
+
+test('x.review: an adjacent bracketed address has its own 23 signs', () => {
+  const first = 'https://garden.org/sun';
+  const second = 'https://example.com/rain';
+  for (const text of [`(${first})(${second})`, `[${first}][${second}]`, `<${first}><${second}>`]) {
+    const p = looksOf(text);
+    assert.deepEqual(p.links.map((l) => l.text), [first, second]);
+    assert.equal(p.length, 50);
+  }
+});
+
+test('x.review: balanced parentheses stay inside an address', () => {
+  const url = 'https://example.com/wiki/Soil_(garden)';
+  const p = looksOf(`(${url}).`);
+  assert.equal(p.links[0]?.text, url);
+  assert.equal(p.length, 26);
+});

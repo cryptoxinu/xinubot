@@ -237,3 +237,30 @@ test('x.hold: a prefilled intent or unreadable compose page still claims the pre
   assert.equal(site.after('empty'), 'unknown');
   await refused(x.prepare(s), 'duplicate_unresolved');
 });
+
+test('x.review: a different answer to another version waits for the first outcome', async (t) => {
+  const { x, site, question, actionId } = await inDoubt(t);
+  const changed = x.x.edit(question.id, 'Is there cake on Sunday?');
+  const s = await x.draft('Yes, Sunday too.', { answers: changed.id });
+  await refused(x.prepare(s), 'duplicate_unresolved');
+  await refused(x.open(x.card(s)), 'duplicate_unresolved');
+  const url = `${COMPOSE}?in_reply_to=${changed.id}`;
+  assert.throws(() => site.press('Every Sunday.', { url }), isDoubt);
+  assert.equal(postings(x.x), 1);
+  await x.settle(actionId, 'failed');
+  await x.prepare(x.card(s));
+});
+
+test('x.review: a changed editor beside another field cannot reuse earlier typing', async (t) => {
+  const x = await xDesk(t);
+  const s = await x.draft('Sunday afternoon.');
+  await x.talk([]);
+  const site = new Website(x);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  const at = { runId, tab: 'one', url: COMPOSE, isHarmless: false };
+  const typed = { stepId: 'one', field: 'Post text', text: 'Saturday.', replace: true };
+  site.gate().before({ ...at, fields: [], actionId: undefined, typed });
+  site.gate().before({ ...at, fields: ['Other field', s.text], actionId: 'post' });
+  assert.equal(site.after('post'), 'unknown');
+  await refused(x.prepare(s), 'duplicate_unresolved');
+});

@@ -165,3 +165,28 @@ test('x.hand_off: the owner can close a hand-off after removing the account', as
   await x.post(TEXT);
   assert.deepEqual(standing(x), [TEXT]);
 });
+
+test('x.review: a hand-off requested by an old id opens the version on the card', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.other, text: 'Saturday?' });
+  const now = x.x.edit(first.id, 'Sunday?');
+  const args = { what: 'reply', postId: first.id, text: TEXT };
+  const { thread, heard } = await x.talk([calls('hand_off', args)], `Answer ${first.id} for me.`);
+  const s = cardIn(x, thread, heard);
+  assert.equal(s.x?.answers?.text, now.text);
+  assert.equal(s.target.channel === 'x' && s.target.replyTo?.postId, now.id);
+  assert.equal(new URL((await x.open(s)).url ?? '').searchParams.get('in_reply_to'), now.id);
+});
+
+test('x.review: a known edit refreshes the hand-off card before another press', async (t) => {
+  const x = await xDesk(t);
+  const { s, postId } = await offered(x);
+  const now = x.x.edit(postId, 'What about Sunday?');
+  await x.draft('Another answer.', { answers: now.id });
+  await refused(x.open(s), 'conflict');
+  await until('the new question is on the card', () => x.card(s).rev > s.rev, 3000);
+  const reviewed = x.card(s);
+  assert.equal(reviewed.x?.answers?.text, now.text);
+  await refused(x.open(s), 'conflict');
+  assert.equal(new URL((await x.open(reviewed)).url ?? '').searchParams.get('in_reply_to'), now.id);
+});
