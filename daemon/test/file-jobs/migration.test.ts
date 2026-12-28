@@ -114,8 +114,8 @@ test('documents.migration: a version stands as it was made, and goes with its do
   const store = tempStore(t);
   store.raw((db) => {
     db.prepare(
-      `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, style_digest, current, state, rounds,
-         spent, created_at) VALUES (?, 'thr', 'run', 'main', 'work', 'contract', 'The lease', 'd', 1, 'draft', 0, 0, 0)`,
+      `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, style_digest, current, state,
+         created_at) VALUES (?, 'thr', 'run', 'main', 'work', 'contract', 'The lease', 'd', 1, 'draft', 0)`,
     ).run(id('doc', 1));
     db.prepare(
       `INSERT INTO doc_versions (doc_id, n, made_by, sha256, format, finished, labels, tree, fields, findings,
@@ -160,8 +160,9 @@ test('filled.migration: documents and versions of before keep their rows, places
     );
     assert.equal(before[1]?.length, 6);
     assert.deepEqual(after, [
+      // What a build cost was never counted.
       before[0]?.map((r) => ({
-        ...r,
+        ...Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'rounds' && k !== 'spent')),
         ...{ form_sha: null, form_body: null, given_out: r['state'] === 'delivered' ? 2 : null },
       })),
       before[1]?.map((r) => ({ ...r, format: 'pdf' })),

@@ -95,6 +95,8 @@ export interface Review {
   pages: RedactPage[];
   /** Pages on which something was found whose place nobody can tell. */
   look: number[];
+  /** Places that the owner has taken off the list. */
+  spared?: Place[];
   isAgreed?: true;
   /** When the owner said so. From then on the job goes on by itself, also when nobody asks for it any more. */
   answeredAt?: number;
@@ -184,6 +186,8 @@ export interface JobWork<K extends JobKind = JobKind> {
   build(file: NewFile): Promise<Buffer>;
   /** The list on which the owner has said that these are all. Without it a blacking out only looks for places. */
   agreed?: readonly Place[];
+  /** What the owner has taken off that list: it stays readable. */
+  spared?: readonly Place[];
 }
 
 export interface JobRow {
@@ -197,7 +201,8 @@ export interface JobRow {
   state: JobState;
   draft: boolean;
   labels: Labels;
-  args: { options: JobOptions; inputs: { name: string; tag: string }[] };
+  /** `tries`: how often a daemon was gone in the middle of it. */
+  args: { options: JobOptions; inputs: { name: string; tag: string }[]; tries?: number };
   checks: Check[];
   outputs: Output[];
   report?: JsonObject;
@@ -210,6 +215,9 @@ export interface JobRow {
   createdAt: number;
 }
 export const isOver = ({ endedAt }: Pick<JobRow, 'endedAt'>): boolean => endedAt !== null;
+/** Whether it is not over and nobody is at it: it waits for the owner, for the Mac, or for the daemon that comes next. */
+export const isResting = ({ state }: Pick<JobRow, 'state'>): boolean =>
+  state === 'review' || state === 'queued';
 /** Whether the owner has had the word on it. */
 export const isAnswered = ({ review, handoff }: Pick<JobRow, 'review' | 'handoff'>): boolean =>
   review?.isAgreed === true || handoff?.returned !== undefined;

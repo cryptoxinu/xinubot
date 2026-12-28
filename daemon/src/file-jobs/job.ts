@@ -45,7 +45,7 @@ import { toWorkbook } from './kinds/to-workbook.ts';
 import { closeCard, isWhole, reviewOf } from './review.ts';
 import { type RouteRow, SAME_BYTES } from './routes.ts';
 import { type Given, JobRows } from './rows.ts';
-import { showFiles, tellEnd } from './told.ts';
+import { askAlone, tellEnd } from './told.ts';
 import {
   type Check,
   DRAFTS,
@@ -64,6 +64,7 @@ import {
   WORD,
   WORKBOOK,
   isAnswered,
+  isResting,
 } from './types.ts';
 import type { Ways } from './way.ts';
 
@@ -78,8 +79,10 @@ const MOST_WAITING = 20;
 /** While the daemon ends, nobody waits longer for the worker. The next daemon asks for its end again. */
 const ENDING_MS = 2_000;
 
-/** So long a job that the owner has answered waits for the Mac, also when its run is long over. */
+/** After this time a file that the owner gave back is theirs without a look at it, if the Mac was locked all the while. */
 export const ANSWERED_MS = 24 * 60 * 60 * 1000;
+/** So often a job begins again that a daemon was gone in the middle of: it may be the job that ends the daemon. */
+const MOST_TRIES = 3;
 /** Between two looks whether the Mac is unlocked. Only while a job waits for that. */
 const LOOK_MS = 60_000;
 
@@ -105,7 +108,8 @@ export interface Asked {
   bot: string;
   space: string;
   options: JobOptions;
-  row: RouteRow;
+  /** Null: the Mac is locked, and the job begins once it is not. */
+  row: RouteRow | null;
   files: DocFile[];
   /** Asked right before the job is there: throws once the call that wants it is over. */
   going: () => void;
@@ -115,7 +119,7 @@ export type HandedOver = Omit<Asked, 'row'> & Pick<Handoff, 'app' | 'why'>;
 type Halt = 'stopped' | 'late' | 'ending';
 interface Running {
   id: string;
-  asked: Pick<Asked, 'threadId' | 'runId' | 'options' | 'row'>;
+  asked: Pick<Asked, 'threadId' | 'runId' | 'options'> & { row: RouteRow };
   inputs: Input[];
   labels: Labels;
   halt: AbortController;
@@ -123,6 +127,7 @@ interface Running {
   hasBegun: boolean;
   /** The owner has said that these places are all, or has given back a file. */
   agreed?: Place[];
+  spared?: Place[];
   handoff?: Handoff;
   /** Why nothing here looks at the file that came back. */
   unchecked?: string;
@@ -167,11 +172,13 @@ export class FileJobs {
     this.rows = new JobRows(p.store);
   }
 
-  /** Copies the files, writes the row and puts the job in line. Gives its id. */
+  /** Copies the files, writes the row and puts the job in line. Gives its id. The job goes to its end, whatever its run does (R-707). */
   start(asked: Asked): Promise<string> {
     return this.#begun(asked, ({ id, inputs, labels, row }) => {
       this.rows.add(row, this.#p.clock.now());
-      this.#inLine(running(id, asked, { inputs, labels }));
+      const { row: way, ...rest } = asked;
+      if (way === null) this.#watch();
+      else this.#inLine(running(id, { ...rest, row: way }, { inputs, labels }));
       return Promise.resolve();
     });
   }
@@ -230,9 +237,9 @@ export class FileJobs {
   }
 
   /**
-   * The owner has had the word: a blacking out is painted, or the file that came back is looked at. It goes on from what lies in
-   * the folder of the job, also after a new start of the daemon. Does nothing for a job that is over or at it already. `later`:
-   * the Mac is locked, and the job goes on by itself once it is not.
+   * A job that rests goes on from what lies in its folder: once the owner has had the word, once the Mac is unlocked, or after
+   * a new start of the daemon. Does nothing for a job that is over or at it already. `later`: the Mac is locked, and the job
+   * goes on by itself once it is not.
    */
   async goOn(id: string): Promise<'going' | 'later'> {
     try {
@@ -244,11 +251,12 @@ export class FileJobs {
   async #goOn(id: string): Promise<'going' | 'later'> {
     if (this.#isClosed) throw new XinuError('tool_failed', 'the daemon is ending');
     const row = this.rows.read(id);
-    if (row === null || row.state !== 'review' || this.#open.has(id)) return 'going';
-    if (!isAnswered(row)) throw new XinuError('conflict', 'the owner has not said yes to it');
+    if (row === null || !isResting(row) || this.#open.has(id)) return 'going';
+    if (row.state === 'review' && !isAnswered(row))
+      throw new XinuError('conflict', 'the owner has not said yes to it');
     this.#requireRoom();
     const { review, handoff } = row;
-    const since = review?.answeredAt ?? handoff?.answeredAt ?? row.createdAt;
+    const since = handoff?.answeredAt ?? row.createdAt;
     const way = await this.#p.ways.onward(row, this.#p.clock.now() >= since + ANSWERED_MS);
     if (way === 'later') return 'later';
     if ('fault' in way) {
@@ -283,31 +291,36 @@ export class FileJobs {
     if (this.#isClosed || this.#open.has(id) || !this.rows.move(id, 'queued')) return 'going';
     const { threadId, runId, labels } = row;
     const job = running(id, { threadId, runId, options, row: way.row }, { inputs, labels });
-    if (review !== undefined) job.agreed = review.places;
+    if (review !== undefined) {
+      job.agreed = review.places;
+      job.spared = review.spared ?? [];
+    }
     if (handoff !== undefined) job.handoff = handoff;
     if (unchecked !== undefined) job.unchecked = unchecked;
     this.#inLine(job);
     return 'going';
   }
 
-  /** What the owner has answered goes on, whoever asks for it. Not in a pause: the end of that looks again. */
+  /** What rests and waits for nobody goes on, whoever asks for it. Not in a pause: the end of that looks again. */
   async look(): Promise<void> {
     if (this.#isClosed || this.#isLooking || this.#p.store().readTx(isPaused)) return;
     this.#isLooking = true;
     try {
-      for (const { id } of this.#answered())
+      for (const { id } of this.#ready())
         await this.goOn(id).catch((e: unknown) => this.#p.log().error('filejob.waits', e, { jobId: id }));
     } finally {
       this.#isLooking = false;
     }
   }
-  #answered(): JobRow[] {
-    return this.rows.waiting().filter((row) => isAnswered(row) && !this.#open.has(row.id));
+  #ready(): JobRow[] {
+    return this.rows
+      .resting()
+      .filter((row) => (row.state === 'queued' || isAnswered(row)) && !this.#open.has(row.id));
   }
   /** With no such job there is no timer. */
   #watch(): void {
     if (this.#isClosed) return;
-    if (this.#answered().length === 0) {
+    if (this.#ready().length === 0) {
       this.#timer?.cancel();
       this.#timer = null;
       return;
@@ -367,6 +380,10 @@ export class FileJobs {
     return this.rows.read(id);
   }
 
+  /** Whether it is in line here. One that is not and that is not over waits for the owner or for the Mac. */
+  isOpen(id: string): boolean {
+    return this.#open.has(id);
+  }
   /** The owner or the bot does not want it any more. From here on nothing begins and nothing is given out (rule 11). */
   stop(id: string): Promise<void> {
     const job = this.#open.get(id);
@@ -375,31 +392,40 @@ export class FileJobs {
     return job.over.promise;
   }
   /**
-   * A run has ended. What it wanted ends with it, but for a job that the owner has answered: that goes on by itself, and shows
-   * its file. When the owner has stopped the run, everything ends.
+   * A run has ended. Its jobs go on to their own end, and the owner hears of that in the conversation (R-707). When the owner
+   * has stopped the run, they end with it.
    */
-  stopRun(runId: string, state: RunState): void {
-    const isStopped = state === 'cancelled';
-    for (const job of [...this.#open.values()])
-      if (job.asked.runId === runId && (isStopped || !isAgreed(job))) this.#halt(job, 'stopped');
-    for (const row of this.rows.waiting(runId))
-      if (isStopped || !isAnswered(row))
-        void this.letGo(row.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
-    if (isStopped) return;
-    this.#showLeft();
-    void this.look();
+  endedRun(runId: string, state: RunState): void {
+    if (state !== 'cancelled') {
+      this.#tellLeft();
+      void this.look();
+      return;
+    }
+    for (const job of [...this.#open.values()]) if (job.asked.runId === runId) this.#halt(job, 'stopped');
+    for (const row of this.rows.resting(runId))
+      void this.letGo(row.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
   }
-  /** Files that came of a yes of the owner while the run was at something else, or right before an end of the daemon. */
-  #showLeft(): void {
-    if (this.#p.store().readTx((r) => JobRows.untold(r).length) === 0) return;
-    this.#p.store().tx((t) => {
-      for (const row of JobRows.untold(t)) showFiles(t, row);
-    });
+  /** What nobody has heard of while a run was at something else, or right before an end of the daemon. */
+  #tellLeft(): void {
+    const over = this.#p.store().readTx((r) => JobRows.untold(r).map(({ id }) => id));
+    const asking = this.rows
+      .resting()
+      .filter((row) => row.state === 'review' && (row.review ?? row.handoff)?.card === undefined);
+    const each = (id: string, tell: (t: Tx, id: string) => void): void => {
+      try {
+        this.#p.store().tx((t) => tell(t, id));
+      } catch (e) {
+        this.#p.log().error('filejob.tell', e, { jobId: id });
+      }
+    };
+    for (const id of over) each(id, tellEnd);
+    for (const { id } of asking) each(id, askAlone);
   }
   /** Nobody waits any more for the word of the owner on it: its card takes no answer, and what it had goes. */
   async letGo(id: string, card: 'expired' | 'superseded' = 'superseded'): Promise<void> {
     const row = this.rows.read(id);
-    if (row?.state === 'review' && !this.#open.has(id)) await this.#letGo(row, { state: 'cancelled' }, card);
+    if (row !== null && isResting(row) && !this.#open.has(id))
+      await this.#letGo(row, { state: 'cancelled' }, card);
   }
   async #letGo(
     row: JobRow,
@@ -411,7 +437,7 @@ export class FileJobs {
     const isEnded = this.rows.end(row.id, state, end, undefined, (t) => {
       closeCard(t, own, card);
       if (row.handoff?.returned !== undefined) markChecked(t, own, [], true);
-      if (isAnswered(row)) tellEnd(t, row.id);
+      tellEnd(t, row.id);
     });
     if (!isEnded) return;
     this.#logged(row.id, row.args.options.kind, row.route, state, []);
@@ -432,9 +458,9 @@ export class FileJobs {
     else if (why === 'stopped') this.rows.move(job.id, 'stopping');
   }
 
-  /** The daemon ends, and what the owner has answered waits for the next one. */
+  /** The daemon ends, or the Mac was locked in the middle: the job waits for the next one, or for the owner to unlock it. */
   #putBack(job: Running): boolean {
-    if (!isAgreed(job) || !this.rows.move(job.id, 'review')) return false;
+    if (!this.rows.move(job.id, isAgreed(job) ? 'review' : 'queued')) return false;
     job.isKept = true;
     this.#open.delete(job.id);
     if (!job.hasBegun) job.over.resolve();
@@ -455,7 +481,7 @@ export class FileJobs {
     const isEnded = this.rows.end(job.id, state, { at: this.#p.clock.now(), checks, ...rest }, may, (t) => {
       if (state === 'unknown') unknown(t, job.asked.threadId);
       if (job.handoff !== undefined) markChecked(t, job.handoff.card, checks, state !== 'declined');
-      if (isAgreed(job)) tellEnd(t, job.id);
+      tellEnd(t, job.id);
     });
     if (!isEnded) return false;
     this.#logged(
@@ -535,6 +561,7 @@ export class FileJobs {
     // With no step between the look at the stop and the row, so that one of the two comes first for everybody.
     job.isKept = this.rows.waits(job.id, reviewOf(row.args, found, pictures));
     this.#open.delete(job.id);
+    this.#p.store().tx((t) => askAlone(t, job.id));
   }
 
   #says(job: Running, line: string): void {
@@ -609,10 +636,21 @@ export class FileJobs {
       if (!this.#putBack(job)) this.#over(job, { state: 'failed', fault: ENDED });
     } else {
       const { code, message } = faultFrom(e);
+      if (code === 'tool_failed' && (await this.#isLockedOut(job)) && this.#putBack(job)) {
+        this.#watch();
+        return;
+      }
       if (code === 'tool_failed')
         this.#p.log().error('filejob.failed', new Error(`${job.asked.options.kind}: ${code}`));
       this.#over(job, { state: 'failed', fault: { code, message } });
     }
+  }
+
+  /** Whether the Mac was locked under a job that is not done behind the lock. */
+  async #isLockedOut({ id, handoff }: Running): Promise<boolean> {
+    const row = handoff === undefined ? this.rows.read(id) : null;
+    if (row === null) return false;
+    return (await this.#p.ways.onward(row, false).catch(() => null)) === 'later';
   }
 
   async #carryOut(job: Running): Promise<Made | Found> {
@@ -662,7 +700,7 @@ export class FileJobs {
     });
     const work: JobWork = {
       ...{ options, inputs: job.inputs, folder, signal, maxPages: row.maxPages },
-      ...(job.agreed === undefined ? {} : { agreed: job.agreed }),
+      ...(job.agreed === undefined ? {} : { agreed: job.agreed, spared: job.spared ?? [] }),
       docs: async (says: Says, ask) => {
         const step = `${ask.op}-${++steps}`;
         const words = (done: number): string => (typeof says === 'string' ? says : says(done));
@@ -783,35 +821,38 @@ export class FileJobs {
   }
 
   /**
-   * What waits for the owner goes on waiting, as long as its run does and its folder is there. A job that they have answered
-   * waits by itself. A file that came back is no work of ours: it goes on too, and what a crash has cut off is not tried again.
+   * What waits goes on waiting, and what was cut off begins anew, as nothing of it was given out: as long as its folder is there
+   * and the owner has not stopped it. A file that came back is no work of ours: what a crash has cut off there is not tried again.
    */
   #isKeptFor(row: JobRow, there: readonly string[]): boolean {
     const { id, state, handoff, isGiving } = row;
-    if (state === 'review')
-      return (
-        handoff?.returned !== undefined ||
-        (there.includes(id) && (isAnswered(row) || this.rows.isWanted(row)))
-      );
-    if (handoff?.returned === undefined || isGiving || state === 'stopping') return false;
-    this.#p.store().tx((t) => JobRows.change(t, row, { handoff: { ...handoff, wasEnded: true } }));
-    return this.rows.move(id, 'review');
+    if (state === 'stopping') return false;
+    if (handoff?.returned !== undefined) {
+      if (state === 'review') return true;
+      if (isGiving) return false;
+      this.#p.store().tx((t) => JobRows.change(t, row, { handoff: { ...handoff, wasEnded: true } }));
+      return this.rows.move(id, 'review');
+    }
+    if (!there.includes(id) || this.#p.store().readTx((r) => JobRows.isStoppedIn(r, row))) return false;
+    return isResting(row) || this.rows.again(id) <= MOST_TRIES;
   }
 
-  /** What an earlier daemon has left: nothing of it goes on, and its worker ends before a new job begins (rule 12). */
+  /** What an earlier daemon has left: its worker ends before a job begins, and what was cut off is made from the start (rule 12). */
   async recover(): Promise<void> {
     const all = this.rows.left();
     const at = this.#p.clock.now();
     const there = await readdir(placeOf(this.#p.data)).catch((): string[] => []);
     const kept = new Set(all.flatMap((r) => (this.#isKeptFor(r, there) ? [r.id] : [])));
-    this.#showLeft();
+    this.#tellLeft();
     const [left, folders] = [all.filter((r) => !kept.has(r.id)), there.filter((id) => !kept.has(id))];
     for (const row of left)
-      if (row.isGiving) this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));
+      if (row.state === 'stopping') this.rows.end(row.id, 'cancelled', { at });
+      else if (row.isGiving)
+        this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));
       else
         this.rows.end(row.id, 'failed', { at, fault: ENDED }, undefined, (t) => {
           closeCard(t, row.review?.card ?? row.handoff?.card, 'superseded');
-          if (isAnswered(row)) tellEnd(t, row.id);
+          tellEnd(t, row.id);
         });
     // Of one that goes on as well: its worker may still be at it.
     const cut = all.filter((r) => !kept.has(r.id) || r.state !== 'review');

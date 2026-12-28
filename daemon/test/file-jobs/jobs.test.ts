@@ -25,6 +25,7 @@ import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
+import { ownerRoot } from '../support/folders.ts';
 import { asks } from '../documents/support/hands.ts';
 import { signedForm, signer } from '../documents/support/signed.ts';
 import { line } from './support/desk.ts';
@@ -537,10 +538,10 @@ test('a link that a worker has left in the place of a file is not followed', asy
   }
 });
 
-test('publish.once: a crash at each step between the check and the end leaves the checked file or nothing', async (t) => {
+test('publish.once: a crash before anything is given out makes it anew, and one behind that gives nothing out twice', async (t) => {
   for (const [point, state] of [
-    ['job_made', 'failed'],
-    ['job_checked', 'failed'],
+    ['job_made', 'done'],
+    ['job_checked', 'done'],
     ['job_giving', 'unknown'],
     ['job_kept', 'unknown'],
     ['job_given', 'done'],
@@ -566,12 +567,13 @@ test('publish.once: a crash at each step between the check and the end leaves th
       watchFaults(null);
       await x.p.crash();
       assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+      await until('it is over', () => x.rows()[0]?.['state'] === state);
       const [row] = x.rows();
-      assert.equal(row?.['state'], state);
       const { files } = JSON.parse(String(row?.['outputs'])) as { files: { sha256: string; blob: string }[] };
       assert.equal(files.length, state === 'done' ? 1 : 0);
       for (const f of files) assert.equal(sha256(await x.bytes(f.blob)), f.sha256);
-      assert.equal(x.p.cards('notice').length, state === 'unknown' ? 1 : 0, 'the owner is told once');
+      const lost = x.p.cards('notice').filter((c) => c.body['code'] === 'file_job_unknown');
+      assert.equal(lost.length, state === 'unknown' ? 1 : 0, 'the owner is told once');
       await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
       const again = answerOf(await x.job(await x.p.atWork(), [await textPdf(['one'])], PAGES(FIRST)));
       assert.equal(again['state'], 'done', 'the next job runs');
@@ -595,11 +597,14 @@ test('save: the checked bytes go to a new place of the owner, judged at that mom
   const again = await save();
   assert.equal(again.isError, true, words(again));
   assert.equal(sha256(readFileSync(to)), file?.sha256);
-  // A folder that the owner has opened for reading alone: nobody writes there without a yes.
-  const other = join(x.owner, '..', 'nowhere.pdf');
+  // Around this place no folder is open: the yes of the owner opens it for this one file.
+  const other = join(ownerRoot(t), 'nowhere.pdf');
   const outside = await x.call(w, 'file_job', { op: 'save', jobId: c['jobId'] ?? '', to: other });
+  assert.equal(outside.wait?.needs, 'approval', words(outside));
   assert.ok(!existsSync(other));
-  assert.ok(outside.isError === true || outside.wait !== undefined, words(outside));
+  const done = await x.answer(w, outside);
+  assert.notEqual(done.isError, true, words(done));
+  assert.equal(sha256(readFileSync(other)), file?.sha256);
 });
 
 describe('stop.fence', () => {
@@ -679,6 +684,85 @@ test('idle.zero: with no job nothing is asked, no timer waits and no process is 
   assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
 
+describe('job.goes_on: a job is no part of the run that asked for it (R-707)', () => {
+  const codes = (x: JobLab): unknown[] => x.p.cards('notice').map((c) => c.body['code']);
+  /** The job at work never gets behind this point, as in a process that is gone. Settles once it is there. */
+  const standsStill = (t: TestContext): Promise<void> => {
+    const timers = watchTimers(t);
+    const reached = Promise.withResolvers<void>();
+    t.after(() => {
+      watchFaults(null);
+      for (const timer of timers.open) timer.cancel();
+    });
+    watchFaults((point) => {
+      if (point !== 'job_made') return;
+      reached.resolve();
+      return new Promise(() => undefined);
+    });
+    return reached.promise;
+  };
+  const slow = async (t: TestContext) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    x.desk.stepMs = 400;
+    const w = await x.p.atWork();
+    const started = answerOf(await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST)));
+    assert.notEqual(started['state'], 'done');
+    return { x, w };
+  };
+  it('its run ends while it is at work: the file is shown in the conversation, with a word', async (t) => {
+    const { x, w } = await slow(t);
+    await w.end();
+    assert.deepEqual([x.p.run(w.run.id).state, x.shown()], ['succeeded', []]);
+    await until('the file is there', () => x.shown().length === 1);
+    assert.deepEqual(codes(x), ['file_job_ready']);
+    assert.equal(x.rows()[0]?.['state'], 'done');
+  });
+  it('a check fails after its run: the owner is told that there is no file, and which check it was', async (t) => {
+    const { x, w } = await slow(t);
+    x.desk.after = (_, folder) => {
+      for (const name of readdirSync(folder)) writeFileSync(join(folder, name), 'nothing');
+    };
+    await w.end();
+    await until('the owner is told', () => codes(x).length === 1);
+    assert.deepEqual([codes(x), x.shown()], [['file_job_ended'], []]);
+    assert.match(JSON.stringify(x.p.cards('notice')[0]?.body), /There is no new file of/);
+  });
+  it('the daemon ends while it is at work or in line: the next one does both', async (t) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    const isMade = standsStill(t);
+    const w = await x.p.atWork();
+    await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
+    await isMade;
+    const file = await textPdf(['three', 'four']);
+    await x.placed(w, 'z.pdf', file, { origin: 'owner' });
+    await x.call(w, 'file_job', { op: 'start', inputs: [{ path: 'z.pdf' }], options: PAGES(FIRST) });
+    assert.deepEqual(
+      x.rows().map((r) => r['state']),
+      ['running', 'queued'],
+    );
+    await w.end();
+    watchFaults(null);
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    await until('both files are there', () => x.shown().length === 2);
+    assert.deepEqual(codes(x), ['file_job_ready', 'file_job_ready']);
+  });
+  it('one that ends the daemon each time is not begun for ever', async (t) => {
+    const x = await jobLab(t, { holdMs: { start: 50 } });
+    const isMade = standsStill(t);
+    const w = await x.p.atWork();
+    await x.job(w, [await textPdf(['one', 'two'])], PAGES(FIRST));
+    await isMade;
+    watchFaults(null);
+    await w.end();
+    x.p.tx((tx) => tx.prepare("UPDATE file_jobs SET args = json_set(args, '$.tries', 3)").run([]));
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    await until('it is over', () => x.rows()[0]?.['state'] === 'failed');
+    assert.deepEqual([codes(x), x.shown()], [['file_job_ended'], []]);
+  });
+});
+
 describe('job.says_why', () => {
   const start = async (x: JobLab, more: JsonObject) => {
     const w = await x.p.atWork();
@@ -699,13 +783,16 @@ describe('job.says_why', () => {
       { options: { kind: 'pdf.redact', targets: [{ text: 'one' }] } },
     ],
   ] as [string, Partial<JobLab['desk']>, JsonObject][])
-    it(`${what}: the one thing that the owner has to do`, async (t) => {
-      const x = await jobLab(t);
+    it(`${what}: it is said, and the job begins by itself once somebody has unlocked it`, async (t) => {
+      const x = await jobLab(t, { lookMs: 20 });
       Object.assign(x.desk, state);
       const c = await start(x, more);
-      assert.equal(c.unsupported?.kind, 'needs_you', words(c));
-      assert.match(words(c), /Unlock the Mac/);
-      assert.deepEqual([x.rows(), x.desk.calls.map((k) => k.method)], [[], ['system.session_state']]);
+      assert.equal(answerOf(c)['state'], 'queued', words(c));
+      assert.match(words(c), /is locked. The work goes on by itself once it is unlocked/);
+      assert.deepEqual(x.desk.of('docs.start'), []);
+      Object.assign(x.desk, { loggedIn: true, onConsole: true, locked: false });
+      const next = 'options' in more ? 'review' : 'done';
+      await until('it was done', () => x.rows()[0]?.['state'] === next);
     });
 });
 

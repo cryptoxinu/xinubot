@@ -26,25 +26,31 @@ export class Ways {
     return choose(kind, { version: this.#version, state });
   }
 
-  /** `isLate`: it has waited for the Mac as long as it may. A file of the owner never stays away for a row of ours. */
+  /**
+   * `isLate`: it has waited for a day. A file that the owner gave back never stays away for a row of ours. Everything else
+   * waits for the Mac as long as that is locked, and fails only when nobody there gives an answer.
+   */
   async onward(job: Pick<JobRow, 'kind' | 'handoff'>, isLate: boolean): Promise<Onward> {
     const { kind } = job;
     const isBack = job.handoff !== undefined;
     const own = ROUTES.find((r) => r.kind === kind);
     if (own === undefined) throw new XinuError('tool_failed', 'the table has no such job');
     if (isBack && !NEEDS_MAC.has(kind)) return { row: own };
-    const why = await this.#whyNot(kind, isLate);
+    const why = await this.#whyNot(kind, { isLate, isBack });
     if (typeof why !== 'string') return why;
     if (why === LATER) return 'later';
     return isBack ? { row: own, unchecked: why } : { fault: { code: 'route_unavailable', message: why } };
   }
-  async #whyNot(kind: JobKind, isLate: boolean): Promise<{ row: RouteRow } | string> {
+  async #whyNot(
+    kind: JobKind,
+    { isLate, isBack }: { isLate: boolean; isBack: boolean },
+  ): Promise<{ row: RouteRow } | string> {
     try {
       const chosen = await this.chosenFor(kind);
       if ('row' in chosen) return chosen;
       if (chosen.notYet !== UNLOCK)
         return NOT_YET[chosen.notYet]?.what ?? 'Xinu Bot does not do this job now';
-      return isLate ? 'the Mac was locked for a whole day' : LATER;
+      return isLate && isBack ? 'the Mac was locked for a whole day' : LATER;
     } catch (e) {
       if (e instanceof XinuError && e.code === 'route_unavailable') return e.message;
       if (!isLate) throw e;

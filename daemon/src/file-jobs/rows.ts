@@ -24,6 +24,8 @@ export interface Given {
   /** What a job waits for. Its end takes it out. */
   review?: Review;
   handoff?: Handoff;
+  /** It is over, and neither its run nor the owner has heard of that yet. */
+  isUntold?: true;
 }
 const json = (v: unknown): string => JSON.stringify(v);
 /** Digests and ids of ours are no words, and a filter of secrets could take one for a key. */
@@ -113,12 +115,14 @@ export class JobRows {
     const given: Given = { files: row.outputs, notes: row.notes, ...now };
     t.prepare('UPDATE file_jobs SET outputs = ? WHERE id = ?').run([cleaned(t, given, row.threadId), row.id]);
   }
-  /** Of a run: the jobs that wait for the owner. */
-  waiting(runId?: string): JobRow[] {
+  /** The jobs that nobody is at and that are not over: of a run, or all. */
+  resting(runId?: string): JobRow[] {
     const of = runId === undefined ? '' : 'AND run_id = ?';
     return this.#store().readTx((r) =>
       r
-        .prepare(`SELECT * FROM file_jobs WHERE state = 'review' AND ended_at IS NULL ${of} ORDER BY rowid`)
+        .prepare(
+          `SELECT * FROM file_jobs WHERE state IN ('review', 'queued') AND ended_at IS NULL ${of} ORDER BY rowid`,
+        )
         .all(runId === undefined ? [] : [runId])
         .map(rowOf),
     );
@@ -131,15 +135,42 @@ export class JobRows {
     const row = r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]);
     return row !== undefined && isActive(String(row['state']) as RunState);
   }
-  /** The jobs that ended well after a word of the owner, with a file that no card shows and no run is left to show. */
+  /** Whether the owner has stopped the run that wanted it. */
+  static isStoppedIn(r: Reader, { runId }: Pick<JobRow, 'runId'>): boolean {
+    const row = r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]);
+    return row?.['state'] === ('cancelled' satisfies RunState);
+  }
+  /** The jobs that are over without anybody having heard of it, and no run is left that would say so. */
   static untold(r: Reader): JobRow[] {
     return r
       .prepare(
-        `SELECT * FROM file_jobs WHERE state = 'done' AND (kind = 'pdf.redact' OR route = 'owner') ORDER BY rowid`,
+        "SELECT * FROM file_jobs WHERE ended_at IS NOT NULL AND outputs ->> '$.isUntold' = 1 ORDER BY rowid",
       )
       .all()
       .map(rowOf)
-      .filter((job) => job.outputs.some((o) => o.card === undefined) && !JobRows.isWantedIn(r, job));
+      .filter((job) => !JobRows.isWantedIn(r, job) && !JobRows.isStoppedIn(r, job));
+  }
+  /** Its run has the result, or the owner was told. */
+  static heard(t: Tx, id: string): void {
+    t.prepare("UPDATE file_jobs SET outputs = json_remove(outputs, '$.isUntold') WHERE id = ?").run([id]);
+  }
+  heard(id: string): void {
+    this.#store().tx((t) => JobRows.heard(t, id));
+  }
+
+  /** A daemon was gone in the middle of it: it begins anew. Gives how often that has happened. */
+  again(id: string): number {
+    return this.#store().tx((t) => {
+      const row = t
+        .prepare(
+          `UPDATE file_jobs SET state = 'queued', is_giving = 0,
+             args = json_set(args, '$.tries', ifnull(args ->> '$.tries', 0) + 1)
+           WHERE id = ? AND ended_at IS NULL RETURNING thread_id, args ->> '$.tries' AS tries`,
+        )
+        .get([id]);
+      if (row !== undefined) said(t, String(row['thread_id']), id, 'queued');
+      return Number(row?.['tries'] ?? 0);
+    });
   }
 
   /** False when it is over already: the end of a job is written once. */
@@ -174,7 +205,7 @@ export class JobRows {
       t.prepare(
         'UPDATE file_jobs SET state = ?, checks = ?, outputs = ?, fault = ?, ended_at = ? WHERE id = ?',
       ).run([
-        ...[state, cleaned(t, checks, threadId), cleaned(t, given, threadId)],
+        ...[state, cleaned(t, checks, threadId), cleaned(t, { ...given, isUntold: true }, threadId)],
         ...[fault === undefined ? null : cleaned(t, fault, threadId), at, id],
       ]);
       said(t, threadId, id, state);
@@ -189,7 +220,7 @@ export class JobRows {
     t.prepare(change).run([`$.files[${file}].card`, card, id]);
   }
 
-  /** What an earlier daemon has left behind. Nothing of it is ever begun again by itself. */
+  /** What an earlier daemon has left behind. */
   left(): JobRow[] {
     return this.#store().readTx((r: Reader) =>
       r.prepare('SELECT * FROM file_jobs WHERE ended_at IS NULL ORDER BY rowid').all().map(rowOf),
@@ -200,6 +231,6 @@ export class JobRows {
   }
 }
 
-function said(t: Tx, threadId: string, jobId: string, state: JobState): void {
+export function said(t: Tx, threadId: string, jobId: string, state: JobState): void {
   t.append({ type: 'filejob.changed', threadId, payload: { jobId, state } });
 }

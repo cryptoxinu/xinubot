@@ -105,8 +105,8 @@ export class DocRows {
     this.#store().tx((t) => {
       t.prepare(
         `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, template, template_digest,
-           template_body, form_sha, form_body, style_digest, current, state, rounds, spent, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'draft', 0, 0, ?)`,
+           template_body, form_sha, form_body, style_digest, current, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'draft', ?)`,
       ).run([
         ...[id, threadId, runId, bot, space, kind, t.clean(title, threadId)],
         ...[template?.slug ?? null, template?.digest ?? null],

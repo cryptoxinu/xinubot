@@ -7,15 +7,15 @@ import type { JSONSchema } from '../models/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { effectOf, writeFacts, writeOnce } from '../tools/files/document-writes.ts';
 import { type FileParts, facts, joined } from '../tools/files/parts.ts';
+import { forAnswer } from '../tools/cards/for-answer.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { MadeBody, Operation, Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
-import { handoffCard, handoffWords, whyOf } from './handoff.ts';
+import { whyOf } from './handoff.ts';
 import { type FileJobs, originOf } from './job.ts';
 import { MOST_INPUTS, OPTIONS, optionsOf } from './options.ts';
-import { reviewCard, reviewWords } from './review.ts';
 import { APPS, type AppName, NOT_YET, ONCE_UNLOCKED, SAME_BYTES, UNLOCK } from './routes.ts';
 import { JobRows } from './rows.ts';
-import { fileBody } from './told.ts';
+import { askingCard, fileBody, labelsOfCard, noteCard } from './told.ts';
 import {
   type Check,
   type JobKind,
@@ -36,8 +36,6 @@ import type { Ways } from './way.ts';
 export const HOLD_MS = { start: 50_000, status: 600_000 };
 /** The files are copied before that, and the cards are made after it. */
 const AROUND_MS = 50_000;
-/** The owner has a day to look at the places, or to give back a file. */
-const ANSWER_MS = 24 * 60 * 60 * 1000;
 /** The check and the writing at the place, as for every document. */
 const SAVE_MS = 330_000;
 
@@ -84,7 +82,7 @@ export interface ToolParts {
   holdMs?: Partial<typeof HOLD_MS>;
 }
 const DESCRIPTION =
-  'Work on whole PDFs, checked by a second reader before you get it: `pdf.pages` takes pages of one or more files in order, `pdf.ocr` makes a scan searchable, `pdf.to_images` draws pages, `pdf.compare` tells what changed between two versions, `pdf.redact` blacks out for good, `pdf.to_word` and `pdf.to_workbook` make a draft with the text and the tables, without the layout. `review`: the owner is shown every place, or does it in an app of their own, and you wait; never repeat in your answer what was blacked out. The owner sees each new file by itself: no `card`. Still `running`: call `status`, which waits for you. A check with `ok` null could not be made: say so. `declined`: a check failed and there is no file; say which one. `save` writes a result to a place the owner named. Pages of a file for reading: `doc`.';
+  'Work on whole PDFs, checked by a second reader before you get it: `pdf.pages` takes pages of one or more files in order, `pdf.ocr` makes a scan searchable, `pdf.to_images` draws pages, `pdf.compare` tells what changed between two versions, `pdf.redact` blacks out for good, `pdf.to_word` and `pdf.to_workbook` make a draft with the text and the tables, without the layout. `review`: the owner is shown every place, or does it in an app of their own, and you wait; never repeat in your answer what was blacked out. The owner sees each new file by itself: no `card`. Still `running`: call `status`, which waits for you. Whatever is not done when you end goes on by itself, and the owner is shown what came of it: say that it is under way, never that it is done. A check with `ok` null could not be made: say so. `declined`: a check failed and there is no file; say which one. `save` writes a result to a place the owner named. Pages of a file for reading: `doc`.';
 
 const no = (row: string): ToolResult => ({
   ...{ content: [], origin: 'system', labels: joined([]), isError: true, notYet: row },
@@ -118,9 +116,9 @@ export function fileJobTool(p: ToolParts): Tool {
     const options = optionsOf(given, inputs.length);
     if (options.kind === 'pdf.pages' && options.signed !== undefined) requireOwner(p.store(), ctx.runId);
     const chosen = app === undefined ? await p.ways.chosenFor(options.kind) : null;
-    if (chosen !== null && 'notYet' in chosen && chosen.notYet === UNLOCK) return no(UNLOCK);
     const row = chosen !== null && 'row' in chosen ? chosen.row : null;
-    if (row === null && inputs.length > 1)
+    const isLocked = chosen !== null && 'notYet' in chosen && chosen.notYet === UNLOCK;
+    if (row === null && !isLocked && inputs.length > 1)
       throw new XinuError(
         'invalid_argument',
         'the owner is given one file at a time. Call this once for each',
@@ -131,7 +129,7 @@ export function fileJobTool(p: ToolParts): Tool {
     const going = (): void => requireGoing(ctx);
     going();
     const asked = { threadId, runId, bot, space, options, files, going };
-    const id = await (row === null
+    const id = await (row === null && !isLocked
       ? p.jobs().handOver({ ...asked, ...offOf(options.kind, app) })
       : p.jobs().start({ ...asked, row }));
     return held(id, ctx, holdMs.start);
@@ -157,26 +155,16 @@ export function fileJobTool(p: ToolParts): Tool {
   }
 
   /** The owner has the word. The card is made once, and what stands on it is never told to the model (rule 26). */
-  function waiting(row: JobRow, ctx: ToolContext, expiresAt = ctx.clock.now() + ANSWER_MS): ToolResult {
-    const { id, review, handoff, labels } = row;
+  function waiting(row: JobRow, ctx: ToolContext, { expiresAt } = forAnswer(ctx)): ToolResult {
+    const { id, review, handoff } = row;
     if (review?.card === undefined && handoff?.card === undefined) {
-      const isHandoff = handoff !== undefined;
       const make = (t: Tx): MadeBody => {
         const own = JobRows.in(t, id);
         if (own?.state !== 'review') throw new XinuError('conflict', 'this job is over');
-        const [body, fallback] = bodyOf(own);
-        const noted = (card: string): void =>
-          JobRows.change(t, own, {
-            ...(own.review === undefined ? {} : { review: { ...own.review, card } }),
-            ...(own.handoff === undefined ? {} : { handoff: { ...own.handoff, card } }),
-          });
-        return { body, fallback, then: noted };
+        const { body, words: fallback } = askingCard(own);
+        return { body, fallback, then: (card) => noteCard(t, own, card) };
       };
-      ctx.cards.create(
-        isHandoff ? 'file_handoff' : 'redact_review',
-        make,
-        isHandoff ? labels : { ...labels, private: true },
-      );
+      ctx.cards.create(askingCard(row).kind, make, labelsOfCard(row));
     }
     // The wait carries its job, as one answer may wake several calls of a run.
     return { ...told(row), wait: { needs: 'question', shown: id, expiresAt } };
@@ -192,7 +180,7 @@ export function fileJobTool(p: ToolParts): Tool {
     if (row.state !== 'review') return held(id, ctx, ms);
     if (isAnswered(row)) return goOn(row, ctx, ms);
     // The answer was for another job of this run, and the owner still has the word on this one.
-    if (by === 'answer') return waiting(row, ctx, wait.expiresAt);
+    if (by === 'answer') return waiting(row, ctx, wait);
     await p.jobs().letGo(id, by === 'expired' ? 'expired' : 'superseded');
     return told(rowOf(id, ctx));
   }
@@ -204,6 +192,7 @@ export function fileJobTool(p: ToolParts): Tool {
 
   /** The owner sees each file once, whoever asks for the job again. */
   function shown(row: JobRow, ctx: ToolContext): JobRow {
+    if (isOver(row)) p.jobs().rows.heard(row.id);
     if (row.state !== 'done') return row;
     for (const [i, output] of row.outputs.entries()) {
       if (output.card !== undefined) continue;
@@ -241,6 +230,7 @@ export function fileJobTool(p: ToolParts): Tool {
         : { found: { places: review.places.length, pages: review.pages.length } }),
       ...(handoff?.why === undefined ? {} : { why: handoff.why }),
       ...(fault === null ? {} : { code: fault.code, why: fault.message }),
+      ...(state === 'queued' && !p.jobs().isOpen(id) ? { why: NOT_YET[ONCE_UNLOCKED]?.what ?? '' } : {}),
     };
     return {
       content: [
@@ -367,15 +357,6 @@ function lookedAt(checks: readonly Check[]): string[] {
 const KIND_OF: Readonly<Record<Output['mediaType'], Extract<EditAsk, { op: 'given' }>['kind']>> = {
   ...{ 'application/pdf': 'pdf', 'image/png': 'png', [WORD]: 'docx', [WORKBOOK]: 'xlsx' },
 };
-/** Of a job that waits: its card, and the same in words for an app that does not know it. */
-function bodyOf(row: JobRow): [body: Json, fallback: string] {
-  if (row.review !== undefined) {
-    const body = reviewCard(row, row.review);
-    return [body as unknown as Json, reviewWords(body)];
-  }
-  const body = handoffCard(row);
-  return [body as unknown as Json, handoffWords(body)];
-}
 /** What the action holds: the kind, the options and the files in their order (rule 9). */
 const contentOf = (args: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(args));
 

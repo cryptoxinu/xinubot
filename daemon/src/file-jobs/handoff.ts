@@ -6,7 +6,7 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { TAKES } from './checks/returned.ts';
 import { APPS, type AppName, SAME_BYTES } from './routes.ts';
-import { JobRows } from './rows.ts';
+import { JobRows, said } from './rows.ts';
 import { type Check, type JobKind, type JobRow, WORD, WORKBOOK } from './types.ts';
 
 /** What the owner is asked to make, in words of ours: what has to go stands on no card (rule 28). */
@@ -85,6 +85,7 @@ export const handoffAnswer =
       throw new XinuError('invalid_argument', 'this is the file as it was. Give back the changed one');
     const returned = { blob, name };
     JobRows.change(t, row, { handoff: { ...row.handoff, returned, answeredAt: clock.now() } });
+    said(t, row.threadId, row.id, 'review');
     return { final: { ...card.body, returned } };
   };
 

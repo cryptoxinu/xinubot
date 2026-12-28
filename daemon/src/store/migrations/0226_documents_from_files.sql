@@ -1,6 +1,7 @@
 -- Documents that are filled into a file of the owner, decks, and the signed file that the owner gives back (L51b). The
 -- form that a document was begun with is pinned by its digest, and its bytes stay in the store as long as the document
--- does. The versions are made anew first, so that none goes with the table that they point to.
+-- does. What a build cost was never counted, so its two columns go. The versions are made anew first, so that none goes
+-- with the table that they point to.
 -- Names: docs/plan/07-contracts.md, section 13.11.
 
 CREATE TABLE documents_next (
@@ -23,17 +24,14 @@ CREATE TABLE documents_next (
   state TEXT NOT NULL CHECK (state IN ('draft', 'finished', 'delivered')),
   -- The version that was given out last. What the owner gives back is held against it.
   given_out INTEGER CHECK (given_out IS NULL OR given_out >= 1),
-  -- Over all builds, in rounds and in millionths of a dollar.
-  rounds INTEGER NOT NULL CHECK (rounds >= 0),
-  spent INTEGER NOT NULL CHECK (spent >= 0),
   created_at INTEGER NOT NULL,
   CHECK ((template IS NULL) = (template_digest IS NULL) AND (template IS NULL) = (template_body IS NULL)),
   CHECK ((form_sha IS NULL) = (form_body IS NULL))
 ) STRICT;
 INSERT INTO documents_next (rowid, id, thread_id, run_id, bot, space, kind, title, template, template_digest,
-  template_body, style_digest, current, state, given_out, rounds, spent, created_at)
+  template_body, style_digest, current, state, given_out, created_at)
 SELECT rowid, id, thread_id, run_id, bot, space, kind, title, template, template_digest, template_body, style_digest,
-  current, state, iif(state = 'delivered' AND current > 0, current, NULL), rounds, spent, created_at
+  current, state, iif(state = 'delivered' AND current > 0, current, NULL), created_at
 FROM documents ORDER BY rowid;
 
 CREATE TABLE doc_versions_next (

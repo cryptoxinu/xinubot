@@ -80,8 +80,9 @@ export const APPS: readonly AppRow[] = [
   },
 ];
 
+/** Of a kind that is not done in the state that the Mac is in: it waits for the owner to unlock it. */
 export const UNLOCK = 'unlock';
-/** The same, for a job that the owner has answered: it needs no second word. */
+/** What is said of a job that waits for that. It needs no second word. */
 export const ONCE_UNLOCKED = 'once_unlocked';
 /** All that the tool says of what it cannot do (R-339), out of the tables above. */
 export const NOT_YET: Readonly<Record<string, Unsupported>> = {
@@ -93,14 +94,9 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
       on || why === undefined ? [] : [[kind, { kind: 'not_allowed', what: why } as const]],
     ),
   ),
-  [UNLOCK]: {
-    kind: 'needs_you',
-    what: 'Unlock the Mac that Xinu Bot runs on, and ask again. This work on files has not been tried in the state that the Mac is in now, so it is not done then.',
-    nearest: 'It can read the file and tell you what is in it.',
-  },
   [ONCE_UNLOCKED]: {
     kind: 'needs_you',
-    what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself once it is unlocked, for up to 24 hours, and what comes of it is shown here. Nobody has to ask again.',
+    what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself once it is unlocked, and what comes of it is shown here. Nobody has to ask again.',
   },
 };
 
