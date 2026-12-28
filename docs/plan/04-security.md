@@ -1290,7 +1290,7 @@ One row for each kind of data. V is the installation's encrypted volume (SEC-290
 account and by an administrator while it is open. C is the sealed mirror on a paired client (SEC-126, SEC-161). B is a
 sealed backup set. P is a model provider allowed for every space that contributed (SEC-110). "Purge" is the owner's
 signed purge (SEC-101); "forget" only hides. The last column is the honest part: a purge removes the installation's own
-copies and nothing else.
+copies and nothing else. `table-lifetimes.md` says the same for each table of the database.
 
 | Data | Where | Protected by | Who receives it | When it goes | What a purge cannot reach |
 |---|---|---|---|---|---|
