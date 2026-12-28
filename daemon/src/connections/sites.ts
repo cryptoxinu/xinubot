@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json } from '@xinu/proto';
 import { type SiteConnections, type SiteIdentity, listKey, listOf, namedTo } from '../browser/sites.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -40,29 +40,20 @@ export class SiteAccounts implements SiteConnections {
     });
   }
 
-  signedIn(
-    t: Tx,
-    account: string,
-    who: SiteIdentity | null,
-    from: number,
-    isSame = false,
-  ): number | null {
+  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null {
     const a = siteRow(t, account);
     if (a === null || a.binding !== from) return null;
     const key = who === null ? null : siteIdentityKey(t, who);
     if (key !== null && belongs(t, a, key) === false) return null;
     const { inForce } = stateOf(a);
-    // Where the site shows no name, only the owner can say whether it is the person who was signed in before.
-    const isTheirWord = isSame && key === null && inForce > 0;
-    const isUnsure = inForce > 0 && !isTheirWord && (key === null || a.identityKey !== key);
+    // Somebody was signed in here, and nobody can tell whether it is the same person.
+    const isUnsure = inForce > 0 && (key === null || a.identityKey !== key);
     const { binding } = this.#change(t, a, {
-      ...{ state: 'ok', identityKey: isTheirWord ? a.identityKey : key, ends: true },
-      binding: !isTheirWord && (key === null || isUnsure) ? from + 1 : from,
-      // The login that was kept for the one before is not that of whoever comes now.
-      ...(isUnsure ? { config: withoutLogin(a) } : {}),
+      ...{ state: 'ok', identityKey: key, ends: true },
+      binding: key === null || isUnsure ? from + 1 : from,
       connection: {
         ...{ inForce: inForce + 1, reason: undefined, lastCheck: this.#p.clock.now() },
-        ...(isTheirWord ? {} : { shown: who === null ? undefined : plain(who.shown) }),
+        shown: who === null ? undefined : plain(who.shown),
       },
     });
     if (isUnsure) {
@@ -105,14 +96,6 @@ function siteRow(r: Reader, id: string): Account | null {
   const a = findRow(r, id);
   return a !== null && a.kind === KIND && isOfSite(a) && a.state !== 'removing' ? a : null;
 }
-/** Whether this row is one of a site where the owner signs in, and how it stands. Null: it is something else, or it goes. */
-export function siteStands(r: Reader, id: string): { isSignedIn: boolean } | null {
-  const a = siteRow(r, id);
-  return a === null ? null : { isSignedIn: a.state === 'ok' };
-}
-/** What the row says of the login in the vault that signs in here. A row that has none is left as it is. */
-const withoutLogin = (a: Account): JsonObject =>
-  Object.fromEntries(['item', 'kept'].filter((k) => k in a.config).map((k) => [k, null]));
 /** Null: this row has nobody yet, and no other row has this person. */
 function belongs(r: Reader, a: Account, key: string): boolean | null {
   if (a.identityKey !== null) return a.identityKey === key;

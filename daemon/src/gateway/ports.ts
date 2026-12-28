@@ -370,8 +370,7 @@ export interface DeltaSink {
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */
 export interface TransientHandler<Q> {
   run(q: Q, c: CallContext): Promise<OpAnswer>;
-  /** It may wait for the first one, which is still at work. */
-  present(op: TransientOp, c: CallContext, q: Q): OpAnswer | Promise<OpAnswer>;
+  present(op: TransientOp, c: CallContext, q: Q): OpAnswer;
 }
 
 /** A socket after its signed challenge. */

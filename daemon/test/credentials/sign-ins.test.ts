@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type {
-  FillAnswer,
-  HelperMethod,
-  HelperParams,
-  JsonObject,
-  OwnerSigned,
-  VaultEnvelope,
-  VaultWrap,
-} from '@xinu/proto';
+import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { type CardEnd, Challenges } from '../../src/browser/challenges.ts';
 import type { Seen, Site } from '../../src/browser/sites.ts';
@@ -20,10 +12,7 @@ import { SignIns } from '../../src/credentials/sign-ins.ts';
 import { CODES_SPENT, nextOf } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
-import type { AuditSink } from '../../src/ports.ts';
-import { keepLogin, mayKeep } from '../../src/vault/keep.ts';
 import { FakeStage, StageRefusal } from '../support/fake-stage.ts';
-import { FakeVault } from '../support/fake-vault.ts';
 import { CARD, DEVICE, NO_LABELS, codeIs, tempStore } from '../support/temp-store.ts';
 
 const ACCOUNT = 'acc_01JZ0000000000000000000001';
@@ -43,9 +32,9 @@ const no = (reason: Exclude<SignInFailure, 'needs_code' | 'to_confirm'>): Filled
 });
 /**
  * Where the sign-in waits for something: the page is looked at before a stage and once more, the helper is asked for the
- * stage, for a field and for the login, the login is there, it was sent, it is sealed for the vault.
+ * stage, for a field and for the login, the login is there, it was sent.
  */
-type At = 'open' | 'stage' | 'put' | 'looked' | 'release' | 'given' | 'sent' | 'keep';
+type At = 'open' | 'stage' | 'put' | 'looked' | 'release' | 'given' | 'sent';
 /** What the others may do goes through a microtask or two. */
 const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
 
@@ -60,7 +49,6 @@ function bench(t: TestContext) {
     ).run([ACCOUNT]);
   });
   const stage = new FakeStage();
-  const vault = new FakeVault();
   const order: string[] = [];
   const at: Partial<Record<At, () => unknown>> = {};
   let isLocked = false;
@@ -76,18 +64,13 @@ function bench(t: TestContext) {
         if (m === 'cred.stage_put') return stage.put(p as HelperParams['cred.stage_put']);
         if (m === 'cred.stage_seal') return stage.seal(p as HelperParams['cred.stage_seal']);
         if (m === 'cred.release_for_fill') return stage.release(p as HelperParams['cred.release_for_fill']);
-        if (m === 'cred.stage_keep') {
-          const sealed = stage.keep(p as HelperParams['cred.stage_keep'], vault);
-          await at.keep?.();
-          return sealed;
-        }
         if (m === 'cred.stage_drop') return stage.drop(p as HelperParams['cred.stage_drop']);
       } catch (e) {
         throw e instanceof StageRefusal ? new XinuError(e.code, e.message) : e;
       }
       return assert.fail(m);
     },
-  } as unknown as Helper;
+  } as unknown as Pick<Helper, 'call'>;
   const site = {
     ...{ account: ACCOUNT, space: 'work', label: 'Shop', origin: 'https://shop.example.org' },
   } as unknown as Site;
@@ -97,11 +80,8 @@ function bench(t: TestContext) {
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
-    ...{ s, clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
+    ...{ clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
-    /** Whether logins are kept here. */
-    keeps: false,
-    vault,
     lock: () => (isLocked = true),
     /** What the page makes of the login. */
     page: (): Filled => ok,
@@ -143,15 +123,9 @@ function bench(t: TestContext) {
     return over(o, done);
   };
   let last: FillOrder | null = null;
-  const audit: AuditSink = { append: (_t, e) => void x.audits.push(e.body) };
-  const itsVault = {
-    mayKeep: (w: Parameters<typeof mayKeep>[1]) => store.readTx((r) => mayKeep(r, w)),
-    keep: (w: Parameters<typeof keepLogin>[1]) => keepLogin({ store, helper, clock, audit }, w),
-  };
   const signIns = new SignIns({
     ...{ clock, log: s.log, store: () => store, helper: () => helper },
-    audit: () => audit,
-    vault: () => (x.keeps ? itsVault : null),
+    audit: () => ({ append: (_t, e) => void x.audits.push(e.body) }),
     fill: {
       open: async () => {
         if ('why' in x.opens) return x.opens;
@@ -207,9 +181,9 @@ function bench(t: TestContext) {
   });
   const begin = (from: 'sheet' | 'code' = 'sheet', device = DEVICE) =>
     signIns.begin(ACCOUNT, x.cardId, from, device);
-  const enter = async (id: string, device = DEVICE, password = CANARY): Promise<string> => {
+  const enter = async (id: string, device = DEVICE): Promise<string> => {
     assert.deepEqual(await signIns.put(id, 'username', NAME, device), {});
-    return (await signIns.put(id, 'password', password, device)).token ?? assert.fail('no token');
+    return (await signIns.put(id, 'password', CANARY, device)).token ?? assert.fail('no token');
   };
   const body = (a: { attempt: string; address: string }, token: string, keep = false, device = DEVICE) => ({
     ...{ v: 1 as const, kind: 'site_fill' as const, expiresAt: clock.now() + 60_000, epoch: 1 },
@@ -228,9 +202,9 @@ function bench(t: TestContext) {
     return signIns.answer(id);
   };
   /** From the tap to the answer. */
-  const whole = async (keep = false, password = CANARY): Promise<FillAnswer> => {
+  const whole = async (keep = false): Promise<FillAnswer> => {
     const a = await begin();
-    return fill(body(a, await enter(a.stageId, DEVICE, password), keep));
+    return fill(body(a, await enter(a.stageId), keep));
   };
   const config = (): string =>
     String(store.readTx((r) => r.prepare('SELECT config FROM accounts').get())?.['config']);
@@ -287,7 +261,7 @@ void test('sheet.stage_first: the tab is dark before the helper takes a stage, a
   assert.deepEqual([a.address, a.isNew, a.fields], [PAGE, true, ['username', 'password']]);
   const token = await x.enter(a.stageId);
   const done = await x.fill(x.body(a, token, true));
-  assert.deepEqual([done.ok, done.kept, a.canKeep], [true, false, undefined], 'no vault is here');
+  assert.deepEqual([done.ok, done.kept], [true, false], 'the vault takes none in yet');
   assert.deepEqual(x.typed, [{ username: NAME, password: CANARY }]);
   assert.equal(x.answered, 1, 'the card is answered');
   isOver(x);
@@ -1080,150 +1054,4 @@ void test('end.covered: a page on which the owner goes on by hand is never the o
   y.at.sent = () => (y.tab.covered = 'doc-9');
   assert.equal((await y.whole()).ok, true);
   assert.equal(y.tab.covered, 'doc-9');
-});
-
-/** The logins that are kept, each version of them as Xinu Host opens it, and what the account knows of its own. */
-function kept(x: Bench) {
-  const all = (sql: string) => x.store.readTx((r) => r.prepare(sql).all([]).map((row) => ({ ...row })));
-  const { item, kept: use } = JSON.parse(x.config()) as { item?: string; kept?: JsonObject };
-  const versions = all('SELECT item_id, version, envelope, host_wrap FROM vault_versions ORDER BY rowid');
-  return {
-    ...{ item, use },
-    items: all('SELECT id, title, origin, choice, version, places, hint, plain FROM vault_items ORDER BY rowid'),
-    values: versions.map((v) => ({
-      ...{ item: v['item_id'], version: v['version'] },
-      ...x.vault.read(
-        JSON.parse(String(v['envelope'])) as VaultEnvelope,
-        JSON.parse(String(v['host_wrap'])) as VaultWrap,
-      ),
-    })),
-    notices: all("SELECT body FROM cards WHERE kind = 'notice'"),
-  };
-}
-
-void test('keep.whole: a login that worked is kept once, with its page, at "Ask me", and no row names a value', async (t) => {
-  const x = bench(t);
-  x.keeps = true;
-  const a = await x.begin();
-  assert.equal(a.canKeep, true);
-  const order = x.body(a, await x.enter(a.stageId), true);
-  const done = await x.fill(order);
-  assert.deepEqual([done.ok, done.kept], [true, true]);
-  assert.deepEqual(x.signIns.answer(a.attempt), done, 'whoever asks again hears the same');
-  const { item, use, items, values } = kept(x);
-  assert.deepEqual(items, [
-    {
-      ...{ id: item, title: 'Shop', origin: 'sheet', choice: 'ask', version: 1, hint: '{}', plain: '{}' },
-      places: JSON.stringify([{ kind: 'site', origin: 'https://shop.example.org', loginUrl: PAGE }]),
-    },
-  ]);
-  assert.deepEqual(use, { item, version: 1, loginUrl: PAGE, flow: FLOW });
-  assert.deepEqual(values, [{ item, version: 1, user: NAME, password: CANARY }]);
-  assert.ok(x.order.indexOf('cred.stage_keep') < x.order.lastIndexOf('cred.stage_drop'), 'then it is let go');
-  isOver(x);
-  assert.throws(() => x.change('UPDATE sign_ins SET was_kept = 0'), /kept once/);
-  assert.throws(() => x.change("UPDATE sign_ins SET outcome = 'cancelled'"), /one outcome/);
-  x.s.close();
-  for (const secret of [NAME, CANARY]) assert.ok(!x.s.everything().includes(secret), 'it is in no file');
-});
-
-void test('keep.not: without the wish, or with any other end, nothing is kept', async (t) => {
-  const x = bench(t);
-  x.keeps = true;
-  assert.deepEqual([(await x.whole()).kept, x.order.includes('cred.stage_keep')], [undefined, false]);
-  for (const reason of ['rejected', 'unconfirmed'] as const) {
-    x.change("UPDATE accounts SET state = 'needs_sign_in'");
-    x.page = () => no(reason);
-    const done = await x.whole(true);
-    assert.deepEqual([done.ok, done.kept], [false, undefined], reason);
-  }
-  assert.deepEqual([kept(x).items, x.order.includes('cred.stage_keep')], [[], false]);
-  isOver(x);
-});
-
-void test('keep.version: a later login of the account is the next version of its own entry and of no other', async (t) => {
-  const x = bench(t);
-  x.keeps = true;
-  await x.whole(true);
-  const { item } = kept(x);
-  assert.equal((await x.whole(true)).kept, true, 'the same one once more');
-  assert.equal(kept(x).values.length, 1);
-  assert.equal((await x.whole(true, `${CANARY}-new`)).kept, true);
-  const now = kept(x);
-  assert.deepEqual([now.item, now.use?.['version'], now.items.length], [item, 2, 1]);
-  assert.deepEqual(
-    now.values.map((v) => (v as { password?: string }).password),
-    [CANARY, `${CANARY}-new`],
-  );
-  // The owner has removed that entry: the next one is new, and the one that is gone stays gone.
-  x.change("UPDATE vault_items SET state = 'removed'");
-  assert.equal((await x.whole(true)).kept, true);
-  assert.notEqual(kept(x).item, item);
-});
-
-void test('keep.closed: an entry that this Mac cannot open gets the login that the site has just taken', async (t) => {
-  const x = bench(t);
-  x.keeps = true;
-  await x.whole(true);
-  x.change('UPDATE vault_versions SET host_wrap = NULL');
-  assert.equal((await x.whole(true, `${CANARY}-new`)).kept, true);
-  const its = x.store.readTx((r) => r.prepare('SELECT version FROM vault_items').all([]));
-  const { kept: use } = JSON.parse(x.config()) as { kept: JsonObject };
-  assert.deepEqual([its.map((i) => i['version']), use['version']], [[2], 2]);
-});
-
-void test('keep.fails: the sign-in stands when its login could not be kept, and the owner hears that it was not', async (t) => {
-  const x = bench(t);
-  x.keeps = true;
-  x.at.keep = () => Promise.reject(new XinuError('host_locked', 'locked'));
-  const done = await x.whole(true);
-  assert.deepEqual([done.ok, done.kept], [true, false]);
-  assert.deepEqual([kept(x).items, kept(x).item, kept(x).notices], [[], undefined, []], 'the sheet says it');
-  isOver(x);
-
-  // It is the login of another account by the time that it is sealed.
-  const y = bench(t);
-  y.keeps = true;
-  y.at.keep = () => {
-    y.change('UPDATE accounts SET binding = binding + 1');
-  };
-  assert.equal((await y.whole(true)).kept, false);
-  assert.deepEqual(kept(y).items, []);
-
-  // A device of which the owner has not said yet that it is theirs.
-  const z = bench(t);
-  z.keeps = true;
-  z.change(`INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
-    last_seen_at, created_at, let_in_by) VALUES ('${DEVICE}', 'A phone', 'phone', 0, 'enrolled', 'x', 'k', '[]', '[]', 0, 1,
-    '${OTHER}')`);
-  assert.equal((await z.begin()).canKeep, undefined);
-  assert.equal((await z.whole(true)).kept, false);
-  assert.deepEqual(kept(z).items, []);
-});
-
-void test('keep.done: where the owner says "Done" on the page the login is kept then, and a card tells when it was not', async (t) => {
-  const a = withCard(t);
-  a.x.keeps = true;
-  a.x.page = () => toConfirm;
-  assert.equal((await a.x.whole(true)).why, 'to_confirm');
-  assert.deepEqual(kept(a.x).items, [], 'nobody has said yet that it worked');
-  const go = Promise.withResolvers<void>();
-  a.x.at.keep = () => go.promise;
-  assert.equal(await a.done(), true);
-  // The daemon stops in this moment, and waits for it.
-  const ended = a.x.signIns.endAll();
-  go.resolve();
-  await ended;
-  assert.deepEqual([kept(a.x).items.length, kept(a.x).notices], [1, []]);
-
-  const b = withCard(t);
-  b.x.keeps = true;
-  b.x.page = () => toConfirm;
-  await b.x.whole(true);
-  b.x.at.keep = () => Promise.reject(new XinuError('host_locked', 'locked'));
-  assert.equal(await b.done(), true);
-  await b.x.signIns.endAll();
-  const { items, notices } = kept(b.x);
-  assert.deepEqual([items, notices.length, b.x.stands()], [[], 1, 'ok 4']);
-  assert.match(String(notices[0]?.['body']), /signed in at Shop, but your login could not be kept/);
 });

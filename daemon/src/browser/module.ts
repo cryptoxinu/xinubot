@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { availableParallelism, loadavg, userInfo } from 'node:os';
 import { join } from 'node:path';
-import type { CardRecord, Json, JsonObject } from '@xinu/proto';
+import type { CardRecord, Json } from '@xinu/proto';
 import { COMMIT, VERSION } from '../build-info.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
@@ -27,7 +27,6 @@ import { Chrome, type ChromeParts } from './chrome/chrome.ts';
 import { type BrowserSystem, macBrowserSystem } from './chrome/system.ts';
 import { browserComputers } from './computer.ts';
 import { browserRungs } from './rungs.ts';
-import { OwnerPages } from './owner-pages.ts';
 import { chromeIn } from './running.ts';
 import { Browser } from './service.ts';
 import { SETTINGS, checkSetting } from './sites.ts';
@@ -104,10 +103,6 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       browser = made;
       h.provide('browser', made);
       h.provide('signInBrowser', made);
-      const failed = (what: string, e: unknown): void => {
-        h.log.error(what, e);
-      };
-      h.provide('sitePages', new OwnerPages({ clock, store, browser: made, failed }));
       h.provide('browserComputers', browserComputers({ browser: made, clock, spaces: () => spacesIn(h) }));
 
       h.extend('leases', (l) => {
@@ -182,19 +177,17 @@ export function browserModule(o: BrowserOptions): DaemonModule {
 
 /** What the owner says on the card: at the Mac, or in the view. The look itself comes after this transaction. */
 function answered(t: Tx, browser: Browser, card: CardRecord, answer: Json): 'final' | 'stays' {
-  const { action, same } =
-    typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer : ({} as JsonObject);
+  const action =
+    typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer['action'] : undefined;
   if (action === 'give_up') {
     browser.challenges.giveUp(t, card.id);
     return 'final';
   }
   if (action !== 'done' && action !== 'done_at_mac')
     throw new XinuError('invalid_argument', 'this card takes "done_at_mac" and "give_up"');
-  if (same !== undefined && typeof same !== 'boolean')
-    throw new XinuError('invalid_argument', '`same` is true or false');
   const tab = browser.challenges.ofCard(card.id);
   if (tab === null) throw new XinuError('conflict', 'the page of this card is gone');
-  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner', isSame: same === true }));
+  queueMicrotask(() => void browser.challenges.look(tab, { asked: 'owner' }));
   return 'stays';
 }
 

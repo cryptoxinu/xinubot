@@ -1,5 +1,4 @@
 import type { Json, Labels } from '@xinu/proto';
-import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
@@ -34,8 +33,6 @@ interface Waiting {
   busy: { asked: Asker } | null;
   /** The owner said "Done" meanwhile: it is looked at once more for them. */
   again: boolean;
-  /** What the owner said last beside "Done": it is the account of the last time. */
-  isSame: boolean;
   timer: { cancel(): void } | null;
   end: PromiseWithResolvers<ChallengeEnd>;
 }
@@ -96,11 +93,7 @@ export class Challenges {
       }),
     );
   }
-  signIn(
-    tab: OpenTab,
-    { account, label, origin, identity, hadSomebody }: Pick<Site, 'account' | 'label' | 'origin'> &
-      Partial<Pick<Site, 'identity' | 'hadSomebody'>>,
-  ): Waiting {
+  signIn(tab: OpenTab, { account, label, origin }: Pick<Site, 'account' | 'label' | 'origin'>): Waiting {
     return this.#raise(tab, 'sign_in', {}, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
@@ -109,11 +102,7 @@ export class Challenges {
         )
         .all([account]);
       for (const { id } of old) t.updateCard(String(id), { state: 'superseded' });
-      const site = {
-        ...{ label, address: origin, computer: computerOf(tab.space), tab: tab.id, until },
-        // Where the site shows a name, code sees whether it is the same person.
-        ...(identity === null && hadSomebody === true ? { asksSame: true } : {}),
-      };
+      const site = { label, address: origin, computer: computerOf(tab.space), tab: tab.id, until };
       return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired', of: 'site', site });
     });
   }
@@ -147,7 +136,7 @@ export class Challenges {
       throw e;
     }
     const mine: Waiting = {
-      ...{ kind, tab, cardId, until, busy: null, again: false, isSame: false, timer: null },
+      ...{ kind, tab, cardId, until, busy: null, again: false, timer: null },
       end: Promise.withResolvers<ChallengeEnd>(),
     };
     mine.end.promise.catch(() => undefined);
@@ -157,11 +146,11 @@ export class Challenges {
   }
 
   #card(t: Tx, tab: OpenTab, kind: Kind, body: Json): string {
-    const { runId } = tab;
-    const threadId = talkOf(t, tab, kind);
-    if (threadId === null) throw new XinuError('conflict', 'nobody waits for this page');
+    const run =
+      tab.runId === null ? undefined : t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([tab.runId]);
+    if (run === undefined) throw new XinuError('conflict', 'nobody waits for this page');
     return t.putCard({
-      ...{ createdBy: 'engine', threadId, ...(runId === null ? {} : { runId }) },
+      ...{ createdBy: 'engine', threadId: String(run['thread_id']), runId: tab.runId ?? '' },
       ...{ labels: { ...NONE, spaces: [tab.space] } },
       ...({ kind, body } as { kind: 'challenge'; body: never }),
     });
@@ -175,14 +164,10 @@ export class Challenges {
     w.timer = this.#p.clock.setTimer(Math.max(0, next), () => void this.look(w.tab.id));
   }
 
-  /** Looks once. `isSame`: what the owner said beside "Done". */
-  async look(
-    tab: string,
-    { asked = null, isSame }: { asked?: Asker; isSame?: boolean } = {},
-  ): Promise<boolean> {
+  /** Looks once. */
+  async look(tab: string, { asked = null }: { asked?: Asker } = {}): Promise<boolean> {
     const w = this.#open.get(tab);
     if (w === undefined) return true;
-    if (isSame !== undefined) w.isSame = isSame;
     if (this.#p.clock.now() >= w.until) {
       this.#settle(w, { end: 'expired', by: 'clock' });
       return false;
@@ -195,9 +180,8 @@ export class Challenges {
     try {
       const over = await this.#p.isOver(w.tab, w.kind, asked);
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
-      const seen = typeof over === 'boolean' || asked !== 'owner' || !w.isSame ? over : withSame(over);
-      const by = asked ?? 'clock';
-      if (seen !== false && this.#settle(w, { end: 'solved', by, seen: seen === true ? null : seen }))
+      const seen = over === true ? null : over;
+      if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
     } catch {
       // A page that goes on by itself in this moment is looked at again.
@@ -227,13 +211,6 @@ export class Challenges {
   }
   ofCard(cardId: string): string | null {
     return [...this.#open.values()].find((w) => w.cardId === cardId)?.tab.id ?? null;
-  }
-  /** The card on which the owner is to sign in to this account. Null: no page waits for that. */
-  signInAt(account: string): { cardId: string; end: Promise<ChallengeEnd> } | null {
-    const w = [...this.#open.values()].find(
-      ({ kind, tab }) => kind === 'sign_in' && tab.as !== 'public' && tab.as.account === account,
-    );
-    return w === undefined ? null : { cardId: w.cardId, end: w.end.promise };
   }
   endOf(cardId: string): ChallengeEnd | null {
     return this.#ends.get(cardId) ?? null;
@@ -279,8 +256,7 @@ export class Challenges {
       const left = t
         .prepare(
           `SELECT id FROM cards WHERE state = 'open' AND (kind = 'challenge'
-             OR (kind = 'sign_in' AND json_extract(body, '$.reason') = 'expired'
-               AND (run_id IS NOT NULL OR json_extract(body, '$.of') = 'site')))`,
+             OR (kind = 'sign_in' AND run_id IS NOT NULL AND json_extract(body, '$.reason') = 'expired'))`,
         )
         .all();
       for (const { id } of left) settle(t, String(id), 'lost');
@@ -289,22 +265,6 @@ export class Challenges {
   stop(): void {
     for (const w of this.#open.values()) w.timer?.cancel();
   }
-}
-
-const withSame = (seen: Seen): Seen => ({ ...seen, isSame: true });
-
-/**
- * Where the card of a page stands that the owner opened themselves: in a talk of its space, or in the one where every other
- * notice is. Null: there is no talk that all devices see.
- */
-export const threadFor = (t: Pick<Tx, 'prepare'>, space: string): string | null =>
-  noticeThread(t, [space]) ?? noticeThread(t);
-
-/** A check for a person is met by a run alone. */
-function talkOf(t: Tx, { runId, space }: OpenTab, kind: Kind): string | null {
-  if (runId === null) return kind === 'sign_in' ? threadFor(t, space) : null;
-  const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
-  return run === undefined ? null : String(run['thread_id']);
 }
 
 interface HowItEnds extends Pick<CardEnd, 'end' | 'by'> {

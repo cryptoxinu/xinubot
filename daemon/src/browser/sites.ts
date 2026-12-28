@@ -24,15 +24,8 @@ export interface SiteConnections {
    * After a sign-in, in the transaction that ends it. With null the site shows no name: the owner confirmed the account, and
    * `binding` rises. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
    * to somebody else, nothing is written. Gives the one that stands after it, or null for an account that is another one since.
-   * `isSame`: the owner has said that it is the account of the last time, which the site cannot say. Then `binding` stays.
    */
-  signedIn(
-    t: Tx,
-    account: string,
-    who: SiteIdentity | null,
-    from: number,
-    isSame?: boolean,
-  ): number | null;
+  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null;
   /** `rejected`: the site said in clear words that the login is wrong. Both leave the account at `needs_sign_in`. */
   reportFailure(t: Tx, account: string, reason: 'expired' | 'rejected', detail?: string): void;
 }
@@ -59,8 +52,6 @@ export interface Site {
   /** What that search finds. Null: the site's own things alone, which is no search of the web. */
   searches: 'web' | 'x' | null;
   isSignedIn: boolean;
-  /** Somebody was signed in before, so where the site shows no name the owner is asked whether it is the same account. */
-  hadSomebody: boolean;
 }
 
 /** Who was seen to be signed in, and under which `binding` of the account. It is noted only in the transaction of the end. */
@@ -68,8 +59,6 @@ export interface Seen {
   account: string;
   binding: number;
   who: SiteIdentity | null;
-  /** The owner has said beside "Done" that it is the account of the last time. It counts only where the site shows no name. */
-  isSame?: true;
 }
 /** A sign-in that was noted: the `binding` that the account had when it began, and the one that it has by it. */
 export interface Claimed {
@@ -332,18 +321,14 @@ export class Sites {
     return { account: site.account, binding: site.binding, who };
   }
   /** Notes what was seen, in the transaction that ends the sign-in. Null: the account is another one since. */
-  claim(t: Tx, { account, binding: from, who, isSame }: Seen): Claimed | null {
-    const to = this.#connections().signedIn(t, account, who, from, isSame === true);
+  claim(t: Tx, { account, binding: from, who }: Seen): Claimed | null {
+    const to = this.#connections().signedIn(t, account, who, from);
     if (to === null) return null;
     openOf(t).afterCommit.push(() => {
       this.#seen.set(account, this.#p.clock.elapsed());
       this.#asks.delete(account);
     });
     return { from, to };
-  }
-  /** Throws while the sites are not in this build. */
-  requireOpen(): void {
-    this.#connections();
   }
   #connections(): SiteConnections {
     const c = this.#p.connections();
@@ -410,8 +395,6 @@ function siteOf(row: Record<string, unknown>): Site {
   const more = Array.isArray(config['origins']) ? config['origins'].map((o) => originOf(text(o))) : [];
   const { url, selector } = record(config['identity']);
   const searchUrl = text(config['searchUrl']) || null;
-  const { inForce } = record(config['connection']);
-  const isSignedIn = row['state'] === 'ok';
   const isX = /^https:\/\/(?:www\.)?(?:x|twitter)\.com$/.test(origin);
   return {
     ...{ account: text(row['id']), binding: Number(row['binding']), space: text(row['space']) },
@@ -421,7 +404,6 @@ function siteOf(row: Record<string, unknown>): Site {
     identity: text(url) === '' || text(selector) === '' ? null : { url: text(url), selector: text(selector) },
     searchUrl,
     searches: isX ? 'x' : config['searches'] === 'web' ? 'web' : null,
-    isSignedIn,
-    hadSomebody: isSignedIn || (typeof inForce === 'number' && inForce > 0),
+    isSignedIn: row['state'] === 'ok',
   };
 }

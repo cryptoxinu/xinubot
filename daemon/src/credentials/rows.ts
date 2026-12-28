@@ -36,7 +36,6 @@ export interface AttemptRow {
   phase: Phase;
   outcome: Outcome | null;
   isToKeep: boolean;
-  wasKept: boolean;
   codes: number;
 }
 
@@ -82,18 +81,12 @@ export function endAttempt(t: Tx, id: string, wanted: Outcome, at: number): Outc
   return outcome;
 }
 
-/** In the transaction that brings its login into the vault. */
-export function noteKept(t: Tx, id: string): void {
-  t.prepare('UPDATE sign_ins SET was_kept = 1 WHERE id = ?').run([id]);
-}
-
 const read = (row: Record<string, unknown> | undefined): AttemptRow | null =>
   row === undefined
     ? null
     : {
         ...{ id: String(row['id']), account: String(row['account_id']), phase: row['phase'] as Phase },
         ...{ outcome: row['outcome'] as Outcome | null, isToKeep: row['is_to_keep'] === 1 },
-        wasKept: row['was_kept'] === 1,
         codes: Number(row['codes']),
       };
 export const attemptOf = (r: Reader, id: string): AttemptRow | null =>

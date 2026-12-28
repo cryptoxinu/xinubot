@@ -5,14 +5,12 @@ import type { LoginField } from '../browser/page/login.ts';
 import type { Claimed, Seen, Site } from '../browser/sites.ts';
 import { NO_PAGE, type OpenTab } from '../browser/tabs.ts';
 import type { SignInFailure } from '../browser/types.ts';
-import { putNotice } from '../engine/health.ts';
 import { type Reader, isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
-import type { VaultPort } from '../vault/module.ts';
 import type { Dark, Fill, Filled, FlowStep, Opened, Released } from './fill.ts';
 import { linkOf, writeLink } from './link.ts';
 import {
@@ -25,9 +23,8 @@ import {
   endAttempt,
   endedBy,
   insertAttempt,
-  noteKept,
 } from './rows.ts';
-import { CODES_SPENT, SIGNED_IN, nextOf, notKept, wordsOf } from './words.ts';
+import { CODES_SPENT, SIGNED_IN, nextOf, wordsOf } from './words.ts';
 
 /** So long the owner has from the tap to their signature, and the helper holds a stage. */
 const STAGE_MS = 120_000;
@@ -63,10 +60,6 @@ interface Attempt {
   endsAt: number;
   /** Another device of the owner's is about to take its place: nothing more is taken for this one. */
   yields: boolean;
-  /** The stage with the login that its owner has signed to keep. Xinu Host has it until it is in the vault. */
-  toKeep: Pick<Stage, 'id' | 'fields'> | null;
-  /** The `binding` that the account got or kept by this sign-in. */
-  noted: number | null;
   /** The one that takes fields now, and the names of all there were. */
   stage: Stage | null;
   stages: string[];
@@ -97,8 +90,6 @@ export interface SignInsParts {
   store(): Store;
   helper(): Pick<Helper, 'call'> | null;
   audit(): AuditSink;
-  /** Null: nothing is kept here. */
-  vault(): Pick<VaultPort, 'mayKeep' | 'keep'> | null;
   fill: Pick<Fill, 'open' | 'again' | 'run'>;
   /** The tab that this card is about, while it waits. */
   tabOf(card: string): OpenTab | null;
@@ -126,8 +117,6 @@ export class SignIns {
   readonly #open = new Map<string, Attempt>();
   /** Those that are about to begin, by the account. */
   readonly #beginning = new Map<string, Beginning>();
-  /** Logins on their way into the vault. */
-  readonly #keeping = new Set<Promise<void>>();
 
   constructor(p: SignInsParts) {
     this.#p = p;
@@ -179,7 +168,7 @@ export class SignIns {
         ...{ id, account, card, device, tab, site, address, document, binding: link.binding, stage },
         dark: isDark ? old.dark : (seen as Opened).dark,
         ...{ phase: 'waiting', endsAt, yields: false, stages: [stage.id], codes: 0, isStaging: false },
-        ...{ signed: null, forCode: null, flow: [], work: null, toKeep: null, noted: null },
+        ...{ signed: null, forCode: null, flow: [], work: null },
         ...{ timer: { cancel: () => undefined }, dropped: Promise.resolve() },
       };
       const row = { id, account, card, device, document, binding: link.binding, endsAt, stage: stage.id };
@@ -191,8 +180,7 @@ export class SignIns {
       if (old !== undefined) this.#leave(old);
       this.#open.set(account, a);
       this.#arm(a);
-      const canKeep = from === 'sheet' && this.#p.vault()?.mayKeep({ account, device, fields }) === true;
-      return { ...this.#told(a, stage, address !== link.loginUrl), ...(canKeep ? { canKeep } : {}) };
+      return this.#told(a, stage, address !== link.loginUrl);
     } catch (e) {
       if (stage !== null) void this.#drop([stage.id]);
       // Its stage may have gone for this one, so nothing is left to go on with.
@@ -339,7 +327,6 @@ export class SignIns {
     changeAttempt(t, a.id, { phase: 'released', endsAt, isToKeep: body.keep });
     openOf(t).afterCommit.push(() => {
       [a.phase, a.endsAt, a.signed] = ['released', endsAt, signed];
-      a.toKeep = body.keep ? a.stage : null;
       this.#arm(a);
     });
     return a.id;
@@ -477,7 +464,8 @@ export class SignIns {
   answer(id: string): FillAnswer {
     const row = this.#p.store().readTx((r) => attemptOf(r, id));
     if (row?.outcome === 'ok')
-      return { ok: true, words: SIGNED_IN, ...(row.isToKeep ? { kept: row.wasKept } : {}) };
+      // The vault takes logins in from L82a on. Until then the sheet hears that this one was not kept.
+      return { ok: true, words: SIGNED_IN, ...(row.isToKeep ? { kept: false } : {}) };
     const waits = { code: 'needs_code', confirm: 'to_confirm' } as const;
     const phase = row?.phase ?? 'over';
     let why: SignInFailure = row?.outcome ?? 'unconfirmed';
@@ -529,8 +517,6 @@ export class SignIns {
   async endAll(): Promise<void> {
     for (const b of this.#beginning.values()) b.halt ??= 'cancelled';
     await Promise.all([...this.#open.values()].map((a) => this.#stop(a, 'cancelled')));
-    // Those have worked, and their end is not taken back.
-    await Promise.all(this.#keeping);
   }
   #ofStage(stage: string, device: string): Attempt {
     const row = this.#p.store().readTx((r) => attemptOfStage(r, stage, device));
@@ -567,7 +553,7 @@ export class SignIns {
     if (outcome === 'rejected' && bindingOf(t, a.account) === a.binding) this.#p.refused(t, a.account);
     openOf(t).afterCommit.push(() => {
       const { forCode, phase, work } = a;
-      this.#leave(a, outcome === 'ok' ? () => this.#keep(a, phase === 'confirm') : undefined);
+      this.#leave(a);
       // Whoever is at work in the page sees it at its next step, and gives the tab back.
       if (work === null && ['waiting', 'released'].includes(phase)) this.#p.lighten(a.tab, a.dark);
       if (forCode !== null) a.dropped = Promise.all([a.dropped, this.#giveUp(forCode)]).then(() => undefined);
@@ -580,7 +566,6 @@ export class SignIns {
   #isNoted(t: Tx, a: Attempt, seen: Seen | null): boolean {
     if (seen?.account !== a.account || seen.binding !== a.binding) return false;
     const claimed = this.#p.claim(t, seen);
-    a.noted = claimed?.to ?? null;
     return (
       claimed !== null && writeLink(t, a.account, { loginUrl: a.address, flow: a.flow, binding: claimed.to })
     );
@@ -590,50 +575,12 @@ export class SignIns {
       this.#p.log.error('credentials.give_up', e);
     });
   }
-  /** `keep`: what is still to be done with a stage before the helper lets go of it. */
-  #leave(a: Attempt, keep?: () => Promise<void>): void {
+  #leave(a: Attempt): void {
     a.phase = 'over';
     a.timer.cancel();
     if (this.#open.get(a.account) === a) this.#open.delete(a.account);
     [a.stage, a.signed, a.forCode] = [null, null, null];
-    a.dropped = (keep?.() ?? Promise.resolve()).then(() => this.#drop(a.stages));
-  }
-  /**
-   * The sign-in stands, whatever becomes of this. `isAlone`: nobody waits for the answer that says whether the login was kept,
-   * so its owner reads on a card when it was not.
-   */
-  #keep(a: Attempt, isAlone: boolean): Promise<void> {
-    const { toKeep, noted, account, device, site, card } = a;
-    if (toKeep === null || noted === null) return Promise.resolve();
-    const work = async (): Promise<void> => {
-      const wasKept = await this.#p.vault()?.keep({
-        ...{ account, device, fields: toKeep.fields, binding: noted },
-        seal: (q) => this.#helper().call('cred.stage_keep', { ...q, stageId: toKeep.id, op: a.id }),
-        written: (t) => {
-          noteKept(t, a.id);
-        },
-      });
-      if (wasKept !== true) throw new XinuError('unsupported', 'this login cannot be kept');
-    };
-    const kept = work()
-      .catch((e: unknown) => {
-        this.#p.log.error('credentials.keep', new Error(e instanceof XinuError ? e.code : 'failed'));
-        if (isAlone) this.#tellNotKept(card, site);
-      })
-      .catch((e: unknown) => {
-        this.#p.log.error('credentials.keep', e);
-      })
-      .finally(() => this.#keeping.delete(kept));
-    this.#keeping.add(kept);
-    return kept;
-  }
-  #tellNotKept(card: string, { label, space }: Site): void {
-    this.#p.store().tx((t) => {
-      const threadId = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([card])?.['thread_id'];
-      const labels = { spaces: [space], private: false, untrusted: false, privateSources: [] };
-      if (typeof threadId === 'string')
-        putNotice(t, { code: 'login_not_kept', text: notKept(label), threadId, labels });
-    });
+    a.dropped = this.#drop(a.stages);
   }
   /** Each of them ends by itself as well. */
   async #drop(stages: readonly string[]): Promise<void> {

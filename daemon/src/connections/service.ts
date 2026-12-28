@@ -37,7 +37,6 @@ import {
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import { heldBack } from './take.ts';
-import { siteStands } from './sites.ts';
 import { type Tells, Turns } from './turns.ts';
 import {
   allRows,
@@ -386,10 +385,6 @@ export class Connections {
     return { accounts: rows.map((a) => this.#o.views.one(r, a, NOTHING_KNOWN, deviceId)) };
   }
 
-  /** Of a site where the owner signs in on its page. Null: another connection. */
-  site(id: string): { isSignedIn: boolean } | null {
-    return this.#p.store().readTx((r) => siteStands(r, id));
-  }
   generationOf(id: string): number {
     return this.#p.store().readTx((r) => rowOf(r, id)).generation;
   }
