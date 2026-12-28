@@ -292,6 +292,9 @@ test('tasks.boundaries: a continued refusal leaves just the labelled amount for 
 
 for (const [words, chosen] of [
   ['Not for Hertz, Sixt please with my usual hotel budget.', true],
+  ['Not for Hertz, Sixt please with my usual hotel-budget.', true],
+  ['Not for Hertz, Sixt please with my usual hotel  budget.', true],
+  ['Not for\nHertz with my usual hotel budget.', false],
   ['Not for Hertz\nSixt please with my usual hotel budget.', true],
   ['Neither Hertz\nnor Sixt with my usual hotel budget.', false],
   ['Not for Hertz or Sixt with my usual hotel budget.', false],
@@ -313,17 +316,30 @@ for (const [words, chosen] of [
   });
 }
 
-for (const [name, options] of [
-  ['accommodation', ['hotel', 'apartment']],
-  ['billing currency', ['EUR', 'USD']],
+for (const [name, options, words] of [
+  ['accommodation', ['hotel', 'apartment'], 'Hotel budget: 180 EUR.'],
+  ['accommodation', ['hotel', 'apartment'], 'Hotel-budget: EUR 180.'],
+  ['billing currency', ['EUR', 'USD'], 'Hotel budget: 180 EUR.'],
+  ['billing currency', ['EUR', 'USD'], 'Hotel budget: EUR 180.'],
 ] as const) {
-  test(`tasks.boundaries: the label and amount alone do not choose the ${name}`, async (t) => {
-    const plan = await answer(t, name, 'choice', 'Hotel budget: 180 EUR.', undefined, false, [...options]);
+  test(`tasks.boundaries: "${words}" alone does not choose the ${name}`, async (t) => {
+    const plan = await answer(t, name, 'choice', words, undefined, false, [...options]);
     assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
     assert.deepEqual(plan.missing, [name]);
     assert.deepEqual(plan.requests, []);
   });
 }
+
+test('tasks.boundaries: an explicit billing choice survives a different budget currency', async (t) => {
+  const words = 'USD please with a hotel  budget of EUR 180.';
+  const plan = await answer(t, 'billing currency', 'choice', words, undefined, false, ['EUR', 'USD']);
+  assert.deepEqual(plan.inputs, [
+    { name: 'billing currency', value: 'USD', from: 'answer' },
+    { name: 'hotel budget', value: '180 EUR', from: 'answer' },
+  ]);
+  assert.deepEqual(plan.missing, []);
+  assert.deepEqual(plan.requests, []);
+});
 
 for (const settled of ['flight', 'hotel'] as const) {
   for (const amount of ['180 EUR', '180 EUR instead of 220 EUR']) {
@@ -434,6 +450,7 @@ for (const except of [
   'not flight  budget',
   'not “flight-budget”',
   'not for the flight budget',
+  'not for\nthe flight-budget',
 ]) {
   test(`tasks.excluded: an unlabelled amount cannot fill the missing budget with "${except}"`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', `180 EUR, ${except}`);
