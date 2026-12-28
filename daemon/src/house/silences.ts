@@ -62,6 +62,11 @@ export class Silences {
     this.#said.delete(part);
   }
 
+  /** A connection alone cannot vouch for a continuous state, even after BACK_MS. */
+  awaitsReading(part: string, ability: Ability): boolean {
+    return this.#open.get(part)?.said.has(ability) === false;
+  }
+
   /**
    * A thing says this now. Gives since when nobody had heard it, for the first word after a silence alone. One that cannot
    * tell by itself (`tells`) says its first word when it is asked, however long it is back by then.
@@ -77,12 +82,9 @@ export class Silences {
   #silentSince(part: string, ability: Ability, tells: boolean): number | undefined {
     const there = this.#open.get(part);
     if (there === undefined) return undefined;
-    if (tells && this.#isOver(there)) {
-      this.#open.delete(part);
-      return undefined;
-    }
     if (there.said.has(ability)) return undefined;
     there.said.add(ability);
+    if (tells && this.#isOver(there)) return undefined;
     return there.startedAt === null ? there.from : Math.min(there.from, this.#downSince(there.startedAt));
   }
   /**

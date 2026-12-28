@@ -18,7 +18,7 @@ import {
 } from '../../scheduler/triggers/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
-import type { Cause } from '../acts.ts';
+import type { Cause, SameReading } from '../acts.ts';
 import type { House } from '../house.ts';
 import { isOfNow, stateOf } from '../model.ts';
 import { readPart } from '../rows.ts';
@@ -184,6 +184,7 @@ export class Starts {
   #stillSo(r: Reader, w: Watch<HouseTrigger>): boolean {
     const when = w.trigger.when as unknown as HouseWhen;
     if (!('state' in when) || when.for === undefined) return true;
+    if (this.#p.house.acts.awaitsReading(when.state, when.ability)) return false;
     const part = partIn(houseOf(this.#p.house, r), when.state);
     return part !== undefined && isOfNow(part.reach) && isSo(when, stateOf(part.state, when.ability)?.value);
   }
@@ -240,12 +241,13 @@ export class Starts {
     const isNew =
       isStartedBy(when, n) ||
       (isDanger(when) && n.before !== undefined && standsNow(when, n.before) !== true);
-    if (!isNew && n.since === undefined) return;
+    const resumed = n.since !== undefined || ('state' in when && n.resumed === true);
+    if (!isNew && !resumed) return;
     // A silence breaks the evidence for a continuous wait, even if the old deadline is still ahead.
-    if ('state' in when && n.since !== undefined) endWait(this.#p.host().p, t, s, 'changed');
+    if ('state' in when && resumed) endWait(this.#p.host().p, t, s, 'changed');
     if (this.#hasBegun(t, w)) return;
-    const at = n.since === undefined ? event.at : this.#p.clock.now();
-    const key = n.since === undefined ? event.key : `t${at}:back`;
+    const at = resumed ? this.#p.clock.now() : event.at;
+    const key = resumed ? `t${at}:back` : event.key;
     this.#starts(t, w, { at, key, cause: event.cause });
   }
   #starts(t: Tx, w: Waiting, event: Event): void {
@@ -273,7 +275,7 @@ export class Starts {
   }
 
   /** The first word of a thing after a silence says that it is as it was. */
-  asBefore(t: Tx, n: Pick<News, 'part' | 'ability' | 'value' | 'at' | 'since'>): void {
+  asBefore(t: Tx, n: SameReading): void {
     this.heard(t, { ...n, before: n.value, cause: 'switch', row: null });
   }
   /** The house holds this rule no more. What began meanwhile and goes on starts it, and all else is over. */
@@ -284,6 +286,7 @@ export class Starts {
         const part = seen === null ? null : readPart(t, seen.part);
         if (seen === null || part === null || !isOfNow(part.reach)) continue;
         if (this.#p.house.acts.isAwaited(part.id)) continue;
+        if ('state' in w.when && this.#p.house.acts.awaitsReading(part.id, seen.ability)) continue;
         if (standsNow(w.when, stateOf(part.state, seen.ability)?.value) !== true || this.#hasBegun(t, w))
           continue;
         const at = this.#p.clock.now();

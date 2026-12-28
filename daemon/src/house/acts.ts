@@ -146,6 +146,7 @@ export interface HeardAgain {
   at: number;
   since: number;
 }
+export type SameReading = Pick<News, 'part' | 'ability' | 'value' | 'at' | 'since' | 'resumed'>;
 export interface ActsOptions {
   clock: Clock;
   log: () => Logger;
@@ -184,7 +185,7 @@ export class Acts {
   #counted: { part: string; at: number }[] = [];
   #onLate: (t: Tx, row: number) => void = () => undefined;
   #onNews: (t: Tx, n: News) => void = () => undefined;
-  #onAsBefore: (t: Tx, a: HeardAgain) => void = () => undefined;
+  #onAsBefore: (t: Tx, a: SameReading) => void = () => undefined;
 
   constructor(o: ActsOptions) {
     this.#o = o;
@@ -204,7 +205,7 @@ export class Acts {
   }
 
   /** The same of a part whose first word after a silence is that it is as it was. */
-  onAsBefore(fn: (t: Tx, a: HeardAgain) => void): void {
+  onAsBefore(fn: (t: Tx, a: SameReading) => void): void {
     this.#onAsBefore = fn;
   }
 
@@ -359,6 +360,10 @@ export class Acts {
   /** They can be heard again. */
   areBack(parts: readonly string[]): void {
     for (const part of parts) this.#silences.ends(part);
+  }
+
+  awaitsReading(part: string, ability: Ability): boolean {
+    return this.#silences.awaitsReading(part, ability);
   }
 
   /** Whether what a part last said is of before the program began to listen to its device. */
@@ -578,6 +583,7 @@ export class Acts {
     if (part === null || !part.abilities.includes(s.ability)) return;
     const { ability, at } = s;
     const before = stateOf(part.state, ability);
+    const first = !isPress(s) && this.awaitsReading(s.part, ability);
     const since = isPress(s) ? undefined : this.#unheardSince(part, ability, before);
     this.#heard.set(key(s.part, ability), at);
     // That somebody pressed a button says nothing of the rest of the part.
@@ -629,9 +635,10 @@ export class Acts {
     const news = isPress(s) ? 'turn' : newsOf(part.kind, ability, before, value, at);
     const again = since === undefined ? null : { part: s.part, ability, value, at, since };
     if (news === null) {
-      if (again === null) return;
-      this.#onAsBefore(t, again);
-      this.#o.again?.(t, again);
+      if (again !== null) {
+        this.#onAsBefore(t, again);
+        this.#o.again?.(t, again);
+      } else if (first) this.#onAsBefore(t, { part: s.part, ability, value, at, resumed: true });
       return;
     }
     const cause = pending !== undefined && ability === 'cover' ? pending.cause : this.#causeOf(s, value, by);
@@ -643,6 +650,7 @@ export class Acts {
       ...{ part: s.part, ability, before: before?.value, value, cause, at, row: null },
       ...pressOf(s),
       ...(since === undefined ? {} : { since }),
+      ...(first && since === undefined ? { resumed: true } : {}),
     });
     if (again !== null) this.#o.again?.(t, again);
     const row = {
