@@ -8,7 +8,7 @@ import { withIsoDays } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
 import { holdsSecret } from '../secrets.ts';
 import type { Stems } from '../retrieve/stems.ts';
-import type { Audience, Fact, NewFact, Reader } from '../types.ts';
+import type { Audience, Fact, Reader } from '../types.ts';
 import {
   type Group,
   NONE_OF_THEM,

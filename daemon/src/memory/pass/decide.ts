@@ -222,9 +222,9 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const isNews = i.stance === 'affirmed' && !byBot;
   const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));
   if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
-  const others = known.filter((f) => f.id !== again?.id);
+  const rest = known.filter((f) => f.id !== again?.id);
   const named = row?.id === again?.id ? undefined : row;
-  const ends = isHealth ? newsOfHealth(now, t, { row: named, known: others, clause }) : undefined;
+  const ends = isHealth ? newsOfHealth(now, t, { row: named, known: rest, clause }) : undefined;
   const ask = ends !== undefined ? mayEnd(ends) : isHealth ? changedBy(now, row, known, t.words) : [];
   if (ends !== undefined && ask.length === 0 && again === undefined && isKnownDose(now, known)) return [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;

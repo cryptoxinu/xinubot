@@ -5,7 +5,7 @@ import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
 import { sessionSearch } from '../../src/tools/session-search/index.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
-import { item, row } from '../support/capture-lab.ts';
+import { isOver, item, row } from '../support/capture-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { putFact } from '../support/put-bot.ts';
@@ -378,6 +378,7 @@ test('memory.search says of a dose that is not settled that it is not, with each
 
   // Ada was told another one, and learns of the first two only that there is a doubt.
   x.writer = (said) => (said.includes('30 mg') ? [dose('30 mg Quokkaril')] : []);
+  x.settles = (_, words) => isOver(words);
   const other = x.chat({ bot: 'ada' });
   await x.tell(other, 'Quokkaril is 30 mg Quokkaril now, I changed it.');
   const [own, ...rest] = await ask(other, 5);

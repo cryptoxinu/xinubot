@@ -273,6 +273,7 @@ test('dose.again: a dose that is not settled, said once more, is settled by it',
 
   // Another medicine with the same amount is no dose of the first.
   const s = captureLab(t);
+  s.settles = (_, words) => isOver(words);
   s.writer = says(dose('5 mg'));
   await s.say(s.chat(), 'I take ramipril, 5 mg');
   s.writer = says(dose('10 mg', { updates: row('5 mg') }));

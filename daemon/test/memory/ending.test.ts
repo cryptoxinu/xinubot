@@ -90,8 +90,10 @@ test('health.undo_change: the undo of a new dose or another medicine lets both s
 });
 
 test('health.undo_dose: a new dose is as often as the first, and its undo leaves what they said', async (t) => {
-  const s = await told(
-    t,
+  const s = captureLab(t);
+  s.settles = (_, words) => isOver(words);
+  await toldTo(
+    s,
     ['I take 5 mg ramipril every day', grave('medication/ramipril', '5 mg ramipril')],
     [
       'My ramipril is 10 mg now',

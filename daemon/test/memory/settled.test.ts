@@ -324,7 +324,7 @@ test('settled.one_request: all that a message may change is asked about at once,
     assert.ok(s.overs[0]?.split('<new_words>')[0]?.includes(`| ${value} | said on`), value);
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),
-    ['Halden', 'York', 'Elba', '10 mg'],
+    ['Halden', '5 mg', 'York', 'Elba', '10 mg'],
   );
   // Where nothing known is named, nothing is asked.
   s.writer = () => [fact('drives', 'a van')];

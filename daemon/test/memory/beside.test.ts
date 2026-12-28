@@ -141,10 +141,11 @@ test('beside.named: an amount takes the place of the dose of the medicine that i
     med('5 mg', { predicate: 'medication/ramipril' }),
   ];
   for (const [text, dose, isSettled, isNew] of [
-    ['My ramipril is 10 mg now', '10 mg', false, true],
-    ['I take ramipril, 10 mg', '10 mg', false, true],
-    ['The dose is 10 mg now', '10 mg', false, true],
-    // Here the words say more than code can read, and the model is asked.
+    ['My ramipril is 10 mg now', '10 mg', true, true],
+    ['I take ramipril, 10 mg', '10 mg', true, true],
+    ['The dose is 10 mg now', '10 mg', true, true],
+    // Its answer that they say no such thing counts.
+    ['The dose is 10 mg now', '10 mg', false, false],
     ['It was raised to 10 mg', '10 mg', true, true],
     ['It was raised to 10 mg', '10 mg', false, false],
     // The reading names the wrong medicine.

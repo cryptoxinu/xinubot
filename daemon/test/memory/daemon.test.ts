@@ -80,9 +80,9 @@ const FINDS: Record<string, JsonObject> = {
   'herons at dawn': item({ subject: 'the harbour', predicate: 'saying', value: 'grey herons at dawn' }),
   'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
-/** What the owner's words end: where the umbrella was, and the trip that they only considered. */
+/** What the owner's words end: where the umbrella was, a dose, and the trip that they only considered. */
 const settles: Settles = (note, words) =>
-  /umbrella|trip/.test(note.line) ? isOver(words) : NOT_SAID(note, words);
+  /umbrella|trip|medication/.test(note.line) ? isOver(words) : NOT_SAID(note, words);
 const reading = (seen: Seen): Turn => {
   const over = settledIn(textOf(seen), settles);
   if (over !== null) return says(JSON.stringify(over));

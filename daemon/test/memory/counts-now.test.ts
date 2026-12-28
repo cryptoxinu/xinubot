@@ -292,7 +292,7 @@ test('settled.guards: health is kept from the question, and from its answer too'
 test('settled.undo_own: the value that stood beside another comes back about what it was said of', async (t) => {
   const s = await lab(
     t,
-    NOT_SAID,
+    settled,
     ['I take 5 mg Quokkaril every day', grave('medication/quokkaril', '5 mg Quokkaril')],
     [
       'The dose of Quokkaril is 10 mg now',
