@@ -479,16 +479,18 @@ export class Sonos {
 
   #nextFor(p: Player, lead: Player, ask: AskPlayer, w: Attempt): Promise<Said> {
     const request = w.request ?? {};
+    const rule = request instanceof RuleSkips ? request : undefined;
     const skips = this.#skips.get(request) ?? new Map<string, Skip>();
     const last = skips.get(lead.ref);
     if (last !== undefined) {
       // On a retry this room may already have turned down members of its former group.
-      return last.said.finally(() => {
+      const shared = last.said.finally(() => {
         for (const [ref, name] of last.changes.lower) w.changes.lower.set(ref, name);
         for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
       });
+      // Wait for an in-flight confirmation, but keep this room's own answer if two groups merged.
+      return rule === undefined ? shared : shared.then((result) => rule.previous(p.ref, [p.ref]) ?? result);
     }
-    const rule = request instanceof RuleSkips ? request : undefined;
     let writing = false;
     let taken: SkipResult | undefined;
     const beforeWrite = (refs: readonly string[]): void => {
