@@ -34,17 +34,18 @@ const blocksOf = (rows: readonly Record<string, unknown>[]): Message[] =>
   rows.map((row) => JSON.parse(String(row['blocks'])) as MessageBlock[]);
 /**
  * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
- * those since then. What they pasted, quoted or forwarded is somebody else's.
+ * those since then. `talk`: in the whole talk that it belongs to. What they pasted, quoted or forwarded is somebody else's.
  */
-export const ownerWords = (r: Reader, runId: string, after = -1): string =>
+export const ownerWords = (r: Reader, runId: string, after = -1, scope: 'talk' | 'run' = 'run'): string =>
   blocksOf(
     r
       .prepare(
         `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-         WHERE ${BY_HAND} AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
+           JOIN runs root ON root.id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1)
+         WHERE ${BY_HAND} AND m.created_at > ?2 AND m.thread_id = root.thread_id AND (?3 = 'talk' OR m.run_id = root.id)
          ORDER BY m.rowid`,
       )
-      .all([runId, after]),
+      .all([runId, after, scope]),
   )
     .map(ownWords)
     .join('\n')

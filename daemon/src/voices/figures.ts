@@ -167,7 +167,7 @@ export function askForThemselves(t: Tx, o: FigureParts): void {
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
 export function givenIn(r: Reader, drafts: StoredDrafts, d: Draft, text: string): string[] {
-  const owner = [ownerWords(r, d.runId), ...newFigures(text, d.context.modelText)];
+  const owner = [ownerWords(r, d.runId, -1, 'talk'), ...newFigures(text, d.context.modelText)];
   return givenBy({ space: d.space, ask: d.context.ask, owner, untrusted: drafts.labelsOf(r, d).untrusted });
 }
 const isClaim = (c: Json): c is JsonObject & Claim =>

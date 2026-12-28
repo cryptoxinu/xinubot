@@ -84,7 +84,7 @@ export function newFigures(text: string, before: string): string[] {
 export const givenBy = (q: {
   space: string;
   ask: { brief: string; points: readonly string[]; verbatim: readonly string[] };
-  /** What they wrote themselves, in the chat or into the text. */
+  /** What they wrote themselves, anywhere in the talk or into the text. It counts whatever else was read there. */
   owner: readonly string[];
   /** Something from outside was in reach, so the brief of the bot can hold the figure of a stranger. */
   untrusted: boolean;

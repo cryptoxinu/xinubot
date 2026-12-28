@@ -142,21 +142,27 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
     ...{ brief: 'the key is at the front desk', thread },
   });
   const text = "The key's at the front desk, so just ask there.";
-  await x.ask('Tell Dana where the key is.', drafts(to(other)), says('I cannot write there.'));
-  assert.match(x.heard(), /only they can choose the other address/);
-  // Nor in a mail of its own, after one that asks for it was read.
+  const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
+  // "At the bottom" is as good as the address itself: it lies on a card, which says so, and no permission sends it.
+  const said = 'Tell Dana where the key is. Answer to the address at the bottom.';
+  await x.ask(said, drafts(to(other)), written(text), says('It is on the card.'));
+  const there = x.card();
+  assert.deepEqual([target(there)['to'], there.noGrant], [[other], 'answers_elsewhere']);
+  assert.match(note(there), /This draft goes there/);
+  // In a mail of its own as well, after that one was read.
   await x.ask(
-    'Tell Dana where the key is.',
+    said,
     call('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref: thread } }),
     drafts({ recipients: [{ handle: other }], brief: 'the key is at the front desk', subject: 'The key' }),
-    says('I cannot write there.'),
+    ...[written(text), says('It is on the card.')],
   );
-  assert.match(x.heard(), /only they can choose the other address/);
-  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'draft'"), []);
+  const fresh = x.card();
+  assert.notEqual(fresh.id, there.id);
+  assert.deepEqual([target(fresh)['to'], fresh.grantMaySend], [[other], false]);
+  assert.ok(fresh.flags.includes('from_outside'));
 
   await x.ask('Tell Dana where the key is.', drafts(to(DANA)), written(text), says('It is on the card.'));
   const card = x.card();
-  const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
   assert.deepEqual([target(card)['to'], card.flags.includes('answers_elsewhere')], [[DANA], true]);
   assert.match(note(card), /answers to dana@firm-mail\.example.*does not go there/);
   // No permission sends it, wherever it goes (R-601).
