@@ -23,9 +23,12 @@ export function questionsOf(store: () => Pick<Store, 'tx' | 'readTx'>) {
       });
       return all().map((c) => c.state);
     },
-    /** What the gateway does with an answer to the last one, in one transaction. `first`: what no part has heard of. */
-    answer: (answer: string, first: (t: Tx) => void = () => undefined): void => {
-      const { id } = all().at(-1) ?? assert.fail('nothing was asked');
+    /** Answer a card (the last by default). `first`: what no part has heard of. */
+    answer: (
+      answer: string,
+      first: (t: Tx) => void = () => undefined,
+      id = all().at(-1)?.id ?? assert.fail('nothing was asked'),
+    ): void => {
       store().tx((t) => {
         first(t);
         const card = cardRecord(t.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());

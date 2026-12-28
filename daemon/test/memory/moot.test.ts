@@ -21,21 +21,39 @@ test('memory.moot: a question of the memory stands while its row does, and then 
     await s.say(threadId, `My dentist is ${value}`);
   };
   const outside = s.chat({ labels: { untrusted: true } });
+  const replacement = async () => {
+    await says('Dr Orr', null, outside);
+    const card = s.cards().at(-1) ?? assert.fail('no replacement question');
+    assert.deepEqual(card.body['options'], ['Replace', 'Leave it']);
+    return card.id;
+  };
+  const why = (id: string, answer?: string): string | null =>
+    s.store.readTx((r) => whyMoot(r, id, answer));
+  const change = async (id: string, before: string, after: string) => {
+    await says(after, row(before));
+    const card = s.cards().at(-1) ?? assert.fail('no health question');
+    const yes = (card.body['options'] as string[]).find((option) => option.startsWith('Yes, '));
+    assert.ok(yes);
+    assert.equal(why(id, 'Replace'), null);
+    await s.tap(card.id, yes);
+    assert.deepEqual(
+      s.facts('valid_to IS NULL').map((f) => f.value),
+      [after],
+    );
+  };
   await says('Dr Pell');
-  await says('Dr Orr', null, outside);
+  const first = await replacement();
   s.clock.set(20 * 86_400_000);
   assert.deepEqual(q.upkeep(), ['open']);
-  const why = (answer?: string): string | null =>
-    s.store.readTx((r) => whyMoot(r, s.cards().at(-1)?.id ?? '', answer));
-  assert.deepEqual([why(), why('Replace')], [null, null]);
+  assert.deepEqual([why(first), why(first, 'Replace')], [null, null]);
 
-  await says('Dr Moss', row('Dr Pell'));
-  const leave = (s.cards()[0]?.body['options'] as string[]).find((o) => o !== 'Replace');
-  assert.deepEqual([why(), why('Replace'), why(leave)], [CHANGED, CHANGED, null]);
-  assert.deepEqual(q.upkeep(), ['superseded']);
+  await change(first, 'Dr Pell', 'Dr Moss');
+  assert.deepEqual([why(first), why(first, 'Replace'), why(first, 'Leave it')], [CHANGED, CHANGED, null]);
+  assert.deepEqual(q.upkeep(), ['superseded', 'resolved']);
 
-  await says('Dr Orr', null, outside);
-  await says('Dr Lund', row('Dr Moss'));
-  q.answer('Replace');
+  const second = await replacement();
+  await change(second, 'Dr Moss', 'Dr Lund');
+  q.answer('Replace', undefined, second);
   assert.equal(q.said(), CHANGED);
+  assert.deepEqual(q.states(), ['superseded', 'resolved', 'resolved', 'resolved']);
 });
