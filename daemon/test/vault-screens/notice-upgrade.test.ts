@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { VaultChip } from '@xinu/proto';
+import type { EventFrame, SyncPage, ThreadEventsPage, VaultChip } from '@xinu/proto';
 import { putNotice } from '../../src/engine/health.ts';
+import { cardRecord } from '../../src/store/index.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { pairAtHost } from '../support/strangers.ts';
 import { tempStore, typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -47,7 +50,7 @@ function beforeUndoRepair(t: TestContext) {
     old.close();
     return wholeDaemon(t, [], { root: old.dir.root, isNew: true });
   };
-  return { shared, own, survivor, notice, upgrade };
+  return { old, owner, shared, own, survivor, notice, upgrade };
 }
 
 const reminders = (d: WholeDaemon) =>
@@ -110,4 +113,94 @@ test('daemon.vault_notice_upgrade: split a restore card and keep its shared item
     d.rows("SELECT seq FROM events WHERE type = 'card.updated' AND payload ->> '$.card.id' = ?", id).length,
     1,
   );
+});
+
+function versions(events: EventFrame[], id: string) {
+  return events.flatMap((e) => {
+    if (e.type !== 'card.created' && e.type !== 'card.updated' && e.type !== 'card.seen') return [];
+    const { card } = e.payload;
+    if (card.id !== id || card.kind !== 'notice') return [];
+    return [{ type: e.type, chips: card.body.chips }];
+  });
+}
+
+test('daemon.vault_notice_upgrade: both readers of an old shared reminder after two starts', async (t) => {
+  const { old, owner, shared, own, survivor, notice, upgrade } = beforeUndoRepair(t);
+  const keep = survivor(shared, 'Cabin');
+  const move = survivor(own, 'Garden');
+  const lost = survivor(shared, 'Porch');
+  const after = old.store.head().seq;
+  const restore = notice(shared, [move, keep, lost], 'vault_were_always');
+  const renewal = notice(shared, [move]);
+  old.store.tx((tx) => {
+    // The source of the third item is gone when the old installation is opened.
+    tx.prepare('UPDATE vault_takes SET source = ? WHERE item_id = ?').run([old.newId('msg'), lost.item]);
+    for (const id of [restore, renewal]) {
+      tx.updateCard(id, {});
+      const row = tx.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
+      assert.ok(row);
+      tx.append({ type: 'card.seen', threadId: shared, payload: { card: cardRecord(row), deviceId: owner } });
+    }
+  });
+  const through = old.store.head().seq;
+  const d = await upgrade();
+  // Bind the private talk of the old fixture to the phone paired by the daemon.
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  const other = await pairAtHost(d);
+  const check = async (device: ScriptedDevice) => {
+    const history = await device.call('GET', `/threads/${shared}/events`);
+    const replay = await device.call('GET', `/sync?after=${after}&epoch=${device.epoch}`);
+    const privateChips = device.id === d.phone.id ? [move] : [];
+    for (const page of [history as unknown as ThreadEventsPage, replay as unknown as SyncPage]) {
+      const events = page.events.filter((e) => e.seq <= through);
+      const types = ['card.created', 'card.updated', 'card.seen'];
+      assert.deepEqual(
+        versions(events, restore),
+        types.map((type) => ({ type, chips: [...privateChips, keep] })),
+      );
+      assert.deepEqual(
+        versions(events, renewal),
+        types.map((type) => ({ type, chips: privateChips })),
+      );
+    }
+  };
+  await check(other);
+  await check(d.phone);
+  await d.stop();
+  const next = await wholeDaemon(t, [], { again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) } });
+  for (const { id, sign, approve, epoch, daemonPub } of [d.phone, other])
+    await check(Object.assign(next.device('phone'), { id, sign, approve, epoch, daemonPub }));
+});
+
+test('daemon.vault_notice_upgrade: live reminders use the reader of each frame', async (t) => {
+  const { shared, own, survivor, upgrade } = beforeUndoRepair(t);
+  const keep = survivor(shared, 'Cabin');
+  const move = survivor(own, 'Garden');
+  const d = await upgrade();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]));
+  const other = await pairAtHost(d);
+  const after = d.store.head().seq;
+  for (const device of [d.phone, other]) await device.resume(after);
+  const id = d.store.tx((tx) => {
+    const card = putNotice(tx, {
+      threadId: shared,
+      code: 'vault_new_value',
+      text: 'These were on “Always”.',
+      chips: [keep, move],
+    });
+    assert.ok(card);
+    tx.updateCard(card, {});
+    return card;
+  });
+  await d.phone.change('POST', `/cards/${id}/seen`);
+  const through = d.store.head().seq;
+  for (const device of [d.phone, other]) {
+    await until(() => device.cursor >= through, 'the seen reminder');
+    const chips = device === d.phone ? [keep, move] : [keep];
+    assert.deepEqual(
+      versions(device.applied(), id),
+      ['card.created', 'card.updated', 'card.seen'].map((type) => ({ type, chips })),
+    );
+    device.drop();
+  }
 });
