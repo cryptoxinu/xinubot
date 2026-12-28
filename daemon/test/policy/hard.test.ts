@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { userInfo } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import os, { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -172,6 +173,29 @@ test('hard.blocks', async (t) => {
   const own = `${root}/workspaces/${w.run.id}`;
   assert.equal((await judge(at(`${own}/a.txt`))).answer, 'allow');
   assert.equal((await judge(at(`${own}/../${w.run.id}x/a.txt`))).answer, 'block');
+});
+
+test('hard.blocks: also where the system does not say whose account it is, as in the walls of a try-out', async (t) => {
+  const { p, judge } = await table(t);
+  const home = userInfo().homedir;
+  t.mock.method(os, 'userInfo', () => {
+    throw new Error('no service answers');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.throws(() => userInfo());
+  for (const [path, rule] of [
+    ['~/.ssh/id_ed25519', 'sensitive_path'],
+    [`${home}/.ssh/id_ed25519`, 'sensitive_path'],
+    [`${home}/Library/LaunchAgents/a.plist`, 'launch_agent'],
+    [`${p.f.dir.root}/xinu.db`, 'data_folder'],
+  ] as const)
+    assert.deepEqual(ruleIds(await judge(read(path))), [`hard.${rule}`], path);
+  for (const path of ['~/work/notes.md', `${home}/work/notes.md`])
+    assert.notEqual((await judge(read(path))).answer, 'block', path);
 });
 
 test('hard.blocks_after_a_signature', async (t) => {

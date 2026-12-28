@@ -8,7 +8,7 @@ import XinuStore
 @testable import XinuSync
 
 /// The app in a try-out: it sees the copy, and nothing that happens there reaches the bots or this device (R-569).
-@MainActor @Suite struct TryOutTests {
+@MainActor @Suite(.closesFirst) struct TryOutTests {
   private let mac = FakeDaemon()
   private let copy = FakeDaemon()
 
@@ -51,7 +51,8 @@ import XinuStore
       await copy.seen.contains { $0.method == "POST" && $0.path == "/threads/thr_copy/messages" }
     }
     // Each request of it goes to the one Mac, under the one address for this.
-    #expect(await mac.seen.contains { $0.path == "/try/on/threads/thr_copy/messages" })
+    let id = try #require(device.client.tryOutStatus?.id)
+    #expect(await mac.seen.contains { $0.path == "/try/on/\(id)/threads/thr_copy/messages" })
     #expect(await !mac.seen.contains { $0.method == "POST" && $0.path.hasPrefix("/threads") })
     #expect(try await threads(real) == [thread])
     #expect(try await real.store.outbox().isEmpty)
@@ -87,8 +88,8 @@ import XinuStore
     let after = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
     #expect(state == after)
     #expect(try device.identities.identity() == before)
-    let asks = ["/devices", "/link", "/push", "/restore"].map { "/try/on" + $0 }
-    #expect(await copy.seen.allSatisfy { !asks.contains("/try/on" + $0.path) })
+    let asks = ["/devices", "/link", "/push", "/restore"]
+    #expect(await copy.seen.allSatisfy { !asks.contains($0.path) })
   }
 
   /// The link stays the one of the app, so the bots go on when the try-out is closed.
@@ -115,6 +116,56 @@ import XinuStore
     #expect(try device.identities.identity() != nil)
   }
 
+  @Test func replacingACopyEndsAnIdleVisit() async throws {
+    let (device, real) = try await open()
+    _ = try await openTryOut(device)
+    #expect(await copy.isWatched)
+    await mac.tries(on: FakeDaemon())
+    #expect(await copy.cuts == 1)
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .gone)
+    #expect(try opened(device.client) === real)
+    #expect(real.link.isLive)
+  }
+
+  /// Another device has deleted it and made a new one at once, and this one has heard of neither.
+  @Test func whatWasWrittenForOneCopyNeverGoesIntoTheNext() async throws {
+    let (device, real) = try await open()
+    let tryOut = try await openTryOut(device)
+    let next = FakeDaemon()
+    await next.turn { $0.add(thread: plainThread("thr_copy")) }
+    let id = try #require(device.client.tryOutStatus?.id)
+    // The stream's end cannot reach the phone. The first word of it is the answer to the message.
+    await copy.loseStreams()
+    await mac.tries(on: next)
+    try await tryOut.outbox.enqueue(
+      Mutation(
+        kind: .message, route: "POST /threads/thr_copy/messages",
+        body: ["blocks": .array([.object(["type": .string("text"), "text": .string("Hi")])])],
+        threadId: "thr_copy"))
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .gone)
+    #expect(
+      await mac.seen.contains {
+        $0.method == "POST" && $0.path == "/try/on/\(id)/threads/thr_copy/messages"
+      })
+    #expect(await next.seen.isEmpty)
+    #expect(try await real.store.outbox().isEmpty)
+    // The next visit is of the new one, and brings nothing along.
+    try await device.client.openTryOut()
+    let second = try #require(device.client.tryOut)
+    #expect(second !== tryOut)
+    try await eventually("live") { second.link.isLive }
+    #expect(try await second.store.outbox().isEmpty)
+    #expect(await !next.seen.contains { $0.method == "POST" })
+  }
+
+  @Test func oneThatIsGoneIsNotOpened() async throws {
+    let (device, _) = try await open()
+    try await device.client.openTryOut()
+    #expect(device.client.tryOut == nil && device.client.tryOutEnd == .gone)
+  }
+
   /// The copy does not know this device. That is no word about the pairing.
   @Test func aDeviceThatCameLaterStaysPaired() async throws {
     let (device, real) = try await open()
@@ -124,7 +175,39 @@ import XinuStore
     try await eventually("it closed") { device.client.tryOut == nil }
     #expect(device.client.tryOutEnd == .cameLater)
     #expect(try opened(device.client) === real)
-    #expect(await !mac.seen.contains { $0.path == "/try/on/sync/ledger" })
+    #expect(await !mac.seen.contains { $0.path.hasSuffix("/sync/ledger") })
+  }
+
+  @Test func restartingACopyKeepsTheDevicesItKnewWhenMade() async throws {
+    let (_, real) = try await open()
+    await mac.turn { [copy] in $0.copyToTry = copy }
+    let make = Mutation(kind: .other, route: "POST /try", body: ["model": .bool(false)])
+    try await real.now(make)
+    var stopped = await mac.tryStatus
+    let id = try #require(stopped.id)
+    stopped.state = .stopped
+    await mac.endTryOut(stopped)
+
+    let later = try await Device(mac, id: "dev_2")
+    let other = try await later.open()
+    try await real.now(
+      Mutation(
+        kind: .other, route: "POST /try", body: ["model": .bool(false), "id": .string(id)]))
+    let path = "/try/on/\(id)/snapshot"
+    _ = try await real.read(path)
+    do {
+      _ = try await other.read(path)
+      Issue.record("A device paired while the copy was stopped got into it")
+    } catch DaemonError.refused(let body) {
+      #expect(body.code == .conflict)
+      #expect(body.details?["reason"] == .string("not_in_try"))
+    }
+
+    await mac.endTryOut()
+    try await real.now(make)
+    let next = try #require(await mac.tryStatus.id)
+    #expect(next != id)
+    _ = try await other.read("/try/on/\(next)/snapshot")
   }
 
   /// The band says which copy this is, and an end is told of that one alone.
