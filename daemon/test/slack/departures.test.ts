@@ -55,8 +55,9 @@ const rows = (d: WholeDaemon) =>
 
 for (const picker of [true, false]) {
   test(`daemon.slack_left: ${picker ? 'picker' : 'inventory'} settles a retry before rejoin`, async (t) => {
-    const { d, account, there, web, sign } = await watching(t);
-    if (picker) await sign({ in: 'C0TEAM' }, 'write');
+    const x = await watching(t);
+    const { d, account, there, web } = x;
+    if (picker) await x.sign({ in: 'C0TEAM' }, 'write');
     const at = d.host.clock.now() + 5000;
     const old = there.say('C0TEAM', DANA, '<@U0SAM> Old question', { at });
     let status: boolean | undefined;

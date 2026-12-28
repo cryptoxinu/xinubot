@@ -415,12 +415,11 @@ export class SlackSource implements TriggerSource<ByMessage> {
             throw new XinuError('superseded', 'The Slack check is no longer current');
         };
         const onLeft = (ids: readonly string[]): void => {
-          const left = (key: string): boolean => {
-            const n = namedIn(key);
-            return n?.account === a.id && ids.includes(n.channel);
-          };
+          // A stopped check cannot report keys to the scheduler, even if no room settings changed.
+          store().readTx(beforeEnd);
           for (const key of keys) {
-            if (!left(key)) continue;
+            const n = namedIn(key);
+            if (n?.account !== a.id || !ids.includes(n.channel)) continue;
             gone.add(key);
             onGone?.(key);
           }

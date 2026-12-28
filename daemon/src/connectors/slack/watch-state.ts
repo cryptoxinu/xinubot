@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { patchState, retireQueued, watchedBy } from '../../scheduler/triggers/rows.ts';
+import { type Watched, patchState, retireQueued } from '../../scheduler/triggers/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { ReplyPlace } from './reading.ts';
 import { type Range, isConversation, isTs, newestOf, tsAt } from './types.ts';
@@ -41,7 +41,13 @@ export function namedIn(key: string): { account: string; channel: string; ts: st
 
 /** The watcher compares the saved state before each batch, including the last. Changing it here
  * discards a late look and makes the next one read the other conversations from their old places. */
-export function retireMentions(t: Tx, account: string, isThere: (id: string) => boolean, now: number): void {
+export function retireMentions(
+  t: Tx,
+  account: string,
+  watches: readonly Watched[],
+  isThere: (id: string) => boolean,
+  now: number,
+): void {
   const floor = tsAt(now);
   const retired = new Map<string, string>();
   const left = (key: string): boolean => {
@@ -51,8 +57,8 @@ export function retireMentions(t: Tx, account: string, isThere: (id: string) => 
     return true;
   };
   retireQueued(t, 'message:slack', account, left, now);
-  for (const w of watchedBy(t, 'message:slack')) {
-    if (w.accountId !== account || w.state === null) continue;
+  for (const w of watches) {
+    if (w.state === null) continue;
     const state = JSON.parse(w.state) as State | Armed | null;
     if (state === null || state.isOff) continue;
     const current = 'places' in state ? state : null;
@@ -63,7 +69,8 @@ export function retireMentions(t: Tx, account: string, isThere: (id: string) => 
     if (ids.size === 0) continue;
     state.left ??= {};
     for (const id of ids) {
-      state.left[id] = newestOf(current?.places[id] ?? tsAt(state.armed), retired.get(id) ?? floor);
+      const last = current?.places[id] ?? state.left[id] ?? tsAt(state.armed);
+      state.left[id] = newestOf(last, retired.get(id) ?? floor);
       delete current?.places[id];
       delete current?.looked?.[id];
       delete current?.older?.[id];
