@@ -1,6 +1,6 @@
 import type { Labels, SendTarget } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type {
   Account as VoiceAccount,
   Attachment,
@@ -79,14 +79,16 @@ export const telegramThreads = ({ telegram, mask }: VoiceParts): ThreadSource =>
       throw e;
     }
   },
-  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
+  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<Waiting[]> {
     // One chat is one talk, and `excerpt` has read it.
     if (thread !== undefined) return [];
     const a = telegram.row(account.id);
-    const found: string[] = [];
+    const found: Waiting[] = [];
     for (const chat of new Set(to)) {
       const { items } = await telegram.of(a).history(a, chat, null, MOST_READ);
-      found.push(...unanswered(items.toReversed(), (m) => m.sender === 'owner').map((m) => m.text));
+      const ref: ThreadRef = { channel: 'text', account: account.id, chat };
+      const theirs = unanswered(items.toReversed(), (m) => m.sender === 'owner');
+      found.push(...theirs.map(({ text }) => ({ text, thread: ref })));
     }
     return found;
   },

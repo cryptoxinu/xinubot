@@ -105,7 +105,11 @@ both('thread.waiting: what somebody wrote that has no answer, in whatever thread
   const box = x.box(sam);
   const { threads } = x.mailPort;
   const waiting = async (to = [DANA]): Promise<string[]> =>
-    ((await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), to)))) ?? []).map((s) => s.trim());
+    ((await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), to)))) ?? []).map((w) => {
+      // Each says who wrote it and in which conversation, so an answer finds its place.
+      assert.deepEqual([w.from, w.thread.channel, w.thread.account], [DANA, 'mail', id]);
+      return w.text.trim();
+    });
   assert.deepEqual(await waiting(), []);
   const now = x.clock.now();
   box.put({ id: 'm-1', thread: 't-1', at: now - 5 * DAY, subject: 'The offer', text: 'Twelve?' });

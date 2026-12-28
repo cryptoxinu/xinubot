@@ -16,6 +16,7 @@ import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { mustBeAsShown } from './effect.ts';
+import { tellNotSent } from './send-if-allowed.ts';
 import { type How, sentHooks } from './senders.ts';
 import { whyNot } from './words.ts';
 
@@ -81,6 +82,7 @@ export class DraftStates {
     const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
     const context = why === null ? d.context : { ...d.context, notSent: why };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
+    if (why !== null && d.context.ownAnswer !== undefined) tellNotSent(t, d, why);
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
@@ -158,7 +160,14 @@ export class DraftStates {
 
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
-  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
+  if (by !== 'approval' && by !== 'answer') return null;
+  const row = r
+    .prepare(
+      by === 'answer'
+        ? 'SELECT resolved_by AS device_id FROM cards WHERE id = ?'
+        : 'SELECT device_id FROM approvals WHERE id = ?',
+    )
+    .get([id]);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }

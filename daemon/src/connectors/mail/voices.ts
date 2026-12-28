@@ -3,7 +3,7 @@ import type { Account, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import type { PeopleSource, SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { PeopleSource, SampleSource, TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type {
   Account as VoiceAccount,
   Attachment,
@@ -103,7 +103,7 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       throw e;
     }
   },
-  async waiting(account: VoiceAccount, to: string[]): Promise<string[]> {
+  async waiting(account: VoiceAccount, to: string[]): Promise<Waiting[]> {
     const a = rowOf(p, account.id);
     const own = ownOf(a);
     const all = [...new Set(to.map((h) => parseHandle('email', h)?.value ?? h))].filter(
@@ -115,7 +115,11 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       for (const from of all) out.push(...(await waitingFrom(b, c, from, since)));
       return out;
     });
-    return found.map((w) => p.mail.message(a, w).text);
+    return found.map((w) => ({
+      text: p.mail.message(a, w).text,
+      thread: { channel: 'mail', account: a.id, threadId: w.threadId, messageId: w.id },
+      ...(w.from === null ? {} : { from: w.from.handle.value }),
+    }));
   },
 });
 /**

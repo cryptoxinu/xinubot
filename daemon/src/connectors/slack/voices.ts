@@ -1,7 +1,7 @@
 import type { SendTarget } from '@xinu/proto';
 import type { Account, Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
-import type { SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { SampleSource, TargetBuilder, ThreadSource, Waiting } from '../../voices/ports.ts';
 import type { Account as VoiceAccount, Excerpt, Recipient, ThreadRef } from '../../voices/types.ts';
 import { unanswered } from '../../voices/unanswered.ts';
 import { objectIn, listIn, textIn } from '../shared/api-reader.ts';
@@ -137,19 +137,25 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
       throw e;
     }
   },
-  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
+  async waiting(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<Waiting[]> {
     const a = rowOf(p, account.id);
     const ref = thread === undefined ? null : refOf(thread);
     // Between two people all of it is one talk. In a room a thread is one of its own, and `excerpt` has read that.
     if (ref !== null && !ref.conversation.startsWith('D')) return [];
     return p.slack.at(a, async (c) => {
       const ids = ref !== null ? [ref.conversation] : [...new Set(to.map(idIn))];
-      const found: Read[] = [];
+      const found: Waiting[] = [];
       for (const one of ids) {
         const id = ref?.conversation ?? (await conversationFor(p.slack, c, a, one, null));
-        found.push(...(await waitingIn(p.slack, c, a, id)));
+        const theirs = await waitingIn(p.slack, c, a, id);
+        found.push(
+          ...theirs.map(({ text, ts, threadTs }) => ({
+            text,
+            thread: { channel: 'slack', account: a.id, conversation: id, threadTs: threadTs ?? ts, ts },
+          })),
+        );
       }
-      return found.map((m) => m.text);
+      return found;
     });
   },
 });

@@ -10,7 +10,6 @@ import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import { heldFor } from '../outbound/words.ts';
 import { repliedToRule } from '../policy/registries.ts';
-import { asksWhoWrites } from '../runtime/who-writes.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -27,13 +26,21 @@ import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
-import { type TargetBuilder, type ThreadSource, isBuilt, targetBuilder, threadSource } from './ports.ts';
+import {
+  type TargetBuilder,
+  type ThreadSource,
+  type Waiting,
+  isBuilt,
+  targetBuilder,
+  threadSource,
+} from './ports.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
 import type { Named } from './who.ts';
+import { type WhoAsks, askNoMore, askOwner, askedSince, asksWhoIn, isTakenOver } from './who-asks.ts';
 import { without } from './without.ts';
 
 const THREAD_TOKENS = 1_500;
@@ -69,7 +76,6 @@ export interface Made {
   text: string;
   labels: Labels;
 }
-type WhoAsks = Pick<DraftContext, 'asksWho' | 'unread'>;
 /** Nobody has built the way there, or no account of it is connected. */
 export class NoWay extends Error {
   readonly row: 'channel' | 'account' | 'thread';
@@ -183,7 +189,7 @@ export class Pipeline {
           ask,
           wrote,
           answersTo,
-          asked: asksWhoIn(excerpt, waiting),
+          asked: asksWhoIn(excerpt, waiting, thread),
         },
         ...{ channel: builder.channel, subject, block },
       }),
@@ -381,7 +387,7 @@ export class Pipeline {
     account: Account,
     to: string[],
     thread: ThreadRef | undefined,
-  ): Promise<string[] | null> {
+  ): Promise<Waiting[] | null> {
     if (source?.waiting === undefined) return thread === undefined ? null : [];
     try {
       return await source.waiting(account, to, thread);
@@ -432,6 +438,7 @@ export class Pipeline {
     // An answer that stays in the room where it was asked goes to nobody whom a text has named.
     const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
     const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
+    const isTaken = isTakenOver(t, account.id, place.recipients, this.#p.clock.now());
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
@@ -446,12 +453,14 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
       ...q.asked,
-      ...(a.intent === 'send_if_allowed' ? heldFor(q.asked) : {}),
+      ...(isTaken ? { takenOver: true as const } : {}),
+      ...(a.intent === 'send_if_allowed' ? heldFor({ ...q.asked, takenOver: isTaken }) : {}),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
     const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
+      askOwner(t, this.#p, d);
       const [what] = needs;
       if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
       const now = this.#p.clock.now();
@@ -690,10 +699,8 @@ export class Pipeline {
       let there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
       const read = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
-      const context = {
-        ...without(read, 'asksWho', 'unread'),
-        ...askedSince(there.context, excerpt, waiting),
-      };
+      const { asks, isRead } = askedSince(there.context, excerpt, waiting);
+      const context = { ...without(read, 'asksWho', 'askedIn', 'unread'), ...asks };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
       const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
@@ -703,6 +710,9 @@ export class Pipeline {
         ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),
       };
       if (JSON.stringify(next) !== JSON.stringify(there)) drafts.save(t, next);
+      // Only what was read just now: a question that was kept from before can have its answer since.
+      if (isRead && asks.asksWho === undefined) askNoMore(t, there.context);
+      else if (isRead) askOwner(t, this.#p, drafts.read(t, id));
     });
   }
 }
@@ -713,31 +723,6 @@ const reasonOf = (text: string, learnt: Composed['learnt']): string =>
     : `${text}; ${learnt === 'these' ? 'as you changed the last one to them' : 'with what you changed lately'}`;
 const noteOf = (d: Draft, flag: DraftContext['flags'][number]): string | undefined =>
   d.context.notes.find((n) => n.flag === flag)?.text;
-
-/**
- * They ask outright whether a person or a program writes to them, and the owner has not answered since. A model has written
- * this draft, so whatever it says to that waits for the owner, with the question on its card (R-547, point 6).
- */
-function asksWhoIn(excerpt: Pick<Excerpt, 'unanswered'> | null, waiting: string[] | null): WhoAsks {
-  const said = [...(excerpt?.unanswered ?? []), ...(waiting ?? [])];
-  const question = said.map(asksWhoWrites).findLast((q) => q !== null);
-  if (question !== undefined && question !== null) return { asksWho: question };
-  return waiting === null ? { unread: true } : {};
-}
-/** The same at a later look. A question that was read once stands until a look that reads everything finds an answer. */
-function askedSince(
-  before: DraftContext,
-  excerpt: Excerpt | null | undefined,
-  waiting: string[] | null | undefined,
-): WhoAsks {
-  const now = asksWhoIn(excerpt ?? null, waiting === undefined ? [] : waiting);
-  if (excerpt !== null && Array.isArray(waiting)) return now;
-  return {
-    ...(before.asksWho === undefined ? {} : { asksWho: before.asksWho }),
-    ...(before.unread === true && waiting === undefined ? { unread: true as const } : {}),
-    ...now,
-  };
-}
 
 /** What the owner chose for this conversation alone holds for the next draft in it (rule 3). */
 function chosenBefore(r: Reader, account: string, conversation: string | null): Chosen | null {

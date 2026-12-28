@@ -158,7 +158,7 @@ test('slack.who_writes: a post that names no thread waits while somebody there a
   assert.equal(posted(), 2);
 
   asked('Are you a bot?');
-  x.next.push(sends({ ...where, brief: 'the car is outside' }));
+  x.next.push(sends({ ...where, brief: 'the car is outside' }), says('I go on.'));
   await d.ask(chat, 'Tell them about the car.');
   assert.equal(posted(), 2, whyHere(x));
   assert.match(open().notSent ?? '', /They ask who is writing: “Are you a bot\?”/);
@@ -167,7 +167,7 @@ test('slack.who_writes: a post that names no thread waits while somebody there a
   there.say('C0TEAM', OWNER, 'It is me.');
   const { ts } = thread as { ts: string };
   there.say('C0TEAM', DANA, 'Is this an automated reply?', { thread: ts });
-  x.next.push(sends({ ...where, brief: 'the lamp is in the hall' }));
+  x.next.push(sends({ ...where, brief: 'the lamp is in the hall' }), says('I go on.'));
   await d.ask(chat, 'Tell them about the lamp.');
   assert.equal(posted(), 2, whyHere(x));
   assert.match(open().notSent ?? '', /Is this an automated reply\?/);

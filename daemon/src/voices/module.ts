@@ -5,6 +5,7 @@ import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
 import { setOwnerName } from '../policy/registries.ts';
 import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
@@ -21,12 +22,14 @@ import { CHECKS } from './load.ts';
 import { peopleImporter } from './people.ts';
 import { Pipeline } from './pipeline.ts';
 import { Placing } from './placing.ts';
+import { sendAnswer } from './ports.ts';
 import { contextPlace } from './purge-place.ts';
 import { audiencesIn } from './resolve.ts';
 import { importSamples, samplesImporter } from './samples.ts';
 import { StoredStyleEvents } from './style-events.ts';
 import { draftTool } from './tool.ts';
 import { ownerName } from './who.ts';
+import { answersDue, askNoMore, giveBack, onWhoAnswer } from './who-asks.ts';
 
 /** Writes to other people as the owner would (L13a). What it makes are drafts: no way leads from here to a send. */
 export function voicesModule(): DaemonModule {
@@ -156,6 +159,13 @@ function build(h: Host) {
   }
 
   const edit = draftEditor({ clock, drafts, styles, placing, book, metricClaims });
+  const answer = (id: string): void => later('answer', async () => sendAnswer()?.(id));
+  onWhoAnswer({ clock, drafts, edit, send: answer });
+  // While they ask who writes, or in a talk that the owner has taken over, nobody but the owner can have sent it.
+  onSent((t, d) => {
+    if (d.context.asksWho !== undefined) askNoMore(t, d.context);
+    giveBack(t, d);
+  });
   h.provide('drafts', drafts);
   h.provide('styleEvents', styles);
   h.provide('voices', {
@@ -213,6 +223,7 @@ function build(h: Host) {
         r.prepare("SELECT id FROM drafts WHERE state = 'open' AND context ->> 'stale' = 1").all(),
       );
       if (attempt.live()) for (const { id } of due) catchUp(String(id));
+      if (attempt.live()) for (const id of s.readTx(answersDue)) answer(id);
       return Promise.resolve();
     },
     async stop(): Promise<void> {

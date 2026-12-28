@@ -112,7 +112,10 @@ export class OwnerDispatch {
 }
 
 const approvedByOwner = (r: Pick<Tx, 'prepare'>): Action[] =>
-  actionsWhere(r, "state = 'approved' AND authorised_by GLOB 'approval:*'");
+  actionsWhere(
+    r,
+    "state = 'approved' AND (authorised_by GLOB 'approval:*' OR authorised_by GLOB 'answer:*')",
+  );
 
 /** Takes the undo time of every send that waits, so that a pause or a start sends nothing by itself (rule 32). */
 export function holdAll(e: Engine, t: Tx): void {

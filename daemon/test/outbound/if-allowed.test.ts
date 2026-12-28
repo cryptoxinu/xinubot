@@ -214,7 +214,9 @@ test('sia.who_writes: whoever asks whether a person or a program writes hears fr
   );
   const d = await answer(x, thread);
   assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
-  assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
+  // The owner has the question on a card of its own, so the bot goes on.
+  assert.equal(waiting(x, d)[0], 'succeeded');
+  assert.match(told(x), /say nothing about it to anybody.{0,80}Go on with everything else/);
   assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'who_writes' } });
   const card = JSON.stringify(x.card(d).body);
   assert.match(
@@ -283,6 +285,34 @@ for (const [what, does] of [
     assert.deepEqual(await again(x, d), { notSent: { code: 'needs_approval', why: 'unread' } });
     assert.match(JSON.stringify(x.card(d).body), /What they wrote last could not be read/);
   });
+
+const SLIP =
+  'I am an AI assistant and I write for Sam. The plan comes tomorrow, and I will send it to you then.';
+test('sia.of_itself: a text that speaks of a bot is written once more as the owner, and goes', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  x.writes(SLIP, WORDS);
+  const d = await x.mail(IF_ALLOWED);
+  assert.deepEqual([d.lint.revised, d.lint.failures, x.writing.length], [true, [], 2]);
+  assert.match(x.wrote().user, /LN-16/);
+  assert.deepEqual(x.states(d), ['sent', 'confirmed', 'resolved']);
+  assert.deepEqual(x.service.texts(), [`${x.shown(d)}\n\n${x.channel.block}`]);
+});
+test('sia.of_itself: when it says so again it waits for the owner, whatever they permitted', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  x.grants(toMira);
+  everything(x);
+  x.writes(SLIP);
+  const d = await x.mail(IF_ALLOWED);
+  staysHome(x, d);
+  assert.equal(x.writing.length, 2, 'once more, and no third time');
+  assert.ok(d.lint.failures.some((f) => f.rule === 'LN-16'));
+  // They may send it all the same, and the sheet says what it is.
+  const p = await x.prepare(d);
+  assert.ok(p.rules.some((r) => r.ruleId === 'floor.speaks_of_itself'));
+});
 
 const MOVED: [what: string, why: string, does: (x: OutboundTest, talk: FixtureThread) => void][] = [
   [

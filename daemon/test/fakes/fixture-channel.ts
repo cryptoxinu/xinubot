@@ -7,6 +7,7 @@ import { cutTo } from '../../src/voices/exemplars.ts';
 import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
 import {
   type ThreadSource,
+  type Waiting,
   registerPeopleSource,
   registerTargetBuilder,
   registerThreadSource,
@@ -67,9 +68,11 @@ export class FixtureChannel {
   /** A conversation, and the ref that a read of it would have given. */
   thread(kind: Kind, space: string, t: FixtureThread): ThreadRef {
     this.threads.set(t.conversation, t);
-    const at = { account: accountId(kind, space) };
+    return this.#refOf(kind, accountId(kind, space), t, t.messages.at(-1)?.id ?? '');
+  }
+  #refOf(kind: Kind, account: string, t: FixtureThread, last: string): ThreadRef {
+    const at = { account };
     const channel = KINDS[kind];
-    const last = t.messages.at(-1)?.id ?? '';
     if (channel === 'mail') return { channel, ...at, threadId: t.conversation, messageId: last };
     return channel === 'slack'
       ? { channel, ...at, conversation: t.conversation }
@@ -110,13 +113,19 @@ export class FixtureChannel {
     return Promise.resolve(to.length === 1 ? (this.own.get(to[0] ?? '') ?? []).slice(0, 2) : []);
   }
   /** What waits for the owner in every conversation with these people, or in the one that is named as the recipient. */
-  waiting(to: string[]): Promise<string[]> {
+  waiting(kind: Kind, account: Account, to: string[]): Promise<Waiting[]> {
     return this.#asks('waiting').then(() => {
       if (this.down) throw new Error('the fixture cannot be read');
       const theirs = [...this.threads.values()].filter(
         (t) => to.includes(t.conversation) || t.people.some((p) => to.includes(p)),
       );
-      return theirs.flatMap((t) => unanswered(t.messages, (m) => m.from === null).map((m) => m.text));
+      return theirs.flatMap((t) =>
+        unanswered(t.messages, (m) => m.from === null).map((m) => ({
+          text: m.text,
+          thread: this.#refOf(kind, account.id, t, m.id),
+          ...(m.from === null ? {} : { from: m.from }),
+        })),
+      );
     });
   }
   /** What it has registered to read by, for a test of a channel that can do less. */
@@ -163,7 +172,7 @@ export class FixtureChannel {
           const source: ThreadSource = {
             excerpt: (ref, most) => this.excerpt(ref, most),
             ownLast: (account, to) => this.ownLast(account, to),
-            waiting: (_, to) => this.waiting(to),
+            waiting: (account, to) => this.waiting(kind, account, to),
           };
           this.sources.set(kind, source);
           registerThreadSource(kind, source);

@@ -22,7 +22,7 @@ const WORDS = {
   errand:
     'form fill apply application sign up register registration request booking book reserve submit online',
   file_job:
-    'convert export compress merge split combine compare rotate pages pdf recalculate blackout redact searchable scan',
+    'convert export compress merge split combine compare rotate pages pdf recalculate black blackout redact searchable scan',
   find_file: 'find where file document lease contract pdf drive folder attachment lost',
   finds:
     'noticed bill due unpaid owe promise waiting unanswered renewal parcel package delivery birthday follow up',

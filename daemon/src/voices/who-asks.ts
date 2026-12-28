@@ -1,0 +1,238 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Json, JsonObject } from '@xinu/proto';
+import type { Clock } from '../ports.ts';
+import { type Reader, epochOf } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { WHO_WRITES, onQuestion, openAsked, putQuestion, takeBack } from '../gateway/asked.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
+import { handleOf } from '../policy/case.ts';
+import { outsideName } from '../policy/outside-name.ts';
+import { TAKE_OVER, asksWhoWrites, whoWritesCard } from '../runtime/who-writes.ts';
+import { type Tx, openOf } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import { isAmong } from './addresses.ts';
+import type { StoredDrafts } from './drafts.ts';
+import type { Editor } from './editing.ts';
+import type { Waiting } from './ports.ts';
+import type { AskedIn, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
+import { without } from './without.ts';
+
+/*
+ * They ask outright whether a person or a program writes to them, and the owner has not answered since (R-547, point 6). No
+ * code and no model answers that. Whatever a bot has written there waits; the question goes to the owner at once, on one card
+ * for the conversation. What they type on it goes to who asked, word for word, and "Take over" leaves the talk to them.
+ */
+
+/** A talk that the owner has taken over is theirs until they send a draft there, or for so long. */
+const THEIRS_MS = 7 * 86_400_000;
+
+export type WhoAsks = Pick<DraftContext, 'asksWho' | 'askedIn' | 'unread'>;
+
+const digest = (...parts: string[]): string =>
+  createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+const placeOf = ({ account, threadId, conversation, chat }: ThreadRef): string =>
+  digest(account, threadId ?? conversation ?? chat ?? '');
+
+/** The newest such question, with where it stands. `waiting`: null when nobody could read what else they wrote. */
+export function asksWhoIn(
+  excerpt: Pick<Excerpt, 'unanswered' | 'people'> | null,
+  waiting: readonly Waiting[] | null,
+  thread: ThreadRef | undefined,
+): WhoAsks {
+  // An answer to a mail goes to people, and only to those of its thread. Elsewhere the thread is the place itself.
+  const who = thread?.channel === 'mail' ? { who: excerpt?.people ?? [] } : {};
+  const said: { text: string; in?: AskedIn }[] = [
+    ...(excerpt?.unanswered ?? []).map((text) => ({
+      text,
+      ...(thread === undefined ? {} : { in: { thread, ...who } }),
+    })),
+    ...(waiting ?? []).map((w) => ({
+      text: w.text,
+      in: { thread: w.thread, ...(w.from === undefined ? {} : { who: [w.from] }) },
+    })),
+  ];
+  const last = said
+    .map((s) => ({ ...s, question: asksWhoWrites(s.text) }))
+    .findLast((s) => s.question !== null);
+  if (last !== undefined && last.question !== null)
+    return { asksWho: last.question, ...(last.in === undefined ? {} : { askedIn: last.in }) };
+  return waiting === null ? { unread: true } : {};
+}
+/**
+ * The same at a later look. A question that was read once stands until a look that reads everything finds an answer.
+ * `excerpt`: undefined when the draft answers nothing, null when it could not be read.
+ */
+export function askedSince(
+  before: DraftContext,
+  excerpt: Excerpt | null | undefined,
+  waiting: readonly Waiting[] | null | undefined,
+): { asks: WhoAsks; isRead: boolean } {
+  const now = asksWhoIn(excerpt ?? null, waiting === undefined ? [] : waiting, before.thread);
+  if (excerpt !== null && Array.isArray(waiting)) return { asks: now, isRead: true };
+  const kept: WhoAsks = {
+    ...(before.asksWho === undefined ? {} : { asksWho: before.asksWho }),
+    ...(before.askedIn === undefined ? {} : { askedIn: before.askedIn }),
+    ...(before.unread === true && waiting === undefined ? { unread: true as const } : {}),
+  };
+  // Where a new question stands is told anew, or is not known.
+  return {
+    asks: { ...(now.asksWho === undefined ? kept : without(kept, 'askedIn')), ...now },
+    isRead: false,
+  };
+}
+
+/** Who gets what the owner types. */
+const answeredTo = ({ recipients, askedIn }: DraftContext): Recipient[] =>
+  recipients.filter((p) => p.kind === 'to' && (askedIn?.who === undefined || isAmong(askedIn.who, p.handle)));
+const peopleIn = (to: readonly Recipient[]): string => digest(...to.map((p) => handleOf(p.handle)));
+
+export interface WhoAsksParts {
+  clock: Clock;
+  drafts: StoredDrafts;
+  edit: Editor;
+  /** After the commit: sends the answer that this draft is. */
+  send: (draftId: string) => void;
+}
+
+/** Puts the question of this draft before the owner, once. */
+export function askOwner(t: Tx, { clock, drafts }: Pick<WhoAsksParts, 'clock' | 'drafts'>, d: Draft): void {
+  const { asksWho, askedIn, takenOver } = d.context;
+  if (typeof asksWho !== 'string' || askedIn === undefined || takenOver === true) return;
+  const people = answeredTo(d.context);
+  if (people.length === 0) return;
+  const [place, asked, to] = [placeOf(askedIn.thread), digest(asksWho), peopleIn(people)];
+  // They have typed their answer already, and it is on its way or waits for them on a card of its own.
+  const isAnswered = t
+    .prepare(
+      `SELECT 1 AS n FROM drafts WHERE account_id = ? AND state IN ('open', 'prepared', 'sending')
+         AND context ->> '$.ownAnswer.place' = ? AND context ->> '$.ownAnswer.asked' = ?`,
+    )
+    .get([d.accountId, place, asked]);
+  if (isAnswered !== undefined) return;
+  const open = openAsked(t, WHO_WRITES).filter((q) => q.kept['place'] === place);
+  if (open.some((q) => q.kept['asked'] === asked && q.kept['to'] === to)) return;
+  for (const { cardId } of open) takeBack(t, cardId);
+  const names = people.map((p) => outsideName(p.name ?? p.handle, 60));
+  const { prompt, options } = whoWritesCard(asksWho, names.join(', '));
+  putQuestion(
+    t,
+    {
+      ...{ kind: WHO_WRITES, prompt, options, allowFreeText: true, threadId: d.threadId },
+      labels: unionLabels(drafts.labelsOf(t, d), { ...NONE, private: true, untrusted: true }),
+      kept: { draftId: d.id, place, asked, to },
+    },
+    clock.now(),
+  );
+}
+/** The owner has answered there in another way, so nobody asks them any more. */
+export function askNoMore(t: Tx, { askedIn }: DraftContext): void {
+  if (askedIn === undefined) return;
+  const place = placeOf(askedIn.thread);
+  for (const { cardId, kept } of openAsked(t, WHO_WRITES)) if (kept['place'] === place) takeBack(t, cardId);
+}
+
+const takenKey = (account: string, { handle }: Pick<Recipient, 'handle'>): `taken_over:${string}` =>
+  `taken_over:${digest(account, handleOf(handle))}`;
+/** Whether the owner writes to one of these people themself by now. */
+export const isTakenOver = (r: Reader, account: string, to: readonly Recipient[], now: number): boolean =>
+  to.some((p) => {
+    const since = readMeta<number>(r, takenKey(account, p), 0);
+    return since > 0 && since <= now && now - since < THEIRS_MS;
+  });
+/** They have sent a draft of a bot there themself, so the bot may go on. */
+export function giveBack(t: Tx, d: Draft): void {
+  if (d.context.takenOver !== true) return;
+  for (const p of d.context.recipients)
+    t.prepare('DELETE FROM meta WHERE key = ?').run([takenKey(d.accountId, p)]);
+}
+
+/** In `wire`: what follows when the owner answers the card. */
+export function onWhoAnswer(o: WhoAsksParts): void {
+  const { clock, drafts, edit } = o;
+  onQuestion(WHO_WRITES, (t, card, { answer, kept }, c) => {
+    // A script or a bot can have a command line in its hand, and then no person has said it.
+    const isTheirs = t.prepare(`SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = ?`).get([c.deviceId]);
+    if (isTheirs === undefined)
+      throw new XinuError('policy_blocked', 'only the owner answers this, in the app on a device of theirs');
+    const d = drafts.read(t, String(kept['draftId']));
+    if (answer === TAKE_OVER) return takeOver(t, d);
+    const people = answeredTo(d.context);
+    // The card has named them, so nobody else gets it.
+    if (d.context.askedIn === undefined || peopleIn(people) !== kept['to'])
+      throw new XinuError('conflict', 'who gets this has changed since; answer on the draft itself');
+    const id = answerOf(t, d, people, d.context.askedIn, { ...kept, card: card.id, text: answer.trim() });
+    openOf(t).afterCommit.push(() => o.send(id));
+  });
+
+  function takeOver(t: Tx, d: Draft): void {
+    const now = clock.now();
+    for (const p of d.context.recipients) writeMeta(t, takenKey(d.accountId, p), now, now);
+    for (const one of drafts.alive(t))
+      if (one.accountId === d.accountId && isTakenOver(t, d.accountId, one.context.recipients, now))
+        drafts.save(t, { ...one, context: { ...one.context, takenOver: true } });
+  }
+
+  /** A draft of the owner's own, to who asked, where they asked. No word of a bot is in it, and no signature block. */
+  function answerOf(
+    t: Tx,
+    d: Draft,
+    recipients: Recipient[],
+    { thread }: AskedIn,
+    { card, text, ...kept }: { card: string; text: string; [k: string]: unknown },
+  ): string {
+    const { accountName, byHand, conversation, subject } = d.context;
+    const isSame = isDeepStrictEqual({ ...thread }, { ...d.context.thread });
+    const context: DraftContext = {
+      ...{ recipients, thread, flags: [], notes: [], missing: [], accepted: 0 },
+      ...{ modelText: '', writtenFor: [], untouched: false, touched: true },
+      ask: { brief: '', points: [], verbatim: [] },
+      ...(accountName === undefined ? {} : { accountName }),
+      ...(byHand === undefined ? {} : { byHand }),
+      ...(isSame && conversation !== undefined ? { conversation } : {}),
+      ...(isSame && subject !== undefined ? { subject } : {}),
+      ownAnswer: {
+        ...{ card, asked: String(kept['asked']), place: String(kept['place']), epoch: epochOf(t) },
+      },
+    };
+    const about = without(
+      d,
+      ...(['id', 'cardId', 'textBlob', 'rev', 'state', 'actionId', 'editedAt', 'createdAt'] as const),
+    );
+    const key = `who_asks:${card}`;
+    const made = drafts.add(t, {
+      ...{
+        ...about,
+        target: targetIn(d.target, thread, recipients),
+        context,
+        claims: [],
+        exemplarIds: [],
+        withSignature: false,
+      },
+      ...{ intentId: key, stepId: key, text, labels: { ...NONE, spaces: [d.space] } },
+    });
+    // As any words of theirs in the editor: a figure in it is looked up, and its language is read.
+    return edit(t, made, { rev: made.rev, text }, 'send').id;
+  }
+}
+/** Where the answer goes, until its channel has made the target of it: its card never shows the place of another draft. */
+function targetIn(before: Json, thread: ThreadRef, to: readonly Recipient[]): JsonObject {
+  const { threadId = '', messageId = '', conversation = '', threadTs = '' } = thread;
+  const target = { ...(before as JsonObject), attachments: [] };
+  if (thread.channel === 'mail')
+    return { ...target, to: to.map((p) => p.handle), cc: [], bcc: [], replyTo: { threadId, messageId } };
+  return thread.channel === 'slack'
+    ? { ...target, conversation, ...(threadTs === '' ? {} : { threadTs }) }
+    : target;
+}
+/** Answers that a stop has kept from going. */
+export const answersDue = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM drafts WHERE state = 'open' AND action_id IS NULL
+         AND context ->> '$.ownAnswer.card' IS NOT NULL AND context ->> '$.ownAnswer.tried' IS NULL`,
+    )
+    .all()
+    .map((d) => String(d['id']));

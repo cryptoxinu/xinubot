@@ -153,7 +153,27 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   assert.match(held() ?? '', /They ask who is writing: “Am I writing with a bot\?”/);
   assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []]);
 
-  // The owner answers there themself, and the next one goes.
+  // The work has gone on, and the question is a card that the owner answers in their own words.
+  assert.deepEqual(await x.over('news', 1), ['no_result'], d.lines.slice(-8).join(''));
+  const [asked, ...more] = d.rows("SELECT id, body FROM cards WHERE kind = 'question' AND state = 'open'");
+  assert.equal(more.length, 0);
+  assert.match(String(asked?.['body']), /What you type here is sent to Dana.* as written/);
+  const words = 'Ha, no. It is me, Sam!  See you at the lake';
+  await d.phone.change('POST', `/cards/${String(asked?.['id'])}/answer`, { answer: { text: words } });
+  const own = (): string =>
+    String(d.rows("SELECT state FROM actions WHERE authorised_by GLOB 'answer:*'")[0]?.['state']);
+  await until('it waits for the time to undo', () => own() === 'approved');
+  assert.deepEqual(mails.taken, []);
+  await d.waited(11_000);
+  await until('it has gone', () => own() === 'confirmed');
+  const [mail] = mails.taken;
+  assert.deepEqual(
+    ['To', 'Cc', 'Subject'].map((n) => lineIn(mail?.lines ?? [], n)),
+    [DANA, undefined, 'Re: One question'],
+  );
+  assert.equal(mail?.text.trim(), words, 'word for word, with nothing before it and nothing behind it');
+
+  // They have answered there, and the next one goes.
   mails.box(samAtWork).sent({
     ...{ id: 'm-3', thread: 't-2', at: d.host.clock.now(), subject: 'Re: One question', text: 'It is me.' },
     to: [`Dana <${DANA}>`],
@@ -161,7 +181,7 @@ test('daemon.who_writes: allowed to write to Dana, it sends no new mail while Da
   x.writesNew();
   await x.make(answering('later', { kind: 'once', at: d.host.clock.now() + 5000 }));
   await x.over('later', 1);
-  assert.equal(mails.taken.length, 1, d.lines.slice(-8).join(''));
+  assert.equal(mails.taken.length, 2, d.lines.slice(-8).join(''));
 });
 
 /** Work that starts by a mail of Dana, and then one comes. Gives when the mailbox was last looked at. */

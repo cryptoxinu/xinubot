@@ -16,6 +16,8 @@ const NEEDS_OWNER = new Set([
 ]);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
+  // The owner has typed it for somebody and thinks that it has gone.
+  'answer_not_sent',
   'approval_flood',
   'audit_broken',
   'audit_changed',

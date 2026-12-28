@@ -42,13 +42,20 @@ export function whyNot(
 }
 
 /** Why a draft that a bot was to send by itself waits on its card. `why`: a code that has its words here, or the words. */
-export const heldBack = (why: string): string => {
+export const heldBack = (why: string): string => held('Xinu Bot did not send this by itself.', why);
+/** The same of the answer that the owner has typed on the card of the question who writes. They think that it has gone. */
+export const answerHeld = (why: string): string => held('Your answer was not sent.', why);
+function held(what: string, why: string): string {
   const words = WHY[why] ?? (/^[a-z_]+$/.test(why) ? undefined : why);
-  const what = 'Xinu Bot did not send this by itself.';
   return words === undefined ? what : `${what} ${words}`;
-};
+}
 /** The same of a draft that waits because of who asks, or because nobody could read whether they do (R-547, point 6). */
-export function heldFor({ asksWho, unread }: Pick<DraftContext, 'asksWho' | 'unread'>): { notSent?: string } {
+export function heldFor({
+  asksWho,
+  unread,
+  takenOver,
+}: { [K in 'asksWho' | 'unread' | 'takenOver']?: DraftContext[K] | false }): { notSent?: string } {
+  if (takenOver === true) return { notSent: heldBack('You have taken this conversation over.') };
   if (typeof asksWho === 'string') return { notSent: heldBack(`They ask who is writing: “${asksWho}”`) };
   if (asksWho === true) return { notSent: heldBack('They ask who is writing.') };
   return unread === true
