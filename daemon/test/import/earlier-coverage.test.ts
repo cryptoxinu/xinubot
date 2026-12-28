@@ -361,22 +361,20 @@ async function unreadSiblings(t: TestContext, partial: 'none' | 'here' | 'elsewh
     ...Array<string>(200).fill(removed),
     'and 1 more',
   ]);
-  if (partial !== 'none') {
-    // One upgrade already reconsidered the shorter list and put 'many' on both siblings.
-    x.d.store.tx((tx) => {
-      const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([upgraded.id]);
-      const report = JSON.parse(String(row?.['report'])) as ImportReport;
-      const groups = siblings(report);
-      const [first] = groups;
-      assert.ok(first);
-      first.talks = shared;
-      for (const item of groups) {
-        assert.ok(item.of);
-        item.of[200] = 'many';
-      }
-      tx.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify(report), upgraded.id]);
-    });
-  }
+  // A shorter list could leave both slots unknown even when every conversation had room.
+  x.d.store.tx((tx) => {
+    const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([upgraded.id]);
+    const report = JSON.parse(String(row?.['report'])) as ImportReport;
+    const groups = siblings(report);
+    const [first] = groups;
+    assert.ok(first);
+    first.talks = shared;
+    for (const item of groups) {
+      assert.ok(item.of);
+      item.of[200] = 'many';
+    }
+    tx.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify(report), upgraded.id]);
+  });
   const y = await restart(t, x);
   const remaining = chats(y);
   assert.equal(remaining.length, partial === 'elsewhere' ? 202 : 201);
