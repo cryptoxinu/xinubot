@@ -16,6 +16,8 @@ void test('import.only_caller: one file takes a login out of the helper, and one
   const both = ['credentials/module.ts', 'vault/use/module.ts'];
   // The lookup of a task hands a sign-in to the owner in the same browser: it neither ends the dark nor says that one worked.
   assert.deepEqual(naming("port('signInBrowser')").toSorted(), [
+    // Pays at a shop, where the owner's bank may ask them something in the same browser.
+    'checkout/module.ts',
     'credentials/module.ts',
     'tasks/lookup/module.ts',
     'vault/use/module.ts',

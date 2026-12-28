@@ -14,6 +14,7 @@ private let password = "Heron#Mast 77/b"
 private let seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 private let shop = VaultPlace.site(.init(origin: "https://shop.example"))
 private let payload = "Sign in"
+private let cardNumber = "4242424242424242"
 
 /// A kept login, and what the daemon sends for one use of it.
 private struct Uses {
@@ -22,17 +23,23 @@ private struct Uses {
   /// What the owner reads beside the button.
   var words = payload
 
-  init(in host: (state: StateBox, clock: TestClock)? = nil) async throws {
+  /// `isCard`: a card of the owner's instead of a login. Its number is one that no bank gives out.
+  init(in host: (state: StateBox, clock: TestClock)? = nil, isCard: Bool = false) async throws {
     b = try OwnerBench(in: host)
     try await b.setUp(b.sign(b.setupBody()))
     func field(_ name: String, _ secret: Bool, _ value: String) -> JSONValue {
       .object(["name": .string(name), "secret": .bool(secret), "value": .string(value)])
     }
+    let fields =
+      isCard
+      ? [
+        field("number", true, cardNumber), field("code", true, "737"),
+        field("pin", true, "4711"), field("expiry", false, "2031-04"),
+      ]
+      : [field("user", false, "sam"), field("password", true, password), field("seed", true, seed)]
     let one: JSONObject = [
-      "item": .string(b.item), "kind": .string("login"), "title": .string("Shop"),
-      "fields": .array([
-        field("user", false, "sam"), field("password", true, password), field("seed", true, seed),
-      ]),
+      "item": .string(b.item), "kind": .string(isCard ? "card" : "login"),
+      "title": .string("Shop"), "fields": .array(fields),
     ]
     let answer = try await b.sealer.handle(
       .vaultSeal,
@@ -45,9 +52,10 @@ private struct Uses {
 
   func content(
     _ place: VaultPlace = shop, fields: [String] = ["user", "password"], bot: String = "sage",
-    tool: (String, String) = ("sign_in", "sign_in")
+    tool: (String, String) = ("sign_in", "sign_in"), payment: Payment? = nil
   ) throws -> ActionContent {
-    let use = VaultUseTarget(item: b.item, version: 1, fields: fields, place: place)
+    let use = VaultUseTarget(
+      item: b.item, version: 1, fields: fields, place: place, payment: payment)
     return ActionContent(
       tool: tool.0, operation: tool.1, bot: bot, space: "personal", machine: "host",
       binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(words))
@@ -250,6 +258,93 @@ private struct Uses {
     }
     _ = try await uses.b.choose(.ask, scope)
     #expect(await lateCode { try await uses.release(good) } == .needsApproval)
+  }
+}
+
+/// L83: a card pays by the one tool that pays, for the sum that was signed.
+@Suite("card.only_here") struct VaultCardTests {
+  private let fields = ["code", "expiry", "number"]
+  private let mug = Payment(intent: "cart-1", total: 1840, currency: "EUR")
+  private let buy = ("buy", "checkout")
+
+  @Test func aYesPaysOnceAtItsShop() async throws {
+    let uses = try await Uses(isCard: true)
+    let params = try await uses.allowed(uses.content(fields: fields, tool: buy, payment: mug))
+    #expect(
+      try await uses.release(params) == [
+        "number": cardNumber, "code": "737", "expiry": "2031-04",
+      ])
+    #expect(await lateCode { try await uses.release(params) } != nil)
+    // As a page writes it, it is found too.
+    let shown = try await uses.scrub(["Paid with 4242 4242 4242 4242, ending 4242."])
+    #expect(shown.texts == ["Paid with [vault: Shop], ending 4242."])
+  }
+
+  @Test func anotherSumIsNotTheOneThatWasAllowed() async throws {
+    let uses = try await Uses(isCard: true)
+    var params = try await uses.allowed(uses.content(fields: fields, tool: buy, payment: mug))
+    let more = Payment(intent: "cart-1", total: 18400, currency: "EUR")
+    params.content = try uses.content(fields: fields, tool: buy, payment: more)
+    #expect(await lateCode { try await uses.release(params) } == .approvalMismatch)
+  }
+
+  /// No other tool gets a card, the one that pays gets nothing else, and nobody gets the PIN.
+  @Test func nothingElseOpensIt() async throws {
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    for (place, tool, payment) in [
+      (shop, ("sign_in", "sign_in"), nil), (shop, ("sign_in", "sign_in"), mug), (shop, buy, nil),
+      (service, ("vault", "use"), nil), (service, ("vault", "use"), mug), (service, buy, mug),
+      (shop, ("buy", "find"), mug),
+    ] as [(VaultPlace, (String, String), Payment?)] {
+      let uses = try await Uses(isCard: true)
+      let params = try await uses.allowed(
+        uses.content(place, fields: ["number"], tool: tool, payment: payment))
+      #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+    }
+    let login = try await Uses()
+    let params = try await login.allowed(
+      login.content(fields: ["password"], tool: buy, payment: mug))
+    #expect(await lateCode { try await login.release(params) } == .policyBlocked)
+    let uses = try await Uses(isCard: true)
+    let pin = try await uses.allowed(
+      uses.content(fields: ["number", "pin"], tool: buy, payment: mug))
+    #expect(await lateCode { try await uses.release(pin) } == .invalidArgument)
+  }
+
+  @Test func alwaysPaysWithinWhatWasSignedAlone() async throws {
+    let uses = try await Uses(isCard: true)
+    let limit = CardLimit(
+      perPurchase: 2000, perMonth: 6000, currency: "EUR", shops: ["https://shop.example"])
+    let wrap = try await uses.always(
+      .init(places: [shop], everyBot: true, bots: [], limit: limit))
+    func params(_ payment: Payment, at place: VaultPlace = shop) throws -> VaultReleaseParams {
+      uses.params(
+        try uses.content(place, fields: fields, tool: buy, payment: payment), hostWrap: wrap)
+    }
+    #expect(try await uses.release(params(mug))["number"] == cardNumber)
+    for payment in [
+      Payment(intent: "cart-2", total: 2001, currency: "EUR"),
+      Payment(intent: "cart-2", total: 1840, currency: "USD"),
+      Payment(intent: "cart-2", total: 1840, currency: "EUR", once: true),
+    ] {
+      #expect(await lateCode { try await uses.release(params(payment)) } == .needsApproval)
+    }
+    let other = VaultPlace.site(.init(origin: "https://other.example"))
+    #expect(await lateCode { try await uses.release(params(mug, at: other)) } == .needsApproval)
+  }
+
+  /// The owner signs "any amount" in the app, for the shops that stand there.
+  @Test func anyAmountIsAnyAmountAtItsShop() async throws {
+    let uses = try await Uses(isCard: true)
+    let wrap = try await uses.always(
+      .init(places: [shop], everyBot: true, bots: [], limit: .init(currency: "USD")))
+    let other = VaultPlace.site(.init(origin: "https://other.example"))
+    for (place, opens) in [(shop, true), (other, false)] {
+      let params = uses.params(
+        try uses.content(place, fields: fields, tool: buy, payment: mug), hostWrap: wrap)
+      let code = await lateCode { try await uses.release(params) }
+      #expect(code == (opens ? nil : .needsApproval))
+    }
   }
 }
 

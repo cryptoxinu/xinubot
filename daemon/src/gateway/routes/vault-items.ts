@@ -48,6 +48,7 @@ import { sortScan } from '../../vault/scan.ts';
 import { VAULT_SENT } from '../../vault/sent-switch.ts';
 import { endOffer, openOffer } from '../../vault/sent.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { usesOf } from '../../vault/use/log.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
@@ -105,7 +106,10 @@ export function mountVaultItems(p: Parts): void {
     const seen = new Visibility(r, c.deviceId);
     mustShow(r, item, (id) => seen.thread(id));
   };
-  const answer = (r: Reader, item: string): VaultItemAnswer => ({ item: readItem(r, item), log: [] });
+  const answer = (r: Reader, item: string): VaultItemAnswer => ({
+    item: readItem(r, item),
+    log: usesOf(r, item),
+  });
 
   mount<RouteInput, VaultItemsAnswer>('GET /vault/items', {
     handle(t, _, c) {

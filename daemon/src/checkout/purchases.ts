@@ -1,8 +1,6 @@
-import type { VaultPlace, VaultUse } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { monthOf, ownerZone } from '../engine/zone.ts';
 import type { Row, Tx } from '../store/index.ts';
-import { placeWords } from '../vault/use/elsewhere.ts';
 import type { Cart } from './cart.ts';
 
 export type PurchaseState = 'reserved' | 'filled' | 'sent' | 'paid' | 'failed' | 'unknown' | 'released';
@@ -25,13 +23,17 @@ export interface Purchase {
   updatedAt: number;
 }
 
-const OVER: ReadonlySet<PurchaseState> = new Set(['paid', 'failed', 'released']);
 /** Money that has gone, or may have. */
 const COUNTS = "('reserved', 'filled', 'sent', 'paid', 'unknown')";
 
 const rowOf = (r: Row): Purchase => ({
   ...{ id: String(r['id']), intent: String(r['intent']), cartKey: String(r['cart_key']) },
-  ...{ item: String(r['item_id']), bot: String(r['bot']), run: String(r['run_id']), root: String(r['root_id']) },
+  ...{
+    item: String(r['item_id']),
+    bot: String(r['bot']),
+    run: String(r['run_id']),
+    root: String(r['root_id']),
+  },
   ...{ shop: String(r['shop']), cart: JSON.parse(String(r['cart'])) as Cart },
   ...{ total: Number(r['total']), currency: String(r['currency']), state: r['state'] as PurchaseState },
   ref: r['service_ref'] === null ? null : String(r['service_ref']),
@@ -96,35 +98,19 @@ export function spentInMonth(r: Reader, item: string, currency: string, now: num
     .get([item, currency, monthOf(now, ownerZone(r)).from]);
   return Number(row?.['n']);
 }
+/** What was paid in a space since then, and what nobody knows of, for the morning card. */
+export const paidSince = (r: Reader, space: string, since: number): Purchase[] =>
+  r
+    .prepare(
+      `SELECT p.* FROM purchases p JOIN actions a ON a.id = p.id
+       WHERE a.space = ? AND p.updated_at > ? AND p.state IN ('paid', 'unknown') ORDER BY p.rowid`,
+    )
+    .all([space, since])
+    .map(rowOf);
 /** At the start: what was typed and not pressed is given up, and of what was pressed nobody has heard the answer. */
 export function endLeft(t: Tx, now: number, before: number): void {
   t.prepare(
     `UPDATE purchases SET state = iif(state = 'sent', 'unknown', 'released'), updated_at = ?
      WHERE state IN ('reserved', 'filled', 'sent') AND created_at <= ?`,
   ).run([now, before]);
-}
-
-/** The newest uses of an item, for its page in the app. */
-export function usesOf(r: Reader, item: string, most = 50): VaultUse[] {
-  return r
-    .prepare(
-      `SELECT u.bot, u.place, u.phase, u.outcome, u.created_at, p.state, p.total, p.currency
-       FROM vault_uses u LEFT JOIN purchases p ON p.id = u.id
-       WHERE u.item_id = ? ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
-    )
-    .all([item, most])
-    .map((row) => {
-      const state = row['state'] as PurchaseState | null;
-      return {
-        ...{ at: Number(row['created_at']), bot: String(row['bot']), end: endOf(row, state) },
-        place: placeWords(JSON.parse(String(row['place'])) as VaultPlace),
-        ...(state === null ? {} : { amount: Number(row['total']), currency: String(row['currency']) }),
-      };
-    });
-}
-function endOf(row: Row, state: PurchaseState | null): VaultUse['end'] {
-  if (state === 'paid') return 'done';
-  if (state !== null) return OVER.has(state) ? 'not_paid' : 'pending';
-  if (row['phase'] !== 'over') return 'pending';
-  return row['outcome'] === 'ok' ? 'done' : row['outcome'] === 'unconfirmed' ? 'pending' : 'failed';
 }

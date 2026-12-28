@@ -368,11 +368,20 @@ enum VaultWords {
   }
 
   /// How many of the smallest unit make one.
-  static func unit(_ currency: String) -> Int {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .currency
-    formatter.currencyCode = currency
-    return (0..<formatter.maximumFractionDigits).reduce(1) { all, _ in all * 10 }
+  static func unit(_ currency: String) -> Int { CardLimit.unit(currency) }
+
+  /// A sum of a purchase in the one form that the Mac writes it too: "1,218.40 EUR".
+  static func sum(_ payment: Payment) -> String {
+    let unit = unit(payment.currency)
+    let digits = String(unit).count - 1
+    let whole = String(payment.total / unit)
+    let groups = whole.enumerated().map { at, digit in
+      at > 0 && (whole.count - at).isMultiple(of: 3) ? ",\(digit)" : "\(digit)"
+    }.joined()
+    let rest = String(payment.total % unit)
+    let part =
+      digits == 0 ? "" : "." + String(repeating: "0", count: digits - rest.count) + rest
+    return "\(groups)\(part) \(payment.currency)"
   }
 
   // MARK: What bots did

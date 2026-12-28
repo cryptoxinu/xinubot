@@ -30,13 +30,17 @@ const sentencesOf = (text: string): string[] =>
     .map((s) => s.replace(/\s+/g, ' ').trim())
     .filter((s) => s !== '' && s.length < 400);
 
+const isPlacedLine = (s: string): boolean => PLACED.test(s) && !NOT.test(s) && !s.endsWith('?');
+/** Whether a text says that the order is there or that it was paid. */
+export const saysPlaced = (text: string): boolean => sentencesOf(text).some(isPlacedLine);
+
 export async function saidOf(page: PageView, shop: string): Promise<Said> {
   const { text, said, origin } = await page.form();
   const isAtShop = isOneSite(siteOf(origin), siteOf(shop));
   const all = [...new Set([text, ...said.map((d) => d.text)].flatMap(sentencesOf))];
   return {
     // Another site can say so of something else.
-    placed: isAtShop ? all.filter((s) => PLACED.test(s) && !NOT.test(s) && !s.endsWith('?')) : [],
+    placed: isAtShop ? all.filter(isPlacedLine) : [],
     declined: all.filter((s) => DECLINED.test(s)),
     ref: isAtShop ? referenceIn(text) : null,
     isBank: !isAtShop || (await asksInFrame(page)),
@@ -55,7 +59,8 @@ async function asksInFrame(page: PageView): Promise<boolean> {
   return false;
 }
 
-const isNew = (now: readonly string[], before: readonly string[]): boolean => now.some((s) => !before.includes(s));
+const isNew = (now: readonly string[], before: readonly string[]): boolean =>
+  now.some((s) => !before.includes(s));
 /** The page says something that it did not say before the press. */
 export const isPlaced = (now: Said, before: Said): boolean =>
   isNew(now.placed, before.placed) && !isNew(now.declined, before.declined);

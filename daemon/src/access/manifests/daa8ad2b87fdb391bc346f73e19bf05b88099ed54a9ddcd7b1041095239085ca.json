@@ -1429,6 +1429,10 @@
       "rule": "R-195"
     },
     {
+      "what": "buy.checkout",
+      "rule": "R-706"
+    },
+    {
       "what": "backup",
       "rule": "R-546"
     },

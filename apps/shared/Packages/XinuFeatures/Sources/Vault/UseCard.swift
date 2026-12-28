@@ -37,8 +37,11 @@ enum UseWords {
     return always ? "\(words). Later uses there need no question." : words
   }
 
-  static func unseen(_ place: VaultPlace) -> String {
+  /// `isCard`: it pays there.
+  static func unseen(_ place: VaultPlace, isCard: Bool = false) -> String {
     switch place {
+    case .site where isCard:
+      "Xinu Bot types it into the page of the shop and presses the button once. No bot and no model sees it."
     case .site: "Xinu Host types it into the page. No bot and no model sees it."
     case .service: "Xinu Bot puts it into this one request. No bot and no model sees it."
     case .person: "Xinu Bot puts it into this one message. No bot and no model sees it."
@@ -76,7 +79,7 @@ struct UseSheetPart: View {
         .accessibilityIdentifier("signing.use.elsewhere")
       }
       if let use = approval.vault {
-        Text(UseWords.unseen(use.place)).font(Letters.second).foregroundStyle(Tint.text2)
+        Text(UseWords.unseen(use.place, isCard: use.kind == .card)).font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
       }
       if let use = approval.vault, let wish = model.usesAfter {

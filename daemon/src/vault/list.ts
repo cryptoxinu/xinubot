@@ -10,6 +10,7 @@ import type {
 import type { Row, SqlDriver } from '../store/index.ts';
 import { choiceOf, scopeOf } from './choice.ts';
 import { noItem } from './items.ts';
+import { countUses, usesOf } from './use/log.ts';
 import { VERSION_TALK, showsVault } from './visibility.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -25,8 +26,10 @@ function record(r: Reader, row: Row): VaultItem {
     const value = secret ? undefined : plain[name];
     return { name, secret, ...(value === undefined ? {} : { value }) };
   });
+  const item = String(row['id']);
+  const [lastUse] = usesOf(r, item, 1);
   return {
-    ...{ id: String(row['id']), space: String(row['space']), kind: row['kind'] as VaultKind },
+    ...{ id: item, space: String(row['space']), kind: row['kind'] as VaultKind },
     title: String(row['title']),
     ...(row['person'] === null ? {} : { person: String(row['person']) }),
     ...{ hint: parsed<VaultHint>(row['hint']), fields, ...scopeOf(row) },
@@ -34,8 +37,8 @@ function record(r: Reader, row: Row): VaultItem {
     ...{ count: Number(row['choice_count']), isProvisional: row['state'] === 'provisional' },
     ...(row['choice_state'] === 'closing' ? { closing: true } : {}),
     ...(row['signed_scope'] === null ? {} : { lastSigned: signedScope(row['signed_scope']) }),
-    // L82 counts a use where it releases one. Until then nothing uses an item.
-    uses: 0,
+    uses: countUses(r, item),
+    ...(lastUse === undefined ? {} : { lastUse }),
     ...{ createdAt: Number(row['created_at']), updatedAt: Number(row['updated_at']) },
   };
 }

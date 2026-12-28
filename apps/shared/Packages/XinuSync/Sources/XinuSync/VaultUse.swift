@@ -54,7 +54,8 @@ extension VaultDesk {
 
   /// "Always at" this place, for the bots that may use the item now. Nil when the line would say less than is signed: the
   /// item belongs to other places too, or bots may use it without a question already. One that belongs nowhere yet gets
-  /// this place. A message to a person has other words each time, so the owner sees each one.
+  /// this place. A message to a person has other words each time, so the owner sees each one. A card gets the shop and two
+  /// sums with it, and none where something is charged again or was asked for by somebody else (R-706).
   public func alwaysWish(for approval: VerifiedApproval) -> VaultWish? {
     guard let use = approval.vault, let item = item(use.item), item.choice == .ask,
       item.closing != true, item.places.isEmpty || item.places == [use.place]
@@ -63,6 +64,29 @@ extension VaultDesk {
     var wish = VaultWish(of: item)
     wish.choice = .always
     wish.places = [use.place]
+    guard item.kind == .card else { return wish }
+    guard case .site(let shop) = use.place, let payment = vaultUse(approval.content.target)?.payment,
+      payment.once != true, let limit = CardLimit(for: payment, at: shop.origin)
+    else { return nil }
+    wish.limit = limit
     return wish
+  }
+}
+
+extension CardLimit {
+  /// This sum rounded up to the next ten for one purchase, and three times that for a month.
+  init?(for payment: Payment, at shop: String) {
+    let ten = 10 * Self.unit(payment.currency)
+    guard payment.total > 0, payment.total <= 100_000 * ten else { return nil }
+    let one = (payment.total + ten - 1) / ten * ten
+    self.init(perPurchase: one, perMonth: 3 * one, currency: payment.currency, shops: [shop])
+  }
+
+  /// How many of the smallest unit make one.
+  public static func unit(_ currency: String) -> Int {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.currencyCode = currency
+    return (0..<formatter.maximumFractionDigits).reduce(1) { all, _ in all * 10 }
   }
 }

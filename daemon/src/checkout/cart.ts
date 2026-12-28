@@ -36,8 +36,10 @@ const NOT_THE_TOTAL =
   /\bsub[ -]?total|total (?:savings?|saved|discounts?|items?|tax(?:es)?|vat|shipping|weight|before|excl|excluding|due (?:later|at|on))|(?:savings?|discounts?|tax|vat|shipping|items?) total|before (?:tax|vat)|(?:excl|excluding|without) (?:tax|vat)/i;
 const TOTAL =
   /\btotal\b|\bamount (?:due|to pay|payable)\b|\bbalance due\b|\byou(?:['’]ll| will)? pay\b|\bto pay\b|\bpay (?:now|today)\b|\bdue (?:now|today)\b/i;
-const LATER = /\bdue (?:later|at|on|upon)\b|\bpa(?:y|id|yable) (?:later|at|on|upon)\b|\bremaining\b|\bdeposit\b/i;
-const TAKEN_OFF = /\bdiscounts?\b|\bcoupon\b|\bpromo\w*\b|\bvoucher\b|\bgift ?card\b|\bsav(?:ings?|ed)\b|\bcredit\b/i;
+const LATER =
+  /\bdue (?:later|at|on|upon)\b|\bpa(?:y|id|yable) (?:later|at|on|upon)\b|\bremaining\b|\bdeposit\b/i;
+const TAKEN_OFF =
+  /\bdiscounts?\b|\bcoupon\b|\bpromo\w*\b|\bvoucher\b|\bgift ?card\b|\bsav(?:ings?|ed)\b|\bcredit\b/i;
 const EXTRA =
   /\bsub[ -]?total\b|\btax(?:es)?\b|\bvat\b|\bgst\b|\bhst\b|\bpst\b|\bshipping\b|\bdelivery\b|\bpostage\b|\bhandling\b|\bfees?\b|\bsurcharge\b|\bservice\b|\btip\b|\bgratuity\b|\bdonation\b|\bpackaging\b|\brounding\b|\bpoints\b|\bbefore\b|\bexcl/i;
 /** Told beside the total, and in it already. */
@@ -78,17 +80,34 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
   if (beside.some((s) => !isTheTotal(moneyIn(s)))) return { unreadable: 'two_totals' };
 
   const rest = sums.filter((s) => !s.button && !isTotal(s) && !rows.has(s.rowId));
-  const others = [...rest, ...sums.filter((s) => rows.has(s.rowId) && !isTotal(s) && /\p{L}{2}/u.test(s.label))];
+  const others = [
+    ...rest,
+    ...sums.filter((s) => rows.has(s.rowId) && !isTotal(s) && /\p{L}{2}/u.test(s.label)),
+  ];
   const isExtra = (s: RawSum): boolean =>
-    EXTRA.test(s.label) || TAKEN_OFF.test(s.label) || OF_ALL_ITEMS.test(s.label) || NOT_THE_TOTAL.test(s.label) || LATER.test(s.label);
-  const lines = itemsIn(rest.filter((s) => !isExtra(s)), totals.at(-1), moneyIn);
+    EXTRA.test(s.label) ||
+    TAKEN_OFF.test(s.label) ||
+    OF_ALL_ITEMS.test(s.label) ||
+    NOT_THE_TOTAL.test(s.label) ||
+    LATER.test(s.label);
+  const lines = itemsIn(
+    rest.filter((s) => !isExtra(s)),
+    totals.at(-1),
+    moneyIn,
+  );
   if (lines.length === 0 || lines.length > MOST_LINES) return { unreadable: 'items' };
   const extras = others.filter(isExtra).flatMap((s): (Cart['extras'][number] & { isInside: boolean })[] => {
     const m = moneyIn(s);
     if (m === null || m.currency !== total.currency) return [];
     const isOff = TAKEN_OFF.test(s.label) && m.minor > 0;
     const name = clean(s.label.replace(/[:\s]+$/u, ''));
-    return [{ name, minor: isOff ? -m.minor : m.minor, isInside: INSIDE.test(s.label) || OF_ALL_ITEMS.test(s.label) }];
+    return [
+      {
+        name,
+        minor: isOff ? -m.minor : m.minor,
+        isInside: INSIDE.test(s.label) || OF_ALL_ITEMS.test(s.label),
+      },
+    ];
   });
 
   const text = page.text.split('\n').map((l) => l.replace(/\s+/gu, ' ').trim());
@@ -105,7 +124,9 @@ export function cartOf(page: RawBill, button: string): Cart | { unreadable: Unre
     ...{ total: total.minor, currency: total.currency },
     delivery: page.delivery === null ? null : clean(page.delivery, 300),
     later: dedup(text.filter((l) => l.length <= 300 && LATER_LINE.test(l)).map((l) => clean(l))).slice(0, 5),
-    repeats: dedup([...lastingWords(page.text), ...(page.text.match(AGAIN) ?? [])].map((x) => clean(x.toLowerCase()))).slice(0, 8),
+    repeats: dedup(
+      [...lastingWords(page.text), ...(page.text.match(AGAIN) ?? [])].map((x) => clean(x.toLowerCase())),
+    ).slice(0, 8),
     doubts: [
       ...(sign !== null && signs.isGuess(sign)
         ? [`The page writes ${sign} and does not say which currency it means.`]
@@ -125,18 +146,26 @@ function itemsIn(
 ): CartLine[] {
   const named = sums.filter((s) => /\p{L}{2}/u.test(s.row));
   const part = total?.within.find((id) => named.some((s) => s.within.includes(id)));
-  const near = part === undefined ? (total === undefined ? named : []) : named.filter((s) => s.within.includes(part));
+  const near =
+    part === undefined ? (total === undefined ? named : []) : named.filter((s) => s.within.includes(part));
   const rows = new Map<number, RawSum[]>();
   for (const s of near) rows.set(s.rowId, [...(rows.get(s.rowId) ?? []), s]);
   return [...rows.values()].flatMap((row): CartLine[] => {
     const last = row.at(-1);
     const m = last === undefined ? null : moneyIn(last);
     if (last === undefined || m === null || m.minor < 0) return [];
-    const bare = row.reduce((text, s) => text.replace(s.text, ' '), last.row).replace(/\s+/gu, ' ').trim();
+    const bare = row
+      .reduce((text, s) => text.replace(s.text, ' '), last.row)
+      .replace(/\s+/gu, ' ')
+      .trim();
     const count = QUANTITY.exec(bare);
     const quantity = Number(count?.slice(1).find((x) => x !== undefined) ?? 1);
-    const name = clean((count === null ? bare : bare.replace(count[0], ' ')).replace(/[\s:×|·-]+$|^[\s:×|·-]+/gu, ''));
-    return [{ name: name === '' ? clean(bare) : name, quantity: quantity > 0 ? quantity : 1, minor: m.minor }];
+    const name = clean(
+      (count === null ? bare : bare.replace(count[0], ' ')).replace(/[\s:×|·-]+$|^[\s:×|·-]+/gu, ''),
+    );
+    return [
+      { name: name === '' ? clean(bare) : name, quantity: quantity > 0 ? quantity : 1, minor: m.minor },
+    ];
   });
 }
 const QUANTITY =
@@ -147,7 +176,8 @@ export const cartKey = ({ shop, items, total, currency, delivery }: Cart): strin
   sha256Hex(canonicalJson({ shop, items: items.map((i) => ({ ...i })), total, currency, delivery }));
 
 const sumText = (minor: number, currency: string): string => moneyText({ minor, currency });
-export const totalText = ({ total, currency }: Pick<Cart, 'total' | 'currency'>): string => sumText(total, currency);
+export const totalText = ({ total, currency }: Pick<Cart, 'total' | 'currency'>): string =>
+  sumText(total, currency);
 
 export interface Shown {
   cart: Cart;
@@ -158,20 +188,29 @@ export interface Shown {
   boxes: string[];
   /** The same was bought there a short time ago. */
   before: string | null;
+  /** Why they are asked although this card is on "Always". */
+  why: string | null;
 }
 /** What the owner reads and signs. Every line of the shop stands behind words of ours. */
-export function billText({ cart, card, button, boxes, before }: Shown): string {
+export function billText({ cart, card, button, boxes, before, why }: Shown): string {
   const { items, extras, currency, delivery, later, repeats, doubts } = cart;
   const host = URL.parse(cart.shop)?.host ?? cart.shop;
   return [
     `Pay ${totalText(cart)} at ${host} with ${card}.`,
+    ...(why === null ? [] : [`You are asked although this card is on “Always”: ${why}`]),
     ...(before === null ? [] : [before]),
     ...doubts,
-    ...(repeats.length === 0 ? [] : [`It may be charged again: the page says ${repeats.map((x) => `“${x}”`).join(', ')}.`]),
+    ...(repeats.length === 0
+      ? []
+      : [`It may be charged again: the page says ${repeats.map((x) => `“${x}”`).join(', ')}.`]),
     ...later.map((l) => `More may be due later: “${l}”`),
     'What the page says is bought:',
-    ...items.map((i) => `- ${i.quantity === 1 ? '' : `${i.quantity} × `}${i.name}: ${sumText(i.minor, currency)}`),
-    ...(extras.length === 0 ? [] : ['Beside it:', ...extras.map((x) => `- ${x.name}: ${sumText(x.minor, currency)}`)]),
+    ...items.map(
+      (i) => `- ${i.quantity === 1 ? '' : `${i.quantity} × `}${i.name}: ${sumText(i.minor, currency)}`,
+    ),
+    ...(extras.length === 0
+      ? []
+      : ['Beside it:', ...extras.map((x) => `- ${x.name}: ${sumText(x.minor, currency)}`)]),
     delivery === null ? 'The page shows no address that it goes to.' : `It goes to: ${delivery}`,
     `The button that is pressed: “${clean(button)}”`,
     ...boxes.map((b) => `Left without a tick: “${clean(b)}”`),

@@ -79,6 +79,40 @@ import XinuVerify
     #expect(UseWords.always(there) == "Always for “gpg in keys with 1 folder”")
   }
 
+  private func purchase(_ total: Int = 1840, _ currency: String = "EUR") -> ActionContent {
+    samples.action(
+      tool: "buy", operation: "checkout",
+      target: [
+        "item": .string("itm_2"), "version": .integer(1),
+        "fields": .array([.string("code"), .string("expiry"), .string("number")]),
+        "place": .object(["kind": .string("site"), "origin": .string("https://shop.example")]),
+        "payment": .object([
+          "intent": .string("cart-1"), "total": .integer(total), "currency": .string(currency),
+        ]),
+      ], payload: "Pay 18.40 EUR at shop.example with Card ending 4242.")
+  }
+
+  /// L83: the sum and the shop are the question, and the sum stands on the button.
+  @Test func aPurchaseSaysItsSumAndItsShop() {
+    let content = purchase()
+    #expect(ActionWords.question(content) == "Pay 18.40 EUR?")
+    #expect(ActionWords.act(content) == "Pay 18.40 EUR")
+    #expect(ActionWords.place(content.target)?.words == "shop.example")
+    #expect(ActionWords.prompt(content) == "Pay 18.40 EUR: shop.example")
+    #expect(ActionWords.fields(content).map(\.id) == ["fields", "place"])
+    #expect(ActionWords.act(purchase(121_840)) == "Pay 1,218.40 EUR")
+    #expect(ActionWords.act(purchase(1_500_005)) == "Pay 15,000.05 EUR")
+    #expect(ActionWords.act(purchase(1840, "JPY")) == "Pay 1,840 JPY")
+    #expect(UseWords.unseen(shop, isCard: true).contains("presses the button once"))
+  }
+  /// A currency that is none never gets into the question.
+  @Test func anOddCurrencyStandsAmongTheFacts() {
+    let content = purchase(1840, "E R")
+    #expect(ActionWords.act(content) == "Pay once")
+    #expect(ActionWords.fields(content).contains { $0.id == "payment" })
+  }
+  private let shop = VaultPlace.site(SitePlace(origin: "https://shop.example"))
+
   /// The place that the owner keeps it for stands beside one that only looks like it.
   @Test func anotherPlaceIsNamedBesideTheOwn() {
     func use(_ kept: [VaultPlace]?) -> VaultUseShown {

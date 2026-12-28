@@ -63,6 +63,11 @@ enum ActionWords {
   /// What a purchase costs, as the daemon read it from the last page of the shop (L83): "18.40 EUR". Anything that is
   /// not one plain number and a currency is no sum, and stands among the facts as it is.
   static func sum(_ target: JSONObject) -> String? {
+    if let payment = vaultUse(target)?.payment {
+      let isPlain =
+        payment.total > 0 && payment.currency.wholeMatch(of: /[A-Z]{3}/) != nil
+      return isPlain ? VaultWords.sum(payment) : nil
+    }
     guard case .string(let total)? = target["total"],
       total.wholeMatch(of: /[0-9][0-9.,]{0,14} [A-Z]{3}/) != nil
     else { return nil }
@@ -264,6 +269,8 @@ enum ActionWords {
     // The number of the item and of its version. The sheet has its name, which is compared with the seal of just these.
     if let use = vaultUse(target) {
       shownElsewhere.formUnion(["item", "version", "fields"])
+      // The question and the button have the sum, and what is bought stands in full among the words that are signed.
+      if sum(target) != nil { shownElsewhere.insert("payment") }
       let names = use.fields.map(VaultWords.field).joined(separator: "\n")
       return [Field(id: "fields", name: "Fills in", value: names)]
         + fields(target.filter { !shownElsewhere.contains($0.key) })

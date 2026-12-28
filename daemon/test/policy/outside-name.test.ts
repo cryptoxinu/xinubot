@@ -106,7 +106,7 @@ test('names.outside: each sentence with such a name holds the quote marks that w
 
 /** Where the words of strangers come in and we speak of them. */
 const AREAS = [
-  ...['mcp', 'skills', 'house', 'policy', 'connectors', 'gateway', 'find', 'errands', 'vault'],
+  ...['mcp', 'skills', 'house', 'policy', 'connectors', 'gateway', 'find', 'errands', 'vault', 'checkout'],
   ...['tools/calendar', 'tools/tracker', 'tools/browser'],
 ];
 const SAFE = /^(?:outsideName|insideQuotes|called)\(/;
@@ -128,6 +128,10 @@ const KNOWN: Record<string, readonly string[]> = {
     'tools/calendar/card.ts line(aim.title)',
     'tools/tracker/extract.ts plainName(n)',
     "tools/tracker/extract.ts plainName(names[0] ?? '')",
+    'checkout/cart.ts x',
+    'checkout/cart.ts l',
+    'checkout/cart.ts clean(button)',
+    'checkout/cart.ts clean(b)',
   ],
   'letters, digits and a few signs are all that it can hold': [
     'house/describe/own.ts legacy ? id : outsideName(id)',
