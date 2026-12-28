@@ -155,6 +155,11 @@ export interface ReadOptions {
   mostWaitMs?: number;
 }
 
+export interface PageOptions extends ReadOptions {
+  /** A picker or another watch can confirm membership between requests for the same thread. */
+  watchPage?: (ask: () => Promise<JsonObject>) => Promise<JsonObject>;
+}
+
 /** Every request to Slack. A read may be asked again; a post is asked once, whatever becomes of it. */
 export class SlackApi extends ApiReader {
   readonly #pace = new Pace();
@@ -244,16 +249,14 @@ export class SlackApi extends ApiReader {
     method: ReadMethod,
     list: string,
     query: Query,
-    o: ReadOptions & { most: number },
+    o: PageOptions & { most: number },
   ): Promise<{ items: JsonObject[]; isWhole: boolean }> {
     const items: JsonObject[] = [];
     let cursor = '';
     for (;;) {
-      const page = await this.read(
-        ...([c, account, method] as const),
-        { limit: PAGE, ...query, ...(cursor === '' ? {} : { cursor }) },
-        o,
-      );
+      const params = { limit: PAGE, ...query, ...(cursor === '' ? {} : { cursor }) };
+      const ask = () => this.read(c, account, method, params, o);
+      const page = await (o.watchPage === undefined ? ask() : o.watchPage(ask));
       const got = pageIn(page, list);
       items.push(...got.items);
       if (!got.isWhole) return { items, isWhole: false };

@@ -233,7 +233,7 @@ async function repliesIn(
     if (!isTs(latest) || compareTs(latest, since) <= 0) continue;
     let thread;
     try {
-      thread = await watch(of.id, () => slack.threadSince(c, a, of, ts, since));
+      thread = await slack.threadSince(c, a, of, ts, since, { watchPage: (ask) => watch(of.id, ask) });
     } catch (e) {
       // The API enforces the shared per-minute budget, including pages of long threads.
       if (!(e instanceof SlackBusy)) throw e;
