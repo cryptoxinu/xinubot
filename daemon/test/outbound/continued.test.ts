@@ -33,6 +33,8 @@ for (const [kind, request] of [
   ['handoff', 'Show me the draft first.'],
   ['handoff', 'Do not email Dana.'],
   ['handoff', 'Email Dana only after I have approved it.'],
+  ['handoff', 'Email Dana only with my approval.'],
+  ['handoff', 'Email Dana only after I have explicitly approved it.'],
 ] as const)
   test(`daemon.reply_${kind}: a helper keeps review for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';

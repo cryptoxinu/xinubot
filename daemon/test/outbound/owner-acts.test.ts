@@ -174,11 +174,16 @@ test('owner.conditional: a second answer waits for the requested confirmation', 
   held(x);
 });
 
-test('owner.approval: an ordinary first message must also wait for approval', async (t) => {
-  const x = await outboundStart(t);
-  x.hasVoice();
-  x.grants(toMira);
-  await x.mail(IF_ALLOWED, { said: 'Email Mira only after I have approved it.' });
-  held(x);
-  assert.equal(actions(x), 0);
-});
+for (const said of [
+  'Email Mira only after I have approved it.',
+  'Email Mira only with my approval',
+  'Email Mira only after I have explicitly approved it.',
+])
+  test(`owner.approval: ${said}`, async (t) => {
+    const x = await outboundStart(t);
+    x.hasVoice();
+    x.grants(toMira);
+    await x.mail(IF_ALLOWED, { said });
+    held(x);
+    assert.equal(actions(x), 0);
+  });

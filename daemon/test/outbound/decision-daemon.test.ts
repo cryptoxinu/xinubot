@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import { dataDir } from '../../src/store/datadir.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
+import { migrate, shippedMigrations } from '../../src/store/migrate.ts';
+import { actsOn, lastEvent } from '../../src/voices/owner-acts.ts';
+import type { Draft } from '../../src/voices/types.ts';
+import { samAtWork } from '../support/fake-auth/profiles.ts';
+import { proofLines } from '../support/fake-mail/index.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { allowMail, mailDaemon } from '../support/mail-daemon.ts';
+import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
+import { until } from '../support/model-lab.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+/** Three conversations with one reader. Only the third has permission to send without a tap. */
+async function letters(t: TestContext) {
+  let account = '';
+  let number = 0;
+  const x = await mailDaemon(
+    t,
+    (seen) => {
+      if (/^BRIEF /m.test(textOf(seen)))
+        return says(JSON.stringify({ text: 'The plan comes tomorrow.', missing: [] }));
+      if (!seen.tools.length || seen.blocks.at(-1)?.type === 'tool_result') return says('Done.');
+      const args = {
+        op: 'draft',
+        channel: 'mail',
+        brief: 'the plan comes tomorrow',
+        intent: number === 3 ? 'send_if_allowed' : 'review',
+        recipients: [{ handle: DANA }],
+        thread: { channel: 'mail', account, threadId: `t-${number}`, messageId: `m-${number}` },
+      };
+      return { events: [{ tool_call: { name: 'draft_message', args } }, { stop: 'tool_calls' }] };
+    },
+    { spaces: ['personal', 'work'] },
+  );
+  const { d, mails } = x;
+  account = (await x.connect('google', samAtWork, 'work')).mail;
+  await allowMail(x, 'google', samAtWork, account);
+  knowsDana(d);
+  await mayAnswerDana(d, account, 't-3');
+  const draft = async () => {
+    number++;
+    mails.box(samAtWork).put({
+      id: `m-${number}`,
+      thread: `t-${number}`,
+      at: d.host.clock.now() - 60_000,
+      subject: `Plan ${number}`,
+      text: 'When does the plan come?',
+      headers: proofLines('google', 'firm.example'),
+    });
+    const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    const { id } = thread as { id: string };
+    const state = await d.ask(id, 'What is new?');
+    const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
+    assert.ok(row, `${state} ${d.lines.slice(-6).join('')}`);
+    return { ...(JSON.parse(String(row['body'])) as DraftCard), cardId: String(row['id']) };
+  };
+  return { d, mails, draft };
+}
+
+// Recreate the old editor's context and let 0177 and 0192 do their own backfills before the next upgrade.
+function upgraded(root: string, next: Draft, loseFirst: boolean, loseProof = false) {
+  const db = openDatabase(':memory:', { waitMs: 0 });
+  try {
+    const all = shippedMigrations();
+    migrate(db, all.filter((m) => m.version < 177), 0);
+    db.prepare('ATTACH ? AS sample').run([dataDir(root).database]);
+    db.exec(`
+      INSERT INTO threads SELECT * FROM sample.threads;
+      INSERT INTO actions SELECT * FROM sample.actions;
+      INSERT INTO approvals SELECT * FROM sample.approvals;
+      INSERT INTO drafts SELECT * FROM sample.drafts;
+      INSERT INTO events SELECT * FROM sample.events;
+      DETACH sample;
+      UPDATE drafts SET context = json_remove(context, '$.touched', '$.acted', '$.shown');
+    `);
+    if (loseFirst) {
+      const approved = db
+        .prepare(
+          `SELECT seq FROM events WHERE type = 'action.state' AND payload ->> 'state' = 'approved'
+           AND payload ->> 'actionId' IN (SELECT action_id FROM approvals) ORDER BY seq`,
+        )
+        .all();
+      assert.ok(approved.length > 1);
+      db.prepare('DELETE FROM events WHERE seq = ?').run([Number(approved[0]?.['seq'])]);
+    }
+    if (loseProof) db.exec('DELETE FROM approvals');
+    const boundary = lastEvent(db);
+    migrate(db, all.filter((m) => m.version <= 192), 1);
+    migrate(db, all, 2);
+    return actsOn(db, next).map((a) => {
+      assert.equal(a.n, boundary);
+      return a.draftId;
+    });
+  } finally {
+    db.close();
+  }
+}
+
+for (const later of ['signature', 'discard'] as const)
+  test(`daemon.decisions: ${later} came last, live and after upgrade`, async (t) => {
+    const { d, mails, draft } = await letters(t);
+    const a = await draft();
+    const b = await draft();
+    const p = (await d.phone.change('POST', `/drafts/${a.draftId}/prepare`, {
+      rev: a.rev,
+      text: a.text,
+      target: a.target as unknown as JsonObject,
+    })) as unknown as PrepareAnswer;
+    const sign = () =>
+      d.approve({ ...p, digestInput: canonicalJson({ ...p.content }) } as unknown as Parameters<
+        WholeDaemon['approve']
+      >[0]);
+    if (later === 'discard') await sign();
+    await d.phone.answer(b.cardId, { action: 'discard', rev: b.rev });
+    if (later === 'signature') await sign();
+    else {
+      await d.phone.change('POST', '/pause');
+      await d.phone.change('POST', '/resume', { authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject });
+    }
+    await d.phone.answer(a.cardId, { action: 'send_now', actionId: p.actionId });
+    const drafts = d.host.port('drafts');
+    await until('the signed draft has gone', () => drafts.get(a.draftId).state === 'sent');
+    assert.equal(mails.taken.length, 1);
+    const next = drafts.get((await draft()).draftId);
+    const live = d.store.readTx((r) => actsOn(r, next).map((act) => act.draftId));
+    const uses = d.rows('SELECT uses FROM grants')[0]?.['uses'];
+    await d.stop();
+    const held = later === 'discard';
+    const expected = held ? [b.draftId] : [];
+    const after = upgraded(d.root, next, held);
+    assert.deepEqual({ live, after }, { live: expected, after: expected });
+    assert.deepEqual([next.state, mails.taken.length, uses], held ? ['open', 1, 0] : ['sent', 2, 1]);
+    if (held) assert.deepEqual(upgraded(d.root, next, true, true), expected);
+  });
