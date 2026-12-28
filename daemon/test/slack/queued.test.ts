@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { MessageEvent } from '../../src/connectors/shared/message-source.ts';
 import { slackStartsKey } from '../../src/policy/slack-items.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import { findSource } from '../../src/scheduler/triggers/port.ts';
@@ -139,10 +140,10 @@ for (const first of ['live', 'paused']) {
 
     const finished: number[] = [];
     const source = findSource('message:slack') ?? assert.fail();
-    const confirm = source.confirm ?? assert.fail();
+    const confirm = source.confirm?.bind(source) ?? assert.fail();
     source.confirm = async (w, ...args) => {
       try {
-        return await confirm.call(source, w, ...args);
+        return await confirm(w, ...args);
       } finally {
         finished.push(w.member);
       }
@@ -190,8 +191,22 @@ for (const first of ['live', 'paused']) {
       keys.map((key) => [key, 'done']),
     );
     assert.deepEqual(replies().slice(1).sort(), [a.ts, b.ts]);
-    assert.match(x.given(), /First question/);
-    assert.match(x.given(), /Second question/);
+    // A Slack event gives the run a reference, never the text of the message.
+    const [input] = d.rows(
+      `SELECT m.blocks ->> '$[0].text' AS context FROM messages m JOIN runs r ON r.id = m.run_id
+       WHERE r.automation = 'watch' AND m.origin = 'untrusted' ORDER BY m.n LIMIT 1`,
+    );
+    const events = String(input?.['context'])
+      .split('\n')
+      .slice(1)
+      .map((line) => JSON.parse(line) as MessageEvent);
+    assert.deepEqual(
+      events.map((e) => [e.accountId, e.conversation, e.itemId]),
+      [
+        [account, 'C0PLAN', a.ts],
+        [second, 'C0TEAM', b.ts],
+      ],
+    );
     ranOnce();
   });
 }
