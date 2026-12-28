@@ -909,12 +909,13 @@ export class Versions implements Automations, AutomationDigests {
 
   /**
    * After a purge of the owner's: one whose file is gone goes with it. One of whose file words are missing, so that nobody
-   * can read it, is over, and nobody is asked about a change that the owner made.
+   * can read it, is over, and nobody is asked about a change that the owner made. One that only waits for a yes has had no
+   * file yet; one that came over switched off has one, though nobody has approved it.
    */
   purged(t: Tx): void {
     const view = this.#p.home().view(t);
     if (view === null) return;
-    for (const s of automationsWhere(t, 'approved_version IS NOT NULL')) {
+    for (const s of automationsWhere(t, "file_sha <> ''")) {
       const text = view.read(fileOf(s));
       if (text === null) this.#drop(t, s);
       else if (s.enabled && !isReadable(text)) this.disable(t, s, 'purged');

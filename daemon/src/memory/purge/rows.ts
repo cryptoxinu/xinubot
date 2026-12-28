@@ -59,8 +59,8 @@ export interface Others {
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
   mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
-  newFact(): string;
-  now(): number;
+  newFact: () => string;
+  now: () => number;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
