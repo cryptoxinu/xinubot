@@ -7,7 +7,7 @@ import type { Gmail } from '../gmail.ts';
 import { GRAPH } from '../graph.ts';
 import { askOnce } from '../post/once.ts';
 import { beforeIt } from '../post/types.ts';
-import { type Changer, type LabelChange, type Moved, type WithLabels, holds, isSame } from './types.ts';
+import { type Changer, type LabelChange, type Moved, type WithLabels, holds } from './types.ts';
 
 const JSON_TYPE = 'application/json';
 /** Whether the labels in an answer are what they were to become. A missing list shows nothing. */
@@ -33,19 +33,29 @@ export class GmailChanger implements Changer {
     return GOOGLES.test(name.trim());
   }
   readonly label = async (
-    ...[c, id, , { add, remove }]: [Credentials, string, WithLabels, LabelChange]
+    ...[c, id, was, { add, remove }]: [Credentials, string, WithLabels, LabelChange]
   ): Promise<boolean> => {
-    const known = await beforeIt(() => this.#gmail.labels(c));
-    const idOf = (name: string): string | undefined => [...known].find(([, n]) => isSame(n, name))?.[0];
-    // Each removal was on the mail. Resolve them all before even making a new label.
+    const { ids } = await beforeIt(() => this.#gmail.labels(c));
+    const observed = was.labelIds;
+    if (ids === null || observed === undefined)
+      throw new EffectNotApplied('the mail service did not identify the labels');
+    // Resolve every name before creating anything. Only a name absent both times can be made.
+    const idOf = (name: string): string | undefined => {
+      const key = name.toLowerCase();
+      const labelId = ids.get(key);
+      if (labelId !== observed.get(key)) throw new EffectNotApplied('the mail service changed a label id');
+      return labelId;
+    };
     const removeLabelIds = remove.map((name) => {
       const labelId = idOf(name);
-      if (!labelId?.trim()) throw new EffectNotApplied('the mail service did not identify a label to remove');
+      if (labelId === undefined)
+        throw new EffectNotApplied('the mail service did not identify a label to remove');
       return labelId;
     });
+    const additions = add.map((name) => ({ name, labelId: idOf(name) }));
     const addLabelIds: string[] = [];
     // One that the owner does not have yet is made. When the change itself then fails, an empty label is all that stays.
-    for (const name of add) addLabelIds.push(idOf(name) ?? (await this.#make(c, name)));
+    for (const { name, labelId } of additions) addLabelIds.push(labelId ?? (await this.#make(c, name)));
     return this.#modify(c, id, { add: addLabelIds, remove: removeLabelIds });
   };
   async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {

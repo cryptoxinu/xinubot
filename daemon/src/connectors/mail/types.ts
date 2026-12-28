@@ -157,6 +157,8 @@ export interface Standing extends Pick<Head, 'from' | 'subject' | 'threadId' | '
   folders?: { inbox: string; archive: string };
   /** The owner's own, by their names. Null when the provider did not show the list. */
   labels: string[] | null;
+  /** Gmail's ids by lower-case name, from the same directory that gave the mail its labels. */
+  labelIds?: ReadonlyMap<string, string>;
   /** Of the state that was read, for a provider that takes a change only while it still holds. */
   tag?: string;
 }
