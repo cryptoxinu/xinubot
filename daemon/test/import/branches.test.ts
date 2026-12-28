@@ -495,11 +495,13 @@ test('chats.branches: eleven untimed ids in a dated file fit beside an unresolve
     kind: 'folder',
     input: { space: 'work', root },
   });
-  const id = String(count['importId']);
+  const id = count['importId'];
+  assert.ok(typeof id === 'string');
   await finish(id);
   assert.equal((await x.list(id)).conversations?.count, 11);
   const tap = await x.d.phone.change('POST', `/imports/${id}/keep`, { proposalIds: [], conversations: true });
-  await finish(String(tap['importId']));
+  assert.ok(typeof tap['importId'] === 'string');
+  await finish(tap['importId']);
   assert.equal(history(x).length, 11);
 });
 
