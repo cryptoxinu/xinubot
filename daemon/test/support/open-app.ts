@@ -2,9 +2,17 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { type SigningKey, newKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { Paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
 
 export const typed = (text: string): MessageBlock[] => [{ type: 'text', text, inputKind: 'typed' }];
+
+/** The owner has said of a device that came later that it is theirs. */
+export function isMine({ g }: Pick<Paired, 'g'>, device: ScriptedDevice): void {
+  g.host.store.tx((t) =>
+    t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([g.clock.now(), device.id]),
+  );
+}
 
 /**
  * An app of the owner that is open: written from the contract alone, not from the code of the daemon. The key of its session

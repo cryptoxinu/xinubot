@@ -1240,7 +1240,7 @@
         }
       }
     },
-    "HeldRequest": {
+    "ClosedRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "way", "who", "bot", "asks", "at", "until"],
@@ -1255,14 +1255,14 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
-    "HeldAnswer": {
+    "ClosedRequests": {
       "type": "object",
       "additionalProperties": false,
       "required": ["held"],
       "properties": {
         "held": {
           "type": "array",
-          "items": { "$ref": "#/$defs/HeldRequest" },
+          "items": { "$ref": "#/$defs/ClosedRequest" },
           "maxItems": 200
         }
       }
@@ -7491,7 +7491,7 @@
     "GET /lock/held": {
       "auth": "device",
       "mutation": false,
-      "response": { "$ref": "#/$defs/HeldAnswer" }
+      "response": { "$ref": "#/$defs/ClosedRequests" }
     },
     "POST /lock/held/{id}/carry": {
       "auth": "device",

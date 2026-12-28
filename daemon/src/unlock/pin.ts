@@ -22,12 +22,19 @@ const COST = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 /** What the hash is made with beside the salt. It follows from the key of this installation, which no backup holds. */
 const LABEL = 'xinu-owner-pin/v1';
 
-const EASY = [/^(\d)\1+$/, /^(?:0?123456789?0?|0?987654321?0?|654321|112233|121212|123123)$/];
+/** The same few digits again and again. */
+const REPEATS = /^(\d{1,3})\1+$/;
+const PAIRS = /^(?:(\d)\1)+$/;
+/** One digit after the other, up or down, also over the zero. */
+function isRow(pin: string): boolean {
+  const steps = [...pin].slice(1).map((d, i) => (Number(d) - Number(pin[i]) + 10) % 10);
+  return steps.every((s) => s === steps[0]) && (steps[0] === 1 || steps[0] === 9);
+}
 
 /** Six digits or more, and not one of those that are tried first. */
 export function requirePin(pin: string): void {
   if (!/^\d{6,32}$/.test(pin)) throw new XinuError('invalid_argument', 'a PIN has at least 6 digits');
-  if (EASY.some((e) => e.test(pin)))
+  if (REPEATS.test(pin) || PAIRS.test(pin) || isRow(pin))
     throw new XinuError('invalid_argument', 'this PIN is easy to guess, so choose another one');
 }
 

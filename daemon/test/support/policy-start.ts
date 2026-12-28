@@ -29,6 +29,7 @@ import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { ReadOrder } from '../../src/policy/order-reader.ts';
+import type { ReadSession } from '../../src/policy/session-reader.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -131,10 +132,10 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it.
+   * `words`: what the owner typed to begin it. `proof`: how it was shown that they did, as `messages.proof` has it.
    */
   atWork(
-    o?: { thread?: string; device?: string; words?: string } & Record<string, SqlValue>,
+    o?: { thread?: string; device?: string; words?: string; proof?: string } & Record<string, SqlValue>,
   ): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
@@ -217,6 +218,8 @@ export async function policyStart(
     dir?: DataDir;
     /** Plays the model that reads an order of the owner. */
     readOrder?: ReadOrder;
+    /** The same for what they order in their open app. */
+    readSession?: ReadSession;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -289,6 +292,7 @@ export async function policyStart(
         module: policyModule({
           dir: f.dir,
           ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+          ...(o.readSession === undefined ? {} : { readSession: o.readSession }),
         }),
         whenPaused: true,
       },
@@ -372,13 +376,14 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', mode, ...set } = runOf;
+      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', proof, mode, ...set } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
             blocks: typed(words),
+            ...(proof === undefined ? {} : { proof }),
           });
           for (const [column, value] of Object.entries(set))
             t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);

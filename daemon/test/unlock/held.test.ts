@@ -31,7 +31,7 @@ async function lab(t: TestContext): Promise<Lab> {
       p.g
         .rows("SELECT body, state FROM cards WHERE json_extract(body, '$.code') = ? ORDER BY id", code)
         .map((r) => ({
-          text: String((JSON.parse(String(r['body'])) as JsonObject)['text']),
+          text: (JSON.parse(String(r['body'])) as JsonObject)['text'] as string,
           state: String(r['state']),
         })),
   };
@@ -54,7 +54,7 @@ test('unlock.held: what comes with the app closed waits, with one notice that sa
   const [m] = g.rows("SELECT thread_id, proof, blocks FROM messages WHERE role = 'owner'");
   assert.equal(m?.['thread_id'], threadId);
   assert.equal(m?.['proof'], `held:${id}`);
-  assert.ok(g.engine.told.includes(`notify ${String(threadId)}`));
+  assert.ok(g.engine.told.includes(`notify ${threadId as string}`));
   await assert.rejects(app.carry(id, 'pay the plumber'), { code: 'conflict' }, 'once');
   assert.equal(notices('held_request')[0]?.state, 'resolved');
   assert.equal(g.rows('SELECT blocks FROM held_requests')[0]?.['blocks'], '[]', 'its words are gone');
@@ -71,7 +71,7 @@ test('unlock.held: many share one notice; “Not me” throws one away, and a da
   assert.deepEqual(await waiting(), []);
   assert.equal(notices('held_request')[0]?.state, 'resolved');
   const { attempts } = (await phone.call('GET', '/lock/attempts')) as { attempts: JsonObject[] };
-  const done = attempts.map((a) => String(a['done']));
+  const done = attempts.map((a) => a['done'] as string);
   assert.equal(done.filter((d) => d.includes('24 hours')).length, 2);
   assert.equal(done.filter((d) => d.includes('not you')).length, 1);
 });
@@ -84,7 +84,7 @@ test('unlock.held: a blocked address is neither held nor told any more, and can 
   const [seen] = await list();
   assert.deepEqual(seen?.['next'], ['block', 'stop']);
   const block = (blocked: boolean): Promise<JsonObject> =>
-    phone.change('POST', `/lock/attempts/${String(seen?.['id'])}/block`, { blocked });
+    phone.change('POST', `/lock/attempts/${seen?.['id'] as string}/block`, { blocked });
   await block(true);
   assert.equal(hold('hello again'), null);
   assert.equal((await waiting()).length, 1);
@@ -113,5 +113,5 @@ test('unlock.attempts: tries that are alike are one line, all share one notice, 
   const fresh = attempts.find((a) => a['kind'] === 'new_device');
   assert.equal(fresh?.['deviceId'], mac.id);
   assert.deepEqual(fresh?.['next'], ['revoke', 'stop']);
-  assert.equal(attempts.find((a) => String(a['who']).startsWith('a '))?.['count'], 2);
+  assert.equal(attempts.find((a) => (a['who'] as string).startsWith('a '))?.['count'], 2);
 });

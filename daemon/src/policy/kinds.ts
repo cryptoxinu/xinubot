@@ -68,7 +68,7 @@ export function accessOf(c: Case): AccessAnswer | null {
 }
 
 /** An effect on a thing of the owner's own that nobody else sees. */
-const isOwn = ({ a, sends, recipients }: Case): boolean =>
+export const isOwn = ({ a, sends, recipients }: Case): boolean =>
   !sends &&
   recipients.length === 0 &&
   a.audience === undefined &&

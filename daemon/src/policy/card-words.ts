@@ -189,6 +189,7 @@ function ofRule(r: Reader, ruleId: string): string {
 const BLOCKS: Readonly<Record<string, string>> = {
   'account.paused': 'This account is paused.',
   silence_limit: 'You have not been here for a while, so nothing goes out until you are.',
+  'hold.closed': 'It came while your app was closed, so it waits for you.',
 };
 /** Why the rules left something with the owner that has no card of its own to ask on: a draft lies on its own one. */
 export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], 'answer' | 'rules'>): string {

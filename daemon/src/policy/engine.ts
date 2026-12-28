@@ -2,7 +2,7 @@ import type { ErrorCode, Labels, SignedAuthority } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction } from '../engine/rows.ts';
+import { readAction, readRun } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -16,10 +16,13 @@ import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { takesPrivate } from './disclosure.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
-import { type Judged, blockedBy, judge } from './judge.ts';
+import { type Judged, blockedBy, judge, shownText } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import type { OrderAsked, ReadOrder } from './order-reader.ts';
 import { mayBeOrdered } from './ordered-share.ts';
+import { peopleOf, provenSaid } from './session-order.ts';
+import type { ReadSession, SessionAsked } from './session-reader.ts';
+import { CLOSED, CLOSED_REFUSAL, holdClosed } from './closed-app.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
@@ -28,6 +31,7 @@ import type {
   Decision,
   LabelStore,
   OrderRead,
+  SessionOrder,
   Policy,
   ProposedAction,
   StoreAccess,
@@ -52,6 +56,7 @@ export interface PolicyParts {
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
   readOrder: () => ReadOrder | null;
+  readSession: () => ReadSession | null;
 }
 
 /** One function answers for every action of every bot (rule 1). What it cannot judge, it blocks. */
@@ -69,12 +74,12 @@ export class StoredPolicy implements Policy {
       const p = copyOf(given);
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
-      const order = await this.#orderOf(prepared.p, prepared.keys);
-      const asked = order === null ? prepared.p : { ...prepared.p, order };
+      const asked = await this.#asOrdered(prepared.p, prepared.keys);
       return store().tx((t) => {
         const judged = this.#judge(t, asked, prepared.keys);
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
+        if (judged.decision.rules.some((r) => r.ruleId === CLOSED)) holdClosed(t, readRun(t, p.runId));
         return judged.decision;
       });
     } catch (e) {
@@ -112,6 +117,42 @@ export class StoredPolicy implements Policy {
       repliedTo = repliedTo.filter((h) => found.has(handleOf(h)));
     }
     return { p: { ...p, repliedTo }, keys: keysFor(store, send, new TextDecoder().decode(p.payload)) };
+  }
+
+  /** With what a model has read of an order, where one could answer all that asks. */
+  async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<ProposedAction> {
+    const own = await this.#sessionOrderOf(p, keys);
+    if (own !== null) return { ...p, own };
+    const order = await this.#orderOf(p, keys);
+    return order === null ? p : { ...p, order };
+  }
+
+  /** What the owner has ordered in their open app (R-703). No answer leaves the question to them. */
+  async #sessionOrderOf(p: ProposedAction, keys: SendKeys | null): Promise<SessionOrder | null> {
+    const read = this.#o.readSession();
+    if (read === null) return null;
+    const question = this.#o.store().tx((t) => this.#sessionQuestionOf(t, p, keys));
+    if (question === null) return null;
+    try {
+      return await read(question);
+    } catch (e) {
+      this.#o.log.error('policy.read_session', e, { run: p.runId, tool: p.tool });
+      return null;
+    }
+  }
+  #sessionQuestionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): SessionAsked | null {
+    const { clock, dataRoot } = this.#o;
+    const c = caseOf(t, p, clock.now(), this.#labelsOf(t, p), keys);
+    const said = provenSaid(c);
+    if (said === null || judge(c, { dataRoot, grant: undefined }).decision.answer !== 'ask') return null;
+    if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
+      return null;
+    const { id: runId, bot, space, threadId } = c.run;
+    return {
+      ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
+      ...{ tool: p.tool, operation: p.operation, people: peopleOf(c), target: p.target },
+      text: shownText(p.payload) ?? '',
+    };
   }
 
   /**
@@ -181,6 +222,7 @@ export class StoredPolicy implements Policy {
   }
 
   refusalText(d: Decision): string | null {
+    if (d.rules.some((r) => r.ruleId === CLOSED)) return CLOSED_REFUSAL;
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
@@ -228,5 +270,6 @@ function copyOf(p: ProposedAction): ProposedAction {
   delete rest.store;
   delete rest.audience;
   delete rest.order;
+  delete rest.own;
   return { ...structuredClone(rest), payload: Uint8Array.from(payload) };
 }

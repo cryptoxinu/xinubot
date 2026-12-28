@@ -63,6 +63,7 @@ export function withoutStore(d: Decision): Decision {
   const kept = { ...d };
   delete kept.store;
   delete kept.order;
+  delete kept.own;
   return kept;
 }
 

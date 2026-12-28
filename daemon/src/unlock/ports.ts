@@ -1,5 +1,6 @@
 import type { Attempt, MessageBlock, RequestWay, SessionProof } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 
 /** How the owner has set the lock of their apps. */
@@ -33,6 +34,10 @@ export interface OwnerSessions {
   settings(r: Reader): LockSettings;
   /** Whether an app of the owner is open now, on any device. */
   anyOpen(r: Reader): boolean;
+  /** Whether work that goes on alone rests now, because no app is open and the owner chose that. */
+  isPaused(r: Reader, run: Run): boolean;
+  /** The owner is told that something rested, once until they open an app. */
+  tellPaused(t: Tx, run: Pick<Run, 'space'>): void;
   /**
    * Whose order this is. It throws `bad_signature` for a proof that was not made with the key of its session, and keeps
    * that for the page "Who tried".

@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { unlockModule } from '../../src/unlock/module.ts';
-import { OpenApp, typed } from '../support/open-app.ts';
+import { OpenApp, isMine, typed } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
 
 const MINUTE = 60_000;
@@ -76,6 +76,8 @@ test('unlock.session: without use it is over, also for an app that was killed an
 
 test('unlock.session: a clock that is set back makes none longer', async (t) => {
   const { app, thread, proof, g } = await lab(t);
+  // The daemon takes no request from before its own start.
+  await g.clock.advance(180 * MINUTE);
   const a = app();
   await a.open();
   g.clock.set(-60 * MINUTE);
@@ -96,7 +98,7 @@ test('unlock.session: it outlives a restart of the daemon, and no restore', asyn
   await g.restart();
   await a.say(thread, 'after the restart');
   assert.equal(proof(), `session:${a.id}`);
-  g.host.store.tx((x) => x.prepare("UPDATE meta SET value = value + 1 WHERE key = 'epoch'").run());
+  g.host.store.bumpEpoch('restore', 2);
   assert.equal(
     g.host.store.readTx((r) => g.host.port('ownerSessions').anyOpen(r)),
     false,
@@ -134,7 +136,7 @@ test('unlock.session: a copied session, a replayed proof and changed words do no
   const mac = await add('mac');
   const stolen = randomUUID();
   await mac.call('POST', path, { ...body, clientOpId: stolen, session: a.proof(stolen, thread, blocks) });
-  assert.equal(proof(), null, 'a session is good on its own device alone');
+  assert.equal(proof(), 'closed:app', 'a session is good on its own device alone');
 });
 
 test('unlock.session: what opens one is a fresh signature of the approval key of that device', async (t) => {
@@ -149,6 +151,8 @@ test('unlock.session: what opens one is a fresh signature of the approval key of
   await assert.rejects(open(a.opened({ expiresAt: g.clock.now() })), { code: 'approval_expired' });
   await assert.rejects(open(a.opened({ sessionPub: 'AAAA' })), { code: 'invalid_argument' });
   const mac = await add('mac');
+  await assert.rejects(open(opened, mac), { code: 'policy_blocked' }, 'nobody knows yet whose it is');
+  isMine({ g }, mac);
   await assert.rejects(open(opened, mac), { code: 'bad_signature' });
   await open(opened);
   await a.end();
@@ -160,7 +164,7 @@ test('unlock.session: what opens one is a fresh signature of the approval key of
 test('unlock.session: two devices at once, and a lost one ends in the same moment', async (t) => {
   const { app, add, thread, proof, phone, g } = await lab(t);
   const mac = await add('mac');
-  await phone.call('GET', '/devices');
+  isMine({ g }, mac);
   const [a, b] = [app(), app(mac)];
   await a.open();
   await b.open();

@@ -196,7 +196,7 @@ export class StoredActionStates implements ActionStates {
 
 /** Not where they signed a card after all: then that was their yes. */
 function orderedBy(a: Action): { ordered?: { messageId: string; text: string } } {
-  const { order } = a.facts;
+  const order = a.facts.order ?? a.facts.own;
   const isTheirs = GONE_OUT.has(a.state) && !isBlanked(a) && !byOwner(a);
   return order === undefined || !isTheirs ? {} : { ordered: { messageId: order.message, text: ORDERED } };
 }

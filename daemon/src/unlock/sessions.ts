@@ -202,5 +202,5 @@ const rowOf = (row: Record<string, unknown>): SessionRow => ({
   ...{ id: String(row['id']), deviceId: String(row['device_id']), pub: String(row['pub']) },
   ...{ epoch: Number(row['epoch']), usedAt: Number(row['used_at']) },
   endedAt: row['ended_at'] === null ? null : Number(row['ended_at']),
-  why: row['why'] === null ? null : String(row['why']),
+  why: row['why'] as string | null,
 });
