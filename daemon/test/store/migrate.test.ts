@@ -310,7 +310,8 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   assert.equal(before.drafts.length, 3);
   const now = tempStore(t, { dir: s.dir });
   now.raw((db) => {
-    assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'drafts_by_act'").get());
+    const index = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'drafts_by_act'");
+    assert.ok(index.get());
     assert.deepEqual(
       rows(db, 'drafts'),
       before.drafts.map((r) => ({ ...r, step_id: null, context: '{}' })),

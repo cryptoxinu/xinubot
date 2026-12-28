@@ -52,10 +52,10 @@ test('owner.address: a word at the start of a handle stays with it', () => {
   assert.ok(isAsked(wish, [tom.handle]));
 });
 
-for (const text of [
+const keepTheEdit = [
   'Do not change the wording.',
   'Write a poem.',
   'Change the lights.',
   'Rewrite it. Wait.',
-])
-  test(`owner.keep: ${text}`, () => assert.ok(!asksForAnother(text)));
+];
+for (const text of keepTheEdit) test(`owner.keep: ${text}`, () => assert.ok(!asksForAnother(text)));
