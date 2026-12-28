@@ -23,11 +23,11 @@ func rebuild(_ step: Step) throws {
       paint(one.areas ?? [], on: context)
       let own = step.out.appending(path: "p-\(n + 1).png")
       bytes += try written(context, to: own)
-      let size = seen(page)
+      let shape = seen(page)
       let turned = (one.turn ?? 0) % 180 != 0
       var box = CGRect(
-        x: 0, y: 0, width: turned ? size.height : size.width,
-        height: turned ? size.width : size.height)
+        x: 0, y: 0, width: turned ? shape.height : shape.width,
+        height: turned ? shape.width : shape.height)
       made.beginPage(mediaBox: &box)
       made.draw(try picture(own), in: box)
       made.endPage()

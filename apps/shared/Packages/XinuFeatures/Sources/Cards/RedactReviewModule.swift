@@ -2,7 +2,6 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
-import XinuPlatform
 import XinuProtocol
 
 /// Every place that would be blacked out for good. The talk only says how many there are: "These are all" stands below
