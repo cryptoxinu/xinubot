@@ -41,9 +41,13 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     }
   }
   const separators = [...text.matchAll(/[.!?？](?:\s+|$)|(?:;|,(?!\d))\s*|\n+|\s+(?:and|und)\s+/giu)];
+  const afterPrefix = new Set(prefixes.values());
   for (const m of separators) {
     const end = m.index + m[0].length;
-    if (/^[,\n]/u.test(m[0]) && !startsField(text.slice(end))) continue;
+    if (/^[,\n]/u.test(m[0])) {
+      const following = text.slice(end).trimStart();
+      if (!startsField(following, afterPrefix.has(text.length - following.length))) continue;
+    }
     spans.push({ start: m.index, end, kind: 'stop' });
   }
   // Bind only neighbours. Another label, value or sentence starts its own answer.
@@ -54,10 +58,12 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
       span.end = Math.max(span.end, next.start);
     }
   }
-  // A comma can introduce a question about the preceding answer. A number inside that question
-  // doesn't start an answer, but a number immediately after the comma does ("2 passengers, 150 euros?").
+  // Keep cuts provisional until the sentence ends. A question can start before its first field
+  // ("Is the budget ... and ...?") or refer back across a comma ("150 euros, is that ...?").
   const cuts: RegExpExecArray[] = [];
   let subject: number | undefined;
+  let clauseStart = 0;
+  let first = 0;
   let index = 0;
   let through = 0;
   for (const m of separators) {
@@ -69,16 +75,17 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     const stop = spans[index]?.start === m.index;
     const next = spans[stop ? index + 1 : index];
     const atStart = next?.start === m.index + m[0].length;
+    const conjunction = /^\s+(?:and|und)\s+$/iu.test(m[0]);
+    const lead = spans[first];
     if (m[0].startsWith(',') && !stop && !atStart) {
-      const previous = spans[index - 1];
-      if (previous && previous.kind !== 'stop') subject ??= cuts.length;
-    } else {
-      // Keep conjunctions as cuts for statements, but let a question span "taxes and fees"
-      // or "2 nights and 3 meals". A new field always ends the preceding question's scope.
-      const conjunction = /^\s+(?:and|und)\s+$/iu.test(m[0]);
-      if (!conjunction || (atStart && next.kind === 'label')) subject = undefined;
-    }
+      if (first < index) subject ??= cuts.length;
+    } else if (conjunction && !(atStart && next.kind === 'label')) {
+      // An answer starting directly with a count or label can stand on its own before a question.
+      if (lead && first < index && text.slice(clauseStart, lead.start).trim()) subject ??= cuts.length;
+    } else subject = undefined;
     cuts.push(m);
+    first = stop ? index + 1 : index;
+    clauseStart = m.index + m[0].length;
   }
   // Keep the separators. "Not Hertz, Sixt" and "not Hertz and Sixt" give different answers.
   const parts: string[] = [];

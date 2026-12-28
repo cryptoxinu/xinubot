@@ -97,11 +97,20 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-// Commas can set off the qualifier in "or, if it's cheaper, 2". Keep punctuation inside
-// words, but stop at field separators and independent answers.
-const LINK =
-  /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?:,? (?!(?:and|und)\b)[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*)*,? $/iu;
+const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?=[, ])/iu;
 const COMMA = /^\s*,\s*$/u;
+
+/** A conjunction can join words within a qualifier. At either end it starts a separate clause. */
+function linkBetween(gap: string) {
+  const link = LINK.exec(gap);
+  if (!link) return null;
+  const qualifier = gap.slice(link[0].length);
+  const words = qualifier.split(/[ ,()]+/u).filter(Boolean);
+  const conjunction = /^(?:and|und)$/iu;
+  if (conjunction.test(words[0] ?? '') || conjunction.test(words.at(-1) ?? '')) return null;
+  if (!words.every((word) => /^[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*$/u.test(word))) return null;
+  return link;
+}
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
 function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set(), original = text) {
@@ -121,7 +130,7 @@ function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()
     const next = group?.amounts.at(-1);
     // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
     const gap = next ? original.slice(a.end, next.start).replace(/\s+/gu, ' ') : '';
-    const link = LINK.exec(gap);
+    const link = linkBetween(gap);
     if (group && link) {
       group.amounts.push(a);
       group.signed ||= a.currency !== undefined;
