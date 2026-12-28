@@ -97,13 +97,23 @@ struct ConversationChoices: Equatable {
 
   /// Under what counts now, so that no row moves away under the finger that has just changed it.
   func places(now access: Access, named words: String) -> [Place] {
-    places.filter { $0.given == access && $0.has(words) }
+    let wanted = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    let id = wanted.uppercased()
+    var matches = places.filter { place in
+      place.given == access && (place.id == id || place.titleMatches(wanted))
+    }
+    // Keep the exact room above the row limit without reordering the other matches or the edits.
+    if !id.isEmpty, let index = matches.firstIndex(where: { $0.id == id }), index > 0 {
+      let exact = matches.remove(at: index)
+      matches.insert(exact, at: 0)
+    }
+    return matches
   }
 
   func lookupID(for words: String) -> String? {
     let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
     guard incomplete, id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil,
-      !places.contains(where: { $0.has(words) })
+      !places.contains(where: { $0.id == id })
     else { return nil }
     return id
   }
@@ -121,9 +131,8 @@ struct ConversationChoices: Equatable {
 extension ConversationChoices.Place {
   fileprivate var isDirect: Bool { kind == "dm" || kind == "group_dm" }
 
-  fileprivate func has(_ words: String) -> Bool {
-    let wanted = words.trimmingCharacters(in: .whitespacesAndNewlines)
-    return wanted.isEmpty || id == wanted.uppercased()
+  fileprivate func titleMatches(_ wanted: String) -> Bool {
+    wanted.isEmpty
       || title.range(
         of: wanted, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
   }

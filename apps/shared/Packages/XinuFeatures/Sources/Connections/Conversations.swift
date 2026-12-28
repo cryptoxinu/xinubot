@@ -54,10 +54,6 @@ struct ConversationsPage: View {
           text: $words, isTyping: $isTyping, in: .page, id: "conversations.search",
           label: "Search conversations")
       }
-      ForEach(Self.order, id: \.self) { access in
-        let places = choices.places(now: access, named: words)
-        if !places.isEmpty { group(access, places) }
-      }
       if let id = choices.lookupID(for: words) {
         WordButton("Look up this ID in Slack", id: "conversations.lookup") {
           await flow.findConversation(id)
@@ -67,6 +63,10 @@ struct ConversationsPage: View {
       {
         Say(ConnectionWords.noSuchConversation, font: Letters.second)
           .accessibilityIdentifier("conversations.not_found")
+      }
+      ForEach(Self.order, id: \.self) { access in
+        let places = choices.places(now: access, named: words)
+        if !places.isEmpty { group(access, places) }
       }
     }
   }

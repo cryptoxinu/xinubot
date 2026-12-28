@@ -105,6 +105,8 @@ final class ConnectionFlow {
   var tools: ToolChoices?
   /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
   var conversations: ConversationChoices?
+  /// Back and a second tap can open the same account before the first answer arrives.
+  @ObservationIgnored private var conversationVisit = 0
   var notes: NotesChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
@@ -343,29 +345,39 @@ final class ConnectionFlow {
     guard let id else { return }
     conversations = nil
     show(.conversations)
+    let visit = conversationVisit
     do {
       let found = try await host.connections(choicesOf: id, conversation: nil)
-      guard page == .conversations else { return }
-      conversations = ConversationChoices(found.choices ?? [], incomplete: found.choicesIncomplete == true)
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      conversations = ConversationChoices(
+        found.choices ?? [], incomplete: found.choicesIncomplete == true)
     } catch is CancellationError {} catch {
+      guard isCurrentConversationVisit(visit, account: id) else { return }
       await model.load()
-      if page == .conversations { missing = Words.problem(error) }
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
     }
   }
 
   func findConversation(_ words: String) async {
-    guard let id, page == .conversations else { return }
+    guard let id, page == .conversations, conversations != nil else { return }
+    let visit = conversationVisit
     do {
       let found = try await host.connections(choicesOf: id, conversation: words)
-      guard page == .conversations, self.id == id else { return }
+      guard isCurrentConversationVisit(visit, account: id) else { return }
       let places = ConversationChoices(found.choices ?? []).places
       for place in places where conversations?.places.contains(where: { $0.id == place.id }) == false {
         conversations?.places.append(place)
       }
       missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
     } catch is CancellationError {} catch {
-      if page == .conversations { missing = Words.problem(error) }
+      guard isCurrentConversationVisit(visit, account: id) else { return }
+      missing = Words.problem(error)
     }
+  }
+
+  private func isCurrentConversationVisit(_ visit: Int, account: AccountId) -> Bool {
+    page == .conversations && id == account && conversationVisit == visit && !isDone
   }
 
   func signConversations() async {
@@ -528,6 +540,7 @@ final class ConnectionFlow {
   }
 
   func show(_ page: Page) {
+    if page == .conversations { conversationVisit += 1 }
     (missing, found) = (nil, nil)
     self.page = page
   }
