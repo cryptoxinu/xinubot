@@ -15,7 +15,7 @@ import type { Draft, DraftContext } from './types.ts';
  */
 
 /** So many words in a row, one of them no ordinary one, are the words of a sample and no turn of phrase. */
-const SAME_WORDS = 4;
+const SAME_WORDS = 5;
 /** A clause of a sample that is as short as this is found where the message has all of it. */
 const SHORT_CLAUSE = 2;
 const CLAUSE_ENDS = /[.!?;:,()\n]+|\s[-\u2013\u2014]+\s/u;
@@ -58,14 +58,16 @@ export function hasOfSamples(m: { text: string; subject?: string }, s: Shown): b
   if (small === null || texts.some((t) => OTHER_SCRIPT.test(t))) return true;
 
   const [known, before] = [statedIn(s.said), statedIn(s.samples)];
-  const isFigure = texts
-    .flatMap(specificsOf)
+  const figures = texts.flatMap(specificsOf);
+  const isFigure = figures
     // "One" is said of anything.
     .filter((f) => !/^one$/i.test(f.text) && !f.keys.some((k) => known.has(k)))
     .some((f) => [...statedIn([f.text])].some((k) => before.has(k)));
   if (isFigure) return true;
 
-  const said = new Set([...s.said, ...s.names].flatMap(wordsIn));
+  // A date in the request can have another form in the text, for instance March 3 in place of an ISO date.
+  const dates = figures.filter((f) => f.kind === 'date' && f.keys.some((k) => known.has(k)));
+  const said = new Set([...s.said, ...s.names, ...dates.map((f) => f.text)].flatMap(wordsIn));
   const isTelling = (w: string): boolean =>
     !said.has(w) && !small.has(w) && !SMALL_WORDS.has(w) && !ORDINARY.has(w) && !NO_NAME.has(w);
   const inSamples = new Set(s.samples.flatMap(wordsIn));
