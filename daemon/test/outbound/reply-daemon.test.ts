@@ -13,6 +13,7 @@ import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
 import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
+import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
