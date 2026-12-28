@@ -4,8 +4,8 @@ import type { Tx } from '../store/index.ts';
 import { LOCK } from '../unlock/open.ts';
 import { type Case, handleOf } from './case.ts';
 import { sessionKeyOf } from './session-key.ts';
-import { type Asking, deletes, peopleOf } from './session-order.ts';
-import type { SessionOrder, StandingAct } from './types.ts';
+import { type Asking, deletes, peopleOf } from './owner-order.ts';
+import type { OwnOrder, StandingAct } from './types.ts';
 
 // R-703, R-707: "Every Friday mail Mira the report", said in the open app, is the order for each Friday. The routine gets a
 // right to exactly that: this act, by this account, to these people, under the very plan that was made then. It hangs on
@@ -68,7 +68,7 @@ export const standingOf = (r: Reader, { bot, automation }: Routine): StandingAct
     }));
 
 /** The order behind this very act of a routine, given when the routine was made. Null: there is none. */
-export function standingOrderOf(c: Case, asking: readonly Asking[]): SessionOrder | null {
+export function standingOrderOf(c: Case, asking: readonly Asking[]): OwnOrder | null {
   const { t, run, a } = c;
   if (!LOCK.open || run.attended || run.mandate !== undefined || c.isLeftBehind || deletes(asking))
     return null;
@@ -82,7 +82,7 @@ export function standingOrderOf(c: Case, asking: readonly Asking[]): SessionOrde
     )
     .get([root.bot, root.automation, a.tool, a.operation, a.account, people]);
   if (row === undefined || (c.sends && isSentHere(c, people))) return null;
-  return { message: String(row['message_id']), act: '', receivers: [], time: 'now' };
+  return { message: String(row['message_id']), receivers: [] };
 }
 
 /** Once in each run, so that a page which the routine reads cannot make it write ten times. */

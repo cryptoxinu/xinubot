@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { setClosedHold } from '../../src/policy/closed-app.ts';
-import type { SessionAsked } from '../../src/policy/session-reader.ts';
+import type { OwnerAsked, OwnerRead } from '../../src/policy/owner-reader.ts';
 import { endStanding, giveStanding, standingOf } from '../../src/policy/standing-order.ts';
-import type { ProposedAction, SessionOrder, StandingAct } from '../../src/policy/types.ts';
+import type { ProposedAction, StandingAct } from '../../src/policy/types.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, send } from '../fakes/fixture-tools.ts';
 import { TAINTED, policyStart } from '../support/policy-start.ts';
@@ -17,14 +17,12 @@ const OPEN = 'session:ses_of_the_phone';
 const WORDS = 'Collect the offers, then send Mira the summary and make a ticket for it';
 
 async function lab(t: TestContext, keeper: () => void = () => undefined) {
-  const model = { asked: 0, isDown: false, act: '', receivers: ['Mira'] };
+  const model = { asked: 0, isDown: false, receivers: ['Mira'] };
   const p = await policyStart(t, {
-    readSession(q: SessionAsked): Promise<SessionOrder | null> {
+    readOwner(q: OwnerAsked): Promise<OwnerRead> {
       model.asked += 1;
       if (model.isDown) return Promise.reject(new Error('no model answers'));
-      const message = q.said.at(-1)?.id ?? '';
-      const act = model.act !== '' ? model.act : q.people.length > 0 ? 'send' : 'make';
-      return Promise.resolve({ message, act, receivers: model.receivers, time: 'now' });
+      return Promise.resolve({ message: q.said.at(-1)?.id ?? '', receivers: model.receivers });
     },
     wire() {
       setClosedHold(keeper);
@@ -111,8 +109,7 @@ test('policy.lasts: after a word from a closed app, what the owner orders is don
 });
 
 test('policy.routine: a routine does each time what the owner ordered with it, and nothing else', async (t) => {
-  const { p, model, to } = await lab(t);
-  model.act = 'mail';
+  const { p, to } = await lab(t);
   const acts: StandingAct[] = [
     { tool: 'fixture_send', operation: 'send', account: p.mail, people: ['mira@example.com'] },
   ];
@@ -154,7 +151,7 @@ test('policy.routine: a routine does each time what the owner ordered with it, a
       x.prepare(
         "UPDATE runs SET source = 'automation', attended = 0, automation = 'friday' WHERE id = ?",
       ).run([w.run.id]);
-      x.prepare('DELETE FROM messages WHERE run_id = ?').run([w.run.id]);
+      x.prepare('UPDATE messages SET run_id = NULL WHERE run_id = ?').run([w.run.id]);
     });
     return w;
   };

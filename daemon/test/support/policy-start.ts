@@ -29,7 +29,7 @@ import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { ReadOrder } from '../../src/policy/order-reader.ts';
-import type { ReadSession } from '../../src/policy/session-reader.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -219,7 +219,7 @@ export async function policyStart(
     /** Plays the model that reads an order of the owner. */
     readOrder?: ReadOrder;
     /** The same for what they order in their open app. */
-    readSession?: ReadSession;
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -292,7 +292,7 @@ export async function policyStart(
         module: policyModule({
           dir: f.dir,
           ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
-          ...(o.readSession === undefined ? {} : { readSession: o.readSession }),
+          ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
         }),
         whenPaused: true,
       },

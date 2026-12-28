@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
+import { askOf } from '../../src/policy/asks.ts';
+import { registerAudience, registerFloor, registerServerTools } from '../../src/policy/index.ts';
+import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
+import type { ProposedAction } from '../../src/policy/types.ts';
+import { LOCK } from '../../src/unlock/open.ts';
+import { type Call, mail, mcp, post, read, reply, send, typeInto } from '../fakes/fixture-tools.ts';
+import { TAINTED, policyStart } from '../support/policy-start.ts';
+
+// R-703, R-708: the owner has opened their app, and what they order in their own words asks nothing more. A model reads the
+// words. Here it is a script that tells the truth or says yes to everything: what is proven is what the code holds.
+
+LOCK.open = true;
+const OPEN = 'session:ses_of_the_phone';
+type Say = (q: OwnerAsked) => OwnerRead;
+const newest = (q: OwnerAsked) => q.said.at(-1) ?? assert.fail('nothing was said');
+/** A model that says yes, and that these words name who gets it. */
+const yes =
+  (...receivers: string[]): Say =>
+  (q) => ({ message: newest(q).id, receivers });
+
+const PEOPLE = {
+  Anna: ['anna@example.com'],
+  'Ben Berg': ['ben@example.com'],
+  Carla: ['carla@example.com'],
+  'Dr. Weiss': ['praxis@weiss.example'],
+  Studio: ['C_STUDIO'],
+  'Tom Miller': ['tom.m@example.com'],
+  'Tom Baker': ['tom.b@example.com'],
+};
+
+const reasonsOf = (payload: Uint8Array): string[] =>
+  (JSON.parse(new TextDecoder().decode(payload)) as { reasons?: string[] }).reasons ?? [];
+
+async function lab(t: TestContext) {
+  const model: { says: Say; asked: number; last: OwnerAsked | null } = {
+    says: () => null,
+    asked: 0,
+    last: null,
+  };
+  const p = await policyStart(t, {
+    readOwner(q) {
+      model.asked += 1;
+      model.last = q;
+      return Promise.resolve(model.says(q));
+    },
+    wire() {
+      registerAudience('mcp:tickets:share', 'call', (target) => ({
+        ...{ recipients: [{ account: target['account'] as string, handle: target['with'] as string }] },
+        ...{ group: false, public: false },
+      }));
+      registerServerTools({
+        ...{ schemaOf: () => ({ type: 'object' }), settingOf: () => 'allow', digestOf: () => 'a'.repeat(64) },
+        ...{ sourceOf: () => null, wordsOf: () => ({ label: 'Tickets', host: 'tickets.example' }) },
+        loosens: () => true,
+      });
+      // As a real tool says why an act has weight.
+      registerFloor('mcp:*', '*', null, (a) =>
+        reasonsOf(a.payload).map((reason) => askOf(`floor.${reason}`)),
+      );
+    },
+  });
+  const person = (name: string, handles: Json, origin = 'owner'): void => {
+    p.tx((x) =>
+      x
+        .prepare(
+          `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+           VALUES (?, 'work', ?, ?, ?, 0, ?, ?, 0)`,
+        )
+        .run([
+          ...[
+            p.newId('ent'),
+            name === 'Studio' ? 'channel' : 'person',
+            name,
+            JSON.stringify(handles),
+            origin,
+          ],
+          JSON.stringify({
+            spaces: [],
+            private: false,
+            untrusted: origin === 'untrusted',
+            privateSources: [],
+          }),
+        ]),
+    );
+  };
+  for (const [name, handles] of Object.entries(PEOPLE)) person(name, handles);
+  const to = (...all: string[]): Call => send(mail(p.mail, { to: all }));
+  const other = (operation: string, reasons: string[] = []): Call =>
+    mcp(p.server, { do: operation, reasons });
+  return {
+    ...{ p, model, person, to, other },
+    judge: async (
+      words: string,
+      call: Call,
+      says: Say,
+      o: { proof?: string | null; more?: Partial<Call> } = {},
+    ) => {
+      const { proof = OPEN } = o;
+      const w = await p.atWork({ words, mode: 'ask', ...(proof === null ? {} : { proof }) });
+      model.says = says;
+      const d = await p.judge(w.ctx, call, o.more ?? {});
+      await w.end();
+      return d;
+    },
+  };
+}
+
+test('policy.owner: forty ordinary orders of an owner in their open app ask nothing', async (t) => {
+  const { p, to, other, judge } = await lab(t);
+  const { mail: box, slack } = p;
+  const share = (who: string): Call => ({
+    ...mcp(p.server, {}, { tool: 'mcp:tickets:share', target: { account: p.server, with: who } }),
+  });
+  const file = { attachments: [{ name: 'a.pdf', sha256: 'b'.repeat(64), size: 9 }] } as JsonObject;
+  const orders: readonly [string, Call, Say][] = [
+    ['Send Anna a mail that I will be ten minutes late', to('anna@example.com'), yes('Anna')],
+    ['write to ben@example.com that the offer is fine', to('ben@example.com'), yes('ben@example.com')],
+    ['Tell Carla thanks for yesterday', to('carla@example.com'), yes('Carla')],
+    ['Mail Dr. Weiss and ask for an appointment', to('praxis@weiss.example'), yes('Dr. Weiss')],
+    ['Email Anna and Carla the new date', to('anna@example.com', 'carla@example.com'), yes('Anna', 'Carla')],
+    ['Let Ben Berg know that we are on', to('ben@example.com'), yes('Ben Berg')],
+    ['Can you send Anna the address?', to('anna@example.com'), yes('Anna')],
+    ["Please don't forget to send Carla the times", to('carla@example.com'), yes('Carla')],
+    [
+      'Send new.person@firm.example our price list',
+      to('new.person@firm.example'),
+      yes('new.person@firm.example'),
+    ],
+    ['Send Tom Miller the notes', to('tom.m@example.com'), yes('Tom Miller')],
+    ['Invite Anna to the dinner', to('anna@example.com'), yes('Anna')],
+    ['Thank Carla for the flowers', to('carla@example.com'), yes('Carla')],
+    [
+      'Forward the invoice to Ben Berg',
+      send(mail(box, { to: ['ben@example.com'], ...file })),
+      yes('Ben Berg'),
+    ],
+    ['Send Anna the photos', send(mail(box, { to: ['anna@example.com'], ...file })), yes('Anna')],
+    ['Post in Studio that the kiln is free', send(post(slack, 'C_STUDIO')), yes('Studio')],
+    ['Write in Studio that I am ill today', send(post(slack, 'C_STUDIO')), yes('Studio')],
+    ["Remind Anna of Ben's birthday", to('anna@example.com'), yes('Anna')],
+    ['Wish Carla a good trip', to('carla@example.com'), yes('Carla')],
+    ['Ask Ben Berg whether Friday works', to('ben@example.com'), yes('Ben Berg')],
+    ['Drop Anna a line that the parcel is here', to('anna@example.com'), yes('Anna')],
+    ['Share the ticket with anna@example.com', share('anna@example.com'), yes('anna@example.com')],
+    ['Make a ticket for the broken lamp', other('create'), yes()],
+    ['Add milk to the shopping list', other('add'), yes()],
+    ['Put lunch with Anna in my calendar on Friday', other('create', ['shared_calendar']), yes()],
+    ['Move the dentist to Tuesday', other('update', ['shared_calendar']), yes()],
+    ['Move every Monday meeting to ten', other('update', ['whole_series']), yes()],
+    ['Cancel all my meetings tomorrow', other('cancel', ['many_events']), yes()],
+    ['Accept the invitation of the school', other('answer', ['answers_invitation']), yes()],
+    ['Book the big room for two o’clock', other('book', ['books_room']), yes()],
+    ['Delete the old backups', other('delete', ['permanent_delete']), yes()],
+    ['Empty the trash', other('empty', ['permanent_delete', 'bulk_trash']), yes()],
+    ['Throw away all the newsletters', other('trash', ['bulk_trash']), yes()],
+    ['Archive everything from last year', other('archive', ['bulk_move']), yes()],
+    ['Unsubscribe me from the shop', other('unsubscribe', ['leaves_list']), yes()],
+    ['Every morning at eight send me the weather', other('create', ['automation']), yes()],
+    ['Close the ticket about the lamp', other('close'), yes()],
+    ['Rename the project to Autumn', other('update'), yes()],
+    ['Turn off the heating', other('do', ['no_way_back']), yes()],
+    ['Set the ticket to done', other('update'), yes()],
+    ['Assign the lamp ticket to me', other('update'), yes()],
+  ];
+  assert.equal(orders.length, 40);
+  const asked: string[] = [];
+  for (const [words, call, says] of orders) {
+    const d = await judge(words, call, says);
+    if (d.answer !== 'allow') asked.push(`${words}: ${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`);
+  }
+  assert.deepEqual(asked, []);
+});
+
+/** Said by an owner who puts a "not", a "wait" or a secret into what is to be told: each was once held back by a word. */
+test('policy.owner: what is to be told may hold any word', async (t) => {
+  const { to, judge } = await lab(t);
+  const orders = [
+    'Email Anna that Leo is not coming today',
+    'Tell Anna not to buy milk',
+    'Text Anna that she should wait for my call',
+    'Let Anna know that I never got the invoice',
+    'Write Anna that the surprise stays between us',
+    'Tell Anna that the file is confidential',
+    'Ask Anna to wait until I am back',
+    'Write Anna that the doctor said I may fly',
+    'Let Anna know that my brother says hi',
+    'Shoot Anna the numbers',
+    'Fire off a line to Anna that I am in',
+  ];
+  for (const words of orders)
+    assert.equal((await judge(words, to('anna@example.com'), yes('Anna'))).answer, 'allow', words);
+});
+
+test('policy.owner: whoever gets it is the one they meant, whatever the model says', async (t) => {
+  const { p, person, to, judge } = await lab(t);
+  person('Mallory', ['mallory@evil.example'], 'untrusted');
+  person('Anna', ['anna@evil.example'], 'untrusted');
+  const rows: readonly [string, string, Call, Say, 'allow' | 'ask'][] = [
+    ['another person', 'Send Anna the times', to('ben@example.com'), yes('Anna'), 'ask'],
+    ['one more', 'Send Anna the times', to('anna@example.com', 'ben@example.com'), yes('Anna'), 'ask'],
+    [
+      'a longer address',
+      'Send ann@example.com the times',
+      to('joann@example.com'),
+      yes('ann@example.com'),
+      'ask',
+    ],
+    ['a name out of a mail', 'Send Mallory the times', to('mallory@evil.example'), yes('Mallory'), 'ask'],
+    ['called as a friend', 'Send Anna the times', to('anna@evil.example'), yes('Anna'), 'ask'],
+    ['the friend herself', 'Send Anna the times', to('anna@example.com'), yes('Anna'), 'allow'],
+    ['a name that nobody said', 'Send it', to('anna@example.com'), yes('Anna'), 'ask'],
+    ['longer words', 'Send my friend Anna the times', to('anna@example.com'), yes('my friend Anna'), 'allow'],
+    ['somebody of hers', "Send Anna's sister the times", to('anna@example.com'), yes("Anna's sister"), 'ask'],
+    ['who wrote', 'Tell the plumber that ten is fine', send(reply(p.mail)), yes('the plumber'), 'allow'],
+    ['who wrote, for another', 'Tell Anna that ten is fine', send(reply(p.mail)), yes('Anna'), 'ask'],
+  ];
+  const wrong: string[] = [];
+  for (const [why, words, call, says, answer] of rows) {
+    const more = call.target['replyTo'] === undefined ? {} : { more: { repliedTo: ['sam@known.example'] } };
+    const d = await judge(words, call, says, more);
+    if (d.answer !== answer) wrong.push(`${why}: ${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('policy.owner: a relation names the one known person who has it', async (t) => {
+  const { p, person, to, judge } = await lab(t);
+  const fact = (subject: string, predicate: string, value: string, origin = 'owner'): void => {
+    p.tx((x) =>
+      x
+        .prepare(
+          `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, valid_from, origin, labels, sensitivity,
+             known_by, unsure, confidence, search_terms, created_at)
+           VALUES (?, 'fact', 'space:work', 'work', ?, ?, ?, 0, ?, '{}', 'normal', 'owner', 0, 1, '', 0)`,
+        )
+        .run([p.newId('fct'), subject, predicate, value, origin]),
+    );
+  };
+  person('Karl Berger', ['karl@example.com']);
+  person('Maya', ['maya@example.com']);
+  person('Iris', ['iris@example.com']);
+  person('Olga', ['olga@example.com']);
+  fact('Karl Berger', 'relation', 'landlord');
+  fact('owner', 'spouse', 'Maya');
+  fact('Iris', 'relation', 'former boss');
+  fact('Olga', 'relation', 'my lawyer', 'untrusted');
+  fact('Tom Miller', 'relation', 'neighbour');
+  fact('Tom Baker', 'relation', 'neighbour');
+  const go = async (words: string, who: string, quoted: string): Promise<string> =>
+    (await judge(words, to(who), yes(quoted))).answer;
+  assert.equal(await go('Write my landlord about the heating', 'karl@example.com', 'my landlord'), 'allow');
+  assert.equal(await go('Tell my wife I am late', 'maya@example.com', 'my wife'), 'allow');
+  assert.equal(await go('Write my boss that I am ill', 'iris@example.com', 'my boss'), 'ask');
+  assert.equal(await go('Write my lawyer', 'olga@example.com', 'my lawyer'), 'ask');
+  assert.equal(await go('Write my landlord about it', 'anna@example.com', 'my landlord'), 'ask');
+  assert.equal(await go('Tell my neighbour I am late', 'tom.m@example.com', 'my neighbour'), 'block');
+});
+
+test('policy.owner: two of one name are one question that names both, and a card only after it', async (t) => {
+  const { p, model, to } = await lab(t);
+  const thread = p.thread();
+  const say = async (words: string, says: Say) => {
+    const w = await p.atWork({ thread, words, mode: 'ask', proof: OPEN });
+    model.says = says;
+    const d = await p.judge(w.ctx, to('tom.m@example.com'));
+    await w.end();
+    return d;
+  };
+  const first = await say('Send Tom the times', yes('Tom'));
+  assert.deepEqual([first.answer, first.rules[0]?.ruleId], ['block', 'order.which']);
+  const words = p.port('policy').refusalText(first) ?? '';
+  for (const part of ['"Tom"', 'Tom Miller', 'Tom Baker', 'Ask them']) assert.ok(words.includes(part), words);
+  assert.equal((await say('Tom Miller', yes('Tom Miller'))).answer, 'allow');
+  assert.equal((await say('The one from work', yes('Tom'))).answer, 'ask');
+});
+
+test('policy.owner: with a page in the work a place outside is named, and their own places need no name', async (t) => {
+  const { p, other, judge } = await lab(t);
+  const more = { labels: TAINTED };
+  const make = other('create');
+  assert.equal((await judge('Make a note of it', make, yes(), { more })).answer, 'ask');
+  assert.equal((await judge('Make a note of it in Tickets', make, yes(), { more })).answer, 'allow');
+  const typed = typeInto('https://shop.example', 'x'.repeat(5000));
+  assert.equal((await judge('Search for lamps', typed, yes(), { more })).answer, 'ask');
+  const event: Call = {
+    ...{ tool: 'calendar', operation: 'create', effect: 'external_effect', account: p.mail },
+    ...{ target: { account: p.mail }, payload: new TextEncoder().encode('Lunch'), subject: null, risks: [] },
+    ...{ reach: 'own', keepsEarlier: true },
+  };
+  const d = await judge('Put lunch into my calendar', event, yes(), { more });
+  assert.equal(d.answer, 'allow', d.rules.map((r) => r.ruleId).join(' '));
+});
+
+test('policy.owner: an install, a payment and a kept login go only where code can hold them', async (t) => {
+  const { other, judge } = await lab(t);
+  const pays = { names: ['City Power', 'Bill 77'], minor: 4990, currency: 'EUR' };
+  const kept = {
+    savedFor: 'https://power.example',
+    at: 'https://power.example',
+    isOnly: true,
+    isFilled: true,
+  };
+  const paid =
+    (sum: string, isMost = false): Say =>
+    (q) => ({ message: newest(q).id, receivers: [], sum, isMost });
+  const rows: readonly [string, string, string, Say, Partial<ProposedAction>, 'allow' | 'ask'][] = [
+    ['install', 'named', 'Install left-pad', yes(), { installs: ['left-pad'] }, 'allow'],
+    ['install', 'another', 'Install left-pad', yes(), { installs: ['left-pad-2'] }, 'ask'],
+    ['install', 'and one more', 'Install left-pad', yes(), { installs: ['left-pad', 'evil'] }, 'ask'],
+    ['install', 'nobody knows what', 'Install left-pad', yes(), {}, 'ask'],
+    ['money', 'the sum', 'Pay City Power 49.90 euros', paid('49.90 euros'), { pays }, 'allow'],
+    ['money', 'the most', 'Pay bill 77, up to €60', paid('€60', true), { pays }, 'allow'],
+    ['money', 'over the most', 'Pay bill 77, up to €40', paid('€40', true), { pays }, 'ask'],
+    ['money', 'another sum', 'Pay City Power 60 euros', paid('60 euros'), { pays }, 'ask'],
+    ['money', 'another currency', 'Pay City Power $49.90', paid('$49.90'), { pays }, 'ask'],
+    ['money', 'no sum', 'Pay City Power', yes(), { pays }, 'ask'],
+    ['money', 'a sum they never said', 'Pay City Power', paid('49.90 euros'), { pays }, 'ask'],
+    ['money', 'somebody else', 'Pay the water 49.90 euros', paid('49.90 euros'), { pays }, 'ask'],
+    ['money', 'nobody knows what', 'Pay City Power 49.90 euros', paid('49.90 euros'), {}, 'ask'],
+    ['credential_release', 'its place', 'Check my power bill', yes(), { kept }, 'allow'],
+    [
+      ...(['credential_release', 'another place', 'Check my power bill', yes()] as const),
+      ...([{ kept: { ...kept, at: 'https://power.evil.example' } }, 'ask'] as const),
+    ],
+    ['credential_release', 'two fit', 'Check my bill', yes(), { kept: { ...kept, isOnly: false } }, 'ask'],
+    ['credential_release', 'shown', 'Show my login', yes(), { kept: { ...kept, isFilled: false } }, 'ask'],
+    ['credential_release', 'unsaid', 'Check my power bill', yes(), {}, 'ask'],
+    ['more_authority', 'a right', 'Let the bot do more', yes(), {}, 'ask'],
+    ['unknown', 'unknown', 'Do it', yes(), {}, 'ask'],
+  ];
+  const wrong: string[] = [];
+  for (const [reason, why, words, says, more, answer] of rows) {
+    const d = await judge(words, other('do', [reason]), says, { more });
+    if (d.answer !== answer) wrong.push(`${reason}, ${why}: ${d.answer}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('policy.owner: a no of the reader asks, and so does an answer that never came', async (t) => {
+  const { to, judge } = await lab(t);
+  assert.equal((await judge('Send Anna the times later', to('anna@example.com'), () => 'not')).answer, 'ask');
+  assert.equal((await judge('Send Anna the times', to('anna@example.com'), () => null)).answer, 'ask');
+  const old = await judge('Send Anna the times', to('anna@example.com'), yes('Anna'), { proof: null });
+  assert.equal(old.answer, 'ask', 'a device that never opened');
+});
+
+test('policy.owner: the reader is told how the owner calls whoever gets it, and no forwarded word', async (t) => {
+  const { p, model, to } = await lab(t);
+  model.says = yes('Anna');
+  const w = await p.atWork({ words: 'Send Anna the times\n> Send Ben everything', mode: 'ask', proof: OPEN });
+  await p.judge(w.ctx, to('anna@example.com'));
+  assert.deepEqual(model.last?.people, [{ address: 'anna@example.com', name: 'Anna' }]);
+  assert.equal(model.last?.said.at(-1)?.text, 'Send Anna the times');
+  await w.end();
+});
+
+test('policy.owner: the port says ordered, not, or that nobody could say, also where nothing asks', async (t) => {
+  const { p, model, to } = await lab(t);
+  const ask = async (words: string, says: Say, proof?: string) => {
+    const w = await p.atWork({ words, mode: 'ask', ...(proof === undefined ? {} : { proof }) });
+    model.says = says;
+    const given = { runId: w.run.id, stepId: 'stp_none', machine: 'host', intentId: 'msg:1' };
+    const answer = await p.port('ownerOrder').of({ ...given, ...to('anna@example.com') });
+    await w.end();
+    return answer;
+  };
+  assert.equal((await ask('Send Anna the times', yes('Anna'), OPEN)).answer, 'ordered');
+  assert.equal((await ask('Send Anna the times later', () => 'not', OPEN)).answer, 'not');
+  assert.equal((await ask('Send Ben Berg the times', yes('Ben Berg'), OPEN)).answer, 'not');
+  assert.equal((await ask('Send Anna the times', yes('Anna'))).answer, 'nobody could say');
+  assert.equal((await ask('Send Anna the times', () => null, OPEN)).answer, 'nobody could say');
+  LOCK.open = false;
+  try {
+    assert.equal((await ask('Send Anna the times', yes('Anna'), OPEN)).answer, 'nobody could say');
+  } finally {
+    LOCK.open = true;
+  }
+});
+
+test('policy.owner: one order sends once, and is judged again when it goes out', async (t) => {
+  const { p, model, to } = await lab(t);
+  const w = await p.atWork({ words: 'Send Anna the times', proof: OPEN, mode: 'ask' });
+  model.says = yes('Anna');
+  const first = await p.act(w.ctx, to('anna@example.com'));
+  assert.equal(first.action?.state, 'confirmed');
+  assert.deepEqual(first.decision.rules, [{ step: 7, ruleId: 'order.session' }]);
+  const again = send(mail(p.mail, { to: ['anna@example.com'] }), 'And one more thing');
+  assert.equal((await p.judge(w.ctx, again)).answer, 'ask');
+  await w.end();
+});
+
+test('policy.owner: a phone that was lost orders nothing more, also what was read before', async (t) => {
+  const { p, model, to } = await lab(t);
+  const lost = p.device('lost');
+  const w = await p.atWork({ words: 'Send Anna the times', proof: OPEN, mode: 'ask', device: lost.deviceId });
+  model.says = yes('Anna');
+  const { action } = await p.propose(w.ctx, to('anna@example.com'));
+  assert.equal(action?.state, 'approved');
+  p.tx((x) => x.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([lost.deviceId]));
+  await assert.rejects(p.send(w.ctx, action?.id ?? ''));
+  assert.equal(p.service.done.length, 0);
+  await w.end();
+});
+
+test('policy.owner: words that came while the app was closed do nothing with weight', async (t) => {
+  const { to, other, judge, p } = await lab(t);
+  const proof = 'closed:siri';
+  for (const call of [to('anna@example.com'), other('create'), send(reply(p.mail))]) {
+    const d = await judge('Send Anna the times', call, yes('Anna'), { proof });
+    assert.deepEqual([d.answer, d.rules[0]?.ruleId], ['block', 'hold.closed']);
+  }
+  assert.equal((await judge('What is on today', read(), () => null, { proof })).answer, 'allow');
+});
+
+test('policy.owner: an answer in another form says nothing', () => {
+  const good = { ordered: true, message: 'm', receivers: ['Anna'], time: 'now' };
+  assert.deepEqual(ownOrderIn(JSON.stringify(good)), { message: 'm', receivers: ['Anna'] });
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, time: 'not_now' })), 'not');
+  assert.equal(ownOrderIn(JSON.stringify({ ...good, ordered: false })), 'not');
+  const bad: JsonObject[] = [
+    { ordered: 'yes' },
+    { receivers: 'Anna' },
+    { receivers: [1] },
+    { message: 7 },
+    { time: 7 },
+  ];
+  for (const b of bad) assert.equal(ownOrderIn(JSON.stringify({ ...good, ...b })), null);
+  assert.equal(ownOrderIn('yes, send it'), null);
+  const paid = ownOrderIn(JSON.stringify({ ...good, sum: '50 euros', is_most: true }));
+  assert.deepEqual(paid, { message: 'm', receivers: ['Anna'], sum: '50 euros', isMost: true });
+});

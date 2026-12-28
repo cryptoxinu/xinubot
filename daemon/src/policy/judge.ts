@@ -17,11 +17,11 @@ import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
-import { isAnswered, mayBeSessionOrder, peopleOf, sessionOrderOf } from './session-order.ts';
+import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
-import type { Decision, SessionOrder } from './types.ts';
+import type { Decision, OwnOrder } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
 export const MAX_SHOWN_BYTES = 64 * 1024;
@@ -57,10 +57,11 @@ export function judge(
 ): Judged {
   const judged = judgeAlone(c, o);
   const asking = judged.log.filter((l) => l.answer === 'ask');
-  if (judged.decision.answer !== 'ask' || !mayBeSessionOrder(c) || !asking.every(isAnswered)) return judged;
+  if (judged.decision.answer !== 'ask' || !mayGoByOrder(c)) return judged;
+  if (!asking.every((x) => isAnswered(c, x))) return judged;
+  const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  const own = sessionOrderOf(c, asking);
-  if (own !== null) return asOrdered(c, judged, own);
+  if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
   const standing = standingOrderOf(c, asking);
   return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
 }
@@ -69,7 +70,7 @@ export function judge(
 function asOrdered(
   c: Case,
   judged: Judged,
-  own: SessionOrder | null,
+  own: OwnOrder | null,
   ruleId: 'order.session' | 'order.routine' = 'order.session',
 ): Judged {
   const { store, audience } = judged.decision;

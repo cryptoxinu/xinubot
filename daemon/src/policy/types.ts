@@ -107,19 +107,40 @@ export interface OrderRead {
 }
 
 /**
- * What a model has read out of the owner's words in an open app about one act (R-703). It allows nothing by itself: code
- * holds it against the words and the act each time that it judges (`session-order.ts`).
+ * What a model has read out of the owner's words in an open app about one act (R-703, R-708). It allows nothing by itself:
+ * code holds it against the words and the act each time that it judges (`owner-order.ts`).
  */
-export interface SessionOrder {
+export interface OwnOrder {
   /** The id of the message that orders it. */
   message: string;
-  /** The word that says what to do. */
-  act: string;
   /** The owner's words for each who gets it. */
   receivers: string[];
-  time: 'now' | 'not_now';
+  /** Of a payment: the owner's words with the sum, and whether it is the most that it may be. */
+  sum?: string;
+  isMost?: boolean;
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+}
+
+/** The use of a login, a card or a code that is kept, stated by the code that holds the item and never by a model (R-708). */
+export interface KeptUse {
+  /** The site it is saved for, and the site at which it would be used, both as `https://name`. */
+  savedFor: string;
+  at: string;
+  /** No other kept item fits there, or the owner has chosen this one for that site before. */
+  isOnly: boolean;
+  /** It is filled in there and nobody is shown or handed the secret. */
+  isFilled: boolean;
+}
+
+/** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
+export interface Payment {
+  /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
+  names: string[];
+  /** Everything together, in the smallest unit of the currency. */
+  minor: number;
+  /** ISO 4217. */
+  currency: string;
 }
 
 /** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
@@ -157,7 +178,11 @@ export interface StoredFacts extends EffectFacts {
   /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
   order?: OrderRead;
   /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
-  own?: SessionOrder;
+  own?: OwnOrder;
+  kept?: KeptUse;
+  pays?: Payment;
+  /** The whole names of what it installs, where code knows all of them. */
+  installs?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
@@ -216,7 +241,30 @@ export interface Decision {
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
-  own?: SessionOrder;
+  own?: OwnOrder;
+  /** Two people whom the owner knows fit what they said. They are asked which one in the chat, and on no card. */
+  which?: Which;
+}
+
+/** The owner's words for somebody, and everybody whom they can mean. */
+export interface Which {
+  said: string;
+  people: { name: string; handles: string[] }[];
+}
+/**
+ * Whether the owner has ordered an act in their own proved words (R-708).
+ * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
+ * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ */
+export type OrderAnswer =
+  { answer: 'ordered'; message: string } | { answer: 'not'; which?: Which } | { answer: 'nobody could say' };
+/** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
+export interface OwnerOrder {
+  /**
+   * `act`: as for `Policy.evaluate`; a send has its `intentId`. Never inside a transaction, as a model may be asked, once for each
+   * message and kind of act.
+   */
+  of(act: ProposedAction): Promise<OrderAnswer>;
 }
 
 export type ApprovalOutcome =
@@ -302,6 +350,9 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.bare === undefined ? {} : { bare: p.bare }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
     ...(p.standing === undefined ? {} : { standing: p.standing }),
+    ...(p.kept === undefined ? {} : { kept: p.kept }),
+    ...(p.pays === undefined ? {} : { pays: p.pays }),
+    ...(p.installs === undefined ? {} : { installs: p.installs }),
   };
 }
 
