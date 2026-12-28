@@ -708,18 +708,34 @@ for (const words of [
   });
 }
 
+const countCorrection = 'Passengers — 2 instead of 3';
 for (const response of [
   { 'hotel budget': '2' },
+  { 'hotel budget': '2', passengers: null },
+  { passengers: '2', 'hotel budget': '2' },
+  { 'hotel budget': '2', passengers: '2' },
+  { passengers: '2' },
+] as const) {
+  test(`tasks.ownership: a count correction with writer reply ${JSON.stringify(response)}`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', countCorrection, response, false);
+    // The provider checks the whole schema and may retry an answer with an extra key.
+    if ('hotel budget' in response) checkReply(plan, {}, bothMissing);
+    else checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    assert.ok(plan.requests.length > 0);
+    for (const request of plan.requests) assert.match(request, /<names>\npassengers\n<\/names>/);
+  });
+}
+
+for (const response of [
   { 'hotel budget': '2', passengers: '2' },
   { passengers: '2', 'hotel budget': '2' },
-] as const) {
-  test(`tasks.ownership: a count correction with writer fields ${Object.keys(response).join(', ')}`, async (t) => {
-    const words = 'Passengers — 2 instead of 3';
+]) {
+  test(`tasks.ownership: two corrections with writer fields ${Object.keys(response).join(', ')}`, async (t) => {
+    const words = `${countCorrection}. Hotel budget: 180 EUR instead of 150 EUR.`;
     const plan = await answer(t, 'passengers', 'number', words, response, false);
-    if ('passengers' in response) checkReply(plan, { passengers: '2' }, ['hotel budget']);
-    else checkReply(plan, {}, bothMissing);
+    checkReply(plan, { passengers: '2' }, ['hotel budget']);
     assert.equal(plan.requests.length, 1);
-    assert.match(plan.requests[0] ?? '', /<names>\npassengers\n<\/names>/);
+    assert.match(plan.requests[0] ?? '', /<names>\npassengers\nhotel budget\n<\/names>/);
   });
 }
 
