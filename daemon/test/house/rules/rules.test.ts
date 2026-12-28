@@ -501,13 +501,15 @@ test('house.rules: full access writes a rule for the home and turns none on, for
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });
 
-for (const { days, delay } of [
+for (const { days, delay, renew } of [
   { days: 30, delay: 0 },
   { days: 38, delay: 0 },
   // Leave one second before the other phone expires, but report it one second after.
   { days: 30, delay: 2_000 },
+  { days: 31, delay: 0, renew: 'before' },
+  { days: 31, delay: 0, renew: 'after' },
 ])
-  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence and a ${delay} ms delay`, async (t) => {
+  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence and a ${delay} ms delay${renew ? `, renewed ${renew} cleanup` : ''}`, async (t) => {
     const l = await lab(t);
     const mine = l.enrolled('Mine');
     const other = l.enrolled('Other');
@@ -533,8 +535,14 @@ for (const { days, delay } of [
     );
     const history = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
     assert.deepEqual(replay(rule, history), { looked: 7, runs: [] });
-    // Retention must not turn the same skipped departure into a successful one.
+    // A later report cannot tell us where this phone was when the other one left.
+    if (renew === 'before') await says(mine, 'home');
     l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    if (renew === 'after') {
+      await says(mine, 'home');
+      l.b.clock.set(MINUTE);
+      l.b.tx((tx) => keepPresenceSmall(tx, l.b.clock.now()));
+    }
     const kept = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
     assert.deepEqual(replay(rule, kept), { looked: 7, runs: [] });
   });
