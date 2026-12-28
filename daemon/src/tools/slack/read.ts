@@ -1,8 +1,9 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
-import { cutText } from '../../connectors/mail/message.ts';
 import type { SlackUnread } from '../../connectors/slack/digest.ts';
+import { fitting } from '../../connectors/slack/fitting.ts';
 import {
+  LIST_LIMIT,
   type DigestThread,
   type SlackConnector,
   type SlackMessage,
@@ -31,7 +32,6 @@ import type { ToolContext, ToolResult } from '../types.ts';
 /** Of the texts of one answer. The newest are kept whole, and what is left out is counted. */
 export const MOST_CHARS = 20_000;
 export const MOST_DIGEST_CHARS = 50_000;
-const LEAST_CHARS = 200;
 const USUAL = { channels: 50, messages: 50, hits: 20 } as const;
 
 export interface SlackToolParts {
@@ -92,13 +92,17 @@ export async function readChannels(
   if (accounts.length === 0) return noAccount();
   const limit = a.limit ?? USUAL.channels;
   const { got, unread } = await askEach(accounts, ctx, (x) =>
-    p.slack.channels(x, a.text, limit, underOf(p, x, ctx)),
+    p.slack.channelList(x, a.text, limit, underOf(p, x, ctx)),
   );
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
-  const all = got.flatMap(({ account, value }) => value.map((x) => ({ account: account.id, ...x })));
+  const all = got.flatMap(({ account, value }) => value.items.map((x) => ({ account: account.id, ...x })));
   return answer(
-    { channels: all.slice(0, limit), ...notRead(p, unread) },
+    {
+      channels: all.slice(0, limit),
+      ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}),
+      ...notRead(p, unread),
+    },
     [],
     labelsOf(
       ctx.space,
@@ -122,27 +126,32 @@ export async function readHistory(p: SlackToolParts, a: HistoryArgs, ctx: ToolCo
     ...(a.after === undefined ? {} : { afterTs: tsOf(a.after, 'after') }),
     ...(a.before === undefined ? {} : { beforeTs: tsOf(a.before, 'before') }),
   };
-  return one(p, a.account, channelId, ctx, (account) =>
-    p.slack.history(account, channelId, q, underOf(p, account, ctx)),
-  );
+  return one(p, a.account, channelId, ctx, async (account) => ({
+    messages: await p.slack.history(account, channelId, q, underOf(p, account, ctx)),
+    of: { kind: 'history' },
+  }));
 }
-export const readThread = (p: SlackToolParts, a: ThreadArgs, ctx: ToolContext): Promise<ToolResult> =>
-  one(p, a.account, a.channelId, ctx, (account) =>
-    p.slack.thread(
-      ...([account, a.channelId, a.threadTs, a.limit ?? USUAL.messages, underOf(p, account, ctx)] as const),
-    ),
-  );
+export const readThread = (p: SlackToolParts, a: ThreadArgs, ctx: ToolContext): Promise<ToolResult> => {
+  const limit = a.limit ?? USUAL.messages;
+  return one(p, a.account, a.channelId, ctx, async (account) => {
+    const { messages, leftOut } = await p.slack.thread(
+      ...([account, a.channelId, a.threadTs, limit, underOf(p, account, ctx)] as const),
+    );
+    return { messages, of: { kind: 'thread', leftOut } };
+  });
+};
 async function one(
   p: SlackToolParts,
   id: string | undefined,
   channelId: string,
   ctx: ToolContext,
-  read: (a: Account) => Promise<SlackMessage[]>,
+  read: (a: Account) => Promise<{ messages: SlackMessage[]; of: Of }>,
 ): Promise<ToolResult> {
   const account = oneAccount(p, id, ctx);
   if (account === null) return noAccount();
   try {
-    return messagesAnswer(await read(account), {}, ctx, [sourceRef(account.id, channelId)]);
+    const { messages, of } = await read(account);
+    return messagesAnswer(messages, of, {}, ctx, [sourceRef(account.id, channelId)]);
   } catch (error) {
     return ended(p, { account, error }, ctx, 'a Slack conversation');
   }
@@ -159,12 +168,17 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
   const found = got
-    .flatMap((x) => x.value)
+    .flatMap((x) => x.value.items)
     .sort((x, y) => y.at - x.at)
     .slice(0, limit);
   return messagesAnswer(
     found.toReversed(),
-    { searched: got.map((x) => ({ account: x.account.id, label: x.account.label })), ...notRead(p, unread) },
+    { kind: 'search' },
+    {
+      ...(got.some((x) => !x.value.isWhole) ? { note: LIST_LIMIT } : {}),
+      searched: got.map((x) => ({ account: x.account.id, label: x.account.label })),
+      ...notRead(p, unread),
+    },
     ctx,
     // That nothing was found is something the account has told, too.
     found.length === 0
@@ -184,7 +198,10 @@ async function readDigest(p: SlackToolParts, id: string, ctx: ToolContext): Prom
     })),
     leftOut: digest.omittedBy,
     ...(digest.unreadable.length === 0 ? {} : { notRead: digest.unreadable }),
-    note: 'Replies in threads older than 14 days are not in it.',
+    note: [
+      'Replies in threads older than 14 days are not in it.',
+      ...(digest.incomplete ? [LIST_LIMIT] : []),
+    ].join(' '),
   };
   const sources = digest.threads.map((t) => sourceRef(account, t.channelId));
   return answer(facts, texts, labelsOf(ctx.space, sources.length === 0 ? [account] : sources));
@@ -201,31 +218,48 @@ const filesText = ({ files }: SlackMessage): string =>
 
 const bounded = (what: string, text: string): string => boundedOf(what, 'Slack messages', text);
 
-/** `all`: the oldest first. When they are more than fits, the newest stay. */
+/** What the messages of one answer are. `leftOut`: of a thread, what the connector already left out after its first one. */
+type Of = { kind: 'history' } | { kind: 'search' } | { kind: 'thread'; leftOut: number | null };
+
+/** `all`: the oldest first. When they are more than fits, the newest stay, and of a thread the first message with them. */
 function messagesAnswer(
   all: readonly SlackMessage[],
+  of: Of,
   more: JsonObject,
   ctx: ToolContext,
   sources: readonly string[],
 ): ToolResult {
-  const kept: { m: SlackMessage; text: string }[] = [];
-  let left = MOST_CHARS;
-  for (const m of all.toReversed()) {
-    if (left < LEAST_CHARS && m.text.length > left) break;
-    const text = cutText(m.text, left);
-    left -= text.length;
-    kept.unshift({ m, text });
-  }
-  const older = all.length - kept.length;
+  const kept = [
+    ...fitting(
+      all.map((m) => m.text),
+      MOST_CHARS,
+      of.kind === 'thread' ? [0] : [],
+    ),
+  ].flatMap(([n, text]) => {
+    const m = all[n];
+    return m === undefined ? [] : [{ m, text }];
+  });
+  const leftOut = leftOutWords(of, all.length - kept.length);
   return answer(
     {
       messages: kept.map(({ m }, n) => messageFacts(m, n + 1)),
-      ...(older === 0 ? {} : { leftOut: `${older} older messages did not fit; ask for them with before` }),
+      ...(leftOut === null ? {} : { leftOut }),
       ...more,
     },
     kept.map(({ m, text }) => bounded(`text of ${m.channelId}/${m.ts}`, text)),
     labelsOf(ctx.space, sources),
   );
+}
+function leftOutWords(of: Of, cut: number): string | null {
+  if (of.kind === 'thread') {
+    if (of.leftOut === 0 && cut === 0) return null;
+    const many = of.leftOut === null ? null : of.leftOut + cut;
+    const replies = many === null ? 'Some replies' : many === 1 ? '1 reply' : `${many} replies`;
+    return `${replies} after the first message ${many === 1 ? 'is' : 'are'} left out, and those here are the newest. A higher limit may show more, and the permalink of the first message opens the whole thread in Slack`;
+  }
+  if (cut === 0) return null;
+  const how = of.kind === 'search' ? 'search for something narrower' : 'ask for them with before';
+  return `${cut} older messages did not fit; ${how}`;
 }
 const messageFacts = (m: SlackMessage, textBlock: number): JsonObject => ({
   ...{ id: `${m.channelId}/${m.ts}`, ref: { ...m.ref }, author: m.authorName, authorId: m.authorId },

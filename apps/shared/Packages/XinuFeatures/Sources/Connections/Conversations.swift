@@ -37,14 +37,19 @@ struct ConversationsPage: View {
   }
 
   @ViewBuilder private func list(_ choices: ConversationChoices) -> some View {
-    if choices.places.isEmpty {
+    if choices.incomplete {
+      Say("Slack shows up to 2,000 conversations here. Enter a conversation ID to find one outside the list.",
+        font: Letters.second, colour: Tint.text2)
+      if let missing = flow.missing { Say(missing, colour: Tint.ink) }
+    }
+    if choices.places.isEmpty && !choices.incomplete {
       Say(ConnectionWords.noConversations, colour: Tint.ink)
     } else {
       Say(
         choices.isTooMuch
           ? ConnectionWords.tooManyConversations : ConnectionWords.conversationsCount,
         font: Letters.second, colour: choices.isTooMuch ? Tint.danger : Tint.text2)
-      if choices.places.count > Self.fewEnough {
+      if choices.places.count > Self.fewEnough || choices.incomplete {
         SearchField(
           text: $words, isTyping: $isTyping, in: .page, id: "conversations.search",
           label: "Search conversations")
@@ -54,8 +59,15 @@ struct ConversationsPage: View {
         if !places.isEmpty { group(access, places) }
       }
       if Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty }) {
-        Say(ConnectionWords.noSuchConversation, font: Letters.second)
-          .accessibilityIdentifier("conversations.not_found")
+        let id = words.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if choices.incomplete && id.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil {
+          WordButton("Look up this ID in Slack", id: "conversations.lookup") {
+            await flow.findConversation(id)
+          }
+        } else if !choices.incomplete {
+          Say(ConnectionWords.noSuchConversation, font: Letters.second)
+            .accessibilityIdentifier("conversations.not_found")
+        }
       }
     }
   }

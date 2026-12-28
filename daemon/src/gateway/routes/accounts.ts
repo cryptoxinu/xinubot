@@ -29,7 +29,7 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
   const all = (): Connections => o.connections();
 
   mount<RouteInput<unknown, AccountsQuery>, AccountsAnswer>('GET /accounts', {
-    prepare: ({ query }, c) => all().list(c.deviceId, query.choices),
+    prepare: ({ query }, c) => all().list(c.deviceId, query.choices, query.conversation),
     handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as AccountsAnswer }),
   });
 

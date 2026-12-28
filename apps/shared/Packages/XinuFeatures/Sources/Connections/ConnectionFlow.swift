@@ -344,11 +344,26 @@ final class ConnectionFlow {
     conversations = nil
     show(.conversations)
     do {
-      let found = try await host.connections(choicesOf: id).choices ?? []
+      let found = try await host.connections(choicesOf: id, conversation: nil)
       guard page == .conversations else { return }
-      conversations = ConversationChoices(found)
+      conversations = ConversationChoices(found.choices ?? [], incomplete: found.choicesIncomplete == true)
     } catch is CancellationError {} catch {
       await model.load()
+      if page == .conversations { missing = Words.problem(error) }
+    }
+  }
+
+  func findConversation(_ words: String) async {
+    guard let id, page == .conversations else { return }
+    do {
+      let found = try await host.connections(choicesOf: id, conversation: words)
+      guard page == .conversations, self.id == id else { return }
+      let places = ConversationChoices(found.choices ?? []).places
+      for place in places where conversations?.places.contains(where: { $0.id == place.id }) == false {
+        conversations?.places.append(place)
+      }
+      missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
+    } catch is CancellationError {} catch {
       if page == .conversations { missing = Words.problem(error) }
     }
   }

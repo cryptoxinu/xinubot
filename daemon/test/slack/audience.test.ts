@@ -197,3 +197,32 @@ test('slack.sampler: only what the owner wrote themselves within the time, where
   );
   assert.deepEqual(x.service.done, []);
 });
+
+test('slack.directory: three audience checks in a large workspace read membership each time', async (t) => {
+  const { x, written, live } = await at(t);
+  for (let n = 0; n < 5000; n += 1) x.there.add({ id: `U7${n}`, name: `Person ${n}` });
+  crowd(x, 'C0MANY', 120);
+  const target = await written('C0MANY');
+  assert.equal((await live(target)).audienceDigest, target.audienceDigest);
+  x.there.rooms.get('C0MANY')?.members.push(PAT);
+  assert.notEqual((await live(target)).audienceDigest, target.audienceDigest);
+  const calls = (method: string) => x.there.asked.filter((q) => q.method === method).length;
+  assert.equal(calls('conversations.members'), 3);
+  assert.ok(calls('users.list') <= 7);
+  assert.ok(calls('users.info') <= 1);
+});
+
+test('slack.thread_target: neither a reply as the root nor a message from another thread is a target', async (t) => {
+  const { x, account, written } = await at(t);
+  const root = x.there.say('C0TEAM', DANA, 'Question');
+  const other = x.there.say('C0TEAM', KIM, 'Another question');
+  const answer = x.there.say('C0TEAM', KIM, 'Answer', { thread: root.ts });
+  await assert.rejects(written('C0TEAM', answer.ts), /thread/);
+  const voice = { id: account, kind: 'slack', label: 'Acorn' };
+  const ref = { channel: 'slack', account, conversation: 'C0TEAM', threadTs: other.ts, ts: answer.ts };
+  await assert.rejects(
+    x.soon(x.slackPort.targets.build(voice, [{ handle: 'C0TEAM' }] as never, undefined, ref)),
+    /thread/,
+  );
+  await assert.rejects(x.soon(x.slackPort.threads.excerpt({ ...ref, threadTs: answer.ts }, 200)), /thread/);
+});
