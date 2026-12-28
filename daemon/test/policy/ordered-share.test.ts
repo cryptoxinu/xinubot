@@ -1202,6 +1202,7 @@ const DISPATCH = [
   'Red & do e-mail Sam on receipt',
   'Red and do text Sam',
   'Thanks, email Will upon approval',
+  'Thanks, email Will work notes upon approval',
   'Thanks, email notifications to Dana',
   'Thanks, email will work, do send it upon approval',
   'Red, be sure to e-mail Dana upon approval',
@@ -1368,6 +1369,19 @@ for (const [order, body, answer] of [
 ] as const) {
   test(`policy.ordered: ${answer} sending ${body} from ${order}`, async (t) => {
     await checkMail(t, `Send ${ANN}: ${order}`, body, answer === 'allow', 'Travel');
+  });
+}
+
+for (const [act, link] of [
+  ['Schick', 'mit Betreff'],
+  ['Envoie', 'avec objet'],
+  ['Envía', 'con asunto'],
+  ['Invia', 'con subject'],
+  ['Envia', 'com subject'],
+  ['Stuur', 'met subject'],
+] as const) {
+  test(`policy.ordered: a dictated message keeps its field link in ${act} ... ${link}`, async (t) => {
+    await checkMail(t, `${act} ${ANN}: Bravo ${link}: Travel`, 'Bravo', true, 'Travel');
   });
 }
 

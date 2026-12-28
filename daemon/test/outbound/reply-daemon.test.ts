@@ -316,6 +316,7 @@ for (const [dictated, goes, read = dictated, subjectLink] of [
   ['Thanks, email will work', true],
   ['Thanks, email notifications are working', true],
   ['Thanks, email Will upon approval', false],
+  ['Thanks, email Will work notes upon approval', false],
   ['Thanks, email notifications to Dana', false],
   ['I read your e-mail this morning', true],
   [MAKE_SURE, false],
