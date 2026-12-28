@@ -280,10 +280,8 @@ export function partedOf(g: Group, picked: readonly Handle[]): Parts {
   };
   const isTurned = isWithin(head, theirs);
   const [going, staying] = isTurned ? [rest, theirs] : [theirs, rest];
-  const leaving = g.all
-    .filter((x) => x !== head && isWithin(x, going))
-    // Whoever has most of the addresses is who they are now.
-    .toSorted((a, b) => tellingOf(g, b).length - tellingOf(g, a).length);
+  // In the order in which they came, so that several who were one before they came here are again who they were.
+  const leaving = g.all.filter((x) => x !== head && isWithin(x, going));
   const remaining = g.all.filter((x) => !leaving.includes(x));
   const side = (all: readonly Original[], mine: readonly Entry[], others: readonly Entry[]): Group => {
     const theirsToo = g.all.filter((x) => !all.includes(x)).flatMap((x) => x.entries);

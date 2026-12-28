@@ -109,6 +109,22 @@ test('people.split: in however many steps, each is again who they were, under th
     }
 });
 
+test('people.split: two who were one before a join are again who they were, also where the other has more addresses', async (t) => {
+  const { lab, a, b, c, were } = await three(t);
+  joins(lab, b, a);
+  const both = all(lab.get(b));
+  assert.deepEqual(both.slice(0, 2), [b, 'Ben Berg']);
+  joins(lab, c, b);
+  assert.equal(splits(lab, c, 'a', 'a2', 'b').entityId, b);
+  assert.deepEqual(all(lab.get(b)), both);
+  assert.deepEqual(all(lab.get(c)), were[2]);
+  splits(lab, b, 'a', 'a2');
+  assert.deepEqual(
+    [a, b, c].map((id) => all(lab.get(id))),
+    were,
+  );
+});
+
 test('people.split: a voice that the owner chose for both stays with one, and the name of each comes back', async (t) => {
   const lab = await peopleStart(t);
   const a = reads(lab, card('c', 'B. Holt', 'a')).entityId;

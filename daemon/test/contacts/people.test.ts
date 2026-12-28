@@ -223,8 +223,8 @@ test('people.split: each gets back what the owner had said of them, whichever of
     [['b'], berg, both],
     [['a', 'a2', 'late', 'c', 'c2'], both, berg],
     [['c', 'c2'], [c, 'Cleo Berg', 'friend', null], both],
-    [['a', 'a2'], anna, [c, 'Cleo Berg', null, null]],
-    [['b', 'c', 'c2', 'late'], [c, 'Cleo Berg', null, null], anna],
+    [['a', 'a2'], anna, [b, 'Anna Berg', null, null]],
+    [['b', 'c', 'c2', 'late'], [b, 'Anna Berg', null, null], anna],
   ] as [string[], unknown[], unknown[]][]) {
     const { after } = tried(picked);
     assert.deepEqual([said(after.picked), said(after.rest)], [one, other], picked.join());
