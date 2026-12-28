@@ -78,8 +78,14 @@ export interface JobParts {
   effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
   describe?(params: JsonObject, r?: Reader): Span[];
-  /** Of a rule: what the card of its proposal shows beside that. */
-  ruleOf?(r: Reader, a: Automation, at: { bot: string; version: number; threadId?: string }): ProposedRule;
+  /** Of a rule: what the card of its proposal shows beside that. `offer`: the sentence with which code offers it. */
+  ruleOf?(
+    r: Reader,
+    a: Automation,
+    at: { bot: string; version: number; threadId?: string; offer?: string },
+  ): ProposedRule;
+  /** The owner said no to what this job had offered by itself. `about`: as the offer named it. */
+  offerRefused?(t: Tx, about: string): void;
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */

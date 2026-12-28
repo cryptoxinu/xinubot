@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HouseCard, ProposalCard } from '@xinu/proto';
+import { ownerZone } from '../../../src/engine/zone.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
+import { writeLog } from '../../../src/house/values.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
@@ -125,4 +127,48 @@ test('daemon.house_rule: in a start without the scheduler the house goes on by h
     d.lines.filter((l) => l.includes('house.rules.')),
     [],
   );
+});
+
+test('daemon.house_repeat: what the owner taps on for the third day is a card with a question, and "Do not offer again" is kept; no model is asked', async (t) => {
+  const { d, home } = await withHouse(t);
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await d.phone.change('PATCH', `/house/parts/${part.id}`, { name: 'Hall light' });
+  await d.thread();
+  await d.host.need('houseRules');
+  await d.host.need('scheduler');
+  const at = d.host.clock.now();
+  // The two days before this one that are of its kind, as the log has them.
+  d.store.tx((x) => {
+    const zone = ownerZone(x);
+    const isWeekend = (ms: number): boolean =>
+      Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone).dayOfWeek > 5;
+    for (let back = 1, found = 0; found < 2; back++) {
+      const then = at - back * 86_400_000;
+      if (isWeekend(then) !== isWeekend(at)) continue;
+      found += 1;
+      const row = { part: part.id, ability: 'power', from: 'off', to: 'on', at: then } as const;
+      writeLog(x, { ...row, cause: `you:${d.phone.id}`, result: 'told' });
+    }
+  });
+  const asked = d.server.calls().length;
+  await act(d, { part: part.id, ability: 'power', value: 'on' });
+  const open = () => d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+  await until('the card is there', () => open().length === 1);
+  const card = JSON.parse(String(open()[0]?.['body'])) as ProposalCard;
+  assert.match(card.rule?.offer ?? '', /^You turn Hall light on around \d\d:\d\d\. Make it a routine\?$/);
+  assert.equal(card.oneLine, card.rule?.offer);
+  assert.equal(card.rule?.isTapEnough, true);
+  assert.equal(
+    d.rows('SELECT enabled FROM automations WHERE slug = ?', card.rule?.slug ?? '')[0]?.['enabled'],
+    0,
+  );
+  await d.phone.change('POST', `/proposals/${card.proposalId}/resolve`, { decision: 'reject' });
+  const [habit] = d.rows('SELECT act, refused_at FROM house_habits');
+  assert.equal(habit?.['act'], 'on');
+  assert.equal(typeof habit?.['refused_at'], 'number');
+  assert.equal(open().length, 0);
+  assert.equal(d.server.calls().length, asked);
 });

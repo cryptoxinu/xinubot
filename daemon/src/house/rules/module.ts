@@ -5,6 +5,7 @@ import { LOOP, registerHoldWords } from '../../scheduler/holds.ts';
 import { registerJob, registerTrigger } from '../../scheduler/registries.ts';
 import { watchedParts } from '../../scheduler/triggers/kinds.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
+import { Habits } from './habits.ts';
 import { RuleMaker } from './maker.ts';
 import { mountRules } from './routes.ts';
 import { forgetPresence } from './presence.ts';
@@ -45,6 +46,7 @@ export function houseRulesModule(): DaemonModule {
           automations: () => h.port('automations'),
           changed: () => h.port('sourceChanged'),
         });
+        const habits = new Habits({ house, clock, log, maker, automations: () => h.port('automations') });
         const holds = new Still({ house, clock, log, store, host, freed: (t, s) => starts.freed(t, s) });
         still = holds;
 
@@ -54,13 +56,15 @@ export function houseRulesModule(): DaemonModule {
           ...{ firedBy: 'owner', immediate: true, keeps: true },
         });
         registerTriggerSource('house', starts.source);
-        registerJob('house', runs.run, runs.parts);
+        registerJob('house', runs.run, { ...runs.parts, offerRefused: habits.refused });
         registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
         registerHoldWords(AWAY, 'The server is not at home.');
         registerHoldWords(NO_ANSWER, 'The house does not answer.');
 
         house.acts.onNews((t, n) => {
-          if (areKept()) starts.heard(t, n);
+          if (!areKept()) return;
+          starts.heard(t, n);
+          habits.heard(t, n);
         });
         house.acts.onAsBefore((t, a) => {
           if (areKept()) starts.asBefore(t, a);

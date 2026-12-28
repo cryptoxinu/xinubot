@@ -2860,6 +2860,16 @@
       },
       "primaryKey": ["part_id"]
     },
+    "house_habits": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "act": { "type": "text", "values": ["on", "off", "open", "closed", "warmth"], "mark": "metadata" },
+        "offered_at": { "type": "integer", "mark": "metadata" },
+        "refused_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id", "act"]
+    },
     "house_presence": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },

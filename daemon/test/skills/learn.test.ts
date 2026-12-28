@@ -12,6 +12,7 @@ import type { SkillProposals } from '../../src/skills/proposing.ts';
 import type { ModelRequest } from '../../src/models/types.ts';
 import type { WriterParts } from '../../src/tasks/teach/writer.ts';
 import { refusedWith, said } from '../support/core-tools.ts';
+import { WHY, automation } from '../support/automations.ts';
 import { type LearnLab, type Step, learnLab, threeFindings } from '../support/learn-lab.ts';
 import { DAY } from '../support/scheduler-lab.ts';
 import { digestOfFiles, skillText } from '../support/skills-start.ts';
@@ -229,6 +230,20 @@ test('learn.offer: "No" ends it for 90 days, and an offer without a reason goes 
   await lab.leap(40 * DAY);
   await lab.week();
   assert.deepEqual([offers(lab), rowsOf(lab)], [[], []], 'the cases are too old');
+});
+
+test('learn.offer: what another part of the daemon has offered of the same bot stays when the week brings nothing', async (t) => {
+  const lab = await learnLab(t);
+  const line = 'You turn Hall light on around 18:40. Make it a routine?';
+  lab.propose(automation({ prompt: 'Look at it.', why: WHY, slug: 'shop' }), {
+    ...{ by: 'bot', provenance: 'bot' },
+    offer: { title: 'Hall light', why: line, line, about: 'hall:on' },
+  });
+  await lab.week();
+  assert.deepEqual(
+    offers(lab).map((o) => o.id.slug),
+    ['shop'],
+  );
 });
 
 test('learn-gate: nothing found is no run, no cost and no word, week after week', async (t) => {

@@ -205,6 +205,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         refused(t, given) {
           const id = versions.offerOf(given);
           if (id !== null) h.optional('offerRefused')?.(t, id);
+          versions.refused(t, given);
         },
         isCovered: (r, given) => versions.isCovered(r, given),
       });
