@@ -321,7 +321,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     demo.vault.state.withLock { $0.nextPrompt = .cancel }
     chooser.pick(.ask)
     try await eventually { !chooser.isBusy }
-    #expect(prompts(demo).count == 1 && chooser.problem == nil)
+    try #require(prompts(demo).count == 1 && chooser.problem == nil)
     #expect(chooser.item == before && reminder(desk) == .turnOn(1, .newValue))
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
 
@@ -329,6 +329,23 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     try await eventually { !chooser.isBusy && reminder(desk) == nil }
     #expect(chooser.shown.choice == .ask && desk.content.renewed.isEmpty)
     #expect(prompts(demo).count == 2)
+    await demo.client.wipe()
+  }
+
+  @Test func keepingAskMeWaitsForTheMacToAcceptTheSignature() async throws {
+    let (demo, desk) = try await withRenewal()
+    let market = DemoVault.id(1)
+    let chooser = Chooser(market, desk: desk, name: name)
+    let before = try #require(chooser.item)
+    await demo.daemon.turn {
+      $0.refusals["/vault/items/\(market)/choice"] = ErrorBody(
+        code: .conflict, message: "", retryable: false)
+    }
+    chooser.pick(.ask)
+    try await eventually { !chooser.isBusy }
+    #expect(prompts(demo).count == 1 && chooser.problem != nil)
+    #expect(chooser.item == before && reminder(desk) == .turnOn(1, .newValue))
+    #expect(await demo.daemon.room.renewed == [market])
     await demo.client.wipe()
   }
 
@@ -347,7 +364,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     demo.vault.state.withLock { $0.isResting = true }
     chooser.pick(.ask)
     try await eventually { !chooser.isBusy }
-    #expect(chooser.problem != nil && chooser.item == before)
+    try #require(chooser.problem != nil && chooser.item == before)
     #expect(reminder(desk) == .turnOn(1, .newValue))
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/choice") })
     demo.vault.state.withLock { $0.isResting = false }
