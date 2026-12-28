@@ -1,9 +1,9 @@
 import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
-import type { BlobStore, Tx } from '../../store/index.ts';
+import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { namesByKey, namesOf } from './chats/begins.ts';
-import { chatsOf as chatsIn, countedIn } from './chats/counted.ts';
+import { countedIn } from './chats/counted.ts';
 import { shortOf } from './chats/gone.ts';
 import { forgetInput, handedIn } from './handed.ts';
 import type { ImportReport, ReportItem } from './types.ts';
@@ -113,35 +113,48 @@ function askedFor(r: Reader, refs: readonly string[]): string[] {
   return [...new Set([...named, ...written].map((x) => String(x['id'])))];
 }
 
-/** The conversations of which these refs take something away, by all of their short names. */
-function chatsOf(r: Reader, refs: readonly string[]): Set<string> {
-  const chats = [
-    ...refs.flatMap((ref) => (ref.startsWith(OLD_CHAT) ? [ref.slice(OLD_CHAT.length)] : [])),
-    ...r
-      .prepare(`SELECT DISTINCT chat FROM imported_chats WHERE id IN ${REFS} OR import_id IN ${REFS}`)
-      .all([JSON.stringify(refs)])
-      .map((x) => String(x['chat'])),
-  ].map(shortOf);
-  return new Set([...namesByKey(r, chats)].flat(2));
-}
 /**
- * The archives that hold one of these conversations, also when it is here from an earlier import: the first look has
- * written down all that is in one. Of an archive that was only looked at for the owner nobody has, so it goes as well.
- * One that is still being looked at compares by itself at its end.
+ * A complete count can rule an archive out by key. An unchecked file, an omitted branch or a conversation
+ * without room has no key in the count. In that case only a different space rules it out. Read the space
+ * before the messages go, and use the report for a dry run that has already let go of its input.
  */
-function archivesHolding(r: Reader, blobs: Blobs, chats: ReadonlySet<string>): string[] {
+function archivesHolding(r: Reader, blobs: Blobs, refs: readonly string[]): string[] {
+  const rows = r
+    .prepare(
+      `SELECT chat, space FROM imported_chats WHERE id IN ${REFS} OR import_id IN ${REFS}
+       UNION SELECT key, (SELECT space FROM imported_chats WHERE chat = w.key LIMIT 1)
+         FROM (SELECT substr(value, ${OLD_CHAT.length + 1}) AS key FROM json_each(?1)
+               WHERE value GLOB '${OLD_CHAT}*') w`,
+    )
+    .all([JSON.stringify(refs)]);
+  const keys = rows.map((x) => shortOf(String(x['chat'])));
+  const chats = new Set([...namesByKey(r, keys)].flat(2));
   if (chats.size === 0) return [];
-  const holds = (sha256: unknown): boolean => {
+  // On replay a conversation may already have lost every row that could tell its space.
+  const spaces = new Set(rows.map((x) => x['space']));
+  const holds = ({ source_blob: sha256, space: reported, skipped }: Row): boolean => {
     const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
-    if (handed === null || handed.input['dryRun'] === true) return true;
+    const space = handed?.input['space'] ?? reported;
+    if (typeof space === 'string' && !spaces.has(null) && !spaces.has(space)) return false;
+    if (skipped === 1 || handed === null || handed.input['dryRun'] === true) return true;
     const counted = countedIn(handed.more ?? {});
-    const space = handed.input['space'];
-    return counted !== null && chatsIn(counted).some((c) => namesOf(r, c, space).some((n) => chats.has(n)));
+    if (counted === null) return true;
+    for (const file of counted.values()) {
+      if (file.beyond > 0 || file.unchecked || file.omitted) return true;
+      if (file.chats.some((c) => namesOf(r, c, space).some((n) => chats.has(n)))) return true;
+    }
+    return false;
   };
+  // A file over the entry or size limit never reached the counter.
   return r
-    .prepare('SELECT archive, source_blob FROM imports WHERE archive IS NOT NULL')
+    .prepare(
+      `SELECT archive, source_blob, report ->> '$.space' AS space, EXISTS (
+         SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
+           AND x.value ->> '$.reason' IN ('over_limit', 'too_large', 'unreadable', 'invalid')
+       ) AS skipped FROM imports i WHERE archive IS NOT NULL`,
+    )
     .all()
-    .filter((x) => holds(x['source_blob']))
+    .filter(holds)
     .map((x) => String(x['archive']));
 }
 
@@ -171,7 +184,7 @@ function archivesWith(r: Reader, blobs: Blobs, refs: readonly string[]): string[
     )
     .all([JSON.stringify(these)])
     .map((x) => String(x['archive']));
-  return [...new Set([...named, ...archivesHolding(r, blobs, chatsOf(r, refs))])];
+  return [...new Set([...named, ...archivesHolding(r, blobs, refs)])];
 }
 
 export const PICK_AGAIN =
