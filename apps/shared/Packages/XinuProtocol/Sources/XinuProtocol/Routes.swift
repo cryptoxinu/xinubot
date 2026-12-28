@@ -118,12 +118,13 @@ public struct InstallationView: Codable, Sendable, Equatable {
   public var operatorName: String?
   public var level: HostLevel?
   public var push: Push
+  public var recoveryKey: Bool?
   public var carriedAt: Millis?
   public var retiring: Bool?
   public var ready: InstallationReady?
   public var operatorActs: [OperatorActLine]
 
-  public init(hosted: Bool, fresh: Bool, notice: NoticeState, noticeVersion: Int, minNoticeVersion: Int, operatorName: String? = nil, level: HostLevel? = nil, push: Push, carriedAt: Millis? = nil, retiring: Bool? = nil, ready: InstallationReady? = nil, operatorActs: [OperatorActLine]) {
+  public init(hosted: Bool, fresh: Bool, notice: NoticeState, noticeVersion: Int, minNoticeVersion: Int, operatorName: String? = nil, level: HostLevel? = nil, push: Push, recoveryKey: Bool? = nil, carriedAt: Millis? = nil, retiring: Bool? = nil, ready: InstallationReady? = nil, operatorActs: [OperatorActLine]) {
     self.hosted = hosted
     self.fresh = fresh
     self.notice = notice
@@ -132,6 +133,7 @@ public struct InstallationView: Codable, Sendable, Equatable {
     self.operatorName = operatorName
     self.level = level
     self.push = push
+    self.recoveryKey = recoveryKey
     self.carriedAt = carriedAt
     self.retiring = retiring
     self.ready = ready
@@ -2997,6 +2999,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case limits
     case modelKey
     case ask
+    case recovery
     case secondDevice
     case access
     case permissions
@@ -3006,7 +3009,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .secondDevice, .access, .permissions, .hostReady, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .recovery, .secondDevice, .access, .permissions, .hostReady, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3015,6 +3018,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "limits": self = .limits
       case "model_key": self = .modelKey
       case "ask": self = .ask
+      case "recovery": self = .recovery
       case "second_device": self = .secondDevice
       case "access": self = .access
       case "permissions": self = .permissions
@@ -3033,6 +3037,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .limits: "limits"
       case .modelKey: "model_key"
       case .ask: "ask"
+      case .recovery: "recovery"
       case .secondDevice: "second_device"
       case .access: "access"
       case .permissions: "permissions"

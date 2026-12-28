@@ -722,8 +722,11 @@ public final class Client {
 
   /// One pairing at a time, and a first one only where nothing of an earlier one is left. A device that is paired says
   /// `newKeys`, and the code that is scanned decides what comes of it.
+  /// `invitation`: from the one who runs the computer of a bot. It is for a device that belongs to nobody yet.
   @discardableResult
-  public func beginPairing(_ reason: PairingReason) -> PairingStart {
+  public func beginPairing(
+    _ reason: PairingReason, invitation: Invitation? = nil
+  ) -> PairingStart {
     guard pairing == nil, offering == nil else { return .busy }
     var current: Identity?
     var former: FormerMac?
@@ -736,7 +739,8 @@ public final class Client {
     default: return .alreadyPaired
     }
     pairing = Pairing(
-      reason, current: current, former: former, vault: platform.keys, transport: transport,
+      reason, invitation: invitation, current: current, former: former, vault: platform.keys,
+      transport: transport,
       clock: clock, now: now,
       onKeys: { [weak self] in
         guard let self else { throw PairingFailure.declined }

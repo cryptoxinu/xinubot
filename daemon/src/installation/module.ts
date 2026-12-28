@@ -7,7 +7,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { type HostedOff, refusedInHosted } from './offered.ts';
+import { refusedInHosted } from './offered.ts';
 import { NOTICE, acceptNotice } from './notice.ts';
 import { acceptReady, interrupted, makeReady } from './ready.ts';
 import { Relay } from './relay.ts';
@@ -80,12 +80,6 @@ export function installationModule(o: {
 
 function requireHosted(place: InstallationService): void {
   if (!place.hosted()) throw new XinuError('unsupported', 'this computer is your own');
-}
-
-/** For who hands out work of a kind that a hosted installation does without (R-250). */
-export function requireOffered(h: Host, feature: HostedOff): void {
-  if (h.optional('installation')?.offered(feature) === false)
-    throw new XinuError('unsupported', 'this is not there on a computer of another person');
 }
 
 function mountAll(h: Host, place: InstallationService, relay: Relay): void {

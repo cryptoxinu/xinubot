@@ -108,6 +108,11 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
+          if let host = workspace.hostedBy, !isTryOut {
+            PageCard(
+              "person.2", "Whose computer", line: "\(host) runs it", id: "you.hosted"
+            ) { go(.surface(HostedSurface.page)) }
+          }
           if !isTryOut {
             PageCard(
               Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
@@ -165,7 +170,8 @@ struct YouPage: View {
     case .live: "Connected"
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .noticeWaits, .clock, .notVerified, .notListed, .revoked:
+      "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

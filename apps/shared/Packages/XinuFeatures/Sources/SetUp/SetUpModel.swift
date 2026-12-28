@@ -88,6 +88,8 @@ struct SetUpWords {
       case .hostReady:
         (isDone ? "Your Mac can be left alone" : "Leave your Mac alone", "powerplug")
       case .backup: ("A backup", "externaldrive")
+      case .recovery:
+        (isDone ? "You have your recovery key" : "Make your recovery key", "key")
       case .accounts: ("Your accounts", "person.crop.circle")
       case .voices: ("How you write", "text.quote")
       case .unknown(let name): (name.replacing("_", with: " ").firstUpper, "circle")

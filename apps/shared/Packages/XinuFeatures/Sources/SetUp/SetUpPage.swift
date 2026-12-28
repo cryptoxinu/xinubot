@@ -89,6 +89,7 @@ struct SetUpPage: View {
     case .access: "Choose"
     case .secondDevice: "Add a device"
     case .hostReady: "See what it needs"
+    case .recovery: "Make the key"
     default: "Look again"
     }
   }
@@ -104,6 +105,8 @@ struct SetUpPage: View {
     case .access: go(.access(nil))
     case .secondDevice: go(.device)
     case .hostReady: go(.surface(HostSurface.page))
+    case .recovery:
+      Task { await stage.perform(.open(surface: RecoverySurface.id, [:]), card: nil) }
     default: Task { await model.read(from: workspace) }
     }
   }

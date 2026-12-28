@@ -112,6 +112,7 @@ struct LinkBanner: View {
     case .tooOld(.app, _): return "This app needs an update"
     case .tooOld(.daemon, _): return "Xinu Host needs an update"
     case .updateWaits: return "Your Mac waits for your word"
+    case .noticeWaits: return "Read who runs this computer"
     case .clock: return "The clocks do not match"
     case .live, .revoked: return ""
     }

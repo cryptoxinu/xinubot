@@ -3007,6 +3007,7 @@ export interface InstallationView {
   operatorName?: string;
   level?: HostLevel;
   push: "on" | "off" | "unknown";
+  recoveryKey?: boolean;
   carriedAt?: Millis;
   retiring?: boolean;
   ready?: InstallationReady;
@@ -3964,7 +3965,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices" | "unknown";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "recovery" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices" | "unknown";
   state: "done" | "next" | "later" | "unknown";
   reason?: string;
 }

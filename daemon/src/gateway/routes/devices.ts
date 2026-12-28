@@ -238,6 +238,7 @@ export function mountDevices(p: Parts): void {
       const name = params['name'] ?? '';
       if (waits !== true) {
         h().optional('keptSecret')?.kept(t, name);
+        if (name === 'backup.key') h().optional('installation')?.tookKey(t);
         return { status: 200, response: {} };
       }
       p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });

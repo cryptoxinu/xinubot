@@ -16,6 +16,9 @@ public struct AppView: View {
   @State private var deskOfTryOut: Desk
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
+  /// From the one who runs the computer of a bot. It waits here until this device knows whether it belongs to a Mac.
+  @State private var invitation: Invitation?
+  @State private var isNotFree = false
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -61,10 +64,38 @@ public struct AppView: View {
         if asked != nil, client.tryOut != nil { leaveTryOut() }
       }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
-      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
+      .onOpenURL { url in
+        if let invited = Invitation(url) {
+          invitation = invited
+          join()
+        } else {
+          client.destination = AppLink(url) ?? client.destination
+        }
+      }
+      .onChange(of: isSettled) { join() }
+      .alert("This \(Compat.deviceWord) has a bot already", isPresented: $isNotFree) {
+      } message: {
+        Text(
+          "It belongs to one computer at a time. To take the invitation, unpair it first, under You, This \(Compat.deviceWord). Then open the invitation again."
+        )
+      }
   }
 
   private var isOpen: Bool { if case .open = client.phase { true } else { false } }
+  private var isSettled: Bool {
+    switch client.phase {
+    case .starting, .removing: false
+    default: true
+    }
+  }
+
+  /// It only begins the pairing. Whose computer it is comes on the first page of that, before the camera.
+  private func join() {
+    guard let invited = invitation, isSettled else { return }
+    invitation = nil
+    if client.beginPairing(.first, invitation: invited) != .begun { isNotFree = true }
+  }
+
   private var isUnpaired: Bool { if case .unpaired = client.phase { true } else { false } }
 
   private struct PairingItem: Identifiable {
@@ -110,7 +141,10 @@ public struct AppView: View {
       }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      if let tryOut = client.tryOut {
+      if workspace.awaitsNotice {
+        NoticeGate(workspace: workspace) { await client.leave(about: $0) }
+          .id(ObjectIdentifier(workspace))
+      } else if let tryOut = client.tryOut {
         VStack(spacing: 0) {
           TryOutBand(leave: leaveTryOut)
           WorkspaceView(workspace: tryOut, scanner: scanner, desk: deskOfTryOut)
@@ -226,6 +260,10 @@ struct WorkspaceView: View {
     .modifier(HoldsReminders(workspace))
     .modifier(OpensToTalk(workspace: workspace, stage: stage, roster: roster, jump: $jump))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
+    .task(id: workspace.link.isLive) {
+      // Whose computer it is. One that says nothing of it is from before this question.
+      if workspace.link.isLive, !workspace.isTryOut { _ = try? await workspace.installation() }
+    }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }

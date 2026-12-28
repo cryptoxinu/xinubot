@@ -129,6 +129,7 @@ export class PolicyFilter {
   readonly #vendorHere: (address: string) => boolean;
   readonly #covering: Pick<Covering, 'why'>;
   readonly #isPaidFor: PaidFor;
+  readonly #isLocalOffered: () => boolean;
 
   constructor(
     store: () => Store,
@@ -138,11 +139,14 @@ export class PolicyFilter {
     covering: Pick<Covering, 'why'> = { why: () => 'no_yes' },
     /** Asked of each sign-in. At a computer of the own nobody has to say it. */
     isPaidFor: PaidFor = () => true,
+    /** False on the computer of another person, whose ports and memory are not for this (R-250). */
+    isLocalOffered: () => boolean = () => true,
   ) {
     this.#store = store;
     this.#profiles = profiles;
     this.#covering = covering;
     this.#isPaidFor = isPaidFor;
+    this.#isLocalOffered = isLocalOffered;
     this.#vendorHere = vendorHere;
   }
 
@@ -156,6 +160,10 @@ export class PolicyFilter {
     return onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
   }
 
+  #isHere(p: Profile | null): boolean {
+    return this.#isOpenPort(p) || (p?.kind === 'endpoint' && p.socket !== undefined);
+  }
+
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
   #refusals(chain: readonly ModelRef[], p: ContextPolicy): (string | null)[] {
     const profiles = chain.map((ref) => this.#profiles.find(ref));
@@ -164,6 +172,8 @@ export class PolicyFilter {
       return chain.map((ref, i) => {
         const found = profiles[i] ?? null;
         const { provider, model } = ref;
+        if (this.#isHere(found) && !this.#isLocalOffered())
+          return `${provider} runs on this computer, which is another person's`;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
         const profile = ref.profile ?? found?.profile;
         const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };

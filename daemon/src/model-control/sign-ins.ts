@@ -15,7 +15,7 @@ import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { vendorName } from '../models/names.ts';
 import { type PlanDoor, type PlanSignIn, planDoors } from '../models/plan-door.ts';
-import { OWN_ADDRESS, checkedAddress } from '../models/profiles.ts';
+import { OWN_ADDRESS, checkedAddress, onThisMachine } from '../models/profiles.ts';
 import {
   type ModelControl,
   PLAN_RUNTIMES,
@@ -475,6 +475,14 @@ export class SignIns {
       throw new XinuError('invalid_argument', 'this company asks for a key', { field: 'withoutKey' });
     const wire = vendor?.wire ?? 'openai_compatible';
     const baseUrl = given === undefined ? undefined : checkedAddress(given);
+    if (baseUrl !== undefined && this.#o.isHosted() && onThisMachine(baseUrl))
+      throw new XinuError(
+        'unsupported',
+        'a model on this computer is another person’s, so your bots cannot use it',
+        {
+          field: 'address',
+        },
+      );
     const slug = this.#slugFor(
       t,
       vendor === undefined ? slugFrom(label) : slugOf(vendor),

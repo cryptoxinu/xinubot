@@ -48,6 +48,10 @@ enum OwnerWords {
     case .vaultDevice: "Let a device open your vault"
     case .vaultRekey: "Change the key of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    case .hostedNotice(let notice): "\(notice.host) runs this computer"
+    case .retire(let retire):
+      retire.choice == .copy
+        ? "Leave this computer with your copy" : "Leave this computer without a copy"
     }
   }
 
@@ -83,13 +87,15 @@ enum OwnerWords {
     case .vaultDevice: "Let it open"
     case .vaultRekey: "Change the key"
     case .mandate: "Let it do this"
+    case .hostedNotice: "I know this"
+    case .retire: "Leave for good"
     }
   }
 
   /// Nothing brings back what it takes.
   static func isForGood(_ body: OwnerBody) -> Bool {
     switch body {
-    case .purge, .houseRemove: true
+    case .purge, .houseRemove, .retire: true
     default: false
     }
   }
@@ -191,6 +197,15 @@ enum OwnerWords {
         ]
       case .vaultDevice(let device): [("Device", device.forDevice)]
       case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
+      case .hostedNotice(let notice): [("Who runs it", notice.host)]
+      case .retire(let retire):
+        [
+          ("What goes", "Your bot, with every chat, file and key on that computer"),
+          (
+            "Your copy", retire.choice == .copy ? "Stays where you put it" : "None. Nothing is left"
+          ),
+          ("Undo", "Not possible"),
+        ]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
@@ -217,6 +232,8 @@ enum OwnerWords {
         + (device.hostInstalled
           ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
           : "")
+    case .retire:
+      "Your bot stops now and does not start again. Then the one who runs the computer removes everything of it there."
     default: nil
     }
   }

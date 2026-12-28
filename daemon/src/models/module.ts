@@ -1,4 +1,5 @@
 import { XinuError } from '../errors.ts';
+import { isOffered } from '../installation/offered.ts';
 import { isHosted, isPaidFor } from '../installation/payer.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -94,6 +95,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const filter = new PolicyFilter(
         ...([store, profiles, o.vendorHere, covering] as const),
         (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
+        () => isOffered(h, 'local_model'),
       );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');

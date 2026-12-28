@@ -3813,6 +3813,7 @@ export interface InstallationView {
   operatorName?: string;
   level?: HostLevel;
   push: "on" | "off";
+  recoveryKey?: boolean;
   carriedAt?: Millis;
   retiring?: boolean;
   ready?: InstallationReady;
@@ -4770,7 +4771,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "recovery" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }

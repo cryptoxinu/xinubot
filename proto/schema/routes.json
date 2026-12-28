@@ -102,6 +102,10 @@
         "operatorName": { "type": "string" },
         "level": { "$ref": "helper.json#/$defs/HostLevel" },
         "push": { "type": "string", "enum": ["on", "off"] },
+        "recoveryKey": {
+          "type": "boolean",
+          "description": "Whether the person has made their recovery key."
+        },
         "carriedAt": { "$ref": "common.json#/$defs/Millis" },
         "retiring": { "type": "boolean" },
         "ready": { "$ref": "#/$defs/InstallationReady" },
@@ -1742,6 +1746,7 @@
             "limits",
             "model_key",
             "ask",
+            "recovery",
             "second_device",
             "access",
             "permissions",

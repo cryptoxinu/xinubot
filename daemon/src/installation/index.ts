@@ -1,5 +1,6 @@
 import type { HelperResults, InstallationView, OperatorActLine } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
 import type { HostedOff } from './offered.ts';
 
 /** What an installation learns of its own record. Without one it is the operator's own, and nothing here applies (R-242). */
@@ -47,6 +48,9 @@ export interface Installation {
   proofKey(): Promise<Uint8Array | null>;
   /** Of the working key that the person's own app made (R-252): throws for one that is none, and in an own installation. */
   checkKey(value: string): Promise<void>;
+  /** The working key is in the Keychain now, so there can be backups and a new device can be let in. */
+  tookKey(t: Tx): void;
+  hasKey(r: Reader): boolean;
   /**
    * Before work that keeps the host busy (R-246): waits for the one lock of the host, and gives what ends the hold. Null:
    * the work is put off, as the host is short and another one still has it.

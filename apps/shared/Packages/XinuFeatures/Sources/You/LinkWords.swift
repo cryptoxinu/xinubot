@@ -183,6 +183,11 @@ struct LinkWords {
         words:
           "A new version of Xinu Bot did not come up there. Your bots are stopped until you say how to go on.",
         symbol: "arrow.uturn.backward.circle")
+    case .noticeWaits:
+      self = Self(
+        title: "Read who runs this computer",
+        words: "Your bot answers once you have signed that you know it.",
+        symbol: "person.2")
     case .clock(let seconds):
       self = Self(
         title: "The clocks do not match",

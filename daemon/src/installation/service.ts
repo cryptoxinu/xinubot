@@ -1,5 +1,5 @@
 import type { HelperParams, InstallationView, OperatorActLine } from '@xinu/proto';
-import { installIdIn, metaOf } from '../backup/claim.ts';
+import { installIdIn, metaOf, putMeta } from '../backup/claim.ts';
 import { parseBundle } from '../backup/recovery-key.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -19,6 +19,7 @@ import { retireIn } from './retire.ts';
 type Report = HelperParams['system.installation_report'];
 /** How often a hosted installation looks by itself. Xinu Host says each change at once; this is for one that was lost. */
 const LOOK_MS = 60_000;
+const HAS_KEY = 'recovery_key_at';
 
 /** Before Xinu Host has been asked whose computer this is, nothing here answers: it would answer for the owner's own. */
 type State = { record: HostedSeen | null } | null;
@@ -105,6 +106,15 @@ export class InstallationService implements Installation {
       // What was wrong with it could quote it.
       throw new XinuError('invalid_argument', 'this is no working key of a recovery key');
     }
+  }
+  tookKey(t: Tx): void {
+    if (!this.hosted()) return;
+    const now = this.#h.clock.now();
+    putMeta(t, HAS_KEY, now, now);
+    this.changed(t);
+  }
+  hasKey(r: Reader): boolean {
+    return metaOf(r, HAS_KEY) !== null;
   }
   heavy(): Promise<(() => void) | null> {
     return this.#heavy.take();
@@ -225,6 +235,7 @@ export class InstallationService implements Installation {
     return {
       ...{ hosted: true, fresh: isFresh(t), notice: this.notice(t), ...versions },
       ...{ operatorName: record.operatorName, level: this.#level, push: this.#push(t) },
+      recoveryKey: this.hasKey(t),
       ...(carried === null ? {} : { carriedAt: carried.at }),
       ...(retireIn(t) === null ? {} : { retiring: true }),
       ...(ready === null

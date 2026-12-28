@@ -52,6 +52,24 @@
     /// The Mac's answer to the six digits. Nil keeps the device waiting. With the second yes the device is enrolled,
     /// whether it hears of it or not.
     public var macSaysYes: Bool? = true { didSet { enrolClaimed() } }
+    /// Its computer belongs to another person (R-240).
+    public struct HostedBy: Sendable {
+      public var operatorName: String
+      /// No device of an owner was ever there.
+      public var isFresh = true
+      /// Of the recovery key. Nil: nobody has made one.
+      public var macKey: Data?
+      /// What the person signed of the notice, and until then nothing else answers.
+      public var signed: OwnerHostedNotice?
+      public init(_ operatorName: String) { self.operatorName = operatorName }
+    }
+    public var hosted: HostedBy?
+    private var isProven = false
+    private static let challenge = "challenge-of-the-host"
+    private static let beforeNotice: Set<String> = [
+      "GET /installation", "POST /installation/notice", "POST /pause", "POST /pair/complete",
+      "GET /pair/status", "POST /recovery/proof",
+    ]
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
@@ -891,6 +909,11 @@
       if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
         throw Refusal(body: body)
       }
+      if let hosted, hosted.signed == nil,
+        !Self.beforeNotice.contains("\(request.method) \(path)")
+      {
+        throw refusal(.noticePending)
+      }
       if waitsForUpdate,
         !["GET /update", "POST /update/back", "POST /update/again"].contains(
           "\(request.method) \(path)")
@@ -926,6 +949,18 @@
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
+      case ("GET", "installation", 1): return try json(installation)
+      case ("POST", "installation", 2) where words[1] == "notice":
+        let sent = try read(SignedOperation.self, body)
+        guard
+          case .hostedNotice(let notice)? = try? parseCanonical(
+            sent.authority.body, as: OwnerBody.self, whole: true),
+          notice.daemonKeyHash == Wire.keyHash(publicKey)
+        else { throw refusal(.approvalMismatch) }
+        hosted?.signed = notice
+        return try json(installation)
+      case ("POST", "recovery", 2):
+        return try json(proven(read(RecoveryProofRequest.self, body)))
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
       case ("GET", "sync", _):
         let after = number("after") ?? 0
@@ -1977,7 +2012,8 @@
           PairCompleteAnswer(
             deviceId: device,
             sixDigits: Wire.sixDigits(daemonPub: publicKey, signPub: pairing.signPub),
-            daemonPub: publicKey))
+            daemonPub: publicKey, hosted: hosted.map { _ in true }, fresh: hosted?.isFresh,
+            operatorName: hosted?.operatorName))
       }
       let reply = try parseCanonical(signed.body, as: PairingAnswer.self, whole: true)
       guard let waiting = claim, waiting.id == reply.deviceId,
@@ -1993,9 +2029,37 @@
       return try json(PairCompleteAnswer())
     }
 
+    private var installation: InstallationView {
+      InstallationView(
+        hosted: hosted != nil, fresh: hosted?.isFresh ?? false,
+        notice: hosted == nil ? .none : hosted?.signed == nil ? .pending : .signed,
+        noticeVersion: 1, minNoticeVersion: 1, operatorName: hosted?.operatorName,
+        level: hosted.map { _ in .green }, push: .off, operatorActs: [])
+    }
+
+    private func proven(_ asked: RecoveryProofRequest) throws -> RecoveryProofAnswer {
+      guard let claim, claim.key == asked.signPub, let hosted else { throw refusal(.notFound) }
+      if hosted.isFresh || isProven { return RecoveryProofAnswer(needed: false) }
+      guard let macKey = hosted.macKey else {
+        throw refusal(.conflict, ["reason": .string("no_recovery_key")])
+      }
+      guard let proof = asked.proof else {
+        return RecoveryProofAnswer(needed: true, challenge: Self.challenge)
+      }
+      let right = try recoveryProof(
+        macKey, challenge: Self.challenge, daemonKeyHash: Wire.keyHash(publicKey) ?? "",
+        signPub: asked.signPub)
+      guard proof == right else { throw refusal(.unauthenticated) }
+      isProven = true
+      enrolClaimed()
+      return RecoveryProofAnswer(needed: false)
+    }
+    private var needsProof: Bool { hosted?.isFresh == false && !isProven }
+
     /// Both sides have said yes. The device may never hear of it.
     private func enrolClaimed() {
-      guard let claim, claim.said, macSaysYes == true, devices[claim.id] == nil else { return }
+      guard let claim, claim.said, macSaysYes == true, !needsProof, devices[claim.id] == nil
+      else { return }
       enrol(claim.id, signPub: claim.key, approvePub: claim.approval)
       if epoch > 1 { needsLedger.insert(claim.id) }
       guard let before = claim.former else { return }
