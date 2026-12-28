@@ -36,6 +36,8 @@ interface Waiting {
   again: boolean;
   /** The owner said with "Done" that it is the person who was signed in there before. */
   same: boolean;
+  /** Of a question that is no check of the site: when it is over. */
+  isOver: (() => Promise<boolean>) | null;
   timer: { cancel(): void } | null;
   end: PromiseWithResolvers<ChallengeEnd>;
 }
@@ -50,6 +52,14 @@ export interface ChallengesParts {
   claim(t: Tx, seen: Seen): boolean;
 }
 
+/** What a page asks of the owner that is no check for a person: their bank wants to hear from them. */
+export interface AskMore {
+  cardId?: string;
+  until?: number;
+  /** Shown to the owner. */
+  reason?: string;
+  isOver?: () => Promise<boolean>;
+}
 /** Shown to the owner. */
 const CHECK = 'The site wants to know that you are a person';
 
@@ -89,10 +99,10 @@ export class Challenges {
   }
 
   /** The card for a check, or the one that is there already. A card that another lane made is given by its id. */
-  ask(tab: OpenTab, o: { cardId?: string; until?: number } = {}): Waiting {
+  ask(tab: OpenTab, o: AskMore = {}): Waiting {
     return this.#raise(tab, 'challenge', o, (t, until) =>
       this.#card(t, tab, 'challenge', {
-        ...{ leaseId: tab.id, site: siteOf(tab), reason: CHECK, pinnedUntil: until },
+        ...{ leaseId: tab.id, site: siteOf(tab), reason: o.reason ?? CHECK, pinnedUntil: until },
       }),
     );
   }
@@ -120,13 +130,13 @@ export class Challenges {
   #raise(
     tab: OpenTab,
     kind: Kind,
-    o: { cardId?: string; until?: number },
+    o: AskMore,
     make: (t: Tx, until: number) => string,
   ): Waiting {
     const there = this.#open.get(tab.id);
     if (there !== undefined) return there;
     const until = Math.min(o.until ?? Infinity, this.#p.clock.now() + WAIT_MS);
-    if (kind === 'challenge') {
+    if (kind === 'challenge' && o.isOver === undefined) {
       const key = `${tab.runId ?? ''} ${siteOf(tab)}`;
       this.#met.set(key, (this.#met.get(key) ?? 0) + 1);
     }
@@ -147,6 +157,7 @@ export class Challenges {
     }
     const mine: Waiting = {
       ...{ kind, tab, cardId, until, busy: null, again: false, same: false, timer: null },
+      isOver: o.isOver ?? null,
       end: Promise.withResolvers<ChallengeEnd>(),
     };
     mine.end.promise.catch(() => undefined);
@@ -200,7 +211,7 @@ export class Challenges {
     }
     w.busy = { asked };
     try {
-      const over = await this.#p.isOver(w.tab, w.kind, asked);
+      const over = await (w.isOver?.() ?? this.#p.isOver(w.tab, w.kind, asked));
       if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
       const seen = typeof over === 'boolean' ? (over ? null : false) : { ...over, same: w.same };
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))

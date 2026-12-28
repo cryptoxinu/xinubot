@@ -16,7 +16,7 @@ import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
 import { endLeft } from '../credentials/rows.ts';
-import { type Asker, Challenges } from './challenges.ts';
+import { type AskMore, type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
 import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
@@ -1141,7 +1141,7 @@ export class Browser implements BrowserService {
 
   // The contract, by leases.
 
-  #of(l: TabLease): OpenTab {
+  #of(l: Pick<TabLease, 'id'>): OpenTab {
     return this.tabs.get(l.id);
   }
   async lease(
@@ -1218,7 +1218,7 @@ export class Browser implements BrowserService {
       return this.#kept(o, bytes, mediaType);
     });
   }
-  async showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<ChallengeEnd> {
+  async showChallenge(l: Pick<TabLease, 'id'>, o: AskMore & { until: number }): Promise<ChallengeEnd> {
     const tab = this.#of(l);
     const { end } = this.challenges.ask(tab, o);
     await this.#toFront(tab);
