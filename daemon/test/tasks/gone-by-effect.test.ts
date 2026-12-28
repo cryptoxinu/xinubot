@@ -227,6 +227,19 @@ test('gone: one holdings file adds two lots and the next cannot take one away un
   const same = await tidies(fill(first));
   assert.match(same.answer, /unchanged/);
   assert.deepEqual(held(), before);
+  // A file replaced after it was checked must not change either table.
+  const books = d.host.port('workbooks');
+  const read = books.rows.bind(books);
+  const swapped = t.mock.method(books, 'rows', async (...args: Parameters<typeof read>) => {
+    const result = await read(...args);
+    writeFileSync(first, readFileSync(next));
+    return result;
+  });
+  const stale = await tidies(fill(first));
+  swapped.mock.restore();
+  assert.match(stale.answer, /Nothing was written/);
+  assert.deepEqual(held(), before);
+
   const ordinary = await askFor('Import my latest statement.', fill(next));
   assert.equal(ordinary.state, 'succeeded', ordinary.answer);
   assert.deepEqual(held().sort(), [
