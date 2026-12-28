@@ -90,8 +90,8 @@ export interface Target {
   value: Value;
   /** Only for when it is on: it does not switch a lamp on. */
   quiet?: true;
-  /** Undo of a join only gives the volume back while the room is still separate. */
-  requireAlone?: true;
+  /** Undo restores volume only in the confirmed group. A speaker reference means together, null means alone. */
+  requireGroup?: string | null;
 }
 /** One of the acts that were asked for together. Its `row` is that of the log, whose end is still to come. */
 export interface Step {
@@ -400,8 +400,8 @@ export class Acts {
    * The same again, while it is under way and nothing else was asked of the part since: it is one act. The next title and a
    * step are over once they are done, so twice is two of them.
    */
-  #isSame(was: Pending, { ability, value, quiet, requireAlone }: Target): boolean {
-    if (isPassing(ability, value) || was.requireAlone !== requireAlone) return false;
+  #isSame(was: Pending, { ability, value, quiet, requireGroup }: Target): boolean {
+    if (isPassing(ability, value) || was.requireGroup !== requireGroup) return false;
     if (JSON.stringify(was.value) !== JSON.stringify(value) || was.quiet !== quiet) return false;
     return ![...this.#pending.values()].some((p) => p.part === was.part && p.id > was.id);
   }
@@ -469,7 +469,7 @@ export class Acts {
       } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
         ...(p.request === undefined ? {} : { request: p.request }),
-        ...(p.requireAlone === undefined ? {} : { requireAlone: p.requireAlone }),
+        ...(p.requireGroup === undefined ? {} : { requireGroup: p.requireGroup }),
         ...(quiet === undefined ? {} : { quiet }),
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),

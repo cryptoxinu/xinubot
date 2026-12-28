@@ -78,7 +78,7 @@ export interface SonosWish {
   allowed: (ref: string) => Allowed;
   /** Limits can change while the write waits for a channel. */
   withinLimits?: (volumes: ReadonlyMap<string, number>) => boolean;
-  requireAlone?: true;
+  requireGroup?: string | null;
 }
 /** `others`: more speakers than this one are something else now. `words`: why it could not be done. */
 export type SonosDone = Omit<Done, 'result'> & { result: Said | 'failed'; others?: true; words?: string };
@@ -222,11 +222,17 @@ export class Sonos {
     const leads = new Set(groups.map((g) => g.lead));
     const plays = new Map<string, JsonObject | null>();
     const sounds = new Map<string, JsonObject | null>();
+    const following = new Set<string>();
     // One speaker is asked all of it before the next one: each has a program of its own while it is asked.
     await atOnce(ASK_AT_ONCE, [...wanted], async (ref) => {
       const p = new Player(ref, ask);
       sounds.set(ref, await soundOf(p).catch(silently));
       if (leads.has(ref)) plays.set(ref, await playsOf(p).catch(silently));
+      else {
+        const group = groupFor(all, ref);
+        if (group && wanted.has(group.lead) && (await p.leader().catch(silently)) === group.lead)
+          following.add(ref);
+      }
     });
     return groups.flatMap((g) =>
       g.members
@@ -234,9 +240,12 @@ export class Sonos {
         .map(({ ref, name }): Thing => {
           const room = shownText(name);
           const [play, sound] = [plays.get(g.lead), sounds.get(ref) ?? null];
-          // A refresh can settle a pending separation too. Conflicting groups tell us only the room's sound.
+          // A refresh can settle a pending join. Topology alone cannot say what a follower plays.
           const value =
-            play === undefined || groupFor(all, ref) === undefined
+            play === undefined ||
+            groupFor(all, ref) !== g ||
+            groupFor(all, g.lead) !== g ||
+            (ref !== g.lead && !following.has(ref))
               ? sound
               : play === null || sound === null
                 ? null
@@ -274,8 +283,8 @@ export class Sonos {
     const w: Attempt = { ...wish, changes: { lower: new Map(), unsure: new Map() }, volumes: new Map() };
     const ask: AskPlayer = (ref, { volume, ...q }, what, affected) => {
       if (what === 'question') return send(ref, q, what);
-      const expected = w.requireAlone ? [{ lead: ref, refs: [ref] }] : affected;
-      const refs = expected === undefined ? [ref] : involved(expected);
+      const { requireGroup } = w;
+      let refs = affected === undefined ? [ref] : involved(affected);
       // A reduction guards its own write. A start guards every room that will sound at its checked volume.
       const volumes =
         volume === undefined
@@ -287,14 +296,31 @@ export class Sonos {
           throw new CannotDo('The volume would exceed the current speaker limit.');
       };
       beforeSend();
-      if (expected === undefined) return send(ref, { ...q, beforeSend }, what);
-      const checks = [groupCheck((groups) => this.#stillTogether(groups, expected))];
-      if (w.requireAlone)
-        checks.unshift(
-          sourceCheck((own) => {
-            if (!own) throw new CannotDo('I could not confirm the room was still separate.');
-          }),
-        );
+      if (requireGroup === undefined) {
+        if (affected === undefined) return send(ref, { ...q, beforeSend }, what);
+        const checks = [groupCheck((groups) => this.#stillTogether(groups, affected))];
+        return send(ref, { ...q, beforeSend, checks }, what);
+      }
+      // Each volume and unmute gets both reads in its own turn, after any wait for the channel.
+      let lead: string | null = null;
+      const checks = [
+        sourceCheck(ref, (source) => {
+          if (source === null || (requireGroup === null && source !== ref))
+            throw new CannotDo('I could not confirm the speaker group.');
+          lead = source;
+        }),
+        groupCheck((groups) => {
+          const group = groupFor(groups, ref);
+          if (
+            !group ||
+            group.lead !== lead ||
+            groupFor(groups, group.lead) !== group ||
+            (requireGroup === null ? group.members.length !== 1 : groupFor(groups, requireGroup) !== group)
+          )
+            throw new CannotDo('The speaker group changed.');
+          refs = refsOf([group]);
+        }),
+      ];
       return send(ref, { ...q, beforeSend, checks }, what);
     };
     const p = new Player(w.ref, ask);

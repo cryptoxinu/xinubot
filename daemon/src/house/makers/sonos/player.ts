@@ -143,23 +143,29 @@ export function groupCheck(check: (groups: Group[]) => void): Check {
   };
 }
 
-/** A room may already name a leader while its group still appears separate. */
-export function sourceCheck(check: (own: boolean) => void): Check {
+// A missing or ambiguous source proves neither that the room is alone nor that it follows another.
+function leaderIn(read: Node, ref: string): string | null {
+  const sources = allOf(read, 'CurrentURI');
+  const [uri] = sources;
+  if (sources.length !== 1 || uri === undefined) return null;
+  const name = uri.text.trim();
+  if (!name.startsWith(FOLLOWS)) return ref;
+  const lead = name.slice(FOLLOWS.length);
+  return isRef(lead) && lead !== ref ? lead : null;
+}
+
+export function sourceCheck(ref: string, check: (lead: string | null) => void): Check {
   const action = 'GetMediaInfo';
   return {
     question: question('AVTransport', action, { InstanceID: '0' }, 'question'),
     accept(said) {
-      let own = false;
+      let lead = null;
       try {
-        if (said !== null) {
-          const sources = allOf(response(action, said), 'CurrentURI');
-          const [uri] = sources;
-          own = sources.length === 1 && uri !== undefined && !uri.text.trim().startsWith(FOLLOWS);
-        }
+        if (said !== null) lead = leaderIn(response(action, said), ref);
       } catch (e) {
         if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
       }
-      check(own);
+      check(lead);
     },
   };
 }
@@ -206,6 +212,9 @@ export class Player {
     if (state === 'TRANSITIONING') return 'changing';
     if (state === 'STOPPED' || state === 'PAUSED_PLAYBACK' || state === 'NO_MEDIA_PRESENT') return 'paused';
     throw new ConnectionError('bad_answer');
+  }
+  async leader(): Promise<string | null> {
+    return leaderIn(await this.#transport('GetMediaInfo'), this.ref);
   }
   async source(): Promise<Source> {
     const read = await this.#transport('GetMediaInfo');

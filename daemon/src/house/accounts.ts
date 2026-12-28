@@ -117,7 +117,7 @@ export type MakerAct = Requests['act']['params'] & {
   most?: number;
   isNight?: true;
   request?: object;
-  requireAlone?: true;
+  requireGroup?: string | null;
 };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
@@ -522,7 +522,7 @@ export class Accounts {
                 const current = speakers();
                 return [...volumes].every(([room, volume]) => volume <= allowed(room, current).most);
               },
-              ...(m.requireAlone === undefined ? {} : { requireAlone: m.requireAlone }),
+              ...(m.requireGroup === undefined ? {} : { requireGroup: m.requireGroup }),
               request: m.request,
             }),
           ),

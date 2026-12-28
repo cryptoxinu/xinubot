@@ -144,14 +144,27 @@ export class Doings {
         step.outcome = { ...end, result: 'replaced', words: replaced(part.name) };
         return;
       }
-      // A room can rejoin between the first answer and this transaction.
-      const media = stateOf(part.state, 'media')?.value;
-      if (target.value === 'alone' && !isWhatWasAsked('media', 'alone', media ?? null)) {
-        const words = 'I could not confirm the room was still separate.';
-        step.outcome = { ...end, result: 'no_answer', words };
-        return;
+      // A room can move between the first answer and this transaction, or while the volume waits.
+      const { value } = target;
+      const other =
+        typeof value === 'object' && value !== null && !Array.isArray(value) ? value['with'] : undefined;
+      let restore = volume;
+      if (value === 'alone' || typeof other === 'string') {
+        const via = typeof other === 'string' ? readPart(t, other)?.via : undefined;
+        const media = stateOf(part.state, 'media')?.value;
+        if (
+          !isWhatWasAsked('media', value, media ?? null) ||
+          (value !== 'alone' && (via === undefined || via.account !== part.via?.account))
+        ) {
+          const words =
+            value === 'alone'
+              ? 'I could not confirm the room was still separate.'
+              : 'I could not confirm the rooms were still together.';
+          step.outcome = { ...end, result: 'no_answer', words };
+          return;
+        }
+        restore = { ...volume, requireGroup: via?.ref ?? null };
       }
-      const restore = target.value === 'alone' ? { ...volume, requireAlone: true as const } : volume;
       const started = this.#p.house.start(t, [restore], f.cause);
       noteCard(t, cardId, started);
       return started;
