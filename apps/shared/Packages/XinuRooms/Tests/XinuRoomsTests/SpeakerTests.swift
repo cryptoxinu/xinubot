@@ -1,3 +1,5 @@
+import Look
+import SwiftUI
 import Testing
 import XinuProtocol
 import XinuSync
@@ -44,6 +46,43 @@ import XinuSync
     // What was playing when it was last heard is no word of now.
     house.host.tell(house.id(kitchen)) { $0.reach = .lost }
     try await eventually("old") { house.look(kitchen).line.hasPrefix("Was playing ") }
+  }
+
+  @Test func bothRoomsNameTheSameMusicAndEachOther() async throws {
+    let house = try await open(.speakersWithLongNames())
+    let children = part(house, "Children’s room speaker")
+    let garden = part(house, "Terrace and winter garden speaker")
+    #expect(children.isPlaying && garden.isPlaying)
+    #expect(children.with == [garden.id])
+    #expect(garden.with == [children.id])
+    let title = try #require(HouseWords.title(of: children))
+    #expect(house.look(children.name).line == "\(title) · with Terrace and winter garden")
+    #expect(house.look(garden.name).line == "\(title) · with Children’s room")
+    #expect(garden.sound["by"] == children.sound["by"])
+  }
+
+  @Test func zeroVolumeStillPlaysAndOnlyMuteAddsANotice() async throws {
+    let house = try await open(.speakersWithLongNames())
+    let radio = part(house, "Workshop speaker")
+    #expect(radio.volume == 0 && radio.isPlaying)
+    #expect(house.model.line(of: radio) == "Playing")
+
+    func texts(_ speaker: HousePart) -> Int {
+      let controls = SpeakerControls(model: house.model, part: speaker)
+      return AddedHyphens.look(at: controls, size: .large).texts
+    }
+    var unknown = radio
+    sounds(&unknown, ["volume": .null])
+    var muted = radio
+    sounds(&muted, ["muted": .bool(true)])
+    let zero = texts(radio)
+    #expect(zero >= texts(unknown) + 2, "The volume label and percentage are both visible.")
+    #expect(texts(muted) > zero, "Mute is shown separately from the level.")
+
+    house.model.setVolume(radio, 10)
+    try await eventually("the volume was sent") { house.host.acts.count == 1 }
+    let act = try #require(house.host.acts.first)
+    #expect(act.part == radio.id && act.setting == media(.object(["volume": .integer(10)])))
   }
 
   @Test func aRoomThatIsTouchedJoinsWhatPlays() async throws {
