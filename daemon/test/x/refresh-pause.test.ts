@@ -23,10 +23,11 @@ function refresh(t: TestContext, { d }: XDesk, draft: Shown) {
     if (action === 'reopen') await d.phone.answer(draft.cardId, { action });
     else await d.phone.change('POST', `/cards/${draft.cardId}/seen`, {});
     await d.waited(0);
-    assert.deepEqual(look.calls.map((c) => c.arguments[0]), [draft.draftId]);
-    await Promise.all(look.calls.map((c) => c.result));
+    assert.equal(look.callCount(), 1);
+    assert.equal(look.calls[0]?.arguments[0], draft.draftId);
+    await look.calls[0]?.result;
     assert.equal(again.callCount(), action === 'reopen' ? 1 : 0);
-    await Promise.all(again.calls.map((c) => c.result));
+    await again.calls[0]?.result;
   };
 }
 
@@ -45,9 +46,8 @@ for (const kind of ['reply', 'correction'] as const) {
     const { d } = x;
     d.store.bumpEpoch('restore', 2, (tx) => {
       // A change of voice was still waiting for a rewrite when the backup was made.
-      tx.prepare("UPDATE drafts SET context = json_set(context, '$.stale', json('true')) WHERE id = ?").run([
-        old.draftId,
-      ]);
+      const stale = "UPDATE drafts SET context = json_set(context, '$.stale', json('true')) WHERE id = ?";
+      tx.prepare(stale).run([old.draftId]);
       endDrafts(tx);
       tx.updateCard(old.cardId, { state: 'expired' });
     });
