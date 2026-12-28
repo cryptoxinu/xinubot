@@ -203,7 +203,7 @@ test('chats.earlier: a hidden unchanged replacement survives an equal file count
   replacementAtRestart(t));
 
 for (const extra of [0, 1]) {
-  test(`chats.earlier: a shortened list cannot confirm ${1 + extra} guessed hidden files`, (t) =>
+  test(`chats.earlier: a shortened list cannot confirm the guessed tail of ${201 + extra} files`, (t) =>
     replacementAtRestart(t, extra));
 }
 
@@ -245,7 +245,16 @@ test('chats.earlier: a visible unchanged path can hold another stored conversati
     const { items } = (await ended(x.d, id)).report;
     assert.equal(items.find((i) => i.outcome === 'unchanged')?.source, hidden);
   }
-  assert.equal((await ended(x.d, list.id)).report.items.some((i) => i.source === hidden), false);
+  assert.equal(
+    (await ended(x.d, list.id)).report.items.some((i) => i.source === hidden),
+    false,
+  );
+  const y = await restart(t, x);
+  await purge(y, ...chats(y));
+  for (const { id } of [keep, linked]) {
+    const { items } = (await ended(y.d, id)).report;
+    assert.equal(items.find((i) => i.outcome === 'unchanged')?.source, removed);
+  }
 });
 
 async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
@@ -284,7 +293,7 @@ async function unreadSiblings(t: TestContext, partial: boolean): Promise<void> {
     [201, 201],
   );
   const linked = await before.keepChats(list.id);
-  // The first recovery stored both hidden marks once, but added an empty slot to each group.
+  // The first recovery shared the fully counted marks and added an empty slot to each group.
   before.d.store.tx((tx) => {
     const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
     const report = JSON.parse(String(row?.['report'])) as ImportReport;

@@ -2,6 +2,7 @@ import type { Reader } from '../../../engine/rows.ts';
 import type { BlobStore, Tx } from '../../../store/index.ts';
 import { forgetInput, handedIn, putInput } from '../handed.ts';
 import { renewReport } from '../report-card.ts';
+import { LIMITS } from '../sorting.ts';
 import { MOST_FILE_NAMES, type ImportReport, type ReportItem, type Talks } from '../types.ts';
 import { beginsOf, isOneOf, talkOf } from './begins.ts';
 import { type Counted, asCounted, countedIn } from './counted.ts';
@@ -73,16 +74,19 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
  * opening without a timestamp carries the day of its file, so a surviving one
  * from a different day cannot hold this name open. Otherwise leave it in doubt.
  */
-function possibleFiles(t: Tx, report: ImportReport): (path: string) => boolean {
+function possibleFiles(t: Tx, space: string): (path: string) => boolean {
   const byDay = new Map<string | undefined, boolean>();
   const remaining = () =>
     t
       .prepare(
         `SELECT c.speaker, c.text, i.said_begins ->> '$[0]' AS opening
-         FROM imported_chats c LEFT JOIN import_items i ON i.key = c.chat
-         WHERE c.space = ? AND c.import_id <> ? AND c.position = 0`,
+         FROM (SELECT DISTINCT chat FROM imported_chats WHERE space = ?) live
+         LEFT JOIN imported_chats c ON c.chat = live.chat AND c.position = 0
+         LEFT JOIN import_items i ON i.key = live.chat`,
       )
-      .all([report.space, report.importId]);
+      .all([space]);
+  // Bound comparisons across all the names in this space, even with many different days.
+  let comparisons = 0;
   let rows: ReturnType<typeof remaining> | undefined;
   return (path) => {
     const day = path.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1);
@@ -90,13 +94,15 @@ function possibleFiles(t: Tx, report: ImportReport): (path: string) => boolean {
     if (known !== undefined) return known;
     rows ??= remaining();
     const possible = rows.some(({ speaker, text, opening }) => {
+      if (++comparisons > LIMITS.chatCount) return true;
       if (typeof opening !== 'string' || typeof text !== 'string' || text === '') return true;
       if (speaker !== 'owner' && speaker !== 'assistant') return true;
       const chat = { said: [{ who: speaker, text, at: null } as const], dropped: 0 };
-      const [first] = beginsOf(t, report.space, chat, '', [], day);
+      const [first] = beginsOf(t, space, chat, '', [], day);
       const stored = opening.split(':')[0];
       const candidate = first?.split(':')[0];
-      return stored?.split('.')[0] !== candidate?.split('.')[0] || stored === candidate;
+      if (!stored?.includes('.') || !candidate) return true;
+      return stored.split('.')[0] !== candidate.split('.')[0] || stored === candidate;
     });
     byDay.set(day, possible);
     return possible;
@@ -132,6 +138,7 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     )
     .all();
   const names = new Set(gone.keys());
+  const possible = new Map<string, (path: string) => boolean>();
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const { id, report, source_blob, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
@@ -145,11 +152,12 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     // an earlier conversation or a late arrival, whether the file name is shown or hidden.
     const byFile: IsGone = (talks) => talks !== 'many' && isGone(talks);
     const keep = was.earlierKeys !== undefined && source_blob === null && was.error === undefined;
-    const possible = keep && !('chatsBy' in was) ? possibleFiles(t, was) : undefined;
+    const earlierKeep = keep && !('chatsBy' in was);
+    if (earlierKeep && !possible.has(was.space)) possible.set(was.space, possibleFiles(t, was.space));
     const items = was.items.map((item) => {
       const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
       const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
-      const check = item.outcome === 'unchanged' ? possible : undefined;
+      const check = earlierKeep && item.outcome === 'unchanged' ? possible.get(was.space) : undefined;
       return withoutFiles(withoutNames(item, names), covered ? isGone : byFile, shared, check);
     });
     const changed = items.some((item, n) => item !== was.items[n]);

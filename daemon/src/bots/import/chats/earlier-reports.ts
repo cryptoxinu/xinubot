@@ -69,7 +69,7 @@ function summaries(
   const covered = new Map<string, { tail: Talks[]; shared?: string[]; first: ReportItem }>();
   for (const [folder, { total, first }] of needed) {
     const paths = byFolder.get(folder);
-    if (paths === undefined) continue;
+    if (paths === undefined || (first.talks !== undefined && source !== 'unread')) continue;
     const marks = paths.map(talksOf);
     const complete = paths.length === total;
     // On a keep these are only candidates. Even an unchanged file can be a later arrival.
@@ -97,12 +97,11 @@ function summaries(
 /** An old unread report combined all known hidden marks and used [] for an empty input
  * even when another file was only partly counted. A missing slot on one sibling alone
  * says nothing about the rest. Check the whole folder before dropping any slots. */
-function sharedCoverage(
-  items: ReportItem[],
-  covered: ReturnType<typeof summaries>,
-): Map<string, boolean> {
+function sharedCoverage(items: ReportItem[], covered: ReturnType<typeof summaries>): Map<string, boolean> {
   const folders = new Map<string, boolean>();
+  const empty = new Set(items.filter((i) => i.of?.[MOST_FILE_NAMES]?.length === 0).map((i) => i.source));
   for (const { kind, source, files, talks } of items) {
+    if (!empty.has(source)) continue;
     if (kind !== 'conversation' || (files ?? 0) <= MOST_FILE_NAMES) continue;
     if (!Array.isArray(talks) || talks.length === 0) continue;
     const summary = covered.get(source);
@@ -110,7 +109,10 @@ function sharedCoverage(
     const complete = summary !== undefined && summary.tail.every((m) => m !== 'many' && m.length > 0);
     const keys = talks.map(shortOf).sort();
     const counted = marks?.map(shortOf).sort();
-    folders.set(source, complete && counted?.length === keys.length && counted.every((k, n) => k === keys[n]));
+    folders.set(
+      source,
+      complete && counted?.length === keys.length && counted.every((k, n) => k === keys[n]),
+    );
   }
   return folders;
 }
@@ -147,7 +149,8 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   };
   const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
   const covered = summaries(report.items, counted, talksOf, origin);
-  const sharedFolders = origin === 'unread' ? sharedCoverage(report.items, covered) : new Map<string, boolean>();
+  const sharedFolders =
+    origin === 'unread' ? sharedCoverage(report.items, covered) : new Map<string, boolean>();
   const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation') return item;
     const complete = sharedFolders.get(item.source);
@@ -182,7 +185,7 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
       // Older recoveries put the guessed membership in one slot. Keep only verified
       // coverage, once for the whole group, without assigning keys to hidden paths.
       if (coversEarlier(t, report, [...of, ...tail])) return { ...item, of, talks: tail.flat() };
-      if (item.of?.[MOST_FILE_NAMES] === 'many') return item;
+      if (item.of?.[MOST_FILE_NAMES] === 'many' && item.of.length === MOST_FILE_NAMES + 1) return item;
       return { ...item, of: [...of, 'many'] };
     }
     if (item === first && shared?.length) return { ...item, of: [...of, ...tail], talks: shared };
