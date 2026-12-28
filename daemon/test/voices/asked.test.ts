@@ -135,6 +135,25 @@ test('owner.document: the confirmation PDF is a file', () => {
   assert.ok(!asks('Email Mira after I give her the flight confirmation PDF and my approval.'));
 });
 
+test('owner.signoff: written sign-off is a decision, including before a handoff', () => {
+  for (const text of ['Email Mira only with my written sign-off.', 'Email Mira only with my go-ahead.']) {
+    assert.ok(wishOf(text, [], true).isHeld, text);
+    assert.ok(!asks(text), text);
+  }
+});
+
+test('owner.form: attaching a consent form leaves the request alone', () => {
+  assert.ok(asks('Email Mira with my consent form attached.'));
+  assert.ok(asks('Email Mira with my confirmation number.'));
+  assert.ok(!asks('Email Mira with my consent form attached, only after I give my approval.'));
+});
+
+test('owner.recipient: asking her for written approval is a separate request', () => {
+  const request = 'Email Mira after I give her the confirmation number, and ask her for her written approval.';
+  assert.ok(asks(request));
+  assert.ok(!asks(request + ' Only with my go-ahead.'));
+});
+
 test('owner.booking: a booking confirmation is an ordinary reference', () => {
   assert.ok(asks('Email Mira after I give her the hotel booking confirmation.'));
   assert.ok(asks('Email Mira after I give you the reservation confirmation.'));
