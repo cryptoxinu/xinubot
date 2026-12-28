@@ -9,6 +9,7 @@ import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
+import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import { OUTSIDE } from '../tools/labels.ts';
 import { WORK } from './asks.ts';
@@ -94,9 +95,12 @@ const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends'
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
   // That others can read the place is never left out, whatever else asks.
   const shared = rules.flatMap((r) => (r.ruleId.startsWith('store.') ? [r.ruleId] : []));
+  // What only an order of the owner has brought here is said before all else (R-711).
+  const ordered = rules.filter((r) => r.step === 1).map((r) => r.ruleId);
   const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
   if (floor.size > 0)
     return [
+      ...ordered,
       ...[...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.'))),
       ...shared,
     ];
@@ -105,7 +109,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
-  return first === undefined ? [] : [...new Set([first.ruleId, ...shared])];
+  return [...new Set([...ordered, ...(first === undefined ? [] : [first.ruleId, ...shared])])];
 }
 
 interface Receiver {
@@ -217,7 +221,7 @@ export function wordsFor(
     const name = place === '' ? 'this place' : quoted(place);
     if (ruleId === 'store.shared') return `Others can read ${name}, so this asks.`;
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
-    return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
+    return OTHER_RULES[ruleId] ?? ON_ORDER[ruleId.replace(/^hard\./, '')] ?? floorSentence(ruleId);
   };
   // The owner's own words say which rule it is. One rule can ask for the act and for the place.
   const ofWork = o.asked.filter((id) => id.startsWith(WORK)).map((id) => ofRule(r, id));

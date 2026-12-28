@@ -2,7 +2,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { Quoted, XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
-import { type FileParts, knownOf } from '../files/parts.ts';
+import { type FileParts, isFree, knownOf } from '../files/parts.ts';
 import { textOf } from '../files/read.ts';
 import type { Folder } from '../paths/folders.ts';
 import type { Resolved } from '../paths/guard.ts';
@@ -123,7 +123,7 @@ async function startedFile(p: FileParts, path: string, runId: string): Promise<S
   } catch {
     return null;
   }
-  if (at.zone === 'outside' || at.zone === 'sensitive') return null;
+  if (!isFree(at)) return null;
   const file = await readWhole(at.real).catch(() => null);
   if (file === null) return null;
   const digest = sha256(file.data);

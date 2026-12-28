@@ -115,20 +115,30 @@ export async function ownIn(
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);
 
-/** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
+/** The path of something that may be read, or why it may not. `outside` and `guarded` still need the owner's word. */
 export function readable(p: FileParts, input: string, runId: string): Resolved {
   const at = p.guard.resolve(input, runId);
   if (at.zone === 'sensitive')
     throw new XinuError(
       'policy_blocked',
-      `${input} is on the list of what no bot may touch, such as keys, passwords and browser data; nobody can allow it`,
+      `${input} holds Xinu Bot itself together, such as its keys and its log, and no bot may touch it. The owner changes that in the app`,
     );
   return at;
+}
+/** The same for one file that is written in its place: one that is guarded as well, for the sheet decides on it. */
+export function changeable(p: FileParts, input: string, runId: string): Resolved {
+  const at = readable(p, input, runId);
+  return at.zone === 'guarded' ? at : writable(p, input, runId);
 }
 
 /** The path of something that may be written, or why it may not (rule 2). */
 export function writable(p: FileParts, input: string, runId: string): Resolved {
   const at = readable(p, input, runId);
+  if (at.zone === 'guarded')
+    throw new XinuError(
+      'policy_blocked',
+      `${input} is on the list of what is guarded, such as keys, passwords and browser data. Only one file at a time is read, written or edited there, when the owner asks for it`,
+    );
   if (at.zone === 'outside')
     throw new XinuError(
       'policy_blocked',
@@ -143,7 +153,8 @@ export function writable(p: FileParts, input: string, runId: string): Resolved {
 }
 
 /** Whether nobody has to be asked before this is read. */
-export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';
+export const isFree = ({ zone }: Resolved): boolean =>
+  zone === 'workspace' || zone === 'folder_read' || zone === 'folder_write';
 
 /** Says of an effect outside that was allowed, and that failed before it changed anything, that nothing was done. */
 export async function provably<T extends ToolResult>(

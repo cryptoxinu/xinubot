@@ -12,7 +12,8 @@ import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
 import { type AccessAnswer, isNewSinceSigned, leavesOwner, movesRows, startsByItself } from './kinds.ts';
-import { hardBlock } from './hard-blocks.ts';
+import { BOTS_OWN, NOT_ORDERED, ON_ORDER, OTHER_TOOL } from './hard-blocks.data.ts';
+import { hardBlocks } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { bareSubject } from './readers.ts';
@@ -34,13 +35,37 @@ export const exactTarget = (target: JsonObject): JsonObject => ({
   targetSha256: sha256Hex(canonicalJson(target)),
 });
 
+const HARD = 'hard.';
+const opens = (rule: Fired): boolean => Object.hasOwn(ON_ORDER, nameOf(rule));
+/** Every hard block that this action meets, one that no order opens before the others. */
+export const hardRules = (c: Case, dataRoot: string): Fired[] =>
+  hardBlocks(c, dataRoot)
+    .map((name) => fired(1, `${HARD}${name}`))
+    .toSorted((a, b) => Number(opens(a)) - Number(opens(b)));
+/** Whether an order of the owner brings a sheet for what meets these (R-711). A tool that cannot do it brings none. */
+export const opensOnOrder = (c: Case, rules: readonly Fired[]): boolean =>
+  rules.length > 0 && rules.every(opens) && !OTHER_TOOL.has(c.a.tool);
+/** The hard blocks that stand on the sheet of a stored action. Any other one still blocks it. */
+export const onSheet = ({ rules }: Pick<Decision, 'rules'>): Fired[] => rules.filter((r) => r.step === 1);
+
+const nameOf = ({ ruleId }: Fired): string => ruleId.slice(HARD.length);
+/** What the bot is told of such a block, and null where it says no more than its name. */
+export function hardRefusal(rules: readonly Fired[]): string | null {
+  const [rule] = onSheet({ rules: [...rules] });
+  if (rule === undefined) return null;
+  return BOTS_OWN[nameOf(rule)] ?? (opens(rule) ? NOT_ORDERED : null);
+}
+
 /**
  * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
- * silence limit does not speak of it (rule 27).
+ * silence limit does not speak of it (rule 27). `sheet`: the hard blocks that the owner is asked about, or was.
  */
-export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
-  const hard = hardBlock(c, o.dataRoot);
-  if (hard !== null) return fired(1, `hard.${hard}`);
+export function blockOf(
+  c: Case,
+  o: { dataRoot: string; signed: boolean; sheet?: readonly Fired[] },
+): Fired | null {
+  const [hard] = hardRules(c, o.dataRoot).filter((r) => o.sheet?.some((s) => s.ruleId === r.ruleId) !== true);
+  if (hard !== undefined) return hard;
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
   return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));

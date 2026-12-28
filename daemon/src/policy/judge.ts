@@ -48,11 +48,17 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
- * order of the owner would let it go.
+ * order of the owner would let it go. `sheet`: the hard blocks that the owner is asked about in place of a refusal (R-711).
  */
 export function judge(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
+  o: {
+    dataRoot: string;
+    grant: Which;
+    asIfOrdered?: true;
+    asIfInSession?: true;
+    sheet?: readonly Fired[];
+  },
 ): Judged {
   const alone = judgeAlone(c, o);
   const isLimited = isAtLinkLimit(alone.decision);
@@ -104,9 +110,16 @@ export const isAtLinkLimit = ({ answer, rules }: Judged['decision']): boolean =>
 
 function judgeAlone(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; mayOpenMore?: true },
+  o: {
+    dataRoot: string;
+    grant: Which;
+    asIfOrdered?: true;
+    mayOpenMore?: true;
+    sheet?: readonly Fired[];
+  },
 ): Judged {
-  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
+  const { sheet = [] } = o;
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, sheet });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
@@ -131,6 +144,7 @@ function judgeAlone(
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
   if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
+    ...sheet.map((r) => ({ ...r, answer: 'ask' as const })),
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
@@ -141,7 +155,7 @@ function judgeAlone(
   ];
 
   const asks = asksOf(asking);
-  const onFloor = asks.some((a) => a.list === 'signature');
+  const onFloor = sheet.length > 0 || asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const mayBeTold = tight.disclosure === 'ask' || tight.carries;

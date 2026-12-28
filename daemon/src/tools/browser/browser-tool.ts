@@ -308,6 +308,7 @@ export function browserTool(p: BrowserToolParts): Tool {
         );
     }
     try {
+      if (ctx.approved !== undefined) browser.mayControl(o, url);
       const plainText = ctx.approved !== undefined && isHttp(url) ? { plain: true as const } : {};
       return await page(o, await browser.visit(o, url, { signal: ctx.signal, ...plainText }), ctx);
     } catch (e) {

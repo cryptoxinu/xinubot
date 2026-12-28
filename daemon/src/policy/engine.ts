@@ -23,6 +23,7 @@ import { joinLabels, labelsAround } from './labels.ts';
 import type { OrderAsked, ReadOrder } from './order-reader.ts';
 import { mayBeOrdered } from './ordered-share.ts';
 import {
+  type Asking,
   NOBODY,
   NOT,
   WHICH,
@@ -38,12 +39,13 @@ import {
   placeOf,
   refusedSince,
 } from './owner-order.ts';
-import { botSaidBefore, saidWhileClosed } from './owner-said.ts';
+import { MOST_SAID, type Said, botSaidBefore, ownerSaid, saidWhileClosed } from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
+import { type Fired, hardRefusal, hardRules, opensOnOrder } from './steps.ts';
 import type {
   ApprovalOffer,
   ApprovalOutcome,
@@ -107,9 +109,13 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const p = copyOf(given);
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
-      const { p: asked, isOpen } = await this.#asOrdered(prepared.p, prepared.keys);
+      const sheet = await this.#sheetOf(prepared.p, prepared.keys);
+      const { p: asked, isOpen } =
+        sheet === null
+          ? await this.#asOrdered(prepared.p, prepared.keys)
+          : { p: prepared.p, isOpen: undefined };
       return store().tx((t) => {
-        const judged = this.#judge(t, asked, prepared.keys, isOpen);
+        const judged = this.#judge(t, asked, prepared.keys, { isOpen, sheet });
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
         return judged.decision;
@@ -161,6 +167,33 @@ export class StoredPolicy implements Policy, OwnerOrder {
     if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
     const order = await this.#orderOf(p, keys);
     return { p: order === null ? p : { ...p, order } };
+  }
+
+  /**
+   * The hard blocks that the owner is asked about in place of a refusal: they have ordered such an act, or nobody could say
+   * (R-711). Their order brings the sheet and never the act. Null: there are none, or they block.
+   */
+  async #sheetOf(p: ProposedAction, keys: SendKeys | null): Promise<Fired[] | null> {
+    const found = this.#o.store().tx((t) => {
+      const c = this.#caseOf(t, p, keys);
+      const rules = hardRules(c, this.#o.dataRoot);
+      if (!opensOnOrder(c, rules) || c.isLeftBehind || c.run.mandate !== undefined) return null;
+      const said = (ownerSaid(t, c.run, c.now) ?? []).slice(-MOST_SAID);
+      return said.some((m) => m.isHere) ? { rules, question: this.#questionFor(t, c, said, []) } : null;
+    });
+    if (found === null) return null;
+    const { rules, question } = found;
+    const read = this.#o.readOwner();
+    if (read === null) return rules;
+    try {
+      const own = await this.#readOnce(read, question, p);
+      if (own === null || own === 'which') return rules;
+      const isOrdered = own !== 'not' && question.said.some((m) => m.isHere && m.id === own.message);
+      return isOrdered ? rules : null;
+    } catch (e) {
+      this.#o.log.error('policy.read_owner', e, { run: p.runId, tool: p.tool });
+      return rules;
+    }
   }
 
   /** The port `ownerOrder` (R-708). */
@@ -247,6 +280,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
       if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
         return 'not';
     }
+    return this.#questionFor(t, c, said, asking);
+  }
+  #questionFor(t: Tx, c: Case, said: readonly Said[], asking: readonly Asking[]): OwnerAsked {
+    const { a: p } = c;
     const { id: runId, bot, space, threadId } = c.run;
     const { kept, pays, installs, tells } = p;
     const newest = said.findLast((m) => m.isHere)?.id ?? '';
@@ -309,10 +346,15 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
 
   /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
-  #judge(t: Tx, p: ProposedAction, keys: SendKeys | null, isOpen = false): Judged {
+  #judge(
+    t: Tx,
+    p: ProposedAction,
+    keys: SendKeys | null,
+    { isOpen = false, sheet }: { isOpen: boolean | undefined; sheet: Fired[] | null },
+  ): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined, ...(sheet === null ? {} : { sheet }) });
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     if (judged.decision.answer !== 'ask') return judged;
     if (isOpen && !wasAskedWhich(c)) {
@@ -360,6 +402,8 @@ export class StoredPolicy implements Policy, OwnerOrder {
 
   refusalText(d: Decision): string | null {
     if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
+    const hard = d.answer === 'block' ? hardRefusal(d.rules) : null;
+    if (hard !== null) return hard;
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);

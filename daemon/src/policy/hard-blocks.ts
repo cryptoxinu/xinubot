@@ -38,48 +38,45 @@ const CHORD_KEYS = new Set(['key', 'keys', 'chord', 'shortcut']);
 const PANE_KEYS = new Set(['pane', 'window', 'url', 'anchor', 'section']);
 const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 
-/** The name of the hard block that this action meets, or null. */
-export function hardBlock(c: Case, dataRoot: string): string | null {
+/**
+ * The names of the hard blocks that this action meets. All of them: an order can turn some into a question (R-711), and
+ * that must not hide another one behind the first.
+ */
+export const hardBlocks = (c: Case, dataRoot: string): string[] => [...new Set(blocksOf(c, dataRoot))];
+
+function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   const { a } = c;
-  if (a.risks.includes('purchase') || a.reach === 'money') return 'purchase';
-  if (a.risks.includes('sign')) return 'sign';
-  if (a.risks.includes('password_change')) return 'password_change';
-  const app = appBlock(a.apps ?? []) ?? appBlock(textsAt(a.target, new Set(['app', 'bundleid'])));
-  if (app !== null) return app;
-  const subject = a.subject?.kind === 'app' ? appBlock([a.subject.bundleId]) : null;
-  if (subject !== null) return subject;
-  if (a.address !== undefined) {
-    const address = addressBlock(a.address.url, true);
-    if (address !== null) return address;
-  }
+  if (a.risks.includes('purchase') || a.reach === 'money') yield 'purchase';
+  if (a.risks.includes('sign')) yield 'sign';
+  if (a.risks.includes('password_change')) yield 'password_change';
+  yield* appBlocks(a.apps ?? []);
+  yield* appBlocks(textsAt(a.target, new Set(['app', 'bundleid'])));
+  if (a.subject?.kind === 'app') yield* appBlocks([a.subject.bundleId]);
+  if (a.address !== undefined) yield* addressBlocks(a.address.url, true);
   // A send goes through its connector: its target names people, and its text is for them.
-  if (c.send !== null) return null;
+  if (c.send !== null) return;
 
   const remote = a.tool.startsWith('mcp:');
   const texts = [...walk(a.target), ...walk(jsonOf(a.payload))];
   for (const { key, value } of texts) {
-    if (FIELD_KEYS.has(key) && SECRET_FIELDS.test(value.trim())) return 'secret_field';
-    if (CHORD_KEYS.has(key) && isDestructive(value)) return 'key_chord';
+    if (FIELD_KEYS.has(key) && SECRET_FIELDS.test(value.trim())) yield 'secret_field';
+    if (CHORD_KEYS.has(key) && isDestructive(value)) yield 'key_chord';
     if (WORDS.has(key)) continue;
-    const found =
-      (/^\s*[a-z][a-z0-9+.-]*:/i.test(value) ? addressBlock(value.trim(), false) : null) ??
-      (remote ? null : pathBlock(value, { root: dataRoot, runId: a.runId }));
-    if (found !== null) return found;
+    if (/^\s*[a-z][a-z0-9+.-]*:/i.test(value)) yield* addressBlocks(value.trim(), false);
+    if (!remote) yield* pathBlocks(value, { root: dataRoot, runId: a.runId });
   }
-  if (isSecure(a.target) || isSecure(jsonOf(a.payload))) return 'secret_field';
-  for (const keys of chordLists(a.target)) if (isDestructive(keys.join('+'))) return 'key_chord';
-  if (touchesSettings(c) && !namesOpenPane(texts)) return 'privacy_pane';
-  return null;
+  if (isSecure(a.target) || isSecure(jsonOf(a.payload))) yield 'secret_field';
+  for (const keys of chordLists(a.target)) if (isDestructive(keys.join('+'))) yield 'key_chord';
+  if (touchesSettings(c) && !namesOpenPane(texts)) yield 'privacy_pane';
 }
 
-function appBlock(apps: readonly string[]): string | null {
+function* appBlocks(apps: readonly string[]): Generator<string> {
   for (const given of apps) {
     const app = given.trim().toLowerCase();
-    if (app === OWN_APPS || app.startsWith(`${OWN_APPS}.`) || OWN_APP_NAMES.includes(app)) return 'own_app';
+    if (app === OWN_APPS || app.startsWith(`${OWN_APPS}.`) || OWN_APP_NAMES.includes(app)) yield 'own_app';
     if (PASSWORD_MANAGERS.some((p) => app === p || app.startsWith(`${p}.`) || app.startsWith(`${p}-`)))
-      return 'password_manager';
+      yield 'password_manager';
   }
-  return null;
 }
 
 const touchesSettings = (c: Case): boolean =>
@@ -110,20 +107,22 @@ export function isPrivateHost(name: string): boolean {
 }
 
 /** `strict`: this is where the action goes, so an address that cannot be read or is of another kind is blocked too. */
-function addressBlock(text: string, strict: boolean): string | null {
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return strict ? 'address' : null;
+function* addressBlocks(text: string, strict: boolean): Generator<string> {
+  const url = URL.parse(text);
+  if (url === null) {
+    if (strict) yield 'address';
+    return;
   }
   if (url.protocol === 'x-apple.systempreferences:' && GUARDED_PANES.test(decoded(text)))
-    return 'privacy_pane';
-  if (url.protocol === 'file:' && !strict) return null;
-  if (!/^(?:https?|wss?):$/.test(url.protocol)) return strict ? 'address' : null;
-  if (url.hostname === '' || isPrivateHost(url.hostname)) return 'private_address';
-  if (url.username !== '' || url.password !== '') return 'address';
-  return isControlSite(url) ? 'control_site' : null;
+    yield 'privacy_pane';
+  if (url.protocol === 'file:' && !strict) return;
+  if (!/^(?:https?|wss?):$/.test(url.protocol)) {
+    if (strict) yield 'address';
+    return;
+  }
+  if (url.hostname === '' || isPrivateHost(url.hostname)) yield 'private_address';
+  if (url.username !== '' || url.password !== '') yield 'address';
+  if (isControlSite(url)) yield 'control_site';
 }
 
 export function isControlSite(url: URL): boolean {
@@ -157,7 +156,7 @@ function homeOfAccount(): string {
 }
 
 /** Looks for guarded paths in a path, and in a command line that holds some. */
-function pathBlock(value: string, o: { root: string; runId: string }): string | null {
+function* pathBlocks(value: string, o: { root: string; runId: string }): Generator<string> {
   const home = homeOfAccount();
   const plain = decoded(value.replace(/^file:\/\/(?:localhost)?/i, ''))
     .normalize('NFC')
@@ -167,11 +166,10 @@ function pathBlock(value: string, o: { root: string; runId: string }): string | 
     .replaceAll(/\$(?:HOME\b|\{HOME\})/g, home)
     .replaceAll(/\/(?:\.?\/)+/g, '/');
   const text = undotted(plain).toLowerCase();
-  if (dataBlock(text, o)) return 'data_folder';
-  for (const [name, list] of Object.entries(GUARDED_PATHS)) if (list.some((p) => holds(text, p))) return name;
+  if (dataBlock(text, o)) yield 'data_folder';
+  for (const [name, list] of Object.entries(GUARDED_PATHS)) if (list.some((p) => holds(text, p))) yield name;
   if (/\.sb$/.test(text) || text.split(/[\s;|&<>()]+/).some((w) => GUARDED_FILE.test(posix.basename(w))))
-    return 'sensitive_path';
-  return null;
+    yield 'sensitive_path';
 }
 
 /** Takes `folder/..` out, wherever it stands in the text. */

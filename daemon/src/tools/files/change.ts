@@ -15,12 +15,12 @@ import {
   type FileParts,
   asNamed,
   bytes,
+  changeable,
   facts,
   holdOf,
   joined,
   nameOf,
   requireOpen,
-  writable,
 } from './parts.ts';
 import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
@@ -65,7 +65,7 @@ export async function planChange(
   args: WriteArgs | EditArgs,
   ctx: ToolContext,
 ): Promise<Change> {
-  const at = writable(p, args.path, ctx.runId);
+  const at = changeable(p, args.path, ctx.runId);
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
     throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
   const now = await present(at.real);

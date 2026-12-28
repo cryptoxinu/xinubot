@@ -9,6 +9,7 @@ import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { isControlSite } from '../policy/hard-blocks.ts';
 import { isRuled, onwardOf } from '../policy/onward.ts';
 import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -116,6 +117,8 @@ export class Browser implements BrowserService {
   readonly #plain = new Map<string, Set<string>>();
   /** What the sites that sent this browser away have answered, for each run (R-547). */
   readonly #refused = new Map<string, Map<string, RefusalSeen>>();
+  /** The site of the control page for which the owner has signed, by its tab. */
+  readonly #ordered = new WeakMap<OpenTab, string>();
   #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
   #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
   #isReady = false;
@@ -287,6 +290,12 @@ export class Browser implements BrowserService {
     if (s != null && !s.onConsole)
       throw new XinuError('host_locked', 'another account is at the screen of the Mac, so the browser waits');
   }
+  /** The owner has seen the sheet for this address, and it was no block of theirs (R-711). It holds for this tab alone. */
+  mayControl(o: OpenTab, url: string): void {
+    const at = URL.parse(url);
+    // Any other approved address says nothing about the control page beside it.
+    if (at !== null && isControlSite(at)) this.#ordered.set(o, at.origin);
+  }
   #why(o: OpenTab, url: URL): string | null {
     if (o.keepsOut?.(url) === true) return HOLDS_SECRET;
     let site: Site | null;
@@ -296,7 +305,7 @@ export class Browser implements BrowserService {
       return e instanceof XinuError ? e.message : 'this site may not be used now';
     }
     // The owner signs in where the site leads them, which is often another address. No bot is there with them.
-    const why = this.sites.why(url, isByHand(o) ? null : site);
+    const why = this.sites.why(url, isByHand(o) ? null : site, this.#ordered.get(o));
     if (why !== null) return why;
     if (url.protocol === 'http:' && this.#plain.get(o.id)?.has(url.origin) !== true)
       return 'it is not encrypted; the owner can allow it';

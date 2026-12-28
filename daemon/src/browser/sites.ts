@@ -210,14 +210,19 @@ export class Sites {
     return isFirst ? site.space : `${site.space}/${site.account}`;
   }
 
-  /** Why no bot may be at this address; null when it may. */
-  why(url: URL, site: Site | null): string | null {
+  /**
+   * Why no bot may be at this address; null when it may. `ordered`: the site whose control page the owner has let this tab
+   * open with a sheet (R-711). What they closed to bots themselves stays closed: that they change in Settings.
+   */
+  why(url: URL, site: Site | null, ordered?: string): string | null {
     if (url.protocol === 'about:' && url.href === 'about:blank') return null;
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'it is no address of the web';
     if (url.username !== '' || url.password !== '') return 'it holds a name or a password';
     if (isPrivateHost(url.hostname)) return 'it is inside a private network';
-    if (isControlSite(url) || this.#isOwnControl(url.hostname))
-      return 'accounts and settings that control Xinu Bot or this Mac are the owner’s alone';
+    if (this.#isOwnControl(url.hostname))
+      return 'the owner has closed this site to bots: they can open it again in Settings';
+    if (isControlSite(url) && url.origin !== ordered)
+      return 'it controls an account that Xinu Bot or this Mac depends on: open it only when the owner asks for it, and they see a card first';
     if (site !== null && !site.origins.has(url.origin))
       return 'it is another site than the one the owner is signed in to; open it without the account';
     return null;

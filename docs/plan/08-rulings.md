@@ -10493,3 +10493,26 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-711. A guarded act that the owner orders gets a sheet, not a refusal (AM).** It narrows step 1 of R-020.
+
+1. **What an order opens.** An app that keeps passwords, a page that controls an account the bot or the Mac depends on, a
+   file that holds keys or runs by itself, what starts with the Mac, the panes of System Settings that decide who controls
+   it, keys that lock or delete, and making an account or setting a password. The sheet says which of these it is, before
+   all else that asks.
+2. **The order brings the sheet and never the act.** Nothing of this goes by itself, in no mode and by no grant. The choices
+   are once and no.
+3. **Without an order it blocks,** as before: also where only a page, a mail or another bot asks for it. Who ordered is read
+   from the owner's own messages in this chat by the same reader as every order (R-708). Where nobody can say, because no
+   model is at hand or it gave no answer, the owner is asked once; a message of theirs has to be there.
+4. **A signature covers what stood on the sheet.** A guarded thing that the act meets later and the sheet did not name
+   still blocks it.
+5. **Closed whoever orders it:** what holds the bot together (its keys, log, lock and vault, and its own apps). The bot says
+   that the owner changes this in the app. Closed too are addresses inside the home network, which the network layer
+   refuses for every caller, and an act that nobody could describe.
+6. **Routines, mandates and work left behind** by a removed device get no such sheet. Nobody is there to have ordered it.
+7. **A command and the page reader stay closed** for these, since their own wall would refuse after the signature. The bot is
+   told to use the file tools or the browser.
+
+*Tests:* `test/policy/hard-order.test.ts`, `test/policy/hard.test.ts`, `test/tools/path-guard.test.ts`,
+`test/tools/files-tools.test.ts`.

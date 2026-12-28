@@ -357,7 +357,7 @@ const endsOfLinks = (m: Pick<Move, 'from' | 'to'>): string[] =>
 async function isBroughtAt(p: FileParts, end: string, ctx: ToolContext): Promise<boolean> {
   const at = zoneBehind(p, end, ctx);
   // Nobody can say it of what is closed to the run.
-  if (at === null || at.zone === 'sensitive') return true;
+  if (at === null || at.zone === 'sensitive' || at.zone === 'guarded') return true;
   if (at.inWorkspace !== undefined) return (await theirsUnder(p, end, ctx)).length > 0;
   return lstatSync(end).isDirectory() ? p.outside.anyIn({ path: end, ids: [] }) : p.outside.anyOf([end]);
 }

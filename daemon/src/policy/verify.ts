@@ -17,7 +17,7 @@ import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
-import { blockOf } from './steps.ts';
+import { blockOf, onSheet } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
 import {
@@ -128,9 +128,9 @@ function byApproval(
   const despite = new Set(body.despite ?? []);
   const { c, dataRoot } = o;
   if (!o.copies.every((x) => despite.has(x.id)))
-    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined }));
+    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) }));
 
-  const block = blockOf(c, { dataRoot, signed: true });
+  const block = blockOf(c, { dataRoot, signed: true, sheet: onSheet(a.decision) });
   if (block !== null) {
     const blocked = blockedBy(block);
     throw new RefusedNow(
@@ -142,7 +142,7 @@ function byApproval(
   }
   // The owner signed for a place that others could not read, or not these others (R-269), and for these people.
   if (o.isForOthers || isWider(a.facts.store, c.a.store)) {
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }
   use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
