@@ -35,12 +35,17 @@ public enum TextModule: CardModule {
     } else {
       VStack(alignment: .leading, spacing: Space.m) {
         drawn(model.markdown)
-        if model.saveIn == .notes { SaveInNotes(words: model.markdown) }
+        if let words = model.wordsForNotes { SaveInNotes(words: words) }
       }
     }
   }
 
   private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
+}
+
+extension TextCard {
+  /// Share the original text, including anything beyond the thread's preview.
+  var wordsForNotes: String? { saveIn == .notes ? markdown : nil }
 }
 
 /// Bots write nothing in Notes (R-640). The owner saves it with the share sheet, and nobody tells the app whether they did,

@@ -128,6 +128,12 @@ final class ConnectionFlow {
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
+  var waitingWords: String {
+    if service?.signIn == .macPermission {
+      return "Looking for Notes on your Mac. If macOS asks, choose Allow there."
+    }
+    return "Sign in at \(name). Xinu Bot looks whether it works as soon as you are back."
+  }
   /// Where a new connection can go, the one that was asked for first.
   var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
@@ -187,6 +193,7 @@ final class ConnectionFlow {
         await signIn()
       }
     // Without a page to sign in at, all that is left is to look once more.
+    case _ where row.next == nil && service?.signIn == .macPermission: await check()
     case _ where row.next == nil && service?.signIn != ServiceView.SignIn.none: await signIn()
     default: await run { try await self.go(on: row) }
     }
@@ -582,7 +589,7 @@ final class ConnectionFlow {
       missing = looked.missing
       ownPage = looked.url.flatMap { URL(string: $0) }
       // The step that is left is the owner's signature, and its sheet says the rest.
-      if row?.pendingId != nil, row?.settings == nil { try await lookAtWhatWaits() }
+      if service?.signIn == .macPermission, row?.pendingId != nil { try await lookAtWhatWaits() }
     // The set-up is done, and the sign-in follows by itself.
     case "ready":
       if let row { try await go(on: row) }
@@ -612,7 +619,8 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, row.settings != nil || row.pendingId != nil else {
+    guard let row, row.settings != nil || (service?.signIn == .macPermission && row.pendingId != nil)
+    else {
       return show(row?.step == nil ? .detail : .guide)
     }
     let choices: ToolChoices

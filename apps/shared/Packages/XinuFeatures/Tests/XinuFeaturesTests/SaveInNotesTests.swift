@@ -4,7 +4,7 @@ import XinuProtocol
 
 @testable import XinuFeatures
 
-/// "Save in Notes" hands the words of a bot to the share sheet (R-520). It sends nothing and keeps no record.
+/// "Save in Notes" hands the words of a bot to the share sheet (R-640). It sends nothing and keeps no record.
 @Suite struct SaveInNotesTests {
   private func message(
     _ role: MessageRecord.Role, _ blocks: [MessageBlock], guest: String? = nil
@@ -41,6 +41,13 @@ import XinuProtocol
     #expect(try card(#"{"markdown":"A tent","saveIn":"notes"}"#).saveIn == .notes)
     #expect(try card(#"{"markdown":"A tent"}"#).saveIn == nil)
     #expect(try card(#"{"markdown":"A tent","saveIn":"elsewhere"}"#).saveIn != .notes)
+  }
+
+  @MainActor @Test func theShareSheetGetsTheWholeCardEvenWhenTheRowIsShortened() throws {
+    let words = "  # Packing\n\n" + Samples.manyParts + "\n"
+    let card = Samples().card(.text(TextCard(markdown: words, saveIn: .notes)))
+    #expect(try TextModule.model(card).wordsForNotes == words)
+    #expect(try TextModule.model(Samples().card(Samples.text(words))).wordsForNotes == nil)
   }
 
   @Test func theOtherOffersStayAsTheyWere() {

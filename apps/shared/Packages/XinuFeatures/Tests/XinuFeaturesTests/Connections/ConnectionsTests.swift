@@ -202,6 +202,9 @@ private final class HeldClock: Clock {
   @Test func notesAreFoundOnTheMacAndThenOnlySigned() async throws {
     let scene = try await ConnectionsScene()
     let flow = scene.flow(.service("apple_notes"))
+    let service = try #require(flow.service)
+    #expect(Words.setup(service) == "Keep Xinu Bot open on the Mac where you use Notes.")
+    #expect(flow.waitingWords == "Looking for Notes on your Mac. If macOS asks, choose Allow there.")
     await flow.connect(to: "personal")
     #expect(flow.isDone, "the sheet makes room for the one that signs")
     flow.closed()
@@ -214,6 +217,9 @@ private final class HeldClock: Clock {
     try await scene.workspace.submit(body, reason: "Confirm")
     await scene.model.load()
     #expect(flow.row?.words == .working && flow.row?.label == "On Desk")
+    #expect(flow.row?.pendingId == nil)
+    #expect(await scene.asked("/policy/confirm").count == 1)
+    #expect(await scene.asked("/oauth/start").isEmpty)
   }
 
   @Test func whatStandsInTheWayOnTheMacIsSaidAndLookedAtAgain() async throws {
