@@ -285,6 +285,11 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if prepared, case .x = now.target {
+      guard !edited, let terms = now.x, let reviewed = original.x,
+        terms.priceMicro == reviewed.priceMicro
+      else { return nil }
+    }
     if prepared { return .prepared }
     if waitsForDraft, open { return .saved }
     return nil

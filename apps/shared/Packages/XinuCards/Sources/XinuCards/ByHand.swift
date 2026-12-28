@@ -5,6 +5,14 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+extension DraftCard {
+  /// Without the question itself, the owner confirms the exact address before opening X.
+  public var xDestinationToReview: String? {
+    guard case .x(let post) = target, x?.answers == nil else { return nil }
+    return post.replyTo?.postId
+  }
+}
+
 /// What the owner sends themself, from the Messages of this device or on X's own page (R-108, R-130). The Mac gives it out
 /// first, and only what came back is shown there: neither a second device nor the bot can send it meanwhile. Nothing here
 /// says that it went. The owner does, or the Mac finds it in Messages.
@@ -13,6 +21,11 @@ extension Stage {
 
   func open(_ card: CardRecord, rev: Int, in place: ByHandPlace) async throws {
     var tap: JSONObject = ["action": .string("handoff"), "rev": .integer(Int64(rev))]
+    if case .x = place, case .draft(let draft) = card.body, draft.rev == rev,
+      let id = draft.xDestinationToReview
+    {
+      tap["reviewedPostId"] = .string(id)
+    }
     if let named = earlier.removeValue(forKey: card.id), named.rev == rev {
       tap["despite"] = .array(named.ids.map(JSONValue.string))
     }

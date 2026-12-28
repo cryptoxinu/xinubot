@@ -59,6 +59,24 @@ import XinuSync
     }
   }
 
+  @Test func anAddressOnlyReplyConfirmsTheExactPost() async throws {
+    var reply = try draft(Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x))
+    reply.x?.answers = nil
+    let body = CardRecord.Body.draft(reply)
+    let action = try #require(actions(body).first { $0.id == "handoff" })
+    let question = try #require(action.confirm)
+    #expect(String(localized: question).contains("https://x.com/i/status/12"))
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    await stage.perform(action.effect, card: samples.card(body))
+    guard case .object(let tap)? = host.sentNow.first?.body["answer"] else {
+      Issue.record("No handoff request")
+      return
+    }
+    #expect(tap["reviewedPostId"] == .string("12"))
+    #expect(tap["rev"] == .integer(3))
+  }
+
   /// X lets no program do it: the page opens with a tap and nothing is sent from here.
   @Test func whatOnlyTheOwnerCanDoOpensThere() throws {
     let answer = Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x)
@@ -67,6 +85,7 @@ import XinuSync
       Issue.record("it does something else")
       return
     }
+    #expect(open.confirm == nil)
     #expect(rev == 3 && open.style == .main && titles([open]) == ["Open in X"])
     #expect(!actions(answer).contains { ["send", "copy_text"].contains($0.id) })
     #expect(DraftWay.way(try draft(answer), CardStatus(), actions(answer)) == .x)

@@ -384,7 +384,11 @@ private struct DraftEditor: View {
           }
         }
         files
-        if let x = model.draft.x { XSays(x: x) }
+        if typing.needsXReview(model.draft) {
+          NoteLine(symbol: "arrow.clockwise", text: Text("Save changes to review this post again."))
+        } else if let x = model.draft.x {
+          XSays(x: x)
+        }
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
         DraftWay(model: model, context: context)
@@ -453,7 +457,10 @@ private struct DraftEditor: View {
   private var newTarget: SendTarget { typing.target(of: model.draft) }
 
   private var isChanged: Bool {
-    typing.now.text != model.draft.text || newTarget != model.draft.target
+    if case .x = model.draft.target {
+      return !typing.now.text.utf8.elementsEqual(model.draft.text.utf8) || newTarget != model.draft.target
+    }
+    return typing.now.text != model.draft.text || newTarget != model.draft.target
   }
 
   private func save() {

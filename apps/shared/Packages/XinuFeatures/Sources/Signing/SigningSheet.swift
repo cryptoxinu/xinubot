@@ -316,6 +316,9 @@ private struct ActPage: View {
   }
 
   @ViewBuilder private var draftWarnings: some View {
+    if let price = model.draft?.x?.priceMicro {
+      NoteLine(symbol: "dollarsign.circle", text: Text("Posting it costs \(Money.words(price))"))
+    }
     if let warning = approval.mayHaveGone ?? model.draft?.mayHaveGone {
       SheetWarning(marked: warning)
     }

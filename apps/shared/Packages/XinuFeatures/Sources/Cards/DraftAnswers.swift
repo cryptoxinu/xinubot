@@ -181,11 +181,18 @@ struct DraftTyping: Equatable {
     }
   }
 
-  /// Only prepare takes edits in the same request. Messages and Copy need the saved revision.
+  /// The length, links and charge on an X card are for the saved words and attachments.
+  func needsXReview(_ draft: DraftCard) -> Bool {
+    guard case .x = draft.target else { return false }
+    return !now.text.utf8.elementsEqual(draft.text.utf8) || target(of: draft) != draft.target
+      || now.withSignature != draft.withSignature
+  }
+
+  /// Only prepare takes edits in the same request. X, Messages and Copy need the saved revision.
   @MainActor
   func actions(_ card: CardRecord, _ status: CardStatus, catalog: Catalog) -> [CardAction] {
     guard case .draft(var draft) = card.body, revision == draft.rev,
-      now.withSignature == draft.withSignature
+      now.withSignature == draft.withSignature, !needsXReview(draft)
     else { return [] }
     draft.text = now.text
     draft.target = target(of: draft)
