@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { AccountsAnswer, JsonObject, XLookedAnswer } from '@xinu/proto';
 import { putNotice } from '../../src/engine/health.ts';
+import { openOf } from '../../src/store/index.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
@@ -60,6 +61,76 @@ for (const state of ['approved', 'unconfirmed'] as const)
     assert.equal(x.x.requests.length, requests);
     assert.equal(postings(x.x), state === 'approved' ? 0 : 1);
   });
+
+test('x.review: interruption at the review commit leaves a replayable confirmation after restart', async (t) => {
+  const x = await xDesk(t);
+  const draft = await x.draft(TEXT);
+  const tablet = await restore(x);
+  const right = confirm(await review(tablet, x.account), [draft]);
+  const { store } = x.d;
+  const tx = store.tx.bind(store);
+  // Lose the answer at the first commit that makes the review visible, before the route can write again.
+  store.tx = (fn) => {
+    const result = tx(fn);
+    if (x.d.rows('SELECT who FROM x_looks').length > 0) {
+      store.tx = tx;
+      throw new Error('interrupted after commit');
+    }
+    return result;
+  };
+  await refused(review(tablet, x.account, right), 'tool_failed');
+  assert.equal(x.card(draft).state, 'sent');
+  const effects = () => ({
+    reports: x.d.rows('SELECT id, state FROM handoffs WHERE draft_id = ?', draft.draftId),
+    actions: x.d.rows('SELECT id, state FROM actions ORDER BY id'),
+    requests: x.x.requests.length,
+    charges: x.booked(),
+  });
+  const before = effects();
+  assert.equal(before.reports.length, 1);
+  await x.process();
+  assert.equal((await review(tablet, x.account, right)).looked, true);
+  assert.deepEqual(effects(), before);
+});
+
+test('x.review: a failed confirmation write rolls back the review and the draft report', async (t) => {
+  const x = await xDesk(t);
+  const draft = await x.draft(TEXT);
+  const tablet = await restore(x);
+  const right = confirm(await review(tablet, x.account), [draft]);
+  x.d.store.tx((tx) => {
+    openOf(tx).db.exec(`CREATE TEMP TRIGGER stop_confirmation AFTER UPDATE OF status ON client_ops
+      WHEN NEW.status = 'confirmed' BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
+  });
+  await refused(review(tablet, x.account, right), 'tool_failed');
+  assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
+  assert.deepEqual(x.d.rows('SELECT id FROM handoffs'), []);
+  assert.deepEqual(x.d.rows('SELECT ref FROM x_holds'), []);
+  assert.equal(x.card(draft).state, 'open');
+  await x.process();
+  await refused(review(tablet, x.account, right), 'conflict');
+  assert.equal((await review(tablet, x.account, { ...right, clientOpId: randomUUID() })).looked, true);
+  assert.equal(x.card(draft).state, 'sent');
+});
+
+test('x.review: reopening a reviewed account on either device makes no paid request', async (t) => {
+  const x = await xDesk(t);
+  await x.draft(TEXT);
+  x.x.add({ by: x.me, text: 'An older post.' });
+  const tablet = await restore(x);
+  const { phone } = x.d;
+  const page = await review(phone, x.account);
+  assert.equal(page.posts?.length, 1);
+  assert.ok(x.booked().some((entry) => entry.micro > 0));
+  await review(phone, x.account, confirm(page));
+  const before = [x.x.requests.length, x.booked()];
+  for (const device of [tablet, phone]) {
+    const opened = await review(device, x.account);
+    assert.equal(opened.looked, true);
+    assert.deepEqual([x.x.requests.length, x.booked()], before);
+    assert.equal(opened.posts, undefined);
+  }
+});
 
 test('x.review: a lost conflict stays a conflict after the other device confirms', async (t) => {
   const x = await xDesk(t);

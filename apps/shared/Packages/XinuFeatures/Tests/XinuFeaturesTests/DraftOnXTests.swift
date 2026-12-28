@@ -740,6 +740,26 @@ import XinuSync
     #expect(stage.surface == nil && model.problem == nil)
   }
 
+  // The older review page also passes this refusal through Workspace and Words.problem.
+  @Test(arguments: [false, true])
+  func anOlderReviewAsksForAnUpdateInsteadOfReportingAnEdit(marked: Bool) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let body = Samples.onX(mustLook: true)
+    await demo.daemon.add(card: samples.card(body))
+    let account = "acc_01JZ0000000000000000000009"
+    let model = XLookModel(account: account, stage: Stage(host: workspace, catalog: catalog))
+    await model.load()
+    let shown = try #require(model.seen?.drafts.first)
+    if marked { model.mark(shown.draftId) }
+    await demo.daemon.turn {
+      $0.refusals["/accounts/\(account)/x-looked"] = ErrorBody(
+        code: .clientTooOld, message: "the request failed", retryable: false)
+    }
+    await model.areRight()
+    #expect(model.problem == "This app and your bot’s computer have to be updated first.")
+    #expect(model.seen == nil && model.there.isEmpty)
+  }
+
   @Test func aPageWithoutAnIdentityCannotConfirmEvenAnEmptySelection() async throws {
     let host = HarnessHost()
     let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))

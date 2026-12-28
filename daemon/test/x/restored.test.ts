@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -115,20 +115,33 @@ test('x.restored: an edit on another device invalidates the whole selection', as
   );
 });
 
-test('x.restored: an older app without the review ID cannot confirm even an empty selection', async (t) => {
+for (const marked of [false, true])
+  test(`x.restored: an older app gets update guidance without the review ID (marked=${marked})`, async (t) => {
+    const x = await xDesk(t);
+    const s = await x.draft(TEXT);
+    const epoch = x.d.store.bumpEpoch('restore', 2);
+    await x.d.phone.snapshot();
+    const right = marked ? { epoch, there: [s.draftId], revs: [s.rev] } : { epoch, there: [] };
+    const request = { clientOpId: randomUUID(), right };
+    const send = () => x.d.phone.change('POST', `/accounts/${x.account}/x-looked`, request);
+    await refused(send(), 'client_too_old');
+    await refused(send(), 'client_too_old');
+    assert.equal(x.card(s).state, 'open');
+    assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
+  });
+
+test('x.restored: a marked draft needs its revision even with the current review ID', async (t) => {
   const x = await xDesk(t);
   const s = await x.draft(TEXT);
   const epoch = x.d.store.bumpEpoch('restore', 2);
   await x.d.phone.snapshot().catch(() => undefined);
-  await refused(looked(x, { epoch, there: [s.draftId] }), 'conflict');
-  assert.equal(x.card(s).state, 'open');
   const page = await looked(x);
   assert.equal(page.looked, false);
   const reads = x.x.requests.length;
-  await refused(looked(x, { epoch, there: [s.draftId], revs: [s.rev] }), 'conflict');
-  await refused(looked(x, { epoch, there: [] }), 'conflict');
-  assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
   assert.ok(page.reviewId);
+  await refused(looked(x, { epoch, reviewId: page.reviewId, there: [s.draftId] }), 'conflict');
+  assert.equal(x.card(s).state, 'open');
+  assert.deepEqual(x.d.rows('SELECT who FROM x_looks'), []);
   assert.equal((await looked(x, { epoch, reviewId: page.reviewId, there: [] })).looked, true);
   assert.equal(x.x.requests.length, reads);
   assert.equal(x.d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
