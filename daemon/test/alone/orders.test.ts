@@ -119,3 +119,87 @@ test('alone.asks: what needs a yes comes as a push, waits for days, and goes on 
   assert.deepEqual([desk.ran.length, sent.length], [1, 1], 'each was done once');
   await x.hears((p) => p.body === 'The board knows.');
 });
+
+test('alone.rest: while a question waits for the owner, the part that does not hang on it goes on to its end', async (t) => {
+  const PARTS = 10;
+  let done = 0;
+  const desk = fakeTool('desk', {
+    read: {
+      does: () => {
+        x.d.later(HOUR);
+        return words(`Offer ${++done} is read.`);
+      },
+    },
+  });
+  const sent: JsonObject[] = [];
+  const post = fakeTool(
+    'post',
+    { send: { effect: 'external_effect', does: (args) => (sent.push(args), words('sent')) } },
+    {
+      facts: () =>
+        Promise.resolve(
+          factsOf({ target: { to: 'the board' }, payload: new TextEncoder().encode('At noon') }),
+        ),
+    },
+  );
+  const steps = [
+    calls({ name: 'task', args: { op: 'handoff', bot: 'ada', body: 'Compare the offers.' } }),
+    calls({ name: 'post', args: { op: 'send', text: 'At noon' } }),
+  ];
+  const x = await alone(
+    t,
+    (seen) =>
+      seen.head.some((h) => h.body.includes('Ada compares offers.'))
+        ? done < PARTS
+          ? part(done)
+          : says('The second one.')
+        : (steps.shift() ?? says('That is all.')),
+    { tools: [desk, post] },
+  );
+  const { d } = x;
+  for (const module of ['bots', 'delegation']) assert.equal(await d.host.need(module), 'ready');
+  d.store.tx((tx) => {
+    putBot(d.host, tx, {
+      ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada compares offers.\n', at: d.host.clock.now() },
+    });
+  });
+  const id = await x.orders('Give the offers to Ada, and tell the board.');
+  await until('it asks', () => x.run(id).state === 'needs_owner').catch(() => assert.fail(x.why()));
+  await until('Ada is done', () => done === PARTS, 120_000).catch(() => assert.fail(x.why()));
+  assert.deepEqual([x.run(id).state, sent], ['needs_owner', []], 'and nobody has answered');
+  await d.approve();
+  assert.equal(await d.settled(id, 'needs_owner'), 'succeeded', x.why());
+  assert.equal(sent.length, 1);
+});
+
+test('alone.asks_killed: the daemon is killed while a question waits, and the answer goes on where the work stood', async (t) => {
+  const routine = {
+    ...{ name: 'Evening page', slug: 'evening', prompt: 'Write three lines about the day.' },
+    why: 'It writes a short piece about the day, and each day is another.',
+    trigger: { kind: 'cron', expr: '0 21 * * *', tz: 'owner' },
+  };
+  const x = await alone(t, (seen) =>
+    seen.blocks.some((b) => b.type === 'tool_result')
+      ? says('It comes every evening.')
+      : calls({
+          name: 'tool_call',
+          args: { op: 'call', name: 'schedule', operation: 'create', args: { automation: routine } },
+        }),
+  );
+  const { d } = x;
+  const thread = await d.thread();
+  const first = await d.asProcess();
+  const { runId } = await d.phone.send(thread, 'Write me three lines each evening.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', first.lines().slice(-8).join('\n'));
+  d.phone.close();
+  first.child.kill('SIGKILL');
+  assert.equal((await first.ended).signal, 'SIGKILL');
+  const second = await d.asProcess();
+  await d.phone.resume();
+  assert.equal(await d.approve(), runId);
+  assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', second.lines().join('\n'));
+  await second.helper.call('daemon.shutdown', {});
+  await second.ended;
+  assert.equal(d.rows("SELECT 1 FROM automations WHERE slug = 'evening' AND enabled = 1").length, 1);
+  assert.equal(d.rows("SELECT 1 FROM actions WHERE tool = 'schedule'").length, 1, 'and it is one act');
+});
