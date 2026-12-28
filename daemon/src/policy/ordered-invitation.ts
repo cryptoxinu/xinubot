@@ -177,6 +177,7 @@ const EMPTY = words('to in into on onto at with for it calendar diary event entr
 // passed off as another field. The title needs no label, but must come first.
 const LOCATION = /(?<!\p{L})(?:at|in|location)\s*:?\s+$/iu;
 const NOTES = /(?<!\p{L})(?:with\s+)?notes?\s*:?\s+$/iu;
+const ANOTHER_FIELD = /(?:^|[\s,;])(?:at|location|notes?)(?:\s*:|\s+)/iu;
 const TO_EVENT = /^\s+to\s+(?:(?:a|an|the)\s+)?$/iu;
 
 /** Whether the message is these quotations and nothing more that matters. */
@@ -205,13 +206,11 @@ function accountsFor(message: string, order: OrderRead, event: Invited, bot: rea
       const kind = { isMarked: span.from !== at.from, isPoint: false, isLed: false };
       const thing = { ...span, ...kind, value: folded(quote), raw: quote };
       if (!isWholeThing(text, thing, order.receivers, EN)) return false;
-      const before = text.slice(0, span.from);
-      if (thing.value === folded(event.title)) {
-        if (!thing.isMarked && /(?:^|\s)(?:at|location|notes?)\s*:?\s+/iu.test(quote)) return false;
-        title = span;
-      } else {
+      if (!thing.isMarked && ANOTHER_FIELD.test(quote)) return false;
+      if (thing.value === folded(event.title)) title = span;
+      else {
         const label = thing.value === folded(event.location) ? LOCATION : NOTES;
-        const lead = label.exec(before);
+        const lead = label.exec(text.slice(0, span.from));
         if (lead === null || spans.some((s) => s.to > lead.index && s.from < span.from)) return false;
         span = { from: lead.index, to: span.to };
       }
