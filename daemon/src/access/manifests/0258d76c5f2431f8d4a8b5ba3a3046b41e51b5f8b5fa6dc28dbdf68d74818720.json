@@ -551,6 +551,33 @@
       "lane": "L37a"
     },
     {
+      "rowId": "texts.chats",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "chats",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.search",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
+      "rowId": "texts.history",
+      "kind": "operation",
+      "tool": "messages",
+      "operation": "history",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L23"
+    },
+    {
       "rowId": "notes.find",
       "kind": "operation",
       "tool": "notes",
@@ -1370,6 +1397,10 @@
     {
       "what": "cred",
       "rule": "R-619"
+    },
+    {
+      "what": "apple.messages",
+      "rule": "R-668"
     },
     {
       "what": "connect",

@@ -94,6 +94,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
       forms: true,
       importer: true,
       phone: line.phone,
+      without: ['apple-messages'],
       ...o,
       web,
     },

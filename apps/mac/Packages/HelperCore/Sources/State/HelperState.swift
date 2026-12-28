@@ -117,6 +117,23 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// They were told that it is down, and not yet that it works again.
   public var alarmRung: Bool?
 
+  /// The version of macOS under which a test text was seen to leave.
+  public var textsProvenOn: String?
+  /// Whether the owner turned sending on, and it was proven under this version of macOS.
+  func textsLeave(on build: String) -> Bool {
+    switches.contains(Switches.texting) && textsProvenOn == build
+  }
+  /// The texts of the last day, by their action.
+  public var textsSent: [String: SentText]?
+  /// One that was handed to Messages. Its words and its people are not kept.
+  public struct SentText: Codable, Sendable, Equatable {
+    public var at: Int
+    /// The digest of the chat id, for the count.
+    public var chat: String
+    /// Once its row was seen in the store.
+    public var receipt: Receipt?
+  }
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

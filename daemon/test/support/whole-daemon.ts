@@ -25,7 +25,7 @@ import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
-import { FakeHelper, type FixtureMap } from './fake-helper.ts';
+import { FakeHelper, type FixtureMap, type SwitchMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
@@ -229,6 +229,8 @@ export async function wholeDaemon(
     bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
+    /** What the owner has turned on in Xinu Host. */
+    switches?: SwitchMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The modules of these names are not there. */
@@ -297,6 +299,7 @@ export async function wholeDaemon(
   const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.switches === undefined ? {} : { switches: o.switches }),
     ...(o.appVersion === undefined ? {} : { appVersion: o.appVersion }),
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
@@ -586,7 +589,10 @@ export async function wholeDaemon(
       await stop();
       const child = await startDaemon(t, {
         ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
+        helper: {
+          ...{ fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
+          ...(o.switches === undefined ? {} : { switches: o.switches }),
+        },
       });
       // The Keychain outlives each of them.
       ({ secrets } = child.helper);

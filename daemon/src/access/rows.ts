@@ -102,6 +102,9 @@ const ON: OnRow[] = [
   op('telegram.history', 'telegram.history', 'read', 'L37a'),
   op('telegram.search', 'telegram.search', 'read', 'L37a'),
   op('telegram.save', 'telegram.save_attachment', 'internal_write', 'L37a'),
+  op('texts.chats', 'messages.chats', 'read', 'L23'),
+  op('texts.search', 'messages.search', 'read', 'L23'),
+  op('texts.history', 'messages.history', 'read', 'L23'),
   op('notes.find', 'notes.find', 'read', 'L91b'),
   op('notes.get', 'notes.get', 'read', 'L91b'),
   op('notes.folders', 'notes.folders', 'read', 'L91b'),
@@ -213,6 +216,8 @@ const NEVER: NeverRow[] = [
   { what: 'near', rule: 'R-631' },
   // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
   { what: 'cred', rule: 'R-619' },
+  // It reads and sends the texts of the Mac. Its switch is at the Mac, and each text is signed by itself.
+  { what: 'apple.messages', rule: 'R-668' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },
