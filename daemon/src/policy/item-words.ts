@@ -123,7 +123,7 @@ function access(key: string, value: Json): string {
   return typeof said === 'object' && said !== null ? `${who} has full access` : `${who} asks you first`;
 }
 
-function setting(key: string, value: Json): string {
+function setting(key: string, value: Json, called?: string): string {
   if (isAccessKey(key) || SEND_KEY.test(key)) return access(key, value);
   if (key === 'undo_seconds') return `What is sent waits ${said(value)} seconds, so that you can undo it`;
   if (isLocalOnlyKey(key)) {
@@ -153,7 +153,7 @@ function setting(key: string, value: Json): string {
       : SETUP_WORDS.replace(/\.$/, '');
   if (key.startsWith(NOTES_KEYS))
     return value === null
-      ? "Your bots may no longer read your notes in Apple's Notes"
+      ? `Your bots may no longer read notes through ${called ?? 'this Notes connection'}`
       : "Your bots may read your notes in Apple's Notes";
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')

@@ -63,10 +63,12 @@ import {
   type FileLine,
   type Waiting,
   fileText,
+  grantsNotes,
   itemsOf,
   itemsText,
   shownLines,
   targetOf,
+  uncheckedNotes,
 } from './waiting.ts';
 
 /** The code of the contract for this card is `access_new`; "Turn on" is the signature, "Not now" the refusal. */
@@ -105,13 +107,19 @@ export class PolicyChanges {
   }
 
   /** What a device asks for. */
-  stage(t: Tx, given: readonly Json[], deviceId: string, found?: FoundPlace): PolicyPendingAnswer {
+  stage(
+    t: Tx,
+    given: readonly Json[],
+    deviceId: string,
+    found?: FoundPlace | 'notesChecked',
+  ): PolicyPendingAnswer {
     const [first] = given;
     const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
     if (kind === 'grant')
       throw new XinuError('unsupported', 'what a bot may do without asking is a term of a mandate now');
     if (kind === 'folder') {
-      const item = folderItem(given, () => this.#o.newId('fld'), found);
+      const place = found === 'notesChecked' ? undefined : found;
+      const item = folderItem(given, () => this.#o.newId('fld'), place);
       const [before] = foldersAt(t, item.path, item.space);
       return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item, before?.access));
     }
@@ -120,7 +128,13 @@ export class PolicyChanges {
       settingItems(given).map((i) => wholeEntry(t, i)),
     );
     this.#check(t, items);
-    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), device: deviceId };
+    const waiting = {
+      of: 'items' as const,
+      items,
+      policyVersion: policyVersion(t),
+      device: deviceId,
+      ...(found === 'notesChecked' ? { notesChecked: true as const } : {}),
+    };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
     const automations = this.#affected(t, items);
     return {
@@ -138,7 +152,7 @@ export class PolicyChanges {
     this.#check(t, items);
     const isSame = (w: Waiting): boolean =>
       w.of === 'items' && w.threadId === asked.threadId && sameJson(w.items, items);
-    const open = this.#waitingRows(t).find(({ w }) => isSame(w));
+    const open = this.#waitingRows(t).find(({ w }) => isSame(w) && !uncheckedNotes(w));
     if (open !== undefined) return open.id;
     const declined = t
       .prepare(
@@ -338,6 +352,8 @@ export class PolicyChanges {
   }
 
   #keep(t: Tx, waiting: Waiting, diff: string): PolicyPendingAnswer {
+    if (uncheckedNotes(waiting))
+      throw new XinuError('invalid_argument', 'Choose Notes access in Connections on a device');
     const id = this.#o.newId('prp');
     const source = canonicalJson(waiting as unknown as Json);
     const thread = 'threadId' in waiting ? (waiting.threadId ?? null) : null;
@@ -364,6 +380,8 @@ export class PolicyChanges {
     // Whether Xinu Host has to answer for it is known when the change itself is.
     checkSigned(t, signed, body, { onlyCloses: true });
     const { row, waiting } = this.#open(t, body.pendingId);
+    if (uncheckedNotes(waiting))
+      throw new XinuError('conflict', 'Check the names in Notes on your Mac and choose again.');
     if (waiting.of !== 'items' && waiting.of !== 'file')
       throw new XinuError('approval_mismatch', 'this change is signed in another form');
     const version = policyVersion(t);
@@ -524,6 +542,10 @@ export class PolicyChanges {
       )
       .all();
     for (const { id } of rows) this.#settle(t, String(id), 'lapsed', null);
+    // Older proposals did not establish that the names on the sheet singled out these ids.
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (uncheckedNotes(w)) this.#settle(t, id, 'lapsed', null);
+    }
   }
 
   /** What nobody has confirmed for a week is asked for again when it is still wanted. Some of it still stands. */
@@ -724,6 +746,8 @@ function tellRules(
 }
 /** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
 function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {
+  // A restored choice needs a fresh look on the Mac, outside this transaction.
+  if (grantsNotes(item)) return [];
   if (isStillFit(t, item, all)) return [item];
   if (!Array.isArray(item.value)) return [];
   const value = item.value.filter((x) => isStillFit(t, { ...item, value: [x] }, all));

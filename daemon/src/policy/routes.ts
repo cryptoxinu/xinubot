@@ -43,6 +43,7 @@ import {
   raises,
 } from './signed-items.ts';
 import { type FoundPlace, settingItems } from './staging.ts';
+import { grantsNotes } from './waiting.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
 const AUDIT_PAGE = 200;
@@ -84,13 +85,19 @@ export function mountPolicy(o: RouteParts): void {
     async prepare({ body }) {
       const [first] = body.items;
       if (first && typeof first === 'object' && !Array.isArray(first) && first['kind'] === 'thing_setting') {
-        for (const item of settingItems(body.items))
-          for (const rule of changeRulesOf(item.kind, item.key)) await rule.beforeStage?.(item);
+        const items = settingItems(body.items);
+        for (const item of items) {
+          const rules = changeRulesOf(item.kind, item.key);
+          if (grantsNotes(item) && !rules.some((rule) => rule.beforeStage !== undefined))
+            throw new XinuError('unsupported', 'Notes is not available');
+          for (const rule of rules) await rule.beforeStage?.(item);
+        }
+        if (items.some(grantsNotes)) return 'notesChecked';
       }
       return placeIn(o, body.items);
     },
     handle: (t, { body }, c, found) =>
-      ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | undefined)),
+      ok(o.changes.stage(t, body.items, c.deviceId, found as FoundPlace | 'notesChecked' | undefined)),
     after: async ({ inForce }) => {
       if (inForce === true) await o.confirmed();
     },
