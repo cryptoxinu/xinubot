@@ -103,6 +103,21 @@ private final class MadeUpNotes: NotesSource {
     #expect(said.notes == nil && said.text == nil)
   }
 
+  @Test func aFullAccountPageExplicitlySaysWhetherThereIsMore() throws {
+    let accounts = (1...20).map { NotesAccount(id: "a\($0)", name: "Account \($0)") }
+    let folders = (1...501).map { NotesFolder(id: "f\($0)", name: "Folder \($0)", account: "a1") }
+    for count in [500, 501] {
+      let notes = MadeUpNotes(accounts: accounts, folders: Array(folders.prefix(count)))
+      let answer = try ask(NotesAsked(askId: "q", what: .look), of: notes)
+      let data = try JSONEncoder().encode(answer)
+      let received = try JSONDecoder().decode(NotesAnswer.self, from: data)
+      #expect(received.accounts?.count == 20)
+      #expect(received.folders?.count == 500)
+      #expect(received.more == (count > 500))
+      #expect(notes.inspected.withLock { $0 }.isEmpty)
+    }
+  }
+
   @Test func aLookReportsAnAccountBeyondTheLimit() throws {
     let accounts = (1...21).map { NotesAccount(id: "a\($0)", name: "Account \($0 % 20)") }
     let notes = MadeUpNotes(accounts: accounts)
