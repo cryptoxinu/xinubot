@@ -16,6 +16,7 @@ const reports = [
   'contradictory refresh',
   'grouped twice then singleton with follower source',
   'rejoin by URI only',
+  'rejoin by topology only',
   'singleton then follower source',
   'singleton then grouped',
   'overlapping volume',
@@ -29,7 +30,7 @@ for (const report of reports) {
     const kitchen = sonos.speaker('Kitchen');
     const own = kitchen.uri;
     const hall = sonos.speaker('Hall');
-    const study = report === 'rejoin by URI only' ? sonos.speaker('Study') : undefined;
+    const study = report.startsWith('rejoin by') ? sonos.speaker('Study') : undefined;
     if (study) sonos.joins(kitchen, study);
     for (const speaker of sonos.speakers) home.others.add(await sonos.on(speaker));
     const house = d.host.port('house');
@@ -69,7 +70,19 @@ for (const report of reports) {
     sonos.answer = (ref, action, body) => {
       if (study) {
         kitchen.lies = action === 'SetAVTransportURI';
-        if (kitchen.lies) kitchen.uri = `x-rincon:${study.ref}`;
+        if (kitchen.lies && report === 'rejoin by URI only') kitchen.uri = `x-rincon:${study.ref}`;
+        // The join had no effect. Even the subsequent refresh sees the requested group in topology.
+        if (
+          report === 'rejoin by topology only' &&
+          action === 'GetZoneGroupState' &&
+          kitchen.asked.includes(`SetAVTransportURI x-rincon:${study.ref}`)
+        ) {
+          kitchen.lead = study.ref;
+          const stale = answer(ref, action, body);
+          kitchen.lead = hall.ref;
+          checked = true;
+          return stale;
+        }
         return answer(ref, action, body);
       }
       kitchen.lies = action === separate && report !== 'standalone';
@@ -135,7 +148,8 @@ for (const report of reports) {
     }
     await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
     assert.ok(kitchen.asked.includes(study ? `SetAVTransportURI x-rincon:${study.ref}` : separate));
-    if (lateSingleton || report.startsWith('singleton')) assert.ok(checked);
+    if (lateSingleton || report.startsWith('singleton') || report === 'rejoin by topology only')
+      assert.ok(checked);
     const writes = kitchen.asked.slice(beforeJoin).filter((a) => a.startsWith('SetVolume '));
     if (report === 'standalone') {
       assert.deepEqual(writes, ['SetVolume 25', 'SetVolume 40']);

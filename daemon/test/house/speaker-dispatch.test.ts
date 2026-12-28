@@ -8,14 +8,15 @@ import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-async function rooms(t: TestContext, grouped = true) {
+async function rooms(t: TestContext, original: 'alone' | 'study' | 'hall' = 'hall') {
   const { d, home } = await withHouse(t, [], nearHere());
   const speakers = new FakeHousehold();
   t.after(speakers.close);
   const kitchen = speakers.speaker('Kitchen');
   const hall = speakers.speaker('Hall');
   const study = speakers.speaker('Study');
-  if (grouped) speakers.joins(hall, kitchen);
+  if (original === 'hall') speakers.joins(hall, kitchen);
+  if (original === 'study') speakers.joins(kitchen, study);
   for (const s of speakers.speakers) home.others.add(await speakers.on(s));
   await d.host.port('house').find();
   const candidate = `sonos:${kitchen.ref}`;
@@ -48,6 +49,28 @@ async function rooms(t: TestContext, grouped = true) {
   };
   return { d, speakers, kitchen, hall, study, gate, exclude, tap, id };
 }
+
+for (const playback of ['unavailable', 'changing'])
+  test(`daemon.speaker_dispatch: refresh keeps each room's sound when play is ${playback}`, async (t) => {
+    const { d, speakers, kitchen, hall, id } = await rooms(t);
+    kitchen.volume = 13;
+    hall.volume = 27;
+    hall.muted = true;
+    if (playback === 'changing') kitchen.changing = 1;
+    else {
+      const answer = speakers.answer.bind(speakers);
+      t.mock.method(speakers, 'answer', (ref: string, action: string, body: string) =>
+        ref === kitchen.ref && action === 'GetTransportInfo'
+          ? { status: 500, body: '<Fault><errorCode>701</errorCode></Fault>' }
+          : answer(ref, action, body),
+      );
+    }
+    await d.phone.change('POST', '/house/read', { part: id(kitchen) });
+    const media = (s: FakeSpeaker) =>
+      now(d).parts.find((p) => p.id === id(s))?.state.find((a) => a.ability === 'media')?.value;
+    assert.deepEqual(media(kitchen), { volume: 13 });
+    assert.deepEqual(media(hall), { volume: 27, muted: true });
+  });
 
 test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
@@ -105,8 +128,9 @@ test('daemon.speaker_dispatch: a limit cut after SetVolume leaves the speaker mu
   assert.equal(answer?.result, 'failed');
 });
 
-async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
-  const { d, speakers, kitchen, hall, gate, id, tap } = await rooms(t, false);
+async function nightJoin(t: TestContext, original: 'alone' | 'study') {
+  const h = await rooms(t, original);
+  const { d, kitchen, hall, id, tap } = h;
   const own = kitchen.uri;
   const play = { part: id(hall), ability: 'media', value: 'playing', tTap: d.host.clock.now() };
   assert.equal((await act<HouseActAnswer>(d, play)).outcomes[0]?.result, 'confirmed');
@@ -121,6 +145,25 @@ async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
   assert.equal(join?.result, 'confirmed', join?.words);
   assert.deepEqual([kitchen.lead, kitchen.volume], [hall.ref, 25]);
   const before = kitchen.asked.length;
+  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
+  const cardId = String(card?.['id']);
+  const line = () => {
+    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
+    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
+  };
+  const undo = async () => {
+    await d.phone.change('POST', `/cards/${cardId}/answer`, {
+      answer: { action: 'undo' },
+      until: d.host.clock.now() + 60_000,
+    });
+    await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
+    return line();
+  };
+  return { ...h, own, before, undo };
+}
+
+async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
+  const { speakers, kitchen, hall, gate, own, before, undo } = await nightJoin(t, 'alone');
   let restores = 0;
   gate.before = (name) => {
     if (name !== 'SetVolume') return;
@@ -128,22 +171,12 @@ async function rejoinDuringUndo(t: TestContext, staleSource: boolean) {
     speakers.joins(kitchen, hall);
     if (staleSource) kitchen.uri = own;
   };
-  const [card] = d.rows("SELECT id FROM cards WHERE kind = 'house' AND thread_id = ?", threadId);
-  const cardId = String(card?.['id']);
-  const line = () => {
-    const [row] = d.rows('SELECT body FROM cards WHERE id = ?', cardId);
-    return (JSON.parse(String(row?.['body'])) as HouseCard).line;
-  };
-  await d.phone.change('POST', `/cards/${cardId}/answer`, {
-    answer: { action: 'undo' },
-    until: d.host.clock.now() + 60_000,
-  });
-  await until('Undo has a terminal answer', () => line() !== 'Setting it back.');
+  const line = await undo();
   assert.equal(restores, 1);
-  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25], line());
+  assert.deepEqual([kitchen.lead, hall.play, kitchen.volume], [hall.ref, 'PLAYING', 25], line);
   const writes = kitchen.asked.slice(before).filter((a) => a.startsWith('SetVolume'));
   assert.deepEqual(writes, []);
-  assert.doesNotMatch(line(), /Set back/);
+  assert.doesNotMatch(line, /Set back/);
 }
 
 test('daemon.speaker_dispatch: Kitchen rejoins playing Hall during the queued Undo restore', async (t) => {
@@ -152,6 +185,98 @@ test('daemon.speaker_dispatch: Kitchen rejoins playing Hall during the queued Un
 
 test('daemon.speaker_dispatch: group contradicts a standalone source during Undo restore', async (t) => {
   await rejoinDuringUndo(t, true);
+});
+
+for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 'none'])
+  test(`daemon.speaker_dispatch: Undo rejoins Study before restoring volume, ${change}`, async (t) => {
+    const { d, speakers, kitchen, hall, study, id, gate, before, undo } = await nightJoin(t, 'study');
+    const queued: string[] = [];
+    gate.before = async (action) => {
+      if (action !== 'SetVolume') return;
+      queued.push(kitchen.lead);
+      if (change === 'regroup') speakers.joins(kitchen, hall);
+      if (change === 'source only') kitchen.uri = `x-rincon:${hall.ref}`;
+      if (change === 'topology only') kitchen.lead = hall.ref;
+      if (change === 'lower limit')
+        await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
+    };
+    const line = await undo();
+    assert.deepEqual(queued, [study.ref], line);
+    const writes = kitchen.asked.slice(before).filter((a) => a.startsWith('SetVolume'));
+    if (change === 'none') {
+      assert.deepEqual(writes, ['SetVolume 40'], line);
+      assert.deepEqual([kitchen.lead, kitchen.volume], [study.ref, 40]);
+      assert.match(line, /^Set back as (it was|last heard)\./);
+    } else {
+      assert.deepEqual(writes, [], line);
+      assert.equal(kitchen.volume, 25);
+      assert.doesNotMatch(line, /Set back/);
+    }
+  });
+
+for (const write of ['SetVolume', 'SetMute'])
+  test(`daemon.speaker_dispatch: Study disputes the shared leader before Undo ${write}`, async (t) => {
+    const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+    kitchen.muted = true;
+    const source = study.uri;
+    gate.before = (action) => {
+      if (action !== write) return;
+      speakers.joins(kitchen, hall);
+      // Both are listed under Hall, but only Kitchen says that it plays along.
+      study.lead = hall.ref;
+    };
+    const line = await undo();
+    assert.deepEqual([kitchen.lead, study.lead, study.uri], [hall.ref, hall.ref, source]);
+    const writes = kitchen.asked.slice(before).filter((a) => /^Set(Volume|Mute)/.test(a));
+    assert.deepEqual(writes, write === 'SetVolume' ? [] : ['SetVolume 40'], line);
+    assert.equal(kitchen.muted, true);
+    assert.doesNotMatch(line, /Set back/);
+  });
+
+test('daemon.speaker_dispatch: Study changes its source alone before the queued restore', async (t) => {
+  const { kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+  gate.before = (action) => {
+    if (action === 'SetVolume') study.uri = `x-rincon:${hall.ref}`;
+  };
+  const line = await undo();
+  assert.equal(study.uri, `x-rincon:${hall.ref}`);
+  assert.equal(kitchen.asked.slice(before).includes('SetVolume 40'), false, line);
+  assert.doesNotMatch(line, /Set back/);
+});
+
+for (const kind of ['Undo', 'manual'])
+  test(`daemon.speaker_dispatch: outside volume change before ${kind} unmute`, async (t) => {
+    const h = kind === 'Undo' ? await nightJoin(t, 'study') : { ...(await rooms(t)), undo: undefined };
+    const { kitchen, gate } = h;
+    const before = kitchen.asked.length;
+    kitchen.muted = true;
+    gate.before = (action) => {
+      if (action !== 'SetMute') return;
+      assert.equal(kitchen.volume, 40);
+      kitchen.volume = 80;
+    };
+    const result = h.undo === undefined ? (await h.tap({ volume: 40 }))?.result : await h.undo();
+    assert.equal(kitchen.volume, 80);
+    assert.deepEqual(
+      kitchen.asked.slice(before).filter((a) => /^Set(Volume|Mute)/.test(a)),
+      ['SetVolume 40'],
+    );
+    assert.equal(kitchen.muted, true);
+    if (kind === 'Undo') assert.doesNotMatch(result ?? '', /Set back/);
+    else assert.equal(result, 'failed');
+  });
+
+test('daemon.speaker_dispatch: Undo rejoins Study but regroups before unmuting', async (t) => {
+  const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+  kitchen.muted = true;
+  gate.before = (action) => {
+    if (action === 'SetMute') speakers.joins(kitchen, hall);
+  };
+  const line = await undo();
+  assert.ok(kitchen.asked.slice(before).includes(`SetAVTransportURI x-rincon:${study.ref}`));
+  assert.deepEqual([kitchen.lead, kitchen.volume, kitchen.muted], [hall.ref, 40, true], line);
+  assert.equal(kitchen.asked.slice(before).includes('SetMute 0'), false);
+  assert.doesNotMatch(line, /Set back/);
 });
 
 for (const [value, action] of [

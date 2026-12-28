@@ -96,12 +96,16 @@ export interface AccountsOptions {
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
 export type NearAsk = 'question' | 'act';
+export interface NearCheck {
+  question: NearQuestion;
+  accept: (answer: ServiceSaid | null) => void | Promise<void>;
+}
 /** What a maker of ours asks beside what a description can: nothing of it comes from a bot, and no key goes with it. */
 export interface NearQuestion extends ServiceAsk {
   /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
   beforeSend?: () => void;
   /** Reads of the same speaker in the write's turn. Throw unless each still permits the write. */
-  checks?: readonly { question: NearQuestion; accept: (answer: ServiceSaid | null) => void }[];
+  checks?: readonly NearCheck[];
   soap?: {
     /** As it stands in the header, with its quotation marks. */
     action: string;
@@ -117,7 +121,7 @@ export type MakerAct = Requests['act']['params'] & {
   most?: number;
   isNight?: true;
   request?: object;
-  requireAlone?: true;
+  requireGroup?: string | null;
 };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = (Done | SonosDone) & { at: number; words?: string };
@@ -522,7 +526,7 @@ export class Accounts {
                 const current = speakers();
                 return [...volumes].every(([room, volume]) => volume <= allowed(room, current).most);
               },
-              ...(m.requireAlone === undefined ? {} : { requireAlone: m.requireAlone }),
+              ...(m.requireGroup === undefined ? {} : { requireGroup: m.requireGroup }),
               request: m.request,
             }),
           ),

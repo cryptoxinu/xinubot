@@ -187,7 +187,7 @@ export class ByNear implements NearWay {
       if (a !== 'again') return a;
       // If the read itself outlasts a fresh address twice, give up without writing.
       if (one.q.checks !== undefined && retried) {
-        one.q.checks[0]?.accept(null);
+        await one.q.checks[0]?.accept(null);
         throw givenUp();
       }
       retried = true;

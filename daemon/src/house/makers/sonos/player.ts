@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import { ConnectionError } from '../../../connections/oauth.ts';
-import type { NearAsk, NearQuestion } from '../../accounts.ts';
+import type { NearAsk, NearCheck, NearQuestion } from '../../accounts.ts';
 import { type Node, allOf, escaped, readXml, textOf } from './xml.ts';
 
 // The control interface that each speaker of Sonos has on the network at home: SOAP over plain HTTP, as the speaker
@@ -9,7 +9,7 @@ import { type Node, allOf, escaped, readXml, textOf } from './xml.ts';
 /** Asks the speaker with this id. It is found anew by its announcement; no address of an answer is ever used. */
 export type AskPlayer = (
   ref: string,
-  q: NearQuestion & { volume?: number },
+  q: NearQuestion & { volume?: number; unmute?: boolean },
   what: NearAsk,
   affected?: readonly Membership[],
 ) => Promise<{ status: number; body: Json }>;
@@ -124,10 +124,8 @@ function groupsIn(answer: Node): Group[] {
   return groups;
 }
 
-type Check = NonNullable<NearQuestion['checks']>[number];
-
 /** A failed read here must never look like a refusal or a lost answer to the write. */
-export function groupCheck(check: (groups: Group[]) => void): Check {
+export function groupCheck(check: (groups: Group[]) => void): NearCheck {
   const action = 'GetZoneGroupState';
   return {
     question: question('ZoneGroupTopology', action, {}, 'question'),
@@ -143,23 +141,53 @@ export function groupCheck(check: (groups: Group[]) => void): Check {
   };
 }
 
-/** A room may already name a leader while its group still appears separate. */
-export function sourceCheck(check: (own: boolean) => void): Check {
+// A missing or ambiguous source proves neither that the room is alone nor that it follows another.
+function leaderIn(read: Node, ref: string): string | null {
+  const sources = allOf(read, 'CurrentURI');
+  const [uri] = sources;
+  if (sources.length !== 1 || uri === undefined) return null;
+  const name = uri.text.trim();
+  if (!name.startsWith(FOLLOWS)) return ref;
+  const lead = name.slice(FOLLOWS.length);
+  return isRef(lead) && lead !== ref ? lead : null;
+}
+
+export function sourceCheck(ref: string, check: (lead: string | null) => Promise<void>): NearCheck {
   const action = 'GetMediaInfo';
   return {
     question: question('AVTransport', action, { InstanceID: '0' }, 'question'),
     accept(said) {
-      let own = false;
+      let lead = null;
       try {
-        if (said !== null) {
-          const sources = allOf(response(action, said), 'CurrentURI');
-          const [uri] = sources;
-          own = sources.length === 1 && uri !== undefined && !uri.text.trim().startsWith(FOLLOWS);
-        }
+        if (said !== null) lead = leaderIn(response(action, said), ref);
       } catch (e) {
         if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
       }
-      check(own);
+      return check(lead);
+    },
+  };
+}
+
+function volumeIn(read: Node): number {
+  const readings = allOf(read, 'CurrentVolume');
+  const raw = readings[0]?.text.trim() ?? '';
+  if (readings.length !== 1 || !/^[0-9]+$/u.test(raw) || Number(raw) > 100)
+    throw new ConnectionError('bad_answer');
+  return Number(raw);
+}
+
+export function volumeCheck(check: (volume: number | null) => void): NearCheck {
+  const action = 'GetVolume';
+  return {
+    question: question('RenderingControl', action, { InstanceID: '0', Channel: 'Master' }, 'question'),
+    accept(said) {
+      let volume = null;
+      try {
+        if (said !== null) volume = volumeIn(response(action, said));
+      } catch (e) {
+        if (!(e instanceof PlayerSaidNo || e instanceof ConnectionError)) throw e;
+      }
+      check(volume);
     },
   };
 }
@@ -182,7 +210,7 @@ export class Player {
   ): Promise<Node> {
     const what = affected === undefined ? 'question' : 'act';
     const q = question(service, action, args, what);
-    const ask = volume === undefined ? q : { ...q, volume };
+    const ask = volume === undefined ? q : { ...q, volume, unmute: action === 'SetMute' };
     const said = await this.#ask(this.ref, ask, what, affected === 'own' ? undefined : affected);
     return response(action, said);
   }
@@ -206,6 +234,9 @@ export class Player {
     if (state === 'TRANSITIONING') return 'changing';
     if (state === 'STOPPED' || state === 'PAUSED_PLAYBACK' || state === 'NO_MEDIA_PRESENT') return 'paused';
     throw new ConnectionError('bad_answer');
+  }
+  async leader(): Promise<string | null> {
+    return leaderIn(await this.#transport('GetMediaInfo'), this.ref);
   }
   async source(): Promise<Source> {
     const read = await this.#transport('GetMediaInfo');
@@ -233,9 +264,7 @@ export class Player {
     };
   }
   async volume(): Promise<number> {
-    const raw = textOf(await this.#sound('GetVolume'), 'CurrentVolume')?.trim() ?? '';
-    if (!/^[0-9]+$/u.test(raw) || Number(raw) > 100) throw new ConnectionError('bad_answer');
-    return Number(raw);
+    return volumeIn(await this.#sound('GetVolume'));
   }
   async isMuted(): Promise<boolean> {
     const readings = allOf(await this.#sound('GetMute'), 'CurrentMute');

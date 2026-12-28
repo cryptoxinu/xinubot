@@ -107,6 +107,31 @@ test('house.sonos.list: one that is heard brings all of its household, each with
   );
 });
 
+test('house.sonos.list: a follower still naming its old leader reports only its own sound', async (t) => {
+  const h = rooms(t);
+  h.home.joins(h.living, h.kitchen);
+  h.living.uri = `x-rincon:${h.bath.ref}`;
+  h.living.muted = true;
+  const things = await h.list([h.kitchen]);
+  const follower = things.find((x) => x.ref === h.living.ref);
+  assert.equal(follower?.answers, true);
+  assert.deepEqual(follower.states, [{ ability: 'media', value: { volume: 20, muted: true } }]);
+});
+
+test('house.sonos.list: a disputed follower proves neither a join nor a separation for the leader', async (t) => {
+  const h = rooms(t);
+  h.home.joins(h.living, h.kitchen);
+  h.living.uri = `x-rincon:${h.bath.ref}`;
+  const things = await h.list([h.kitchen]);
+  const leader = things.find((x) => x.ref === h.kitchen.ref);
+  assert.deepEqual(leader?.states[0]?.value, {
+    play: 'paused',
+    title: 'First song',
+    by: 'A band',
+    volume: 20,
+  });
+});
+
 test('house.sonos.list: one that is off stays as silent, two households are both read, and silence of all is no empty house', async (t) => {
   const h = rooms(t);
   const known = [h.kitchen, h.bath].map((s) => ({ ref: s.ref, name: `${s.name} speaker` }));
