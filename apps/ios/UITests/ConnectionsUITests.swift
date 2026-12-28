@@ -31,7 +31,6 @@ final class ConnectionsUITests: DemoCase {
     isGone("connection.sheet")
   }
 
-  /// A list may begin below the edge of the screen.
   func testConnectsInTwoTapsLight() { connects() }
   func testConnectsInTwoTapsDark() {
     look = "dark"
