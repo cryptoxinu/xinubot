@@ -101,22 +101,34 @@ export const hadBefore = (
     .get([bot, p.manager, p.name, p.integrity]) !== undefined;
 
 /**
- * What this command would bring, frozen for the card: every package with its version, its digest and its day. `wanted`:
- * those that the command and its lists name, without what these need themselves.
+ * What would really be put in and was not here before: a line for each package that the command or a list asks for, with
+ * its manager, its own name and its version, and with whatever comes along. `npm left 1.0.0 with low 1.1.0`. So a package
+ * that is here already stands there too when it brings something new.
  */
+export function installsOf(packages: readonly ApprovedPackage[]): string[] {
+  const lines = new Map<string, string[]>();
+  for (const { manager, name, version, along } of packages) {
+    const line = `${manager} ${along ?? `${name} ${version}`}`;
+    const more = lines.get(line) ?? [];
+    if (along !== undefined) more.push(`${name} ${version}`);
+    lines.set(line, more);
+  }
+  return [...lines].map(([line, more]) => (more.length === 0 ? line : `${line} with ${more.join(', ')}`));
+}
+
+/** What this command would bring, frozen for the card: every package with its version, its digest and its day. */
 export async function comingWith(
   o: { parts: FileParts; parse: ShellParser; fetcher: PackageFetcher; developer: string | null },
   plan: JobPlan,
   ctx: ToolContext,
-): Promise<Coming & { wanted: Wanted[] }> {
+): Promise<Coming> {
   const wanted = await wantedBy(o.parts, o.parse, plan, ctx);
   if (wanted.length === 0) throw cannot('the list names no package', 'invalid_argument');
   const store = o.parts.store();
-  const coming = await o.fetcher.resolve(wanted, {
+  return await o.fetcher.resolve(wanted, {
     ...{ signal: ctx.signal, runId: ctx.runId, python: pythonHere(o.developer) },
     has: (p) => store.readTx((r) => hadBefore(r, ctx.bot, p)),
   });
-  return { ...coming, wanted };
 }
 
 /** What a job needs besides the files to install them: where they lie, and that nobody is asked for more. */

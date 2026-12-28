@@ -37,7 +37,7 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
-  /** Something from outside that this bot has not had before, and that the owner has not ordered by its name (R-700). */
+  /** Something from outside whose bytes this bot has not had before. Whether the owner ordered it, no tool says (R-700). */
   | 'install'
   | 'bulk_trash'
   | 'permanent_delete'
@@ -149,6 +149,8 @@ export interface StoredFacts extends EffectFacts {
   shown?: DraftFact[];
   /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
   trashes?: number;
+  /** The whole names of what it installs, where code knows all of them. */
+  installs?: string[];
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -273,6 +275,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
+    ...(p.installs === undefined ? {} : { installs: p.installs }),
   };
 }
 

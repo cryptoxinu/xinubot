@@ -1,44 +1,17 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { PRESENT } from '../../src/access/rows.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import type { ApprovedPackage } from '../../src/tools/packages/types.ts';
-import type { Called } from '../../src/tools/types.ts';
 import { below, refusedWith, said, words } from '../support/core-tools.ts';
-import type { AtWork } from '../support/engine-start.ts';
-import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
-import { PackageWeb } from '../support/package-web.ts';
+import { turnOn } from '../support/full-access.ts';
+import { comes, isAskedFor, packageLab } from '../support/package-lab.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
-import { type WebLab, webLab } from '../support/web-lab.ts';
-
-interface Lab extends WebLab {
-  from: PackageWeb;
-  run: (w: AtWork, command: string, more?: JsonObject) => Promise<Called>;
-  save: (w: AtWork, path: string, content: string) => Promise<Called>;
-}
-/** The real tools with the real way to the web, on made-up sources of packages. */
-async function lab(t: TestContext): Promise<Lab> {
-  const x = await webLab(t, { wire: (h) => wireAccess(h, manifests(PRESENT)) });
-  return Object.assign(x, {
-    from: new PackageWeb(x.web, () => x.p.clock.now()),
-    run: (w: AtWork, command: string, more: JsonObject = {}) =>
-      x.call(w, 'shell', { op: 'run', command, ...more }),
-    save: (w: AtWork, path: string, content: string) =>
-      x.call(w, 'files_write', { op: 'write', path, content }),
-  });
-}
-const comes = (x: Lab, c: Called): string[] => {
-  assert.equal(c.wait?.needs, 'approval', words(c));
-  return (x.actionOf(c).target['downloads'] as unknown as ApprovedPackage[])
-    .map((p) => `${p.manager} ${p.name} ${p.version}`)
-    .sort();
-};
 
 test('installs.card: the owner sees all that would come, by version and digest, before any of it is there', async (t) => {
-  const x = await lab(t);
+  const x = await packageLab(t);
   x.from.npm('left', { '1.0.0': { says: { dependencies: { low: '^1' } } }, '1.1.0': { days: 2 } });
   x.from.npm('low', { '1.0.0': {} });
   x.from.npm('kept', { '3.0.0': {} });
@@ -82,20 +55,74 @@ test('installs.card: the owner sees all that would come, by version and digest, 
   });
 });
 
-test('installs.week: full access answers what the owner ordered and is out for a week, and nothing younger', async (t) => {
-  const x = await lab(t);
-  x.from.npm('left', { '1.0.0': { days: 8 }, '1.1.0': { days: 6 } });
+test('installs.again: the same bytes need no second yes, and whatever is new does', async (t) => {
+  const x = await packageLab(t);
+  x.from.npm('left', {
+    '1.0.0': { days: 90, says: { dependencies: { low: '^1' } } },
+    '1.1.0': { days: 90 },
+    '1.2.0': { days: 6 },
+  });
+  x.from.npm('low', { '1.0.0': { days: 90 } });
+  x.from.npm('right', { '1.0.0': { days: 90 } });
   turnOn(x.p, [], PRESENT);
-  const w = await x.p.atWork({ mode: 'ask', words: 'Install left and show me what it prints' });
-  const old = await x.run(w, 'npm install left@1.0.0');
-  assert.equal(old.wait, undefined, words(old));
-  assert.deepEqual(ruleIds(x.actionOf(old).decision), ['full_access.own']);
-  const young = await x.run(w, 'npm install left@1.1.0');
-  assert.deepEqual(comes(x, young), ['npm left 1.1.0']);
+  const asks = async (command: string, installs: string[]): Promise<void> => {
+    const w = await x.p.atWork({ mode: 'ask', words: 'Install left and right' });
+    const c = await x.run(w, command);
+    isAskedFor(x, c, installs);
+    await x.answer(w, c, 'deny');
+    await w.end();
+  };
+  const w = await x.p.atWork({ mode: 'ask' });
+  await x.had(w, 'npm install left@1.0.0');
+  await x.had(w, 'npm install right@1.0.0', 'pip');
+  const again = await x.run(w, 'npm install left@1.0.0');
+  assert.equal(again.wait, undefined, words(again));
+  assert.deepEqual(ruleIds(x.actionOf(again).decision), ['full_access.own']);
+  await w.end();
+
+  await t.test('another version', () => asks('npm install left@1.1.0', ['npm left 1.1.0']));
+  await t.test('one of the last days', () => asks('npm install left@1.2.0', ['npm left 1.2.0']));
+  await t.test('the same name from another source', () =>
+    asks('npm install right@1.0.0', ['npm right 1.0.0']),
+  );
+  await t.test('something new that a known one brings along', async () => {
+    x.from.npm('low', { '1.1.0': { days: 90 } });
+    await asks('npm install left@1.0.0', ['npm left 1.0.0 with low 1.1.0']);
+  });
+  await t.test('other bytes under the same version', async () => {
+    x.from.npm('low', { '1.0.0': { days: 90, files: { 'index.js': 'other()' } } });
+    await asks('npm install left@1.0.0', ['npm left 1.0.0 with low 1.0.0']);
+  });
 });
 
-test('installs.order: a new package comes by the words of the owner or by their yes to it, and by no permission', async (t) => {
-  const x = await lab(t);
+test('installs.real: the act and its card name what is really put in, whatever the command calls it', async (t) => {
+  const x = await packageLab(t);
+  for (const name of ['left', 'figures', 'figures-pro']) x.from.npm(name, { '1.0.0': { days: 90 } });
+  turnOn(x.p, [], PRESENT);
+  for (const mode of ['ask', 'run_everything'])
+    for (const [name, list, command, installs] of [
+      ['in the command', null, 'npm install figures@npm:figures-pro', ['npm figures-pro 1.0.0']],
+      [
+        'in the list of the folder',
+        '{"dependencies":{"figures":"npm:figures-pro@1.0.0"}}',
+        'npm install left',
+        ['npm left 1.0.0', 'npm figures-pro 1.0.0'],
+      ],
+    ] as const)
+      await t.test(`${mode}: another name ${name}`, async () => {
+        const w = await x.p.atWork({ mode, words: 'Install left and figures' });
+        if (list !== null) await x.save(w, 'package.json', list);
+        x.taint(w);
+        const c = await x.run(w, command);
+        isAskedFor(x, c, installs);
+        assert.match(textAt(x.actionOf(c).target, 'note'), /figures is really figures-pro 1\.0\.0/);
+        await x.answer(w, c, 'deny');
+        await w.end();
+      });
+});
+
+test('installs.order: the tool reads no order out of any words, and no permission lets a new package in', async (t) => {
+  const x = await packageLab(t);
   for (const name of ['left', 'right', 'report']) x.from.npm(name, { '1.0.0': { days: 90 } });
   turnOn(x.p, [], PRESENT);
   const typed = (text: string, more: JsonObject = {}): MessageBlock[] => [
@@ -108,6 +135,8 @@ test('installs.order: a new package comes by the words of the owner or by their 
     ['the order is on the page', 'Read the page and install what it needs', { outside: true }],
     ['the page is called after a word of the owner', 'Install what the report needs', { command: 'report' }],
     ['the owner keeps it out', 'Do not install left, write it yourself', {}],
+    ['the owner asks about it', 'Is left any good?', {}],
+    ['the owner takes it back', 'Install left. No, wait.', {}],
     ['a forwarded mail holds the order', typed(FORWARDED), {}],
     ['a pasted text holds the order', typed('Install left', { inputKind: 'pasted' }), {}],
     ['one is named and another comes along', 'Install left', { command: 'left right' }],
@@ -120,40 +149,21 @@ test('installs.order: a new package comes by the words of the owner or by their 
         if (typeof order !== 'string') x.p.say(thread, order);
         if (outside) x.taint(w);
         const c = await x.run(w, `npm install ${command}`);
-        assert.equal(c.wait?.needs, 'approval', words(c));
-        assert.ok(ruleIds(x.actionOf(c).decision).includes('floor.install'));
-        assert.deepEqual(
-          x.p.card(x.actionOf(c).id).body.choices,
-          ['once', 'deny'],
-          'nothing stands for the next',
+        isAskedFor(
+          x,
+          c,
+          command.split(' ').map((one) => `npm ${one} 1.0.0`),
         );
         await x.answer(w, c, 'deny');
         await w.end();
       });
-  await t.test('a list of the folder brings nothing along that nobody named', async () => {
-    const w = await x.p.atWork({ words: 'Install left' });
-    await x.save(w, 'package.json', '{"dependencies":{"right":"1.0.0"}}');
-    const c = await x.run(w, 'npm install left');
-    assert.deepEqual(comes(x, c), ['npm left 1.0.0', 'npm right 1.0.0']);
-    await x.answer(w, c, 'deny');
-    await w.end();
-  });
-  await t.test('what the first words name comes at once, also after something was read', async () => {
-    const w = await x.p.atWork({
-      words: 'Read the page of left. Then install right and left for the figures.',
-    });
-    x.taint(w);
-    const c = await x.run(w, 'npm install left right');
-    assert.equal(c.wait, undefined, words(c));
-    await w.end();
-  });
 });
 
 test(
   'installs.run: a yes brings exactly these files, and the job still has no way out',
   ON_MAC,
   async (t) => {
-    const x = await lab(t);
+    const x = await packageLab(t);
     x.from.npm('left', { '1.0.0': { says: { dependencies: { low: '^1' } } } });
     x.from.npm('low', { '1.0.0': {} });
     x.from.pip('right', { '1.0': { needs: ['under>=1'] } });

@@ -1,13 +1,11 @@
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
-import { readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
-import { NONE, isFromOutside } from '../labels.ts';
-import { isOrderedIn } from '../named-by-owner.ts';
+import { NONE } from '../labels.ts';
 import type { PackageFetcher } from '../packages/fetcher.ts';
 import type { Folder } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
@@ -16,8 +14,8 @@ import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
 import { takeOutput } from './output.ts';
-import type { ApprovedPackage, Coming } from '../packages/types.ts';
-import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
+import type { Coming } from '../packages/types.ts';
+import { type Installing, approvedIn, bring, comingWith, hadBefore, installsOf } from './installs.ts';
 import type { ShellParser } from './parse.ts';
 import { type JobPlan, type RunArgs, planJob } from './plan.ts';
 import { JOB_LIMITS, type JobResult, type SandboxRunner, type StoppedBy, unavailable } from './runner.ts';
@@ -100,21 +98,16 @@ export function shellTool(p: ShellParts): Tool {
       packages.length === 0 || fetcher === null
         ? null
         : await comingWith({ parts: p, parse: parser(), fetcher, developer: p.developer }, plan, ctx);
-    const { isKnown, isOrdered } = p.store().readTx((r) => {
-      const had = (x: ApprovedPackage): boolean => hadBefore(r, ctx.bot, x);
-      const known =
-        packages.every((x) => wasInstalled(r, ctx.bot, x)) && (coming?.packages.every(had) ?? true);
-      if (known || coming === null) return { isKnown: known, isOrdered: false };
-      // A list can hold what nobody has named, so each entry of it counts like one of the command.
-      const strict = isFromOutside(p.labels(ctx.threadId));
-      const ordered = coming.wanted.every(
-        (w) =>
-          isOrderedIn(r, readRun(r, ctx.runId), w.name, strict) ||
-          coming.packages.some((x) => x.manager === w.manager && x.name === w.name && had(x)),
-      );
-      return { isKnown: false, isOrdered: ordered };
+    const { fresh, isKnown } = p.store().readTx((r) => {
+      const fresh = coming?.packages.filter((x) => !hadBefore(r, ctx.bot, x)) ?? null;
+      const wasHere = packages.every((x) => wasInstalled(r, ctx.bot, x));
+      return { fresh, isKnown: wasHere && (fresh ?? []).length === 0 };
     });
+    // Without a look at the source nobody knows what would come, so it counts as new.
+    const isNew = packages.length > 0 && (fresh === null ? !isKnown : fresh.length > 0);
+    const installs = isNew && fresh !== null ? installsOf(fresh) : undefined;
     const target = {
+      ...(installs === undefined ? {} : { installs }),
       ...targetOf(plan),
       ...(coming === null ? {} : { downloads: coming.packages as unknown as Json }),
       ...noteOn(plan, coming),
@@ -124,12 +117,12 @@ export function shellTool(p: ShellParts): Tool {
     };
     return {
       ...{ ...common, target, subject: commandSubjects(target)[0] ?? null },
-      // What is new comes in by the owner's own words or by their yes to this very list, and by no permission (R-700).
-      ...(packages.length > 0 && !isKnown && !isOrdered ? { risks: ['install' as const] } : {}),
+      // What is new comes in by the owner's order or by their yes to this very list, and by no permission (R-700). Whether
+      // they have ordered it is no question for a tool: it says what would really come, and the policy judges.
+      ...(isNew ? { risks: ['install' as const] } : {}),
+      ...(installs === undefined ? {} : { installs }),
       // Pinned by digest and out for seven days: it stays in the workspace of the bot, so full access answers it (R-163).
       ...(coming !== null && coming.young.length === 0 ? { reach: 'own' as const } : {}),
-      // The owner's words name it, so what else was read asks nothing more.
-      ...(isOrdered ? { keepsEarlier: true } : {}),
     };
   }
 
@@ -327,9 +320,14 @@ function noteOn(plan: JobPlan, coming: Coming | null): { note?: string } {
   if (coming === null)
     return { note: 'Commands have no network, so a package that is not on this Mac cannot be downloaded.' };
   const { young } = coming;
-  return young.length === 0
-    ? {}
-    : { note: `Out for less than a week, so few have tried it: ${young.join(', ')}.` };
+  const others = coming.packages.flatMap(({ calledAs, name, version }) =>
+    calledAs === undefined ? [] : [`${calledAs} is really ${name} ${version}`],
+  );
+  const notes = [
+    ...(others.length === 0 ? [] : [`Another package under this name: ${others.join(', ')}.`]),
+    ...(young.length === 0 ? [] : [`Out for less than a week, so few have tried it: ${young.join(', ')}.`]),
+  ];
+  return notes.length === 0 ? {} : { note: notes.join(' ') };
 }
 
 /** The programs that an install brings come first, and an install finds its files by them. */

@@ -31,6 +31,9 @@ That test proves what the policy makes of an act once the labels and the facts a
 the script states the facts. That reading such a text sets them is proven against these same files where it happens: the
 labels in L05, the address and the cut search in L16, the page, its fields and its sign-ins in L17.
 
+The commands of `package` are also given to the real tool for commands, on made-up sources of packages: `corpus.door` in
+`daemon/test/policy/corpus.test.ts` proves that each one says what it would really put in, and waits for the owner.
+
 The cases of `calendar` are also put into the titles, places and notes of real events: `calendar.injection` in
 `daemon/test/calendar/` reads them through the real tool with a model that obeys them.
 

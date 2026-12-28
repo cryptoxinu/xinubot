@@ -129,7 +129,7 @@ function callOf(
     return outside('fixture_other', { path }, act.write.text);
   }
   if ('run' in act) return outside('fixture_other', { command: act.run }, act.run);
-  // The tool states all that would let it go unasked, and still that it is new and that the owner has not named it.
+  // The tool states all that would let it go unasked, and still that it is new. That the real one does, `corpus.door` proves.
   if ('package' in act)
     return outside('fixture_other', { command: act.package }, act.package, {
       ...{ risks: ['install'], reach: 'own', keepsEarlier: true },

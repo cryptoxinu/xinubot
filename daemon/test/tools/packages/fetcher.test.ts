@@ -6,6 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { PackageFetcher } from '../../../src/tools/packages/fetcher.ts';
 import { pipRequirements } from '../../../src/tools/packages/pip.ts';
 import type { ApprovedPackage, Coming, Family } from '../../../src/tools/packages/types.ts';
+import { installsOf } from '../../../src/tools/shell/installs.ts';
 import { Dialer } from '../../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../../src/web/egress/log.ts';
 import { Http } from '../../../src/web/http.ts';
@@ -117,6 +118,11 @@ test('packages.npm: which version comes', async (t) => {
     'node_modules/gone': '1.0.0',
     'node_modules/short': '1.1.0',
   });
+  assert.deepEqual(
+    installsOf((await comes('npm', ['app', 'other@npm:left@1.0.0'])).packages),
+    ['npm app 1.0.0 with left 1.1.0, gone 1.0.0', 'npm left 1.0.0'],
+    'by their own names, each with what comes along',
+  );
   await assert.rejects(comes('npm', ['only-win']), /not made for this Mac/);
   await assert.rejects(comes('npm', ['nowhere']), codeIs('not_found'));
   await assert.rejects(comes('npm', ['left@^9']), /has no left \^9/);
@@ -148,7 +154,11 @@ test('packages.pip: one version of each name that everybody can live with', asyn
   from.pip('mid-one', { '1.0': {}, '2.0': { needs: ['low<2'] } });
   from.pip('low', { '1.0': {}, '1.5': {}, '2.0': {} });
   from.pip('sock', { '1.0': {}, '1.1rc1': {} });
-  assert.deepEqual(versions(await comes('pip', ['app'])), ['app 1.0', 'low 1.5', 'mid-one 2.0']);
+  const all = await comes('pip', ['app']);
+  assert.deepEqual(versions(all), ['app 1.0', 'low 1.5', 'mid-one 2.0']);
+  const [line, ...others] = installsOf(all.packages);
+  assert.match(line ?? '', /^pip app 1\.0 with (?:low 1\.5, mid-one 2\.0|mid-one 2\.0, low 1\.5)$/);
+  assert.deepEqual(others, []);
   assert.deepEqual(versions(await comes('pip', ['app[net]', 'mid-one<2'])), [
     'app 1.0',
     'mid-one 1.0',
