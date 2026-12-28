@@ -507,7 +507,10 @@ async function competing(t: TestContext, count: number): Promise<void> {
     for (const post of posts) assert.ok(keys.includes(post));
   }
   const seen = new Set(w.got.map((f) => f.key));
-  assert.ok(team.every((key) => seen.has(key)), 'the interrupted reply must not wait for the DM to go quiet');
+  assert.ok(
+    team.every((key) => seen.has(key)),
+    'the interrupted reply must not wait for the DM to go quiet',
+  );
   for (let n = 0; n < 3; n += 1) await look();
   assert.deepEqual(w.got.map((f) => f.key).sort(), expected.sort());
 }
