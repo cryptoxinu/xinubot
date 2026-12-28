@@ -306,7 +306,9 @@ const RULES = {
   'cty:': SHARED,
   acc_: SHARED,
   fld_: SHARED,
+  // A chat of Telegram and its messages are of the connection, and so of its space.
   'tgm:': SHARED,
+  'tgc:': SHARED,
   'cch:': { rule: (x, key) => x.fetched(key), isAlways: true },
 
   // The vault.

@@ -66,6 +66,10 @@ test('tg.purge: with a person goes the chat with them, which the owner is shown 
       .ensure(tx, { space: 'personal' }, { kind: 'text_chat', value: String(LEE.id) }, 'Lee Moss', 'owner'),
   );
   const ref = person?.entityId ?? assert.fail('nobody');
+  // Something is kept from this phone, so each kind of thing is asked for whom it is.
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const elsewhere = await d.thread();
+  d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([other.id, elsewhere]));
   const { items } = await shown(x, [ref]);
   const chat = items.find((i) => i.ref.startsWith('tgc:'));
   assert.deepEqual([chat?.title, chat?.goesWith], ['The Telegram chat with Lee Moss', true]);

@@ -57,6 +57,7 @@ export type RefStart =
   | 'acc_'
   | 'fld_'
   | 'tgm:'
+  | 'tgc:'
   | 'cch:'
   | 'itm_'
   | 'vlv:'
