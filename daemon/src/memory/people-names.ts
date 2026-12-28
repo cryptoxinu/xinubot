@@ -43,9 +43,11 @@ export function nameOfBoth(
 const SOURCES: Partial<Record<Origin, EntityNameSource>> = {
   ...{ owner: 'owner', imported: 'address_book', agent: 'bot', untrusted: 'message' },
 };
+/** On whose word something is. Nothing: a program made it, and nobody wrote down from what. */
+export const sourceIn = (origin: Origin): EntityNameSource | undefined => SOURCES[origin];
 /** Where a name comes from. Nothing: the row does not say it. */
 export function sourceOf(row: Row): { nameFrom?: EntityNameSource } {
-  const nameFrom = SOURCES[row['origin'] as Origin];
+  const nameFrom = sourceIn(row['origin'] as Origin);
   return nameFrom === undefined ? {} : { nameFrom };
 }
 

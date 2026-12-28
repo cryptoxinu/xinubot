@@ -1,18 +1,21 @@
-import type { Json, Labels, Origin } from '@xinu/proto';
+import type { EntityNameSource, Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Handle } from '../connectors/shared/handles.ts';
 import { unionLabels } from '../store/tx.ts';
 import {
   type Entry,
+  type KnownHandle,
   accountsOf,
   entriesIn,
   isAmong,
+  isOfCard,
   isSame,
   joined,
+  knownIn,
   lateOf,
   without,
 } from './people-handles.ts';
-import { type Called, areBothGiven, calledBy, isGiven, nameOfBoth, rank } from './people-names.ts';
+import { type Called, areBothGiven, calledBy, isGiven, nameOfBoth, rank, sourceIn } from './people-names.ts';
 
 /**
  * Several records who are one person. Each stays what it was, and a join says only who belongs together. What holds of all
@@ -160,6 +163,24 @@ export function wholeOf(g: Group): Original {
     cardNames: Object.fromEntries(g.all.toReversed().flatMap((x) => Object.entries(x.cardNames))),
     labels: { ...labels, untrusted: origin === 'untrusted' },
   };
+}
+/** An address of somebody, with where it comes from. */
+export interface SourcedHandle extends KnownHandle {
+  source?: EntityNameSource;
+}
+/** The addresses of all of them, in the order of `wholeOf`. */
+export const sourcedOf = (g: Group): SourcedHandle[] =>
+  wholeOf(g).entries.map((e) => {
+    const source = whereFrom(g, e);
+    return { ...knownIn(e), ...(source === undefined ? {} : { source }) };
+  });
+function whereFrom(g: Group, e: Entry): EntityNameSource | undefined {
+  if (e.given === true) return 'owner';
+  if (isOfCard(e)) return 'address_book';
+  const one = g.all.find((x) => isAmong(x.entries, e));
+  const origin = one?.beforeCard ?? one?.origin;
+  // A book has named them, and this address stands on no card of it.
+  return origin === undefined || origin === 'imported' ? undefined : sourceIn(origin);
 }
 const entriesOf = (g: Group): Entry[] => g.all.map((x) => x.entries).reduce(joined);
 

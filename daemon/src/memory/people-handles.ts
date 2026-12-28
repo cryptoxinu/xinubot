@@ -18,6 +18,8 @@ export interface Entry extends Handle {
   said?: true;
   /** It came when several records were one already, so it tells nothing of which of them had it. */
   late?: true;
+  /** The owner has said that it is theirs. `said` holds for what was known before any card as well. */
+  given?: true;
 }
 /** A card whose account was forgotten. That it had let go of the address holds on, and nobody has the address for that. */
 const NOBODYS = '-';
@@ -54,12 +56,13 @@ function entryIn(entry: Json): Entry | null {
       ...(base as Handle),
       ...(typeof accountId === 'string' ? { accountId } : {}),
       ...(entry['late'] === true ? { late: true as const } : {}),
+      ...(entry['given'] === true ? { given: true as const } : {}),
     },
     { from: refsIn(entry['from']), had: refsIn(entry['had']), isSaid: entry['said'] === true },
   );
 }
 function withFrom(
-  { kind, value, accountId, late }: Entry,
+  { kind, value, accountId, late, given }: Entry,
   o: { from: readonly string[]; had: readonly string[]; isSaid: boolean },
 ): Entry {
   const from = [...new Set(o.from)];
@@ -72,6 +75,7 @@ function withFrom(
     // Where no card is named there is nothing to tell it from.
     ...(o.isSaid && from.length + had.length > 0 ? { said: true as const } : {}),
     ...(late === undefined ? {} : { late }),
+    ...(given === undefined ? {} : { given }),
   };
 }
 export function lateOf(e: Entry, isLate: boolean): Entry {
@@ -128,14 +132,17 @@ export const letGoBy = (all: readonly Entry[], card: string, given: readonly Han
   });
 /** The owner gives this address, so it holds whatever a card says of it. */
 export const saidOf = (all: readonly Entry[], h: Handle): Entry[] =>
-  all.map((e) => (isSame(e, h) ? withFrom(e, { from: e.from ?? [], had: [], isSaid: true }) : e));
+  all.map((e) =>
+    isSame(e, h) ? { ...withFrom(e, { from: e.from ?? [], had: [], isSaid: true }), given: true } : e,
+  );
 /** Those of both, each address once. */
 export const joined = (into: readonly Entry[], from: readonly Entry[]): Entry[] => [
   ...into.map((e) => {
-    const same = from.filter((x) => isSame(x, e)).map(detailsOf);
-    if (same.length === 0) return e;
-    const all = [detailsOf(e), ...same];
-    return withFrom(e, {
+    const others = from.filter((x) => isSame(x, e));
+    if (others.length === 0) return e;
+    const all = [e, ...others].map(detailsOf);
+    const isGiven = others.some((x) => x.given === true);
+    return withFrom(isGiven ? { ...e, given: true } : e, {
       ...{ from: all.flatMap((x) => x.from), had: all.flatMap((x) => x.had) },
       isSaid: all.some((x) => x.isSaid),
     });

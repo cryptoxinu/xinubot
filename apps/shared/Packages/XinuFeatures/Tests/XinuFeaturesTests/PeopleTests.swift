@@ -182,6 +182,36 @@ import XinuSync
         == "Place. Where the name comes from is not known.")
   }
 
+  @Test func anAddressSaysWhereItComesFromAndThatItHasLeftTheAddressBook() {
+    func handle(_ from: EntityNameSource?, old: Bool? = nil) -> KnownPerson.Handle {
+      .init(kind: "email", value: "kim@post.example", from: from, old: old)
+    }
+    let said: [(EntityNameSource?, String?)] = [
+      (.owner, "You gave this address."), (.addressBook, "From your address book."),
+      (.bot, "A bot has read this address."), (.message, "From a message."),
+      (nil, nil), (.unknown("later"), nil),
+    ]
+    for (from, words) in said { #expect(PersonWords.about(handle(from)) == words) }
+    #expect(PersonWords.about(handle(.message, old: true)) == "No longer in your address book.")
+    #expect(PersonWords.marked(handle(.addressBook)) == "kim@post.example")
+    #expect(
+      PersonWords.marked(handle(nil, old: true))
+        == "kim@post.example (no longer in your address book)")
+    var bare = person("ent_1", "kim@post.example", [])
+    bare.handles = [handle(.message)]
+    #expect(
+      PersonWords.source(bare) == "There is no name yet, only an address. From a message.")
+  }
+
+  @Test func anAddressThatBothHaveCountsOnceWhereverItComesFrom() {
+    var other = person("ent_1", orla.name, [])
+    other.handles = [
+      .init(kind: "email", value: "orla@quist.example", from: .message, old: true)
+    ]
+    let lines = PersonWords.afterJoining(orla, other, defaultVoice: nil, voice: Words.space)
+    #expect(lines.first == "Both addresses are theirs.")
+  }
+
   /// The daemon decides which name stands. The page says it, and why.
   @Test func joiningSaysWhichNameStandsAndWhy() {
     func first(_ into: KnownPerson, _ from: KnownPerson) -> String? {

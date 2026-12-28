@@ -2741,7 +2741,7 @@
       }
     },
     "EntityNameSource": {
-      "description": "Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none.",
+      "description": "Where the name or an address of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. One of which nobody wrote it down has none.",
       "type": "string",
       "enum": ["owner", "address_book", "bot", "message"]
     },
@@ -2820,7 +2820,12 @@
       "properties": {
         "kind": { "type": "string", "maxLength": 40 },
         "value": { "type": "string", "maxLength": 512 },
-        "accountId": { "type": "string", "maxLength": 64 }
+        "accountId": { "type": "string", "maxLength": 64 },
+        "from": { "$ref": "#/$defs/EntityNameSource" },
+        "old": {
+          "description": "No card of an address book has it any more. Whoever writes from it is known, and nobody is written to there unasked.",
+          "type": "boolean"
+        }
       }
     },
     "EntityPartsQuery": {

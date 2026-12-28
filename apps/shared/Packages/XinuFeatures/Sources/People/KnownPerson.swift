@@ -8,6 +8,10 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
     let kind: String
     let value: String
     var accountId: String?
+    /// Nil: nobody wrote it down.
+    var from: EntityNameSource?
+    /// No card of an address book has it any more.
+    var old: Bool?
   }
 
   let entityId: EntityId
@@ -69,6 +73,23 @@ enum PersonWords {
     }
   }
 
+  /// The line below an address: that it has left the address book, else where it comes from. Nil: it is not known.
+  static func about(_ handle: KnownPerson.Handle) -> String? {
+    if handle.old == true { return "No longer in your address book." }
+    return switch handle.from {
+    case .owner: "You gave this address."
+    case .addressBook: "From your address book."
+    case .bot: "A bot has read this address."
+    case .message: "From a message."
+    case .unknown, nil: nil
+    }
+  }
+
+  /// Where only a word can stand beside it.
+  static func marked(_ handle: KnownPerson.Handle) -> String {
+    address(handle) + (handle.old == true ? " (no longer in your address book)" : "")
+  }
+
   /// The line below a name in a list.
   static func line(_ person: KnownPerson) -> String {
     let addresses = person.addressesBelowName
@@ -102,7 +123,10 @@ enum PersonWords {
 
   /// Where the name comes from.
   static func source(_ person: KnownPerson) -> String {
-    person.isNameless ? "There is no name yet, only an address." : source(person.nameFrom)
+    guard person.isNameless else { return source(person.nameFrom) }
+    // The address stands in the heading, and in no row that could say it.
+    let about = person.addressAsName.flatMap(about).map { " " + $0 } ?? ""
+    return "There is no name yet, only an address." + about
   }
 
   private static func source(_ from: EntityNameSource?) -> String {
@@ -193,7 +217,8 @@ enum PersonWords {
   }
 
   private static func addressesAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
-    let count = Set(into.handles + from.handles).count
+    // The same address can have come to each of the two in another way.
+    let count = Set((into.handles + from.handles).map { [$0.kind, $0.value, $0.accountId] }).count
     if count == 2 { return "Both addresses are theirs." }
     return count > 2 ? "All \(count) addresses are theirs." : nil
   }
@@ -254,7 +279,8 @@ enum PersonWords {
 
   private static func side(_ part: EntityPart, voice: (Slug) -> String) -> String {
     let handles = part.handles.map {
-      KnownPerson.Handle(kind: $0.kind, value: $0.value, accountId: $0.accountId)
+      KnownPerson.Handle(
+        kind: $0.kind, value: $0.value, accountId: $0.accountId, from: $0.from, old: $0.old)
     }
     let name = part.name.isEmpty ? "Somebody without a name" : part.name
     var said =

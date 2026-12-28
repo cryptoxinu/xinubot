@@ -206,7 +206,11 @@ test('people.parts: what the owner reads before a split is what each has after i
     for (const side of ['picked', 'rest'] as const) {
       // Somebody new has no id before they are made.
       const entityId = before[side].entityId ?? after[side].entityId;
-      assert.deepEqual({ ...before[side], entityId }, after[side], `${picked.join()}: ${side}`);
+      const handles = before[side].handles.map(({ source, ...h }) => {
+        assert.equal(source, 'owner');
+        return h;
+      });
+      assert.deepEqual({ ...before[side], entityId, handles }, after[side], `${picked.join()}: ${side}`);
     }
     assert.ok([before.picked.entityId, before.rest.entityId].includes(a));
   }

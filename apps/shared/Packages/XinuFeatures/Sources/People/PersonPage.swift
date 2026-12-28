@@ -243,10 +243,17 @@ struct PersonRecord: View {
             .padding(.horizontal, Space.page).padding(.vertical, Space.s)
         }
         ForEach(addresses, id: \.self) { handle in
-          Text(address: MarkedText.attributed(PersonWords.address(handle)))
-            .font(Letters.message).foregroundStyle(Tint.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Space.page).padding(.vertical, Space.s)
+          VStack(alignment: .leading, spacing: 0) {
+            Text(address: MarkedText.attributed(PersonWords.address(handle)))
+              .font(Letters.message)
+              .foregroundStyle(handle.old == true ? Tint.text2 : Tint.ink)
+            if let about = PersonWords.about(handle) {
+              Text(verbatim: about).font(Letters.small).foregroundStyle(Tint.text2)
+            }
+          }
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, Space.page).padding(.vertical, Space.s)
+          .accessibilityElement(children: .combine)
         }
         GroupLabel("Is this right?")
         way("The same as somebody else", "Two entries become one", id: "person.same") {
@@ -324,7 +331,7 @@ struct JoinWords: View {
       Text(address: MarkedText.attributed(PersonWords.name(person))).font(Letters.message.semibold)
         .foregroundStyle(Tint.ink)
       ForEach(person.addressesBelowName, id: \.self) { handle in
-        Text(address: MarkedText.attributed(PersonWords.address(handle)))
+        Text(address: MarkedText.attributed(PersonWords.marked(handle)))
       }
       if person.handles.isEmpty { Text("No address yet") }
       Text(verbatim: PersonWords.source(person))
@@ -355,6 +362,7 @@ struct SplitWords: View {
         ForEach(person.handles, id: \.self) { handle in
           AnswerRow(
             Text(address: MarkedText.attributed(PersonWords.address(handle))),
+            line: PersonWords.about(handle).map { Text(verbatim: $0) },
             isPicked: picked.contains(handle), id: "person.address.\(handle.value)"
           ) { toggle(handle) }
         }

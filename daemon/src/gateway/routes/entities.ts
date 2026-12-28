@@ -27,22 +27,27 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';
 const fieldsOf = (p: PersonPart): Omit<EntityPart, 'entityId'> => ({
   ...{ name: p.name, audience: p.audience, audienceConfirmed: p.audienceConfirmed, voicePin: p.voicePin },
-  handles: p.handles.map(({ kind, value, accountId }) => ({
+  handles: p.handles.map(({ kind, value, accountId, old, source }) => ({
     ...{ kind, value },
     ...(accountId === undefined ? {} : { accountId }),
+    ...(source === undefined ? {} : { from: source }),
+    ...(old === undefined ? {} : { old }),
   })),
 });
 /** `state`: what the owner sees of them, to be named when they say something of it. */
 const shown = (r: Reader, people: People, all: readonly Person[], into?: string): EntityPerson[] => {
-  const states = people.states(r, all);
+  const seen = people.shown(r, all);
   const ids = all.map((p) => p.entityId);
   const names = namesOf(r, ids, into);
-  return all.map((p) => ({
-    kind: 'person',
-    ...{ entityId: p.entityId, state: states.get(p.entityId) ?? '' },
-    ...fieldsOf(p),
-    ...names(p.entityId),
-  }));
+  return all.map((p) => {
+    const { state = '', handles = p.handles } = seen.get(p.entityId) ?? {};
+    return {
+      kind: 'person',
+      ...{ entityId: p.entityId, state },
+      ...fieldsOf({ ...p, handles: [...handles] }),
+      ...names(p.entityId),
+    };
+  });
 };
 const partFrom = (p: PersonPart): EntityPart => ({
   ...(p.entityId === null ? {} : { entityId: p.entityId }),

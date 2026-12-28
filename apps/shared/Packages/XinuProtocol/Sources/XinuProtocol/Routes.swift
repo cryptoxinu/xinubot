@@ -4937,7 +4937,7 @@ public struct EntitiesQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none.
+/// Where the name or an address of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. One of which nobody wrote it down has none.
 public enum EntityNameSource: OpenEnum {
   case owner
   case addressBook
@@ -5122,11 +5122,15 @@ public struct EntityHandle: Codable, Sendable, Equatable {
   public var kind: String
   public var value: String
   public var accountId: String?
+  public var from: EntityNameSource?
+  public var old: Bool?
 
-  public init(kind: String, value: String, accountId: String? = nil) {
+  public init(kind: String, value: String, accountId: String? = nil, from: EntityNameSource? = nil, old: Bool? = nil) {
     self.kind = kind
     self.value = value
     self.accountId = accountId
+    self.from = from
+    self.old = old
   }
 }
 

@@ -35,12 +35,14 @@ import {
   type Group,
   type Original,
   type Parts,
+  type SourcedHandle,
   alone,
   headOf,
   joinedOf,
   lessOf,
   nameFor,
   partedOf,
+  sourcedOf,
   stateOf,
   wholeOf,
   withWord,
@@ -60,7 +62,8 @@ export interface Person {
   voicePin: string | null;
 }
 /** Somebody as they would be after a split. */
-export interface PersonPart extends Omit<Person, 'entityId'> {
+export interface PersonPart extends Omit<Person, 'entityId' | 'handles'> {
+  handles: SourcedHandle[];
   /** Null: there is no record of them yet. */
   entityId: string | null;
   /** Nobody wrote down what they were before a join of long ago, so this is what holds of all of them now. */
@@ -127,6 +130,11 @@ export interface People {
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart };
   /** All that a join, a split and what the owner reads before it go by, as a text that is another one after any change. */
   states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string>;
+  /** The same beside their addresses, each with where it comes from, for the owner to read. */
+  shown(
+    r: Reader,
+    all: readonly Person[],
+  ): ReadonlyMap<string, { state: string; handles: readonly SourcedHandle[] }>;
   /** Who somebody is, as the owner says. Of several who are one it is said of all of them. */
   says(t: Tx, entityId: string, audience: string): Person;
   /** The owner only. */
@@ -160,10 +168,10 @@ const holderOf = (row: Row): Holder => {
   };
 };
 const partIn = (g: Group): PersonPart => {
-  const { id, name, audience, audienceConfirmed, voicePin, entries } = wholeOf(g);
+  const { id, name, audience, audienceConfirmed, voicePin } = wholeOf(g);
   return {
     ...{ entityId: id === '' ? null : id, name, audience, audienceConfirmed, voicePin },
-    handles: entries.map(knownIn),
+    handles: sourcedOf(g),
     ...(g.unsure.length > 0 ? { isUnsure: true as const } : {}),
   };
 };
@@ -556,10 +564,20 @@ export class StoredPeople implements People {
     return areTwo(r, entityId, other);
   }
 
-  states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string> {
+  #groups(r: Reader, all: readonly Person[]): Group[] {
     const ids = JSON.stringify(all.map((p) => p.entityId));
-    const rows = r.prepare(`${SELECT} AND id IN (SELECT value FROM json_each(?))`).all([ids]);
-    return new Map(groupsOf(r, rows).map((g) => [headOf(g).id, stateOf(g)]));
+    return groupsOf(r, r.prepare(`${SELECT} AND id IN (SELECT value FROM json_each(?))`).all([ids]));
+  }
+  states(r: Reader, all: readonly Person[]): ReadonlyMap<string, string> {
+    return new Map(this.#groups(r, all).map((g) => [headOf(g).id, stateOf(g)]));
+  }
+  shown(
+    r: Reader,
+    all: readonly Person[],
+  ): ReadonlyMap<string, { state: string; handles: readonly SourcedHandle[] }> {
+    return new Map(
+      this.#groups(r, all).map((g) => [headOf(g).id, { state: stateOf(g), handles: sourcedOf(g) }]),
+    );
   }
 
   parts(r: Reader, entityId: string, handles: readonly Handle[]): { picked: PersonPart; rest: PersonPart } {

@@ -43,8 +43,8 @@ test('entities.list: the people of one space by name, and beside them the firms 
   assert.deepEqual(await names(), ['Anna Lee', 'Nora Lind']);
   const { people, others } = await list({ q: 'lind' });
   assert.deepEqual((people as JsonObject[])[0]?.['handles'], [
-    { kind: 'email', value: 'nora@post.example' },
-    { kind: 'phone', value: '+447700900123' },
+    { kind: 'email', value: 'nora@post.example', from: 'owner' },
+    { kind: 'phone', value: '+447700900123', from: 'owner' },
   ]);
   assert.deepEqual(others, [
     { entityId: 'ent_0000000000000000000000F1RM', kind: 'org', name: 'Lind and Sons', nameFrom: 'owner' },
@@ -97,7 +97,7 @@ test('entities.parts: they are asked for with a list of texts, and for somebody 
   const { picked, rest } = await parts(a, '["+447700900123"]');
   assert.deepEqual(picked, {
     ...{ name: 'Anna Lee', audience: null, audienceConfirmed: false, voicePin: null },
-    handles: [{ kind: 'phone', value: '+447700900123' }],
+    handles: [{ kind: 'phone', value: '+447700900123', from: 'owner' }],
   });
   assert.equal((rest as JsonObject)['entityId'], a);
 });
@@ -116,6 +116,35 @@ test('entities.merge: of somebody of the other space nothing is told, whatever w
     const text = JSON.stringify((e as Error & { details?: unknown }).details);
     return text.includes('Anna') && !text.includes('Otto');
   });
+});
+
+test('entities.addresses: each says where it comes from, and one that has left the address book says that', async (t) => {
+  const { x, list } = await entitiesStart(t);
+  const people = x.port('people');
+  const BOOK = { space: 'work', account: 'acc_book' };
+  const card = (...emails: string[]) =>
+    x.tx((tx) => people.ofCard(tx, BOOK, { id: 'c1', name: 'Kim Vale', emails, phones: [] }));
+  const told = async () => {
+    const [kim] = (await list({ q: 'kim' }))['people'] as JsonObject[];
+    return (kim?.['handles'] as JsonObject[])
+      .map((h) => [h['value'], h['from'], h['old']])
+      .sort(([a], [b]) => String(a).localeCompare(String(b)));
+  };
+  const met = x.tx((tx) => people.ensure(tx, BOOK, handleFrom('a@post.example'), 'Kim', 'untrusted'));
+  const id = met?.entityId ?? assert.fail('this is the owner');
+  assert.deepEqual(await told(), [['a@post.example', 'message', undefined]]);
+  card('a@post.example', 'b@post.example');
+  x.tx((tx) => people.give(tx, id, handleFrom('c@post.example')));
+  assert.deepEqual(await told(), [
+    ['a@post.example', 'address_book', undefined],
+    ['b@post.example', 'address_book', undefined],
+    ['c@post.example', 'owner', undefined],
+  ]);
+  card('a@post.example');
+  assert.deepEqual((await told())[1], ['b@post.example', 'address_book', true]);
+  // What the owner says of it holds, whatever a card says.
+  x.tx((tx) => people.give(tx, id, handleFrom('b@post.example')));
+  assert.deepEqual((await told())[1], ['b@post.example', 'owner', undefined]);
 });
 
 const ORIGINS = {
