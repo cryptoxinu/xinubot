@@ -21,7 +21,7 @@ test('house.guard: a lock that jams says so at once, on the line, the tile, the 
   await h.clock.advance(2_000);
   assert.equal(h.last().body.line, 'Locking the front door ...');
   assert.deepEqual(h.last().body.parts[0]?.state, { ability: 'lock', value: 'unlocked' });
-  assert.match(h.view().line, /Locking “Front door” \.\.\.$/);
+  assert.match(h.view().line, /Locking “Front door” \.\.\.$/, 'the name that the lock gave itself');
   assert.deepEqual(h.part(1)?.asked, { ability: 'lock', value: 'locked' });
   assert.equal(h.part(1)?.state[0]?.value, 'unlocked', 'its own last word');
   assert.deepEqual(h.live.last.get(prt(1))?.parts[0]?.asked, { ability: 'lock', value: 'locked' });
