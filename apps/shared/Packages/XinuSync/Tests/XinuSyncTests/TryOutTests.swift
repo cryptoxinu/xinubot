@@ -178,6 +178,38 @@ import XinuStore
     #expect(await !mac.seen.contains { $0.path.hasSuffix("/sync/ledger") })
   }
 
+  @Test func restartingACopyKeepsTheDevicesItKnewWhenMade() async throws {
+    let (_, real) = try await open()
+    await mac.turn { [copy] in $0.copyToTry = copy }
+    let make = Mutation(kind: .other, route: "POST /try", body: ["model": .bool(false)])
+    try await real.now(make)
+    var stopped = await mac.tryStatus
+    let id = try #require(stopped.id)
+    stopped.state = .stopped
+    await mac.endTryOut(stopped)
+
+    let later = try await Device(mac, id: "dev_2")
+    let other = try await later.open()
+    try await real.now(
+      Mutation(
+        kind: .other, route: "POST /try", body: ["model": .bool(false), "id": .string(id)]))
+    let path = "/try/on/\(id)/snapshot"
+    _ = try await real.read(path)
+    do {
+      _ = try await other.read(path)
+      Issue.record("A device paired while the copy was stopped got into it")
+    } catch DaemonError.refused(let body) {
+      #expect(body.code == .conflict)
+      #expect(body.details?["reason"] == .string("not_in_try"))
+    }
+
+    await mac.endTryOut()
+    try await real.now(make)
+    let next = try #require(await mac.tryStatus.id)
+    #expect(next != id)
+    _ = try await other.read("/try/on/\(next)/snapshot")
+  }
+
   /// The band says which copy this is, and an end is told of that one alone.
   @Test func whatTheMacSaysOfTheCopyIsKept() async throws {
     let (device, _) = try await open()

@@ -7,7 +7,7 @@ import { dataDir } from '../../src/store/datadir.ts';
 import { TryFolder, type TryNote } from '../../src/try/folder.ts';
 import type { TryOut } from '../../src/try/out.ts';
 import { until } from '../support/model-lab.ts';
-import { TRIES, copyOf, inTry, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, copyOf, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { again, gone, used } from '../support/try-used.ts';
 import { says } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -114,6 +114,42 @@ test('try.found: a late repeat of a request neither ends the next copy nor makes
   await tryIsGone(d);
 });
 
+/** The host needed the memory. It is free again, but only the owner can start this copy again. */
+async function stoppedCopy(d: WholeDaemon, id: string): Promise<TryStatus> {
+  const own = d.host.port('tryOut') as TryOut;
+  own.short();
+  await until('the copy has stopped', () => own.status().fault === 'no_memory');
+  const stopped = await tryStatus(d.phone);
+  assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
+  return stopped;
+}
+
+test('try.found: a repeated start leaves the replacement stopped until its own restart', async (t) => {
+  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
+  await until('the bots', () => d.rows("SELECT 1 FROM meta WHERE key = 'home_commit'").length > 0);
+  const makes = { clientOpId: randomUUID(), model: false };
+  const answer = await d.phone.change('POST', '/try', makes);
+  const { id: first } = await tryIsOn(d);
+  assert.ok(first && answer['id'] === first);
+  assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
+  await tryIsGone(d);
+
+  const { id } = await tryOut(d);
+  assert.ok(id && id !== first);
+  const stopped = await stoppedCopy(d, id);
+  const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
+  assert.deepEqual(await d.phone.change('POST', '/try', makes), answer);
+  assert.deepEqual(await tryStatus(d.phone), stopped);
+
+  await d.phone.change('POST', '/try', { id, model: false });
+  assert.equal((await tryIsOn(d)).id, id);
+  await d.phone.call('GET', inTry(d, '/snapshot', id));
+  await refused(later.call('GET', inTry(d, '/snapshot', id)), 'conflict', 'not_in_try');
+  assert.deepEqual(await deleted(d, { id }), { deleted: true });
+  await tryIsGone(d);
+  await gone(d);
+});
+
 for (const request of ['stale', 'repeated false', 'repeated true'])
   test(`try.found: a ${request} delete leaves the replacement stopped`, async (t) => {
     const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
@@ -129,13 +165,7 @@ for (const request of ['stale', 'repeated false', 'repeated true'])
     const late = { id: first, clientOpId: randomUUID() };
     if (request === 'repeated false') assert.deepEqual(await deleted(d, late), { deleted: false });
 
-    // The host needed the memory. It is free again, but only the owner can start this copy again.
-    const own = d.host.port('tryOut') as TryOut;
-    own.short();
-    await until('the copy has stopped', () => own.status().fault === 'no_memory');
-    const stopped = await tryStatus(d.phone);
-    assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
-
+    const stopped = await stoppedCopy(d, id);
     const replay = request === 'repeated true';
     assert.deepEqual(await deleted(d, replay ? original : late), { deleted: replay });
     assert.deepEqual(await tryStatus(d.phone), stopped);
