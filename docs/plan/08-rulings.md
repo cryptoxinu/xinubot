@@ -8020,7 +8020,9 @@ that entry 380 left open. The rule for words stays as it is and is what counts w
 6. **The hint is a pointer, and the index is what the model finds a skill by** (entry 1036). Every skill that is on has its
    line in the index as long as about 60 fit, and lines are shortened before one is left out. Of those that have none, the
    three nearest to a message stand beside it with theirs. The index itself never depends on a message: it would leave the
-   cache, and a conversation keeps the one that it began with.
+   cache, and a conversation keeps the one that it began with. Since entry 1973 a guess is no longer named beside a message
+   ("Perhaps meant"): in ordinary talk most were wrong, and the line of the skill is in the index already. A skill that the
+   owner names is.
 
 Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
 `evals/test/skills/meaning.test.ts`.

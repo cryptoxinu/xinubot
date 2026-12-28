@@ -233,7 +233,7 @@ export class Library implements SkillLibrary {
     const found = findSkills(said, all, near);
     const lines = new Map(
       free
-        .filter((s) => s.onlyByName !== true && lack(s.name) && !found.some((f) => f.name === s.name))
+        .filter((s) => s.onlyByName !== true && lack(s.name))
         .map((s) => [s.name, lineOf(s, settings)]),
     );
     const others =
