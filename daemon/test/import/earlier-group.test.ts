@@ -103,6 +103,10 @@ async function twoPurges(t: TestContext, upgrade: boolean): Promise<void> {
   if (upgrade) await before.d.stop();
   const x = upgrade ? await importStart(t, { root: before.d.root }) : before;
   const recovered = stored(x, id);
+  if (upgrade) {
+    const again = x.d.store.tx((tx) => recoverReports(tx, x.d.host.port('blobs')));
+    assert.equal(again, false);
+  }
   await bringAgain(x, { root: oldFolder(t, { 'sessions/main.json': both }) });
   const remove = async (answer: string) => {
     const [row] = x.d.rows('SELECT chat FROM imported_chats WHERE text = ?', answer);
@@ -130,7 +134,6 @@ async function twoPurges(t: TestContext, upgrade: boolean): Promise<void> {
     assert.deepEqual(of?.slice(0, 200), legacy.items[0]?.of?.slice(0, 200));
     assert.equal(of?.[200]?.length, 2);
     assert.deepEqual(stored(x, id), recovered);
-    assert.equal(x.d.store.tx((tx) => recoverReports(tx, x.d.host.port('blobs'))), false);
   }
 }
 
@@ -167,7 +170,10 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
   assert.equal(before.count('SELECT count(source_blob) FROM imports WHERE id = ?', list.id), 1);
   // A new list sees the late arrival too. Its two summaries have complete but unassigned counts.
   const full = await before.bring({ root });
-  assert.deepEqual(full.report.items.map((item) => item.files), [201, 201]);
+  assert.deepEqual(
+    full.report.items.map((item) => item.files),
+    [201, 201],
+  );
   before.d.store.tx((tx) => {
     tx.prepare(
       `UPDATE imports SET known_by = NULL, report = json_remove(report, '$.card', '$.items[0].of', '$.items[1].of')
@@ -192,7 +198,10 @@ test('chats.earlier: two truncated groups cannot both claim the only hidden coun
   const removed = 'a file whose conversations were removed';
   assert.deepEqual(remaining?.notes.slice(0, 200), Array<string>(200).fill(removed));
   assert.equal(remaining?.notes[200], 'and 1 more');
-  assert.deepEqual(items.find((i) => i.outcome === 'proposed'), kept);
+  assert.deepEqual(
+    items.find((i) => i.outcome === 'proposed'),
+    kept,
+  );
   assert.equal(input(x, list.id).files.size, 200);
   assert.equal(recovered.items.find((i) => i.reason === 'changed')?.of?.[200], 'many');
   const marks = complete.items.flatMap((i) =>
