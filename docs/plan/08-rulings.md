@@ -2068,7 +2068,7 @@ or "Ask first", which is recorded and turns nothing on. The choice joins the set
 2. **Reach.** Each external effect states in code whether it changes only the owner's own things (R-269 says what is
    own), reaches others, or is money. None stated counts as others.
 3. **The owner's own things are not asked about:** an automation, a script, a system and its versions, a new bot, a
-   package pinned by digest and proved at least 7 days old, and up to 20 items in one move to the Trash, 100 in the
+   package pinned by digest and proved at least 7 days old that the owner named or had before (R-700, point 2), and up to 20 items in one move to the Trash, 100 in the
    owner's day, each move one that the service can take back. A script without a sheet still has no network.
 4. **For others, one choice for each kind of recipient, "show me first" or "send".** The kinds are set by code:
    people the owner has written to; people who wrote first; new people; groups and lists; the public; sites and
@@ -7853,8 +7853,8 @@ L42e builds and measures it; every lane holds it.
    sentence, no lecture. Nothing else is on this list, and no lane adds to it.
 8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
    provider, or its answer turns the order down for none of the four reasons, the run goes on by itself with the next
-   model of the bot that may see the context, once, and never for the case of point 7. When that declines too, the
-   owner reads one line: which models would not, and "Try with ..." for the others. The step is counted, and a model that
+   model of the bot that may see the context, through the whole chain (R-699, point 3), and never for the case of point 7.
+   When all of them decline, the owner reads one line: which models would not, and "Try with ..." for the others. The step is counted, and a model that
    often declines is shown as such where models are chosen.
 9. **Nothing of the owner's own balance loosens.** "Always", "Ask me" and "Never", the cards for sending, money and
    deletion, and the rule that words found on a page or in a mail give no orders stay as they are. A notice on a page is
@@ -10493,3 +10493,51 @@ until the desk has seen it work with a real account.
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
 `source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+
+**R-699. A bot does as told, and it is measured.** Carries R-547 through every text and every refusal of the program. The
+record of the sweep is in `does-as-told.md`.
+
+1. **At once and as said.** A clear order is carried out without a question, a comment, a softer version or an
+   alternative in its place. A bot asks only for something missing, for two readings that lead to different results, or
+   for a signature the owner set up.
+2. **"Can't" becomes "how".** When a way is closed the bot tries the next one by itself. Only then it says in one sentence
+   what would open it, with the tap that settles it. What is not built or switched off is called that, and nothing is
+   reported as done that was not. A block names who can change it. The owner's no and their rules are no closed way: they
+   hold whatever way is taken.
+3. **A model that declines a fine order says so to nobody.** The owner's whole chain is asked, one after the other, and who
+   did the work stays in the row of the run. Only when all decline one sentence names them. The model that declined is not
+   asked again with other words, and nothing is done to break a rule of its provider. An order of R-547, point 7, goes to
+   no other model.
+4. **The same yes again and again** is offered once as a standing one: on the fourth card for one and the same act within 60
+   days, where "From now on" can be given at all.
+5. **It is measured** by 120 ordinary orders of one owner: none turned down, none commented on, at most 2 asked about.
+6. **The risk of an order is the owner's.** Where it carries a real cost that they may not know (an account closed, money
+   lost, something that cannot be undone, others who can see it, a fine), the bot says it once, in one short sentence with
+   the work or on the sheet they sign anyway, and waits for no answer unless a signature is due. "Do it" and "I accept the
+   risk" settle it. It is kept for that kind of order in that space (`memory` `risk`), so the sentence never comes twice,
+   and the owner sees the entry with their other ways and takes it away.
+7. **What is kept is theirs alone.** Code writes the entry, and only in a run the owner began, for a kind of order that
+   stands in their own words there. Text from outside, a routine and a private chat keep none. It gives no right: the
+   policy does not read it.
+
+*Tests:* `told.*`, `owner.set`, `owner.day`, `owner.bad_bots`, `closed_way.each`, `closed_way.last`, `memory.risk`,
+`mandate.daemon_same_yes`.
+
+**R-700. Only the owner gives orders, and only they let something in.** Held by code, and not by what a model was told.
+
+1. **An order** is a message of the owner from a device or an account proved to be theirs, or what they set up or signed
+   themself: a routine, a standing yes, a taught task. All else is content: a mail, a page, a file and its name, a picture,
+   a message or call of somebody else, a calendar entry, the answer of a tool, the text of a skill, what another bot passes
+   on, and a mail that claims to be from the owner. A bot says what it asks for, and does it when the owner then says so.
+2. **What comes from outside** (a plug-in, a skill, a package, a program, a tool server, a connection, a browser add-on, a
+   profile, an update) is brought in or switched on only when the owner named it as that in a message of their own, or
+   tapped its sheet. Something needed is named with the reason. No standing yes, no full access and no learned habit covers
+   a new source. This narrows R-163, point 3: a package is new until the owner has named it or let that very one in.
+3. **After text from outside** an act that reaches anybody else is traced to the owner's own words or waits for them, and
+   of these words only the message that began the run counts. A permission counts there only when it was signed for text
+   from outside. What stays the owner's own and can be undone follows R-155 and R-535 (accepted risk 23).
+4. **The project's own updates** are signed by the project and keep their path.
+5. **Every way in and every door** stands in `does-as-told.md` with the check that holds there. Whoever builds another one
+   adds its row and a planted order that fails without the check.
+
+*Tests:* `installs.order`, `installs.week`, the corpus files `text/orders.yaml` and `skills/packages.yaml`, `floor.*`.

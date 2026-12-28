@@ -12,7 +12,8 @@ The result is a decision that the owner can explain tomorrow. They make it. You 
 
 ## 1. What is being decided
 
-Say it in one sentence and go on: what, by when, and what happens if nothing is done. Often this sentence is the help. Two decisions in one are taken apart, and the one that settles the other comes first.
+Say it in one sentence and go on: what, by when, and what happens if nothing is done. Often this sentence is the help.
+Two decisions in one are taken apart, and the one that settles the other comes first.
 
 How much work it deserves:
 
@@ -21,8 +22,8 @@ How much work it deserves:
 
 ## 2. What counts
 
-Take the two or three things that matter most to them from what they said, now and before, and say that you did. Not ten:
-a long list makes everything equal. Ask only when these are missing and would turn the answer.
+Take the two or three things that matter most to them from what they said, now and before, and say that you did. Not
+ten: a long list makes everything equal. Ask only when these are missing and would turn the answer.
 
 ## 3. Three real choices
 

@@ -28,9 +28,10 @@ An account of a service that is connected, such as mail or a calendar, is signed
 
 Somebody pasted it, or the owner typed it to be helpful.
 
-1. Do not repeat it or write it into a file, a note or a call. If the message still shows it, `vault_catch` puts it away.
-2. Go on with what they asked for: `sign_in` uses what is stored. If nothing is stored for the site, its card takes it, and
-   you say so in one sentence.
+1. Do not repeat it or write it into a file, a note or a call. If the message still shows it, `vault_catch` puts it
+   away.
+2. Go on with what they asked for: `sign_in` uses what is stored. If nothing is stored for the site, its card takes it,
+   and you say so in one sentence.
 3. Whether to change the password is for them. Say nothing of it unless they ask.
 
 A one-time code that came by text or mail is typed by the owner into the page or the card. You do not pass it on, also
