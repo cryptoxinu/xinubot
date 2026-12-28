@@ -709,10 +709,9 @@ import XinuSync
     expectAlike(XLookContent(model: model), "x-look", size)
   }
 
-  /// The sheet shows each post by itself and says why it asks, whatever the owner set for what is public.
-  @Test(arguments: Self.sizes) func theSheetOfASeriesIsDrawn(size: DynamicTypeSize) async throws {
+  private func signingPage(_ posts: [String]) async throws -> some View {
     let (demo, workspace) = try await open(.empty)
-    var body = Samples.onX(["The garden opens on Friday.", "Bring boots, the lower path is wet."])
+    var body = Samples.onX(posts)
     if case .draft(var draft) = body {
       draft.noGrant = .public
       body = .draft(draft)
@@ -725,11 +724,27 @@ import XinuSync
       draftId: shown.draftId, rev: shown.rev, target: shown.target, text: shown.text)
     let model = SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
     await model.load()
-    let page = VStack(alignment: .leading, spacing: 0) {
+    return VStack(alignment: .leading, spacing: 0) {
       SigningPage(
         model: model, stage: Stage(host: workspace, catalog: catalog), workspace: workspace,
         bots: [])
     }
+  }
+
+  #if os(macOS)
+    @Test func hiddenCharactersAreNamedWhenTheSeriesIsRead() async throws {
+      let page = try await signingPage(["First.", "Meet at the gate\u{200B}house."])
+      let words = Heard(page).words.joined(separator: "\n")
+      #expect(words.contains("Meet at the gate[zero-width space]house."))
+      #expect(!words.contains("\u{200B}"))
+    }
+  #endif
+
+  /// The sheet shows each post by itself and says why it asks, whatever the owner set for what is public.
+  @Test(arguments: Self.sizes) func theSheetOfASeriesIsDrawn(size: DynamicTypeSize) async throws {
+    let page = try await signingPage([
+      "The garden opens on Friday.", "Bring boots, the lower path is wet.",
+    ])
     #if os(macOS)
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Everybody can read a post on X, so you see each one before it goes"))
