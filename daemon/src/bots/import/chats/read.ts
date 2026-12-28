@@ -67,6 +67,8 @@ type Became = 'kept' | 'there' | 'forgotten' | 'secret_only' | 'changed';
 /** `name`: what the file calls it, as a report may say it. */
 type Named = OldChat & Pick<SeenChat, 'key' | 'name' | 'begins'> & { last: number | null };
 /** What becomes of the conversations of one file, the newest first. */
+const UNCHECKED = 'I could not check all earlier deletions within the search limit, so I left this file out';
+
 type Take = (f: Sorted, chats: Named[], beyond: number, omitted: number) => Promise<ReportItem>;
 
 /** The conversations of an earlier assistant (R-518): counted by the first import, and kept by the one after the tap. */
@@ -194,9 +196,7 @@ export class OldChats {
     return omitted ? skip(aboutOf(f), 'not_converted') : this.#overLimit(f, count);
   }
   #overLimit(f: Sorted, count: number, unchecked = false): ReportItem {
-    const note = unchecked
-      ? 'I could not check all earlier deletions within the search limit, so I left this file out'
-      : 'the newest ones come first, and there was no more room';
+    const note = unchecked ? UNCHECKED : 'the newest ones come first, and there was no more room';
     const about = aboutOf(f);
     const item = skip({ ...about, notes: [...about.notes, several(count)] }, 'over_limit', note);
     if (unchecked) this.#inPart.add(item);
@@ -231,13 +231,14 @@ export class OldChats {
     const there = new Map(files.map((f) => [f.entry.path, f]));
     for (const [path, seen] of counted) {
       const f = there.get(path);
-      if ((f !== undefined && f.entry.fault === undefined) || this.#lacking(seen) === 0) continue;
+      if (f !== undefined && f.entry.fault === undefined) continue;
+      if (!seen.omitted && !seen.unchecked && this.#lacking(seen) === 0) continue;
       this.#isPartial = true;
-      this.#items.push(
+      const item =
         f === undefined
           ? skip(aboutPath(path), 'unreadable', 'it is not there any more')
-          : skip(aboutOf(f), f.entry.fault ?? 'unreadable'),
-      );
+          : skip(aboutOf(f), f.entry.fault ?? 'unreadable');
+      this.#items.push(this.#unreadFile(item, seen));
     }
     const open = newestFirst(files.filter((f) => f.entry.fault === undefined));
     // What was counted has the room first, whatever has come since.
@@ -418,10 +419,9 @@ export class OldChats {
   unread(why: string): void {
     this.#isPartial = true;
     for (const [path, seen] of this.#p.counted ?? []) {
-      if (seen.chats.length === 0) continue;
+      if (seen.chats.length === 0 && !seen.omitted && !seen.unchecked) continue;
       this.sum.count += seen.chats.length;
-      this.sum.leftOut += seen.beyond;
-      this.#items.push(this.#rest(aboutPath(path), why));
+      this.#items.push(this.#unreadFile(this.#rest(aboutPath(path), why), seen));
     }
   }
 
@@ -447,8 +447,7 @@ export class OldChats {
       await this.#p.sealing.undo(left);
       if (!this.#p.isFault(e)) throw e;
       if (isBroken) {
-        this.#lost(f);
-        return skip(aboutOf(f), 'invalid', 'it could not be taken apart');
+        return this.#lost(f, skip(aboutOf(f), 'invalid', 'it could not be taken apart'));
       }
       this.#isPartial = true;
       const seen = this.#p.counted?.get(f.entry.path) ?? NOTHING_SEEN;
@@ -457,30 +456,37 @@ export class OldChats {
   }
 
   /** Nothing can be read in a file any more. When something was counted in it that is not here, that did not come over. */
-  #lost({ entry }: Sorted): void {
+  #lost({ entry }: Sorted, item: ReportItem): ReportItem {
     const seen = this.#p.counted?.get(entry.path);
-    if (this.#keeps && seen !== undefined && this.#lacking(seen) > 0) this.#isPartial = true;
+    if (!this.#keeps || seen === undefined) return item;
+    if (this.#lacking(seen) > 0) this.#isPartial = true;
+    return this.#unreadFile(item, seen);
+  }
+
+  /** A file that can no longer be read still accounts for what was left out at the first look. */
+  #unreadFile(item: ReportItem, seen: SeenFile): ReportItem {
+    this.sum.leftOut += seen.beyond;
+    if (!seen.unchecked) return this.#withOmissions(item, seen.omitted ?? 0);
+    this.#isPartial = true;
+    const explained = { ...item, notes: [...item.notes, several(seen.beyond), UNCHECKED] };
+    this.#inPart.add(explained);
+    return explained;
   }
 
   async #file(f: Sorted, room: number, take: Take): Promise<ReportItem> {
     const text = await this.#p.read(f);
     const { entry } = f;
-    if (typeof text !== 'string') {
-      this.#lost(f);
-      return text;
-    }
+    if (typeof text !== 'string') return this.#lost(f, text);
     this.#isShaping = true;
     const all = await chatsIn(entry.path, text, this.#p.names);
     this.#isShaping = false;
     if (all === null) {
-      this.#lost(f);
-      return skip(aboutOf(f), 'unsupported_format', 'no conversation that can be read here');
+      return this.#lost(f, skip(aboutOf(f), 'unsupported_format', 'no conversation that can be read here'));
     }
     this.sum.dropped += all.reduce((n, c) => n + c.dropped, 0);
     const talks = all.filter((c) => c.said.length > 0);
     if (talks.length === 0) {
-      this.#lost(f);
-      return skip(aboutOf(f), 'empty', 'nobody says anything in it');
+      return this.#lost(f, skip(aboutOf(f), 'empty', 'nobody says anything in it'));
     }
     if (room <= 0) return await take(f, [], talks.length, 0);
     this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
