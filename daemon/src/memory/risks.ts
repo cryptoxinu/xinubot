@@ -6,7 +6,7 @@ import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Ledger } from './ledger.ts';
-import { short, slug } from './predicates.ts';
+import { RISK_KEY, short, slug } from './predicates.ts';
 import { type Stems, isStop } from './retrieve/stems.ts';
 import { staysInside } from './rounds.ts';
 import { holdsSecret } from './secrets.ts';
@@ -27,8 +27,7 @@ export const RISKS = {
 } as const;
 export type RiskName = keyof typeof RISKS;
 
-const HEAD = 'way/risk:';
-const keyOf = (risk: RiskName, about: string): string => `${HEAD}${short(`${risk}.${slug(about)}`)}`;
+const keyOf = (risk: RiskName, about: string): string => `${RISK_KEY}${short(`${risk}.${slug(about)}`)}`;
 const valueOf = (risk: RiskName, about: string): string => `${RISKS[risk]}, and I know it: ${about}`;
 const aboutOf = (risk: RiskName, value: string): string => value.slice(valueOf(risk, '').length);
 
@@ -60,7 +59,7 @@ function knownIn(r: Reader, ctx: { space: string; bot: string }, risk: RiskName)
          AND (known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(known_to) WHERE value = ?))
          AND id NOT IN (${HIDDEN}) ORDER BY n DESC`,
     )
-    .all([`space:${ctx.space}`, `${HEAD}${risk}.`.length, `${HEAD}${risk}.`, ctx.bot])
+    .all([`space:${ctx.space}`, `${RISK_KEY}${risk}.`.length, `${RISK_KEY}${risk}.`, ctx.bot])
     .map((f) => aboutOf(risk, String(f['value'])));
 }
 

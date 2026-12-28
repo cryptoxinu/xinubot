@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import { Stems } from '../../src/memory/retrieve/stems.ts';
+import { sheet } from '../../src/memory/sheet.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
@@ -509,6 +511,14 @@ test('memory.risk: a risk is said once for a kind of order, and again when the o
       ...['The service can close the account, and I know it: scrape prices', 'owner'],
     ],
   ]);
+  // In the owner's list it has a name for people, and no key.
+  const { items } = x.store.readTx((r) =>
+    sheet(r, { stems: new Stems(), clock: x.clock }, { space: 'work', bot: null }),
+  );
+  assert.deepEqual(
+    (items as JsonObject[]).map((i) => i['predicate']),
+    ['known risk'],
+  );
   // The same act on the same kind of thing, in another talk and in another form of the words.
   const later = x.chat();
   const again = await asksRisk(x, later, 'Go on scraping the prices.', ['account', 'scraping the prices']);
