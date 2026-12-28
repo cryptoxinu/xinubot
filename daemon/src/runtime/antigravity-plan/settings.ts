@@ -61,7 +61,11 @@ export const hookFile = (): JsonObject => ({
       {
         matcher: notBeginning(PREFIX),
         hooks: [
-          { type: 'command', command: `printf '{"decision":"deny","reason":"not a tool of Xinu Bot"}'`, timeout: 10 },
+          {
+            type: 'command',
+            command: `printf '{"decision":"deny","reason":"not a tool of Xinu Bot"}'`,
+            timeout: 10,
+          },
         ],
       },
     ],
@@ -108,7 +112,11 @@ const TALK: readonly string[] = [
 ];
 /** What a start is for, each with its arguments. */
 export type Purpose =
-  { kind: 'talk'; model: string } | { kind: 'sign_in' } | { kind: 'status' } | { kind: 'models' } | { kind: 'sign_out' };
+  | { kind: 'talk'; model: string }
+  | { kind: 'sign_in' }
+  | { kind: 'status' }
+  | { kind: 'models' }
+  | { kind: 'sign_out' };
 export function argumentsOf(p: Purpose): string[] {
   switch (p.kind) {
     case 'talk':

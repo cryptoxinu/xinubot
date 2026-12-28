@@ -9,7 +9,7 @@
  */
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { openDatabase } from '../../store/driver-node-sqlite.ts';
 
 const PLAIN = /^[0-9a-f-]{36}$/;
 /** The fields that lead to one tool of the request, and the one with its name (version 1.6.4). */
@@ -31,7 +31,7 @@ export function offeredIn(folder: string, talk: string): string[] | null {
 
 /** The program writes there meanwhile. It is opened for reading alone, and no code of its own runs in it. */
 function newestIn(file: string): Buffer | null {
-  const db = new DatabaseSync(file, { readOnly: true, allowExtension: false, timeout: 2000 });
+  const db = openDatabase(file, { waitMs: 2000, readOnly: true });
   try {
     db.exec('PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;');
     const data = db.prepare('SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1').get()?.['data'];
@@ -89,10 +89,18 @@ function partsOf(bytes: Buffer, field: number): Buffer[] | null {
 }
 
 /** Ours, each once, the three that no setting takes away, and nothing else. Null: it is so. */
-export function strangeIn(list: readonly string[], ours: ReadonlySet<string>, left: readonly string[]): string | null {
+export function strangeIn(
+  list: readonly string[],
+  ours: ReadonlySet<string>,
+  left: readonly string[],
+): string | null {
   const extra = list.filter((n) => !ours.has(n) && !left.includes(n));
   const missing = [...ours].filter((n) => !list.includes(n));
-  if (extra.length > 0) return `it offers ${extra.slice(0, 5).map((n) => n.slice(0, 60)).join(', ')}`;
+  if (extra.length > 0)
+    return `it offers ${extra
+      .slice(0, 5)
+      .map((n) => n.slice(0, 60))
+      .join(', ')}`;
   if (missing.length > 0) return `it does not offer ${missing.slice(0, 5).join(', ')}`;
   return new Set(list).size === list.length ? null : 'it offers one tool twice';
 }

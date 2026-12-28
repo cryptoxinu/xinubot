@@ -70,7 +70,10 @@ export class ToolDoor {
     const { id, method } = m;
     // A notice gets no answer.
     if (id === undefined) return void a.writeHead(202).end();
-    const said = await this.#answer(method ?? null, objectOf(m['params'] ?? null) ?? {});
+    const said = await this.#answer(
+      typeof method === 'string' ? method : '',
+      objectOf(m['params'] ?? null) ?? {},
+    );
     if (said === null) return void a.destroy();
     a.writeHead(200, { 'content-type': 'application/json' });
     a.end(JSON.stringify({ jsonrpc: '2.0', id, ...said }));
@@ -81,7 +84,7 @@ export class ToolDoor {
     return mine.length === theirs.length && timingSafeEqual(mine, theirs);
   }
 
-  async #answer(method: Json, params: JsonObject): Promise<JsonObject | null> {
+  async #answer(method: string, params: JsonObject): Promise<JsonObject | null> {
     switch (method) {
       case 'initialize': {
         const asked = params['protocolVersion'];
@@ -99,13 +102,18 @@ export class ToolDoor {
       case 'tools/list':
         return {
           result: {
-            tools: this.#tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+            tools: this.#tools.map(({ name, description, inputSchema }) => ({
+              name,
+              description,
+              inputSchema,
+            })),
           },
         };
       case 'tools/call': {
         const { name } = params;
         const args = objectOf(params['arguments'] ?? {});
-        if (typeof name !== 'string' || args === null) return refused(-32602, 'one tool and one object of arguments');
+        if (typeof name !== 'string' || args === null)
+          return refused(-32602, 'one tool and one object of arguments');
         const said = await this.#use(name, args);
         return said === null
           ? null
