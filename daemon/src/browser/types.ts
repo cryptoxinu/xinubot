@@ -101,6 +101,8 @@ export interface FormField {
   accept?: string[];
   /** What the page had set. Empty for a secret. */
   value: string;
+  /** Of a secret, which is told to nobody: something stands in it. */
+  isFilled?: true;
   /** Of a round button: its group, and what that is called. */
   group?: string;
   legend?: string;
@@ -227,6 +229,11 @@ export interface Press {
   to?: readonly string[];
   /** This act is to send the form. With `to` and without this, nothing that it does may send one. */
   sends?: true;
+  /**
+   * The owner has signed that an account is made here. Only then a new password may be typed, which the field has to hold
+   * as it was given, and the button beside it may be pressed.
+   */
+  makesAccount?: true;
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.

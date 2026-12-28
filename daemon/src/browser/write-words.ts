@@ -51,21 +51,27 @@ const NO_SIGN = list(`
 /** The bot makes no account and touches no password and no passkey. */
 const PASSWORD = list(`
   change password, reset password, reset my password, update password, new password, set password, save password
-  create password, choose password, create account, create an account, create my account, create your account, open account, open an account
+  create password, choose password
   add passkey, create passkey, create a passkey, set up passkey, remove passkey, delete account, forgot password
   passwort andern, passwort zurucksetzen, neues passwort, kennwort andern, kennwort zurucksetzen, passwort speichern, passwort festlegen
-  konto erstellen, konto anlegen, konto eroffnen, benutzerkonto*, passkey erstellen, passwort vergessen
-  changer le mot de passe, changer mon mot de passe, modifier le mot de passe, reinitialiser le mot de passe, nouveau mot de passe, creer un compte
-  creer mon compte, ouvrir un compte, creer un mot de passe, mot de passe oublie, creer une cle d acces
-  cambiar contrasena, cambiar la contrasena, restablecer contrasena, restablecer la contrasena, nueva contrasena, crear cuenta, crear una cuenta, crear mi cuenta
-  abrir cuenta, crear contrasena, olvide mi contrasena, crear clave de acceso
+  benutzerkonto*, passkey erstellen, passwort vergessen
+  changer le mot de passe, changer mon mot de passe, modifier le mot de passe, reinitialiser le mot de passe, nouveau mot de passe
+  creer un mot de passe, mot de passe oublie, creer une cle d acces
+  cambiar contrasena, cambiar la contrasena, restablecer contrasena, restablecer la contrasena, nueva contrasena
+  crear contrasena, olvide mi contrasena, crear clave de acceso
 `);
-/** They make an account when the form holds a password, and are a write when it does not. */
+const NEW_ACCOUNT = list(`
+  create account, create an account, create my account, create your account, open account, open an account
+  konto erstellen, konto anlegen, konto eroffnen, benutzerkonto erstellen, benutzerkonto anlegen
+  creer un compte, creer mon compte, ouvrir un compte, crear cuenta, crear una cuenta, crear mi cuenta, abrir cuenta
+`);
+/** They sign somebody up. */
 const JOIN = list(`
   sign up, sign me up, register, register now, join, join now, get started
   registrieren, jetzt registrieren, anmelden, mitglied werden, s inscrire, inscription, m inscrire, je m inscris
   registrarse, registrarme, registrate, unirse, inscribirse
 `);
+const SIGNS_IN = list(`anmelden`);
 /** It changes something out there. */
 const WRITE = list(`
   send*, submit*, post, post reply, repost, publish*, delete*, remove*, erase, discard, confirm*, invite*, accept*, agree, i agree, approve*, decline, reject
@@ -257,8 +263,11 @@ export const isBooking = (words: readonly string[]): boolean => holds(BOOK, word
 export const namesNoOrder = (words: readonly string[]): boolean =>
   holds(NO_ORDER, words) && !holds(ORDER, without(NO_ORDER, words).rest);
 export const isSignature = (words: readonly string[]): boolean => holds(SIGN, without(NO_SIGN, words).rest);
-export const isPasswordChange = (words: readonly string[]): boolean => holds(PASSWORD, words);
-export const isJoin = (words: readonly string[]): boolean => holds(JOIN, words);
+export const isPasswordChange = (words: readonly string[]): boolean =>
+  holds(PASSWORD, words) && !holds(NEW_ACCOUNT, words);
+export const isJoin = (words: readonly string[]): boolean => holds(JOIN, words) || holds(NEW_ACCOUNT, words);
+/** Beside a field for a password it can only make an account. The German word of joining is that of signing in as well. */
+export const isNewAccount = (words: readonly string[]): boolean => isJoin(words) && !isWhole(SIGNS_IN, words);
 export const isWrite = (words: readonly string[]): boolean => holds(WRITE, words);
 /** One name of a control: it begins with a word of doing, or ends with a German one. A link has to be that and no more. */
 export const isDoing = (name: readonly string[], link: boolean): boolean => {

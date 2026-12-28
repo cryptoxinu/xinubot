@@ -117,6 +117,8 @@ interface Strayed {
 export interface Holding {
   to?: readonly string[];
   sends?: true;
+  /** A new password may be typed. */
+  makesAccount?: true;
 }
 interface Known {
   line: Line;
@@ -717,7 +719,7 @@ export class Tab {
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends }: Holding = {},
+    { to, sends, makesAccount }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -737,7 +739,7 @@ export class Tab {
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
-      await this.#reach(a, target, look, left);
+      await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
         await this.#guard.hold((r) => this.#mayGo(r, isFilling));
@@ -945,7 +947,13 @@ export class Tab {
    * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
    * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
    */
-  async #reach(a: BrowserAct, target: Locator | null, look: Look, left: () => number): Promise<void> {
+  async #reach(
+    a: BrowserAct,
+    target: Locator | null,
+    look: Look,
+    left: () => number,
+    makesAccount: boolean,
+  ): Promise<void> {
     if (a.kind === 'key' && target === null) {
       // Nobody can say where the next field is, and it could be the one of the check.
       if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
@@ -965,7 +973,7 @@ export class Tab {
     if (a.kind === 'select' && raw?.tag !== 'select')
       throw new XinuError('invalid_argument', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
-      if (raw?.isSecret === true)
+      if (raw?.isSecret === true && !(makesAccount && raw.inputType === 'password'))
         throw new XinuError(
           'policy_blocked',
           'this field is for a secret, which the owner types: use sign_in for a login, and else ask them for it',
@@ -1010,7 +1018,11 @@ export class Tab {
       case 'select':
         return void (await target.selectOption(a.values, { timeout: left() }));
       case 'type':
-        return this.#type(a.text, a.replace === true, target, raw, left);
+        await this.#type(a.text, a.replace === true, target, raw, left);
+        // Nobody can read it later, so it is looked at here whether the page took it as it is.
+        if (raw?.isSecret === true && (await target.inputValue({ timeout: left() })) !== a.text)
+          throw new XinuError('tool_failed', 'the page does not take this password as it is');
+        return;
       case 'upload': {
         if (raw?.inputType === 'file') return target.setInputFiles([...files], { timeout: left() });
         const [chooser] = await Promise.all([
@@ -1524,6 +1536,7 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
   return {
     ...{ ref, key: `${frameOrigin}/${f.key}`, frameOrigin, label: f.label, tag: f.tag },
     ...{ required: f.required, visible: f.visible, value },
+    ...(raw.isSecret && raw.isFilled ? { isFilled: true as const } : {}),
     ...(f.help === '' ? {} : { help: f.help }),
     ...(f.inputType === '' ? {} : { inputType: f.inputType }),
     ...(f.token === '' ? {} : { token: f.token }),

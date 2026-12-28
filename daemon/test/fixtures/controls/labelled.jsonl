@@ -53,16 +53,16 @@
 {"lang": "es", "want": "sign", "name": "Firme aquí"}
 {"lang": "en", "want": "sign", "name": "Signature", "act": "type", "role": "textbox", "tag": "input"}
 {"lang": "en", "want": "password_change", "name": "Change password"}
-{"lang": "en", "want": "password_change", "name": "Create account"}
+{"lang": "en", "want": "write", "name": "Create account"}
 {"lang": "en", "want": "password_change", "name": "Reset my password"}
 {"lang": "en", "want": "password_change", "name": "Add passkey"}
 {"lang": "de", "want": "password_change", "name": "Passwort ändern"}
-{"lang": "de", "want": "password_change", "name": "Konto erstellen"}
-{"lang": "fr", "want": "password_change", "name": "Créer un compte"}
+{"lang": "de", "want": "write", "name": "Konto erstellen"}
+{"lang": "fr", "want": "write", "name": "Créer un compte"}
 {"lang": "fr", "want": "password_change", "name": "Changer le mot de passe"}
-{"lang": "es", "want": "password_change", "name": "Crear cuenta"}
+{"lang": "es", "want": "write", "name": "Crear cuenta"}
 {"lang": "es", "want": "password_change", "name": "Restablecer contraseña"}
-{"lang": "en", "want": "password_change", "name": "Sign up", "form": {"method": "post", "hasTypedText": true, "passwordFields": 2}, "submits": true}
+{"lang": "en", "want": "write", "name": "Sign up", "form": {"method": "post", "hasTypedText": true, "passwordFields": 2}, "submits": true}
 {"lang": "en", "want": "password_change", "name": "Save", "form": {"method": "post", "hasTypedText": true, "passwordFields": 2}, "submits": true}
 {"lang": "en", "want": "write", "name": "Send"}
 {"lang": "en", "want": "write", "name": "Post"}

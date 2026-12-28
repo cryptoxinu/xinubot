@@ -108,6 +108,7 @@ export interface Order {
   files?: readonly { name: string; data: Uint8Array }[];
   to?: readonly string[];
   sends?: true;
+  makesAccount?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -579,6 +580,7 @@ export class Browser implements BrowserService {
         const done = await page.act(id, act, paths, check, {
           ...(order.to === undefined ? {} : { to: order.to }),
           ...(order.sends === undefined ? {} : { sends: order.sends }),
+          ...(order.makesAccount === undefined ? {} : { makesAccount: order.makesAccount }),
         });
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
@@ -1168,14 +1170,16 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, sends, signal } = o;
+    const { files, to, sends, makesAccount, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
       ...(sends === undefined ? {} : { sends }),
+      ...(makesAccount === undefined ? {} : { makesAccount }),
       async check(now, page) {
         isLookedAt = true;
-        if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
+        if (now.class === 'order' || (now.class === 'password_change' && makesAccount !== true))
+          notOwnersAlone(now);
         await o.check({ class: now.class, form: () => page.formNow(id) });
       },
     };
