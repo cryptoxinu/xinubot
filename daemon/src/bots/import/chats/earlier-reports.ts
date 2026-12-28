@@ -17,7 +17,17 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   const card = earlierCard(t, report);
   const linked = card === undefined ? report : { ...report, card };
   if (!report.items.some((item) => item.kind === 'conversation')) return { ...linked, earlierKeys: [] };
-  const handed = typeof blob === 'string' ? handedIn(blobs, blob) : null;
+  // Even a failed tap releases its own input. Its list can still hold the exact count for a retry.
+  const source =
+    blob ??
+    t
+      .prepare(
+        `SELECT source_blob FROM imports l WHERE kind = 'folder' AND source_blob IS NOT NULL
+           AND report ->> '$.space' = ?2 AND (report ->> '$.chatsBy' = ?1
+             OR EXISTS (SELECT 1 FROM json_each(l.report, '$.chatsWere') w WHERE w.value = ?1))`,
+      )
+      .get([report.importId, report.space])?.['source_blob'];
+  const handed = typeof source === 'string' ? handedIn(blobs, source) : null;
   const counted = countedIn(handed?.more ?? {});
   // Only a tap owns chat keys. A list can also have keys for notes that consisted entirely of secrets.
   const { importId, chatsBy, chatsWere = [] } = report;
