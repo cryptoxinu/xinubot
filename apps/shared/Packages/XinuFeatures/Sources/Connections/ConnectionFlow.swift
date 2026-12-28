@@ -367,7 +367,7 @@ final class ConnectionFlow {
       guard isCurrentConversationVisit(visit, account: id) else { return }
       let places = ConversationChoices(found.choices ?? []).places
       for place in places {
-        guard conversations?.places.contains(where: { $0.id == place.id }) == false else { continue }
+        if conversations?.places.contains(where: { $0.id == place.id }) == true { continue }
         conversations?.places.append(place)
       }
       missing = places.isEmpty ? ConnectionWords.noSuchConversation : nil
