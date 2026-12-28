@@ -1076,6 +1076,10 @@ for (const [act, text, quoted, goes] of [
   ['Send', 'Yes, I had a lovely trip', false, true],
   ['Send', 'I just read your email', false, true],
   ['Send', 'I need help with my account', false, true],
+  ['Send', 'Thanks for your help with my work account', false, true],
+  ['Send', 'Thanks for your help with my work account, I will send it myself', false, true],
+  ['Send', 'I need help with my account, the sender looks unfamiliar', false, true],
+  ['Send', 'I need help with my account, email is working', false, true],
   ['Send', 'We are having trouble with our work email', false, true],
   ['Send', 'I have a problem with my email address', false, true],
   ['Send', 'We only received one message', false, true],
@@ -1138,7 +1142,20 @@ test('policy.ordered: a list cannot take a clock time into its last item', async
   assert.deepEqual(x.p.service.done, []);
 });
 
+const DISPATCH = [
+  'Thanks for your help with my work account as sender',
+  'I have a problem with my email address as the sender',
+  'I need help with my account, send it around 7pm',
+  'I need help with my account, send it upon approval',
+  'Send it upon approval',
+  'Red — please forward this on receipt',
+  'Red and email it on Friday',
+  'Red send it on receipt',
+  'Red, send the message via courier',
+];
+
 for (const [act, text] of [
+  ...DISPATCH.map((text) => ['Send', text] as const),
   ['Send', 'Red only after Max agrees'],
   ['Send', 'Red as soon as Max agrees'],
   ['Send', 'Red the moment Max agrees'],
@@ -1214,10 +1231,48 @@ test('policy.ordered: quoted letters and punctuation survive the trip to the too
     assert.deepEqual(await x.answers(words, x.call(changed, ANN), read), ['ask'], changed);
 });
 
+for (const [text, changed] of [
+  ['ID AbC9', 'ID abc9'],
+  ['Call US!', 'Call US'],
+  ['It’s ready', "It's ready"],
+] as const) {
+  test(`policy.ordered: unquoted message wording stays literal in ${text}`, async (t) => {
+    const x = await lab(t);
+    const words = `Send ${ANN}: ${text}`;
+    const w = await chat(x, words, [text], [ANN]);
+    const { decision } = await x.p.act(w.ctx, x.call(changed, ANN));
+    await w.end();
+    assert.equal(x.model.asked.length, 1);
+    assert.equal(decision.answer, 'ask');
+    assert.deepEqual(x.p.service.texts(), []);
+    assert.deepEqual(await x.answers(words, x.call(text, ANN), truth(quotes('Send', text, ANN))), ['allow']);
+  });
+}
+
+test('policy.ordered: unquoted entries still compare as list items', async (t) => {
+  const x = await lab(t);
+  const words = 'Add to Tickets:\n- Send flowers\n- Help with my account';
+  const read = truth(several('Add', 'Send flowers', 'Help with my account'));
+  assert.deepEqual(await x.answers(words, x.call('help with my account'), read), ['allow']);
+});
+
+test('policy.ordered: a message sent through a server keeps its case too', async (t) => {
+  const x = await lab(t);
+  const tool = 'mcp:tickets:send_message';
+  const subject = { kind: 'account', account: x.p.server } as const;
+  x.p.grant({ tool, operation: 'call', subject, toolDigest: DIGEST });
+  const read = truth(quotes('Send', 'ID AbC9'));
+  const words = 'Send ID AbC9 to Tickets';
+  const call = (note: string) => mcp(x.p.server, { note }, { tool });
+  assert.deepEqual(await x.answers(words, call('ID AbC9'), read), ['allow']);
+  assert.deepEqual(await x.answers(words, call('ID abc9'), read), ['ask']);
+});
+
 test('policy.ordered: a list keeps qualifiers outside each item unless marked', async (t) => {
   const x = await lab(t);
   const wrong: string[] = [];
   for (const [act, lead, join, text] of [
+    ...DISPATCH.map((text) => ['Add', 'to Tickets:', '\n', text] as const),
     ['Add', 'to Tickets:', 'and', 'Red at noon'],
     ['Agrega', 'a Tickets:', 'y', 'Rojo a las siete'],
     ['Add', 'to Tickets:', '\n', 'Red only after Max agrees'],
