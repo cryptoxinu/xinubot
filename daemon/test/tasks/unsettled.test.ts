@@ -1279,8 +1279,19 @@ for (const who of ['2 passengers', 'the 2 passengers', 'our two passengers']) {
   });
 }
 
+for (const who of ['all 3 passengers', 'all of our three passengers']) {
+  test(`tasks.counted: leave both prices for ${who} open`, async (t) => {
+    const words = `Hotel budget: 180 EUR for ${who} or up to 220 EUR.`;
+    const plan = await answer(t, 'passengers', 'number', words, '220 EUR');
+    checkDispute(plan, [hotel], ['passengers']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
 for (const offers of [
   '180 EUR for the 2 passengers or up to 220',
+  '180 EUR for the 2 passengers or up to 220 including taxes',
+  '180 EUR for all three passengers or 220 excluding fees',
   '180 EUR for our two passengers or 220',
   '180 for the 2 passengers or, if needed and approved, up to 220 EUR',
 ]) {
@@ -1295,12 +1306,14 @@ for (const offers of [
   }
 }
 
-test('tasks.counted: a choice of passenger counts leaves a single price', async (t) => {
-  const words = 'Hotel budget: 180 EUR for the 2 passengers or 3 passengers.';
-  const plan = await answer(t, 'passengers', 'number', words, undefined, false);
-  checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
-  assert.deepEqual(plan.requests, []);
-});
+for (const counts of ['the 2 passengers or 3 passengers', 'all 2 passengers or up to 3 passengers']) {
+  test(`tasks.counted: a choice of ${counts} leaves a single price`, async (t) => {
+    const words = `Hotel budget: 180 EUR for ${counts}.`;
+    const plan = await answer(t, 'passengers', 'number', words, undefined, false);
+    checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
 
 test('tasks.qualifiers: keep the independent flight amount after a qualified choice', async (t) => {
   const words = `Hotel budget: ${prices} and Flight budget: 900 EUR.`;
@@ -1309,7 +1322,7 @@ test('tasks.qualifiers: keep the independent flight amount after a qualified cho
   assert.deepEqual(plan.requests, []);
 });
 
-for (const subject of ['flights', '2 flights', 'the 2 flights', 'those 2 flights']) {
+for (const subject of ['flights', '2 flights', 'the 2 flights', 'those 2 flights', 'all 3 flights']) {
   const label = subject === 'flights' ? 'flight' : subject;
   const evidence = `Correction: 900 EUR instead of 800 EUR, for ${subject} only.`;
   const words = `Hotel budget:\n${evidence}`;

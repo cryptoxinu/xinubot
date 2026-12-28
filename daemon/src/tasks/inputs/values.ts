@@ -1,10 +1,10 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import { bare } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
+import { type Amount, COUNT, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
-import { anotherField, modifierCount, numericText, qualifiesAmount } from './labels.ts';
+import { anotherField, countNoun, modifierCount, numericText, qualifiesAmount } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -161,7 +161,7 @@ function amountGroups(
     // Keep colons and dashes here. A new field cannot be a qualifier of the previous amount.
     const gap = next ? original.slice(a.end, next.start) : '';
     const after = group ? text.slice(group.amounts[0]!.end) : '';
-    const counts = group && !group.signed && (group.noun !== '' || COUNTS.test(after));
+    const counts = group && !group.signed && (group.noun !== '' || countNoun(after));
     // Either offer can supply the currency. In "180 EUR for 2 passengers or 3 passengers"
     // the second noun instead joins the counts, leaving a single price.
     const prior = amounts.at(-1);
@@ -201,7 +201,7 @@ function amountGroups(
     const after = text.slice(last.end);
     const numeric = !signed && amounts.every((a) => numbers.has(a.start));
     // A currency is stronger evidence than a word following the amount, such as "instead".
-    const counted = !signed && (countStarts.has(first.start) || noun !== '' || COUNTS.test(after));
+    const counted = !signed && (countStarts.has(first.start) || noun !== '' || countNoun(after));
     const bounded = !counted && (BOUNDED.test(before) || BOUNDED_AFTER.test(after));
     const refused = NOT_THIS.test(before) && !/(?:less|more) than $/iu.test(before);
     const replacement = correction && amounts.length === 2 ? text.slice(first.start, first.end) : null;
