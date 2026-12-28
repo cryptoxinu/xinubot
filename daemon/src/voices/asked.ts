@@ -74,7 +74,8 @@ const REQUIRED = new RegExp(
 );
 const LIST_START = new RegExp(EXPECTS, 'iu');
 const LIST_DECISION = new RegExp(
-  `(?:, *|& *|\\b(?:and|or|plus|as well as|along with) )(?:(?:then|also|finally) )?${MINE}`,
+  `(?:, *|& *|\\b(?:and|or|plus|as well as|along with) )(?:(?:then|also|finally) )?` +
+    `(?:(?:${RECEIPT}|have|receive|secure|collect|have received) )?${MINE}`,
   'iu',
 );
 
@@ -84,6 +85,7 @@ const INQUIRY =
   `(?i:ask|tell|remind)(?: ${READER})? (?i:(?:to (?:\\p{L}+ly )*\\p{L}+ )?(?:(?:whether|if|that) )?)` +
   `(?:(?i:she|he|they)|${READER}) (?i:(?:(?:has|have|had|already|previously) )*` +
   `(?:received|got|gotten|obtained|had))`;
+const NEW_SUBJECT = new RegExp(`\\b${INQUIRY}\\b`, 'u');
 // Only a complete time or past event dates the receipt. An unfamiliar deadline
 // (including a modal or passive clause about dispatch) leaves “approval before” intact.
 const PAST_TIME = '(?:yesterday|last (?:night|week|month|year)|this morning|earlier today)';
@@ -111,11 +113,16 @@ function ownerDecision(clause: string): boolean {
   return false;
 }
 
+// A question about what the recipient got has its own list. A fresh condition
+// after that question can start another list for the sender.
+function needsListedApproval(clause: string): boolean {
+  const list = LIST_START.exec(clause);
+  return list !== null && LIST_DECISION.test(clause.slice(list.index + list[0].length));
+}
+
 function givesApproval(sentence: string): boolean {
   const words = sentence.replace(REFERENCE, ' ').replace(EARLIER, '$1');
-  if (REQUIRED.test(words)) return true;
-  const list = LIST_START.exec(words);
-  if (list && LIST_DECISION.test(words.slice(list.index + list[0].length))) return true;
+  if (REQUIRED.test(words) || words.split(NEW_SUBJECT).some(needsListedApproval)) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
   // A contrast or a change of subject ends a request to the reader. “My dates” keeps the same subject.
