@@ -50,6 +50,28 @@ async function rooms(t: TestContext, original: 'alone' | 'study' | 'hall' = 'hal
   return { d, speakers, kitchen, hall, study, gate, exclude, tap, id };
 }
 
+for (const playback of ['unavailable', 'changing'])
+  test(`daemon.speaker_dispatch: refresh keeps each room's sound while playback is ${playback}`, async (t) => {
+    const { d, speakers, kitchen, hall, id } = await rooms(t);
+    kitchen.volume = 13;
+    hall.volume = 27;
+    hall.muted = true;
+    if (playback === 'changing') kitchen.changing = 1;
+    else {
+      const answer = speakers.answer.bind(speakers);
+      t.mock.method(speakers, 'answer', (ref: string, action: string, body: string) =>
+        ref === kitchen.ref && action === 'GetTransportInfo'
+          ? { status: 500, body: '<Fault><errorCode>701</errorCode></Fault>' }
+          : answer(ref, action, body),
+      );
+    }
+    await d.phone.change('POST', '/house/read', { part: id(kitchen) });
+    const media = (s: FakeSpeaker) =>
+      now(d).parts.find((p) => p.id === id(s))?.state.find((a) => a.ability === 'media')?.value;
+    assert.deepEqual(media(kitchen), { volume: 13 });
+    assert.deepEqual(media(hall), { volume: 27, muted: true });
+  });
+
 test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
   const path = `/house/parts/${id(kitchen)}`;
@@ -190,6 +212,58 @@ for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 
       assert.equal(kitchen.volume, 25);
       assert.doesNotMatch(line, /Set back/);
     }
+  });
+
+for (const write of ['SetVolume', 'SetMute'])
+  test(`daemon.speaker_dispatch: Study disputes the shared leader before Undo ${write}`, async (t) => {
+    const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+    kitchen.muted = true;
+    const source = study.uri;
+    gate.before = (action) => {
+      if (action !== write) return;
+      speakers.joins(kitchen, hall);
+      // Both are listed under Hall, but only Kitchen says that it plays along.
+      study.lead = hall.ref;
+    };
+    const line = await undo();
+    assert.deepEqual([kitchen.lead, study.lead, study.uri], [hall.ref, hall.ref, source]);
+    const writes = kitchen.asked.slice(before).filter((a) => /^Set(Volume|Mute)/.test(a));
+    assert.deepEqual(writes, write === 'SetVolume' ? [] : ['SetVolume 40'], line);
+    assert.equal(kitchen.muted, true);
+    assert.doesNotMatch(line, /Set back/);
+  });
+
+test('daemon.speaker_dispatch: Study changes its source alone before the queued restore', async (t) => {
+  const { kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
+  gate.before = (action) => {
+    if (action === 'SetVolume') study.uri = `x-rincon:${hall.ref}`;
+  };
+  const line = await undo();
+  assert.equal(study.uri, `x-rincon:${hall.ref}`);
+  assert.equal(kitchen.asked.slice(before).includes('SetVolume 40'), false, line);
+  assert.doesNotMatch(line, /Set back/);
+});
+
+for (const kind of ['Undo', 'manual'])
+  test(`daemon.speaker_dispatch: outside volume change before ${kind} unmute`, async (t) => {
+    const h = kind === 'Undo' ? await nightJoin(t, 'study') : await rooms(t);
+    const { kitchen, gate } = h;
+    const before = kitchen.asked.length;
+    kitchen.muted = true;
+    gate.before = (action) => {
+      if (action !== 'SetMute') return;
+      assert.equal(kitchen.volume, 40);
+      kitchen.volume = 80;
+    };
+    const result = 'undo' in h ? await h.undo() : (await h.tap({ volume: 40 }))?.result;
+    assert.equal(kitchen.volume, 80);
+    assert.deepEqual(
+      kitchen.asked.slice(before).filter((a) => /^Set(Volume|Mute)/.test(a)),
+      ['SetVolume 40'],
+    );
+    assert.equal(kitchen.muted, true);
+    if (kind === 'Undo') assert.doesNotMatch(result ?? '', /Set back/);
+    else assert.equal(result, 'failed');
   });
 
 test('daemon.speaker_dispatch: Undo rejoins Study but regroups before unmuting', async (t) => {
