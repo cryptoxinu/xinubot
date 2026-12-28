@@ -99,6 +99,7 @@ const ROWS: Readonly<Record<string, string>> = {
     'Show you a better way to do something it does for you, which it keeps only when you say so',
   'skills.learn':
     'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
+  'plug_ins.add': 'Look at a plug-in from a link and put it before you. Only you install it and turn it on',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,

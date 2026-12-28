@@ -126759,8 +126759,7 @@ return errors === 0;
 }
 
 const checkAccountsQuery = validate3063;
-const schema1047 = {"type":"object","additionalProperties":false,"required":[],"properties":{"choices":{"$ref":"#/$defs/AccountId"},"conversation":{"type":"string","pattern":"^[CDG][A-Z0-9]{1,30}$","maxLength":31}}};
-const pattern60 = new RegExp("^[CDG][A-Z0-9]{1,30}$", "u");
+const schema1047 = {"type":"object","additionalProperties":false,"required":[],"properties":{"choices":{"$ref":"#/$defs/AccountId"},"conversation":{"type":"string","maxLength":80}}};
 
 function validate3063(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -126793,15 +126792,9 @@ let data1 = data.conversation;
 const _errs3 = errors;
 if(errors === _errs3){
 if(typeof data1 === "string"){
-if(data1.length > 31){
-validate3063.errors = [{instancePath:instancePath+"/conversation",schemaPath:"#/properties/conversation/maxLength",keyword:"maxLength",params:{limit: 31},message:"must NOT have more than 31 characters"}];
+if(data1.length > 80){
+validate3063.errors = [{instancePath:instancePath+"/conversation",schemaPath:"#/properties/conversation/maxLength",keyword:"maxLength",params:{limit: 80},message:"must NOT have more than 80 characters"}];
 return false;
-}
-else {
-if(!pattern60.test(data1)){
-validate3063.errors = [{instancePath:instancePath+"/conversation",schemaPath:"#/properties/conversation/pattern",keyword:"pattern",params:{pattern: "^[CDG][A-Z0-9]{1,30}$"},message:"must match pattern \""+"^[CDG][A-Z0-9]{1,30}$"+"\""}];
-return false;
-}
 }
 }
 else {
@@ -138990,7 +138983,7 @@ const checkVaultWordsAnswer = validate3322;
 const schema1152 = {"type":"object","additionalProperties":false,"required":["open","said"],"properties":{"open":{"$ref":"#/$defs/VaultEnvelopeAnswer"},"said":{"type":"string"}}};
 const schema1153 = {"type":"object","additionalProperties":false,"required":["envelope","ownerPub","ownerWrap"],"properties":{"at":{"$ref":"#/$defs/Millis"},"envelope":{"$ref":"#/$defs/VaultEnvelope"},"ownerPub":{"type":"string","maxLength":128},"ownerWrap":{"type":"string","maxLength":512},"hostPub":{"type":"string","maxLength":128}}};
 const schema1154 = {"type":"object","additionalProperties":false,"required":["v","installation","item","version","space","kind","fields","sealed"],"properties":{"v":{"type":"integer","const":1},"installation":{"type":"string","pattern":"^[A-Za-z0-9_-]{22}$","maxLength":22},"item":{"$ref":"#/$defs/ItemId"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"space":{"$ref":"#/$defs/Slug"},"kind":{"$ref":"#/$defs/VaultKind"},"title":{"type":"string","maxLength":200},"fields":{"type":"array","items":{"$ref":"#/$defs/VaultFieldName"},"maxItems":40},"sealed":{"type":"string","maxLength":1400000},"held":{"type":"boolean"},"owner":{"$ref":"#/$defs/VaultWrap"},"recovery":{"$ref":"#/$defs/VaultWrap"}}};
-const pattern61 = new RegExp("^[A-Za-z0-9_-]{22}$", "u");
+const pattern60 = new RegExp("^[A-Za-z0-9_-]{22}$", "u");
 
 function validate3325(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -139039,7 +139032,7 @@ validate3325.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/
 return false;
 }
 else {
-if(!pattern61.test(data1)){
+if(!pattern60.test(data1)){
 validate3325.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/properties/installation/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]{22}$"},message:"must match pattern \""+"^[A-Za-z0-9_-]{22}$"+"\""}];
 return false;
 }
@@ -144938,7 +144931,7 @@ return errors === 0;
 
 const checkHouseRulePatch = validate3480;
 const schema1203 = {"type":"object","additionalProperties":false,"required":["clientOpId","version","field","value"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"field":{"type":"string","pattern":"^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$","maxLength":40},"value":{"maxSize":8000}}};
-const pattern62 = new RegExp("^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "u");
+const pattern61 = new RegExp("^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "u");
 
 function validate3480(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -145009,7 +145002,7 @@ validate3480.errors = [{instancePath:instancePath+"/field",schemaPath:"#/propert
 return false;
 }
 else {
-if(!pattern62.test(data2)){
+if(!pattern61.test(data2)){
 validate3480.errors = [{instancePath:instancePath+"/field",schemaPath:"#/properties/field/pattern",keyword:"pattern",params:{pattern: "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$"},message:"must match pattern \""+"^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$"+"\""}];
 return false;
 }
@@ -147179,9 +147172,9 @@ validate3517.errors = vErrors;
 return errors === 0;
 }
 
-const pattern63 = new RegExp("^[a-z][a-z0-9-]{0,39}$", "u");
-const pattern64 = new RegExp("^[a-z][a-z0-9-]{0,39}(/[a-z0-9-]{1,40}\\.png)?$", "u");
-const pattern65 = new RegExp("^[a-z]{2,3}(-[A-Za-z]{2,4})?$", "u");
+const pattern62 = new RegExp("^[a-z][a-z0-9-]{0,39}$", "u");
+const pattern63 = new RegExp("^[a-z][a-z0-9-]{0,39}(/[a-z0-9-]{1,40}\\.png)?$", "u");
+const pattern64 = new RegExp("^[a-z]{2,3}(-[A-Za-z]{2,4})?$", "u");
 
 function validate3515(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -147225,7 +147218,7 @@ validate3515.errors = [{instancePath:instancePath+"/step",schemaPath:"#/properti
 return false;
 }
 else {
-if(!pattern63.test(data1)){
+if(!pattern62.test(data1)){
 validate3515.errors = [{instancePath:instancePath+"/step",schemaPath:"#/properties/step/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9-]{0,39}$"},message:"must match pattern \""+"^[a-z][a-z0-9-]{0,39}$"+"\""}];
 return false;
 }
@@ -147281,7 +147274,7 @@ validate3515.errors = [{instancePath:instancePath+"/files/" + i0,schemaPath:"#/p
 return false;
 }
 else {
-if(!pattern64.test(data4)){
+if(!pattern63.test(data4)){
 validate3515.errors = [{instancePath:instancePath+"/files/" + i0,schemaPath:"#/properties/files/items/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9-]{0,39}(/[a-z0-9-]{1,40}\\.png)?$"},message:"must match pattern \""+"^[a-z][a-z0-9-]{0,39}(/[a-z0-9-]{1,40}\\.png)?$"+"\""}];
 return false;
 }
@@ -147439,7 +147432,7 @@ validate3515.errors = [{instancePath:instancePath+"/languages/" + i2,schemaPath:
 return false;
 }
 else {
-if(!pattern65.test(data11)){
+if(!pattern64.test(data11)){
 validate3515.errors = [{instancePath:instancePath+"/languages/" + i2,schemaPath:"#/properties/languages/items/pattern",keyword:"pattern",params:{pattern: "^[a-z]{2,3}(-[A-Za-z]{2,4})?$"},message:"must match pattern \""+"^[a-z]{2,3}(-[A-Za-z]{2,4})?$"+"\""}];
 return false;
 }
@@ -152692,7 +152685,7 @@ validate3619.errors = [{instancePath,schemaPath:"#/maxLength",keyword:"maxLength
 return false;
 }
 else {
-if(!pattern61.test(data)){
+if(!pattern60.test(data)){
 validate3619.errors = [{instancePath,schemaPath:"#/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]{22}$"},message:"must match pattern \""+"^[A-Za-z0-9_-]{22}$"+"\""}];
 return false;
 }
@@ -159182,7 +159175,7 @@ validate3789.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/
 return false;
 }
 else {
-if(!pattern61.test(data1)){
+if(!pattern60.test(data1)){
 validate3789.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/properties/installation/pattern",keyword:"pattern",params:{pattern: "^[A-Za-z0-9_-]{22}$"},message:"must match pattern \""+"^[A-Za-z0-9_-]{22}$"+"\""}];
 return false;
 }
@@ -165473,7 +165466,7 @@ return errors === 0;
 
 const checkVmFileGetParams = validate3930;
 const schema1426 = {"type":"object","additionalProperties":false,"required":["attempt","name","hand","most"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"name":{"type":"string","maxLength":1024},"hand":{"type":"string","pattern":"^[0-9a-f-]{36}$","maxLength":36},"most":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
-const pattern70 = new RegExp("^[0-9a-f-]{36}$", "u");
+const pattern69 = new RegExp("^[0-9a-f-]{36}$", "u");
 
 function validate3930(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -165553,7 +165546,7 @@ validate3930.errors = [{instancePath:instancePath+"/hand",schemaPath:"#/properti
 return false;
 }
 else {
-if(!pattern70.test(data2)){
+if(!pattern69.test(data2)){
 validate3930.errors = [{instancePath:instancePath+"/hand",schemaPath:"#/properties/hand/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f-]{36}$"},message:"must match pattern \""+"^[0-9a-f-]{36}$"+"\""}];
 return false;
 }
@@ -165766,7 +165759,7 @@ validate3933.errors = [{instancePath:instancePath+"/hand",schemaPath:"#/properti
 return false;
 }
 else {
-if(!pattern70.test(data2)){
+if(!pattern69.test(data2)){
 validate3933.errors = [{instancePath:instancePath+"/hand",schemaPath:"#/properties/hand/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f-]{36}$"},message:"must match pattern \""+"^[0-9a-f-]{36}$"+"\""}];
 return false;
 }

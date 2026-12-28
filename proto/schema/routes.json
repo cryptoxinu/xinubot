@@ -4342,7 +4342,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "description": "One conversation by its id, or a part of the name of some. A search by name also finds those that are too many for the list.",
+          "type": "string",
+          "maxLength": 80,
+          "examples": ["C0TEAM", "design"]
+        }
       }
     },
     "ConnectionStep": {

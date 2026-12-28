@@ -73,6 +73,40 @@ test('slack.picker_limit: a cut list says so and a member can still close a conv
   assert.deepEqual(other['choices'], []);
 });
 
+test('slack.picker_search: a conversation behind the first 2,000 is found by a part of its name', async (t) => {
+  const { d, there, account, web } = await slackDaemon(t);
+  for (let n = 0; n < 2100; n += 1) there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  there.room('C9LATE', 'zürich-launch', [OWNER, LEE], { kind: 'private' });
+  there.room('C9CAPS', 'design', [OWNER, LEE]);
+  there.room('C9GONE', 'zurich-old', [LEE]);
+  const path = `/accounts?choices=${account}`;
+  const list = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+  assert.equal(list.choicesIncomplete, true);
+  assert.ok(!(list.choices ?? []).some((c) => c.id === 'C9LATE'), 'the list ends before it');
+  const search = async (words: string): Promise<AccountsAnswer> =>
+    (await d.phone.call(
+      'GET',
+      `${path}&conversation=${encodeURIComponent(words)}`,
+    )) as unknown as AccountsAnswer;
+  const titles = async (words: string) => (await search(words)).choices?.map((c) => c.title);
+  const asked = web.hits('slack.com/api/users.conversations');
+  assert.deepEqual(await titles('Zurich'), ['#zürich-launch'], 'and none that the owner is not in');
+  const once = web.hits('slack.com/api/users.conversations');
+  assert.ok(once > asked);
+  assert.deepEqual(await titles('#launch'), ['#zürich-launch']);
+  assert.deepEqual(await titles('DESIGN'), ['#design'], 'capitals alone are no id');
+  assert.deepEqual(await titles('dana'), ['Dana Reed']);
+  assert.deepEqual(await titles('nothing like it'), []);
+  assert.equal(web.hits('slack.com/api/users.conversations'), once, 'the next letters ask Slack nothing');
+  const many = await search('room-');
+  assert.equal(many.choices?.length, 40);
+  assert.equal((await search('room-7')).choices?.[0]?.title, '#room-7', 'the nearest one comes first');
+  assert.equal(many.choicesIncomplete, undefined, 'all of them were gone through');
+  // What is found is signed for as any other.
+  const [found] = (await search('zurich')).choices ?? [];
+  assert.equal(found?.setting, `slack:${account}:conversation:C9LATE`);
+});
+
 for (const [reason, page] of [
   ['missing cursor', { channels: [{ id: 'C0PLAN' }], has_more: true }],
   ['contradictory membership', { channels: [{ id: 'C0PLAN', is_member: false }] }],
