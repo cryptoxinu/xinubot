@@ -57,6 +57,7 @@ interface ForCard {
   /** The ids of earlier copies that may have gone. */
   copies?: string[];
   canSend?: CanSend;
+  toSign?: number;
 }
 interface Came {
   came: SentOrNot;
@@ -74,7 +75,7 @@ const not = (code: ErrorCode, why?: string): SentOrNot => ({
 /** All of a draft but what others write on it: a look at its thread, another draft, a try. `keptFor` judges those each time. */
 const ownPart = (d: Draft): unknown => ({
   ...d,
-  context: without(d.context, 'flags', 'notes', 'replySource', 'canSend', 'notSent', 'copies'),
+  context: without(d.context, 'flags', 'notes', 'replySource', 'canSend', 'notSent', 'copies', 'toSign'),
 });
 /** By whom it goes, too: the same person who signs in again can have another right and another address. */
 const isAsNoted = (then: Noted, now: Noted): boolean =>
@@ -234,6 +235,8 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
         : { came: not('needs_approval', 'who gets it has changed, so the owner has to see it first') };
     }
     const { decision, action } = j;
+    if (decision.isOrdered === true)
+      return { came: not('needs_approval', 'the app of the owner signs it'), card: { toSign: d.rev } };
     if (decision.answer !== 'allow') return heldBy(decision, 'needs_approval', decision.rules.at(-1)?.ruleId);
     const frozen = await o.effects().freeze(action);
     if (by.signal.aborted) return STOPPED;
@@ -255,7 +258,10 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       return { id };
     });
     if (made === null) return MOVED;
-    return 'id' in made ? out(made.id) : made;
+    if (!('id' in made)) return made;
+    // What they ordered can be taken back for the time that a send of theirs has, and then the engine sends it.
+    const { undoUntil } = o.store().readTx((r) => readAction(r, made.id));
+    return undoUntil === undefined ? out(made.id) : { came: { goesAt: undoUntil } };
   }
 
   /** The draft as it is now. Throws when the owner, or anybody else, has done something to it since. */

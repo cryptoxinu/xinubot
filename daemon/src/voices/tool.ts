@@ -86,6 +86,8 @@ const ON_CARD =
 /** Whatever stands there by now is the owner's, and no bot is told of it. */
 const THEIRS =
   'The owner has had a hand in this draft on its card, so what it says is theirs. Do not write it again unless they ask.';
+const GOES =
+  'It goes out by itself in a few seconds, unless the owner takes it back on its card. Do not send it again, and do not say yet that it has gone.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -173,6 +175,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
   function afterSend(made: Made, came: SentOrNot, ctx: ToolContext): ToolResult {
     if ('sent' in came) return told(made, came, 'It has gone out. Do not send it again.');
+    if ('goesAt' in came) return told(made, undefined, GOES);
     const { id, state } = made.draft;
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
     const isOver =

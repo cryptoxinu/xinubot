@@ -320,7 +320,7 @@ export const repliedToRule = (kind: AccountKind): RepliedToRule | undefined => r
 export function registerNames(kind: AccountKind, fn: NamesRule): void {
   names.add(kind, fn);
 }
-export const namesRule = (kind: string): NamesRule | undefined => names.get(kind as AccountKind);
+export const namesRule = (kind: string): NamesRule | undefined => names.get(kind);
 
 /** What a grant for this operation can name: narrowest first, and none when no grant fits. */
 export function registerSubjectRule(

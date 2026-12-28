@@ -1,5 +1,6 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import type { Effort } from '../../models/types.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
 import type { WriterParts } from './writer.ts';
@@ -24,7 +25,10 @@ export async function askOnce(
     body: string;
     output: JsonObject;
     labels: Labels;
+    /** What the model thinks counts as well. */
     maxOutputTokens: number;
+    /** Without it the usual one. */
+    effort?: Effort;
     ms: number;
     /**
      * The step of a tool that asks inside its run. The request counts under the limits of that run then, and one that is
@@ -56,7 +60,7 @@ export async function askOnce(
     const answer = p.client().stream(
       {
         ...{ threadId: of.threadId, chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens },
-        ...{ cacheTtl: 'long', attempts: gate },
+        ...{ cacheTtl: 'long', attempts: gate, ...(o.effort === undefined ? {} : { effort: o.effort }) },
         system: [{ text: o.system, cacheMark: true }],
         messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
         output: o.output,
@@ -72,6 +76,8 @@ export async function askOnce(
           });
         return none(e.code);
       } else if (e.type === 'stop' && e.reason === 'refused') return none('refused');
+      // Counted, as a cut answer is mostly none.
+      else if (e.type === 'stop' && e.reason === 'length') p.log().info('tasks.cut', { run: of.runId });
     }
   } catch (e) {
     if (both.aborted) return none('late');
