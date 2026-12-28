@@ -438,6 +438,17 @@ test('house.sonos.group: when one that plays along stays loud or says nothing, n
   );
 });
 
+test('house.sonos.group: a play looks once at the group and at what it does before it starts, and once more in the turn of the write', async (t) => {
+  const h = rooms(t);
+  h.home.joins(h.bath, h.kitchen);
+  h.bath.volume = 90;
+  assert.equal((await h.act(h.kitchen, 'playing')).result, 'confirmed');
+  const { asked } = h.kitchen;
+  const before = asked.slice(0, asked.indexOf('Play'));
+  const count = (action: string): number => before.filter((a) => a === action).length;
+  assert.deepEqual([count('GetZoneGroupState'), count('GetTransportInfo')], [1, 1], before.join(', '));
+});
+
 test('house.sonos.list: one that is not theirs stays out with its household, now and at every later look', async (t) => {
   const h = rooms(t);
   const next = new FakeHousehold(2);

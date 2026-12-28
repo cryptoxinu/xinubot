@@ -6151,7 +6151,7 @@
           "maxLength": 40
         },
         "loudest": {
-          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "description": "Of a speaker: the volume above which nothing here sets it by itself.",
           "type": "integer",
           "minimum": 0,
           "maximum": 100

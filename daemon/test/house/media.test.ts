@@ -13,6 +13,7 @@ import {
   isWhatWasAsked,
   mediaBefore,
 } from '../../src/house/model.ts';
+import type { Cause } from '../../src/house/acts.ts';
 import { NOTHING_PLAYS } from '../../src/house/words.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
@@ -213,6 +214,8 @@ test('house.media.said: every word of a sentence about music is accounted for, a
     ['play this everywhere', { do: 'same' }, 'all'],
     ['next song', { do: 'next' }, null],
     ['set the volume to 30 percent in the bath', { do: 'volume', to: 30 }, [BATH]],
+    ['Set the volume in the kitchen to 80', { do: 'volume', to: 80 }, [KITCHEN]],
+    ['set the volume in the living room to 30 percent', { do: 'volume', to: 30 }, [LIVING]],
   ];
   for (const [words, wish, place] of says) {
     const said = read(words);
@@ -276,20 +279,53 @@ test('house.media.talk: a word that can mean anything is about music only where 
   assert.equal(await h.hears('next'), true, 'now it is spoken of');
   assert.deepEqual(h.did.splice(0), [[BATH, 'next']]);
   await h.clock.advance(31 * 60_000);
-  assert.equal(await h.hears('next'), false, 'and after half an hour it is not');
+  assert.equal(await h.hears('next'), true, 'and it is for as long as it plays');
+  h.is(3, { play: 'paused' });
+  await h.clock.advance(20);
+  assert.equal(await h.hears('next'), true, 'right after it, also when it has ended');
+  assert.equal(h.last().body.line, NOTHING_PLAYS);
 });
 
-test('house.media.talk: once something else was said, "next one" and "continue" are about that', async (t) => {
+test('house.media.talk: once something else was said, "next one" is about the last speaker while it plays, and "continue" is not', async (t) => {
   const h = await musicHouse(t);
-  for (const words of ['next one', 'skip it', 'continue']) {
-    assert.equal(await h.hears('play some music in the kitchen'), true);
-    assert.equal(await h.hears(words), true, `${words}: right after it`);
-    assert.equal(await h.hears('what is on my list today?'), false);
-    h.did.length = 0;
-    assert.equal(await h.hears(words), false, words);
-    assert.deepEqual(h.did, []);
-  }
+  for (const isPlaying of [true, false])
+    for (const [words, value] of [
+      ['next one', 'next'],
+      ['skip it', 'next'],
+      ['continue', null],
+    ] as const) {
+      const how = `${words}, ${isPlaying ? 'while it plays' : 'once it is over'}`;
+      assert.equal(await h.hears('play some music in the kitchen'), true);
+      h.is(1, { play: isPlaying ? 'playing' : 'paused' });
+      // Another room plays too, and it is not the one that was spoken of.
+      h.is(2, { play: 'playing' });
+      await h.clock.advance(20);
+      assert.equal(await h.hears('what is on my list today?'), false);
+      h.did.length = 0;
+      const isAboutIt = isPlaying && value !== null;
+      assert.equal(await h.hears(words), isAboutIt, how);
+      assert.deepEqual(h.did, isAboutIt ? [[KITCHEN, value]] : [], how);
+      await h.clock.advance(4_000);
+    }
 });
+
+for (const byBot of [false, true])
+  test(`house.media.talk: "a bit quieter" is about the speaker of the sentence before it, which ${byBot ? 'a bot' : 'code'} carried out`, async (t) => {
+    const h = await musicHouse(t);
+    h.is(2, { play: 'playing' });
+    await h.clock.advance(20);
+    if (byBot) {
+      const { runId } = h.wrote('I would like the kitchen at eighty');
+      const targets = [{ part: prt(1), ability: 'media' as const, value: { volume: 80 } }];
+      h.store.tx((x) => h.talk.do(x, { threadId: h.thread, runId }, targets, `bot:${runId}`));
+    } else assert.equal(await h.hears('Set the volume in the kitchen to 80'), true);
+    await h.clock.advance(20);
+    assert.deepEqual(h.did.splice(0), [[KITCHEN, { volume: 80 }]]);
+    h.is(1, { volume: 80, play: 'playing' });
+    await h.clock.advance(20);
+    assert.equal(await h.hears('a bit quieter'), true);
+    assert.deepEqual(h.did, [[KITCHEN, { step: -1 }]]);
+  });
 
 test('house.media.talk: with nothing playing it says so, and where any can be meant it asks which', async (t) => {
   const h = await musicHouse(t);
@@ -303,39 +339,44 @@ test('house.media.talk: with nothing playing it says so, and where any can be me
   assert.deepEqual(h.did, [[BATH, 'playing']]);
 });
 
-test('house.media.loud: nothing goes above what the owner allows, and by night a bot goes half as far', async (t) => {
+test('house.media.loud: a number that the owner names counts as it is, also at night and through a bot, and all else keeps to the limit', async (t) => {
   const h = await musicHouse(t);
   const isNight = (): boolean => h.store.readTx((r) => quietUntil(r, h.clock.now())) !== null;
   const until = (night: boolean): void => {
     for (let i = 0; i < 24 && isNight() !== night; i++) h.clock.set(60 * 60_000);
     assert.equal(isNight(), night);
   };
-  const asked = async (volume: number, cause: 'you:dev_1' | 'bot:run_1'): Promise<Value | undefined> => {
-    h.act(1, 'media', { volume }, cause);
+  const asked = async (value: Value, cause: Cause): Promise<Value | undefined> => {
+    h.act(1, 'media', value, cause);
     await h.clock.advance(100);
     return h.did.at(-1)?.[1];
   };
-  until(false);
-  assert.deepEqual(await asked(45, 'bot:run_1'), { volume: 45 });
-  assert.deepEqual(await asked(90, 'bot:run_1'), { volume: 50 });
-  assert.equal(await h.hears('set the volume to 90 in the kitchen'), true);
-  assert.deepEqual(h.did.at(-1), [KITCHEN, { volume: 50 }]);
-  assert.equal(
-    h.last().body.line,
-    'Kitchen speaker: volume 50. I go no higher than 50 there. You can change that in Rooms.',
+  const { runId } = h.wrote('Make it eighty in the kitchen');
+  const theirs: Cause = `bot:${runId}`;
+  const { runId: timed } = h.wrote('nobody has written this');
+  h.store.tx((x) =>
+    x.prepare("UPDATE runs SET source = 'automation', attended = 0 WHERE id = ?").run([timed]),
   );
+  for (const night of [false, true]) {
+    until(night);
+    const when = night ? 'by night' : 'by day';
+    for (const cause of ['you:dev_1', theirs] as const)
+      assert.deepEqual(await asked({ volume: night ? 81 : 80 }, cause), { volume: night ? 81 : 80 }, when);
+    for (const cause of ['rule:one', `bot:${timed}`, 'bot:gone'] as const)
+      assert.deepEqual(await asked({ volume: 90 }, cause), { volume: night ? 25 : 50 }, `${cause} ${when}`);
+    assert.equal(await h.hears('set the volume to 90 in the kitchen'), true);
+    assert.deepEqual(h.did.at(-1), [KITCHEN, { volume: 90 }]);
+    assert.equal(h.last().body.line, 'Kitchen speaker: volume 90.');
+  }
   h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 80 }));
-  assert.deepEqual(await asked(70, 'you:dev_1'), { volume: 70 });
-  until(true);
-  assert.deepEqual(await asked(70, 'bot:run_1'), { volume: 40 });
-  assert.deepEqual(await asked(71, 'you:dev_1'), { volume: 71 });
+  assert.deepEqual(await asked({ volume: 70 }, 'rule:one'), { volume: 40 });
   assert.throws(
     () => h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { loudest: 80 })),
     codeIs('invalid_argument'),
   );
 });
 
-test('house.media.undo: "Undo" of a room that a bot joined by night parts it again and gives it its volume back', async (t) => {
+test('house.media.undo: "Undo" of a room that a rule joined by night parts it again and gives it its volume back', async (t) => {
   const h = await musicHouse(t);
   h.is(1, { volume: 40 });
   await h.clock.advance(20);
@@ -343,7 +384,7 @@ test('house.media.undo: "Undo" of a room that a bot joined by night parts it aga
   for (let i = 0; i < 24 && !isNight(); i++) h.clock.set(60 * 60_000);
   const { runId } = h.wrote('the same in the kitchen');
   const targets = [{ part: prt(1), ability: 'media' as const, value: { with: LIVING ?? '' } }];
-  h.store.tx((x) => h.talk.do(x, { threadId: h.thread, runId }, targets, `bot:${runId}`));
+  h.store.tx((x) => h.talk.do(x, { threadId: h.thread, runId }, targets, 'rule:night'));
   await h.clock.advance(20);
   h.taps(h.last().id, { action: 'undo' });
   await h.clock.advance(20);

@@ -1,15 +1,18 @@
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import { worksByMode } from '../../policy/access.ts';
+import { orderRun } from '../../engine/again.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
+import type { Tx } from '../../store/index.ts';
 import type { House } from '../house.ts';
 import { type Value, isOfNow, stateOf } from '../model.ts';
 import { groupOf } from '../plays-with.ts';
 import { type PartRow, readParts } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import type { Target } from '../acts.ts';
+import { stepIn, volumeIn } from '../volume.ts';
 import { ALREADY_ALONG, NOTHING_PLAYS, listed, playsAlong } from '../words.ts';
 import { type MediaSaid, type MediaWish, mediaSaid } from './said.ts';
 
@@ -46,6 +49,9 @@ export class MediaTalk {
 
   constructor(p: { house: House; talk: HouseTalk; clock: Clock }) {
     this.#p = p;
+    p.talk.onAsked((t, { threadId, runId }, targets) => {
+      if (runId !== undefined) this.#noteAsked(t, threadId, runId, targets);
+    });
   }
 
   async handle(m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> {
@@ -55,16 +61,19 @@ export class MediaTalk {
     const said = ctx.read((r) => mediaSaid(m.words, house.view(r), new Set(speakers.map((p) => p.id))));
     const last = ctx.read((r) => this.#lastBefore(r, m));
     // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
-    const isAlone = said?.isLoose === true && last === null;
-    if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
+    const isAlone = said?.isLoose === true && last?.isJustSaid !== true;
+    const { do: does } = said?.wish ?? { do: null };
+    // Once something else was said "next one" is about the music for as long as it plays, and "continue" is not.
+    if (said === null || (isAlone && does !== 'step' && (does !== 'next' || last === null))) return 'pass';
     await this.#look(speakers);
     const found = ctx.read((r) => {
       const row = r.prepare('SELECT device_id, created_at FROM messages WHERE id = ?').get([m.id]);
+      const all = readParts(r).filter(isSpeaker);
+      const playing = all.filter(isPlaying).map((p) => p.id);
+      const mine = last?.isJustSaid === true || last?.parts.some((id) => playing.includes(id)) ? last : null;
+      const isNobodys = isAlone && (does === 'next' ? mine === null : playing.length === 0);
       return {
-        plan:
-          isAlone && !readParts(r).some((p) => isSpeaker(p) && isPlaying(p))
-            ? null
-            : planOf(said, readParts(r).filter(isSpeaker), last),
+        plan: isNobodys ? null : planOf(said, all, mine),
         cause: `you:${String(row?.['device_id'])}` as const,
         age: clock.now() - Number(row?.['created_at'] ?? 0),
         isFree: worksByMode(r, { bot: m.bot }),
@@ -83,8 +92,8 @@ export class MediaTalk {
     };
   }
 
-  /** Null also when anybody has said something else since: then "next one" is about that. */
-  #lastBefore(r: Reader, m: FirstMessage): Last | null {
+  /** What music was last asked for here. `isJustSaid`: nothing else was said since, and it is not long ago. */
+  #lastBefore(r: Reader, m: FirstMessage): (Last & { isJustSaid: boolean }) | null {
     const last = this.#last.get(m.threadId);
     if (last === undefined) return null;
     const isOver =
@@ -96,8 +105,25 @@ export class MediaTalk {
              AND (role = 'owner' OR run_id IS NOT ?4) LIMIT 1`,
         )
         .get([m.threadId, last.message, m.id, last.runId]) !== undefined;
-    if (isOver) this.#last.delete(m.threadId);
-    return isOver ? null : last;
+    return { ...last, isJustSaid: !isOver };
+  }
+  /** A sentence that code does not read a bot carries out, and "quieter" after it is about the same speaker. */
+  #noteAsked(t: Tx, threadId: string, runId: string, targets: readonly Target[]): void {
+    const speakers = new Set(
+      readParts(t)
+        .filter(isSpeaker)
+        .map((p) => p.id),
+    );
+    const of = targets.filter((x) => x.ability === 'media' && speakers.has(x.part));
+    const message = t
+      .prepare(
+        `SELECT id FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY n DESC LIMIT 1`,
+      )
+      .get([runId])?.['id'];
+    const [first] = of;
+    if (first === undefined || typeof message !== 'string') return;
+    const last = { parts: of.map((x) => x.part), wish: wishIn(first.value) };
+    this.#remember(threadId, { ...last, at: this.#p.clock.now(), message, runId });
   }
   #remember(thread: string, last: Last): void {
     this.#last.delete(thread);
@@ -196,6 +222,15 @@ function valueOf(wish: Exclude<MediaWish, { do: 'same' }>): Value {
   if (wish.do === 'step') return { step: wish.by };
   if (wish.do === 'volume') return { volume: wish.to };
   return wish.do === 'play' ? 'playing' : wish.do === 'pause' ? 'paused' : wish.do;
+}
+/** The wish that an act carries out. One that joins a room to another wants to hear what plays there. */
+function wishIn(value: Value): Last['wish'] {
+  const volume = volumeIn(value ?? undefined);
+  if (volume !== undefined) return { do: 'volume', to: volume };
+  const by = stepIn(value);
+  if (by !== 0) return { do: 'step', by };
+  if (value === 'paused') return { do: 'pause' };
+  return value === 'next' || value === 'radio' || value === 'alone' ? { do: value } : { do: 'play' };
 }
 /** Those that play together do it as one, so one of them is asked for all. */
 function onePerGroup(of: readonly PartRow[]): PartRow[] {

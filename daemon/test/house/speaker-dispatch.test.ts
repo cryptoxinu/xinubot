@@ -78,19 +78,22 @@ test('daemon.speaker_dispatch: a lower limit stops a queued SetVolume', async (t
   const { d, kitchen, gate, tap, id } = await rooms(t);
   const path = `/house/parts/${id(kitchen)}`;
   await d.phone.change('PATCH', path, { loudest: 40 });
+  kitchen.volume = 28;
   let queued = 0;
   gate.before = async (name) => {
     if (name !== 'SetVolume') return;
     queued++;
     await d.phone.change('PATCH', path, { loudest: 30 });
   };
-  const answer = await tap({ volume: 40 });
+  const answer = await tap({ step: 3 });
   assert.equal(queued, 1);
-  assert.equal(kitchen.volume, 20);
+  assert.equal(kitchen.volume, 28);
   assert.equal(answer?.result, 'refused');
   delete gate.before;
-  assert.equal((await tap({ volume: 40 }))?.result, 'confirmed');
+  assert.equal((await tap({ step: 3 }))?.result, 'confirmed');
   assert.equal(kitchen.volume, 30);
+  assert.equal((await tap({ volume: 80 }))?.result, 'confirmed');
+  assert.equal(kitchen.volume, 80, 'a number that they name counts as it is');
 });
 
 for (const lowered of [false, true])
@@ -117,14 +120,14 @@ for (const lowered of [false, true])
 
 test('daemon.speaker_dispatch: a limit cut after SetVolume leaves the speaker muted', async (t) => {
   const { d, kitchen, gate, tap, id } = await rooms(t);
-  kitchen.muted = true;
+  Object.assign(kitchen, { muted: true, volume: 27 });
   gate.before = async (name) => {
     if (name === 'SetMute') await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
   };
-  const answer = await tap({ volume: 40 });
+  const answer = await tap({ step: 3 });
   assert.deepEqual(
     kitchen.asked.filter((a) => a.startsWith('Set')),
-    ['SetVolume 40'],
+    ['SetVolume 41'],
   );
   assert.equal(kitchen.muted, true);
   assert.equal(answer?.result, 'failed');
@@ -189,18 +192,16 @@ test('daemon.speaker_dispatch: group contradicts a standalone source during Undo
   await rejoinDuringUndo(t, true);
 });
 
-for (const change of ['regroup', 'source only', 'topology only', 'lower limit', 'none'])
+for (const change of ['regroup', 'source only', 'topology only', 'none'])
   test(`daemon.speaker_dispatch: Undo rejoins Study before restoring volume, ${change}`, async (t) => {
-    const { d, speakers, kitchen, hall, study, id, gate, before, undo } = await nightJoin(t, 'study');
+    const { speakers, kitchen, hall, study, gate, before, undo } = await nightJoin(t, 'study');
     const queued: string[] = [];
-    gate.before = async (action) => {
+    gate.before = (action) => {
       if (action !== 'SetVolume') return;
       queued.push(kitchen.lead);
       if (change === 'regroup') speakers.joins(kitchen, hall);
       if (change === 'source only') kitchen.uri = `x-rincon:${hall.ref}`;
       if (change === 'topology only') kitchen.lead = hall.ref;
-      if (change === 'lower limit')
-        await d.phone.change('PATCH', `/house/parts/${id(kitchen)}`, { loudest: 30 });
     };
     const line = await undo();
     assert.deepEqual(queued, [study.ref], line);

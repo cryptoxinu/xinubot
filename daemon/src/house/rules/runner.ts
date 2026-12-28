@@ -17,7 +17,6 @@ import type { Cause, Target } from '../acts.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
 import { isSafer } from '../classes.ts';
 import type { House } from '../house.ts';
-import { RuleSkips } from '../makers/sonos/index.ts';
 import { LIGHT } from '../model.ts';
 import { readPart } from '../rows.ts';
 import { checkRule } from './check.ts';
@@ -118,8 +117,6 @@ export class Runs {
     }
 
     const start = clock.now();
-    // A room that finds its leader on a later try still belongs to this occurrence's Next.
-    const request = skipsOf(store, clock, i.occurrenceId);
     const failed: Happened[] = [];
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
@@ -131,7 +128,7 @@ export class Runs {
         const all = allTargets(acts, rule.except ?? [], houseOf(house, t));
         const mine = all.filter((x) => only === null || only.has(keyOf(x)));
         const targets = this.#open(t, mine, cause, first);
-        const s = house.start(t, targets, cause, undefined, request);
+        const s = house.start(t, targets, cause);
         if (n === 1 && !hasBegun) this.#beside(t, i, rule, { cause, isFirst: first === null });
         return s;
       });
@@ -152,8 +149,10 @@ export class Runs {
       );
       const isSilent = ({ outcome }: Happened): boolean =>
         outcome?.result === 'no_answer' || outcome?.result === 'away';
-      silent = ended.filter(isSilent);
-      failed.push(...ended.filter((h) => h.outcome?.result === 'refused' || h.outcome?.result === 'failed'));
+      const isFailed = ({ outcome }: Happened): boolean =>
+        outcome?.result === 'refused' || outcome?.result === 'failed';
+      silent = ended.filter((h) => isSilent(h) && !isNext(h));
+      failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isNext(h))));
       const left = start + n * TRY_MS - clock.now();
       const isOver = n === TRIES || clock.now() - start >= TRIES * TRY_MS;
       if (silent.length === 0 || isOver) {
@@ -191,14 +190,15 @@ export class Runs {
       targets.map((x) => x.part),
     );
     const done = t.prepare(
-      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
+      `SELECT 1 AS n FROM house_log
+       WHERE cause = ? AND part_id = ? AND ability = ? AND (result = 'confirmed' OR ?)`,
     );
     const since = t.prepare(
       `SELECT 1 AS n FROM house_log WHERE part_id = ?1 AND id > ?2 AND result IN ('told', 'confirmed', 'sent')
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
-    return targets.filter(({ part, ability }) => {
-      if (done.get([cause, part, ability]) !== undefined) return false;
+    return targets.filter(({ part, ability, value }) => {
+      if (done.get([cause, part, ability, isNext({ value }) ? 1 : 0]) !== undefined) return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];
@@ -280,48 +280,11 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
-/** Any member can inherit the playing queue. Remember the whole checked group together before a write. */
-function skipsOf(store: () => Store, clock: Clock, occurrence: string): RuleSkips {
-  const key = `house_next:${occurrence}`;
-  const record = (t: Tx, refs: readonly string[], result: 'confirmed' | 'no_answer'): void => {
-    t.prepare(
-      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET value = json_patch(meta.value, excluded.value)`,
-    ).run([key, JSON.stringify(Object.fromEntries(refs.map((ref) => [ref, result]))), clock.now()]);
-  };
-  // An overlap can pass the queue on again. It carries the reservation, but proves nothing about
-  // a new room's own skip. Preserve each original answer, including one still awaiting readback.
-  const previous = (t: Tx, target: string, refs: readonly string[]) => {
-    const rows = t
-      .prepare(
-        `SELECT room.key AS ref, room.value AS result FROM meta, json_each(meta.value) AS room
-         WHERE meta.key = ? AND room.key IN (SELECT value FROM json_each(?))`,
-      )
-      .all([key, JSON.stringify(refs)]);
-    if (rows.length === 0) return undefined;
-    const known = new Map(rows.map((row) => [row['ref'], row['result']]));
-    const missing = refs.filter((ref) => !known.has(ref));
-    if (missing.length > 0) record(t, missing, 'no_answer');
-    return known.get(target) === 'confirmed' ? 'confirmed' : 'no_answer';
-  };
-  return new RuleSkips(
-    (target, refs) => store().tx((t) => previous(t, target, refs)),
-    (target, refs) =>
-      store().tx((t) => {
-        // Leaders have separate queues of commands. Check and reserve the whole group in one transaction.
-        const found = previous(t, target, refs);
-        if (found !== undefined) return found;
-        t.prepare(
-          `DELETE FROM meta WHERE key GLOB 'house_next:*' AND NOT EXISTS (
-             SELECT 1 FROM occurrences WHERE id = substr(meta.key, length('house_next:') + 1) AND state = 'due'
-           )`,
-        ).run();
-        record(t, refs, 'no_answer');
-        return undefined;
-      }),
-    (refs) => store().tx((t) => record(t, refs, 'confirmed')),
-  );
-}
+/**
+ * It is asked for once and never again: a title that was skipped without a word would be two. So its silence is told like
+ * a refusal, and after a restart what was asked counts as done.
+ */
+const isNext = ({ value }: Pick<Happened, 'value'>): boolean => value === 'next';
 
 /** What closes a way into the house or shuts a thing off. */
 const isWatched = ({ part, ability, value }: Happened): boolean =>

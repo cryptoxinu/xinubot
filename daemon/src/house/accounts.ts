@@ -47,6 +47,7 @@ import type { AskPlayer } from './makers/sonos/player.ts';
 import { forgetPlace } from './near-places.ts';
 import type { Home } from './nears.ts';
 import { loudestOf } from './model.ts';
+import { levelOf } from './ordered.ts';
 import type { PartRow } from './rows.ts';
 import { byNight } from './volume.ts';
 import { ANOTHER_SPEAKER, AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
@@ -91,7 +92,7 @@ export interface AccountsOptions {
   /** The way to one thing at home. Without it none of these is asked for anything. */
   near?: NearWay;
   /** The speakers of the house that code of ours speaks to, how loud each may be, and what is known of the others. */
-  speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number })[] };
+  speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number; part: string })[] };
 }
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
@@ -116,9 +117,13 @@ export interface NearQuestion extends ServiceAsk {
     called?: string;
   };
 }
-/** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
+/**
+ * `most`: of a volume, what it may not go above; without it the owner has named this one. `isNight`: what plays along is
+ * held down by night as well. `isOrdered`: the owner ordered it, so nothing that plays along holds it back.
+ */
 export type MakerAct = Requests['act']['params'] & {
   most?: number;
+  isOrdered?: true;
   isNight?: true;
   request?: object;
   requireGroup?: string | null;
@@ -509,10 +514,14 @@ export class Accounts {
         const known = speakers();
         // One that plays along and is not in the house has the limit that each has at first.
         const allowed = (of: string, rooms = known): Allowed => {
-          const { name, loudest } = rooms.find((k) => k.ref === of) ?? {
-            name: ANOTHER_SPEAKER,
-            loudest: loudestOf({}),
+          const { name, loudest, part } = rooms.find((k) => k.ref === of) ?? {
+            ...{ name: ANOTHER_SPEAKER, loudest: loudestOf({}), part: null },
           };
+          if (m.isOrdered === true) {
+            if (m.most === undefined && of === ref) return { name, most: 100 };
+            const level = part === null ? 0 : this.#o.store().readTx((r) => levelOf(r, part));
+            return { name, most: Math.max(loudest, level) };
+          }
           const most = m.isNight === true ? byNight(loudest) : loudest;
           return { name, most: of === ref && m.most !== undefined ? Math.min(m.most, most) : most };
         };
@@ -528,6 +537,7 @@ export class Accounts {
               },
               ...(m.requireGroup === undefined ? {} : { requireGroup: m.requireGroup }),
               request: m.request,
+              ...(m.isOrdered === undefined ? {} : { isOrdered: m.isOrdered }),
             }),
           ),
         );

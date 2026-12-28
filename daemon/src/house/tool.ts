@@ -54,7 +54,7 @@ const form = (properties: JsonObject, required: string[] = []): JsonObject => ({
 const PARTS = { type: 'array', items: id('prt'), minItems: 1, maxItems: 100 };
 const VALUE = {
   description:
-    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with} and "alone". vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
+    'power: "on" or "off". level: 0 to 100. white: kelvin. colour: {hue, saturation}. target: tenths of a degree, 215 is 21.5°. cover: 0 closed to 100 open, or "stop". lock: "locked". media: "playing", "paused" or {volume: 0 to 100, as the owner says it: loudest of the part is only for what you choose yourself}; where plays of the part has them also "next", "radio" (a saved station), {step: -3 to 3} for quieter or louder, {with: id of the speaker to play along with} and "alone". vacuum: "cleaning", "paused", "docked". mode: one of the modes of the part',
 };
 const ACT = form(
   { parts: PARTS, group: id('grp'), ability: { type: 'string', enum: [...ABILITIES] }, value: VALUE },

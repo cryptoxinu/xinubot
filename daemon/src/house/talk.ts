@@ -35,10 +35,16 @@ interface Asked extends Place {
 export class HouseTalk {
   readonly #p: TalkParts;
   readonly #doings: Doings;
+  #onAsked: (t: Tx, at: Place, targets: readonly Target[]) => void = () => undefined;
 
   constructor(p: TalkParts) {
     this.#p = p;
     this.#doings = new Doings(p);
+  }
+
+  /** Called for what a bot does in a talk, for whoever has to know what was spoken of last. */
+  onAsked(fn: (t: Tx, at: Place, targets: readonly Target[]) => void): void {
+    this.#onAsked = fn;
   }
 
   // The words of the owner.
@@ -179,6 +185,7 @@ export class HouseTalk {
 
   /** What a bot does, or a rule that the owner tries. */
   do(t: Tx, at: Asked, targets: readonly Target[], cause: Cause): Started {
+    this.#onAsked(t, at, targets);
     return this.#do(t, at, { groups: [{ targets }], cause, ...taint(at) });
   }
   /** One sentence of ours, with the things that it speaks of. */

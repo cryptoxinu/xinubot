@@ -1,4 +1,4 @@
-import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState } from '@xinu/proto';
+import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState, JsonObject } from '@xinu/proto';
 import type { State } from '@xinu/proto/house';
 import { quietUntil } from '../attention/quiet.ts';
 import { XinuError } from '../errors.ts';
@@ -24,6 +24,7 @@ import {
   mediaBefore,
   stateOf,
 } from './model.ts';
+import { isOrdered, levelOf } from './ordered.ts';
 import { type CutOff, type End, Results, putBack, recoverActs } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
 import type { Setting } from './settings.ts';
@@ -32,7 +33,7 @@ import type { Press } from './rules/types.ts';
 import type { News } from './rules/when.ts';
 import { Turns } from './turns.ts';
 import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
-import { type Ceiling, byNight, clipped, stepped, volumeIn } from './volume.ts';
+import { type Ceiling, byNight, clipped, stepIn, stepped, volumeIn } from './volume.ts';
 import {
   NOT_HOME,
   NOT_KNOWN_YET,
@@ -111,6 +112,8 @@ export interface Started {
   steps: Step[];
   /** All that could be seen of the parts before, for "Undo". */
   before: HouseBefore[];
+  /** Those that were turned down on the way. "Undo" gives them back what they had, also where they only play along. */
+  lowered: Set<string>;
 }
 interface Pending extends Target, Wish {
   id: number;
@@ -120,6 +123,11 @@ interface Pending extends Target, Wish {
   most?: number;
   /** Then those that play along are held down as well. */
   isNight?: true;
+  isOrdered?: true;
+  /** What it was started with. */
+  started: Started;
+  /** What else came of it, for when it is confirmed. */
+  note?: string;
   /** The same for all the speakers of a maker asked for Next together. */
   request?: object;
   /** What the part was before the first of the acts that overlap. */
@@ -134,7 +142,9 @@ interface Pending extends Target, Wish {
   heardAt?: number;
   over?: number;
 }
-type Answer = Pick<MakerDone, 'result' | 'at' | 'words'>;
+type Answer = Pick<MakerDone, 'result' | 'at' | 'words'> & {
+  lowered?: readonly { part: string; from: number }[];
+};
 
 /** What the house says when it cannot do a thing now. It is no fault of ours, so no log speaks of it. */
 const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as const;
@@ -210,19 +220,20 @@ export class Acts {
   start(
     t: Tx,
     targets: readonly Target[],
-    o: { cause: Cause; reach: Keeper['reach']; tTap?: number; request?: object | undefined },
+    o: { cause: Cause; reach: Keeper['reach']; tTap?: number },
   ): Started {
     const now = this.#o.clock.now();
-    const started: Started = { outcomes: [], rows: [], steps: [], before: [] };
+    const started: Started = { outcomes: [], rows: [], steps: [], before: [], lowered: new Set() };
+    const ordered = isOrdered(t, o.cause);
     const sends: Pending[] = [];
-    const request = o.request ?? {};
+    const request = {};
     for (const asked of targets) {
       const { part: id, ability } = asked;
       const part = readPart(t, id);
       if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
       if (!part.abilities.includes(ability) || !isAct(ability, asked.value, part.limits))
         throw new XinuError('invalid_argument', `${part.kind} takes no such value for ${ability}`);
-      const most = ability === 'media' ? this.#ceilingOf(t, part, o.cause) : undefined;
+      const most = ability === 'media' ? this.#ceilingOf(t, part, asked.value, ordered) : undefined;
       const { value, isCut } = clipped(asked.value, most);
       const target = { ...asked, value };
       const cut = {
@@ -269,6 +280,8 @@ export class Acts {
         ...(part.via !== undefined && ability === 'media' && value === 'next' ? { request } : {}),
         ...(most === undefined ? {} : { most: most.volume }),
         ...(most?.isNight === undefined ? {} : { isNight: most.isNight }),
+        ...(ordered ? { isOrdered: true as const } : {}),
+        started,
         timer: { cancel: () => undefined },
       });
     }
@@ -278,11 +291,20 @@ export class Acts {
     return started;
   }
 
-  /** What a speaker is never set above: what the owner allows, and by night half of it for what they did not ask for. */
-  #ceilingOf(t: Tx, part: PartRow, cause: Cause): Ceiling {
+  /**
+   * What a speaker is not set above: what the owner allows, and by night half of it for what they did not order. A number
+   * that they name counts as it is, and so does "quieter": undefined. What they only start keeps the volume that they gave
+   * it.
+   */
+  #ceilingOf(t: Tx, part: PartRow, value: Value, ordered: boolean): Ceiling | undefined {
     const volume = loudestOf(part.limits);
-    if (isHis(cause) || quietUntil(t, this.#o.clock.now()) === null) return { volume };
-    return { volume: byNight(volume), isNight: true };
+    if (!ordered)
+      return quietUntil(t, this.#o.clock.now()) === null
+        ? { volume }
+        : { volume: byNight(volume), isNight: true };
+    const step = stepIn(value);
+    if (volumeIn(value) !== undefined || step < 0) return undefined;
+    return { volume: step > 0 ? volume : Math.max(volume, levelOf(t, part.id)) };
   }
 
   /** A late tap loses only to one that undoes it. Every step and every Next counts. */
@@ -324,7 +346,7 @@ export class Acts {
       // Nothing is set back to what was not known.
       if (state === undefined || state.value === null || state.source === 'assumed') continue;
       // Of a speaker that part alone which this act moves: somebody else may turn the volume meanwhile.
-      const was = a === 'media' ? mediaBefore(value, state.value, loweredTo(part, most)) : state.value;
+      const was = a === 'media' ? mediaBefore(value, state.value, most?.volume) : state.value;
       if (was === null) continue;
       if (started.before.some((b) => b.part === part.id && b.ability === a)) continue;
       started.before.push({
@@ -458,14 +480,16 @@ export class Acts {
     let at: number;
     let why: string | undefined;
     let also: readonly Setting[] = [];
+    let lowered: Answer['lowered'];
     try {
-      const { part, ability, value, quiet, most, isNight } = p;
+      const { part, ability, value, quiet, most, isNight, isOrdered: ordered } = p;
       const deadlineMs = p.waitMs - REST_MS;
       ({
         result,
         at,
         also = [],
         words: why,
+        lowered,
       } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
         ...(p.request === undefined ? {} : { request: p.request }),
@@ -473,6 +497,7 @@ export class Acts {
         ...(quiet === undefined ? {} : { quiet }),
         ...(most === undefined ? {} : { most }),
         ...(isNight === undefined ? {} : { isNight }),
+        ...(ordered === undefined ? {} : { isOrdered: ordered }),
       }));
     } catch (e) {
       if (!(e instanceof XinuError) || !EXPECTED.has(e.code)) this.#o.log().error('house.act_failed', e);
@@ -481,6 +506,8 @@ export class Acts {
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
     const newer = this.#beside.has(p) ? this.#pending.get(key(p.part, p.ability)) : undefined;
+    for (const l of lowered ?? []) noteLowered(p, l);
+    if (why !== undefined) p.note = why;
     if (result === 'sent') p.heardAt = at;
     else this.#settle(p, result, why);
     const now = this.#o.clock.now();
@@ -563,7 +590,7 @@ export class Acts {
   }
   #endIn(t: Tx, p: Pending, result: End, why?: string): void {
     p.timer.cancel();
-    const words = why ?? didNot(p, result, p.quiet === true);
+    const words = why ?? (result === 'confirmed' ? p.note : undefined) ?? didNot(p, result, p.quiet === true);
     const at = this.#o.clock.now();
     this.#results.put(t, p.id, { part: p.part, result, at, ...(words === null ? {} : { words }) });
   }
@@ -771,15 +798,27 @@ export class Acts {
   recover = (t: Tx): CutOff[] => recoverActs(t);
 }
 
-/** What an act that makes a speaker sound brings it down to, where the owner's own hand may set it higher again. */
-const loweredTo = ({ limits }: PartRow, most: Ceiling | undefined): number | undefined =>
-  most?.isNight === true && most.volume < loudestOf(limits) ? most.volume : undefined;
+/**
+ * Of a speaker that was turned down on the way: what it had, beside what else is set back. Where the start itself cannot be
+ * taken back this cannot either: it would get loud again while the music goes on.
+ */
+function noteLowered(
+  { part: asked, started }: Pending,
+  { part, from }: { part: string; from: number },
+): void {
+  const { before, lowered } = started;
+  const of = (id: string) => before.find((b) => b.part === id && b.ability === 'media');
+  if (of(asked) === undefined) return;
+  lowered.add(part);
+  const own = of(part);
+  if (own === undefined) before.push({ part, ability: 'media', value: { volume: from } });
+  else own.value = { ...(own.value as JsonObject), volume: from };
+}
 /** Where a step will end, as far as it is known here where it begins. The speaker says it for certain. */
 function afterStep(value: Value, before: Value | undefined, most = 100): Value {
-  const step =
-    typeof value === 'object' && value !== null && !Array.isArray(value) ? value['step'] : undefined;
+  const step = stepIn(value);
   const from = volumeIn(before);
-  return typeof step !== 'number' || from === undefined ? value : { volume: stepped(from, step, most) };
+  return step === 0 || from === undefined ? value : { volume: stepped(from, step, most) };
 }
 
 /** A row that has gone out is an act, and the others are what a thing said. */
