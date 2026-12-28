@@ -24,11 +24,11 @@ import { namesPlace, nearOf } from './near.ts';
 /** How the key of an account is entered and kept. */
 export const KEY = 'key';
 /** What a maker calls a device goes into addresses, so it is of plain letters. */
-const REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export const REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 /** As many as a house has at most. */
-const MOST_THINGS = 500;
+export const MOST_THINGS = 500;
 /** Of one thing at home, which is one switch of the owner's with all that it has. */
-const MOST_PARTS = 32;
+export const MOST_PARTS = 32;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 

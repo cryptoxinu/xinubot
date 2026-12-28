@@ -155,6 +155,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     live: (key, make) => h.optional('deltas')?.house(key, make),
     screen: (device) => h.optional('deltas')?.lookScreen(device),
     connections: () => h.port('connections'),
+    code: () => h.optional('systems')?.code ?? null,
     up: () => h.optional('upRecord'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
@@ -170,6 +171,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     redactor: () => h.port('redactor'),
     copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
     thingAtHome: (thing) => house.thingAtHome(thing),
+    code: () => h.optional('systems')?.code ?? null,
   });
 
   h.provide('house', house);

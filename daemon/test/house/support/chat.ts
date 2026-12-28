@@ -38,6 +38,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }), isKept: () => false }),
     copy: () => undefined,
     thingAtHome: () => Promise.resolve({ shown: '' }),
+    code: () => null,
   });
   /** Stands for what makes the rules: it keeps what it was given, and finds wrong what a test says. */
   const rules = {

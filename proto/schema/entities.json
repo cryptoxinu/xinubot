@@ -1137,6 +1137,10 @@
           "description": "It came with an account of its maker and leaves with it, in Connections. DELETE /house/devices/{id} is refused for it.",
           "type": "boolean"
         },
+        "built": {
+          "description": "It is reached by a program that a bot wrote and the owner signed. That way is slower, and nothing that needs a signature goes through it.",
+          "type": "boolean"
+        },
         "look": { "$ref": "#/$defs/HouseLookable" }
       }
     },

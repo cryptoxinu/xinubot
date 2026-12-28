@@ -42,6 +42,7 @@ import {
   OUTSIDE_TEXT,
   SAY_WHAT,
   isNeverOpened,
+  notByProgram,
   refusal,
   saying,
   showsOnly,
@@ -154,6 +155,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const [row] = guarded;
     if (row === undefined) return 'none';
     const no = (words: string): XinuError => new XinuError('house_refused', words);
+    if (row.built === true) throw no(notByProgram(row.name));
     if (labelsAround(r, p.labels(), ctx.runId).labels.untrusted) throw no(OUTSIDE_TEXT);
     if (!ctx.attended) throw no(NOBODY_THERE);
     if (op !== 'act' || (args as ActArgs).group !== undefined || targets.length > 1) throw no(ONE_BY_ONE);

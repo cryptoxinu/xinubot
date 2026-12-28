@@ -3,7 +3,7 @@ import type { JSONSchema } from '../../models/types.ts';
 import { argsFault } from '../../tools/schema.ts';
 import { hasChoice } from '../classes.ts';
 import { isAct, isPassing, isTold } from '../model.ts';
-import { isNeverOpened, refusal, sayWhat, setToAlways, showsOnly, tryFirst } from '../words.ts';
+import { isNeverOpened, notByProgram, refusal, sayWhat, setToAlways, showsOnly, tryFirst } from '../words.ts';
 import { allTargets, can, groupIn, isGuarded, partIn, targetsOf } from './reach.ts';
 import {
   ACTS,
@@ -183,6 +183,7 @@ function refused(p: HousePart, field: string, rule: HouseRule, value: unknown): 
  */
 function opens(p: HousePart, field: string, rule: HouseRule): Fault[] {
   const no = (what: string): Fault[] => [{ field, what, refused: true }];
+  if (p.built === true) return no(notByProgram(p.name));
   if (!hasChoice(p)) return no(refusal(p.kind));
   if (!isArrival(rule) || !field.startsWith('do.'))
     return no(p.kind === 'lock' ? ONLY_ON_ARRIVAL : OPENS_ON_ARRIVAL);

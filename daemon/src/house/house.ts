@@ -43,6 +43,7 @@ import { type Cause, Acts, type HeardAgain, type Started, type Target } from './
 import { type Adopted, adopt, adoptFrom, askOldThings, forget, knowOldRooms, setReach } from './adopting.ts';
 import { houseCard, labelsOf } from './cards.ts';
 import type { Description } from './describe/check.ts';
+import type { CodeRunner } from './describe/code.ts';
 import { isNearOrigin, nearOf, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
@@ -121,6 +122,8 @@ export interface HouseOptions {
   onDropped?: (t: Tx, slug: string) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
+  /** What runs a connector that is a program of a bot. Without it none is taken. */
+  code?: () => CodeRunner | null;
   /** When the server was last away. Without it nobody knows how long that was. */
   up?: () => Pick<UpRecord, 'known'> | null;
 }
@@ -204,6 +207,7 @@ export class House {
         ? null
         : new Accounts({
             ...{ connections, clock, log, store },
+            code: () => o.code?.() ?? null,
             took: (t, a, d, things, began) => this.#took(t, a, d, things, began),
             silent: (t, account) => this.#silent(t, account),
             gone: (t, account) => void this.forget(t, account),
@@ -532,9 +536,11 @@ export class House {
   #took(t: Tx, a: Account, d: Description, answer: readonly Thing[], began: number): void {
     const now = this.#o.clock.now();
     const rooms = readRooms(t).length;
-    const tellsOnly = (Object.keys(d.abilities) as Ability[]).filter(
-      (x) => d.abilities[x]?.set === undefined && x !== 'sensor' && x !== 'energy',
-    );
+    const told =
+      d.code === undefined
+        ? (Object.keys(d.abilities) as Ability[]).filter((x) => d.abilities[x]?.set === undefined)
+        : (d.code.tells ?? []).filter((x) => d.code?.sets.includes(x) !== true);
+    const tellsOnly = told.filter((x) => x !== 'sensor' && x !== 'energy');
     const from = {
       account: a.id,
       driver: driverOf(d),

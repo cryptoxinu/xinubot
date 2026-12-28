@@ -437,6 +437,8 @@ revealArchiveInOrganizer = "YES">
 # Config/XinuWidgets-Info.plist
 <string>com.apple.widgetkit-extension</string>
 <key>NSSupportsLiveActivities</key>
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
 
 # Config/*.entitlements
 <key>aps-environment</key>

@@ -1494,6 +1494,7 @@ export interface HousePart {
   asked?: HouseSetting;
   untried?: boolean;
   ofAccount?: boolean;
+  built?: boolean;
   look?: HouseLookable;
 }
 

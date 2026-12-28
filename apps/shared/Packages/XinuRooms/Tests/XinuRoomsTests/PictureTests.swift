@@ -172,6 +172,16 @@ import XinuSync
       "held-unlocked", width: 393)
   }
 
+  /// What a program of a bot reaches says that this way is slower, and has no button that opens.
+  @Test(arguments: Self.sizes) func whatABotsProgramReaches(size: DynamicTypeSize) {
+    var house = SampleHouse.design()
+    house.change("Big lamp") { ($0.built, $0.ofAccount) = (true, true) }
+    let model = model(house)
+    check(
+      PartView(model: model, part: model.part(house.id("Big lamp"))!).padding(Space.page),
+      "held-slower", size, width: 393)
+  }
+
   /// What the owner may open, with each of the three answers to what bots may do.
   @Test(arguments: Self.sizes) func whatOnlyTheOwnerOpens(size: DynamicTypeSize) {
     var house = SampleHouse.design()

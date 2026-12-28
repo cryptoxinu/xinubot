@@ -218,12 +218,13 @@ test('house.describe.own: the owner signs sentences made from the file, and only
   );
 });
 
-const HOME = { space: 'personal' };
+const HOME = { space: 'personal', signal: new AbortController().signal };
 const thingAtHome = (): Promise<{ shown: string }> => Promise.resolve({ shown: '' });
 const describingIn = (store: Store): Describing =>
   new Describing({
     ...{ store: () => store, redactor: () => new PatternRedactor(), copy: () => undefined },
     thingAtHome,
+    code: () => null,
   });
 
 test('house.describe.own: the word for a key is no secret, and a chat of another space describes nothing', async (t) => {
@@ -233,7 +234,7 @@ test('house.describe.own: the word for a key is no secret, and a chat of another
     assert.equal((target as { host?: unknown }).host, 'api.example.com', label);
   }
   await assert.rejects(
-    describing.facts({ description: HALDEN }, { space: 'work' }),
+    describing.facts({ description: HALDEN }, { ...HOME, space: 'work' }),
     codeIs('policy_blocked'),
   );
 });
@@ -244,6 +245,7 @@ test('house.describe.own: without the signature of the owner, or with a value th
   const describing = new Describing({
     store: () => store,
     thingAtHome,
+    code: () => null,
     redactor: () => ({
       redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }),
       isKept: () => false,

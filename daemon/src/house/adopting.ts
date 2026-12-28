@@ -179,6 +179,9 @@ export const noteUntried = (t: Tx, driver: string): string[] =>
     )
     .all([driver])
     .map((r) => String(r['id']));
+/** What was read by tables is read by a program now, or the other way round. The things stay what they are. */
+export const moveDriver = (t: Tx, from: string, to: string): void =>
+  void t.prepare('UPDATE house_devices SET driver = ?2 WHERE driver = ?1').run([from, to]);
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 
@@ -275,7 +278,7 @@ export function askOldThings(t: Tx): void {
   const rows = t
     .prepare(
       `SELECT p.id, p.kind, p.limits, p.runs FROM house_parts p JOIN house_devices d ON d.id = p.device_id
-       WHERE d.driver GLOB 'described.own_*' AND p.kind <> 'sensor' AND p.limits ->> '$.unsaid' IS NULL`,
+       WHERE (d.driver GLOB 'described.own_*' OR d.driver GLOB 'built.own_*') AND p.kind <> 'sensor' AND p.limits ->> '$.unsaid' IS NULL`,
     )
     .all([]);
   for (const row of rows) {

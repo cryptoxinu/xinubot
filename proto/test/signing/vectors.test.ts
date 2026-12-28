@@ -29,7 +29,7 @@ const KINDS: Record<string, SignedKind[]> = {
     ...(['release', 'rollback', 'device', 'mandate', 'takeover'] as const),
     ...(['house_remove', 'house_no_heat', 'link_relay', 'site_fill', 'export', 'restart'] as const),
     ...(['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'] as const),
-    ...(['house_camera', 'house_camera_sound'] as const),
+    ...(['house_camera', 'house_camera_sound', 'house_act', 'house_choice'] as const),
   ],
 };
 

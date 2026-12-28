@@ -560,10 +560,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 ### L92h, a built connector
 
-91. A system of L41 with `house: { driver: true }` registers as the driver `built` for the devices it names.
-92. Its `Use` of kind `device` goes from the request pipe through `xinud` to `xinu-house` for that device alone.
-93. An act is a step of the system with a deadline of 5 seconds; its tile says "slower route" on its sheet.
-94. A password of his is a vault item released by L82a to the one origin the system declared.
+91. A signed description (rule 69) may hold `code` in the place of its tables: files, the paths it reads, the requests that set something, and what it sets. It registers as the driver `built` for the things it names. It is no system of L41, as nothing of it runs by the clock, and one signature of the owner covers the host, the requests and every line. The runner of L41a runs it.
+92. The program has no network, no key and no address. It says which request it wants; `xinud` looks whether that stands on the signed sheet, asks it by the way of every other description (through `xinu-near` for one thing at home), and runs the program again with all answers so far, 8 requests at most for a list and 4 for an act. An answer with the key in it reaches no program.
+93. An act has 5 seconds with all of this; its page says "Slower route". Its word "confirmed" counts only after a request that sets something was answered well.
+94. The key is typed on the form, kept as an item of the vault and released to the one origin that was signed.
 95. R-537, points 8 and 9, hold for it as for every driver. It is `open` or `safer` only; a built connector never carries a `guarded` act.
 
 ## Files

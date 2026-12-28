@@ -88,10 +88,13 @@ test('daemon.house_guarded: a door is opened by the signature of its owner, by t
 
   // A rule opens it as the owner arrives, and at no other time.
   await d.host.need('houseRules');
-  const rule = (when: JsonObject) =>
-    finds('house', 'rule', { name: 'Coming home', rule: { when, do: [UNLOCK] } });
+  const rule = (when: JsonObject | null, more: JsonObject = {}) =>
+    finds('house', 'rule', { name: 'Coming home', rule: { when, do: [UNLOCK] }, ...more });
   const waiting = () => d.rows("SELECT id, diff FROM proposals WHERE state = 'open' AND kind = 'automation'");
-  turns = [rule({ at: '22:00' }), says('That is not possible.')];
+  turns = [
+    rule(null, { trigger: { kind: 'cron', expr: '0 22 * * *', tz: 'owner' } }),
+    says('That is not possible.'),
+  ];
   await d.ask(thread, 'Unlock the front door every evening at ten.');
   assert.match(JSON.stringify(d.server.calls().at(-1)), /A routine can unlock only when you arrive/);
   assert.deepEqual(waiting(), []);

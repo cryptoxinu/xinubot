@@ -8,6 +8,8 @@ enum HouseWords {
   static let reconnecting = "Reconnecting to the house"
   static let noWay = "No way to the server."
   static let tooLate = "Not sent: it was too late."
+  /// Under a thing that a program of a bot reaches (rule 93).
+  static let slower = "Slower route: a connector that a bot wrote. It takes up to five seconds."
   static let cannotSign = "This device cannot sign. Do it on another one."
 
   static func degrees(_ tenths: Int) -> String {

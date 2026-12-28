@@ -44,6 +44,7 @@ import {
   isAsked,
   isMissed,
   isNeverOpened,
+  notByProgram,
   refusal,
   replaced,
   sayWhat,
@@ -62,6 +63,8 @@ export const OPENS_MS = 10_000;
  * more when that took long. A start was measured at 0.7 seconds on GitHub's Mac, and here it may take more than two.
  */
 const NEAR_MS = 6_000;
+/** A program of a bot is run some times for one act (rule 93). Its sheet says that this way is slower. */
+const BUILT_MS = 5_000;
 /** Something that the owner has saved is looked up, put in the queue and gone to before it begins: several requests, one by one. */
 const SAVED_MS = 15_000;
 /** What the program does not get of it: its answer has to be here before the wait is over. */
@@ -149,7 +152,8 @@ const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as co
 const EXPECTED: ReadonlySet<string> = new Set(['house_no_answer', 'house_away', 'house_refused']);
 
 const key = (part: string, ability: string): string => `${part}|${ability}`;
-const waitOf = ({ kind, via, limits }: PartRow, ability: Ability, value: Value): number => {
+const waitOf = ({ kind, via, limits, built }: PartRow, ability: Ability, value: Value): number => {
+  if (built === true) return BUILT_MS;
   if (classOf(kind, ability, value, limits) === 'guarded') return OPENS_MS;
   if (ability === 'media' && favouriteIn(value) !== undefined) return SAVED_MS;
   if (ability === 'lock' || ability === 'cover' || kind === 'valve') return SLOW_MS;
@@ -331,6 +335,8 @@ export class Acts {
   ): { result: 'refused' | 'away'; words: string } | null {
     if (part.limits.missed === true) return { result: 'refused', words: isMissed(part.name) };
     if (part.limits.unsaid === true) return { result: 'refused', words: sayWhat(part.name) };
+    if (part.built === true && classOf(part.kind, ability, value, part.limits) === 'guarded')
+      return { result: 'refused', words: notByProgram(part.name) };
     // A bot and a rule have their own word for it only where the owner has signed "Always".
     if (classOf(part.kind, ability, value, part.limits) === 'guarded' && authority === undefined) {
       const isNever = part.choice === 'never' && !isHis(o.cause);

@@ -73,10 +73,18 @@ export const needsItsWord = (kind: Kind, ability: Ability, value: Value, limits:
 
 /**
  * Whether bots and rules have a choice of the owner's for this thing (R-478): each that a signature opens or switches on. A
- * thermostat has its limits instead, and nobody but the owner looks through a camera.
+ * thermostat has its limits instead, nobody but the owner looks through a camera, and through a program of a bot nothing of
+ * this goes at all.
  */
-export const hasChoice = ({ kind, class: is }: { kind: Kind; class: Class }): boolean =>
-  is === 'guarded' && !['camera', 'thermostat', 'sensor'].includes(kind);
+export const hasChoice = ({
+  kind,
+  class: is,
+  built,
+}: {
+  kind: Kind;
+  class: Class;
+  built?: boolean;
+}): boolean => built !== true && is === 'guarded' && !['camera', 'thermostat', 'sensor'].includes(kind);
 
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {

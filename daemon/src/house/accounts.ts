@@ -18,7 +18,8 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Description } from './describe/check.ts';
+import { type Description, MOST_ANSWER } from './describe/check.ts';
+import { type CodeRunner, type CodedOwn, type Hands, doneBy, isCodedOwn, thingsBy } from './describe/code.ts';
 import {
   type Kept,
   calledOf,
@@ -76,11 +77,14 @@ const PRESS_MS = 30_000;
 const PRESS_AGAIN_MS = 2_000;
 
 export const serviceOf = (d: Description): string => `${HOUSE_MAKER}.${d.slug}`;
-const DESCRIBED = 'described.';
-export const driverOf = (d: Description): string => `${DESCRIBED}${d.slug}`;
+/** `built`: a program of a bot says what is asked (L92h). The others are tables, or code of ours. */
+export const driverNamed = (slug: string, isBuilt: boolean): string =>
+  `${isBuilt ? 'built' : 'described'}.${slug}`;
+export const driverOf = (d: Description): string => driverNamed(d.slug, d.code !== undefined);
 /** What is sent for a part and how: another text that the owner has signed is another way. */
 export function wayOf(r: Reader, { driver }: Pick<PartRow, 'driver'>): string {
-  const own = driver.startsWith(DESCRIBED) ? keptAs(r, driver.slice(DESCRIBED.length)) : null;
+  const slug = /^(?:described|built)\.(.*)$/.exec(driver)?.[1];
+  const own = slug === undefined ? null : keptAs(r, slug);
   return own === null ? driver : sha256Hex(own.text);
 }
 
@@ -110,6 +114,8 @@ export interface AccountsOptions {
   other: () => void;
   /** The way to one thing at home. Without it none of these is asked for anything. */
   near?: NearWay;
+  /** What runs the program of a bot. Null: nothing here does. */
+  code: () => CodeRunner | null;
   /** The speakers of the house that code of ours speaks to, how loud each may be, and what is known of the others. */
   speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number })[] };
 }
@@ -400,6 +406,8 @@ export class Accounts {
       return within(this.#o.clock, ms, signal, (s) =>
         coded.list(this.#asker(d, { c, signal: s }, until, home())),
       );
+    if (isCodedOwn(d))
+      return within(this.#o.clock, ms, signal, (s) => thingsBy(d, this.#hands(d, c, s, until, home())));
     return within(this.#o.clock, ms, signal, (s) =>
       thingsOf(d, { ask: this.#wayTo(d, 'question', until, home()), c, signal: s }),
     );
@@ -453,6 +461,12 @@ export class Accounts {
     if (near === undefined || home === null) throw new ConnectionError('not_supported');
     return (q) => near.ask(thing, { ...q, ...more }, what, until, home);
   }
+  /** What a program of a bot is run with. It gets answers, and never the key that this holds. */
+  #hands(d: CodedOwn, c: Credentials, signal: AbortSignal, until: number, home: Home | null): Hands {
+    const runner = this.#o.code();
+    if (runner === null) throw new ConnectionError('server_unreachable');
+    return { runner, ask: this.#asker(d, { c, signal }, until, home), key: keyOf(d, { c }), signal };
+  }
   /** What code of ours asks its maker with. It names a path alone: the place, the key and the certificate come from here. */
   #asker(
     d: Reached,
@@ -486,11 +500,16 @@ export class Accounts {
     const name = (nearOf(d) ?? '').replace(/^[^:]*:/, '').toLowerCase();
     return async ({ method, path, json }, what) => {
       const url = new URL(path, o.base);
-      if (url.origin !== o.base) throw new ConnectionError('not_supported');
+      // As it was signed for, to the letter: an address that reads another way than it is written leads elsewhere.
+      if (url.origin !== o.base || (isCodedOwn(d) && url.pathname + url.search !== path))
+        throw new ConnectionError('not_supported');
       const cert = codedNamed(d.slug)?.isSealed === true ? { cert: { name, pin: d.pin ?? null } } : {};
-      const ask = this.#wayTo(d, what, o.until, o.home, { isOurs: true, ...cert });
+      const isOwn = isCodedOwn(d);
+      const more = isOwn ? {} : { isOurs: true as const };
+      const ask = this.#wayTo(d, what, o.until, o.home, { ...more, ...cert });
       const said = await ask({
         ...{ url: url.href, method, headers: o.headers, signal: o.signal },
+        ...(isOwn ? { maxBytes: MOST_ANSWER } : {}),
         ...(json === undefined ? {} : { json }),
       }).catch((e: unknown) => {
         // One that is too large says nothing of the key, which would be forgotten without a reason.
@@ -680,6 +699,15 @@ export class Accounts {
         return connections().use(account, HOME_SPACE, (c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
             coded.act(this.#asker(d, { c, signal: s }, until, home), {
+              ...{ ref, ability, value, quiet },
+              most: m.most ?? loudestOf({}),
+            }),
+          ),
+        );
+      if (isCodedOwn(d))
+        return connections().use(account, HOME_SPACE, (c, signal) =>
+          within(clock, until - clock.elapsed(), signal, (s) =>
+            doneBy(d, this.#hands(d, c, s, until, home), {
               ...{ ref, ability, value, quiet },
               most: m.most ?? loudestOf({}),
             }),

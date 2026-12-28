@@ -62,6 +62,12 @@ struct PartView: View {
         .multilineTextAlignment(.center)
         .padding(.top, Space.l)
         .accessibilityIdentifier("part.line")
+      if part.built == true {
+        Text(verbatim: HouseWords.slower).font(Letters.second).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+          .padding(.top, Space.xs)
+          .accessibilityIdentifier("part.slower")
+      }
       if !part.answers {
         CheckAgain(model: model, part: part).padding(.top, Space.l)
       } else {

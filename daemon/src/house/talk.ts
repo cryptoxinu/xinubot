@@ -17,6 +17,7 @@ import {
   WHICH,
   askFor,
   isNeverOpened,
+  notByProgram,
   leftOut,
   saveLate,
   signFor,
@@ -109,6 +110,7 @@ export class HouseTalk {
   #guarded(t: Tx, at: Place, c: Act, { cause, isLate }: { cause: Cause; isLate: boolean }): void {
     const part = readPart(t, c.parts[0] ?? '');
     if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
+    if (part.built === true) return this.says(t, at, notByProgram(part.name), [part.id]);
     const target = { part: part.id, ability: c.ability, value: c.value };
     if (hasChoice(part) && part.choice === 'never')
       return this.says(t, at, isNeverOpened(part.name), [part.id]);

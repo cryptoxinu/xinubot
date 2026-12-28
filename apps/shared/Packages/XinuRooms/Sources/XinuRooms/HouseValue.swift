@@ -147,7 +147,7 @@ extension HousePart {
 
   /// What opens a way into the house or lets something heat. The owner signs it each time (R-477).
   var opener: Act? {
-    guard isGuarded, limits.unsaid != true else { return nil }
+    guard isGuarded, limits.unsaid != true, built != true else { return nil }
     let on = act("Turn on", .power, .string("on"))
     return switch kind {
     case .lock: act("Unlock", .lock, .string("unlocked"))
@@ -163,7 +163,8 @@ extension HousePart {
 
   /// The owner says of it what bots and routines may do.
   var hasChoice: Bool {
-    isGuarded && limits.unsaid != true && ![.camera, .thermostat, .sensor].contains(kind)
+    isGuarded && limits.unsaid != true && built != true
+      && ![.camera, .thermostat, .sensor].contains(kind)
   }
 
   /// Between which targets it is set without a signature, in tenths of a degree.

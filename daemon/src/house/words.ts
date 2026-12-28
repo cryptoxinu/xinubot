@@ -155,6 +155,9 @@ export const showsOnly = (kind: HouseKind): string =>
   kind === 'garage' || kind === 'gate'
     ? `Not built yet: I can show the ${kind === 'garage' ? 'garage door' : 'gate'}, not close it.`
     : 'Not built yet: I can show this, not move it.';
+/** R-537: what opens or heats has only ways that we have read. */
+export const notByProgram = (name: string): string =>
+  `${outsideName(name)} is reached by a program that a bot wrote, and nothing that needs your signature goes through one. Use its own app for this.`;
 export const refusal = (kind: HouseKind): string => NOT_OPENED[kind] ?? NOT_OPENED.any;
 export const TOO_MANY =
   'That is more than 30 changes a minute for one thing, or 120 for the house. I stopped.';
