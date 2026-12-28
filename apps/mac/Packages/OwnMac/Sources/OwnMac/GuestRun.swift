@@ -149,6 +149,9 @@ import MacCore
     await last?.value
   }
 
+  static let foreign =
+    "Apple’s framework does not run this guest on this Mac. Update this Mac, or make the guest anew."
+
   private func start(_ set: URL, _ kit: URL?, _ size: GuestSize) {
     let made: any GuestMachine
     do {
@@ -158,6 +161,9 @@ import MacCore
         .refused(
           attempt: progress.attempt, shares: shares, words: "something of this Mac would be shared")
       )
+      return end(.failed)
+    } catch ConfigurationFault.model {
+      parts.report(.refused(attempt: progress.attempt, shares: [], words: Self.foreign))
       return end(.failed)
     } catch {
       return end(.failed)

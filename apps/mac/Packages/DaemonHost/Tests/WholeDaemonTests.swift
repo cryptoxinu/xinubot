@@ -55,7 +55,7 @@ private let environment = ProcessInfo.processInfo.environment
       .init(
         isOurs: { true }, launcher: launcher,
         serve: { daemon, _ in for await _ in daemon.channel.lines {} }, askToEnd: {},
-        notify: { code, _ in notices.withLock { $0.append(code) } }, isRecorded: { true },
+        notify: { code, _ in notices.withLock { $0.append(code) } }, unrecorded: { nil },
         run: run, table: table, clock: SystemClock()))
     await supervisor.start()
     for await now in await supervisor.conditions() { if case .down = now { break } }

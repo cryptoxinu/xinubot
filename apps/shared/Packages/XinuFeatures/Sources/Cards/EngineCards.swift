@@ -385,19 +385,11 @@ public enum NoticeModule: CardModule {
       }
       // More money is given with a signature and in no other way.
       if action == .raise, let raise = model.raise {
-        return CardAction(
-          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
-          style: .main,
-          effect: .sign(
-            .owner(
-              .limit(
-                OwnerLimit(
-                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
-                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+        return Self.raising(raise, id: action.rawValue)
       }
       let title: LocalizedStringResource? =
         switch action {
-        case .ack: "OK"
+        case .ack: "Got it"
         case .undo: "Undo"
         case .undoAll: "Undo all"
         case .keep: "Keep"
@@ -433,6 +425,25 @@ public enum NoticeModule: CardModule {
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }
+  }
+
+  /// One tap signs all that stands in the way of the work. The button names one amount, and the sheet each of several.
+  private static func raising(_ raise: NoticeRaise, id: String) -> CardAction {
+    func limit(_ name: String, _ run: RunId?, _ ceiling: Int) -> OwnerLimit {
+      OwnerLimit(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: name, runId: run,
+        ceilingMicro: ceiling)
+    }
+    let first = limit(raise.limit.rawValue, raise.runId, raise.ceilingMicro)
+    guard let also = raise.also, !also.isEmpty else {
+      return CardAction(
+        id: id, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))", style: .main,
+        effect: .sign(.owner(.limit(first))))
+    }
+    return CardAction(
+      id: id, title: also.count == 1 ? "Raise both" : "Raise all", style: .main,
+      effect: .sign(
+        .limits([first] + also.map { limit($0.limit.rawValue, $0.runId, $0.ceilingMicro) })))
   }
 
   /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.

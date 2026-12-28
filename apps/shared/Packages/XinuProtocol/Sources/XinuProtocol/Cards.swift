@@ -1488,8 +1488,49 @@ public struct NoticeOther: Codable, Sendable, Equatable {
   }
 }
 
-/// The limit that `raise` signs, through `POST /limits/raise` and in no other way.
+/// The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing.
 public struct NoticeRaise: Codable, Sendable, Equatable {
+  public var limit: Limit
+  public var runId: RunId?
+  public var ceilingMicro: Int
+  public var also: [NoticeRaisePart]?
+
+  public init(limit: Limit, runId: RunId? = nil, ceilingMicro: Int, also: [NoticeRaisePart]? = nil) {
+    self.limit = limit
+    self.runId = runId
+    self.ceilingMicro = ceilingMicro
+    self.also = also
+  }
+
+  public enum Limit: OpenEnum {
+    case run
+    case day
+    case month
+    case unknown(String)
+
+    public static let known: [Self] = [.run, .day, .month]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "run": self = .run
+      case "day": self = .day
+      case "month": self = .month
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .run: "run"
+      case .day: "day"
+      case .month: "month"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NoticeRaisePart: Codable, Sendable, Equatable {
   public var limit: Limit
   public var runId: RunId?
   public var ceilingMicro: Int

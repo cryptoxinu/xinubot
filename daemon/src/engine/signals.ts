@@ -4,7 +4,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { goOn, takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
-import { answerHold, openNext, reworded } from './go-on.ts';
+import { answerHold, openNext, raiseTapped, reworded } from './go-on.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
@@ -86,6 +86,10 @@ export class Signals implements EngineSignals {
 
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
     answerHold(this.#e, t, card, action, by);
+  }
+
+  raiseTapped(t: Tx, card: CardRecord): void {
+    raiseTapped(t, card);
   }
 
   reworded(t: Tx, messageId: string): void {
