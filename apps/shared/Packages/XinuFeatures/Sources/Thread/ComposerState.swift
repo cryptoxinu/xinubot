@@ -28,6 +28,12 @@ final class ComposerState {
   private(set) var edits = 0
   private(set) var other: UnsentText?
   var problem: String?
+  /// The owner put away the question for their face, and nothing was sent. It is no fault, and there are ways on.
+  private(set) var wasNotOpened = false
+  /// The next message goes without a proof that the owner wrote it. The bot then asks before anything with weight.
+  @ObservationIgnored var goesUnproved = false
+  /// The app is being opened for what stands here, so a question for the PIN belongs over this screen.
+  private(set) var isOpening = false
   /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
   var isBeside = false {
     didSet {
@@ -204,6 +210,7 @@ final class ComposerState {
 
   private func changed() {
     problem = nil
+    (wasNotOpened, goesUnproved) = (false, false)
     if text.isEmpty { isSpoken = false }
     guard isHydrated else { return }
     let unsent = typed
@@ -307,6 +314,37 @@ final class ComposerState {
     text = ""
   }
 
+  // MARK: The open app
+
+  /// Whether the message may leave now. It asks for the face or the finger only where there is a lock that has closed.
+  func isOpen(for blocks: [MessageBlock]) async -> Bool {
+    wasNotOpened = false
+    guard !goesUnproved else {
+      goesUnproved = false
+      return true
+    }
+    isOpening = true
+    defer { isOpening = false }
+    do { try await workspace.ready(for: blocks) } catch {
+      wasNotOpened = true
+      return false
+    }
+    return true
+  }
+
+  func openWithPin() async -> Bool {
+    isOpening = true
+    defer { isOpening = false }
+    return await workspace.openWithPin()
+  }
+
+  /// For a message that waits in this talk already.
+  func openAgain() async {
+    isOpening = true
+    defer { isOpening = false }
+    await workspace.openAgain()
+  }
+
   /// Whether it is kept to be sent.
   @discardableResult
   func send(to thread: ThreadId? = nil) async -> Bool {
@@ -317,6 +355,10 @@ final class ComposerState {
     guard kept == seen, about == task, isBeside == beside, let blocks = blocks() else {
       return false
     }
+    // Before the field is emptied: the words of somebody who does not want to be looked at now stay where they are.
+    guard await isOpen(for: blocks) else { return false }
+    // A second tap waited for the same look, and the first one has sent it.
+    guard typed == seen, about == task, isBeside == beside else { return false }
     let (note, spoken) = (leftOut, isSpoken)
     let aside = beside && thread == nil
     about = nil

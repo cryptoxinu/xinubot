@@ -73,4 +73,8 @@ public let registrations: [Registration] = [
   .part(TripCardPart.self),
   .surface(TalkingSurface.self),
   .surface(HostSurface.self),
+  .surface(LockSurface.self),
+  .surface(PinSurface.self),
+  .surface(ClosedRequestsSurface.self),
+  .surface(AttemptsSurface.self),
 ]

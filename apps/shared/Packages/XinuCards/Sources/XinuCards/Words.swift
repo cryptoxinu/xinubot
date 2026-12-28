@@ -129,6 +129,7 @@ public enum Words {
       "This \(Compat.deviceWord) cannot approve now. “This \(Compat.deviceWord)” under You says why."
     case WorkspaceError.onlyTryOut: "This is a try-out. Nobody signs here, and nothing was done."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
+    case WorkspaceError.notOpened: "Xinu Bot has not seen that it is you. Nothing was done."
     case WorkspaceError.askedNoLonger:
       "This was answered or changed in the meantime. Nothing was done."
     case let problem as VaultProblem: vault(problem)

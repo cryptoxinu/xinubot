@@ -50,6 +50,7 @@ struct Composer: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
+      if composer.wasNotOpened { NotOpenedLine(composer: composer, send: send) }
       if composer.lost > 0 { note(Self.lost(composer.lost), id: "composer.lost") }
       if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
       if let place = composer.placeNote {
@@ -103,6 +104,7 @@ struct Composer: View {
         submit(newThread: warning.newThread, confirming: warning)
       }
     )
+    .modifier(PinLayer(lock: model.workspace.lock, isMine: composer.isOpening))
     .task(id: model.offersNewThreadFrom) {
       isLongRun = false
       guard let from = model.offersNewThreadFrom else { return }

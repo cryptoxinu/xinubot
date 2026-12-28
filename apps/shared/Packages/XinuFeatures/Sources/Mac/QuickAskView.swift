@@ -31,6 +31,7 @@ public struct QuickAskView: View {
       if let draft = quick.draft {
         QuickField(quick: quick, draft: draft, isUnderDrop: isUnderDrop, send: { send() })
           .modifier(PhotoWarningLayer(model: draft) { send($0) })
+          .modifier(PinLayer(lock: quick.workspace.lock, isMine: draft.composer.isOpening))
           .id(draft.id)
       }
       if let answer = quick.answer {
@@ -187,6 +188,7 @@ private struct QuickField: View {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("quick.problem")
       }
+      if composer.wasNotOpened { NotOpenedLine(composer: composer, send: send) }
       if composer.lost > 0 {
         Composer.lost(composer.lost).font(Letters.small).foregroundStyle(Tint.text2)
       }
@@ -291,7 +293,8 @@ private struct QuickAnswer: View {
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+        isLive: model.workspace.link.isLive, shares: model.workspace.shares,
+        open: { Task { await model.composer.openAgain() } }
       ) {
         Task {
           await model.composer.takeBack(item)

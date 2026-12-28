@@ -187,7 +187,9 @@ extension Workspace {
         try? await store.ownerIsHere()
         return await engine.flush()
       }
-      let isOpen = await openLock(reason: "Send what you wrote", asks: isAttended) == .yes
+      // The PIN is only asked for where the owner taps: over another sheet the question would not be seen.
+      let isOpen =
+        await openLock(reason: "Send what you wrote", asks: isAttended, usesPin: false) == .yes
       // It may have been open all the while, under another session than the one of the message.
       if isOpen { await lockOpened() }
     case .refused(let session, let hasNoLock):
