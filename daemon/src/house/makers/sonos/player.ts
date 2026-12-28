@@ -11,6 +11,7 @@ export type AskPlayer = (
   ref: string,
   q: NearQuestion,
   what: NearAsk,
+  affected?: readonly string[],
 ) => Promise<{ status: number; body: Json }>;
 
 const SERVICES = {
@@ -81,7 +82,13 @@ export class Player {
     [this.ref, this.#ask] = [ref, ask];
   }
 
-  async #call(service: Service, action: string, args: Record<string, string>, what: NearAsk): Promise<Node> {
+  async #call(
+    service: Service,
+    action: string,
+    args: Record<string, string>,
+    affected?: readonly string[],
+  ): Promise<Node> {
+    const what = affected === undefined ? 'question' : 'act';
     const type = `urn:schemas-upnp-org:service:${service}:1`;
     const inside = Object.entries(args).map(([k, v]) => `<${k}>${escaped(v)}</${k}>`);
     const body =
@@ -95,6 +102,7 @@ export class Player {
         soap: { action: `"${type}#${action}"`, body, ...(what === 'act' ? { ms: ACT_MS } : {}) },
       },
       what,
+      affected,
     );
     if (typeof said.body !== 'string') throw new ConnectionError('bad_answer');
     const read = readXml(said.body);
@@ -104,10 +112,10 @@ export class Player {
     if (said.status !== 200 || answer === undefined) throw new ConnectionError('bad_answer');
     return answer;
   }
-  #transport = (action: string, args: Record<string, string> = {}, what: NearAsk = 'question') =>
-    this.#call('AVTransport', action, { InstanceID: '0', ...args }, what);
-  #sound = (action: string, args: Record<string, string> = {}, what: NearAsk = 'question') =>
-    this.#call('RenderingControl', action, { InstanceID: '0', Channel: 'Master', ...args }, what);
+  #transport = (action: string, args: Record<string, string> = {}, affected?: readonly string[]) =>
+    this.#call('AVTransport', action, { InstanceID: '0', ...args }, affected);
+  #sound = (action: string, args: Record<string, string> = {}, affected?: readonly string[]) =>
+    this.#call('RenderingControl', action, { InstanceID: '0', Channel: 'Master', ...args }, affected);
 
   // What it is.
 
@@ -152,10 +160,7 @@ export class Player {
   }
   /** Every speaker of its household that is seen in the app of the maker, by the groups in which they play. */
   async groups(): Promise<Group[]> {
-    const told = textOf(
-      await this.#call('ZoneGroupTopology', 'GetZoneGroupState', {}, 'question'),
-      'ZoneGroupState',
-    );
+    const told = textOf(await this.#call('ZoneGroupTopology', 'GetZoneGroupState', {}), 'ZoneGroupState');
     if (told === undefined) throw new ConnectionError('bad_answer');
     const groups = allOf(readXml(told), 'ZoneGroup').flatMap((g) => {
       const lead = g.attributes['Coordinator'];
@@ -172,14 +177,10 @@ export class Player {
   }
   /** The stations among its favourites, in the order in which the owner has put them. */
   async stations(): Promise<Station[]> {
-    const read = await this.#call(
-      ...(['ContentDirectory', 'Browse'] as const),
-      {
-        ...{ ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*' },
-        ...{ StartingIndex: '0', RequestedCount: '100', SortCriteria: '' },
-      },
-      'question',
-    );
+    const read = await this.#call('ContentDirectory', 'Browse', {
+      ...{ ObjectID: 'FV:2', BrowseFlag: 'BrowseDirectChildren', Filter: '*' },
+      ...{ StartingIndex: '0', RequestedCount: '100', SortCriteria: '' },
+    });
     const list = metaIn(textOf(read, 'Result'));
     if (list === undefined) return [];
     return allOf(list, 'item').flatMap((x) => {
@@ -190,15 +191,16 @@ export class Player {
 
   // What it does.
 
-  play = () => this.#transport('Play', { Speed: '1' }, 'act');
-  pause = () => this.#transport('Pause', {}, 'act');
-  next = () => this.#transport('Next', {}, 'act');
-  setVolume = (n: number) => this.#sound('SetVolume', { DesiredVolume: String(n) }, 'act');
-  unmute = () => this.#sound('SetMute', { DesiredMute: '0' }, 'act');
-  take = (uri: string, meta = '') =>
-    this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, 'act');
-  follow = (lead: string) => this.take(`${FOLLOWS}${lead}`);
-  standAlone = () => this.#transport('BecomeCoordinatorOfStandaloneGroup', {}, 'act');
+  play = (refs: readonly string[]) => this.#transport('Play', { Speed: '1' }, refs);
+  pause = (refs: readonly string[]) => this.#transport('Pause', {}, refs);
+  next = (refs: readonly string[]) => this.#transport('Next', {}, refs);
+  setVolume = (n: number, refs: readonly string[] = [this.ref]) =>
+    this.#sound('SetVolume', { DesiredVolume: String(n) }, refs);
+  unmute = () => this.#sound('SetMute', { DesiredMute: '0' }, [this.ref]);
+  take = (refs: readonly string[], uri: string, meta = '') =>
+    this.#transport('SetAVTransportURI', { CurrentURI: uri, CurrentURIMetaData: meta }, refs);
+  follow = (refs: readonly string[], lead: string) => this.take(refs, `${FOLLOWS}${lead}`);
+  standAlone = (refs: readonly string[]) => this.#transport('BecomeCoordinatorOfStandaloneGroup', {}, refs);
 }
 
 /** Of a stream without a name the speaker gives its address, or a part of it. */

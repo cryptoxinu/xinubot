@@ -98,6 +98,8 @@ export interface AccountsOptions {
 export type NearAsk = 'question' | 'act';
 /** What a maker of ours asks beside what a description can: nothing of it comes from a bot, and no key goes with it. */
 export interface NearQuestion extends ServiceAsk {
+  /** Checked in the daemon immediately before dispatch, including after an address lookup is retried. */
+  beforeSend?: () => void;
   soap?: {
     /** As it stands in the header, with its quotation marks. */
     action: string;
