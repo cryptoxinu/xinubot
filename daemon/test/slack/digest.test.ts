@@ -616,3 +616,37 @@ for (const failure of ['busy', 'provider']) {
     assert.ok(!card?.items.some((i) => i.source.ref.startsWith(`${account}/${room.id}/`)));
   });
 }
+
+test('digest.interrupted_gate: a failed check keeps unread work except the confirmed departure', async (t) => {
+  const { x, account } = await ready(t);
+  for (let n = 0; n < 2002; n += 1) x.there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const room = x.there.rooms.get('C82000') ?? assert.fail();
+  const channels = [room.id, 'C82001', 'D0DANA'];
+  const before = await unread(x, account, null, { channels });
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, started_at, created_at)
+       VALUES ('occ_1', 'primary', 'missed', 'check', 0, 'due', 1, 0)`,
+    ).run([]);
+    tx.prepare(
+      "INSERT INTO cursors (account_id,stream,position,created_at) VALUES ('aut:primary/missed','state',?,0)",
+    ).run([JSON.stringify(before.state)]);
+  });
+  room.members = [DANA];
+  for (const id of channels) x.there.say(id, DANA, '<@U0SAM> Are you there?');
+  x.there.before = (method) => {
+    if (method === 'conversations.info' && x.there.asked.at(-1)?.args['channel'] === 'C82001')
+      x.there.refuse({ error: 'unknown_error' });
+  };
+  await assert.rejects(unread(x, account, before.state, { channels }), { code: 'provider_error' });
+  x.there.mends();
+  room.members.push(OWNER);
+  await x.clock.advance(MINUTE);
+  const saved = x.read((r) =>
+    r.prepare("SELECT position FROM cursors WHERE account_id = 'aut:primary/missed' AND stream = 'state'").get([]),
+  );
+  const next = await unread(x, account, JSON.parse(String(saved?.['position'])), { channels });
+  const run = runWith(x, next.state);
+  const { digest } = await x.soon(x.slackPort.unread.read(run, idOf(next.state)));
+  assert.deepEqual(digest.threads.map((th) => th.channelId).sort(), ['C82001', 'D0DANA']);
+});
