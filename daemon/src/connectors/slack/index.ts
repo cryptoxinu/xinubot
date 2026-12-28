@@ -230,12 +230,16 @@ export class SlackConnector {
     a: Account,
     o: ReadOptions = {},
   ): Promise<{ all: Conversation[]; isWhole: boolean }> {
-    const { items, isWhole } = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
+    const page = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
       ...o,
       most: MOST_CONVERSATIONS,
     });
     const own = configOf(a).workspaceId ?? '';
-    const all = items.map((x) => conversationIn(x, own, true)).filter((x) => x.isMember && x.id !== '');
+    const all = page.items
+      .filter((x) => isConversation(textIn(x, 'id')))
+      .map((x) => conversationIn(x, own, true));
+    // Any unidentified row could be a room that would otherwise appear to have been left.
+    const isWhole = page.isWhole && all.length === page.items.length;
     if (isWhole) {
       const there = new Set(all.map((x) => x.id));
       this.#endLeft(a, (id) => there.has(id));
@@ -278,8 +282,12 @@ export class SlackConnector {
     const said = await this.#p.api.read(
       ...([c, a.id, 'conversations.info', { channel: id, include_num_members: 'true' }, o] as const),
     );
-    const of = conversationIn(objectIn(said, 'channel') ?? {}, configOf(a).workspaceId ?? '', false);
-    if (of.id !== id) throw membershipUncertain();
+    const channel = objectIn(said, 'channel');
+    if (channel === undefined || textIn(channel, 'id') !== id) throw membershipUncertain();
+    const of = conversationIn(channel, configOf(a).workspaceId ?? '', false);
+    // Direct messages and the owner's own list can establish membership without a flag.
+    if (!of.isArchived && !of.kind.endsWith('dm') && typeof channel['is_member'] !== 'boolean')
+      throw membershipUncertain();
     const [named = of] = await this.named(c, a, [of]);
     return named;
   }
