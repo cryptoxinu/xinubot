@@ -198,6 +198,22 @@ private final class HeldClock: Clock {
         == "Notes could not be reached on your Mac. Wake it, open Xinu Bot there, and try again.")
   }
 
+  @Test func notesWaitForTheOwnersChoiceBeforeTheFirstSignature() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("apple_notes"))
+    await flow.connect(to: "personal")
+    #expect(!flow.isDone)
+    #expect(flow.row?.pendingId == nil)
+    #expect(await scene.asked("/policy/pending").isEmpty)
+    let id = try #require(flow.id)
+    #expect(await scene.demo.daemon.seen.contains { $0.path == "/accounts?choices=\(id)" })
+    let again = scene.flow(.detail, id: id)
+    await again.repair()
+    #expect(!again.isDone)
+    #expect(again.page == flow.page)
+    #expect(await scene.asked("/policy/confirm").isEmpty)
+  }
+
   /// One tap on "Connect", one signature, and it works.
   @Test func notesAreFoundOnTheMacAndThenOnlySigned() async throws {
     let scene = try await ConnectionsScene()
