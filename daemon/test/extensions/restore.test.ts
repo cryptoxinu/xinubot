@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { countFetch, currentOf } from '../../src/mcp/extensions/rows.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
