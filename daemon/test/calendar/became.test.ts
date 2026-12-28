@@ -443,8 +443,8 @@ for (const legacy of [false, true])
     await soon(x, x.port('engine').lookAgain(fresh.id));
     assert.equal(x.action(fresh.id).state, 'confirmed');
     // Whoever only finds it later cannot say that nobody has put anything into it, so it counts as private (CHANGES 1402).
-    const { ofChat, version, ...ref } = original.receipt?.ref ?? {};
-    assert.deepEqual([ofChat, typeof version], [true, 'string']);
+    const { ofChat, version, contents, ...ref } = original.receipt?.ref ?? {};
+    assert.deepEqual([ofChat, typeof version, typeof contents], [true, 'string', 'string']);
     assert.deepEqual(x.action(fresh.id).receipt?.ref, { ...ref, by: 'lookup' });
   });
 
