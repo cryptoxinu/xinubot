@@ -3,10 +3,19 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { PolicyPendingAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { parseDocument, stringify } from 'yaml';
 import { jobs } from '../../src/engine/registry.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
-import { type NotesDesk, allow, connectNotes, notesDesk, opened } from '../support/fake-notes.ts';
+import {
+  CLOUD,
+  type NotesDesk,
+  allow,
+  connectNotes,
+  notes,
+  notesDesk,
+  opened,
+} from '../support/fake-notes.ts';
 import { until } from '../support/scripted-client.ts';
 
 type Pending = PolicyPendingAnswer & { words?: string[]; lines?: { text: string }[] };
@@ -39,7 +48,7 @@ test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh
   );
   assert.equal(after.pending[0]?.diffDigest, current.diffDigest);
   assert.deepEqual(after.items.find((i) => i.key === notesKey(id)), before);
-  await assert.rejects(allow(x, old), { code: 'conflict' });
+  await assert.rejects(allow(x, { ...old, diffDigest: sha256Hex(diff) }), { code: 'conflict' });
   const fresh = await device(x, id);
   assert.notEqual(fresh.pendingId, old.pendingId);
   assert.equal(fresh.diff, current.diff);
@@ -74,13 +83,14 @@ for (const from of ['device', 'file']) {
     assert.equal(kept.value.mac.id, other.device.id);
     assert.equal((await signed(first))?.value.mac.id, x.mac.device.id);
 
-    const edit = fileEditor(x);
+    const edit = from === 'file' ? fileEditor(x) : undefined;
     const request = async (id: string) => {
-      if (from === 'file') return edit(id);
+      if (edit !== undefined) return edit(id);
       const { pendingId } = await device(x, id);
       return (await policy(x)).pending.find((p) => p.pendingId === pendingId) ?? assert.fail();
     };
     const words = (p: Pending) => {
+      assert.equal(p.diffDigest, sha256Hex(p.diff));
       const line = p.diff.split('\n').find((s) => s.startsWith('Your bots may no longer')) ?? assert.fail();
       assert.match(line, /Notes connection "Notes" in Personal/);
       assert.match(line, /"iCloud" on the Mac "Desk"/);
@@ -91,12 +101,21 @@ for (const from of ['device', 'file']) {
     const one = words(await request(first));
     const two = words(await request(second));
     assert.notEqual(one, two);
-    assert.ok(one.includes(first.slice(-6)));
-    assert.ok(two.includes(second.slice(-6)));
+    assert.ok(one.includes(`UTC, ID ending in ${first.slice(-8)}`));
+    assert.ok(two.includes(`UTC, ID ending in ${second.slice(-8)}`));
     const again = await request(first);
     assert.equal(words(again), one);
     await allow(x, again);
     assert.equal(await signed(first), undefined);
     assert.deepEqual(await signed(second), kept);
+    x.mac.asked.length = 0;
+    other.asked.length = 0;
+    x.next.push(notes('find', {}));
+    assert.equal(await x.d.ask(await x.d.thread(), 'Find my notes'), 'succeeded');
+    assert.deepEqual(x.mac.asked, []);
+    assert.deepEqual(
+      other.asked.map((q) => q.accounts),
+      [[CLOUD.id]],
+    );
   });
 }
