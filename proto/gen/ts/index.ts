@@ -6274,6 +6274,58 @@ export interface AttentionLessRequest {
   word: AttentionWord;
 }
 
+/** What the owner decides about, as the page "How I do things" shows it (R-695). */
+export type WayArea = "scheduling" | "spending" | "priorities" | "tone" | "asking";
+
+/** One way in which the owner decides. sure: they said it themselves, or how much stands behind it. */
+export interface WayRow {
+  key: string;
+  area: WayArea;
+  text: string;
+  evidence: string;
+  sure: "said" | "sure" | "likely";
+  lastAt: Millis;
+  removed: boolean;
+  hint?: string;
+}
+
+/** The week that begins at from, counted by code. */
+export interface WayWeek {
+  from: Millis;
+  sent: number;
+  unchanged: number;
+  suggested: number;
+  accepted: number;
+  asked: number;
+  askedTwice: number;
+}
+
+export interface WaysAnswer {
+  space: string;
+  off: WayArea[];
+  ways: WayRow[];
+  weeks: WayWeek[];
+  talk: "new" | "open" | "done";
+  past: "none" | "new" | "running" | "done";
+  threadId?: ThreadId;
+}
+
+export interface WaysQuery {
+  space: string;
+}
+
+/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. */
+export interface WaysRequest {
+  clientOpId: ClientOpId;
+  space: string;
+  act: "correct" | "remove" | "restore" | "area" | "talk" | "past";
+  key?: string;
+  text?: string;
+  area?: WayArea;
+  on?: boolean;
+  threadId?: ThreadId;
+}
+
 export interface AttentionLessAnswer {
   word: AttentionWord;
 }
@@ -9175,6 +9227,8 @@ export const ROUTES = {
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /ways": {"method":"GET","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /ways": {"method":"POST","path":"/ways","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

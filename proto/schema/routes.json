@@ -2752,7 +2752,16 @@
     "EntityPerson": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entityId", "kind", "name", "audience", "audienceConfirmed", "voicePin", "handles", "state"],
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "audience",
+        "audienceConfirmed",
+        "voicePin",
+        "handles",
+        "state"
+      ],
       "properties": {
         "entityId": { "$ref": "common.json#/$defs/EntityId" },
         "kind": { "const": "person" },
@@ -3465,7 +3474,10 @@
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
         },
-        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+        "why": {
+          "description": "What it waits for, or why it did not begin: a whole sentence.",
+          "type": "string"
+        }
       }
     },
     "AutomationModel": {
@@ -4068,7 +4080,10 @@
       "required": ["gone"],
       "properties": {
         "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
-        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+        "stale": {
+          "description": "true: it was made from an older list, and nothing of it counts.",
+          "type": "boolean"
+        }
       }
     },
     "AlarmReport": {
@@ -4078,7 +4093,11 @@
       "required": ["firingId", "command", "rev", "state"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "command": {
+          "description": "The number of the command that it comes from.",
+          "type": "integer",
+          "minimum": 0
+        },
         "rev": { "type": "string", "maxLength": 64 },
         "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
         "reason": { "type": "string", "enum": ["limit", "failed"] }
@@ -4326,6 +4345,88 @@
         "word": { "$ref": "#/$defs/AttentionWord" }
       }
     },
+    "WayArea": {
+      "description": "What the owner decides about, as the page \"How I do things\" shows it (R-695).",
+      "type": "string",
+      "enum": ["scheduling", "spending", "priorities", "tone", "asking"]
+    },
+    "WayRow": {
+      "description": "One way in which the owner decides. sure: they said it themselves, or how much stands behind it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "area", "text", "evidence", "sure", "lastAt", "removed"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 100 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "text": { "type": "string" },
+        "evidence": { "type": "string" },
+        "sure": { "type": "string", "enum": ["said", "sure", "likely"] },
+        "lastAt": { "$ref": "common.json#/$defs/Millis" },
+        "removed": { "type": "boolean" },
+        "hint": {
+          "description": "What the owner can do with it, such as \"From now on\" on the next card. Nothing follows by itself.",
+          "type": "string"
+        }
+      }
+    },
+    "WayWeek": {
+      "description": "The week that begins at from, counted by code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "sent", "unchanged", "suggested", "accepted", "asked", "askedTwice"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "sent": { "type": "integer", "minimum": 0 },
+        "unchanged": { "type": "integer", "minimum": 0 },
+        "suggested": { "type": "integer", "minimum": 0 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "asked": { "type": "integer", "minimum": 0 },
+        "askedTwice": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "WaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "off", "ways", "weeks", "talk", "past"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 100 },
+        "off": { "type": "array", "items": { "$ref": "#/$defs/WayArea" }, "maxItems": 5 },
+        "ways": { "type": "array", "items": { "$ref": "#/$defs/WayRow" }, "maxItems": 200 },
+        "weeks": { "type": "array", "items": { "$ref": "#/$defs/WayWeek" }, "maxItems": 8 },
+        "talk": { "type": "string", "enum": ["new", "open", "done"] },
+        "past": {
+          "description": "The look at past mail: no account, not asked for yet, under way, done.",
+          "type": "string",
+          "enum": ["none", "new", "running", "done"]
+        },
+        "threadId": {
+          "description": "The chat in which the first talk stands.",
+          "$ref": "common.json#/$defs/ThreadId"
+        }
+      }
+    },
+    "WaysQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": { "space": { "type": "string", "maxLength": 100 } }
+    },
+    "WaysRequest": {
+      "description": "key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "act"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "type": "string", "maxLength": 100 },
+        "act": { "type": "string", "enum": ["correct", "remove", "restore", "area", "talk", "past"] },
+        "key": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 300 },
+        "area": { "$ref": "#/$defs/WayArea" },
+        "on": { "type": "boolean" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" }
+      }
+    },
     "AttentionLessAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -4342,7 +4443,12 @@
       "additionalProperties": false,
       "properties": {
         "choices": { "$ref": "common.json#/$defs/AccountId" },
-        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+        "conversation": {
+          "type": "string",
+          "pattern": "^[CDG][A-Z0-9]{1,30}$",
+          "maxLength": 31,
+          "examples": ["C0TEAM"]
+        }
       }
     },
     "ConnectionStep": {
@@ -5494,7 +5600,11 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
-        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "helper.json#/$defs/VaultFieldName" },
+          "maxItems": 40
+        },
         "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
@@ -6129,7 +6239,12 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "version": { "type": "integer", "minimum": 1 },
-        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "field": {
+          "type": "string",
+          "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$",
+          "maxLength": 40,
+          "examples": ["do.0"]
+        },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
@@ -6961,6 +7076,18 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/AttentionLessRequest" },
       "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
+    "GET /ways": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/WaysQuery" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
+    },
+    "POST /ways": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/WaysRequest" },
+      "response": { "$ref": "#/$defs/WaysAnswer" }
     },
     "GET /accounts": {
       "auth": "device",

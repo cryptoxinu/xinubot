@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, WaysAnswer } from '@xinu/proto';
+import { calendarDaemon } from '../support/calendar-daemon.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+
+const ZONE = 'Europe/Vienna';
+const day = (n: number): string =>
+  Temporal.Now.zonedDateTimeISO(ZONE).toPlainDate().add({ days: n }).toString();
+const DANA = 'dana@firm.example';
+const invites = (at: string): Turn => ({
+  events: [
+    {
+      tool_call: {
+        name: 'tool_call',
+        args: {
+          ...{ op: 'call', name: 'calendar', operation: 'create' },
+          args: { title: 'Offer', start: { at }, attendees: [DANA] },
+        },
+      },
+    },
+    { stop: 'tool_calls' },
+  ],
+});
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const TITLE = 'How the owner decides:';
+
+async function played(t: TestContext) {
+  const next: Turn[] = [];
+  const x = await calendarDaemon(t, () => next.shift(), { zone: ZONE });
+  const { d } = x;
+  assert.equal(await d.host.need('ways'), 'ready', d.lines.slice(-8).join(''));
+  const latest = (): string => d.lines.slice(-8).join('');
+  const page = async (): Promise<WaysAnswer> =>
+    (await d.phone.call('GET', '/ways?space=personal')) as unknown as WaysAnswer;
+  const act = (body: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', '/ways', { space: 'personal', ...body });
+  /** The bot proposes a meeting, and the owner signs the card or puts it away. */
+  const proposed = async (at: string, isYes: boolean): Promise<void> => {
+    next.push(invites(at), says('Good.'));
+    assert.equal(await d.ask(await d.thread(), 'Invite Dana for the offer.'), 'needs_owner', latest());
+    if (isYes) {
+      assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', latest());
+      return;
+    }
+    const [a] = d.rows("SELECT id, run_id FROM actions WHERE state = 'proposed'");
+    await d.phone.change('POST', `/actions/${String(a?.['id'])}/decision`, { decision: 'deny' });
+    assert.equal(await d.settled(String(a?.['run_id']), 'needs_owner'), 'succeeded', latest());
+  };
+  /** What the model reads beside a message. */
+  const told = async (threadId: string, words: string): Promise<string> => {
+    next.push(says('Fine.'));
+    assert.equal(await d.ask(threadId, words), 'succeeded', latest());
+    return textOf(d.script.seen.at(-1));
+  };
+  return { ...x, next, latest, page, act, proposed, told };
+}
+
+test('daemon.ways: what the owner declines and signs reaches the next run, with its reason, and gives no right', async (t) => {
+  const x = await played(t);
+  const { d } = x;
+  await x.calendar('google', sam);
+  assert.deepEqual((await x.page()).ways, []);
+  for (let i = 0; i < 4; i += 1) await x.proposed(`${day(3 + i)}T08:00`, false);
+  await x.proposed(`${day(3)}T11:00`, true);
+
+  const rule = /They take no meetings before 08:30\. \(all 4 times, last on /;
+  const thread = await d.thread();
+  const heard = await x.told(thread, 'Find a time for a meeting with Dana next week.');
+  assert.ok(heard.includes(TITLE), heard.slice(-3000));
+  assert.match(heard, rule);
+  assert.match(await x.told(thread, 'Why did you do it this way?'), /this is what you were given then/);
+
+  // A card comes all the same, at a time that they always take.
+  await x.proposed(`${day(4)}T11:00`, true);
+
+  const { ways } = await x.page();
+  const start = ways.find((w) => w.key === 'start') ?? assert.fail(JSON.stringify(ways));
+  assert.deepEqual(
+    [start.text, start.area, start.removed],
+    ['You take no meetings before 08:30.', 'scheduling', false],
+  );
+  await x.act({ act: 'remove', key: 'start' });
+  assert.equal((await x.page()).ways.find((w) => w.key === 'start')?.removed, true);
+  assert.doesNotMatch(await x.told(await d.thread(), 'Find a time for a meeting.'), /08:30/);
+  await x.act({ act: 'correct', key: 'start', text: 'I take no meetings before 9 unless a customer asks' });
+  assert.match(
+    await x.told(await d.thread(), 'Find a time for a meeting.'),
+    /They said: “I take no meetings before 9 unless a customer asks”/,
+  );
+  await x.act({ act: 'area', area: 'scheduling', on: false });
+  assert.deepEqual((await x.page()).off, ['scheduling']);
+  assert.ok(!(await x.told(await d.thread(), 'Find a time for a meeting.')).includes('customer asks”'));
+  // The other space knows nothing of all this, and a space that is not there is not there.
+  await assert.rejects(d.phone.call('GET', '/ways?space=nowhere'), { code: 'not_found' });
+  await assert.rejects(x.act({ act: 'correct', key: 'health', text: 'x' }), { code: 'invalid_argument' });
+});
+
+test('daemon.ways_killed: the first talk goes on after a kill, and no answer is kept twice', async (t) => {
+  const x = await played(t);
+  const { d } = x;
+  const threadId = await d.thread();
+  const begun = await x.act({ act: 'talk', threadId });
+  assert.deepEqual([begun['talk'], begun['threadId']], ['open', threadId]);
+  const open = () => d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+  await d.phone.answer(String(open()[0]?.['id']), { option: 'I take no meetings before 09:00' });
+  const second = String(open()[0]?.['id']);
+  const child = await x.asProcess();
+  await d.phone.answer(second, { text: 'Never after five' });
+  child.child.kill('SIGKILL');
+  await child.ended;
+  await assert.rejects(d.phone.answer(second, { text: 'Never after five' }));
+  const again = await x.asProcess();
+  await until('the module works', async () => (await x.page()).talk === 'open');
+  const { ways } = await x.page();
+  assert.deepEqual(ways.map((w) => w.text).toSorted(), [
+    'How late a meeting may begin: Never after five',
+    'I take no meetings before 09:00',
+  ]);
+  again.child.kill('SIGKILL');
+  await again.ended;
+  assert.equal(open().length, 1);
+  assert.equal(d.rows("SELECT id FROM facts WHERE predicate LIKE 'way/%' AND valid_to IS NULL").length, 2);
+});

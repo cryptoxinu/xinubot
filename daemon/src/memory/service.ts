@@ -26,6 +26,8 @@ export interface MemoryService {
   journal(ctx: SpaceContext, lines: Omit<JournalLine, 'time' | 'space'>[]): Promise<void>;
   /** The origin comes from the code that calls. Whatever stands against the owner's word waits as a proposal. */
   write(f: NewFact): Promise<Kept>;
+  /** The same in the transaction of the caller, so that what it goes with holds only together with it. */
+  writeIn(t: Tx, f: NewFact): Kept;
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }>;
   unforget(tombstoneId: string): Promise<void>;
   audience(refs: string[], a: Audience, cause: AudienceCause): Promise<{ auditId: string }>;
@@ -76,7 +78,10 @@ export class Memory implements MemoryService {
     return this.#p.capture().message(messageId);
   }
   write(f: NewFact): Promise<Kept> {
-    return this.#tx((t) => this.#p.ledger.write(t, f));
+    return this.#tx((t) => this.writeIn(t, f));
+  }
+  writeIn(t: Tx, f: NewFact): Kept {
+    return this.#p.ledger.write(t, f);
   }
   forget(refs: string[], reason: string): Promise<{ tombstoneId: string }> {
     return this.#p.forgetter.forget(refs, reason);

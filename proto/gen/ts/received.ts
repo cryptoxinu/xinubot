@@ -5494,6 +5494,58 @@ export interface AttentionLessRequest {
   word: AttentionWord;
 }
 
+/** What the owner decides about, as the page "How I do things" shows it (R-695). */
+export type WayArea = "scheduling" | "spending" | "priorities" | "tone" | "asking" | "unknown";
+
+/** One way in which the owner decides. sure: they said it themselves, or how much stands behind it. */
+export interface WayRow {
+  key: string;
+  area: WayArea;
+  text: string;
+  evidence: string;
+  sure: "said" | "sure" | "likely" | "unknown";
+  lastAt: Millis;
+  removed: boolean;
+  hint?: string;
+}
+
+/** The week that begins at from, counted by code. */
+export interface WayWeek {
+  from: Millis;
+  sent: number;
+  unchanged: number;
+  suggested: number;
+  accepted: number;
+  asked: number;
+  askedTwice: number;
+}
+
+export interface WaysAnswer {
+  space: string;
+  off: WayArea[];
+  ways: WayRow[];
+  weeks: WayWeek[];
+  talk: "new" | "open" | "done" | "unknown";
+  past: "none" | "new" | "running" | "done" | "unknown";
+  threadId?: ThreadId;
+}
+
+export interface WaysQuery {
+  space: string;
+}
+
+/** key goes with correct, remove and restore, text with correct, area and on with area, threadId with talk. */
+export interface WaysRequest {
+  clientOpId: ClientOpId;
+  space: string;
+  act: "correct" | "remove" | "restore" | "area" | "talk" | "past" | "unknown";
+  key?: string;
+  text?: string;
+  area?: WayArea;
+  on?: boolean;
+  threadId?: ThreadId;
+}
+
 export interface AttentionLessAnswer {
   word: AttentionWord;
 }
@@ -9021,6 +9073,12 @@ export interface ReceivedTypes {
   "TodayMore": TodayMore;
   "TodayPlace": TodayPlace;
   "AttentionLessRequest": AttentionLessRequest;
+  "WayArea": WayArea;
+  "WayRow": WayRow;
+  "WayWeek": WayWeek;
+  "WaysAnswer": WaysAnswer;
+  "WaysQuery": WaysQuery;
+  "WaysRequest": WaysRequest;
   "AttentionLessAnswer": AttentionLessAnswer;
   "AttentionWord": AttentionWord;
   "AccountsQuery": AccountsQuery;

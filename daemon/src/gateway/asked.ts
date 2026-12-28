@@ -21,13 +21,15 @@ export function putQuestion(
     runId?: string;
     labels: Labels;
     kept: JsonObject;
+    /** The owner may answer in their own words too. They come through the intake of the vault like any others. */
+    allowFreeText?: true;
   },
   now: number,
 ): string {
   const card = t.putCard({
     ...{ kind: 'question', threadId: q.threadId, createdBy: 'engine', labels: q.labels },
     ...(q.runId === undefined ? {} : { runId: q.runId }),
-    body: { prompt: q.prompt, options: [...q.options], allowFreeText: false },
+    body: { prompt: q.prompt, options: [...q.options], allowFreeText: q.allowFreeText ?? false },
   });
   t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
     ...[`${ASKED}${q.kind}`, streamOf(card), JSON.stringify(q.kept), now],
