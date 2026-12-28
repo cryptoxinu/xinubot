@@ -297,10 +297,7 @@ for (const change of ['remove', 'add', 'create'] as const)
     box.labels[index] = name;
     if (change === 'remove') m.labels = ['Work'];
     assert.equal((await reconcile()).state, 'confirmed');
-    assert.equal(
-      mails.writes().filter((w) => w.path.endsWith('/modify')).length,
-      1,
-    );
+    assert.equal(mails.writes().filter((w) => w.path.endsWith('/modify')).length, 1);
   });
 
 test('daemon.mail_label: Gmail needs both Work and New in the modify reply', async (t) => {

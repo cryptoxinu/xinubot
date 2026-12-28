@@ -183,8 +183,7 @@ export async function changeLookup(p: MailToolParts, op: ChangeOp, a: Action): P
     if (!sameIds(ids, { add, remove }, now)) return 'unknown';
   }
   const { labels } = now;
-  const isSo =
-    labels !== null && add.every((l) => holds(labels, l)) && !remove.some((l) => holds(labels, l));
+  const isSo = labels !== null && add.every((l) => holds(labels, l)) && !remove.some((l) => holds(labels, l));
   // A refusal is settled at dispatch. After an interrupted write the old state can still be visible.
   return isSo ? 'applied' : 'unknown';
 }
