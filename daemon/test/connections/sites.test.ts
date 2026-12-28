@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ConnectionView, JsonObject, SignInCard } from '@xinu/proto';
+import { computerOf } from '../../src/browser/tabs.ts';
 import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
 import type { Grants } from '../../src/policy/types.ts';
@@ -338,7 +339,7 @@ test(
       const { tab, until } = site ?? assert.fail('the card names no page');
       assert.deepEqual([of, name], ['site', undefined], 'it is no plan of a company of models');
       assert.deepEqual(site, { label, address: SHOP, computer: 'cmp_browser_personal', tab, until });
-      assert.equal(d.host.port('browserComputers').shown(site.computer, tab)?.tab, tab);
+      assert.equal(d.host.port('browserComputers').shown(computerOf('personal'), tab)?.tab, tab);
       await d.phone.change('POST', `/cards/${String(card?.['id'])}/answer`, { answer: { action: 'done' } });
       const run = String(d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
       assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
