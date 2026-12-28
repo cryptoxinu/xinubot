@@ -365,6 +365,25 @@ test('house.sonos.turns: of two asks at once the later one counts, and what wait
   assert.deepEqual([acts(h.kitchen), h.kitchen.play], [[], 'STOPPED']);
 });
 
+test('house.sonos.turns: a room that is turned down so that others may play does not go over a volume asked for since', async (t) => {
+  const h = rooms(t);
+  h.home.joins(h.living, h.kitchen);
+  plays(h.kitchen, [{ title: 'One' }]);
+  h.living.volume = 70;
+  let since: Promise<SonosDone> | undefined;
+  h.on.ask = (s, action) => {
+    if (s === h.living && action === 'GetVolume') since ??= h.sends(h.living, { volume: 20 });
+  };
+  assert.equal((await h.act(h.kitchen, 'playing')).result, 'confirmed');
+  assert.equal((await h.ended(since ?? assert.fail('it was never read'))).result, 'confirmed');
+  assert.deepEqual([h.living.volume, h.kitchen.play], [20, 'PLAYING']);
+  // What was asked for long ago holds nothing down.
+  h.living.volume = 70;
+  h.kitchen.play = 'STOPPED';
+  await h.act(h.kitchen, 'playing');
+  assert.equal(h.living.volume, 50);
+});
+
 test('house.sonos.turns: "next" for two rooms that play together is one title, and "next" twice in one room is two', async (t) => {
   const h = rooms(t);
   h.home.joins(h.living, h.kitchen);

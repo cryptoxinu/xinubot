@@ -194,6 +194,8 @@ export class Sonos {
   #wishes = 0;
   /** Each request advances each group once, however long the second room takes. */
   readonly #skips = new WeakMap<object, Map<string, Skip>>();
+  /** The volume that was asked for last, by its speaker, and whether that act has ended. */
+  readonly #wished = new Map<string, Wished>();
 
   constructor(clock: Clock, notMine: () => readonly string[] = () => []) {
     this.#clock = clock;
@@ -296,10 +298,27 @@ export class Sonos {
     const sort = `${w.ref} ${sortOf(w.value) ?? n}`;
     if (sortOf(w.value) !== undefined) this.#newest.set(sort, n);
     const isNewest = (): boolean => (this.#newest.get(sort) ?? n) === n;
+    const volume = isObject(w.value) ? w.value['volume'] : undefined;
+    const wished: Wished | null = typeof volume === 'number' ? { volume, isOver: false } : null;
+    if (wished !== null) this.#wished.set(w.ref, wished);
     // Of two volumes, and of play and pause, the later one counts: the older one that still waits is not even begun.
     return this.#inTurn(w.ref, () =>
       isNewest() ? this.#act(ask, w) : Promise.resolve({ result: 'no_answer', also: [] }),
-    );
+    ).finally(() => {
+      if (wished !== null) wished.isOver = true;
+    });
+  }
+  /**
+   * What turns a room down for the sake of another does not wait its turn there. So a volume that was asked for that room
+   * in the meantime counts, and is never gone over. Ask before the room is read, and call the answer right before the write.
+   */
+  #notOver(ref: string, most: number): () => number {
+    const was = this.#wished.get(ref);
+    const wasOver = was?.isOver ?? true;
+    return () => {
+      const now = this.#wished.get(ref);
+      return now === undefined || (now === was && wasOver) ? most : Math.min(most, now.volume);
+    };
   }
   #inTurn<T>(of: string, fn: () => Promise<T>): Promise<T> {
     const mine = (this.#last.get(of) ?? Promise.resolve()).then(fn);
@@ -773,6 +792,7 @@ export class Sonos {
       let sent = false;
       let checked = false;
       const lowerIfNeeded = async (): Promise<boolean> => {
+        const goal = this.#notOver(ref, most);
         const before = await p.volume();
         // A read can come back after the deadline. It must not start a write then.
         if (expired) return true;
@@ -785,7 +805,7 @@ export class Sonos {
         const set = async (): Promise<void> => {
           sent = true;
           try {
-            await p.setVolume(most, affected);
+            await p.setVolume(goal(), affected);
           } catch (e) {
             if (!isSilent(e)) sent = false;
             throw e;
@@ -873,6 +893,11 @@ export class Sonos {
     }
     return isLost ? 'no_answer' : 'sent';
   }
+}
+
+interface Wished {
+  readonly volume: number;
+  isOver: boolean;
 }
 
 /** Wishes of one sort undo each other. A step, a title and a group are each their own, and none of them is left out. */
