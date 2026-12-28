@@ -27,8 +27,9 @@ const notices = async (d: ScriptedDevice): Promise<CardRecord[]> =>
   (await d.snapshot()).cards.filter(
     (c) => c.kind === 'notice' && c.state === 'open' && c.body.code === 'vault_unseen',
   );
-const privateTo = (d: WholeDaemon, device: string, thread: string): void =>
+const privateTo = (d: WholeDaemon, device: string, thread: string): void => {
   d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, thread]));
+};
 
 test('daemon.vault_unseen: a thing that only a lost phone could see is told of, and shown once the owner signs', async (t) => {
   const { d, other, threadId } = await withPaired(t, [says('Kept.'), says('Kept.')]);
@@ -36,7 +37,7 @@ test('daemon.vault_unseen: a thing that only a lost phone could see is told of, 
   const own = await d.thread();
   privateTo(d, other.id, own);
   const sent = await other.send(own, LOGIN);
-  await d.settled(String(sent['runId']));
+  await d.settled(sent['runId'] as string);
   const [row] = d.rows('SELECT id, title FROM vault_items');
   const title = String(row?.['title']);
 
