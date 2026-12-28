@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { shortOf } from '../../src/bots/import/chats/gone.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
+import type { PurgeEntry } from '../../src/ports.ts';
 import { type ImportLab, bringAgain, importStart, purge } from '../support/import-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 
@@ -75,7 +76,7 @@ test('chats.branches: an earlier whole import is replayed before either key exis
     [opening, opening + '1'].map((s) => shortOf(new Keys('', () => 0).of(r, '', s, 'chat:work'))),
   );
   // The writer at 777508d768 grouped the two whole keys into one ledger digest.
-  await x.d.host.port('purger').reapply({
+  const line: PurgeEntry = {
     v: 1,
     kind: 'purge',
     tombstoneId: 'tmb_01JZ0000000000000000000000',
@@ -84,7 +85,9 @@ test('chats.branches: an earlier whole import is replayed before either key exis
     digests: [`imported_chats:${keys.sort().join('')}:0-`],
     gitObjects: [],
     keepOldSets: false,
-  });
+  };
+  await x.d.host.port('revocationLedger').append(line);
+  await x.d.host.port('purger').reapply(line);
   assert.equal(x.count('SELECT count(*) FROM import_items'), 0);
   assert.equal(x.count('SELECT count(*) FROM imported_chats_gone'), 2);
   const other = file(['Dawn.']).replace('"main"', '"other"');
@@ -110,7 +113,8 @@ test('chats.branches: a shorter copy crosses a blank left by an earlier message 
     tx.prepare('DELETE FROM imported_chats_gone WHERE chat <> ?').run([shortOf(kept)]);
   });
   await purge(x, 'och:' + chatOf(x, 'Dusk.'));
-  for (const answers of [[long], [long, sibling], [sibling, long]]) {
+  const full = [...long, 'North pier.'];
+  for (const answers of [[long], [long, sibling], [sibling, long], [full, long], [long, full]]) {
     writeFileSync(join(root, path), file(...answers));
     await bringAgain(x, { root });
     assert.deepEqual(history(x), [
@@ -120,4 +124,10 @@ test('chats.branches: a shorter copy crosses a blank left by an earlier message 
       [kept, 3, 'North pier.'],
     ]);
   }
+  const different = ['At dawn.', 'Which harbour?'];
+  writeFileSync(join(root, path), file(different, long));
+  await bringAgain(x, { root });
+  assert.notEqual(chatOf(x, 'Which harbour?'), kept);
+  assert.equal(history(x).length, 7);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text IN ('Noon.', 'Dusk.')"), 0);
 });
