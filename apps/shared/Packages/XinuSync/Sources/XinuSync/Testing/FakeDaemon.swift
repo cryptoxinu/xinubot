@@ -172,6 +172,8 @@
     public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    /// Nil: it has none, as while the lock is not open to anybody.
+    public var lock: FakeLock?
     var room = FakeVault()
     /// The changes of the choice "Full access" that wait for a signature.
     var accessWaiting: [FakeAccess] = []
@@ -926,6 +928,7 @@
       case (_, "computers", _): return try answerComputers(method, words)
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
+      case ("GET", "lock", _): return try readLock(words, device)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1129,6 +1132,7 @@
         guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
         return try json(done)
       }
+      if words[0] == "lock" { return try changeLock(words, fields, body, device, op) }
       switch (words[0], words.last ?? "") {
       case ("trackers", "records")
       where words == ["trackers", "work", "company-metrics", "records"]:
@@ -1195,6 +1199,7 @@
         for case .attachment(let file) in request.blocks where blobs[file.blob] == nil {
           throw refusal(.notFound)
         }
+        try prove(request, in: words[1], device, op)
         return try accept(request, in: words[1], device, op)
       case ("views", "act"):
         guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }

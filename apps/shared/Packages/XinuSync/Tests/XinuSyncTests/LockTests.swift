@@ -1,0 +1,517 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+
+@testable import XinuSync
+
+private let on = KnownLock(isOn: true, idleMinutes: 240, hasPin: false, pinRests: false)
+private let route = "/threads/\(thread)/messages"
+
+/// The lock of the app (R-703, R-708): when it asks, when it does not, and that nothing the owner said is ever lost to it.
+@MainActor @Suite(.closesFirst) struct LockTests {
+  private let slept: Slept
+  private let daemon: FakeDaemon
+  private let folder = Opened.folder()
+
+  init() {
+    let slept = Slept()
+    self.slept = slept
+    daemon = FakeDaemon(now: { slept.date })
+  }
+
+  /// `known`: what the phone has heard of the lock before it starts.
+  private func phone(
+    _ known: KnownLock? = on, locks: LockRules = .phone,
+    set: @Sendable (inout FakeLock) -> Void = { _ in }
+  ) async throws -> Device {
+    var lock = FakeLock()
+    lock.idleMinutes = 240
+    set(&lock)
+    await daemon.turn { [lock] in $0.lock = lock }
+    if await daemon.threads.isEmpty { await daemon.add(thread: plainThread()) }
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: FolderVault(folder: folder), locks: locks,
+      now: { [slept] in slept.date }, setsUpVault: false)
+    note(known, device)
+    return device
+  }
+
+  private func note(_ known: KnownLock?, _ device: Device) {
+    guard var identity = device.identities.load()?.identity else { return }
+    identity.lock = known
+    device.identities.save(.paired(identity))
+  }
+
+  private func faces(_ device: Device) -> [String] { device.vault.state.withLock { $0.prompts } }
+  private var proofs: [String] { get async { await daemon.lock?.proofs.values.sorted() ?? [] } }
+
+  private func order(_ words: String, _ workspace: Workspace) async throws {
+    try await workspace.ready(for: [.text(TextBlock(text: words, inputKind: .typed))])
+    try await workspace.say(words)
+  }
+
+  private func arrives(_ words: [String], _ workspace: Workspace) async throws {
+    try await eventually("\(words) arrive") {
+      let isEmpty = try await workspace.store.outbox().isEmpty
+      return try await workspace.texts() == words && isEmpty
+    }
+  }
+
+  /// Only after the Mac has the opening of the start, so that a test sees its own alone.
+  private func cutOff(_ workspace: Workspace) async throws {
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    await daemon.turn {
+      $0.unreachable = .unreachable
+      $0.cut()
+    }
+    try await eventually("no line") { !workspace.link.isLive }
+  }
+
+  // MARK: No lock
+
+  /// An older daemon, a build without the lock, and one that the owner has switched off: the app is the one from before,
+  /// to the byte.
+  @Test(arguments: [true, false]) func withoutALockNothingIsDifferent(isOff: Bool) async throws {
+    let device = try await phone(nil) { $0.isOn = !isOff }
+    if !isOff { await daemon.turn { $0.lock = nil } }
+    let workspace = try await device.open()
+    try await order("send Anna the times", workspace)
+    try await arrives(["send Anna the times"], workspace)
+    let sent = try #require(await daemon.seen.first { $0.path == route })
+    let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
+    #expect(Set(body.keys).isDisjoint(with: ["session", "way"]))
+    #expect(faces(device).isEmpty && device.session.questions.withLock { $0 } == 1)
+    #expect(await daemon.seen.allSatisfy { !$0.path.hasPrefix("/lock") || $0.path == "/lock" })
+    #expect(!workspace.lock!.isOn && !workspace.lock!.isOpen)
+    device.session.send(.sleep)
+    device.session.send(.active)
+    device.session.send(.input)
+    try await order("and Ben", workspace)
+    try await arrives(["send Anna the times", "and Ben"], workspace)
+    #expect(faces(device).isEmpty && device.session.questions.withLock { $0 } == 1)
+    if !isOff {
+      #expect(workspace.lock?.known == nil && device.identities.load()?.identity?.lock == nil)
+    }
+    await workspace.close()
+  }
+
+  /// A lock that is there for the first time asks nothing until there is an order.
+  @Test func aNewLockIsHeardOfAndAsksAtTheFirstOrder() async throws {
+    let device = try await phone(nil)
+    let workspace = try await device.open()
+    try await eventually("heard") { workspace.lock?.isOn == true }
+    #expect(faces(device).isEmpty)
+    #expect(device.identities.load()?.identity?.lock?.idleMinutes == 240)
+    try await order("send Anna the times", workspace)
+    try await arrives(["send Anna the times"], workspace)
+    #expect(faces(device).count == 1)
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  // MARK: Open
+
+  /// One look opens the app and its session. After it nothing is asked, and nothing asks beside it.
+  @Test func oneLookAndThenEverythingGoes() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    #expect(faces(device) == ["Open Xinu Bot"] && device.session.questions.withLock { $0 } == 0)
+    for words in ["one", "two", "three"] { try await order(words, workspace) }
+    try await arrives(["one", "two", "three"], workspace)
+    #expect(faces(device).count == 1)
+    #expect(await proofs.count == 3)
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    #expect(await daemon.lock?.openings == 1)
+    await workspace.close()
+  }
+
+  /// The face works on the phone alone. The opening and the orders travel later, together and in this order.
+  @Test func withoutAConnectionTheOpeningGoesBeforeTheOrders() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    try await cutOff(workspace)
+    let before = await daemon.seen.count
+    device.client.lock.close()
+    try await order("one", workspace)
+    try await order("two", workspace)
+    #expect(try await workspace.store.outbox().count == 3)
+    // The app is put away, and the orders keep their proof.
+    device.session.send(.sleep)
+    try await eventually("closed") { device.client.lock.isOpen == false }
+    slept.set(3 * 3600)
+    await daemon.turn { $0.unreachable = nil }
+    device.session.send(.active)
+    await workspace.retry()
+    try await arrives(["one", "two"], workspace)
+    let sent = await daemon.seen.dropFirst(before).map(\.path).filter {
+      $0 == route || $0 == "/lock/unlock"
+    }
+    #expect(sent.prefix(3) == ["/lock/unlock", route, route])
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  /// After a day a proof does not count. The app asks and sends the same message again by itself.
+  @Test func afterADayTheFaceIsAskedAndTheMessageGoes() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    try await cutOff(workspace)
+    try await order("late", workspace)
+    device.session.send(.sleep)
+    try await eventually("closed") { !device.client.lock.isOpen }
+    await device.client.quit()
+    slept.set(25 * 3600)
+    await daemon.turn { $0.unreachable = nil }
+    let again = device.relaunched()
+    let later = try await again.open()
+    try await eventually("it arrives") { try await later.texts() == ["late"] }
+    #expect(await daemon.messages.count == 1)
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await later.close()
+  }
+
+  // MARK: Closed again
+
+  @Test(arguments: [SessionEvent.sleep, .locked]) func whoPutsItAwayClosesIt(event: SessionEvent)
+    async throws
+  {
+    let device = try await phone()
+    let workspace = try await device.open()
+    #expect(device.client.lock.isOpen)
+    device.session.send(event)
+    try await eventually("closed") { !device.client.lock.isOpen }
+    #expect(device.vault.state.withLock { $0.endedLooks.count } == 1)
+    await workspace.close()
+  }
+
+  @Test func itClosesByItselfAndASendAsksInPlace() async throws {
+    let device = try await phone(
+      KnownLock(isOn: true, idleMinutes: 10, hasPin: false, pinRests: false)
+    ) { $0.idleMinutes = 10 }
+    let workspace = try await device.open()
+    try await eventually("the time went by") { !device.client.lock.isOpen }
+    #expect(faces(device).count == 1)
+    try await order("still here", workspace)
+    try await arrives(["still here"], workspace)
+    #expect(faces(device) == ["Open Xinu Bot", "Send this"])
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  /// Back in front the phone looks once. Whoever puts that away is not asked again before they order something.
+  @Test func comingBackAsksOnce() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    device.session.send(.sleep)
+    try await eventually("closed") { !device.client.lock.isOpen }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    device.session.send(.active)
+    try await eventually("asked") { faces(device).count == 2 }
+    for _ in 0..<3 { device.session.send(.active) }
+    device.session.send(.input)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(faces(device).count == 2 && !device.client.lock.isOpen)
+    #expect(try opened(device.client) === workspace, "the bots stay in sight")
+    await workspace.close()
+  }
+
+  // MARK: The question is put away
+
+  @Test func whoPutsTheQuestionAwayKeepsTheirWords() async throws {
+    let device = try await phone(nil)
+    let workspace = try await device.open()
+    try await eventually("heard") { workspace.lock?.isOn == true }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await #expect(throws: WorkspaceError.notOpened) { try await order("not yet", workspace) }
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await daemon.messages.isEmpty)
+    // The next tap asks again and sends.
+    try await order("now", workspace)
+    try await arrives(["now"], workspace)
+    #expect(faces(device).count == 2)
+    await workspace.close()
+  }
+
+  @Test(arguments: ["stop", "Stop it!", "don’t"]) func aStopNeverAsks(word: String) async throws {
+    let device = try await phone(nil)
+    let workspace = try await device.open()
+    try await eventually("heard") { workspace.lock?.isOn == true }
+    try await order(word, workspace)
+    try await arrives([word], workspace)
+    #expect(faces(device).isEmpty)
+    await workspace.close()
+  }
+
+  // MARK: What breaks
+
+  /// No sensor, a changed face, a lid that is closed, a face that is not known: the system asks as it did before, the app
+  /// opens, and the orders go without a proof.
+  @Test(arguments: ["changed", "resting", "missing", "unknown"])
+  func withoutAFaceTheAppIsTheOneFromBefore(why: String) async throws {
+    let device = try await phone()
+    device.vault.state.withLock {
+      switch why {
+      case "changed": $0.changeFaces()
+      case "resting": $0.isResting = true
+      case "missing": $0.approval = [:]
+      default: $0.nextPrompt = .fail
+      }
+    }
+    let workspace = try await device.open()
+    #expect(device.session.questions.withLock { $0 } == 1)
+    if why == "unknown" {
+      try await eventually("the Mac hears of it") { await daemon.lock?.unknownFaces == 1 }
+      device.vault.state.withLock { $0.nextPrompt = .fail }
+    }
+    try await order("send Anna the times", workspace)
+    try await arrives(["send Anna the times"], workspace)
+    #expect(await proofs.isEmpty, "a device that never opened is as before")
+    await workspace.close()
+  }
+
+  /// Every fault of the opening ends in an order without a proof, and the owner is asked once at most.
+  @Test(arguments: [
+    ErrorBody(code: .paused, message: "", retryable: true),
+    ErrorBody(code: .badSignature, message: "", retryable: false),
+    ErrorBody(code: .unsupported, message: "", retryable: false),
+  ]) func anOpeningThatIsRefusedHoldsNothingUp(refusal: ErrorBody) async throws {
+    let device = try await phone { $0.refusesOpenings = refusal }
+    let workspace = try await device.open()
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    try await order("two", workspace)
+    try await arrives(["one", "two"], workspace)
+    #expect(faces(device).count == 1)
+    #expect(await proofs.isEmpty)
+    await workspace.close()
+  }
+
+  /// The daemon has forgotten the session, as after a restore. The look that opened the app is still there, so it opens
+  /// another one, and the message goes by itself.
+  @Test func aForgottenSessionIsMadeAnewWithoutAQuestion() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    await daemon.turn { $0.lock?.sessions = [:] }
+    try await order("two", workspace)
+    try await arrives(["one", "two"], workspace)
+    #expect(faces(device).count == 1)
+    #expect(await daemon.lock?.openings == 2)
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  /// The same where the system lets one look sign once only: one more look, in place.
+  @Test func whereALookDoesNotLastItIsAskedForAgain() async throws {
+    let device = try await phone()
+    device.vault.state.withLock { $0.looksEndAtOnce = true }
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    await daemon.turn { $0.lock?.sessions = [:] }
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    #expect(faces(device) == ["Open Xinu Bot", "Send what you wrote"])
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  /// A daemon that never takes a proof gets the words without one after the second try. No loop, no loss.
+  @Test(arguments: [ErrorCode.badSignature, .needsApproval, .invalidArgument])
+  func aProofThatNeverCountsIsLeftOut(code: ErrorCode) async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.beside = { method, path, body in
+        guard method == "POST", path == route, body["session"] != nil else { return nil }
+        throw Refusal(code, nil, ["reason": .string("app_closed")])
+      }
+    }
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    #expect(faces(device).count == 1)
+    #expect(await daemon.seen.count { $0.path == route } <= 3)
+    #expect(await proofs == ["closed:app"])
+    await workspace.close()
+  }
+
+  /// The owner does not want to open it. The bot gets the words all the same.
+  @Test func whatWaitsCanGoWithoutAProof() async throws {
+    let device = try await phone()
+    device.vault.state.withLock { $0.looksEndAtOnce = true }
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    await daemon.turn { $0.lock?.sessions = [:] }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    try await order("one", workspace)
+    try await eventually("it waits") {
+      try await workspace.store.outbox().map(\.waitsForOwner) == [true]
+    }
+    let waiting = try #require(try await workspace.store.outbox().first)
+    try await workspace.sendUnproved(waiting.id)
+    try await arrives(["one"], workspace)
+    #expect(await proofs == ["closed:app"])
+    await workspace.close()
+  }
+
+  /// Siri has nobody's face. The words go with the way by which they came.
+  @Test func siriNeverAsks() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    device.client.lock.close()
+    try await workspace.send(
+      [.text(TextBlock(text: "lamp on", inputKind: .spoken))], in: thread, way: .siri)
+    try await arrives(["lamp on"], workspace)
+    #expect(await proofs == ["closed:siri"])
+    #expect(faces(device).count == 1)
+    await workspace.close()
+  }
+
+  // MARK: The PIN
+
+  private static let withPin = KnownLock(
+    isOn: true, idleMinutes: 240, hasPin: true, pinRests: false)
+
+  @Test func whereNoFaceHelpsThePinDoes() async throws {
+    let device = try await phone(Self.withPin) { $0.pin = "482913" }
+    device.vault.state.withLock { $0.approval = [:] }
+    let workspace = try await device.open()
+    let sending = Task { try await order("one", workspace) }
+    try await eventually("asked for the PIN") { device.client.lock.pinQuestion != nil }
+    let question = try #require(device.client.lock.pinQuestion)
+    await question.type("111222")
+    #expect(question.last == .wrong(left: 9))
+    await question.type("482913")
+    try await sending.value
+    try await arrives(["one"], workspace)
+    #expect(device.client.lock.pinQuestion == nil)
+    #expect(await proofs.allSatisfy { $0.hasPrefix("session:") })
+    await workspace.close()
+  }
+
+  @Test func theLockScreenOpensWithThePin() async throws {
+    let device = try await phone(Self.withPin) { $0.pin = "482913" }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await device.client.start()
+    guard case .locked = device.client.phase else {
+      Issue.record("it stays closed when the question is put away")
+      return
+    }
+    #expect(await device.client.unlock(pin: "000111") == .wrong(left: 9))
+    #expect(await device.client.unlock(pin: "482913") == .open)
+    let workspace = try opened(device.client)
+    try await eventually("live") { workspace.link.isLive }
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    #expect(faces(device).count == 1)
+    await workspace.close()
+  }
+
+  /// Too many wrong ones stop the PIN and never the face, and the face lets it work again.
+  @Test func aRestingPinIsWokenByTheFace() async throws {
+    let device = try await phone(Self.withPin) {
+      $0.pin = "482913"
+      $0.wrongPins = ["dev_1": 9]
+    }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await device.client.start()
+    #expect(await device.client.unlock(pin: "000111") == .rests)
+    #expect(device.client.lock.known?.pinRests == true)
+    #expect(await device.client.unlock(pin: "482913") == .rests)
+    await device.client.unlock()
+    let workspace = try opened(device.client)
+    try await eventually("it works again") { await daemon.lock?.wrongPins["dev_1"] == 0 }
+    await workspace.close()
+  }
+
+  @Test func aPinIsSetChangedForgottenAndSwitchedOff() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    #expect(try await workspace.setPin("482913", by: .face, reason: "Set it").state == .set)
+    #expect(workspace.lock?.known?.hasPin == true)
+    #expect(try await workspace.setPin("730164", by: .old("000000"), reason: "").state == .wrongPin)
+    #expect(try await workspace.setPin("730164", by: .old("482913"), reason: "").state == .set)
+    #expect(
+      try await workspace.setPin("915327", by: .recoveryKey("right key"), reason: "").state == .set)
+    await #expect(throws: DaemonError.self) {
+      try await workspace.setPin("915327", by: .recoveryKey("wrong key"), reason: "")
+    }
+    #expect(try await workspace.setPin(nil, by: .face, reason: "Switch it off").state == .off)
+    #expect(workspace.lock?.known?.hasPin == false)
+    // Each of the two signatures had a look of its own, beside the one that opened the app.
+    #expect(faces(device) == ["Open Xinu Bot", "Set it", "Switch it off"])
+    await workspace.close()
+  }
+
+  // MARK: Settings, requests, and who tried
+
+  @Test func switchedOffItIsGoneAtOnce() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    let said = try await workspace.setLock(
+      isOn: false, idleMinutes: 15, pausesStanding: false, reason: "Turn it off")
+    #expect(!said.isOn && !device.client.lock.isOpen && !device.client.lock.isOn)
+    try await order("one", workspace)
+    try await arrives(["one"], workspace)
+    #expect(faces(device) == ["Open Xinu Bot", "Turn it off"])
+    #expect(await proofs.isEmpty)
+    await workspace.close()
+  }
+
+  private static func request(_ id: String) -> ClosedRequest {
+    ClosedRequest(
+      id: id, way: .siri, who: "Your iPhone", bot: "sage", asks: "send Anna the times", at: 1,
+      threadId: thread, actions: [], deviceId: "dev_1")
+  }
+
+  @Test func whatCameWhileItWasClosedIsAnsweredWithOneTap() async throws {
+    let device = try await phone { $0.requests = [Self.request("msg_1"), Self.request("msg_2")] }
+    let workspace = try await device.open()
+    let waiting = try await workspace.closedRequests()
+    #expect(waiting.map(\.id) == ["msg_1", "msg_2"])
+    #expect(try await workspace.claim(waiting[0]) == thread)
+    try await workspace.deny(waiting[1])
+    #expect(await daemon.lock?.claimed == ["msg_1"])
+    #expect(await daemon.lock?.denied == ["msg_2"])
+    #expect(try await workspace.closedRequests().isEmpty)
+    #expect(faces(device).count == 1, "the look that opened the app is enough")
+    await workspace.close()
+  }
+
+  @Test func whoTriedCanBeKeptOut() async throws {
+    let device = try await phone {
+      $0.attempts = [
+        Attempt(
+          id: "att_1", at: 1, way: .telegram, kind: .imitator, who: "Somebody", done: "Nothing.",
+          count: 3, next: [.block])
+      ]
+    }
+    let workspace = try await device.open()
+    let tried = try #require(try await workspace.attempts().first)
+    try await workspace.block(tried, true)
+    #expect(try await workspace.attempts().first?.next == [.unblock])
+    await workspace.close()
+  }
+
+  // MARK: One look for several signatures
+
+  @Test(arguments: [true, false]) func aSheetTakesTheLookThatOpenedTheApp(lasts: Bool) async throws
+  {
+    let device = try await phone()
+    device.vault.state.withLock { $0.looksEndAtOnce = !lasts }
+    let workspace = try await device.open()
+    await daemon.turn { $0.settings.isPaused = true }
+    for _ in 0..<2 {
+      _ = try? await workspace.submit(
+        .resume(OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "")), reason: "Go on")
+    }
+    #expect(faces(device).count == (lasts ? 1 : 3))
+    #expect(device.vault.state.withLock { $0.signedByLook } == (lasts ? 2 : 0))
+    await workspace.close()
+  }
+}

@@ -566,6 +566,7 @@ extension Store {
         UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
+        DELETE FROM outbox WHERE kind = 'opening';
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
     try dropLists(db)

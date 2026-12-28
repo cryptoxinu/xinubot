@@ -19,6 +19,8 @@ public struct ApprovalGate: Sendable {
   private let epoch: Int
   private let now: @Sendable () -> Date
   private let rider: Rider?
+  /// The look with which the app was opened. Nil where the owner has to look anew.
+  private let look: (any KeptLook)?
 
   /// What the next signature takes along, so that the owner is asked once: the set-up of the vault (R-314). The prompt
   /// names it.
@@ -38,9 +40,11 @@ public struct ApprovalGate: Sendable {
 
   public init(
     signer: (any ApprovalSigner)?, deviceId: DeviceId, epoch: Int, rider: Rider? = nil,
-    now: @escaping @Sendable () -> Date = { Date() }
+    look: (any KeptLook)? = nil, now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.rider = rider
+    // What rides along is named in the prompt, so there has to be one.
+    self.look = rider == nil ? look : nil
     self.signer = signer
     self.deviceId = deviceId
     self.epoch = epoch
@@ -160,6 +164,15 @@ public struct ApprovalGate: Sendable {
       body: try signed.canonicalText(), keyId: gesture.keyId, signature: signatures[0])
   }
 
+  /// The opening of the app, with the look that opens it (R-703).
+  public static func sign(_ body: OwnerUnlock, with look: any KeptLook) throws -> OwnerSigned {
+    let signed = SignedBody.owner(.unlock(body))
+    let signatures = try look.sign([signed])
+    guard signatures.count == 1 else { throw GateError.noApprovalKey }
+    return OwnerSigned(
+      body: try signed.canonicalText(), keyId: look.keyId, signature: signatures[0])
+  }
+
   /// One prompt for all of them.
   public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
     try await sign(bodies.map(SignedBody.owner), reason: reason).map {
@@ -179,8 +192,8 @@ public struct ApprovalGate: Sendable {
   private func sign(_ bodies: [SignedBody], reason: String) async throws -> [SignedAuthority] {
     guard let signer else { throw GateError.noApprovalKey }
     let all = bodies + (rider.map { [.owner($0.body)] } ?? [])
-    let signatures = try await signer.sign(
-      all, reason: rider.map { "\(reason) \($0.words)" } ?? reason)
+    let signatures = try await signatures(
+      of: all, by: signer, reason: rider.map { "\(reason) \($0.words)" } ?? reason)
     guard signatures.count == all.count else { throw GateError.noApprovalKey }
     var signed = try zip(all, signatures).map { body, signature in
       let kind: SignedAuthority.Kind = if case .grant = body { .grant } else { .approval }
@@ -189,6 +202,14 @@ public struct ApprovalGate: Sendable {
     }
     if let rider { rider.taken(OwnerSigned(signed.removeLast())) }
     return signed
+  }
+
+  /// With the look that is kept, and where that no longer counts with a new one.
+  private func signatures(
+    of bodies: [SignedBody], by signer: any ApprovalSigner, reason: String
+  ) async throws -> [String] {
+    if let look, look.keyId == signer.keyId, let kept = try? look.sign(bodies) { return kept }
+    return try await signer.sign(bodies, reason: reason)
   }
 }
 

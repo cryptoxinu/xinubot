@@ -136,7 +136,7 @@ extension Workspace {
       return .noTalk
     }
     let id = UUID()
-    try await send(blocks, in: thread, id: id)
+    try await send(blocks, in: thread, id: id, way: .siri)
     // From here on the words are kept, whatever happens to the wait.
     guard await sent(id, within: min(reach, limit - spent())) else {
       return .waits(thread)

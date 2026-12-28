@@ -18,6 +18,8 @@ public enum WorkspaceError: Error, Equatable {
   case onlyTryOut
   /// The owner closed Face ID. Nothing was signed.
   case notSigned
+  /// The owner put the question for their face or finger away. The words are where they were.
+  case notOpened
   /// What was signed changed or was answered while Face ID was asked. The signature is gone.
   case askedNoLonger
   case wrongBytes
@@ -82,7 +84,9 @@ public final class Workspace {
   }
   @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
-  @ObservationIgnored private(set) var isAskingOwner = false
+  @ObservationIgnored var isAskingOwner = false
+  /// Nil in a try-out, where nobody signs and nothing is done.
+  public let lock: AppLock?
 
   /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
   @ObservationIgnored var openSignIn: String?
@@ -92,8 +96,8 @@ public final class Workspace {
   @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored let uploads: Uploads
-  @ObservationIgnored private let vault: any KeyVault
-  @ObservationIgnored private let keys: KeyRef
+  @ObservationIgnored let vault: any KeyVault
+  @ObservationIgnored let keys: KeyRef
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
   @ObservationIgnored let hostSignPub: String?
   @ObservationIgnored private let daemonPub: String
@@ -159,12 +163,13 @@ public final class Workspace {
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
     onLink: @escaping @Sendable (LinkView) async -> Void,
-    hasHost: @escaping @MainActor @Sendable () -> Bool = { false },
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }, lock: AppLock? = nil,
     tryOut: String? = nil,
     onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) throws {
     let isTryOut = tryOut != nil
     self.isTryOut = isTryOut
+    self.lock = isTryOut ? nil : lock
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
     way = transport
@@ -234,11 +239,16 @@ public final class Workspace {
       let threads = (try? await store.threadsWithUnsentText()) ?? []
       await ownerState?.resume(threads)
     }
+    await engine.whenLockSpeaks { [weak self] word in
+      // The outbox does not wait for a face.
+      Task { [weak self] in await self?.heard(word) }
+    }
     // It is told once, also to an app that was only woken.
     news.onArrival = { [weak self] in self?.note($0, cameAt: $1) }
     if isInFront {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
+      await engine.whenLive { [weak self] in await self?.lookAtLock() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
       if let secret {
         await engine.whenLive { [weak engine] in
@@ -431,7 +441,7 @@ public final class Workspace {
 
   // MARK: The right to approve
 
-  private func lookAtApproving() {
+  func lookAtApproving() {
     guard !isTryOut else { return }
     let new = Approving(
       vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
@@ -506,7 +516,10 @@ public final class Workspace {
   /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
   var hasUnsent: Bool {
     get async {
-      let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
+      let waiting =
+        (try? await store.outbox())?.contains {
+          $0.state != .accepted && $0.mutation.kind != .opening
+        } ?? false
       if waiting { return true }
       if (try? await store.hasHalfWritten()) == true { return true }
       return (try? await store.threadsWithUnsentText())?.isEmpty == false
@@ -699,7 +712,7 @@ public final class Workspace {
       needs: needs, done: done, bot: bot, digest: digest, for: keys)
   }
 
-  private func change(_ edit: (inout Identity) -> Void) throws {
+  func change(_ edit: (inout Identity) -> Void) throws {
     guard let record = try identities.load(), var identity = record.identity, identity.keys == keys
     else { throw KeyVaultError.noKeys }
     edit(&identity)
@@ -809,12 +822,16 @@ public final class Workspace {
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread. `beside`: a question
   /// that the work of the talk does not read. `id`: the daemon takes one message for each, however often it is sent.
+  /// `way`: how it came, for the owner to read when it came while the app was closed.
   public func send(
     _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
-    from composer: ThreadId? = nil, beside: Bool = false, id: UUID = UUID()
+    from composer: ThreadId? = nil, beside: Bool = false, id: UUID = UUID(),
+    way: RequestWay = .app
   ) async throws {
-    var body: JSONObject = ["blocks": try json(blocks)]
+    let words = try json(blocks)
+    var body: JSONObject = ["blocks": words]
     if beside { body["beside"] = .bool(true) }
+    body.merge(await proof(of: id, in: thread, words, by: way)) { $1 }
     guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
       throw WorkspaceError.messageTooLong(Self.largestMessage)
     }
@@ -1026,7 +1043,8 @@ public final class Workspace {
 
   // MARK: Signing
 
-  private func gate() async throws -> ApprovalGate {
+  /// `keepsLook`: the look with which the app was opened is enough, as long as the system lets it sign.
+  private func gate(keepsLook: Bool = false) async throws -> ApprovalGate {
     guard !isTryOut else { throw WorkspaceError.onlyTryOut }
     lookAtApproving()
     guard canApprove, let approval = try vault.signers(keys).approval else {
@@ -1034,7 +1052,8 @@ public final class Workspace {
     }
     let epoch = try await store.link().epoch
     return ApprovalGate(
-      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? await rider(epoch), now: now)
+      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? await rider(epoch),
+      look: keepsLook ? lock?.look : nil, now: now)
   }
 
   /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
@@ -1054,10 +1073,10 @@ public final class Workspace {
 
   /// Screens know no error of the key vault, so its two that matter get a name here.
   private func signing<T>(
-    ifStill isAsked: StillAsked, _ sign: (ApprovalGate) async throws -> T
+    ifStill isAsked: StillAsked, keepsLook: Bool = true, _ sign: (ApprovalGate) async throws -> T
   ) async throws -> T {
     try await asking {
-      let signed = try await sign(gate())
+      let signed = try await sign(gate(keepsLook: keepsLook))
       guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
       return signed
     }
@@ -1248,9 +1267,9 @@ public final class Workspace {
     let epoch = try await store.link().epoch
     let filled = try bodies.map { try fill($0, epoch: epoch) }
     let routes = try filled.map(Self.route)
-    let signed = try await signing(ifStill: isAsked) {
-      try await $0.sign(filled, reason: reason)
-    }
+    let signed = try await signing(
+      ifStill: isAsked, keepsLook: !filled.contains(where: \.needsNewLook)
+    ) { try await $0.sign(filled, reason: reason) }
     var allCount = true
     for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
@@ -1292,7 +1311,8 @@ public final class Workspace {
     let filled = try fill(body, epoch: try await store.link().epoch)
     guard
       let signed = try await signing(
-        ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
+        ifStill: isAsked, keepsLook: !filled.needsNewLook,
+        { try await $0.sign([filled], reason: reason) }
       )
       .first
     else { throw DaemonError.unreadable }
@@ -1306,7 +1326,9 @@ public final class Workspace {
   ) async throws {
     guard let tag = code.tag(for: daemonPub) else { throw GateError.notOffered }
     let body = try fill(code.asked, epoch: try await store.link().epoch)
-    let owner = try await signing(ifStill: isAsked) { try await $0.sign(body, reason: reason) }
+    let owner = try await signing(ifStill: isAsked, keepsLook: false) {
+      try await $0.sign(body, reason: reason)
+    }
     let answer = try await engine.now(
       Mutation(
         kind: .other, route: "POST /devices/enrol",

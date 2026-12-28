@@ -17,7 +17,9 @@ extension Workspace {
     guard let bot = try await activeBots().first(where: { $0.slug == bot }),
       let thread = try await talk(with: bot, in: space, within: limit, while: { true })
     else { return nil }
-    try await send(blocks, in: thread, id: id)
+    // It was shared earlier, perhaps while the app was closed. The owner sends it now, from the open app.
+    try await ready(for: blocks)
+    try await send(blocks, in: thread, id: id, way: .share)
     return thread
   }
 }

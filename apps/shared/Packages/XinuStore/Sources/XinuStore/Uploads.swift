@@ -167,6 +167,7 @@ extension Store {
           OR (created_at < ?1 AND kind != 'revoke'
             AND opened(route) NOT GLOB 'POST /devices/*/revoke'))
         """, arguments: [now - OutboxLimits.age, now])
+    try db.execute(sql: "DELETE FROM outbox WHERE kind = 'opening' AND state = 'expired'")
     try db.execute(sql: "DELETE FROM uploads WHERE at <= ?", arguments: [now - Self.uploadAge])
   }
 }
