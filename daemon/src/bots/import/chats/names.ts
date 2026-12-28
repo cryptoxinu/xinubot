@@ -68,16 +68,15 @@ function withoutNames(item: ReportItem, gone: ReadonlySet<string>): ReportItem {
   };
 }
 /** Without the names of the files of which nothing is left. */
-function withoutFiles(item: ReportItem, isGone: IsGone): ReportItem {
+function withoutFiles(item: ReportItem, isGone: IsGone, waiting: ReadonlySet<string>): ReportItem {
   const { talks, of, ...rest } = item;
-  if (talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
+  if (of === undefined && talks !== undefined && isGone(talks)) return { ...rest, source: REMOVED_FILE };
   if (of?.some(isGone) !== true) return item;
   // A final "and N more" is a count, never the name of the next file.
   const shown = Math.min(of.length, MOST_FILE_NAMES);
   const notes = item.notes.map((note, n) => (n < shown && isGone(of[n] ?? []) ? REMOVED_FILE : note));
-  // Older groups have marks only for the named files. Remove the folder when that evidence runs out.
   const isAll = of.every((x, n) => isGone(x) || (n < shown && notes[n] === REMOVED_FILE));
-  if (isAll) return { ...rest, notes, source: REMOVED_FILE };
+  if (isAll && !waiting.has(item.source)) return { ...rest, notes, source: REMOVED_FILE };
   return notes.every((note, n) => note === item.notes[n]) ? item : { ...item, notes };
 }
 function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
@@ -93,7 +92,12 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
   for (const { id, report, since } of rows) {
     const was = JSON.parse(String(report)) as ImportReport & { chatsGone?: boolean; chatsClosed?: boolean };
     const isGone = goneSince(gone, Number(since), was.chatsGone === true, was.earlierKeys);
-    const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone));
+    // On a recovered group, talks covers the folder's hidden files, shared by all its summaries.
+    const waiting = new Set<string>();
+    for (const { source, of, talks } of was.items) {
+      if (of !== undefined && talks !== undefined && !isGone(talks)) waiting.add(source);
+    }
+    const items = was.items.map((i) => withoutFiles(withoutNames(i, names), isGone, waiting));
     const changed = items.some((item, n) => item !== was.items[n]);
     const allGone = isGone('many');
     const update = (was.chatsClosed === true && allGone) || (was.chatsGone === true && !allGone);
@@ -155,7 +159,7 @@ function earlierAliases(report: unknown): Map<string, string> | undefined {
   if (typeof report !== 'string') return undefined;
   const aliases = new Map<string, string>();
   for (const item of (JSON.parse(report) as ImportReport).items) {
-    for (const talks of item.of ?? [item.talks]) {
+    for (const talks of [item.talks, ...(item.of ?? [])]) {
       if (Array.isArray(talks)) for (const talk of talks) aliases.set(keyAndDigest(talk), talk);
     }
   }

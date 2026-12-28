@@ -38,11 +38,11 @@ function countOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   return countedIn(handed?.more ?? {});
 }
 
-/** A keep can have files that arrived after the count. Check coverage once for the entire folder:
- * one counted path cannot fill a vacancy in each of two different summaries. */
+/** A keep can have files that arrived after the count. Check coverage once for the entire folder.
+ * One counted path cannot fill a vacancy in each of two different summaries. */
 function summaries(items: ReportItem[], counted: Counted | null, talksOf: (path: string) => Talks) {
   const hidden = new Set(counted?.keys());
-  const needed = new Map<string, number>();
+  const needed = new Map<string, { total: number; first: ReportItem }>();
   for (const item of items) {
     if (item.kind !== 'conversation') continue;
     if (item.files === undefined) {
@@ -52,13 +52,28 @@ function summaries(items: ReportItem[], counted: Counted | null, talksOf: (path:
     const paths = shown(item);
     for (const path of paths) hidden.delete(path);
     const more = item.files - paths.length;
-    if (more > 0) needed.set(item.source, (needed.get(item.source) ?? 0) + more);
+    if (more <= 0) continue;
+    const group = needed.get(item.source) ?? { total: 0, first: item };
+    group.total += more;
+    needed.set(item.source, group);
   }
   const byFolder = Map.groupBy(hidden, (path) => path.slice(0, path.lastIndexOf('/') + 1));
-  const covered = new Map<string, Talks[]>();
-  for (const [folder, total] of needed) {
+  const covered = new Map<string, { tail: Talks[]; shared?: string[]; first: ReportItem }>();
+  for (const [folder, { total, first }] of needed) {
     const paths = byFolder.get(folder);
-    if (paths?.length === total) covered.set(folder, paths.map(talksOf));
+    if (paths?.length !== total || first.talks !== undefined) continue;
+    const marks = paths.map(talksOf);
+    if (first.files === total + MOST_FILE_NAMES) {
+      covered.set(folder, { first, tail: marks });
+      continue;
+    }
+    // Several groups share the folder. Keep one set of aliases for its unseen conversations.
+    // There is no evidence assigning any one of them to a particular group.
+    const tail: Talks[] = [];
+    if (marks.some((talks) => talks.length === 0)) tail.push([]);
+    else if (marks.includes('many')) tail.push('many');
+    const shared = marks.flatMap((talks) => (talks === 'many' ? [] : talks));
+    covered.set(folder, { first, tail, shared });
   }
   return covered;
 }
@@ -80,23 +95,23 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     return seen.chats.map((c) => talkOf(t, c, report.space));
   };
   const covered = summaries(report.items, counted, talksOf);
-  const items = report.items.map((item) => {
+  const items = report.items.map((item): ReportItem => {
     if (item.kind !== 'conversation' || item.talks !== undefined) return item;
-    if (item.files === undefined) return upgrade ? item : { ...item, talks: talksOf(item.source) };
-    const tail = covered.get(item.source);
-    if (item.of !== undefined) {
-      // The first recovery saved the visible marks and one fallback. Never rebuild those marks:
-      // a purge may already have cleared a label needed to make the original alias.
-      if (!upgrade || item.files <= MOST_FILE_NAMES || tail === undefined) return item;
-      if (item.of.length !== MOST_FILE_NAMES + 1 || item.of[MOST_FILE_NAMES] !== 'many') return item;
-      if (tail.length === 1 && tail[0] === 'many') return item;
-      return { ...item, of: [...item.of.slice(0, MOST_FILE_NAMES), ...tail] };
-    }
-    if (upgrade) return item;
-    const of = shown(item).map(talksOf);
-    // With several complete summaries the folder waits for all possible files, in any order.
-    if (of.length < item.files) of.push(...(tail ?? ['many' as const]));
-    return { ...item, of };
+    const { source, files } = item;
+    if (upgrade) {
+      // Keep every visible mark, even if an earlier purge has since cleared its label.
+      if (files === undefined || files <= MOST_FILE_NAMES || !covered.has(source)) return item;
+      if (item.of?.length !== MOST_FILE_NAMES + 1 || item.of[MOST_FILE_NAMES] !== 'many') return item;
+    } else if (item.of !== undefined) return item;
+    if (files === undefined) return { ...item, talks: talksOf(source) };
+    const of = item.of?.slice(0, MOST_FILE_NAMES) ?? shown(item).map(talksOf);
+    if (of.length === files) return { ...item, of };
+    const summary = covered.get(source);
+    if (summary === undefined) return { ...item, of: [...of, 'many'] };
+    const { tail, first, shared } = summary;
+    if (item === first && shared?.length) return { ...item, of: [...of, ...tail], talks: shared };
+    if (upgrade && tail.length === 1 && tail[0] === 'many') return item;
+    return { ...item, of: [...of, ...tail] };
   });
   if (upgrade && items.every((item, n) => item === report.items[n])) return report;
   return { ...linked, items, earlierKeys: report.earlierKeys ?? keysOf(t, report) };
@@ -116,10 +131,10 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
            OR (json_type(report, '$.earlierKeys') = 'array' AND source_blob IS NOT NULL AND EXISTS (
              SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
                AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') = ?1 + 1
-               AND x.value ->> '$.of[${MOST_FILE_NAMES}]' = 'many')))
+               AND x.value ->> ?2 = 'many')))
        ORDER BY created_at, id`,
     )
-    .all([MOST_FILE_NAMES]);
+    .all([MOST_FILE_NAMES, `$.of[${MOST_FILE_NAMES}]`]);
   let changed = false;
   const put = t.prepare('UPDATE imports SET report = ? WHERE id = ?');
   for (const row of rows) {
