@@ -60,31 +60,41 @@ const REFERENCE = new RegExp(
 const READER = "(?:(?i:her|him|them)|(?!(?i:me|us|you)\\b)\\p{Lu}[\\p{L}'-]*(?: \\p{Lu}[\\p{L}'-]*)?)";
 const TO_READER = new RegExp(`\\b(?i:ask|tell|remind) ${READER} (?i:(to)|for)\\b`, 'u');
 const ASSENT = new RegExp(`\\b${DECISION}\\b`, 'iu');
-const MINE = new RegExp(
-  `\\b(?:after|once|when|if|until|with|without) my ${QUALIFIED}|\\b${DECISION} from me\\b`,
+// “From me” identifies the source, even for a past decision. Look for what makes it a prerequisite.
+const MINE = `(?:my ${QUALIFIED}|(?:the )?${QUALIFIED} (?:directly )?from me\\b)`;
+const RECEIPT =
+  "(?:you(?: have|'ve)? (?:have|get|got|gotten|received?|obtain(?:ed)?)|getting|receiving|receipt of)";
+const REQUIRED = new RegExp(
+  `\\b(?:after|once|when|if|until|with|without|upon|pending) (?:${RECEIPT} )?${MINE}` +
+    `|\\b(?:need|require|get|obtain|wait for|ask for|(?:must|need to) have) ${MINE}` +
+    `|\\b${MINE} (?:first|before|(?:is |will be )?(?:needed|required))\\b`,
   'iu',
 );
 
+// A repeated “to” or a bare verb can share the reader. A new “give” or “send” can be the owner's
+// second action, and a noun can be the next item in the list of things the owner is giving.
+const CONTINUES = /^(?:to|(?:\p{L}+ly )*(?:review|sign off|check|read|confirm|approve))\b/iu;
 function ownerDecision(clause: string): boolean {
   let toReader = false;
-  for (const item of clause.split(/,|\b(?:and|but|or|then)\b/iu)) {
+  for (const item of clause.split(/,|\b(?:and|or|then)\b/iu)) {
     const part = item.trim();
-    if (!part || (toReader && /^to\b/iu.test(part))) continue;
+    if (!part) continue;
     const request = TO_READER.exec(part);
-    if (ASSENT.test(part.slice(0, request?.index))) return true;
-    toReader = request?.[1] !== undefined;
+    const before = part.slice(0, request?.index);
+    if (ASSENT.test(before) && !(toReader && CONTINUES.test(before))) return true;
+    if (request) toReader = request[1] !== undefined;
   }
   return false;
 }
 
 function givesApproval(sentence: string): boolean {
   const words = sentence.replace(REFERENCE, ' ');
-  if (MINE.test(words)) return true;
+  if (REQUIRED.test(words)) return true;
   const giving = GIVING.exec(words);
   if (giving === null) return false;
-  // A break in the sentence or a return to the first person ends any request to the recipient.
+  // A contrast or a change of subject ends a request to the reader. “My dates” keeps the same subject.
   const rest = words.slice(giving.index + giving[0].length);
-  return rest.split(/[–—]|\s-+\s|\b(?:i|my|me to|let me)\b/iu).some(ownerDecision);
+  return rest.split(/[–—]|\s-+\s|\b(?:but|yet|however|i|me to|let me)\b/iu).some(ownerDecision);
 }
 
 const LOOKS = [
