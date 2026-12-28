@@ -3771,6 +3771,7 @@ export interface XNewestPost {
   text: string;
   at?: Millis;
   url: string;
+  replyToPostId?: string;
 }
 
 export interface XOpenDraft {
