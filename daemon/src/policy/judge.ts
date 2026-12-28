@@ -54,15 +54,18 @@ export function judge(
   c: Case,
   o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
 ): Judged {
-  const judged = judgeAlone(c, o);
+  const alone = judgeAlone(c, o);
+  const isLimited = isAtLinkLimit(alone.decision);
+  const judged = isLimited ? judgeAlone(c, { ...o, mayOpenMore: true }) : alone;
+  const { answer } = judged.decision;
   const asking = judged.log.filter((l) => l.answer === 'ask');
-  if (judged.decision.answer !== 'ask' || !mayGoByOrder(c)) return judged;
-  if (!asking.every((x) => isAnswered(c, x))) return judged;
+  if (answer === 'block' || (answer === 'allow' && !isLimited) || !mayGoByOrder(c)) return alone;
+  if (!asking.every((x) => isAnswered(c, x))) return alone;
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
   if (own !== undefined && answerOf(c).answer === 'ordered') return asOrdered(c, judged, own);
-  const standing = standingOrderOf(c, asking);
-  return standing === null ? judged : asOrdered(c, judged, standing, 'order.routine');
+  const standing = isLimited ? null : standingOrderOf(c, asking);
+  return standing === null ? alone : asOrdered(c, judged, standing, 'order.routine');
 }
 
 /** The owner has ordered it in their open app, now or with the routine, so what would have asked them is answered (R-703). */
@@ -94,7 +97,15 @@ function asOrdered(
   };
 }
 
-function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
+/** So many links of one source or work open by themselves. "Open every link in it" is an order of the owner for more. */
+const LINK_LIMITS: ReadonlySet<string> = new Set(['tight.learned_source', 'tight.learned_run']);
+export const isAtLinkLimit = ({ answer, rules }: Judged['decision']): boolean =>
+  answer === 'block' && rules.some((r) => LINK_LIMITS.has(r.ruleId));
+
+function judgeAlone(
+  c: Case,
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; mayOpenMore?: true },
+): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
@@ -107,8 +118,8 @@ function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: 
   const access =
     doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
   const errand = isClosed ? null : errandOf(c);
-  const before = tightenersOf(c, access);
-  const tight = errand === null ? before : tightenersOf(c, access, errand);
+  const before = tightenersOf(c, access, null, o.mayOpenMore);
+  const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);

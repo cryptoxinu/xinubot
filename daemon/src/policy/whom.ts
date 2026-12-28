@@ -4,9 +4,10 @@ import { predicateOf, secondOf, spoken } from '../memory/predicates.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { TITLE } from '../voices/prompt.ts';
 import { OVER } from '../voices/relations.ts';
-import { type Case, handleOf } from './case.ts';
+import { type Case, findAccount, handleOf } from './case.ts';
 import { isKnown } from './correspondents.ts';
 import { folded } from './ordered-words.ts';
+import { namesRule } from './registries.ts';
 
 // Whom the owner means by a name, or by what somebody is to them (R-708). Only people whom they know themself are found: a
 // person whom a mail or a page has brought up can be called like a friend.
@@ -53,6 +54,15 @@ function knownOf(c: Case): Known[] {
     });
 }
 
+/** The channels and groups of the accounts by which it goes. A bot can post only where the owner has let it in. */
+const channelsOf = (c: Case): Known[] =>
+  [...new Set([...c.recipients.map((p) => p.account), ...(c.account === null ? [] : [c.account.id])])]
+    .flatMap((id) => namesRule(findAccount(c.t, id)?.kind ?? '')?.(c.t, id) ?? [])
+    .map(({ handle, name }) => ({
+      ...{ id: handle, name, names: [name], handles: [handleOf(handle)] },
+      ...{ isPerson: false, isOurs: true },
+    }));
+
 /** The people of one act, as the owner knows them. Read once for each judgement. */
 export class Whom {
   readonly #c: Case;
@@ -61,7 +71,7 @@ export class Whom {
 
   constructor(c: Case) {
     this.#c = c;
-    this.#all = knownOf(c);
+    this.#all = [...knownOf(c), ...channelsOf(c)];
   }
 
   /** What the owner calls whoever has this address, where they know them. */

@@ -9,6 +9,7 @@ import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerFloor,
+  registerNames,
   registerRepliedTo,
   registerSubjectRule,
   signature,
@@ -132,6 +133,7 @@ export function slackModule(o: {
         });
       });
       registerRepliedTo('slack', () => Promise.resolve([]));
+      registerNames('slack', namesSeen);
       registerSubjectRule(...SEND, slackSubjects);
       registerFloor(...SEND, ({ target, payload }) => {
         const { account, conversation } = target as unknown as SlackTarget;

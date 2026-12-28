@@ -120,6 +120,12 @@ export interface OwnOrder {
   isMost?: boolean;
   /** Of an install: the owner's words for each package. A version or manager that they did not name is empty. */
   packages?: { name: string; version: string; manager: string }[];
+  /** Of what goes to a place and to nobody by name: the names of the places that the owner's words can mean. */
+  places?: string[];
+  /** Their newest words only agree to what the bot had said right before, so the people whom that names count. */
+  isAgreed?: true;
+  /** The order itself is for several such acts: "write to each of them". */
+  isSet?: true;
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
 }
@@ -133,6 +139,12 @@ export interface KeptUse {
   isOnly: boolean;
   /** It is filled in there and nobody is shown or handed the secret. */
   isFilled: boolean;
+}
+
+/** Where something goes that has no person, and the other places of its kind, by the names that the owner uses. */
+export interface Place {
+  name: string;
+  others: string[];
 }
 
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
@@ -167,6 +179,7 @@ export interface StoredFacts extends EffectFacts {
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
   /** The entries of `privateSources` that belong to the destination. */
@@ -185,6 +198,10 @@ export interface StoredFacts extends EffectFacts {
   pays?: Payment;
   /** The packages that it is told to install, where code knows all of them. What those bring along belongs to them. */
   installs?: Installed[];
+  /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
+  sites?: Place;
+  /** Of an act that tells another bot something: which one, and in short what. */
+  tells?: { bot: string; what: string };
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
@@ -260,10 +277,11 @@ export interface Installed {
   version: string;
 }
 
-/** The owner's words for somebody, and everybody whom they can mean. */
+/** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
 export interface Which {
   said: string;
   people: { name: string; handles: string[] }[];
+  places?: string[];
 }
 /**
  * Whether the owner has ordered an act in their own proved words (R-708).
@@ -367,6 +385,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.kept === undefined ? {} : { kept: p.kept }),
     ...(p.pays === undefined ? {} : { pays: p.pays }),
     ...(p.installs === undefined ? {} : { installs: p.installs }),
+    ...(p.sites === undefined ? {} : { sites: p.sites }),
+    ...(p.tells === undefined ? {} : { tells: p.tells }),
   };
 }
 

@@ -1,6 +1,7 @@
 import type {
   CancelAnswer,
   CancelRequest,
+  Json,
   MessageAccepted,
   MessageRequest,
   SteerRequest,
@@ -30,10 +31,11 @@ type Accepted = {
   stops: boolean;
   isMoved?: true;
 };
-const present = (_: unknown, { messageId, runId, seq, threadId, isMoved }: Accepted): MessageAccepted => ({
-  ...{ messageId, runId, seq },
-  ...(isMoved === true ? { threadId } : {}),
-});
+const present = (_: unknown, { messageId, runId, seq, threadId, isMoved }: Accepted): Json =>
+  ({
+    ...{ messageId, runId, seq },
+    ...(isMoved === true ? { threadId } : {}),
+  }) satisfies MessageAccepted;
 
 function visibleRun(
   t: Pick<Tx, 'prepare'>,

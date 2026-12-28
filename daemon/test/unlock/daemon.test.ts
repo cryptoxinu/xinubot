@@ -31,7 +31,16 @@ function model(seen: Seen): Turn {
   }
   const id = /id: (\S+) \(new\)/.exec(textOf(seen))?.[1];
   if (id === undefined || !textOf(seen).includes('<act>')) return says('{}');
-  return says(JSON.stringify({ ordered: true, message: id, act: 'Write', receivers: [], time: 'now' }));
+  return says(
+    JSON.stringify({
+      ordered: 'yes',
+      time: 'now',
+      is_set: false,
+      message: id,
+      receivers: [],
+      agrees_to_bot: false,
+    }),
+  );
 }
 const ORDER = 'Write me three lines each evening at nine.';
 
