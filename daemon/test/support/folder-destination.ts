@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { type FileHandle, lstat, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { XinuError, diskError } from '../errors.ts';
-import { type Destination, type Stored, trouble } from './destination.ts';
-import { isStoredName, readSetName, requireStoredName } from './set.ts';
+import { XinuError, diskError } from '../../src/errors.ts';
+import { type Destination, type Stored, trouble } from '../../src/backup/destination.ts';
+import { isStoredName, readSetName, requireStoredName } from '../../src/backup/set.ts';
 
 const CHUNK = 256 * 1024;
 
 /**
- * A folder that this process may read and write by itself: in tests and development builds. In a release Xinu Host does
- * the same in Swift, by the same rules.
+ * A folder that this process may read and write by itself. In the app Xinu Host does the same in Swift, by the same rules
+ * (`FolderPlace.swift`).
  */
 export class FolderDestination implements Destination {
   readonly #root: string;
