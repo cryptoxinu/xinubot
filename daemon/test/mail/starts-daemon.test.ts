@@ -491,7 +491,7 @@ test('gather.backlog: two accounts drain all 240 waiting threads before any is o
     const box = x.mails.box(n % 2 === 0 ? sam : alex);
     box.put({ id: `m-${n}`, thread: `t-${n}`, at: at + n * MINUTE, subject: `Pending ${n}` });
   }
-  await x.make(gather());
+  await x.make(gather({ delivery: { space: 'personal', notify: 'brief' } }));
   for (let n = 1; n <= 8; n += 1) {
     x.next.push(digest(item('mail-30')), says('Done.'));
     await x.app.run('post');
