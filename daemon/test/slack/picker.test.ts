@@ -53,3 +53,79 @@ test('slack.picker: the list shows what bots may do in each conversation, and on
   await sign({ '#planning': null, '#team': null });
   assert.deepEqual(accessNow(await list()), ['read', 'read', 'read', 'read']);
 });
+
+test('slack.picker_limit: a cut list says so and a member can still close a conversation by id', async (t) => {
+  const { d, there, account } = await slackDaemon(t);
+  for (let n = 0; n < 2001; n += 1) there.room(`C8${n}`, `room-${n}`, [OWNER, DANA]);
+  const path = `/accounts?choices=${account}`;
+  const list = await d.phone.call('GET', path);
+  assert.equal(list['choicesIncomplete'], true);
+  const found = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
+  const [choice] = found.choices ?? [];
+  assert.equal(choice?.id, 'C82000');
+  const items = [{ kind: 'thing_setting', key: choice.setting ?? '', value: 'none' }];
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(d.phone, items);
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+  const updated = (await d.phone.call('GET', `${path}&conversation=C82000`)) as unknown as AccountsAnswer;
+  assert.equal(updated.choices?.[0]?.access, 'none');
+  const other = await d.phone.call('GET', `${path}&conversation=C0ELSE`);
+  assert.deepEqual(other['choices'], []);
+});
+
+for (const [reason, page] of [
+  ['missing cursor', { channels: [{ id: 'C0PLAN' }], has_more: true }],
+  ['contradictory membership', { channels: [{ id: 'C0PLAN', is_member: false }] }],
+  ['invalid membership', { channels: [{ id: 'C0PLAN', is_member: 'true' }] }],
+  ['invalid archive flag', { channels: [{ id: 'C0PLAN', is_archived: 'true' }] }],
+] as const) {
+  test(`slack.partial_inventory: ${reason} leaves omitted rooms unresolved`, async (t) => {
+    const x = await slackDaemon(t);
+    const { account, d, web } = x;
+    await x.sign({ in: 'C0TEAM' }, 'write');
+    web.set('slack.com/api/users.conversations', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, ...page }),
+    });
+    const path = `/accounts?choices=${account}`;
+    const list = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+    const back = (await d.phone.call('GET', `${path}&conversation=C0TEAM`)) as unknown as AccountsAnswer;
+    assert.deepEqual([list.choicesIncomplete, back.choices?.[0]?.access], [true, 'write']);
+    assert.deepEqual(
+      list.choices?.map((room) => room.id),
+      reason === 'missing cursor' ? ['C0PLAN'] : [],
+    );
+  });
+}
+
+test('slack.picker_membership: only a confirmed departure ends the signed permission', async (t) => {
+  const x = await slackDaemon(t);
+  const { account, d, web } = x;
+  await x.sign({ in: 'C0TEAM' }, 'write');
+  const path = `/accounts?choices=${account}`;
+  web.set('slack.com/api/users.conversations', {
+    type: 'application/json',
+    body: JSON.stringify({ ok: true, channels: [{ name: 'team' }, { id: 'C0PLAN' }] }),
+  });
+  const list = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+  assert.equal(list.choicesIncomplete, true);
+  assert.deepEqual(
+    list.choices?.map((c) => c.id),
+    ['C0PLAN'],
+  );
+  const lookup = async (membership: JsonObject) => {
+    web.set('slack.com/api/conversations.info', {
+      type: 'application/json',
+      body: JSON.stringify({ ok: true, channel: { id: 'C0TEAM', ...membership } }),
+    });
+    return (await d.phone.call('GET', `${path}&conversation=C0TEAM`)) as unknown as AccountsAnswer;
+  };
+  const uncertain = await lookup({});
+  assert.deepEqual(uncertain.choices, []);
+  assert.equal(uncertain.choicesIncomplete, true);
+  assert.equal((await lookup({ is_member: true })).choices?.[0]?.access, 'write');
+  const left = await lookup({ is_member: false });
+  assert.deepEqual(left.choices, []);
+  assert.equal(left.choicesIncomplete, undefined);
+  assert.equal((await lookup({ is_member: true })).choices?.[0]?.access, 'read');
+});

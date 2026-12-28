@@ -4345,7 +4345,10 @@
     "AccountsQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "choices": { "$ref": "common.json#/$defs/AccountId" } }
+      "properties": {
+        "choices": { "$ref": "common.json#/$defs/AccountId" },
+        "conversation": { "type": "string", "pattern": "^[CDG][A-Z0-9]{1,30}$", "maxLength": 31, "examples": ["C0TEAM"] }
+      }
     },
     "ConnectionStep": {
       "type": "object",
@@ -4574,6 +4577,7 @@
       "properties": {
         "accounts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionView" } },
         "services": { "type": "array", "items": { "$ref": "#/$defs/ServiceView" } },
+        "choicesIncomplete": { "type": "boolean" },
         "choices": { "type": "array", "items": { "$ref": "#/$defs/ConnectionChoice" } }
       }
     },

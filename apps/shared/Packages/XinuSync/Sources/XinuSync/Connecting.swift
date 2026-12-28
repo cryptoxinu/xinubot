@@ -9,8 +9,17 @@ extension Workspace {
   }
 
   /// The same with what can be chosen of one account, such as its conversations. The service itself is asked for them.
-  public func connections(choicesOf id: AccountId) async throws -> AccountsAnswer {
-    try await accounts("/accounts?choices=\(id)")
+  public func connections(choicesOf id: AccountId, conversation: String? = nil) async throws
+    -> AccountsAnswer
+  {
+    var path = "/accounts?choices=\(id)"
+    if let conversation {
+      guard conversation.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil else {
+        throw DaemonError.unreadable
+      }
+      path += "&conversation=\(conversation)"
+    }
+    return try await accounts(path)
   }
 
   private func accounts(_ path: String) async throws -> AccountsAnswer {

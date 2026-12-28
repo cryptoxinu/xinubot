@@ -14,6 +14,7 @@ export const SLACK_LASTS_DAYS = 30;
 /** Slack puts the rights of a person under a name of its own, and that person's tokens into an object of theirs. */
 export const slackRequest = (scopes: string[]): OAuthRequest => ({
   endpoints: { authorize: SLACK.authorize, token: SLACK.token },
+  loopbackHost: 'localhost',
   ...{ scopes, scopeParam: 'user_scope', tokensIn: 'authed_user', client: { kind: 'own_app' } },
 });
 
@@ -22,7 +23,7 @@ export const slackManifest = (scopes: readonly string[]): string =>
   JSON.stringify({
     display_information: { name: 'Xinu Bot' },
     oauth_config: {
-      redirect_urls: LOOPBACK_PORTS.map((port) => `http://127.0.0.1:${port}`),
+      redirect_urls: LOOPBACK_PORTS.map((port) => `http://localhost:${port}`),
       scopes: { user: scopes },
       pkce_enabled: true,
     },

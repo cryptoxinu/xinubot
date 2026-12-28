@@ -23,6 +23,7 @@ import {
   move,
   putOff,
   retryBooking,
+  retryOf,
   saveState,
   splitOff,
   stateAccount,
@@ -91,15 +92,21 @@ export class Outcomes {
     this.#versions = o.versions;
   }
 
+  /** The deferred keys wait by themselves even when the work on the others failed. */
+  #split(t: Tx, asked: Fired, later: readonly string[] = []): Fired {
+    const [key] = later;
+    if (key === undefined) return asked;
+    const all = splitOff(t, asked.all, later);
+    this.notKnown(t, { ...asked, all: withKey(t, asked.s, key) });
+    return { ...asked, all };
+  }
+
   /** The code of a firing has answered. A run that is wanted is given by its id. */
   found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
-    const { later = [] } = found;
-    const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
+    const given = this.#split(t, asked, found.later);
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
-    // They wait by themselves now, and not longer than any other.
-    if (later.length > 0) this.notKnown(t, { ...asked, all: withKey(t, asked.s, later[0] ?? '') });
     if (found.is === 'gone') {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
       return null;
@@ -134,12 +141,16 @@ export class Outcomes {
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
-      const still = atDelivery(t, f);
+      // A static report cannot drop just the part about a lost input. A rebuilt card can.
+      // Booking retries have their own key, separate from the firings checked at delivery.
+      const inputs = cards.length > 0 && retryOf(o) === undefined ? found.worked : undefined;
+      const still = atDelivery(t, f, inputs);
       if (still.unknown === true) {
         this.#keptBack(t, f);
         return null;
       }
-      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
+      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -240,7 +251,8 @@ export class Outcomes {
   }
 
   /** Its code failed. One that has money for it hands this firing to a model, once a day (rule 56). */
-  failed(t: Tx, f: Fired, reason: string): string | null {
+  failed(t: Tx, asked: Fired, reason: string, later?: readonly string[]): string | null {
+    const f = this.#split(t, asked, later);
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;
@@ -528,7 +540,8 @@ const unansweredCard = (t: Tx, f: Fired, state: RunState | null): EngineContent 
   asText(
     `“${f.a.name}” has nothing to say about what started it: ${(state === null ? undefined : WHY_NOT[state]) ?? 'the model could not finish'}.${namesIn(t, f, '\n\nLook for yourself: ')}`,
   );
-const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
+const atDelivery = (t: Tx, { s, a, all }: Fired, inputs?: readonly string[]) =>
+  recheck(t, s, a, inputs ?? triggerKeys(t, a, all), 'delivery');
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),
