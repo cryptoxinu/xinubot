@@ -8,7 +8,7 @@ const OF_A = `${SHARED} + '/../A/`;
 
 /**
  * Faults that two installations could have with each other. Each is put into the source of a daemon under test on its
- * way into the runtime, and `planted.test.ts` proves that the suite finds it. None is ever in a file of the product.
+ * way into the runtime, and `planted-*.test.ts` prove that the suite finds it. None is ever in a file of the product.
  */
 export const PLANTS = {
   /** A device that this daemon does not know is taken for one that it does. */
