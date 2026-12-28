@@ -35,8 +35,9 @@ function copies(d: WholeDaemon, account: string, text: string, now = Date.now())
 }
 
 test('x.restored_series: another restore keeps the whole draft and each post once', async (t) => {
-  const { d, account, draft } = await xDesk(t);
-  const s = await draft(SERIES);
+  const x = await xDesk(t);
+  const { d, account } = x;
+  const s = await x.draft(SERIES);
   d.store.tx(endDrafts);
   d.store.tx(endDrafts);
   assert.deepEqual(copies(d, account, OTHER), []);
@@ -106,7 +107,10 @@ test('x.restored_series: after a backup, publication and restore, a new request 
   await signInX(d, x, sam, account, { use: 'read_write' });
   const path = `/accounts/${account}/x-looked`;
   const seen = (await phone.change('POST', path, {})) as unknown as XLookedAnswer;
-  assert.deepEqual(seen.drafts.map((one) => one.draftId), [s.draftId]);
+  assert.deepEqual(
+    seen.drafts.map((one) => one.draftId),
+    [s.draftId],
+  );
   const right = { epoch: seen.epoch, there: [s.draftId] };
   const said = (await phone.change('POST', path, { right })) as unknown as XLookedAnswer;
   assert.equal(said.looked, true);
@@ -116,10 +120,20 @@ test('x.restored_series: after a backup, publication and restore, a new request 
     writing = text;
     asked = false;
     const thread = await d.thread();
-    await d.ask(thread, 'Draft a new post for X.');
+    await d.ask(thread, 'Write this for X.');
     const [row] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
-    const card = JSON.parse(String(row?.['body'])) as DraftCard;
+    if (row === undefined) {
+      const runs = d.rows('SELECT state, state_reason, needs FROM runs WHERE thread_id = ?', thread);
+      const steps = d.rows(
+        'SELECT kind, tool, status FROM steps WHERE run_id IN (SELECT id FROM runs WHERE thread_id = ?)',
+        thread,
+      );
+      assert.fail(JSON.stringify({ runs, steps, requests: d.script.seen.length }));
+    }
+    const card = JSON.parse(String(row['body'])) as DraftCard;
     assert.equal(card.text, text);
+    const ids = d.rows('SELECT DISTINCT intent_id FROM drafts WHERE id IN (?, ?)', s.draftId, card.draftId);
+    assert.equal(ids.length, 2);
     const body = { rev: card.rev, text, target: card.target as unknown as JsonObject };
     return (await phone.change('POST', `/drafts/${card.draftId}/prepare`, body)) as unknown as PrepareAnswer;
   };
