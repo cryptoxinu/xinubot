@@ -80,7 +80,8 @@ export function sentence(parts: readonly Said[]): string {
   // A door that nobody knows about stands alone: no lamp and no temperature matters beside it.
   const isAlone = worries[0]?.is === 'unsure' || worries[0]?.is === 'blank';
   if (!isAlone) said.push(...countOf(parts));
-  const onItsWay = asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked })];
+  const onItsWay =
+    asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked, name: name(asked) })];
   for (const w of worries) {
     // What is on its way is said as that, in the place of what it is until then.
     const own = w.parts.filter((p) => p !== asked);
@@ -123,9 +124,7 @@ function wordsOf({ is, parts }: Worry, all: readonly Said[], silent: readonly Sa
 const areOf = (parts: readonly Said[]): string => (parts.length === 1 ? 'is' : 'are');
 /** "The front door and the back door". A name that a device gave itself is its own word, and stands in quotation marks. */
 function named(parts: readonly Said[]): string {
-  const names = parts.map(({ name, nameBy, kind }) =>
-    nameBy === 'device' ? `“${outsideName(name)}”` : thing(name, kind),
-  );
+  const names = parts.map((p) => (p.nameBy === 'device' ? name(p) : thing(p.name, p.kind)));
   const [first = '', ...rest] = names.slice(0, NAMED);
   const more = parts.length - NAMED;
   return listed([
