@@ -69,11 +69,11 @@ export class OpenApp {
     });
   }
 
-  carry(heldId: string, asks: string): Promise<JsonObject> {
+  /** "It was me", over the words as the owner read them. */
+  mine(id: string, asks: string): Promise<JsonObject> {
     const op = randomUUID();
-    return this.device.call('POST', `/lock/held/${heldId}/carry`, {
-      clientOpId: op,
-      session: this.proof(op, heldId, asks),
+    return this.device.call('POST', `/lock/requests/${id}`, {
+      ...{ clientOpId: op, isMine: true, session: this.proof(op, id, asks) },
     });
   }
 

@@ -118,6 +118,16 @@ export interface OwnOrder {
   /** Of a payment: the owner's words with the sum, and whether it is the most that it may be. */
   sum?: string;
   isMost?: boolean;
+  /** Of an install: the owner's words for each package. A version or manager that they did not name is empty. */
+  packages?: { name: string; version: string; manager: string }[];
+  /** Of what goes to a place and to nobody by name: the names of the places that the owner's words can mean. */
+  places?: string[];
+  /** Their newest words only agree to what the bot had said right before, so the people whom that names count. */
+  isAgreed?: true;
+  /** The order itself is for several such acts: "write to each of them". */
+  isSet?: true;
+  /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
+  figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
 }
@@ -131,6 +141,12 @@ export interface KeptUse {
   isOnly: boolean;
   /** It is filled in there and nobody is shown or handed the secret. */
   isFilled: boolean;
+}
+
+/** Where something goes that has no person, and the other places of its kind, by the names that the owner uses. */
+export interface Place {
+  name: string;
+  others: string[];
 }
 
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
@@ -165,6 +181,7 @@ export interface StoredFacts extends EffectFacts {
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
   /** The entries of `privateSources` that belong to the destination. */
@@ -181,8 +198,14 @@ export interface StoredFacts extends EffectFacts {
   own?: OwnOrder;
   kept?: KeptUse;
   pays?: Payment;
-  /** The whole names of what it installs, where code knows all of them. */
-  installs?: string[];
+  /** The packages that it is told to install, where code knows all of them. What those bring along belongs to them. */
+  installs?: Installed[];
+  /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
+  sites?: Place;
+  /** Of an act that tells another bot something private: which one, and only the sentences that tell it. */
+  tells?: { bot: string; what: string };
+  /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
+  figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
@@ -242,14 +265,27 @@ export interface Decision {
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
   own?: OwnOrder;
-  /** Two people whom the owner knows fit what they said. They are asked which one in the chat, and on no card. */
-  which?: Which;
+  /**
+   * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
+   * closed (`asker`). They are asked which one in the chat, and on no card.
+   */
+  which?: Which | 'asker';
 }
 
-/** The owner's words for somebody, and everybody whom they can mean. */
+/** A package as its registry calls it, and not by the name that an alias or a list of the project gives it. */
+export interface Installed {
+  /** `npm`, `pip`. */
+  manager: string;
+  name: string;
+  /** The one that would come. */
+  version: string;
+}
+
+/** The owner's words for somebody, and everybody whom they can mean. `places`: it is about where, and not about whom. */
 export interface Which {
   said: string;
   people: { name: string; handles: string[] }[];
+  places?: string[];
 }
 /**
  * Whether the owner has ordered an act in their own proved words (R-708).
@@ -257,7 +293,10 @@ export interface Which {
  * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
  */
 export type OrderAnswer =
-  { answer: 'ordered'; message: string } | { answer: 'not'; which?: Which } | { answer: 'nobody could say' };
+  /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
+  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'not'; which?: Which }
+  | { answer: 'nobody could say' };
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
 export interface OwnerOrder {
   /**
@@ -353,6 +392,9 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.kept === undefined ? {} : { kept: p.kept }),
     ...(p.pays === undefined ? {} : { pays: p.pays }),
     ...(p.installs === undefined ? {} : { installs: p.installs }),
+    ...(p.sites === undefined ? {} : { sites: p.sites }),
+    ...(p.tells === undefined ? {} : { tells: p.tells }),
+    ...(p.figures === undefined ? {} : { figures: p.figures }),
   };
 }
 

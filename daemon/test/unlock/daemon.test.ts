@@ -31,7 +31,16 @@ function model(seen: Seen): Turn {
   }
   const id = /id: (\S+) \(new\)/.exec(textOf(seen))?.[1];
   if (id === undefined || !textOf(seen).includes('<act>')) return says('{}');
-  return says(JSON.stringify({ ordered: true, message: id, act: 'Write', receivers: [], time: 'now' }));
+  return says(
+    JSON.stringify({
+      ordered: 'yes',
+      time: 'now',
+      is_set: false,
+      message: id,
+      receivers: [],
+      agrees_to_bot: false,
+    }),
+  );
 }
 const ORDER = 'Write me three lines each evening at nine.';
 
@@ -60,26 +69,27 @@ test('unlock.daemon: an order in the open app is done without a sheet', async (t
   assert.match(String(a?.['decision']), /order\.session/);
 });
 
-test('unlock.daemon: the same order with the app closed waits, and one yes in the open app carries it out', async (t) => {
+test('unlock.daemon: with the app closed the same order waits on a sheet, and “It was me” with one yes has it done', async (t) => {
   const { d, app, routines } = await lab(t);
   await app.open();
   await app.end();
   const thread = await d.thread();
-  const { runId } = await d.phone.send(thread, ORDER);
-  await d.settled(runId as string);
+  const { runId, threadId } = await d.phone.send(thread, ORDER, { way: 'siri' });
+  assert.equal(threadId, undefined, 'nothing is at work there, so it stays in its talk');
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(), []);
-  assert.equal(asked(d), 0, 'and it is no sheet that whoever holds the phone could sign');
-  const { held } = (await d.phone.call('GET', '/lock/held')) as { held: JsonObject[] };
-  assert.deepEqual(
-    held.map((h) => h['asks']),
-    [ORDER],
-  );
+  const waiting = async (): Promise<JsonObject[]> =>
+    (await d.phone.call('GET', '/lock/requests'))['requests'] as JsonObject[];
+  const [one, ...more] = await waiting();
+  assert.equal(more.length, 0);
+  assert.deepEqual([one?.['asks'], one?.['way'], (one?.['actions'] as string[]).length], [ORDER, 'siri', 1]);
   const again = new OpenApp(d.phone, () => d.host.clock.now());
   await again.open();
-  const carried = await again.carry(held[0]?.['id'] as string, ORDER);
-  const [run] = d.rows('SELECT run_id FROM messages WHERE id = ?', carried['messageId'] as string);
-  assert.equal(await d.settled(String(run?.['run_id'])), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(await again.mine(one?.['id'] as string, ORDER), { threadId: thread });
+  await d.approve();
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual(routines(), ['page']);
+  assert.deepEqual(await waiting(), []);
 });
 
 test('unlock.daemon: with “Pause these too” nothing goes out alone while no app is open', async (t) => {

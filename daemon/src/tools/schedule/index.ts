@@ -453,7 +453,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       slug = s.slug;
       target = { slug, version: sheet.ref.version, digest: sheet.ref.digest, waiting: isWaiting };
       shown = sheet.text;
-      made = sheet.automation as unknown as Automation;
+      made = sheet.automation;
     } else {
       const { a, asked, from, recheck } = await planOf(op, args, ctx);
       const text = read((r) => {

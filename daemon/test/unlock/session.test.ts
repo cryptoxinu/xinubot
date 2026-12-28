@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { triesModule } from '../../src/tries/module.ts';
 import { unlockModule } from '../../src/unlock/module.ts';
 import { OpenApp, isMine, typed } from '../support/open-app.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -18,7 +19,7 @@ interface Lab extends Paired {
   proof: () => unknown;
 }
 async function lab(t: TestContext): Promise<Lab> {
-  const p = await paired(t, { modules: [unlockModule()] });
+  const p = await paired(t, { modules: [triesModule(), unlockModule()] });
   return {
     ...p,
     thread: p.g.thread(),
@@ -55,11 +56,10 @@ test('unlock.session: it ends when the app closes, and what was on its way still
   await a.say(thread, 'sent as the phone went dark');
   assert.equal(proof(), `session:${a.id}`);
   await g.clock.advance(2 * MINUTE);
-  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored and nothing is held.
+  // The app has the owner in front of it, so it hears that a look is missing. Nothing is stored.
   const before = g.rows('SELECT id FROM messages').length;
   await assert.rejects(a.say(thread, 'much later'), OVER);
   assert.equal(g.rows('SELECT id FROM messages').length, before);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
   assert.deepEqual(await a.device.change('POST', '/lock/used', { sessionId: a.id }), { open: false });
 });
 
@@ -105,6 +105,8 @@ test('unlock.session: it outlives a restart of the daemon, and no restore', asyn
     g.host.store.readTx((r) => g.host.port('ownerSessions').anyOpen(r)),
     false,
   );
+  // As after the first answer of a daemon that was restored, which names its new epoch.
+  a.device.epoch = 2;
   // One look, and the order that was refused goes out as it stands.
   const op = randomUUID();
   const words = typed('after the restore');
@@ -138,7 +140,6 @@ test('unlock.session: at minute sixteen one look in the open app is enough, and 
   await send(b);
   assert.equal(proof(), `session:${b.id}`);
   assert.equal(g.rows("SELECT id FROM messages WHERE role = 'owner'").length, 1);
-  assert.equal(g.rows('SELECT id FROM held_requests').length, 0);
 });
 
 test('unlock.session: a copied session, a replayed proof and changed words do nothing', async (t) => {

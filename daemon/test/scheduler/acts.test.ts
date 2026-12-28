@@ -147,10 +147,10 @@ test('acts.account: the bot names the account as the owner does, or not at all w
     x
       .prepare(
         `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-         SELECT 'acc_SECOND', space, kind, 'second', state, paused, binding, generation, rev, config, created_at
+         SELECT 'acc_00000000000000000000SECOND', space, kind, 'second', state, paused, binding, generation, rev, config, created_at
          FROM accounts WHERE id = ?`,
       )
       .run([b.mail]),
   );
-  assert.throws(() => found(SEND), /name one of these: .*second \(acc_SECOND\)/);
+  assert.throws(() => found(SEND), /name one of these: .*second \(acc_0+SECOND\)/);
 });

@@ -1,14 +1,10 @@
 import type {
-  AttemptsAnswer,
-  BlockRequest,
-  CarryAnswer,
-  CarryRequest,
+  ClosedAnswerRequest,
   ClosedRequests,
   FaceFailedRequest,
   JsonObject,
   LetBackRequest,
   LockAnswer,
-  Operation,
   OwnerBody,
   PinAnswer,
   PinRequest,
@@ -29,10 +25,9 @@ import type { CallContext } from '../ports.ts';
 import type { RouteId } from '@xinu/proto';
 import { type RouteHandler, type RouteInput, mount as mountRoute } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import type { Attempts } from './attempts.ts';
-import type { Held } from './held.ts';
 import type { Hashed, Pin, Tried } from './pin.ts';
 import { endPaused } from './paused.ts';
+import type { Requests } from './requests.ts';
 import { type OpenedBy, type Sessions, isPoint } from './sessions.ts';
 import { LOCK } from './open.ts';
 import { GOES_ON, HARMLESS, RINGS, isLockOn, lockSettings, setLock } from './settings.ts';
@@ -41,8 +36,7 @@ export interface LockParts {
   host: () => Host;
   sessions: Sessions;
   pin: Pin;
-  attempts: Attempts;
-  held: Held;
+  requests: Requests;
 }
 
 const nameOf = (r: Reader, id: string): string =>
@@ -85,7 +79,7 @@ function mount<Q extends RouteInput, R>(route: RouteId, r: RouteHandler<Q, R>): 
 /** The lock of the owner's apps: sessions, the PIN, what waits, and who tried (R-703, R-704). */
 export function mountLock(p: LockParts): void {
   const h = p.host;
-  const { sessions, pin, attempts, held } = p;
+  const { sessions, pin, requests } = p;
   const ok: { status: number; response: JsonObject } = { status: 200, response: {} };
   const noted = (t: Tx, body: JsonObject): void => {
     h().port('audit').append(t, { kind: 'policy', body });
@@ -102,13 +96,15 @@ export function mountLock(p: LockParts): void {
     ) {
       const isLocked = said.state === 'locked';
       if (isLocked) sessions.endAll(t, deviceId, 'locked');
-      attempts.note(t, {
-        ...{ kind: 'wrong_pin', way: 'app', who: nameOf(t, deviceId), deviceId },
-        done: isLocked
-          ? 'That device is locked now. Your other device or your recovery key opens it.'
-          : 'The app stayed closed.',
-        ...(isLocked ? { isUrgent: true } : {}),
-      });
+      h()
+        .optional('ownerAttempts')
+        ?.note(t, {
+          ...{ kind: 'wrong_pin', way: 'app', who: nameOf(t, deviceId), deviceId },
+          done: isLocked
+            ? 'That device is locked now. Your other device or your recovery key opens it.'
+            : 'The app stayed closed.',
+          ...(isLocked ? { isUrgent: true } : {}),
+        });
     }
     return said;
   }
@@ -311,46 +307,41 @@ export function mountLock(p: LockParts): void {
   });
 
   mount<RouteInput<FaceFailedRequest>, JsonObject>('POST /lock/face-failed', {
-    handle(t, { body: { heldId } }, { deviceId }) {
-      attempts.note(t, {
-        ...{ kind: 'face_failed', way: heldId === undefined ? 'app' : 'notice', deviceId },
-        who: nameOf(t, deviceId),
-        done: heldId === undefined ? 'The app stayed closed.' : 'The request was not carried out.',
-      });
+    handle(t, { body: { requestId } }, { deviceId }) {
+      h()
+        .optional('ownerAttempts')
+        ?.note(t, {
+          ...{ kind: 'face_failed', way: requestId === undefined ? 'app' : 'notice', deviceId },
+          who: nameOf(t, deviceId),
+          done: requestId === undefined ? 'The app stayed closed.' : 'The request was not carried out.',
+        });
       return ok;
     },
   });
 
-  mount<RouteInput, ClosedRequests>('GET /lock/held', {
-    handle: (t, _, { deviceId }) => ({ status: 200, response: { held: held.list(t, deviceId) } }),
+  mount<RouteInput, ClosedRequests>('GET /lock/requests', {
+    handle: (t, _, { deviceId }) => ({ status: 200, response: { requests: requests.list(t, deviceId) } }),
   });
-  mount<RouteInput<CarryRequest>, CarryAnswer>('POST /lock/held/{id}/carry', {
-    handle(t, { params, body }, { deviceId }) {
-      const { clientOpId: op, session } = body;
-      const { threadId, messageId } = held.carry(t, { id: params['id'] ?? '', deviceId, op, session });
-      ownerActed(t, deviceId, h().clock.now());
-      return { status: 200, response: { threadId, messageId } };
+  mount<RouteInput<ClosedAnswerRequest>, { threadId: string; isNew: boolean; ended: string[] }>(
+    'POST /lock/requests/{id}',
+    {
+      handle(t, { params, body }, { deviceId }) {
+        const { clientOpId: op, isMine, session } = body;
+        const id = params['id'] ?? '';
+        if (!isMine) return { status: 200, response: { ...requests.notMe(t, id, deviceId), isNew: false } };
+        if (session === undefined)
+          throw new XinuError('needs_approval', 'Open the app with your face or finger first', {
+            reason: 'app_closed',
+          });
+        ownerActed(t, deviceId, h().clock.now());
+        return { status: 200, response: { ...requests.mine(t, { id, deviceId, op, session }), ended: [] } };
+      },
+      after({ threadId, isNew, ended }, { deviceId }) {
+        const engine = h().port('engine');
+        for (const run of ended) if (engine.underWay(run)) engine.cancel(run, deviceId);
+        if (isNew) engine.notify(threadId);
+      },
+      present: (_, { threadId }) => ({ threadId }),
     },
-    after(r) {
-      h().port('engine').notify(r.threadId);
-    },
-  });
-  mount<RouteInput<Operation>, JsonObject>('POST /lock/held/{id}/not-me', {
-    handle(t, { params }, { deviceId }) {
-      held.notMe(t, params['id'] ?? '', deviceId);
-      return ok;
-    },
-  });
-
-  mount<RouteInput, AttemptsAnswer>('GET /lock/attempts', {
-    handle: (t) => ({ status: 200, response: { attempts: attempts.list(t) } }),
-  });
-  mount<RouteInput<BlockRequest>, JsonObject>('POST /lock/attempts/{id}/block', {
-    handle(t, { params, body: { blocked } }, { deviceId }) {
-      const id = params['id'] ?? '';
-      attempts.block(t, id, blocked);
-      noted(t, { lock: blocked ? 'blocked' : 'unblocked', try: id, deviceId });
-      return ok;
-    },
-  });
+  );
 }

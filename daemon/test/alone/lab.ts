@@ -30,6 +30,8 @@ export interface Alone {
   heard(): Promise<PushBody[]>;
   /** Lets a Mac of the owner in, whose lid is closed then. Opens it again, and says what it has been shown since. */
   mac(): Promise<() => Promise<() => PushBody[]>>;
+  /** The next time of this routine comes. Gives how many times there were before it. */
+  due(slug: string): Promise<number>;
   /** The next time of this routine comes, and its work is over. Gives its state. */
   comes(slug: string): Promise<string>;
   /** Until so many firings of it were begun and are over. The time goes on slowly meanwhile. */
@@ -92,11 +94,24 @@ export async function alone(
       if (now.every((s) => s !== 'running')) await d.waited(5000);
     }
   };
+  const due = async (slug: string): Promise<number> => {
+    const [a] = d.rows('SELECT next_due_at AS at FROM automations WHERE slug = ?', slug);
+    const at = a?.['at'];
+    if (typeof at !== 'number') assert.fail(`${slug} has no next time: ${why()}`);
+    const before = d.rows(
+      "SELECT 1 FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced')",
+      slug,
+    );
+    await d.waited(at - d.host.clock.now() - MINUTE);
+    await d.waited(MINUTE + 1000);
+    return before.length;
+  };
   const why = (): string =>
     JSON.stringify([
       d.rows('SELECT id, state, state_reason, needs, wait_ref, leg, link, automation FROM runs'),
       d.rows('SELECT id, state, reason, trigger_key FROM occurrences'),
       d.rows("SELECT kind, state, json_extract(body, '$.text') AS text FROM cards"),
+      d.rows('SELECT state, context FROM drafts'),
       d.lines.filter((l) => /"level":"(error|warn)"/.test(l)).slice(-8),
     ]);
   return {
@@ -123,17 +138,10 @@ export async function alone(
         return () => shows().slice(before);
       };
     },
+    due,
     async comes(slug) {
-      const [a] = d.rows('SELECT next_due_at AS at FROM automations WHERE slug = ?', slug);
-      const at = a?.['at'];
-      if (typeof at !== 'number') assert.fail(`${slug} has no next time: ${why()}`);
-      const before = d.rows(
-        "SELECT 1 FROM occurrences WHERE automation = ? AND state NOT IN ('skipped', 'coalesced')",
-        slug,
-      );
-      await d.waited(at - d.host.clock.now() - MINUTE);
-      await d.waited(MINUTE + 1000);
-      return (await over(slug, before.length + 1)).at(-1) ?? '';
+      const before = await due(slug);
+      return (await over(slug, before + 1)).at(-1) ?? '';
     },
     async restarts(later) {
       const off = d.host.clock.now() - Date.now() + later;

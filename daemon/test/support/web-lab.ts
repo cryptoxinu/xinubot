@@ -4,6 +4,7 @@ import { XinuError } from '../../src/errors.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import type { ModelControl } from '../../src/models/types.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { webModule } from '../../src/web/module.ts';
 import { type CoreTools, coreTools, said } from './core-tools.ts';
 import type { Engine } from '../../src/engine/engine.ts';
@@ -36,12 +37,14 @@ export async function webLab(
     wire?: (h: Host) => void;
     /** More modules on the same internet. */
     more?: (root: string, web: FixtureWeb) => DaemonModule[];
+    readOwner?: ReadOwner;
   } = {},
 ): Promise<WebLab> {
   const web = await startFixtureWeb(t);
   const keys = new Map<string, string>();
   const native = new Set<string>();
   const x = (await coreTools(t, {
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     wire(h) {
       const store = () => h.store;
       h.provide('prices', new PriceBook(store, h.clock));

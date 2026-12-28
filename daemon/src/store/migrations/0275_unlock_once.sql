@@ -33,26 +33,6 @@ CREATE TABLE owner_pin (
   created_at INTEGER NOT NULL
 ) STRICT;
 
--- What was asked while the app was closed. The words go when the request is decided or its time is over.
-CREATE TABLE held_requests (
-  id TEXT PRIMARY KEY NOT NULL,
-  way TEXT NOT NULL,
-  who TEXT NOT NULL,
-  address TEXT,
-  device_id TEXT,
-  bot TEXT NOT NULL,
-  space TEXT NOT NULL,
-  thread_id TEXT,
-  source_message TEXT UNIQUE,
-  blocks TEXT NOT NULL CHECK (json_valid(blocks)),
-  state TEXT NOT NULL CHECK (state IN ('waiting', 'carried', 'not_me', 'over')),
-  until INTEGER NOT NULL,
-  decided_by TEXT,
-  decided_at INTEGER,
-  created_at INTEGER NOT NULL
-) STRICT;
-CREATE INDEX held_requests_waiting ON held_requests (until) WHERE state = 'waiting';
-
 -- The page "Who tried". Tries that are alike share a row.
 CREATE TABLE owner_attempts (
   id TEXT PRIMARY KEY NOT NULL,
@@ -62,7 +42,7 @@ CREATE TABLE owner_attempts (
   address TEXT,
   asked TEXT,
   device_id TEXT,
-  held_id TEXT,
+  message_id TEXT,
   done TEXT NOT NULL,
   count INTEGER NOT NULL CHECK (count > 0),
   at INTEGER NOT NULL,
@@ -96,6 +76,7 @@ CREATE TABLE blocked_ways (
   PRIMARY KEY (way, address)
 ) STRICT;
 
--- `session:<id>` or `held:<id>`: the owner proved that this order is theirs. `closed:<way>`: it came while the app was closed.
+-- `session:<id>`: the owner proved that this order is theirs. `closed:<way>`: it came while the app was closed. Then `held:<id>`:
+-- they said in that session that it was them; `denied:<way>`: that it was not.
 -- Nothing: it came from a device that has never opened a session.
 ALTER TABLE messages ADD COLUMN proof TEXT;

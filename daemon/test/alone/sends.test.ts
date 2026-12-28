@@ -9,6 +9,7 @@ import { lineIn } from '../support/fake-mail/arrived.ts';
 import type { FakeMail } from '../support/fake-mail/index.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import { allowMail, connectMail, mailWorld, mayConnect } from '../support/mail-daemon.ts';
 import { OpenApp } from '../support/open-app.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -19,7 +20,7 @@ import { type Alone, alone } from './lab.ts';
 
 const [DANA, KIM] = ['dana@firm.example', 'kim@other.example'];
 const ORDER = 'Every Friday mail Dana the report';
-const REPORT = 'The report of this week: all three lamps are sold.';
+const REPORT = 'The report of this week: every lamp is sold.';
 const ACTS = [{ tool: 'draft_message', operation: 'send', to: [DANA] }];
 
 interface Friday {
@@ -29,8 +30,8 @@ interface Friday {
   /** To whom the routine writes the next time. */
   writes: { to: string };
   /** What the last call gave back to the model of the talk. */
-  back(): string;
-  waiting(kind: 'draft' | 'approval'): unknown[];
+  back: () => string;
+  waiting: (kind: 'draft' | 'approval') => unknown[];
 }
 /** The owner says it in their open app, and the bot makes the routine with these acts. Then the app is gone. */
 async function friday(t: TestContext, acts?: JsonObject[]): Promise<Friday> {
@@ -99,6 +100,13 @@ const over = async (x: Alone): Promise<void> => {
   const state = await x.comes('friday');
   assert.ok(['done', 'nothing_to_do'].includes(state), `${state}: ${x.why()}`);
 };
+/** Its time comes, and what it wrote waits for the owner. */
+const waits = async (x: Alone): Promise<void> => {
+  await x.due('friday');
+  const isWaiting = (): boolean =>
+    x.d.rows("SELECT 1 FROM runs WHERE automation = 'friday' AND state = 'needs_owner'").length === 1;
+  await until('its draft waits', isWaiting, 60_000).catch(() => assert.fail(x.why()));
+};
 
 test('alone.sends: a routine ordered in the open app sends ten Fridays in a row with nobody there and nobody asked', async (t) => {
   const { x, mails, writes, waiting } = await friday(t, ACTS);
@@ -120,7 +128,7 @@ test('alone.sends: a routine ordered in the open app sends ten Fridays in a row 
 
   // Somebody whom the order did not name waits for the owner, and does not hold up the next Friday.
   writes.to = KIM;
-  await over(x);
+  await waits(x);
   assert.equal(mails.taken.length, 10);
   const [card, ...more] = waiting('draft') as { body: string }[];
   assert.deepEqual(more, []);
@@ -150,13 +158,13 @@ test('alone.sends_back: the right is shown with the routine, and the owner takes
   await app.state('friday', 'ask_first');
   assert.equal((await app.one('friday')).acts?.[0]?.asks, true);
   x.d.phone.close();
-  await over(x);
+  await waits(x);
   assert.deepEqual([mails.taken.length, waiting('draft').length], [0, 1], 'it asks again');
 });
 
 test('alone.sends_told: that a routine only drafts is said while the owner is there, and not first at its time', async (t) => {
   const { x, mails, waiting, back } = await friday(t);
   assert.match(back(), /It only drafts: each message waits for the owner to send it\./);
-  await over(x);
+  await waits(x);
   assert.deepEqual([mails.taken.length, waiting('draft').length], [0, 1]);
 });

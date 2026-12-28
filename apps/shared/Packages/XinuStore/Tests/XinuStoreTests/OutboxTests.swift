@@ -59,6 +59,27 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await second.nextToSend(at: 2)?.id == id)
   }
 
+  /// It is neither lost nor in the way of another talk, and later words of its own talk stay behind it.
+  @Test func whatNeedsTheOwnersFaceWaitsForIt() async throws {
+    let id = UUID()
+    let said = Mutation(
+      kind: .message, route: route, body: ["session": .string("over"), "blocks": .array([])],
+      threadId: thread)
+    try await store.enqueue(said, id: id, at: 0)
+    let first = try #require(try await store.nextToSend(at: 1))
+    try await store.waitForOwner(first.id)
+    let later = try await add(at: 2)
+    #expect(try await store.nextToSend(at: 3) == nil)
+    let waiting = try #require(try await store.outbox().first)
+    #expect(waiting.waitsForOwner && waiting.isOnItsWay)
+    #expect(waiting.mutation.body["session"] == nil)
+    try await store.ownerIsHere()
+    let again = try #require(try await store.nextToSend(at: 4))
+    #expect(again.id == first.id && !again.waitsForOwner)
+    try await store.settle(again.id, .accepted)
+    #expect(try await store.nextToSend(at: 5)?.id == later)
+  }
+
   @Test func whatIsTooOldExpires() async throws {
     let id = try await add()
     let decision = try await add(.decision, at: 48 * hour, expiresAt: 49 * hour)

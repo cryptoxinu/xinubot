@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { OpenApp } from '../support/open-app.ts';
@@ -14,14 +13,14 @@ test('alone.closed: an order outlives the session of the app, and a word from th
   const PARTS = 40;
   const WORD = 'Forget the parts and book a car instead';
   let done = 0;
-  let sent = false;
+  let beside = '';
   const desk = fakeTool('desk', {
     read: {
       async does() {
         // Whoever holds the phone says something to a job that is at work.
-        if (done === 5 && !sent) {
-          sent = true;
-          await x.d.phone.send(thread, WORD, { way: 'siri' });
+        if (done === 5 && beside === '') {
+          const { threadId } = await x.d.phone.send(thread, WORD, { way: 'siri' });
+          beside = String(threadId);
         }
         x.d.later(HOUR);
         return words(`Part ${++done} is read.`);
@@ -46,13 +45,13 @@ test('alone.closed: an order outlives the session of the app, and a word from th
   d.phone.close();
   const id = runId as string;
   await until('it is over', () => x.run(id).state === 'succeeded', 120_000).catch(() => assert.fail(x.why()));
-  assert.ok(sent && d.host.clock.now() - began > DAY);
+  assert.ok(d.host.clock.now() - began > DAY);
   assert.equal(desk.ran.length, PARTS);
   await x.hears((p) => p.body === 'All are read.');
-  const { held } = (await d.phone.call('GET', '/lock/held')) as { held: JsonObject[] };
-  assert.deepEqual(
-    held.map((h) => h['asks']),
-    [WORD],
-    'it waits for the owner beside the work',
-  );
+  assert.match(beside, /^thr_/, 'it was answered in a talk of its own');
+  assert.notEqual(beside, thread);
+  const of = (talk: string): unknown[] =>
+    d.rows('SELECT DISTINCT run_id FROM messages WHERE thread_id = ?', talk).map((r) => r['run_id']);
+  assert.deepEqual(of(thread), [id], 'the job read nothing but its order');
+  assert.ok(!of(beside).includes(id));
 });
