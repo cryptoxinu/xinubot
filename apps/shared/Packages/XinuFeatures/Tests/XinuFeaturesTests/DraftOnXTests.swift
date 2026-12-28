@@ -656,6 +656,12 @@ import XinuSync
       let post = try #require(first.range(of: "Hello"))
       let drafts = try #require(first.range(of: "Drafts to check"))
       #expect(recent.upperBound <= post.lowerBound && post.upperBound <= drafts.lowerBound)
+      #expect(first[..<recent.lowerBound].contains("X account @a"))
+      var rest = first[drafts.upperBound...]
+      for part in ["drf_1", "Revision 4", "drf_2", "Revision 5"] {
+        let match = try #require(rest.range(of: part))
+        rest = rest[match.upperBound...]
+      }
       #expect(first.contains("0 of 2 marked as posted"))
       #expect(first.contains("Confirm review"))
       #expect(first.contains("This lifts the restore pause for this account only."))
@@ -665,6 +671,24 @@ import XinuSync
       model.mark("drf_1")
       #expect(heard().contains("2 of 2 marked as posted"))
       #expect(host.sentNow.count == 1)
+    }
+
+    @Test func twoReviewsWithoutDraftsNameTheirOwnAccountsEvenAtTheSameHomePage() async throws {
+      let host = HarnessHost()
+      let answer = XLookedAnswer(
+        epoch: 2, looked: false, drafts: [], url: "https://x.com")
+      host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+      for (account, other) in [("acc_1", "acc_2"), ("acc_2", "acc_1")] {
+        let model = XLookModel(account: account, stage: Stage(host: host, catalog: catalog))
+        await model.load()
+        let words = Heard(XLookContent(model: model)).words.joined(separator: "\n")
+        let name = try #require(words.range(of: "X account \(account)"))
+        let confirm = try #require(words.range(of: "Confirm review"))
+        #expect(name.upperBound <= confirm.lowerBound)
+        #expect(!words.contains(other) && !words.contains("Drafts to check"))
+        #expect(host.sentNow.last?.route == "POST /accounts/\(account)/x-looked")
+      }
+      #expect(host.tries == 2)
     }
 
     @Test func theReviewIsForOneAccountEvenWithoutDrafts() async throws {
@@ -742,7 +766,12 @@ import XinuSync
       $0.body = .draft(draft)
     }
     await model.areRight()
-    #expect(model.there.isEmpty && model.problem != nil)
+    #expect(model.there.isEmpty && model.problem != nil && model.seen == nil)
+    await model.areRight()
+    let paused = try #require(await demo.daemon.cards.first { $0.id == card.id })
+    #expect(paused.state == .open && actions(paused.body).map(\.id).contains(DraftXLook.id))
+    await model.refresh()
+    #expect(model.there.isEmpty && model.problem == nil)
     #expect(model.seen?.drafts.first?.text == "Now on Saturday.")
     #expect(model.seen?.drafts.first?.rev == original.rev + 1)
     let waiting = await demo.daemon.cards.first { $0.id == card.id }
@@ -755,7 +784,69 @@ import XinuSync
     #expect(!actions(current.body).map(\.id).contains(DraftXLook.id))
   }
 
-  /// Another restore came in between, so nothing counts and the newest posts are read anew.
+  @Test func aConflictWaitsForTheOwnerBeforeReadingXAgain() async throws {
+    let host = HarnessHost()
+    let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+    try looking(host)
+    await model.load()
+    model.mark("drf_1")
+    host.refusal = DaemonError.refused(
+      ErrorBody(code: .conflict, message: "internal words", retryable: false))
+    await model.areRight()
+    host.refusal = nil
+    #expect(host.tries == 2, "One read and one refused confirmation")
+    #expect(model.seen == nil && model.there.isEmpty && model.problem != nil)
+    model.mark("drf_1")
+    await model.areRight()
+    host.link = .connecting
+    await model.load()
+    host.link = .live
+    await model.load()
+    #expect(host.tries == 2 && model.there.isEmpty)
+    #if os(macOS)
+      let words = Heard(XLookContent(model: model)).words.joined(separator: "\n")
+      #expect(words.contains("A draft changed."))
+      #expect(words.contains("X may charge for reading posts again."))
+      #expect(words.contains("Refresh posts and drafts"))
+      #expect(!words.contains("Confirm review") && !words.contains("drf_1"))
+    #endif
+    host.link = .noInternet
+    await model.refresh()
+    #expect(host.tries == 2)
+    host.link = .live
+    await model.refresh()
+    await model.load()
+    await model.refresh()
+    #expect(host.tries == 3 && host.sentNow.count == 2)
+    #expect(host.sentNow.last?.body["right"] == nil)
+    #expect(model.problem == nil && model.there.isEmpty && model.seen?.drafts.count == 2)
+    model.mark("drf_2")
+    try looking(host, true)
+    await model.areRight()
+    #expect(host.tries == 4 && model.seen?.looked == true)
+    #expect(
+      host.sentNow.last?.body["right"]
+        == .object([
+          "epoch": .integer(2), "there": .array([.string("drf_2")]), "revs": .array([.integer(5)]),
+        ]))
+  }
+
+  @Test func aCancelledReadDoesNotRepeatWhenTheLinkReturns() async throws {
+    let host = HarnessHost()
+    let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+    host.link = .connecting
+    await model.load()
+    #expect(host.tries == 0)
+    host.link = .live
+    host.failure = CancellationError()
+    await model.load()
+    host.failure = nil
+    try looking(host)
+    await model.load()
+    #expect(host.tries == 1 && model.seen == nil && model.problem != nil)
+  }
+
+  /// Another restore came in between, so nothing counts until the owner asks to read again.
   @Test func aLookAtOlderDataCountsForNothing() async throws {
     let host = HarnessHost()
     let stage = Stage(host: host, catalog: catalog)
@@ -769,6 +860,10 @@ import XinuSync
       ErrorBody(code: .staleEpoch, message: "internal words", retryable: false))
     await model.areRight()
     #expect(model.there.isEmpty && model.problem != nil && stage.surface == route)
+    host.refusal = nil
+    await model.load()
+    await model.areRight()
+    #expect(host.tries == 2 && model.seen == nil && stage.surface == route)
   }
 
   // MARK: Pictures

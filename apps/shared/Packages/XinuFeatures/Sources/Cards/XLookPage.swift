@@ -18,7 +18,7 @@ enum XLookSurface: Surface {
     -> some View
   {
     if let account = parameters["account"] {
-      XLookPage(model: XLookModel(account: account, stage: context.stage))
+      XLookPage(model: XLookModel(account: account, stage: context.stage)).id(account)
     }
   }
 }
@@ -27,6 +27,8 @@ enum XLookSurface: Surface {
 final class XLookModel {
   @ObservationIgnored let stage: Stage
   private let account: String
+  private var handle: String?
+  var accountName: String { handle ?? MarkedText.legible(account) }
   private(set) var seen: XLookedAnswer?
   private(set) var problem: String?
   private(set) var isBusy = false
@@ -35,20 +37,27 @@ final class XLookModel {
 
   init(account: String, stage: Stage) { (self.account, self.stage) = (account, stage) }
 
-  /// Reading the posts can cost money at X, so it is done once for the page and not at each change of the link.
+  /// Even a failed read may cost money. Only the first live link starts one by itself.
   func load() async {
-    guard seen == nil, stage.host.link.isLive else { return }
+    guard seen == nil, problem == nil, stage.host.link.isLive else { return }
+    await ask(nil)
+  }
+
+  func refresh() async {
+    guard seen == nil, problem != nil, !isBusy, stage.host.link.isLive else { return }
+    problem = nil
     await ask(nil)
   }
 
   func mark(_ draft: DraftId) {
-    guard !isBusy else { return }
+    guard !isBusy, let seen, !seen.looked, seen.drafts.contains(where: { $0.draftId == draft })
+    else { return }
     if there.remove(draft) == nil { there.insert(draft) }
   }
 
   /// The owner's one word. It names the state of the data that they looked at, so one restore more asks again.
   func areRight() async {
-    guard let seen, !seen.looked, !isBusy else { return }
+    guard let seen, !seen.looked, !isBusy, stage.host.link.isLive else { return }
     let marked = seen.drafts.filter { there.contains($0.draftId) }
     let revs = marked.compactMap(\.rev)
     guard marked.count == there.count, revs.count == marked.count else {
@@ -60,14 +69,7 @@ final class XLookModel {
     ]
     if !marked.isEmpty { right["revs"] = .array(revs.map { .integer(Int64($0)) }) }
     await ask(right)
-    if self.seen?.looked == true {
-      stage.surface = nil
-    } else if problem != nil {
-      let why = problem
-      (self.seen, there) = (nil, [])
-      await load()
-      problem = problem ?? why
-    }
+    if self.seen?.looked == true { stage.surface = nil }
   }
 
   func openX() async {
@@ -86,14 +88,22 @@ final class XLookModel {
           body: right.map { ["right": .object($0)] } ?? [:]))
       let answer = try? JSONDecoder().decode(
         XLookedAnswer.self, from: JSONEncoder().encode(said))
-      guard let answer else { throw DaemonError.unreadable }
+      guard let answer, right == nil || answer.looked else { throw DaemonError.unreadable }
+      // A bare X home page names nobody. The route still identifies the exact account.
+      let profile = answer.url.wholeMatch(of: #/https://x\.com/([A-Za-z0-9_]{1,30})/#)
+      handle = profile.map { "@\($0.1)" }
       (seen, problem) = (answer, nil)
+      return
     } catch is CancellationError {
+      problem = "The review was interrupted. Check the latest posts and drafts."
     } catch DaemonError.refused(let body) where body.code == .conflict {
       problem = "A draft changed. Check the latest drafts and mark any that are already on X."
+    } catch DaemonError.refused(let body) where body.code == .staleEpoch {
+      problem = "Your Mac was restored again. Check the latest posts and drafts."
     } catch {
       problem = Words.problem(error)
     }
+    (seen, there) = (nil, [])
   }
 }
 
@@ -116,6 +126,9 @@ struct XLookContent: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
+      Text(exactly: "X account \(model.accountName)")
+        .font(Letters.message.medium).fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("x_look.account")
       if let problem = model.problem { Banner(Text(verbatim: problem)) }
       if let seen = model.seen {
         if seen.looked {
@@ -123,7 +136,15 @@ struct XLookContent: View {
         } else {
           look(seen)
         }
-      } else if model.problem == nil {
+      } else if model.problem != nil {
+        Text("X may charge for reading posts again.")
+          .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+        Pill("Refresh posts and drafts", size: .large, id: "x_look.refresh") {
+          Task { await model.refresh() }
+        }
+        .accessibilityHint("X may charge for reading posts again.")
+        .disabled(model.isBusy || !model.stage.host.link.isLive)
+      } else {
         ComingRows("Reading your newest posts")
       }
     }
@@ -152,10 +173,14 @@ struct XLookContent: View {
         Text("Mark each draft that’s already on X so it won’t be posted again.").font(Letters.small)
           .foregroundStyle(Tint.text2)
         ForEach(seen.drafts, id: \.draftId) { draft in
+          let title = Text(MarkedText.attributed(draft.text)).exactly()
+          let revision = draft.rev.map { Text("Revision \($0)") }
           AnswerRow(
-            Text(MarkedText.attributed(draft.text)),
+            title, line: revision,
             isPicked: model.there.contains(draft.draftId), id: "x_look.draft.\(draft.draftId)"
           ) { model.mark(draft.draftId) }
+          .accessibilityLabel(revision.map { Text("\(title). \($0)") } ?? title)
+          .disabled(model.isBusy)
         }
         Text("\(model.there.count) of \(seen.drafts.count) marked as posted")
           .font(Letters.second).foregroundStyle(Tint.text2)
