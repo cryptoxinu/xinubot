@@ -35,7 +35,8 @@ test('slack.connect: reading is all that is asked for at first, and the owner se
   // The right to write comes with a second consent, for which this installation asks when the owner wants to post.
   const { url } = await x.open(account, { use: 'read_write' });
   const asked = new URL(url).searchParams.get('user_scope')?.split(',') ?? [];
-  const all = asked.length === 1 ? (asked[0] ?? '').split(' ') : asked;
+  assert.equal(new URL(new URL(url).searchParams.get('redirect_uri') ?? '').hostname, 'localhost');
+  const all = asked;
   assert.deepEqual(all.toSorted(), [...READ_SCOPES, ...WRITE_SCOPES].toSorted());
 
   // The same account as somebody else: what was signed for the first one holds no more.

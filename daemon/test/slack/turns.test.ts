@@ -124,12 +124,14 @@ test('digest.takes_turns: of 450 conversations each is read within a few digests
   const counts = (): number => ids.filter((id) => told.has(id)).length;
   let state: Json = null;
   for (let n = 0; n < 4 && counts() < ids.length; n += 1) {
+    x.there.say('D0DANA', DANA, `Morning ${n}`);
     const found = await look(state);
     const known: string[] = Object.keys(state === null ? {} : rangesOf(state));
     state = found.state ?? null;
-    if (found.wake)
-      for (const [id, times] of toldOf((await digestOf(x, found.state)).digest))
-        told.set(id, (told.get(id) ?? 0) + times);
+    assert.equal(found.wake, true);
+    const current = toldOf((await digestOf(x, found.state)).digest);
+    assert.equal(current.get('D0DANA'), 1, 'direct messages count every morning');
+    for (const [id, times] of current) if (id !== 'D0DANA') told.set(id, (told.get(id) ?? 0) + times);
     const ranges = rangesOf(state);
     assert.deepEqual(
       known.filter((id) => ranges[id] === undefined),

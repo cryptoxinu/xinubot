@@ -292,3 +292,55 @@ test('slack.list_limit: a trigger names an id outside the list and records the c
   await wide.look();
   assert.equal((wide.state as JsonObject)['incomplete'], true);
 });
+
+test('slack.joined: joining and reopening do not replay a backlog, a new direct message still fires', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.there.room('C0LATE', 'new', [OWNER, DANA]);
+  x.there.say('C0LATE', DANA, 'Before joining');
+  x.there.room('D0KIM', '', [OWNER, KIM]);
+  const one = x.there.say('D0KIM', KIM, 'Hello');
+  assert.deepEqual(await w.look(), [`slack:${account}:D0KIM:${one.ts}`]);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.there.say('C0TEAM', DANA, 'While closed');
+  await x.clock.advance(1000);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(1000);
+  const next = x.there.say('C0TEAM', DANA, 'After reopening');
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.limited: one refusal leaves other work intact, reports the room and keeps its place', async (t) => {
+  const { x, account, w } = await ready(t);
+  x.thread();
+  const missed = x.there.say('C0TEAM', DANA, 'Wait for me');
+  const ok = x.there.say('D0DANA', DANA, 'Now');
+  x.there.before = (method) => {
+    if (method === 'conversations.history' && x.there.asked.at(-1)?.args['channel'] === 'C0TEAM')
+      x.there.refuse({ error: 'channel_is_limited_access' });
+  };
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${ok.ts}`]);
+  assert.deepEqual(await w.look(), []);
+  assert.equal(noticesOf(x).length, 1);
+  assert.match(noticesOf(x)[0] ?? '', /team/);
+  x.there.mends();
+  assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${missed.ts}`]);
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.names: a busy directory never blocks reading and the next look fills the missing names', async (t) => {
+  const { x, account, w } = await ready(t);
+  for (let n = 0; n < 150; n += 1) {
+    const id = `U9${n}`;
+    x.there.add({ id, name: `Person ${n}` });
+    x.there.room(`D9${n}`, '', [OWNER, id]);
+  }
+  const list = async () => x.soon(x.slackPort.connector.channels(x.account(account), '', 200));
+  const first = await list();
+  assert.equal(first.length, 153);
+  assert.ok(first.some((of) => of.name === of.id));
+  const m = x.there.say('D0DANA', DANA, 'Hello');
+  assert.deepEqual(await w.look(), [`slack:${account}:D0DANA:${m.ts}`]);
+  assert.ok((await list()).every((of) => of.name !== of.id));
+  assert.equal(x.there.asked.filter((a) => a.method === 'users.info' && a.args['user'] === 'U90').length, 1);
+});

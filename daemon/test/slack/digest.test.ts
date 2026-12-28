@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DigestCard, Json, JsonObject } from '@xinu/proto';
+import { setAccess } from '../../src/connectors/slack/access.ts';
+import { changeRow } from '../../src/connections/rows.ts';
 import { threadOfRef } from '../../src/connectors/slack/digest.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { type SlackTest, putDigestAutomation, runWith, slackStart, unread } from '../support/slack-start.ts';
@@ -132,7 +134,7 @@ test('digest.gaps: a conversation that could not be read stays a gap, and is tol
     ranges: Record<string, { gaps: JsonObject[] }>;
     unreadable: string[];
   };
-  assert.deepEqual([ranges['C0TEAM']?.gaps.length, unreadable], [1, ['team']]);
+  assert.deepEqual([ranges['C0TEAM']?.gaps.length, unreadable], [1, ['C0TEAM']]);
 
   // The card says so by code, whatever the model writes, and promises nothing with such a title.
   const run = runWith(x, partly.state);
@@ -260,4 +262,63 @@ test('digest.list_limit: a short list has no invented count and a named conversa
   const card = await x.soon(x.slackPort.unread.checked(runWith(x, wide.state), cardOf([])));
   assert.match(card?.items.at(-1)?.summary ?? '', /2,000/);
   assert.equal((wide.state as JsonObject)['skipped'], 1999);
+});
+
+test('digest.between_pages: messages arriving between two history pages are told once on the next look', async (t) => {
+  const { x, account } = await ready(t);
+  const now = x.clock.now();
+  const root = x.there.say('C0TEAM', DANA, 'Question', { at: now - 2 * DAY });
+  for (let n = 0; n < 201; n += 1) x.there.say('C0TEAM', OWNER, 'Earlier', { at: now - HOUR + n });
+  x.there.before = (method) => {
+    const args = x.there.asked.at(-1)?.args;
+    if (method === 'conversations.history' && args?.['channel'] === 'C0TEAM' && args['cursor']) {
+      x.there.mends();
+      x.there.say('C0TEAM', DANA, 'New mention', { at: now + 1000 });
+      x.there.say('C0TEAM', KIM, 'New reply', { at: now + 2000, thread: root.ts });
+    }
+  };
+  const first = await unread(x, account);
+  assert.equal(first.wake, false);
+  await x.clock.advance(MINUTE);
+  const next = await unread(x, account, first.state ?? null);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), ['New mention', 'New reply']);
+  assert.equal((await unread(x, account, next.state ?? null)).wake, false);
+});
+
+test('digest.joined: only a new direct message counts before discovery and closed time stays closed', async (t) => {
+  const { x, account } = await ready(t);
+  const before = await unread(x, account);
+  await x.clock.advance(MINUTE);
+  x.there.room('C0LATE', 'new', [OWNER, DANA]);
+  x.there.say('C0LATE', DANA, 'Before joining');
+  x.there.room('D0KIM', '', [OWNER, KIM]);
+  x.there.say('D0KIM', KIM, 'Hello');
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  x.there.say('C0TEAM', DANA, 'While closed');
+  await x.clock.advance(MINUTE);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  await x.clock.advance(MINUTE);
+  x.there.say('C0TEAM', DANA, 'After reopening');
+  const next = await unread(x, account, before.state ?? null);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
+  assert.deepEqual(digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort(), ['After reopening', 'Hello']);
+});
+
+test('digest.access_again: closing, pausing and changing accounts also apply to a saved digest', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('C0TEAM', DANA, 'Closed words');
+  x.there.say('D0DANA', DANA, 'Open words');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  const read = () => x.soon(x.slackPort.unread.read(run, idOf(state)));
+  assert.equal((await read()).digest.threads.length, 2);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  assert.deepEqual((await read()).digest.threads.map((th) => th.channelId), ['D0DANA']);
+  const checked = await x.soon(x.slackPort.unread.checked(run, cardOf([])));
+  assert.doesNotMatch(JSON.stringify(checked), /Closed words/);
+  x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
+  await assert.rejects(read(), /paused/);
+  x.tx((tx) => changeRow(tx, x.clock, account, { paused: false, binding: 22 }));
+  await assert.rejects(read(), /signed in|changed/);
 });

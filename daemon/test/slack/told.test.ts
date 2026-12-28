@@ -71,3 +71,24 @@ test('digest.told: a run that ends without its card has told nothing, and the ne
   assert.equal(await gathers(), 'gated_out');
   assert.equal(d.script.seen.length, asked);
 });
+
+test('digest.unavailable: the daemon delivers a coverage card without asking the model', async (t) => {
+  const { d, account } = await slackDaemon(t);
+  const app = automationApp(d.phone);
+  const made = await app.put(automation({
+    ...{ slug: 'slack', name: 'Slack', prompt: 'Make the digest.', tools: ['slack'] },
+    trigger: every('25 7 29 2 *'),
+    gate: { builtin: 'slack.unread', params: { account, channels: ['C0ELSE'] } },
+    delivery: { space: 'personal', notify: 'inbox' },
+  }));
+  if (!made.free) await app.enable(made.ref);
+  const asked = d.script.seen.length;
+  await app.run('slack');
+  const states = () => d.rows("SELECT state FROM occurrences WHERE automation = 'slack'");
+  await until('the look has ended', () => states().some((o) => !['due','running'].includes(String(o['state']))));
+  assert.equal(states()[0]?.['state'], 'done', d.lines.slice(-6).join(''));
+  const rows = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  assert.equal(rows.length, 1);
+  assert.match(String(rows[0]?.['body']), /Could not be read: C0ELSE/);
+  assert.equal(d.script.seen.length, asked);
+});
