@@ -254,3 +254,34 @@ test('x.review: a recovered correction in a gap does not replace a later destina
   const page = await confirmDestination(x, reviewed, last.id);
   assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last.id);
 });
+
+test('x.review: the first restart keeps a later destination beyond two split correction receipts', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.me, text: 'Friday.' });
+  const draft = await x.draft('At noon.', { answers: first.id });
+  const one = await x.post('Saturday.', { corrects: first.id });
+  const second = first.history[1] ?? assert.fail('no correction');
+  const two = await x.post('Sunday.', { corrects: second });
+  const third = first.history[2] ?? assert.fail('no second correction');
+  const last = x.x.edit(third, 'Monday.');
+  const purger = x.d.host.port('purger');
+  const all = await purger.gather([one.draftId, two.draftId]);
+  x.d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  // Only the receipts connect the outer pair to the two middle versions.
+  x.d.store.tx((tx) => {
+    const split = tx.prepare('UPDATE x_post_versions SET original_id = ?, revision = ? WHERE post_id = ?');
+    split.run([second, 0, second]);
+    split.run([second, 1, third]);
+    tx.prepare('INSERT INTO x_post_versions (post_id, original_id, revision, created_at) VALUES (?, ?, 1, 0)')
+      .run([last.id, first.id]);
+  });
+  await x.d.phone.snapshot();
+  await x.process();
+  await refused(x.open(draft), 'conflict');
+  const reviewed = await onPhone(x.d, draft.cardId, 'the newest destination', (c) => c.rev > draft.rev);
+  assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, last.id);
+  await refused(confirmDestination(x, reviewed, third), 'conflict');
+  const page = await confirmDestination(x, reviewed, last.id);
+  assert.equal(new URL(page.url ?? '').searchParams.get('in_reply_to'), last.id);
+});

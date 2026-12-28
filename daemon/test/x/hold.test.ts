@@ -491,3 +491,43 @@ for (const startup of ['before', 'after'])
     await x.process();
     await refused(x.open(draft), 'duplicate_unresolved');
   });
+
+for (const live of [false, true])
+  test(`x.correction: a split chain stays together across holds and restarts (live=${live})`, async (t) => {
+    const x = await xDesk(t);
+    const book = new Claims(systemClock);
+    const ids = ['101', '102', '103', '104', '105'];
+    if (live) book.recover(x.d.store);
+    x.d.store.tx((tx) => {
+      book.remember(tx, [
+        ['101', '105'],
+        ['102', '103', '104'],
+      ]);
+      const receipt = (edits: string, postId: string): void => {
+        const ref = { from: 'action', ref: postId } as const;
+        book.claim(tx, ref, x.account, { intentId: postId, textDigest: postId, edits });
+        if (live) book.corrected(tx, edits, postId);
+        book.end(tx, ref, 'posted', postId);
+      };
+      receipt('103', '104');
+      receipt('102', '103');
+      receipt('101', '102');
+      const press = { from: 'browser', ref: 'press' } as const;
+      book.claim(tx, press, null, { intentId: 'press', textDigest: 'tea', answers: '103' });
+      book.doubt(tx, press);
+    });
+    const check = (claims: Claims): void =>
+      x.d.store.readTx((r) => {
+        for (const id of ids) {
+          assert.deepEqual(claims.versionsOf(r, id), ids);
+          const like = { intentId: 'reply', textDigest: 'cake', answers: id };
+          assert.throws(() => claims.mustBeFree(r, like, null), isDoubt);
+        }
+      });
+    check(book);
+    for (let i = 0; i < 2; i++) {
+      const restarted = new Claims(systemClock);
+      restarted.recover(x.d.store);
+      check(restarted);
+    }
+  });
