@@ -2369,47 +2369,49 @@ public struct ClosedRequest: Codable, Sendable, Equatable {
   public var bot: String
   public var asks: String
   public var at: Millis
-  public var until: Millis
-  public var deviceId: DeviceId?
+  public var threadId: ThreadId
+  public var actions: [ActionId]
+  public var deviceId: DeviceId
 
-  public init(id: String, way: RequestWay, who: String, bot: String, asks: String, at: Millis, until: Millis, deviceId: DeviceId? = nil) {
+  public init(id: String, way: RequestWay, who: String, bot: String, asks: String, at: Millis, threadId: ThreadId, actions: [ActionId], deviceId: DeviceId) {
     self.id = id
     self.way = way
     self.who = who
     self.bot = bot
     self.asks = asks
     self.at = at
-    self.until = until
+    self.threadId = threadId
+    self.actions = actions
     self.deviceId = deviceId
   }
 }
 
 public struct ClosedRequests: Codable, Sendable, Equatable {
-  public var held: [ClosedRequest]
+  public var requests: [ClosedRequest]
 
-  public init(held: [ClosedRequest]) {
-    self.held = held
+  public init(requests: [ClosedRequest]) {
+    self.requests = requests
   }
 }
 
-/// The same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as the owner read them.
-public struct CarryRequest: Codable, Sendable, Equatable {
+/// `isMine`: the owner's yes, with the same proof as of an order: `thread` is the id of the request, and `words` are `asks`, as they read them. The app then signs the approvals of `actions`. Else "Not me", which needs no proof.
+public struct ClosedAnswerRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public var session: SessionProof
+  public var isMine: Bool
+  public var session: SessionProof?
 
-  public init(clientOpId: ClientOpId, session: SessionProof) {
+  public init(clientOpId: ClientOpId, isMine: Bool, session: SessionProof? = nil) {
     self.clientOpId = clientOpId
+    self.isMine = isMine
     self.session = session
   }
 }
 
-public struct CarryAnswer: Codable, Sendable, Equatable {
+public struct ClosedAnswer: Codable, Sendable, Equatable {
   public var threadId: ThreadId
-  public var messageId: MessageId
 
-  public init(threadId: ThreadId, messageId: MessageId) {
+  public init(threadId: ThreadId) {
     self.threadId = threadId
-    self.messageId = messageId
   }
 }
 
@@ -2425,9 +2427,8 @@ public struct Attempt: Codable, Sendable, Equatable {
   public var done: String
   public var count: Int
   public var next: [Next]
-  public var heldId: String?
 
-  public init(id: String, at: Millis, way: RequestWay, kind: Kind, who: String, asked: String? = nil, deviceId: DeviceId? = nil, done: String, count: Int, next: [Next], heldId: String? = nil) {
+  public init(id: String, at: Millis, way: RequestWay, kind: Kind, who: String, asked: String? = nil, deviceId: DeviceId? = nil, done: String, count: Int, next: [Next]) {
     self.id = id
     self.at = at
     self.way = way
@@ -2438,11 +2439,10 @@ public struct Attempt: Codable, Sendable, Equatable {
     self.done = done
     self.count = count
     self.next = next
-    self.heldId = heldId
   }
 
   public enum Kind: OpenEnum {
-    case held
+    case whileClosed
     case wrongPin
     case faceFailed
     case newDevice
@@ -2451,11 +2451,11 @@ public struct Attempt: Codable, Sendable, Equatable {
     case blocked
     case unknown(String)
 
-    public static let known: [Self] = [.held, .wrongPin, .faceFailed, .newDevice, .imitator, .harmful, .blocked]
+    public static let known: [Self] = [.whileClosed, .wrongPin, .faceFailed, .newDevice, .imitator, .harmful, .blocked]
 
     public init(rawValue: String) {
       switch rawValue {
-      case "held": self = .held
+      case "while_closed": self = .whileClosed
       case "wrong_pin": self = .wrongPin
       case "face_failed": self = .faceFailed
       case "new_device": self = .newDevice
@@ -2468,7 +2468,7 @@ public struct Attempt: Codable, Sendable, Equatable {
 
     public var rawValue: String {
       switch self {
-      case .held: "held"
+      case .whileClosed: "while_closed"
       case .wrongPin: "wrong_pin"
       case .faceFailed: "face_failed"
       case .newDevice: "new_device"
@@ -2532,14 +2532,14 @@ public struct BlockRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Face ID or Touch ID was refused on this device, `heldId` when it was for that request.
+/// Face ID or Touch ID was refused on this device, `requestId` when it was for that request.
 public struct FaceFailedRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
-  public var heldId: String?
+  public var requestId: String?
 
-  public init(clientOpId: ClientOpId, heldId: String? = nil) {
+  public init(clientOpId: ClientOpId, requestId: String? = nil) {
     self.clientOpId = clientOpId
-    self.heldId = heldId
+    self.requestId = requestId
   }
 }
 
@@ -2849,11 +2849,13 @@ public struct MessageAccepted: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var runId: RunId
   public var seq: Int
+  public var threadId: ThreadId?
 
-  public init(messageId: MessageId, runId: RunId, seq: Int) {
+  public init(messageId: MessageId, runId: RunId, seq: Int, threadId: ThreadId? = nil) {
     self.messageId = messageId
     self.runId = runId
     self.seq = seq
+    self.threadId = threadId
   }
 }
 
@@ -12399,9 +12401,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/lock/let-back", auth: .device, approvalKey: ["let_back"], mutation: true, transient: false),
     Route(method: "POST", path: "/lock/device-code", auth: .device, approvalKey: ["unlock_key"], mutation: true, transient: false),
     Route(method: "POST", path: "/lock/face-failed", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "GET", path: "/lock/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/lock/held/{id}/carry", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/lock/held/{id}/not-me", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/lock/requests", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/lock/requests/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/lock/attempts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/lock/attempts/{id}/block", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),

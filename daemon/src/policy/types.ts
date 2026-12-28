@@ -242,8 +242,11 @@ export interface Decision {
   /** What was read of the owner's order, kept in the same way. */
   order?: OrderRead;
   own?: OwnOrder;
-  /** Two people whom the owner knows fit what they said. They are asked which one in the chat, and on no card. */
-  which?: Which;
+  /**
+   * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
+   * closed (`asker`). They are asked which one in the chat, and on no card.
+   */
+  which?: Which | 'asker';
 }
 
 /** The owner's words for somebody, and everybody whom they can mean. */

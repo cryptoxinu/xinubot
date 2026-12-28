@@ -17,7 +17,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   unlock_sessions: 'only while an app of the owner is open, and a day longer',
   unlock_devices: 'only once an app was opened with a session, or a wrong PIN was typed',
   owner_pin: 'only once the owner has set a PIN, which no kept installation has',
-  held_requests: 'only once something was asked while the app was closed',
   owner_attempts: 'only once somebody tried',
   standing_orders: 'only once the owner has ordered a routine that sends something, in their open app',
   blocked_ways: 'only once the owner has blocked an address',

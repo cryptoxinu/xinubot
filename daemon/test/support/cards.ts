@@ -35,15 +35,16 @@ export function putAction(
   g: FakeGateway,
   threadId: string,
   runId: string,
+  { decision = {}, at = 0 }: { decision?: JsonObject; at?: number } = {},
 ): { actionId: string; cardId: string } {
   const actionId = `act_${String(++made).padStart(26, '0')}`;
   g.host.store.tx((t) => {
     t.prepare(
       `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, binding, target, machine, payload_blob,
          digest, labels, facts, policy_version, decision, epoch, state, expires_at, created_at)
-       VALUES (?, ?, 'stp', 'primary', 'work', 'mail', 'send', 1, '{}', 'mac', 'x', 'x', '{}', '{}', 1, '{}', 1,
-         'proposed', 0, 0)`,
-    ).run([actionId, runId]);
+       VALUES (?, ?, 'stp', 'primary', 'work', 'mail', 'send', 1, '{}', 'mac', 'x', 'x', '{}', '{}', 1, ?, 1,
+         'proposed', 0, ?)`,
+    ).run([actionId, runId, JSON.stringify(decision), at]);
   });
   const cardId = putCard(
     g,

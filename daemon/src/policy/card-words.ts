@@ -31,6 +31,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'calendar.many': 'Many changes of your calendar went without a question already, so this one asks.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  while_closed: 'This was asked while your app was closed.',
   'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
@@ -176,7 +177,6 @@ function ofRule(r: Reader, ruleId: string): string {
 const BLOCKS: Readonly<Record<string, string>> = {
   'account.paused': 'This account is paused.',
   silence_limit: 'You have not been here for a while, so nothing goes out until you are.',
-  'hold.closed': 'It came while your app was closed, so it waits for you.',
 };
 /** Why the rules left something with the owner that has no card of its own to ask on: a draft lies on its own one. */
 export function whyHeld(r: Reader, { answer, rules }: Pick<Action['decision'], 'answer' | 'rules'>): string {

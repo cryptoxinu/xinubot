@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
@@ -25,7 +26,7 @@ test('unlock.fault: a lock that cannot be wired stops no daemon', async (t) => {
       throw new Error('no key');
     },
   };
-  const p = await paired(t, { modules: [broken] });
+  const p = await paired(t, { modules: [broken], mayBeShort: true });
   assert.equal(p.g.host.optional('ownerSessions'), null);
   const thread = p.g.thread();
   await p.phone.send(thread, 'hello');
@@ -36,10 +37,13 @@ test('unlock.fault: a lock that cannot be wired stops no daemon', async (t) => {
 
 test('unlock.fault: with its tables gone orders are taken, devices come and go, and nothing is held', async (t) => {
   const { p, app, thread } = await opened(t);
-  p.g.host.store.tx((x) => {
-    for (const table of ['unlock_sessions', 'unlock_devices', 'owner_attempts'])
-      x.prepare(`ALTER TABLE ${table} RENAME TO gone_${table}`).run();
-  });
+  // Past the store, which has the file to itself while it is open.
+  await p.g.stop();
+  const db = new DatabaseSync(p.g.dir.database);
+  for (const table of ['unlock_sessions', 'unlock_devices', 'owner_attempts'])
+    db.exec(`ALTER TABLE ${table} RENAME TO gone_${table}`);
+  db.close();
+  await p.g.restart();
   await app.say(thread, 'still an order');
   await p.phone.send(thread, 'and by Siri', { way: 'siri' });
   assert.deepEqual(proofs(p), [null, null]);

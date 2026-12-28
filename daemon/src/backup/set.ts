@@ -111,7 +111,6 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   owner_pin: {
     why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
   },
-  held_requests: { why: 'what waits for the owner for a day at most' },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },

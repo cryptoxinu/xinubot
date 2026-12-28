@@ -100,9 +100,7 @@ const GOES: Record<string, Record<string, string>> = {
   'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
     wishes: 'tool operation',
   },
-  'who tried, and what waited while the app was closed (R-704, in the list of rows of L12)': {
-    ...{ held_requests: 'who address blocks', owner_attempts: 'who address asked' },
-  },
+  'who tried (R-704, in the list of rows of L12)': { owner_attempts: 'who address asked' },
   'with the routine that it belongs to (R-707)': { standing_orders: 'people' },
   // No word of a talk is in them: the owner ends a PIN, and opens a blocked address again.
   'the owner, on the page of the lock (R-703, R-704)': { owner_pin: 'salt hash', blocked_ways: 'address' },

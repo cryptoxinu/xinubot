@@ -7,7 +7,7 @@ import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { isOfFew, isWithinDay } from './calendar-limits.ts';
 import type { Case } from './case.ts';
-import { CLOSED, isClosed } from './closed-app.ts';
+import type { WHILE_CLOSED } from './closed-app.ts';
 import { sinkOf } from './disclosure.ts';
 import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
@@ -38,17 +38,12 @@ export const exactTarget = (target: JsonObject): JsonObject => ({
  * Steps 1 to 3: the rule that blocks this action, or null. `signed`: the owner approved this exact action, so the
  * silence limit does not speak of it (rule 27).
  */
-export function blockOf(c: Case, o: { dataRoot: string; signed: boolean; isUnkept?: boolean }): Fired | null {
+export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fired | null {
   const hard = hardBlock(c, o.dataRoot);
   if (hard !== null) return fired(1, `hard.${hard}`);
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
-  return (
-    refusalOf(c) ??
-    workBlock(c) ??
-    settingBlock(c) ??
-    (o.signed ? null : ((o.isUnkept === true ? null : closed(c)) ?? silence(c)))
-  );
+  return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
 }
 
 /** Step 2: an action that the owner refused for good. */
@@ -109,9 +104,6 @@ function mayUse(c: Case, bot: string): boolean {
   const tools = toolsOf(c.t, bot);
   return tools === null || names(tools, c.a.tool, c.a.operation);
 }
-
-/** R-704: it came while the owner's app was closed. Their signature on the very act is as good as the open app. */
-const closed = (c: Case): Fired | null => (isClosed(c) ? fired(3, CLOSED) : null);
 
 /** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
@@ -197,7 +189,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | null,
+  doubt: Doubt | typeof WHILE_CLOSED | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;

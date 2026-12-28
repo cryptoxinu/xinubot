@@ -416,7 +416,7 @@ test('policy.owner: words that came while the app was closed ask before anything
   const proof = 'closed:siri';
   for (const call of [to('anna@example.com'), other('create'), send(reply(p.mail))]) {
     const d = await judge('Send Anna the times', call, yes('Anna'), { proof });
-    assert.deepEqual([d.answer, d.rules.some((r) => r.ruleId === 'floor.while_closed')], ['ask', true]);
+    assert.deepEqual([d.answer, d.rules.some((r) => r.ruleId === 'while_closed')], ['ask', true]);
   }
   assert.equal((await judge('What is on today', read(), () => null, { proof })).answer, 'allow');
 });

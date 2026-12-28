@@ -1,7 +1,7 @@
 import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
-import { isMixed } from './closed-app.ts';
+import { WHILE_CLOSED, hasWeight, isWhileClosed } from './closed-app.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -48,12 +48,11 @@ export const blockedBy = (rule: Fired, outward: Outward[] = []): Judged => ({
 /**
  * Steps 1 to 7 of R-020 in their order, for one action, from what the database says now. Synchronous, so that the
  * dispatch transaction can judge again. `grant`: which grant may answer the ask. `asIfOrdered`: only to learn whether an
- * order of the owner would let it go. `isUnkept`: it came while the app was closed and could not be kept for the owner, so
- * they are asked on a card.
+ * order of the owner would let it go.
  */
 export function judge(
   c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true; isUnkept?: true },
+  o: { dataRoot: string; grant: Which; asIfOrdered?: true; asIfInSession?: true },
 ): Judged {
   const judged = judgeAlone(c, o);
   const asking = judged.log.filter((l) => l.answer === 'ask');
@@ -95,19 +94,19 @@ function asOrdered(
   };
 }
 
-function judgeAlone(
-  c: Case,
-  o: { dataRoot: string; grant: Which; asIfOrdered?: true; isUnkept?: true },
-): Judged {
-  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false, isUnkept: o.isUnkept === true });
+function judgeAlone(c: Case, o: { dataRoot: string; grant: Which; asIfOrdered?: true }): Judged {
+  const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const isClosed = isWhileClosed(c);
+  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
-  const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = errandOf(c);
+  const access =
+    doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
+  const errand = isClosed ? null : errandOf(c);
   const before = tightenersOf(c, access);
   const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
@@ -115,7 +114,7 @@ function judgeAlone(
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
-  const floor = floorOf(c, access, o.isUnkept === true || isMixed(c));
+  const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
   const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
@@ -124,6 +123,10 @@ function judgeAlone(
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
+    // The owner reads on each card of such work why nobody could know it for theirs.
+    ...(isClosed && asking.length > 0 && doubt !== WHILE_CLOSED
+      ? [{ step: 5 as const, ruleId: WHILE_CLOSED, answer: 'ask' as const }]
+      : []),
   ];
 
   const asks = asksOf(asking);
