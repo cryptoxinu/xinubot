@@ -287,19 +287,25 @@ import XinuProtocol
     #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
   }
 
+  private func requestBothPages(_ place: inout KeptPlace) -> KeptPlace.Look {
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    let first = KeptPlace.Look(y: 700, length: 7900)
+    let next = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    #expect(next == 4600)
+    let second = KeptPlace.Look(y: 756, length: 10_900)
+    #expect(place.move(first, second, oldest: "m1", isAtEnd: false, isRunning: true) == 7600)
+    return second
+  }
+
   /// The first destination can be reported on the way down, or only after the second one.
   @Test(arguments: [true, false])
   func aReturnToTheFirstPageRetriesOnlyTheSecond(reportFirst: Bool) {
     var place = KeptPlace()
-    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
-    let first = KeptPlace.Look(y: 700, length: 7900)
-    _ = place.move(Self.before, first, oldest: "m2", isAtEnd: false, isRunning: true) {
-      KeptPlace.Row(id: "read", at: 800)
-    }
-    let second = KeptPlace.Look(y: 756, length: 10_900)
+    let second = requestBothPages(&place)
     let earlier = KeptPlace.Look(y: 4600, length: second.length)
     let both = KeptPlace.Look(y: 7600, length: second.length)
-    #expect(place.move(first, second, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
     if reportFirst {
       #expect(place.move(second, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
     }
@@ -310,6 +316,83 @@ import XinuProtocol
     #expect(place.owed == both.y - earlier.y)
     #expect(place.move(earlier, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
     #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
+  }
+
+  @Test func aPageRetryReplacesTheOutstandingRowCorrection() {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    let measured = KeptPlace.Row(id: "read", at: 7734)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(measured, isCoasting: true) == 34)
+    #expect(place.move(both, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == both.y)
+    #expect(place.move(earlier, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(measured, isCoasting: true) == 34)
+    #expect(place.endCoasting(atRest: true) == 34)
+  }
+
+  @Test func aDelayedFirstPageReturnsToTheRevisedDestination() {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let coast = KeptPlace.Look(y: 709, length: second.length)
+    let revised = KeptPlace.Look(y: 7553, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    #expect(place.move(second, coast, oldest: "m1", isAtEnd: false, isRunning: true) == revised.y)
+    #expect(place.move(coast, revised, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    let retry = place.move(revised, earlier, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(retry == revised.y)
+    #expect(place.owed == 2953)
+    #expect(place.move(earlier, revised, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.correct(.init(id: "read", at: 7734), isCoasting: true) == 34)
+  }
+
+  @Test func coastingPastTheLandingForgetsTheEarlierDestination() {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    let further = KeptPlace.Look(y: 7553, length: second.length)
+    let earlier = KeptPlace.Look(y: 4600, length: second.length)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.move(both, further, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.move(further, earlier, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+  }
+
+  @Test(arguments: [1, -1] as [CGFloat], [true, false])
+  func aCoastingCorrectionTakesOnlyTheRemainingStep(direction: CGFloat, atRest: Bool) {
+    var place = KeptPlace()
+    let second = requestBothPages(&place)
+    let both = KeptPlace.Look(y: 7600, length: second.length)
+    #expect(place.move(second, both, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    let measured = KeptPlace.Row(id: "read", at: 7700 + direction * 34)
+    #expect(place.correct(measured, isCoasting: true) == direction * 34)
+    let part = KeptPlace.Look(y: both.y + direction * 10, length: both.length)
+    let final = KeptPlace.Look(y: both.y + direction * 34, length: both.length)
+    #expect(place.move(both, part, oldest: "m1", isAtEnd: false, isRunning: true) == final.y)
+    if atRest {
+      #expect(place.endCoasting(atRest: true) == direction * 24)
+    } else {
+      #expect(place.move(part, final, oldest: "m1", isAtEnd: false, isRunning: true) == nil)
+    }
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func anotherPageIncludesTheUnfinishedCorrectionOnce(separate: Bool) {
+    var place = Self.coasting()
+    let part = KeptPlace.Look(y: 4610, length: Self.landed.length)
+    if separate {
+      #expect(place.move(Self.landed, part, oldest: "m1", isAtEnd: false, isRunning: true) == 4760)
+    }
+    let next = KeptPlace.Look(y: part.y, length: 10_900)
+    let target = place.move(
+      separate ? part : Self.landed, next, oldest: "m0", isAtEnd: false, isRunning: true)
+    #expect(target == 7760)
+    let landed = KeptPlace.Look(y: 7760, length: next.length)
+    #expect(place.move(next, landed, oldest: "m0", isAtEnd: false, isRunning: true) == nil)
+    #expect(place.row?.id == "read")
+    #expect(place.correct(.init(id: "read", at: 7870), isCoasting: true) == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
   }
 
   @Test func aCoastingScrollCanUndoBothPagesAtOnce() {
