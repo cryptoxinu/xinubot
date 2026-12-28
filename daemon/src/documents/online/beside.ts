@@ -302,8 +302,11 @@ export class Beside {
     if (sent.bytes === null) return null;
     const files = { input: read, other: madeFile(read.name, sent.bytes) };
     return this.#p.parser.work(files, { work: { is: 'same' }, signal }).then(
-      ({ answer: { isSame, compared } }) =>
-        compared === 'cells' || compared === 'text' ? { isSame: isSame === true, compared } : null,
+      ({ answer: { isSame, compared } }): Likeness | null => {
+        if (compared === 'kind' || compared === 'sheets' || compared === 'length')
+          return { isSame: false, compared };
+        return compared === 'cells' || compared === 'text' ? { isSame: isSame === true, compared } : null;
+      },
       () => null,
     );
   }
@@ -320,6 +323,9 @@ interface Likeness {
 }
 /** What was seen of a file into which the service has written something of its own, and no more than that. */
 function comparison(what: Compared, isSame: boolean): string {
+  if (what === 'kind') return 'the file types differ. No cells were compared and no text was checked';
+  if (what === 'sheets') return 'the sheet names, order or visibility differ. No cells were compared';
+  if (what === 'length') return 'the number of paragraphs, pages or slides differs. No text was compared';
   const scope =
     what === 'cells'
       ? 'its cells alone were compared with what was sent'
