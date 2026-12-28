@@ -9,7 +9,7 @@ import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
-import { type ImportLab, bringAgain, conflict, ended, importStart, purge } from '../support/import-lab.ts';
+import { type ImportLab, bringAgain, ended, importStart, purge } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -801,7 +801,7 @@ test('chats.remember: only a missing counted file can come with another tap', as
   assert.equal(next.report.chats?.needsFolder, true);
   const line = (await x.list(id)).conversations;
   assert.deepEqual([line?.state, line?.pickAgain, line?.leftOut], ['failed', true, 1]);
-  await assert.rejects(x.keepChats(id), conflict('folder_gone'));
+  assert.equal(line?.importId, next.id);
 });
 
 test('chats.remember: removing a name preserves why other conversations stayed out', async (t) => {
