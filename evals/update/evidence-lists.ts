@@ -30,22 +30,18 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.developer.team-identifier': team,
     'com.apple.security.app-sandbox': true,
     'com.apple.security.application-groups': [`${team}.${prefix}`],
-    'com.apple.security.automation.apple-events': true,
     'com.apple.security.device.audio-input': true,
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,
-    'com.apple.security.temporary-exception.apple-events': ['com.apple.Notes'],
     'keychain-access-groups': [`${team}.${prefix}.client`],
   }),
 };
 
 /**
- * What the chat app may hold and need not hold yet: all of it or nothing. A bot that reads or writes in Apple's Notes
- * needs both rights, for the app is in the sandbox (`docs/plan/spike-results/Notes.md`). Without the first macOS never
- * asks the owner, and without the second Notes is refused though the owner said yes. The exception names Notes and no
- * other app. The text is what macOS asks with. CHANGES 1415 brings the code: it moves these to `RIGHTS` and
- * `PERMISSIONS`, and this goes.
+ * A client that reads Apple's Notes needs both sandbox rights and the text macOS shows the owner (CHANGES 1433).
+ * The exception names Notes alone. A build without Notes has none of the three. Keep these out of the common lists
+ * so the release check can distinguish the two builds and reject a partial set.
  */
 export const FOR_NOTES = {
   rights: {
@@ -102,7 +98,7 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSNetworkVolumesUsageDescription',
     'NSRemovableVolumesUsageDescription',
   ],
-  client: ['NSAppleEventsUsageDescription', 'NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
+  client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
 };
 
 /** Each set of permission texts that an app may have. */
