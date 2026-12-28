@@ -478,10 +478,10 @@ test('slack.rejoin_refused: a refusal after departure cannot restore a named wat
   assert.deepEqual(await w.look(), [`slack:${account}:C0TEAM:${next.ts}`]);
 });
 
-test('slack.competing_roots: a busy DM leaves a turn for interrupted replies and new posts', async (t) => {
+async function competing(t: TestContext, count: number): Promise<void> {
   const { x, account, w } = await ready(t);
-  const threads = (id: string, count: number) =>
-    Array.from({ length: count }, () => {
+  const threads = (id: string, size: number) =>
+    Array.from({ length: size }, () => {
       const root = x.there.say(id, OWNER, 'Question');
       const reply = x.there.say(id, DANA, 'Answer', { thread: root.ts });
       return `slack:${account}:${id}:${reply.ts}`;
@@ -494,17 +494,26 @@ test('slack.competing_roots: a busy DM leaves a turn for interrupted replies and
       assert.ok(calls.filter((a) => a.method === method).length <= 50, method);
     return keys;
   };
-  const team = threads('C0TEAM', 51);
+  const team = threads('C0TEAM', count);
   assert.equal((await look()).length, 50);
   const expected = [...team];
   for (let n = 0; n < 3; n += 1) {
     expected.push(...threads('D0DANA', 50));
-    const post = `slack:${account}:C0TEAM:${x.there.say('C0TEAM', DANA, 'Update').ts}`;
-    expected.push(post);
-    assert.ok((await look()).includes(post));
+    const posts = ['C0TEAM', 'D0DANA'].map(
+      (id) => `slack:${account}:${id}:${x.there.say(id, DANA, 'Update').ts}`,
+    );
+    expected.push(...posts);
+    const keys = await look();
+    for (const post of posts) assert.ok(keys.includes(post));
   }
   const seen = new Set(w.got.map((f) => f.key));
   assert.ok(team.every((key) => seen.has(key)), 'the interrupted reply must not wait for the DM to go quiet');
   for (let n = 0; n < 3; n += 1) await look();
   assert.deepEqual(w.got.map((f) => f.key).sort(), expected.sort());
-});
+}
+
+test('slack.competing_roots: a busy DM leaves a turn for interrupted replies and new posts', (t) =>
+  competing(t, 51));
+
+test('slack.competing_roots: a full minute of pending replies leaves both rooms their posts', (t) =>
+  competing(t, 101));
