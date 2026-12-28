@@ -28,15 +28,16 @@ export function endDrafts(t: Tx): number {
     .prepare(
       `SELECT d.*, c.id AS card, c.body, c.body ->> 'text' AS text
        FROM drafts d LEFT JOIN cards c ON c.id = d.card_id AND c.state IN ('open', 'expired')
-       WHERE d.state IN ('open', 'prepared', 'expired') ORDER BY d.id`,
+       WHERE d.state IN ('open', 'prepared', 'expired')
+          OR (d.state = 'sending' AND d.channel = 'x'
+              AND EXISTS (SELECT 1 FROM send_series s WHERE s.action_id = d.action_id))
+       ORDER BY d.id`,
     )
     .all([]);
   const set = t.prepare("UPDATE drafts SET context = ?, state = 'expired', rev = ? WHERE id = ?");
+  const remember = t.prepare('UPDATE drafts SET context = ? WHERE id = ?');
   let ended = 0;
   for (const d of all) {
-    const wasOver = d['state'] === 'expired';
-    const rev = Number(d['rev']) + (wasOver ? 0 : 1);
-    if (!wasOver) ended += 1;
     const isBlank = String(d['text_blob']).startsWith('purged:');
     const context = JSON.parse(String(d['context'])) as Partial<DraftContext>;
     // A draft of the first versions knows nothing of itself, and one that was purged says nothing any more.
@@ -47,6 +48,14 @@ export function endDrafts(t: Tx): number {
             ...without(context, 'notSent', 'canSend', 'copies'),
             ...{ mayHaveGone: true, was: wasOf(key, d, context) },
           };
+    // The action still needs its own answer. Later posts could have gone after this backup too.
+    if (d['state'] === 'sending') {
+      if (next !== context) remember.run([JSON.stringify(next), String(d['id'])]);
+      continue;
+    }
+    const wasOver = d['state'] === 'expired';
+    const rev = Number(d['rev']) + (wasOver ? 0 : 1);
+    if (!wasOver) ended += 1;
     set.run([JSON.stringify(next), rev, String(d['id'])]);
     if (d['card'] === null || isBlank) continue;
     const now: DraftCard = {

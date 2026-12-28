@@ -202,6 +202,18 @@ async function reportedSeries(t: TestContext, when: 'open' | 'sending'): Promise
   );
   assert.equal(again.floor, true);
   await refused(sign(d, { ...again, earlier: [] }), 'approval_mismatch');
+  const [sent] = d.rows(
+    'SELECT body FROM cards WHERE id = (SELECT card_id FROM drafts WHERE id = ?)',
+    s.draftId,
+  );
+  const card = JSON.parse(String(sent?.['body'])) as DraftCard;
+  assert.deepEqual(
+    card.x?.posts.map((p) => [p.text, p.state]),
+    [
+      [FIRST, 'stands'],
+      [SECOND, 'stands'],
+    ],
+  );
   if (when === 'sending') {
     assert.deepEqual(
       members().map((m) => m['state']),

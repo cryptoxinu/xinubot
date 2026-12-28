@@ -9,6 +9,7 @@ import type { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import { copyOf } from '../policy/approvals.ts';
 import { earlierCopies } from '../policy/duplicates.ts';
+import { type Member, seriesOf } from '../policy/series.ts';
 import type { AccountKind } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
@@ -250,9 +251,13 @@ export class HandoffBook implements Handoffs {
       if (row !== undefined) this.#close(t, givenOf(row), 'reported');
       if (row !== undefined) return this.#went(t, seen, givenOf(row), { how: 'owner_reported', deviceId });
     }
+    let members: Member[] = [];
     if (seen.actionId !== null) {
       const { state } = readAction(t, seen.actionId);
-      if (state === 'unconfirmed') return states().resolve(t, seen.actionId, 'confirmed', 'owner');
+      if (state === 'unconfirmed') {
+        members = seriesOf(t, seen.actionId);
+        if (members.length === 0) return states().resolve(t, seen.actionId, 'confirmed', 'owner');
+      }
       if (state === 'proposed' || state === 'approved')
         states().supersede(t, seen.actionId, 'compose_handoff');
       else if (state === 'dispatched') throw new XinuError('conflict', 'this is on its way just now');
@@ -274,8 +279,19 @@ export class HandoffBook implements Handoffs {
     };
     // Each post counts on its own, even after purge. Only the whole draft goes on the card and in the audit.
     const parts = partsOf(kind, target, text);
-    if (parts.length > 1) for (const part of parts) report(part, true);
+    const current = members.find((m) => m.actionId === d.actionId);
+    if (members.length > 0 && (current?.draftId !== d.id || members.length !== parts.length))
+      throw new XinuError('conflict', 'the card shows another series than was approved');
+    // The earlier actions stand already and the current one gets its own resolution. Only the rest need reports.
+    const from = current === undefined ? 0 : current.n + 1;
+    if (parts.length > 1) for (const part of parts.slice(from)) report(part, true);
     const g = report({ target, text }, parts.length === 1);
+    if (current !== undefined) {
+      states().resolve(t, current.actionId, 'confirmed', 'owner', { reportedSeries: current.seriesId });
+      if (drafts().read(t, draftId).state !== 'sent')
+        throw new XinuError('conflict', 'the series could not be marked as posted');
+      return this.#log(t, g, { deviceId });
+    }
     this.#went(t, { ...d, actionId: null }, g, { how: 'owner_reported', deviceId });
   }
   #put(

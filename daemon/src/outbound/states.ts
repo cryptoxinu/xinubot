@@ -85,6 +85,11 @@ export class DraftStates {
     const members = seriesOf(t, a.id);
     const next = members[nOf(t, a) + 1];
     if (next === undefined) return this.sent(t, d, a);
+    // Only the review of the whole draft covers the rest. Resolving this action alone still splits the card.
+    if (a.stateReason === 'owner' && a.receipt?.ref['reportedSeries'] === next.seriesId) {
+      endFollowers(t, this.#o, members, next.n);
+      return this.sent(t, d, a);
+    }
     const approval = next.approvalId;
     if (approval !== null && readAction(t, next.actionId).state === 'proposed') {
       try {
