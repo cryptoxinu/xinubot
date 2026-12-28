@@ -5,16 +5,9 @@ import { amountsIn } from '../teach/checks.ts';
 import type { OneCall } from '../teach/one-call.ts';
 import type { WriterParts } from '../teach/writer.ts';
 import { valuesFrom } from './ask.ts';
+import { labelOf, numericText, prefixOf } from './labels.ts';
 import type { InputValue, Resolved } from './resolve.ts';
 import { NOT_THIS, continuesRefusal, joinedBreaks, readForReply, valueIn } from './values.ts';
-
-/** Match numeric input names word by word. Keep the original text for amounts and for the writer. */
-function labelOf(input: TaskInput): RegExp {
-  if (input.type !== 'money' && input.type !== 'number') return new RegExp(RegExp.escape(input.name), 'iu');
-  const words = wordsOnly(input.name).split(' ');
-  const form = words.map((word) => RegExp.escape(word)).join(String.raw`[^\p{L}\p{N}\p{M}]+`);
-  return new RegExp(form, 'giu');
-}
 
 /** "Sixt with my hotel budget" still names a company. Neither the label nor its amount is a choice. */
 function besideBudget(part: string, named: { input: TaskInput }[]): string {
@@ -33,16 +26,17 @@ function besideBudget(part: string, named: { input: TaskInput }[]): string {
 
 /** Keep a wrap inside a label or between "Hotel budget:" and its amount. */
 function partsOf(answer: string, inputs: TaskInput[]): string[] {
-  const wrapped = joinedBreaks(answer);
+  const { text, counts } = numericText(answer, inputs);
+  const wrapped = joinedBreaks(text, counts);
   for (const input of inputs) {
     if (input.type !== 'money' && input.type !== 'number') continue;
     for (const match of answer.matchAll(labelOf(input))) {
       for (const line of match[0].matchAll(/\n/gu)) wrapped.add(match.index + line.index);
       const end = match.index + match[0].length;
       const after = answer.slice(end);
-      const colon = /^[ \t]*:[ \t]*\r?\n+/u.exec(after)?.[0];
-      if (colon && amountsIn(after.slice(colon.length).trimStart())[0]?.start === 0) {
-        wrapped.add(end + colon.indexOf('\n'));
+      const separator = /^[ \t]*[:–—-][ \t]*\r?\n+/u.exec(after)?.[0];
+      if (separator && amountsIn(after.slice(separator.length).trimStart())[0]?.start === 0) {
+        wrapped.add(end + separator.indexOf('\n'));
       }
     }
   }
@@ -76,10 +70,7 @@ function clauses(answer: string, inputs: TaskInput[], open: TaskInput[]) {
     unfinished = parts[n + 1]?.startsWith('\n') ? (NOT_THIS.exec(lead + words)?.[0] ?? '') : '';
     const named = inputs.flatMap((input) => {
       // "Passengers: 2" owns the clause. In "2 passengers with Hertz" the noun only qualifies 2.
-      if (input.type === 'number' && !open.includes(input)) {
-        const prefix = new RegExp(`${labelOf(input).source}\\s*:`, 'iu');
-        if (!prefix.test(part)) return [];
-      }
+      if (input.type === 'number' && !open.includes(input) && !prefixOf(input).test(part)) return [];
       const label = wordsOnly(plain(input.name));
       const [at] = placesOf(words, label);
       return at === undefined ? [] : [{ input, at, end: at + label.length }];
@@ -151,8 +142,8 @@ export async function replyInputs(
     if (open.includes(i)) {
       // Only an explicit label can correct a disputed value. Check replacements in the same call.
       if (part === undefined) continue;
-      words = part.replace(labelOf(i), '').replace(/^[:\s-]+/u, '');
       if (i.type !== 'money' && i.type !== 'number') {
+        words = part.replace(labelOf(i), '').replace(/^[:\s-]+/u, '');
         const value = valueIn(i, words, today) ?? (i.type === 'text' ? words.trim() : null);
         if (value !== null && value !== '') take(i.name, value.slice(0, 200));
         continue;
@@ -184,10 +175,11 @@ export async function replyInputs(
     const read = await valuesFrom(writer, of, { labelled, rest, replacements }, left, ctx.signal);
     for (const [name, value] of read) take(name, value);
   }
-  // A separate clause may also confirm the value the question showed.
+  // A labelled answer takes precedence even when its correction could not be verified.
   for (const i of inDoubt)
     if (
       !found.has(i.name) &&
+      !labelled.has(i.name) &&
       !excluded.has(i.name) &&
       remaining.some((part) => plain(part) === plain(i.value)) &&
       ![...found.values()].some((v) => holds(plain(v), plain(i.value))) &&

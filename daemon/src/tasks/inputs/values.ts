@@ -4,6 +4,7 @@ import type { TaskInput } from '../schema/types.ts';
 import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
+import { numericText } from './labels.ts';
 
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
@@ -100,7 +101,7 @@ const LINK = /^(?:[ -](\p{L}+(?: \p{L}+)?))?\s*,?\s*\b(or|nor|oder|instead\s+of|
 const COMMA = /^\s*,\s*$/u;
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
-function amountGroups(text: string) {
+function amountGroups(text: string, countStarts: ReadonlySet<number> = new Set()) {
   const amounts = amountsIn(text);
   const numbers = new Set<number>();
   for (const m of text.matchAll(NUMBER)) {
@@ -110,7 +111,7 @@ function amountGroups(text: string) {
     amounts.push({ value: String(value), start: m.index, end: m.index + m[0].length });
   }
   // Read back from "or 4 passengers". Only then do we know that earlier commas belong to a list.
-  const groups: { amounts: Amount[]; correction: boolean; noun: string }[] = [];
+  const groups: { amounts: Amount[]; correction: boolean; noun: string; signed: boolean }[] = [];
   for (const a of amounts.sort((x, y) => y.start - x.start)) {
     if (a.currency === undefined && isPart(text, a)) continue;
     const group = groups.at(-1);
@@ -119,29 +120,32 @@ function amountGroups(text: string) {
     const link = LINK.exec(gap);
     if (group && link) {
       group.amounts.push(a);
+      group.signed ||= a.currency !== undefined;
       group.correction = !/^(?:or|nor|oder)$/iu.test(link[2] ?? '');
       group.noun = link[1] ?? group.noun;
       continue;
     }
     if (group && group.amounts.length > 1 && !group.correction && COMMA.test(gap)) {
-      // "EUR 180, 2 or 3 passengers" starts with a separate price.
-      const counts = group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end));
-      if (!counts || (a.currency === undefined && !BOUNDED.test(text.slice(0, a.start)))) {
+      // A comma can extend a list, but cannot turn a labelled count into a price or vice versa.
+      const counts = !group.signed && (group.noun !== '' || COUNTS.test(text.slice(group.amounts[0]!.end)));
+      const price = a.currency !== undefined || BOUNDED.test(text.slice(0, a.start));
+      if (!(counts && price) && !(group.signed && countStarts.has(a.start))) {
         group.amounts.push(a);
+        group.signed ||= a.currency !== undefined;
         continue;
       }
     }
-    groups.push({ amounts: [a], correction: false, noun: '' });
+    groups.push({ amounts: [a], correction: false, noun: '', signed: a.currency !== undefined });
   }
-  return groups.reverse().map(({ amounts, correction, noun }) => {
+  return groups.reverse().map(({ amounts, correction, noun, signed }) => {
     amounts.reverse();
     const first = amounts[0]!;
     const last = amounts.at(-1)!;
     const before = bare(text.slice(0, first.start)).replace(/\s+/gu, ' ');
     const after = text.slice(last.end);
-    const signed = amounts.some((a) => a.currency !== undefined);
     const numeric = !signed && amounts.every((a) => numbers.has(a.start));
-    const counted = noun !== '' || COUNTS.test(after);
+    // A currency is stronger evidence than a word following the amount, such as "instead".
+    const counted = !signed && (countStarts.has(first.start) || noun !== '' || COUNTS.test(after));
     const bounded = !counted && (BOUNDED.test(before) || BOUNDED_AFTER.test(after));
     const refused = NOT_THIS.test(before) && !/(?:less|more) than $/iu.test(before);
     const replacement = correction && amounts.length === 2 ? text.slice(first.start, first.end) : null;
@@ -150,9 +154,9 @@ function amountGroups(text: string) {
 }
 
 /** A comma or line break inside an alternative or correction does not end the labelled answer. */
-export function joinedBreaks(text: string): Set<number> {
+export function joinedBreaks(text: string, counts: ReadonlySet<number>): Set<number> {
   const breaks = new Set<number>();
-  const groups = amountGroups(text);
+  const groups = amountGroups(text, counts);
   for (const [index, { amounts, counted }] of groups.entries()) {
     const previous = groups[index - 1];
     // "Not EUR 180, EUR 200": keep the label, but only the first group is refused.
@@ -230,13 +234,13 @@ const NUMBER = new RegExp(
 const LASTS = /^[ -](?:minutes?|hours?|days?|nights?|weeks?|months?|years?|stars?|km|miles?)(?!\p{L})/iu;
 /** The number that counts what the input is called, else the only one that can. Money and a time are none. */
 function numberIn(name: string, words: string, today: Day): Reading {
-  const rest = withoutDays(words, today);
+  const { text: rest, counts } = numericText(withoutDays(words, today), [{ name, type: 'number' }]);
   const wanted = meant(name);
-  const found = amountGroups(rest).flatMap((g) => {
+  const found = amountGroups(rest, counts).flatMap((g) => {
     if (!g.numeric || g.bounded) return [];
     const { amounts, after, noun } = g;
     const beside = meant(noun + (/^[ -]\p{L}+(?: \p{L}+)?/u.exec(after)?.[0] ?? ''));
-    const isNamed = [...beside].some((w) => wanted.has(w));
+    const isNamed = counts.has(amounts[0]!.start) || [...beside].some((w) => wanted.has(w));
     // "The best one" counts nothing.
     const first = amounts[0]!;
     const said = rest.slice(first.start, first.end);
@@ -311,7 +315,7 @@ export function readIn(input: Wanted, words: string, today: Day): Read {
   return { value, isDoubtful };
 }
 export function readForReply(input: Wanted, words: string, today: Day): Reading {
-  if (input.type === 'money') return moneyIn(words, today);
+  if (input.type === 'money') return moneyIn(numericText(words, [input]).text, today);
   if (input.type === 'number') return numberIn(input.name, words, today);
   if (input.type === 'choice') return choiceIn(input.choices ?? [], withoutPrices(words));
   return sure(plainlyIn(input, input.type, words, today));
