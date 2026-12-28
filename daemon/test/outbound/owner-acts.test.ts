@@ -55,7 +55,11 @@ for (const path of ['grant', 'mode'] as const) {
           x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
         } else {
           everything(x);
-          x.tx((tx) => tx.prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = 'primary.mode'").run());
+          x.tx((tx) =>
+            tx
+              .prepare("DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = 'primary.mode'")
+              .run(),
+          );
         }
       } else {
         // A different conversation with the same reader, so the earlier open card alone cannot hold the new one.
@@ -89,17 +93,16 @@ for (const path of ['grant', 'mode'] as const) {
 }
 
 test('owner.later: a discard holds in another run of the same intent until a new request for Mira', async (t) => {
-  const x = await outboundStart(t);
-  x.hasVoice();
-  x.grants(toMira);
+  const { x, thread: ref } = await withThread(t);
   const thread = x.chat({ space: 'work' });
-  const first = await x.mail(REVIEW, { thread, said: 'Write to Mira.' });
+  const reply = { ...IF_ALLOWED, thread: ref, subject: undefined };
+  const first = await x.mail({ ...reply, intent: 'review' }, { thread, said: 'Write to Mira.' });
   await x.tap(first, { action: 'discard', rev: first.rev });
-  const next = await x.mail(IF_ALLOWED, { thread, said: LATER });
+  const next = await x.mail(reply, { thread, said: LATER });
   assert.equal(next.intentId, first.intentId);
   held(x);
   await x.tap(next, { action: 'discard', rev: next.rev });
-  const last = await x.mail(IF_ALLOWED, { thread, said: 'Now send it to Mira.' });
+  const last = await x.mail(reply, { thread, said: 'Now send it to Mira.' });
   assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 1, 1]);
 });
 
@@ -113,11 +116,13 @@ test('owner.rewrite: neither a stale nor a current revision lets the bot write o
   const redo = (rev: number) => ({ ...IF_ALLOWED, replaces: { draftId: first.id, rev } });
   assert.match(await x.call(redo(first.rev), { thread, said: LATER }), /conflict/);
   assert.match(await x.call(redo(edited.rev), { thread, said: LATER }), /policy_blocked/);
+  assert.match(await x.call(redo(edited.rev), { thread, said: 'Send it as is.' }), /policy_blocked/);
   assert.equal(x.card(first).body.text, MINE);
   assert.deepEqual(x.service.texts(), []);
-  const d = await x.mail(redo(edited.rev), { thread, said: 'Rewrite it more briefly.' });
+  const d = await x.mail(redo(edited.rev), { thread, said: 'Rewrite it more briefly and send it.' });
   assert.equal(d.context.touched, true);
-  held(x);
+  assert.deepEqual([d.state, x.service.texts(), uses(x)], ['open', [], 0]);
+  assert.equal(x.count("SELECT count(*) AS n FROM runs WHERE needs = 'draft_review' AND wait_ref = ?", d.id), 1);
 });
 
 test('owner.dispatch: the owner puts away another draft between the last look and the commit', async (t) => {
