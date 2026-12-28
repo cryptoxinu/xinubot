@@ -200,6 +200,15 @@
         "submits": { "type": "integer", "minimum": 0, "maximum": 1 }
       }
     },
+    "XPicture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "madeWithAi"],
+      "properties": {
+        "description": { "type": "string", "maxLength": 1000 },
+        "madeWithAi": { "type": "boolean" }
+      }
+    },
     "SignedAttachment": {
       "type": "object",
       "additionalProperties": false,
@@ -211,7 +220,8 @@
           "type": "integer",
           "minimum": 0,
           "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded."
-        }
+        },
+        "xPicture": { "$ref": "#/$defs/XPicture" }
       }
     },
     "MailReplyTo": {

@@ -542,23 +542,47 @@ public struct GrantErrand: Codable, Sendable, Equatable {
   }
 }
 
+public struct XPicture: Codable, Sendable, Equatable {
+  public var description: String
+  public var madeWithAi: Bool
+
+  public init(description: String, madeWithAi: Bool) {
+    self.description = description
+    self.madeWithAi = madeWithAi
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case description, madeWithAi
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["description", "madeWithAi"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.description = try values.decode(String.self, forKey: .description)
+    try decoder.require(self.description.utf16.count <= 1000, "description")
+    self.madeWithAi = try values.decode(Bool.self, forKey: .madeWithAi)
+  }
+}
+
 public struct SignedAttachment: Codable, Sendable, Equatable {
   public var name: String
   public var sha256: String
   public var size: Int?
+  public var xPicture: XPicture?
 
-  public init(name: String, sha256: String, size: Int? = nil) {
+  public init(name: String, sha256: String, size: Int? = nil, xPicture: XPicture? = nil) {
     self.name = name
     self.sha256 = sha256
     self.size = size
+    self.xPicture = xPicture
   }
 
   private enum CodingKeys: String, CodingKey {
-    case name, sha256, size
+    case name, sha256, size, xPicture
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["name", "sha256", "size"])
+    try decoder.allowOnly(["name", "sha256", "size", "xPicture"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.name = try values.decode(String.self, forKey: .name)
     try decoder.require(self.name.utf16.count <= 255, "name")
@@ -566,6 +590,7 @@ public struct SignedAttachment: Codable, Sendable, Equatable {
     try decoder.require(self.sha256.utf16.count <= 64, "sha256")
     self.size = try values.decodeIfPresent(Int.self, forKey: .size)
     try decoder.require(self.size == nil || ((0...9007199254740991).contains(self.size!)), "size")
+    self.xPicture = try values.decodeIfPresent(XPicture.self, forKey: .xPicture)
   }
 }
 

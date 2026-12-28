@@ -335,10 +335,16 @@ export interface GrantErrand {
   submits: number;
 }
 
+export interface XPicture {
+  description: string;
+  madeWithAi: boolean;
+}
+
 export interface SignedAttachment {
   name: string;
   sha256: string;
   size?: number;
+  xPicture?: XPicture;
 }
 
 export interface MailReplyTo {
