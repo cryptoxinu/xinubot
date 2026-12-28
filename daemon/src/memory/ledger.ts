@@ -32,10 +32,6 @@ import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from '
 export const NONE_VALUE = '(none)';
 /** The key of words of the owner that speak of another row: each stands for itself. */
 export const SAID_OF = 'status/said';
-/** The id of what holds now in the place of a row that was replaced, also under another key. */
-export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.superseded_by FROM facts f JOIN line
-  ON f.id = line.id WHERE f.superseded_by IS NOT NULL) SELECT f.id FROM line JOIN facts f ON f.id = line.id
-  WHERE f.valid_to IS NULL`;
 export const MOST_VALUE = 500;
 /** In the log: `target` ended by a model's answer about the words that `after` was kept from. */
 export const ENDED_BY_ANSWER = 'ended_by_answer';
@@ -44,6 +40,19 @@ export const ENDED_BY_ANSWER = 'ended_by_answer';
  * knows whether this still is, until the owner says it again.
  */
 const IN_DOUBT = 'in_doubt';
+/**
+ * What holds now in the place of a row, also under another key. A purge deletes the successor without changing
+ * history. Only across that gap, follow the restored copy of the very same statement, never a later saying of it.
+ */
+export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?)
+  UNION SELECT coalesce(n.id, (
+    SELECT b.id FROM facts b WHERE b.source_msg = f.source_msg AND b.source_msg <> '' AND b.n > f.n
+      AND b.scope = f.scope AND b.subject = f.subject AND b.predicate = f.predicate AND b.value = f.value
+      AND EXISTS (SELECT 1 FROM memory_audit WHERE op = '${IN_DOUBT}' AND target = b.id)
+    ORDER BY b.n LIMIT 1
+  )) FROM line JOIN facts f ON f.id = line.id LEFT JOIN facts n ON n.id = f.superseded_by
+  WHERE f.superseded_by IS NOT NULL)
+  SELECT f.id FROM line JOIN facts f ON f.id = line.id WHERE f.valid_to IS NULL`;
 /** Which of these came back like that. */
 export const inDoubt = (r: Reader, ids: readonly string[]): ReadonlySet<string> =>
   new Set(

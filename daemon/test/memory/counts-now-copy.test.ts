@@ -139,11 +139,12 @@ test('copy.sheet: the row restored by a forget is unsure on the sheet', async (t
 test('copy.chain: after a purge the owner can forget the restored middle value too', async (t) => {
   const s = await lab(t);
   await s.x.tell(s.x.chat(), 'I live in Leeds.');
-  assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), ['Leeds']);
+  const current = () => s.x.rows('valid_to IS NULL').map((r) => r.value);
+  assert.deepEqual(current(), ['Leeds']);
   const older = s.x.copy();
   await s.goes('purge', 'Leeds');
   assert.deepEqual(s.x.rows("value = 'Leeds'"), []);
-  assert.deepEqual(s.x.rows('valid_to IS NULL').map((r) => r.value), ['Bonn']);
+  assert.deepEqual(current(), ['Bonn']);
   await s.goes('forget', 'Bonn');
   const check = async (): Promise<void> => {
     const block = await s.asked();
