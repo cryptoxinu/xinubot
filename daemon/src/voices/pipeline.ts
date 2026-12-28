@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Json, JsonObject, Labels, SendTarget } from '@xinu/proto';
+import type { Json, JsonObject, Labels, SendTarget, SignedAttachment } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
 import { SPACE_NAMES } from '../bots/names.ts';
@@ -44,7 +44,7 @@ export interface DraftArgs {
   verbatim?: string[];
   subject?: string;
   thread?: ThreadRef;
-  attachments?: Attachment[];
+  attachments?: (Attachment & { description?: string })[];
   replaces?: { draftId: string; rev: number };
   intent?: 'review' | 'send_if_allowed';
   desk?: string;
@@ -121,7 +121,7 @@ export class Pipeline {
       // They said something since they saw it, and this is the answer.
       const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
       return {
-        ...{ old, files: this.#filesHere(r, a.attachments ?? [], by.threadId) },
+        ...{ old, files: this.#filesHere(r, a, by.threadId) },
         isAskedAgain: words !== '',
         remark: aboutStyle(words),
         ...placing.find(r, at, to, by.runId, chosen),
@@ -281,22 +281,30 @@ export class Pipeline {
    * A file goes along only when this very chat shows it: its labels are those of the chat. How large it is the store knows,
    * and whatever the call says of that counts for nothing.
    */
-  #filesHere(r: Reader, files: readonly Attachment[], threadId: string): Attachment[] {
-    return files.map((f, n) => {
+  #filesHere(r: Reader, a: DraftArgs, threadId: string): SignedAttachment[] {
+    return (a.attachments ?? []).map((f, n) => {
       const there = r
         .prepare(
           `SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND body ->> 'blob' = ?2
            UNION ALL SELECT 1 FROM messages m, json_each(m.blocks) b WHERE m.thread_id = ?1 AND b.value ->> 'blob' = ?2`,
         )
         .get([threadId, f.sha256]);
-      const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
+      const kept = r.prepare('SELECT size, origin FROM blobs WHERE sha256 = ?').get([f.sha256]);
       if (there === undefined || kept === undefined)
         // By its place and not by its name, which can be a stranger's word and would stand in the log.
         throw new XinuError(
           'not_found',
           `this chat has no such file as attachments[${n}]; show it on a card first`,
         );
-      return { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
+      const file = { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
+      if (a.channel !== 'x') return file;
+      const origin = kept['origin'];
+      if (origin !== 'agent' && origin !== 'owner')
+        throw new XinuError('unsupported', 'use a picture you gave or a bot made here');
+      const description = f.description?.trim();
+      if (!description || description.length > 1000)
+        throw new XinuError('invalid_argument', 'give each X picture a short description');
+      return { ...file, xPicture: { description, madeWithAi: origin === 'agent' } };
     });
   }
 

@@ -226,12 +226,12 @@ export class XApi {
   }
 
   /** Puts a picture at X, where nobody sees it until a post names it. */
-  async upload(c: Credentials, bytes: Uint8Array, mediaType: string, g: Going): Promise<string> {
+  async upload(c: Credentials, bytes: Uint8Array, g: Going): Promise<string> {
     const got = await this.#ask(c, g, {
       ...{ method: 'POST', path: '/2/media/upload', q: { op: 'media' } },
       body: {
         media: Buffer.from(bytes).toString('base64'),
-        ...{ media_category: 'tweet_image', media_type: mediaType },
+        media_category: 'tweet_image',
       },
       counted: () => ({ x_media: 1 }),
     });

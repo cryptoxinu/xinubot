@@ -43,7 +43,11 @@ const SCHEMA = {
     verbatim: TEXTS,
     subject: TEXT,
     thread: { type: 'object', description: 'ref from read' },
-    attachments: { type: 'array', items: { type: 'object' } },
+    attachments: {
+      type: 'array',
+      items: { type: 'object' },
+      description: 'Files in this chat by name and sha256. For X include a public description per picture.',
+    },
     replaces: {
       type: 'object',
       properties: { draftId: TEXT, rev: { type: 'integer' } },
@@ -76,6 +80,7 @@ function checkedArgs(args: unknown): DraftArgs {
   }
   for (const f of a.attachments ?? []) {
     const { name, sha256 } = f as Partial<typeof f>;
+    if (isPost && typeof f.description !== 'string') refuse('attachments', 'need a picture description');
     if (typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(sha256 ?? ''))
       refuse('attachments', 'have a `name` and the `sha256` of a file card in this chat');
   }

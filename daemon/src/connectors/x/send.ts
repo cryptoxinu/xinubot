@@ -92,7 +92,7 @@ export class XSender implements Sender {
     const text = new TextDecoder().decode(bytes ?? new Uint8Array());
     const no = wouldRefuse(looksOf(text), target.attachments.length);
     if (no !== null) throw new XinuError('too_large', no);
-    for (const { name } of target.attachments) pictureType(name);
+    for (const file of target.attachments) pictureOf(file);
     const { replyTo, edits } = target;
     let mine = replyTo === undefined;
     if (replyTo !== undefined && by !== undefined) {
@@ -113,7 +113,7 @@ export class XSender implements Sender {
     const pictures = target.attachments.length;
     return (
       this.#p.meter.most({ op, link: hasLink(text) }) +
-      (pictures === 0 ? 0 : pictures * this.#p.meter.most({ op: 'media' }))
+      (pictures === 0 ? 0 : pictures * (this.#p.meter.most({ op: 'media' }) + this.#p.meter.most({ op: 'media_note' })))
     );
   }
 
@@ -187,9 +187,12 @@ export class XSender implements Sender {
       this.#p.seen.get(target.account, target.replyTo.postId)?.called === 'mine';
     const media: string[] = [];
     for (const file of target.attachments) {
+      const { description } = pictureOf(file);
       const parts: Uint8Array[] = [];
       for await (const part of this.#p.blobs().open(file.sha256)) parts.push(part);
-      media.push(await x.api.upload(c, Buffer.concat(parts), pictureType(file.name), g));
+      const id = await x.api.upload(c, Buffer.concat(parts), g);
+      await x.api.describe(c, id, description, g);
+      media.push(id);
     }
     if (target.replyTo !== undefined) {
       const { postId, author } = target.replyTo;
@@ -212,6 +215,7 @@ export class XSender implements Sender {
       });
     const post = {
       ...{ text, media },
+      madeWithAi: target.attachments.some((file) => file.xPicture?.madeWithAi === true),
       ...(answers === undefined ? {} : { answers }),
       ...(target.edits === undefined ? {} : { edits: target.edits }),
     };
@@ -302,8 +306,12 @@ function mustBeSeen(post: XPost, edits: string, now: number): void {
 }
 
 const PICTURES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-function pictureType(name: string): string {
+function pictureOf({ name, xPicture, size }: XTarget['attachments'][number]) {
   const type = typeByEnding(name);
   if (!PICTURES.has(type)) throw new XinuError('unsupported', 'only a picture can go along with a post');
-  return type;
+  if (!xPicture?.description.trim())
+    throw new XinuError('unsupported', 'draft this post again with a description for each picture');
+  if (size !== undefined && size > 5 * 1024 * 1024)
+    throw new XinuError('too_large', 'X takes a picture of up to 5 MB');
+  return xPicture;
 }

@@ -64,6 +64,11 @@ export function xCardPart(p: { claims: Claims; sender: XSender }) {
       : [
           ...(mustLook ? [LOOK_FIRST] : []),
           ...drawsOn(r, d, labels),
+          ...target.attachments.map(({ xPicture }, n) => {
+            if (xPicture === undefined) return 'Draft this post again with a description for each picture.';
+            const origin = xPicture.madeWithAi ? ' (made with AI)' : '';
+            return `Picture ${n + 1}${origin}: ${xPicture.description}`;
+          }),
           ...looks.flatMap((one, n) => {
             const no = wouldRefuse(one, n === 0 ? target.attachments.length : 0);
             const which = looks.length === 1 ? '' : `Post ${n + 1}: `;

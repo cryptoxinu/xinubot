@@ -129,6 +129,9 @@ export class XDrafting implements ThreadSource, TargetBuilder {
     thread?: ThreadRef,
     attachments: Attachment[] = [],
   ): Promise<SendTarget> {
+    for (const { xPicture } of attachments as XTarget['attachments'])
+      if (xPicture !== undefined && this.#p.mask(xPicture.description).all > 0)
+        throw new XinuError('policy_blocked', 'remove private codes and links from the picture description');
     const plain = { channel: X, account: account.id, attachments } as const;
     if (thread === undefined) return Promise.resolve(plain);
     const id = thread['postId'] ?? '';
