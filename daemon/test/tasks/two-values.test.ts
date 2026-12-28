@@ -47,6 +47,7 @@ test('one-question: of two fixed choices none is taken, and what is refused is n
     [company, 'Hertz, not Sixt', 'Hertz', false],
     [company, 'Sixt instead of Hertz', 'Sixt', false],
     [company, 'not Hertz', null, true],
+    [company, 'not for Hertz', null, true],
     [company, 'not Hertz or Sixt', null, true],
     [company, 'in Lisbon on Friday', null, false],
     [cabin, 'premium economy', 'premium economy', false],

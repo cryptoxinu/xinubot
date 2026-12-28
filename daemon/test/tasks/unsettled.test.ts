@@ -266,13 +266,21 @@ test('tasks.fallback: a separate flight amount can equal the hotel amount', asyn
   assert.deepEqual(plan.missing, []);
 });
 
-test('tasks.excluded: a parenthetical exclusion leaves the remembered budget in doubt', async (t) => {
-  const plan = await answer(t, 'flight budget', 'money', 'Flight budget: 180 EUR (not hotel budget)');
-  assert.deepEqual(plan.inputs, [{ name: 'flight budget', value: '180 EUR', from: 'answer' }, hotel]);
-  assert.deepEqual(plan.missing, []);
-});
+for (const phrase of ['not', 'not for the']) {
+  test(`tasks.excluded: a parenthetical "${phrase}" leaves the remembered budget in doubt`, async (t) => {
+    const words = `Flight budget: 180 EUR (${phrase} hotel budget)`;
+    const plan = await answer(t, 'flight budget', 'money', words);
+    assert.deepEqual(plan.inputs, [{ name: 'flight budget', value: '180 EUR', from: 'answer' }, hotel]);
+    assert.deepEqual(plan.missing, []);
+  });
+}
 
-for (const except of ['not flight budget', 'not flight  budget', 'not “flight-budget”']) {
+for (const except of [
+  'not flight budget',
+  'not flight  budget',
+  'not “flight-budget”',
+  'not for the flight budget',
+]) {
   test(`tasks.excluded: an unlabelled amount cannot fill the missing budget with "${except}"`, async (t) => {
     const plan = await answer(t, 'flight budget', 'money', `180 EUR, ${except}`);
     assert.deepEqual(plan.inputs, [hotel]);
