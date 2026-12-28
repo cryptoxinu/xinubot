@@ -7,7 +7,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import { MINUTE } from '../support/scheduler-lab.ts';
 import type { Script } from '../support/scripted-worker.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { Feed, bySlack, speaks, triggersLab, watches } from '../support/triggers-lab.ts';
+import { ACCOUNTS, Feed, bySlack, speaks, triggersLab, watches } from '../support/triggers-lab.ts';
 
 // What fired some work goes away while the work is on.
 
@@ -158,6 +158,47 @@ test('lost.effects: a job that failed is not begun again because one of its mess
   await come();
   await lab.pass(5 * MINUTE, MINUTE);
   assert.deepEqual([seen.length, state('one')[0]], [1, 'failed']);
+});
+
+for (const effect of ['free', 'asks'] as const)
+  test(`lost.held: what a job that is ${effect === 'free' ? '' : 'not '}free has found is not lost when its connection stops meanwhile`, async (t) => {
+    let stop = (): void => {};
+    const answer = (): JobOutput => {
+      stop();
+      return { result: 'report', text: 'Three are new.', state: 'seen' };
+    };
+    const { lab, seen, come } = await waiting(t, { effect, answer });
+    const { b } = lab;
+    const holds = b.port('accountHolds');
+    stop = () => b.tx((tx) => holds.hold(tx, ACCOUNTS.slack));
+    await come();
+    const held = lab.told('text');
+    stop = () => {};
+    b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
+    await lab.pass(5 * MINUTE, MINUTE);
+    // One that is free waits for the connection and looks again. The other does nothing twice, so it is told at once.
+    assert.deepEqual([held, seen.length], effect === 'free' ? [[], 2] : [['Three are new.'], 1]);
+    assert.deepEqual([lab.told('text'), lab.notices('automation_failed')], [['Three are new.'], []]);
+    assert.deepEqual(eventsOf(seen).at(-1), KEYS);
+  });
+
+test('lost.held: a job that is not free and wanted a model says that it has run when its connection stops meanwhile', async (t) => {
+  let stop = (): void => {};
+  const answer = (): JobOutput => {
+    stop();
+    return { result: 'nothing', wake: { context: 'Three are new.' }, state: 'seen' };
+  };
+  const { lab, seen, come } = await waiting(t, { effect: 'asks', answer });
+  const { b } = lab;
+  const holds = b.port('accountHolds');
+  stop = () => b.tx((tx) => holds.hold(tx, ACCOUNTS.slack));
+  await come();
+  b.tx((tx) => holds.release(tx, ACCOUNTS.slack));
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([seen.length, lab.runs().length], [1, 0]);
+  assert.deepEqual(lab.notices('automation_failed'), [
+    '“On waiting” has run, but one of its connections was stopped meanwhile. So its result was not sent. Look for yourself: the message one , the message two , the message three',
+  ]);
 });
 
 const without =

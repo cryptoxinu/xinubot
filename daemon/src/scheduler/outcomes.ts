@@ -219,6 +219,21 @@ export class Outcomes {
     return null;
   }
 
+  /**
+   * One of its connections stopped while it was at work, and it has found something. Work that is free looks again once the
+   * connection is back. Any other does not run twice: its report goes out, or the owner hears that there was something.
+   */
+  heldMeanwhile(t: Tx, asked: Fired, found: Extract<Found, { is: 'gate' | 'job' }>): string | null {
+    const [o] = asked.all;
+    if (mayRepeat(asked.a)) {
+      if (o !== undefined) giveBack(t, o.id);
+      return null;
+    }
+    if (found.is === 'job' && found.wake === undefined) return this.found(t, asked, found);
+    this.#doneUntold(t, this.#split(t, asked, found.later), found.state, 'held');
+    return null;
+  }
+
   /** These have gone and are over. The others stay one firing, in the row that is at work. */
   #without(t: Tx, all: readonly Occurrence[], gone: readonly string[]): Occurrence[] {
     const stay = splitOff(t, all, gone);
@@ -574,6 +589,7 @@ export class Outcomes {
 const UNTOLD = {
   part: 'part of what started it is gone since',
   all: 'what started it is gone since',
+  held: 'one of its connections was stopped meanwhile',
 } as const;
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';

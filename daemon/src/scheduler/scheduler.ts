@@ -15,7 +15,7 @@ import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
-import { type StoredHolds, inForce } from './holds.ts';
+import { type StoredHolds, inForce, isOfAccount } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
   advance,
@@ -628,6 +628,8 @@ export class Scheduler {
         const over = s === null ? 'removed' : s.enabled ? 'held' : 'disabled';
         if (found.is === 'job' && found.toldIfStopped === true)
           return this.#outcomes.found(t, { ...f, s: s ?? f.s }, { ...found, over });
+        if (s?.enabled === true && s.holds.every((h) => isOfAccount(h.cause)) && hasNews(found))
+          return this.#outcomes.heldMeanwhile(t, { ...f, s }, found);
         // A hold after the work began must not replay it. Only the keys it left out still wait.
         if (over === 'held' && found.later?.length) splitOff(t, f.all, found.later);
         move(this.#p, t, o.id, 'skipped', { reason: over });
@@ -692,6 +694,11 @@ function hasBegun(r: Reader, o: Occurrence): boolean {
   if (run !== null) return run.generation > 0;
   return o.startedAt !== undefined && o.state !== 'skipped';
 }
+/** Something that the owner is to hear of, or that a model is to look at. */
+const hasNews = (found: WorkResult): found is Extract<WorkResult, { is: 'gate' | 'job' }> =>
+  found.is === 'gate'
+    ? found.wake
+    : found.is === 'job' && (found.wake !== undefined || found.result === 'report');
 const CHANGED_SINCE = 'It has changed since you tapped, so it did not start.';
 
 /** Work for one time. A reminder of one time comes late, and says so itself (rule 51). */
