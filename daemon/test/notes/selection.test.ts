@@ -243,3 +243,12 @@ test('notes.ambiguous: names that look alike on the sheet cannot grant either id
   assert.equal(current(x, id), null);
   assert.equal((await x.phone.view(id))?.pendingId, undefined);
 });
+
+test('notes.renamed: an existing connection cannot add an ambiguous id under its old name', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connected(x);
+  x.mac.folders = [HOUSE, { ...PLAIN, name: HOUSE.name }];
+  const changed = { ...scope(x), folders: [named(PLAIN)] };
+  await assert.rejects(stage(x, id, changed), { code: 'invalid_argument' });
+  assert.deepEqual(current(x, id), scope(x));
+});
