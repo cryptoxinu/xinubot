@@ -46,7 +46,9 @@ written down and fails nothing.
 | Place each widget, then lock the phone                                | no name, no place and no title can be read; at most "Open Xinu Bot to see this" |        |
 | Take a widget away and open the app                                   | placed again without opening the app, it is empty                               |        |
 | Follow a task and lock the phone                                      | the lock screen shows the state and the steps, no title and no button           |        |
-| Follow a task that then asks for an approval                          | it says "Needs you"; a tap opens the talk, and Face ID is asked for there       |        |
+| Follow a task with two approvals in its talk. Tap on the Lock Screen  | after unlock only its card opens. No decision is sent or signed                 |        |
+| Tap "Needs you" in the Dynamic Island for the same task               | the same card opens. Approving still requires Face ID in the app                |        |
+| Answer that card elsewhere or let the activity go stale, then tap it  | the talk opens without selecting the other waiting card                         |        |
 | Share a photo that the camera took, and look at it in the talk        | the app says once what happens to photos; the copy names no place and no camera |        |
 | Choose "Show in Widgets" for a view you kept, and place its widget    | the widget offers this view and no other; "Take out of Widgets" empties it      |        |
 | Follow a task, end the app, and swipe the task off the lock screen    | after the next start of the app the Mac sends nothing more for it               |        |
