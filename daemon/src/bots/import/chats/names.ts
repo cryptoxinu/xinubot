@@ -76,7 +76,8 @@ function withoutFiles(item: ReportItem, isGone: IsGone, waiting: ReadonlySet<str
   const shown = Math.min(of.length, MOST_FILE_NAMES);
   const notes = item.notes.map((note, n) => (n < shown && isGone(of[n] ?? []) ? REMOVED_FILE : note));
   const isAll = of.every((x, n) => isGone(x) || (n < shown && notes[n] === REMOVED_FILE));
-  if (isAll && !waiting.has(item.source)) return { ...rest, notes, source: REMOVED_FILE };
+  const hasUnseen = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
+  if (isAll && !hasUnseen) return { ...rest, notes, source: REMOVED_FILE };
   return notes.every((note, n) => note === item.notes[n]) ? item : { ...item, notes };
 }
 function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void {
