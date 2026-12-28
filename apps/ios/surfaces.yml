@@ -1,9 +1,13 @@
 # What the app shows outside itself: the page in the share menu, the widgets and the runs that are followed on the lock
 # screen. Each part needs an app group and a provisioning profile of its own, which only the holder of the Apple account
-# can make. `project.yml` takes this in unless XINU_SURFACES says NO.
-# Then the app is as it is here without them: it finds no app group and offers none of this.
+# can make. `project.yml` takes this in only when XINU_SURFACES says YES.
+# Else the app is as it is here without them: it finds no app group and offers none of this.
 targets:
   XinuPhone:
+    settings:
+      base:
+        # Siri and Shortcuts find the app through its code, so that part of it is not compiled without this word.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SURFACES
     dependencies:
       - target: XinuShare
       - target: XinuWidgets
@@ -14,18 +18,18 @@ targets:
     entitlements:
       properties:
         com.apple.security.application-groups: [$(XINU_APP_GROUP)]
-  # Seals what is shared from another app. It has no way to the network, and its Keychain group holds no key that signs.
+  XinuPhoneTests:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SURFACES
+  # Seals what is shared from another app. It has no way to the network and to none of the keys: the app leaves the public
+  # half of one in the app group.
   XinuShare:
     type: app-extension
     platform: iOS
-    sources: [ShareExtension, Shared]
+    sources: [ShareExtension]
     dependencies:
       - package: XinuShared
-      - package: XinuPlatform
-        product: XinuPlatform
-      - package: XinuSecurity
-        product: XinuSecurity
-      - package: Look
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_SHARE_ID)
@@ -40,7 +44,6 @@ targets:
         CFBundleDisplayName: Xinu Bot
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        XinuSharedGroup: $(XINU_SHARED_GROUP)
         XinuAppGroup: $(XINU_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
@@ -57,8 +60,6 @@ targets:
       path: Config/XinuShare.entitlements
       properties:
         com.apple.security.application-groups: [$(XINU_APP_GROUP)]
-        keychain-access-groups:
-          - $(XINU_SHARED_GROUP)
   # Draws what the app wrote for it, and what comes with a push for a run that the owner follows. It asks nobody.
   XinuWidgets:
     type: app-extension

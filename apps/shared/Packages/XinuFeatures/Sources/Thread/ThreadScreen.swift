@@ -27,15 +27,17 @@ public struct ThreadScreen: View {
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var end: KeptEnd
   @State private var scroll = ScrollPhase.idle
-  @State private var place = KeptPlace()
   @State private var macEnd = MacEnd()
   @State private var kept: CGFloat = 0
   /// The computer on which the bot is at work, or that waits to be given back to it.
   @State private var computer: ComputerInfo?
   @State private var position: ScrollPosition
+  /// The talk is on its way to what was found.
+  @State private var seeks = 0
   /// Where the owner was reading, until the talk stands there again.
   @State private var wanted: ReadingPlace?
-  @State private var inView = RowsInView()
+  @State private var handle: ScrollHandle
+  @State private var inView: RowsInView
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.talkGear) private var talkGear
   @Environment(\.dismiss) private var dismiss
@@ -62,6 +64,9 @@ public struct ThreadScreen: View {
     _position = State(
       initialValue: reading == nil
         ? ScrollPosition(edge: .bottom) : ScrollPosition(idType: String.self))
+    let handle = ScrollHandle()
+    _handle = State(initialValue: handle)
+    _inView = State(initialValue: RowsInView(handle))
     self.bot = bot
     self.state = state
     self.openBot = openBot
@@ -194,7 +199,7 @@ public struct ThreadScreen: View {
     ScrollViewReader { scroll in
       // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
       let isKnown = model.content.isKnown
-      rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
+      rows(scroll).task(id: isKnown) { if isKnown { await bringBack(scroll) } }
         .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
         .task(id: model.sought) {
           guard let sought = model.sought else { return }
@@ -208,12 +213,14 @@ public struct ThreadScreen: View {
     .opacity(wanted == nil ? 1 : 0)
     .onDisappear {
       inView.end()
-      inView.unwatch()
+      inView.line.letGo()
     }
   }
 
-  private var rows: some View {
-    ScrollView {
+  private func rows(_ reader: ScrollViewProxy) -> some View {
+    // Match a geometry report to the rows it laid out, even if the store already delivered another page.
+    let oldest = model.content.all.first?.id
+    return ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
@@ -221,7 +228,7 @@ public struct ThreadScreen: View {
             face: face, goOn: goOn
           )
           .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
-          .told(as: item.id, to: desk == nil ? nil : inView)
+          .told(as: item.id, stays: !item.row.isMoment, oldest: oldest, to: inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
         }
@@ -272,6 +279,7 @@ public struct ThreadScreen: View {
       .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
       .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
       .frame(maxWidth: .infinity)
+      .background(alignment: .top) { handle.view }
       .coordinateSpace(.talkRows)
     }
     .scrollPosition($position)
@@ -314,12 +322,15 @@ public struct ThreadScreen: View {
         length: geometry.contentSize.height, y: geometry.contentOffset.y,
         top: geometry.contentInsets.top)
     } action: { old, edges in
-      keepPlace(old, edges)
+      let hasToWait = inView.line.looked(
+        oldest: oldest, grew: edges.length - old.length, room: edges.room,
+        isHeld: wanted == nil && seeks == 0 && !follows && scroll != .animating
+      ) { inView.inView(room: edges.room) }
+      if hasToWait { find(reader) }
       isAtEnd = edges.isAtEnd
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
       inView.endOffset = edges.end + edges.top
-      correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         end.moved(isAtEnd: edges.isAtEnd)
@@ -360,39 +371,38 @@ public struct ThreadScreen: View {
     var isCovered: Bool { end - y > 1 }
   }
 
-  private func keepPlace(_ old: Edges, _ edges: Edges) {
-    let next = place.move(
-      KeptPlace.Look(y: old.y, length: old.length),
-      KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.all.first?.id, isAtEnd: follows
-    ) { inView.row(in: model.items, room: old.room) }
-    guard let next else { return }
-    if let row = place.row { inView.watch(row.id, correctPlace) }
-    shift(to: next + edges.top)
+  /// The lengths have brought the talk close to where it was read. If that was not close enough for the row to be drawn,
+  /// it is looked for by its name.
+  private func find(_ reader: ScrollViewProxy) {
+    Task {
+      for _ in 0..<6 {
+        try? await Task.sleep(for: .milliseconds(100))
+        guard let row = inView.line.missing() else { return }
+        reader.scrollTo(row, anchor: .top)
+      }
+      inView.line.letGo()
+    }
   }
 
-  /// The lengths have brought the talk close to where it was read, and the row that was read says how close.
-  private func correctPlace() {
-    guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
-    inView.unwatch()
-    if let off = place.correct(now) { shift(to: inView.offset + off) }
-  }
-
-  /// Under a scroll that may still be running.
+  /// Keep the current velocity without starting an animated trip of our own.
   private func shift(to y: CGFloat) {
     var transaction = Transaction()
+    transaction.disablesAnimations = true
     transaction.scrollPositionUpdatePreservesVelocity = true
     withTransaction(transaction) { position.scrollTo(y: y) }
   }
 
   private var follows: Bool { end.follows }
   /// The owner moves the talk, or it still runs on from that.
-  private var isMoved: Bool { isHeld || scroll == .decelerating }
-  /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
-  private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
+  private var isMoved: Bool {
+    scroll == .tracking || scroll == .interacting || scroll == .decelerating
+  }
 
+  /// Not under a finger, which holds the rows it touches, and not on a way to somewhere else.
   private func loadOlder(near y: CGFloat) {
-    guard y < Size.column, wanted == nil, !follows, !isHeld, place.owed == 0 else { return }
+    guard y < Size.column, wanted == nil, !follows, scroll == .idle || scroll == .decelerating,
+      !inView.line.waits
+    else { return }
     Task { await model.loadOlder() }
   }
 
@@ -424,6 +434,8 @@ public struct ThreadScreen: View {
   /// Goes to what was found, which may lie further up than what is shown.
   private func show(_ hit: TalkFind.Hit?, _ scroll: ScrollViewProxy) async {
     guard let hit else { return }
+    seeks += 1
+    defer { seeks -= 1 }
     wanted = nil
     end.moved(isAtEnd: false)
     model.reach(back: hit.back)

@@ -19,7 +19,7 @@ const USUAL = 25;
 const SLOWER: Readonly<Record<string, number>> = {
   AccessibilityUITests: 40,
   ComposerUITests: 35,
-  LongTalkUITests: 125,
+  LongTalkUITests: 105,
   ReconnectUITests: 90,
   ScreensUITests: 50,
 };

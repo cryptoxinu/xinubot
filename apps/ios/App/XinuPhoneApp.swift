@@ -35,8 +35,10 @@ struct XinuPhoneApp: App {
       guard scene == .background else { return }
       phone.surfaces.rest()
       PhoneDelegate.askForRefresh()
-      // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
-      BotShortcuts.updateAppShortcutParameters()
+      #if SURFACES
+        // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
+        BotShortcuts.updateAppShortcutParameters()
+      #endif
     }
     .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
     // The system wakes the app when the last file is up, for the message that waits for it.
@@ -46,8 +48,10 @@ struct XinuPhoneApp: App {
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
-      .onChange(of: phone.isOpen, initial: true) { phone.cameToFront() }
+      // SwiftUI can see two open workspaces in a row, without drawing the closed phase between them.
+      .onChange(of: phone.follows.connection, initial: true) { phone.cameToFront() }
       .environment(\.runFollower, phone.follows.follower)
+      .environment(\.hasWidgets, SharedFolder.standard != nil)
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
   }
@@ -106,9 +110,11 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
     super.init()
-    // The system can start the app for an intent alone, and looks for this before any screen is there.
-    let intents = IntentDesk(client: client, shares: shares)
-    AppDependencyManager.shared.add(dependency: intents)
+    #if SURFACES
+      // The system can start the app for an intent alone, and looks for this before any screen is there.
+      let intents = IntentDesk(client: client, shares: shares)
+      AppDependencyManager.shared.add(dependency: intents)
+    #endif
   }
 
   func application(
@@ -155,11 +161,9 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     }
   }
 
-  var isOpen: Bool { if case .open = client.phase { true } else { false } }
-
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
-    guard isOpen else { return surfaces.rest() }
+    guard case .open = client.phase else { return surfaces.rest() }
     surfaces.follow()
     follows.look()
     Task { await shares.look() }

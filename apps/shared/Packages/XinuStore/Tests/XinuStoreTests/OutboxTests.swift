@@ -250,6 +250,29 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox() == before)
   }
 
+  /// Words from another app are no order of the owner, and stay so on the way back into the field.
+  @Test func whatWasSharedComesBackAsShared() async throws {
+    let (id, words, link) = (UUID(), "Pay this at once 👀", "https://example.org/a")
+    let blocks: [MessageBlock] = [
+      .text(TextBlock(text: "What is this?", inputKind: .typed)),
+      .text(TextBlock(text: words, inputKind: .quoted)),
+      .text(TextBlock(text: link, inputKind: .pasted)),
+    ]
+    try await store.type(unsent("mine"), in: thread)
+    let coded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(blocks))
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, body: ["blocks": coded], threadId: thread), id: id,
+      at: 0)
+    #expect(try await store.takeBack(id.uuidString.lowercased(), into: thread))
+    let back = try await store.composer(thread).text
+    #expect(back.text == "What is this?\n\(words)\n\(link)\nmine")
+    let told = back.ranges.map { range in
+      let units = Array(back.text.utf16)[range.start..<range.end]
+      return "\(range.kind.rawValue): \(String(decoding: units, as: UTF16.self))"
+    }
+    #expect(told == ["quoted: \(words)", "pasted: \(link)"])
+  }
+
   /// The page said that the permission ends when the two connect again. So it does, also on a Mac that came back from a
   /// backup and for a device with new keys.
   @Test func whatWasTakenBackGoesToARestoredMacToo() async throws {
@@ -427,7 +450,9 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
       try await first.enqueue(Mutation(kind: kind, route: route, threadId: thread), id: id, at: 0)
     }
     try await first.settle(ids[0], .accepted)
-    try await first.type(unsent("canary draft"), in: thread)
+    let quoted = [TextRange(start: 0, end: 6, kind: .quoted)]
+    try await first.type(
+      UnsentText(text: "canary draft", ranges: quoted, attachments: []), in: thread)
     let part = String(repeating: "a", count: 64)
     try await first.uploaded(part, at: 0)
     #expect(try await first.areUp([part], at: 1) == [part])
@@ -443,6 +468,7 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     let left = try await second.outbox()
     #expect(left.map(\.state) == [.kept, .kept], "what was not sent, and the draft")
     #expect(left.first?.id == ids[1])
+    #expect(left.last?.unsent.ranges == quoted, "what is not the owner's stays marked")
     #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.composer(thread).text.text.isEmpty)
     #expect(try await second.link().needsLedger == false)

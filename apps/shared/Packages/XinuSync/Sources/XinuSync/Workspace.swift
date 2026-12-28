@@ -107,6 +107,8 @@ public final class Workspace {
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
+  /// Called on each connection, also after a snapshot, for which the link never says that it was away.
+  @ObservationIgnored public var onLive: (@MainActor @Sendable () async -> Void)?
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private(set) var isClosed = false
   /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
@@ -240,6 +242,7 @@ public final class Workspace {
       // Also after a hole or a snapshot, for which the link never says that it was away.
       await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.onLive?() }
       if let secret {
         await engine.whenLive { [weak engine] in
           guard let engine else { return }
@@ -368,6 +371,7 @@ public final class Workspace {
 
   func close() async {
     isClosed = true
+    onLive = nil
     for task in watching { task.cancel() }
     // What is shown of the vault goes at once, and waits for no answer.
     secrets.close()
@@ -606,6 +610,12 @@ public final class Workspace {
           "environment": .string(environment), "topic": .string(topic),
           "pushKey": .string(key.publicKey),
         ]))
+  }
+
+  /// "Stop following". It is kept here until the Mac has heard it, so it goes also after a lost connection.
+  public func unfollow(token: String) async throws {
+    try await outbox.enqueue(
+      Mutation(kind: .other, route: "POST /push/unfollow", body: ["token": .string(token)]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.

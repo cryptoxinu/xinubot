@@ -3,22 +3,24 @@ import AppIntents
 /// Ready in Siri, Spotlight and the action button as soon as the app is there. An app has one such list for everything.
 struct BotShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: AskBotIntent(),
-      phrases: [
-        "Ask \(.applicationName)",
-        "Ask \(\.$bot) in \(.applicationName)",
-        "Ask \(\.$bot) with \(.applicationName)",
-        "Ask my bot in \(.applicationName)",
-      ],
-      shortTitle: "Ask a Bot", systemImageName: "bubble.left.and.text.bubble.right")
-    AppShortcut(
-      intent: WriteToBotIntent(),
-      phrases: [
-        "Write to \(\.$bot) in \(.applicationName)",
-        "New message in \(.applicationName)",
-      ],
-      shortTitle: "Write to a Bot", systemImageName: "square.and.pencil")
+    #if SURFACES
+      AppShortcut(
+        intent: AskBotIntent(),
+        phrases: [
+          "Ask \(.applicationName)",
+          "Ask \(\.$bot) in \(.applicationName)",
+          "Ask \(\.$bot) with \(.applicationName)",
+          "Ask my bot in \(.applicationName)",
+        ],
+        shortTitle: "Ask a Bot", systemImageName: "bubble.left.and.text.bubble.right")
+      AppShortcut(
+        intent: WriteToBotIntent(),
+        phrases: [
+          "Write to \(\.$bot) in \(.applicationName)",
+          "New message in \(.applicationName)",
+        ],
+        shortTitle: "Write to a Bot", systemImageName: "square.and.pencil")
+    #endif
     AppShortcut(
       intent: StartTalking(), phrases: ["Start talking in \(.applicationName)"],
       shortTitle: "Start Talking", systemImageName: "mic")

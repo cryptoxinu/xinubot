@@ -45,6 +45,10 @@ public enum ShareError: Error, Equatable {
   case full
   /// One file is larger than a message may hold.
   case tooLarge
+  /// More things than one message takes.
+  case tooMany
+  /// More words than one message takes.
+  case tooLong
   case nothing
   /// Damaged, or sealed for a key that is gone.
   case unreadable

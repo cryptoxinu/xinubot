@@ -6102,6 +6102,12 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
+/** The owner has tapped Stop following on the phone, or taken the activity away there. token is the address that the phone gave for it. */
+export interface UnfollowRequest {
+  clientOpId: ClientOpId;
+  token: string;
+}
+
 /** What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data. */
 export interface PushSealed {
   v: 1;
@@ -9198,6 +9204,7 @@ export interface ReceivedTypes {
   "BlobAnswer": BlobAnswer;
   "JoinBlobs": JoinBlobs;
   "PushRequest": PushRequest;
+  "UnfollowRequest": UnfollowRequest;
   "PushSealed": PushSealed;
   "PushBody": PushBody;
   "HeldGone": HeldGone;

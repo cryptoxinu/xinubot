@@ -62,6 +62,33 @@ import XinuVerify
     await workspace.close()
   }
 
+  @Test func thePhoneHearsOfEachConnectionOnceAlsoAfterASnapshot() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    await daemon.turn { $0.holds = "/hello" }
+    await device.client.start()
+    let workspace = try opened(device.client)
+    var connections = 0
+    workspace.onLive = { connections += 1 }
+    await daemon.letGo()
+    try await eventually("the first connection") { connections == 1 && workspace.link.isLive }
+
+    // Another visit replaces the listener. It must not register a second engine callback.
+    var later = 0
+    workspace.onLive = { later += 1 }
+    for expected in 1...2 {
+      try await workspace.store.askForSnapshot()
+      await daemon.cut(TransportError.closed(4409))
+      try await eventually("the next connection") { later >= expected }
+      #expect(later == expected)
+      #expect(connections == 1)
+      #expect(workspace.link == .live)
+      #expect(await daemon.openings == expected + 1)
+    }
+    await workspace.close()
+    #expect(workspace.onLive == nil)
+  }
+
   @Test func aCursorThatIsTooOldReadsASnapshot() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -486,6 +513,27 @@ import XinuVerify
     await workspace.resumeSync()
     try await eventually("live") { workspace.link.isLive }
     #expect(await read() == before + 1)
+    await workspace.close()
+  }
+
+  /// Whoever has given up on a word hears no answer to it. The connection that others use goes on.
+  @Test func aWordThatWasGivenUpClosesNoConnection() async throws {
+    let daemon = FakeDaemon()
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.holds = "/pause"
+      $0.lostRoutes = ["/pause": .max]
+    }
+    let before = await daemon.openings
+    let engine = workspace.engine
+    let word = Task { try await engine.now(Mutation(kind: .other, route: "POST /pause")) }
+    try await eventually("it is on its way") { await daemon.seen.contains { $0.path == "/pause" } }
+    word.cancel()
+    await daemon.letGo()
+    await #expect(throws: NoWord()) { try await word.value }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(workspace.link == .live)
+    #expect(await daemon.openings == before)
     await workspace.close()
   }
 

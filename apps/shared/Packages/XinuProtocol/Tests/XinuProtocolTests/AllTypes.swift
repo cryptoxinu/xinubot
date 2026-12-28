@@ -938,6 +938,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "BlobAnswer": BlobAnswer.self,
   "JoinBlobs": JoinBlobs.self,
   "PushRequest": PushRequest.self,
+  "UnfollowRequest": UnfollowRequest.self,
   "PushSealed": PushSealed.self,
   "PushBody": PushBody.self,
   "HeldGone": HeldGone.self,

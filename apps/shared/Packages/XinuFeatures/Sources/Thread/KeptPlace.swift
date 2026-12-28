@@ -1,67 +1,166 @@
 import CoreGraphics
 import XinuProtocol
 
-/// Keeps what is on screen where it is while older messages come in above it, also in the middle of a scroll. The
-/// system's own anchor waits until the scroll is over, and by then the owner has lost the line.
+/// What moves the talk. It answers at once, so nobody has to guess whether a move was taken.
+@MainActor protocol TalkScroller: AnyObject {
+  /// How far the talk is scrolled. Only the difference between two of these means something.
+  var y: CGFloat { get }
+  /// Under a finger and in the middle of a swing too. Where the talk ends, it goes less far.
+  func move(by way: CGFloat)
+}
+
+/// Keeps the line that is being read where it is while older messages come in above it.
 ///
-/// Rows that were never drawn have a guessed height, so the lengths alone put the talk a little off. Where a row that is
-/// being read lies in the end says by how much.
-struct KeptPlace {
+/// One rule: as far as the rows that were in view go down within the talk since the page came, the scroll goes down since
+/// then. It compares two places and adds up no steps, so it is all the same who moved the talk, in how many parts, and
+/// what is told first. Outside of a page the system does this by itself, and nothing here acts.
+@MainActor final class KeptPlace {
+  private let scroller: any TalkScroller
+  /// How the rows in view lay before the page. Each word of a row says with which page it was laid out.
+  private var before: [String: RowsInView.Span] = [:]
+  /// What these rows said with the page.
+  private var since: [String: RowsInView.Span] = [:]
+  /// Where the talk lay when the page came, and how far it was moved from here since.
+  private var start: CGFloat = 0
+  private var moved: CGFloat = 0
   private var oldest: MessageId?
-  /// How far the scroll still has to move to make up for the rows above.
-  private(set) var owed: CGFloat = 0
-  private var paid: CGFloat = 0
-  /// A row that was in view before the older ones came.
-  private(set) var row: Row?
-  /// How far that row went down since, by the lengths.
-  private var guess: CGFloat = 0
-  private var isRight = true
+  /// The page is among the rows, and the length of the talk does not show it yet.
+  private var isDue = false
+  private var isHolding = false
+  /// The talk went as far as its length says, which is a guess: rows that were never drawn have the height of others.
+  /// None of the rows in view was drawn there and said how far it really was.
+  private(set) var waits = false
+  /// The talk goes to a row by its name, however far that is.
+  private var isSought = false
+  /// The height of what is in view.
+  private var room: CGFloat = 0
+  private var isMoving = false
+  /// What the scroll did not take of the last move.
+  private var rest: CGFloat = 0
+  /// A row lies elsewhere in the talk than at the last look.
+  private var hasNews = false
+  /// The rows stand where they stood before the page.
+  private var hasLanded = false
+  /// So often the talk is set right after that. What is measured later is left to the system: a reader who goes on through
+  /// rows that nobody has drawn would be held back.
+  private static let most = 3
+  private var repairs = 0
 
-  struct Row: Equatable {
-    let id: String
-    /// From the start of the rows to this one.
-    let at: CGFloat
+  init(_ scroller: any TalkScroller) { self.scroller = scroller }
+
+  /// For whoever takes the talk elsewhere.
+  func letGo() {
+    (before, since) = ([:], [:])
+    (isDue, isHolding, waits, isSought, hasNews, rest) = (false, false, false, false, false, 0)
   }
 
-  struct Look: Equatable {
-    /// From the start of the rows to the top of what is on screen, and the length of all.
-    let y: CGFloat
-    let length: CGFloat
-  }
-
-  /// Where the scroll should move to now, when it should. `inView` gives a row that was in view at the old look.
-  mutating func move(
-    _ old: Look, _ new: Look, oldest first: MessageId?, isAtEnd: Bool, inView: () -> Row? = { nil }
-  ) -> CGFloat? {
-    let step = new.y - old.y
-    let waited = owed > 0
-    if owed > 0, step > owed / 2 {
-      (paid, owed) = (owed, 0)
-    } else if paid > 0, step < -paid / 2 {
-      // The scroll that was running put the old place back.
-      (owed, paid) = (paid, 0)
-      isRight = false
+  /// A row says where it lies now.
+  func heard(_ id: String, _ span: RowsInView.Span) {
+    guard isHolding || isDue || span.oldest != oldest else {
+      before[id] = span.isInView(room) ? span : nil
+      return
     }
-    if first != oldest {
-      if oldest != nil, !isAtEnd {
-        let more = max(0, (new.length - new.y) - (old.length - old.y))
-        // While the scroll still owes a move, the row that was read lies far below what is in view.
-        if !waited, owed == 0 { (row, guess) = (inView(), 0) }
-        owed += more
-        guess += more
-        isRight = false
+    guard let old = before[id] else { return }
+    // The list can keep a row that it no longer lays out. That one still says where it lay before the page.
+    if waits, abs(span.at - old.at) < 1, !span.isInView(room) { return }
+    if abs(span.at - (since[id] ?? old).at) >= 0.5 { hasNews = true }
+    since[id] = span
+    guard isHolding else { return }
+    waits = false
+    catchUp()
+  }
+
+  /// The whole talk has another length or lies elsewhere. True when a row has to be waited for from now on.
+  func looked(
+    oldest first: MessageId?, grew: CGFloat, room: CGFloat, isHeld: Bool,
+    inView: () -> [String: RowsInView.Span]
+  ) -> Bool {
+    self.room = room
+    if oldest != nil, first != oldest { isDue = true }
+    oldest = first
+    guard isHeld else {
+      letGo()
+      return false
+    }
+    if isDue, grew >= 1 {
+      (isDue, hasLanded, repairs) = (false, false, 0)
+      let isFirst = !waits
+      if !isHolding { (isHolding, start, moved) = (true, scroller.y, 0) }
+      // The rows may have told of the page before the talk did.
+      if isFirst, abs(owed) >= 1 {
+        catchUp()
+        return false
       }
-      oldest = first
+      if before.isEmpty { before = inView() }
+      waits = !before.isEmpty
+      since = [:]
+      move(by: grew)
+      return isFirst && waits
     }
-    // A scroll that is running may swallow the move, so it is asked for until it is seen.
-    return owed > 0 ? new.y + owed : nil
+    if waits {
+      if abs(rest) >= 1 { move(by: rest) }
+      return false
+    }
+    if isHolding, hasNews || grew != 0 || abs(rest) >= 1 {
+      catchUp()
+      return false
+    }
+    // The talk moved and nothing in it did. That was the reader, and the page is in its place.
+    (isHolding, hasNews) = (false, false)
+    isSought = false
+    (before, since) = (inView(), [:])
+    return false
   }
 
-  /// How much further the scroll has to move, now that the older rows are drawn and the row that is being read lies here.
-  mutating func correct(_ now: Row) -> CGFloat? {
-    guard owed == 0, !isRight, let row, row.id == now.id else { return nil }
-    isRight = true
-    let off = now.at - row.at - guess
-    return abs(off) < 0.5 ? nil : off
+  /// The row to look for, when the guess was off by more than a window and none was drawn where the talk went. Nil when
+  /// one was, or when the reader has gone elsewhere since.
+  func missing() -> String? {
+    guard waits else { return nil }
+    guard !hasLeft else {
+      letGo()
+      return nil
+    }
+    isSought = true
+    return before.min { $0.value.top < $1.value.top }?.key
+  }
+
+  /// The uppermost row that said something counts. One below it can also have gone down for the sake of a row in view.
+  private var owed: CGFloat {
+    guard isHolding else { return 0 }
+    return since.keys.compactMap { id in before[id].map { (id, $0) } }.min { $0.1.top < $1.1.top }
+      .flatMap { id, old in since[id].map { $0.at - old.at - (scroller.y - start) } } ?? 0
+  }
+
+  /// The key Home, or a tap at the top of the phone. Nothing that is laid out anew moves the talk by a whole window.
+  private var hasLeft: Bool { !isSought && abs(scroller.y - start - moved) >= room }
+
+  private func catchUp() {
+    if isHolding, hasLeft { return letGo() }
+    hasNews = false
+    let owed = owed
+    guard !isMoving else { return }
+    guard abs(owed) >= 0.5 else {
+      if !since.isEmpty { hasLanded = true }
+      return
+    }
+    if hasLanded {
+      repairs += 1
+      // What the rows said last is how they lie now.
+      if repairs > Self.most {
+        (isHolding, before, since) = (false, since, [:])
+        return
+      }
+    }
+    move(by: owed)
+  }
+
+  private func move(by way: CGFloat) {
+    let y = scroller.y
+    // The move can bring the next word of a row with it, before it is counted.
+    isMoving = true
+    scroller.move(by: way)
+    isMoving = false
+    moved += scroller.y - y
+    rest = way - (scroller.y - y)
   }
 }
