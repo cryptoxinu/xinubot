@@ -12,6 +12,7 @@ import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
 import { count, deliver, deliveredBy, openResults } from './delivery.ts';
+import { SELDOM_AT, pauseAfter } from './goes-on.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
@@ -47,12 +48,10 @@ import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
 
 const TOLD_AT = 3;
-const HELD_AT = 10;
 /** For so long it is asked again whether a firing still holds. */
 const KNOWN_WITHIN_MS = 24 * 60 * 60_000;
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
-const BUDGET_HITS = 2;
 const BROKEN_AGAIN_MS = 5 * 60_000;
 const REPAIR_EVERY_MS = 24 * 60 * 60_000;
 const REPAIR = 'repair';
@@ -211,16 +210,12 @@ export class Outcomes {
   }
 
   /**
-   * One whose own model is gone asks no other in its place: it says so and stands still. The runs of a day are counted here,
-   * in the transaction that begins one, so that what was gone by now has taken none of them.
+   * One whose own model is gone goes on with those that were chosen for its bot (`aloneChain`), and says so once. The runs of
+   * a day are counted here, in the transaction that begins one, so that what was gone by now has taken none of them.
    */
   #ask(t: Tx, f: Fired, w: Wanted): string | null {
     const [o] = f.all;
-    if (o !== undefined && lostModels(this.#p, f.a).length > 0) {
-      move(this.#p, t, o.id, 'skipped', { reason: 'model' });
-      this.#holds.add(t, f.s, 'model');
-      return null;
-    }
+    if (lostModels(this.#p, f.a).length > 0) this.#tellLost(t, f);
     const now = this.#p.clock.now();
     if (o !== undefined && hadItsDay(t, f.s, f.a, now)) {
       move(this.#p, t, o.id, 'skipped', { reason: DAILY_LIMIT });
@@ -230,12 +225,20 @@ export class Outcomes {
     return queueRun(this.#p, t, f, w);
   }
 
+  #tellLost(t: Tx, { s, a }: Fired): void {
+    const told = `model:${s.approvedDigest ?? ''}`;
+    if (s.toldDigest === told) return;
+    patchStored(t, s, { toldDigest: told });
+    const what = `The model that was chosen for “${a.name}” is gone. It goes on with the one that its bot uses. Choose another if you want.`;
+    this.tell(t, s, 'automation_changed', what);
+  }
+
   #well(t: Tx, f: Fired, to: OccurrenceState, results: number, state: Json | undefined): void {
     const [o] = f.all;
     if (o === undefined) return;
     move(this.#p, t, o.id, to);
     if (state !== undefined) saveState(this.#p, t, f.s, state);
-    patchStored(t, f.s, { failures: 0 });
+    patchStored(t, f.s, { failures: 0, budgetHits: 0 });
     const enough = results > 0 ? count(t, this.#holds, f.s, f.a, results) : null;
     if (enough !== null) this.#versions.disable(t, f.s, enough);
     else this.#endOnce(t, f);
@@ -279,9 +282,12 @@ export class Outcomes {
     ];
     const now = this.#p.clock.now();
     if (last !== undefined && now - Number(last) < REPAIR_EVERY_MS) {
-      move(this.#p, t, o.id, 'failed', { reason });
-      patchStored(t, s, { failures: s.failures + 1 });
-      this.#holds.add(t, s, 'check_failed');
+      if (s.failures === 0)
+        this.tell(
+          ...([t, s, 'automation_failed'] as const),
+          `The check of “${a.name}” failed again after a repair. It is tried again at its next time.`,
+        );
+      this.#badly(t, f, reason);
       return null;
     }
     t.prepare(
@@ -344,7 +350,11 @@ export class Outcomes {
         'automation_failed',
         `“${name}” failed ${TOLD_AT} times in a row. It is tried again at its next time.`,
       );
-    if (failures === HELD_AT) this.#holds.add(t, s, 'failures');
+    if (failures === SELDOM_AT)
+      this.tell(
+        ...([t, s, 'automation_failed'] as const),
+        `“${name}” failed ten times in a row. It is tried less often from now on, and at least once a day, until it works.`,
+      );
   }
 
   /** Something in it cannot be read or judged. This firing is over with it, so that no other waits behind it. */
@@ -359,7 +369,8 @@ export class Outcomes {
   unplanned(t: Tx, id: AutomationId): void {
     const s = findAutomation(t, id);
     if (s === null || s.nextDueAt === null) return;
-    patchStored(t, s, { nextDueAt: this.#p.clock.now() + BROKEN_AGAIN_MS });
+    const pause = Math.max(BROKEN_AGAIN_MS, pauseAfter(s.failures));
+    patchStored(t, s, { nextDueAt: this.#p.clock.now() + pause });
     this.#countFailure(t, s, s.slug);
   }
 
@@ -375,10 +386,7 @@ export class Outcomes {
 
   /** The morning card comes every day: without money or a model of its own it is what code puts together. */
   #mayAskNow(t: Tx, { s, a }: Fired): boolean {
-    return (
-      waitsFor(t, { ...s, priority: a.priority }, this.#p.clock.now()) === null &&
-      lostModels(this.#p, a).length === 0
-    );
+    return waitsFor(t, { ...s, priority: a.priority }, this.#p.clock.now()) === null;
   }
   /** One card with one push, whatever became of its run, and nothing of what it holds stands alone any more (rule 44). */
   #morning(t: Tx, f: Fired, own: readonly string[], sections: Sections): void {
@@ -467,12 +475,12 @@ export class Outcomes {
       );
       return;
     }
-    const budgetHits = s.budgetHits + 1;
-    patchStored(t, s, { budgetHits });
-    if (budgetHits >= BUDGET_HITS) return this.#holds.add(t, s, 'budget');
+    patchStored(t, s, { budgetHits: s.budgetHits + 1 });
+    // Once for all that follow each other. The next one that ends well begins a new row.
+    if (s.budgetHits > 0) return;
     this.tell(
       ...([t, s, 'automation_budget'] as const),
-      `“${a.name}” stopped at its budget of ${dollars(own)} ${unit}. If that happens again, it stands still until you start it.`,
+      `“${a.name}” stopped at its budget of ${dollars(own)} ${unit}, before it was done. It runs again at its next time with the same budget. Give it more if that is too little.`,
     );
   }
 

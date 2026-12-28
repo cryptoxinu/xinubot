@@ -18,6 +18,7 @@ import {
   limitReason,
   takeOrder,
   takeSaid,
+  takeTime,
   tellLeg,
   waitFor,
   whyNot,
@@ -311,13 +312,25 @@ export class Workers {
       this.#e.wakes.set(`deadline:${id}`, deadlineAt, () => void this.stop(id, timeUp(h.run)));
       return;
     }
-    this.#e.wakes.set(`deadline:${id}`, deadlineAt + HUNG_MS, () => {
-      if (this.#held.get(id) !== h) return;
-      // The owner may have named another hour meanwhile.
-      h.run = this.#e.store.readTx((r) => readRun(r, id));
-      if ((h.run.deadlineAt ?? 0) + HUNG_MS > this.#e.clock.now()) this.#watchDeadline(h);
-      else void this.stop(id, { state: 'out_of_budget', reason: DEADLINE });
-    });
+    this.#e.wakes.set(`deadline:${id}`, deadlineAt + HUNG_MS, () => this.#lookIfHung(h));
+  }
+  #lookIfHung(h: Held): void {
+    const { id } = h.run;
+    if (this.#held.get(id) !== h) return;
+    const now = this.#e.clock.now();
+    const [run, began] = this.#e.store.readTx((r) => [
+      readRun(r, id),
+      r
+        .prepare("SELECT max(started_at) AS at FROM steps WHERE run_id = ? AND status = 'started'")
+        .get([id])?.['at'],
+    ]);
+    // The owner may have named another hour meanwhile.
+    h.run = run;
+    if ((run.deadlineAt ?? 0) + HUNG_MS > now) return this.#watchDeadline(h);
+    // Every tool has a time of its own, so a step under way is let end, unless it began a whole stretch ago.
+    if (run.untilAt === undefined && typeof began === 'number' && now - began < LEG_DEADLINE_MS)
+      return this.#e.wakes.set(`deadline:${id}`, now + HUNG_MS, () => this.#lookIfHung(h));
+    void this.stop(id, { state: 'out_of_budget', reason: DEADLINE });
   }
 
   #renewLater(h: Held): void {
@@ -464,11 +477,12 @@ export class Workers {
   #hold(
     t: Tx,
     h: Held,
-    run: Run,
+    was: Run,
     w: { ref: string; until: number | null },
   ): { run: Run; resumed: Resumed } | null {
     const e = this.#e;
     const now = e.clock.now();
+    const run = takeTime(t, was, now);
     if (w.ref === PROVIDER && !isOverdue(t, run, now)) {
       const until = Math.min(
         w.until ?? now + nextTry(t, run),
@@ -764,7 +778,7 @@ export class Workers {
       next: (fn) => {
         FAULT: fault('before_leg_commit');
         const result = e.store.tx((t) => {
-          const run = fenced(t);
+          const run = takeTime(t, fenced(t), e.clock.now());
           if (presentLeg(t, run)?.endedBy === undefined)
             throw new XinuError('conflict', 'the present leg is not over');
           // Those at work since yesterday come before the next leg of another one.

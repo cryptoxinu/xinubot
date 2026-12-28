@@ -13,14 +13,14 @@ test('mandate.shrink: less needs the device alone, and nothing that adds or rais
   });
   const [first, second, third] = lab.view(id).terms.map((x) => x.grant.grantId);
   assert.ok(first !== undefined && second !== undefined && third !== undefined);
-  const { notAfter } = lab.view(id);
+  const { awayDays, notAfter } = lab.view(id);
   const wider = {
     'a term used more': { terms: [{ grantId: first, perDay: 6 }] },
     'a number where there is none': { terms: [{ grantId: third, perDay: 1 }] },
     'one text to more people': { terms: [{ grantId: second, sameText: 21 }] },
     'more money for a day': { modelDayMicro: 5_000_001 },
     'more money for a month': { modelMonthMicro: 50_000_001 },
-    'more days away': { awayDays: 4 },
+    'more days away': { awayDays: awayDays + 1 },
     'a later end': { notAfter: notAfter + 1 },
   };
   for (const [what, less] of Object.entries(wider)) {

@@ -158,8 +158,8 @@ test('run.session: each firing begins anew, and has the tools that its version n
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
 });
 
-test('run.model: the one for the background, the first one when it says so, or its own; and it stands still when that is gone', async (t) => {
-  const { x, make, daily, fires } = await lab(t, [says('a'), says('b'), says('c')], {
+test('run.model: the one for the background, the first one when it says so, or its own; and it goes on with those of its bot when that is gone', async (t) => {
+  const { x, make, daily, fires } = await lab(t, [...'abcde'].map((text) => says(text)), {
     signIns: [BACKGROUND],
   });
   const asked = (): string | undefined => x.script.seen.at(-1)?.model;
@@ -178,23 +178,16 @@ test('run.model: the one for the background, the first one when it says so, or i
   // Its sign-in is taken away.
   x.store.tx((tx) => tx.prepare("DELETE FROM accounts WHERE label = 'Another'").run([]));
   x.later(25 * HOUR);
-  const last = await fires('n:4');
-  assert.deepEqual([last['occurrence'], last['why'], x.script.seen.length], ['skipped', 'model', 3]);
-  const [held] = x.rows("SELECT holds FROM automations WHERE slug = 'morning'");
-  assert.match(String(held?.['holds']), /"model"/);
+  await fires('n:4');
+  assert.deepEqual([asked(), x.script.seen.length], ['main', 4]);
+  x.later(25 * HOUR);
+  await fires('n:5');
+  assert.deepEqual([asked(), x.script.seen.length], ['main', 5]);
+  assert.equal(x.rows("SELECT holds FROM automations WHERE slug = 'morning'")[0]?.['holds'], '[]');
   const told = x.rows(
     "SELECT id, body FROM cards WHERE kind = 'notice' AND body LIKE '%model that was chosen%'",
   );
-  assert.equal(told.length, 1);
-  // The card says it, and once that is put away the inbox still has it.
-  const items = async () => (await x.phone.call('GET', '/inbox'))['items'] as Record<string, unknown>[];
-  assert.deepEqual(await items(), []);
-  x.store.tx((tx) => tx.updateCard(String(told[0]?.['id']), { state: 'resolved', resolvedBy: null }));
-  const [item, ...others] = await items();
-  assert.deepEqual(
-    [item?.['kind'], item?.['slug'], item?.['text'], others],
-    ['automation', 'morning', 'The model that was chosen for it is gone.', []],
-  );
+  assert.equal(told.length, 1, 'told once');
   assert.throws(
     () => make(daily({ models: [{ provider: 'other', model: 'small' }] })),
     /no work without the owner can use/,

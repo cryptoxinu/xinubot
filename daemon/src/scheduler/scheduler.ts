@@ -15,6 +15,7 @@ import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
+import { restsUntil, tellLate } from './goes-on.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
@@ -166,7 +167,7 @@ export class Scheduler {
     if (found.ids.length + found.cards.length > 0)
       queueMicrotask(() => {
         try {
-          store.tx((t) => opened(this.#p, t, this.#holds, found));
+          store.tx((t) => opened(this.#p, t, found));
         } catch (e) {
           this.#p.log().error('scheduler.opened', e);
         }
@@ -336,7 +337,8 @@ export class Scheduler {
     if (s.holds.length > 0 || !isBotThere(this.#p, t, s)) return;
     if (a.expiresAt !== undefined && a.expiresAt <= now) return this.#versions.disable(t, id, 'expired');
     const { nextDueAt: dueAt } = s;
-    if (advance(this.#p, t, s, a, owner) && isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
+    if (!advance(this.#p, t, s, a, owner)) tellLate(this.#p, t, this.#holds, s, a);
+    else if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
   }
 
   // -- What may start
@@ -480,6 +482,9 @@ export class Scheduler {
       if (isOneTime(a)) this.#outcomes.tooLate(t, s, a, dueAt);
       return gone;
     }
+    const rests = isManual || isOnTime(a) || isImmediate(a.trigger) ? 0 : restsUntil(t, s);
+    if (now < rests)
+      return { go: false, again: rests, why: 'It failed many times in a row, so it is tried less often.' };
     if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
       return {
         go: false,

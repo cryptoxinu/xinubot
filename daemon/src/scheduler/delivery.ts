@@ -7,15 +7,13 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
 import type { Automation, AutomationId } from './automation.ts';
+import { askIfWanted } from './goes-on.ts';
 import type { StoredHolds } from './holds.ts';
 import { labelsOfAll } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { isOnTime } from './registries.ts';
 import { REMINDER } from './reminder-job.ts';
 import { type Occurrence, type Stored, audienceOf, findAutomation, patchStored, readStored } from './rows.ts';
 
-/** So many deliveries in a row that nobody opened, and it stops (rule 27). */
-const MOST_UNREAD = 3;
 const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
 export const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
@@ -120,7 +118,7 @@ export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): stri
   return cards.map((c) => c.id);
 }
 
-/** After results went out: they count until the owner opens one, and towards the number after which it stops. */
+/** After results went out: they count until the owner opens one, and towards the number that the owner gave it. */
 export function count(
   t: Tx,
   h: StoredHolds,
@@ -130,10 +128,9 @@ export function count(
 ): 'enough' | null {
   const s = readStored(t, id);
   const isTold = a.delivery.notify === 'push' || a.delivery.notify === 'inbox';
-  const mayBeUnread = a.priority === 'high' || isOnTime(a);
   const unread = isTold ? s.unread + 1 : s.unread;
   patchStored(t, id, { results: s.results + results, unread });
-  if (unread >= MOST_UNREAD && isTold && !mayBeUnread) h.add(t, id, 'unread');
+  if (isTold) askIfWanted(t, h, { ...s, unread }, a);
   return a.stopAfterResults !== undefined && s.results + results >= a.stopAfterResults ? 'enough' : null;
 }
 
@@ -168,7 +165,6 @@ export function openedIn(
 export function opened(
   p: Parts,
   t: Tx,
-  h: StoredHolds,
   found: { ids: AutomationId[]; cards: string[] },
 ): void {
   t.prepare(
@@ -177,6 +173,5 @@ export function opened(
   for (const id of found.ids) {
     if (findAutomation(t, id) === null) continue;
     patchStored(t, id, { unread: 0 });
-    h.end(t, id, 'unread');
   }
 }
