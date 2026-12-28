@@ -363,3 +363,11 @@ test('calendar.ordered: a labelled note is distinct from the location', async (t
   assert.ok((await tries(words, { ...event, location: 'Bring cake', notes: 'Atrium' }, quoted)).asks);
   assert.ok(!(await tries(words, { ...event, location: 'Atrium', notes: 'Bring cake' }, quoted)).asks);
 });
+
+test('calendar.ordered: a place does not include a separate note', async (t) => {
+  const { tries } = await lab(t);
+  const location = 'Atrium with notes: Bring cake';
+  const words = `Invite Tom to dinner at ${location} on Monday at 7.`;
+  const quoted = { ...TRUTH, act: 'Invite', invites: 'Invite Tom', content: ['dinner', location] };
+  assert.ok((await tries(words, { ...DINNER, title: 'Dinner', location }, quoted)).asks);
+});

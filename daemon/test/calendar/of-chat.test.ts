@@ -177,11 +177,29 @@ for (const what of ['availability', 'online meeting'] as const)
     x.calendars.spoils = null;
     assert.equal(factsOf(changed)['done'], 'update', textOf(changed));
     assert.equal(eventIn(changed)[what === 'availability' ? 'shownAsFree' : 'online'], true);
-    assert.deepEqual([changed.labels?.private, changed.labels?.untrusted, changed.origin], [
-      true,
-      true,
-      'untrusted',
-    ]);
+    assert.deepEqual(
+      [changed.labels?.private, changed.labels?.untrusted, changed.origin],
+      [true, true, 'untrusted'],
+    );
     assert.equal(x.actionOf(changed).receipt?.ref?.['ofChat'], undefined);
     await w.end();
   });
+
+test('calendar.of_chat: the returned instant agrees with the requested minute', async (t) => {
+  const x = await calendarStart(t);
+  await x.link('google', sam);
+  const w = await x.atWork();
+  const made = await make(x, w, 'Gym');
+  x.calendars.spoils = (one, body) =>
+    one.method === 'PATCH' && 'id' in body
+      ? { ...body, start: { dateTime: `${DAY}T17:00:35+01:00`, timeZone: 'Europe/Vienna' } }
+      : body;
+  const changed = await x.tool(w, 'update', {
+    ...nameOf(made),
+    changes: { start: { at: `${DAY}T17:00` }, end: { at: `${DAY}T18:00` } },
+  });
+  x.calendars.spoils = null;
+  assert.equal(eventIn(changed)['startUtc'], `${DAY}T16:00:35.000Z`, textOf(changed));
+  assert.equal(changed.labels?.private, true);
+  await w.end();
+});
