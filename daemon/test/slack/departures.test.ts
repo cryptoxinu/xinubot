@@ -278,7 +278,10 @@ for (const [read, method] of [
       });
     }
     if (read === 'confirmation')
-      await until('the decision', () => rows(d)[0]?.['state'] !== 'due' || rows(d)[0]?.['unknown_since'] != null);
+      await until('the decision', () => {
+        const [row] = rows(d);
+        return row?.['state'] === 'gated_out' || typeof row?.['unknown_since'] === 'number';
+      });
     assert.equal(attempts, 2);
     there.mends();
     if (!room.members.includes(OWNER)) room.members.push(OWNER);
@@ -376,6 +379,42 @@ test('daemon.slack_left: an older inventory cannot retire the new membership', a
   }
   await until('the fresh mention to run', () => rows(d)[0]?.['state'] === 'done');
   assert.equal((await picker('&conversation=C0TEAM')).choices?.[0]?.access, 'write');
+});
+
+test('daemon.slack_left: only rooms on the next page get a newer confirmation', async (t) => {
+  const { d, account, there, web, sign } = await slackDaemon(t);
+  await sign({ in: 'C0PLAN' }, 'write');
+  const room = there.rooms.get('C0TEAM') ?? assert.fail();
+  const picker = async (suffix = '') =>
+    (await d.phone.call('GET', `/accounts?choices=${account}${suffix}`)) as unknown as AccountsAnswer;
+  const resume = Promise.withResolvers<void>();
+  let held = false;
+  web.set('slack.com/api/users.conversations', async (_, request) => {
+    const next = new URL(request.path, 'https://slack.com').searchParams.get('cursor');
+    if (next === null) {
+      held = true;
+      await resume.promise;
+    }
+    const page =
+      next === null
+        ? { channels: [{ id: 'D0DANA', is_im: true }], response_metadata: { next_cursor: 'more' } }
+        : { channels: [{ id: room.id }] };
+    return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
+  });
+  const inventory = picker();
+  try {
+    await until('the first page', () => held);
+    room.members = [DANA];
+    assert.deepEqual((await picker('&conversation=C0TEAM')).choices, []);
+    room.members.push(OWNER);
+    assert.equal((await picker('&conversation=C0PLAN')).choices?.[0]?.access, 'write');
+  } finally {
+    resume.resolve();
+  }
+  const list = await inventory;
+  assert.equal(list.choices?.find((item) => item.id === room.id)?.access, 'read');
+  assert.equal(list.choicesIncomplete, true);
+  assert.equal((await picker('&conversation=C0PLAN')).choices?.[0]?.access, 'write');
 });
 
 test('daemon.slack_left: only the rejoined room supersedes its omission from a list', async (t) => {
