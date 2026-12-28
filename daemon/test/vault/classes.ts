@@ -429,6 +429,7 @@ export const NOTHING_BY_CLASS: readonly (readonly [text: string, before?: string
   ['The garage said the clutch is worn, 640 with labour'],
   ['My maiden aunt is coming on Friday, book a table for three'],
   ['The phrase is from an old song'],
+  ['The phrase of the day was funny'],
   ['aaa card 438 009 1177 2203'],
   ['mi tarjeta del súper es la 6004 1182 0033'],
   ['meine BahnCard ist 7081 4100 2299 1133'],

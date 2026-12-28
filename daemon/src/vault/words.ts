@@ -252,7 +252,9 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
           .slice(i, last + 1)
           .some((x) => NUMBER_WORDS.has(bare(x.text)) || SPOKEN_SIGNS.has(bare(x.text)));
         const from = linked ? i : beginning(list, at, i);
-        if (linked || spoken) return withoutAsking(list, last, span(list, from, last));
+        // "The phrase of the day was funny": the words of a wallet are more than one.
+        const isLone = cue.kind === 'recovery' && last === i;
+        if ((linked && !isLone) || spoken) return withoutAsking(list, last, span(list, from, last));
       }
       if (!linked && i === at + 1 && (!taken || isBeginning(word)) && !OTHER_AFTER.has(word)) {
         const last = beforeJob(list, at) ?? thatWorks(list, at);

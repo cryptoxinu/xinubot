@@ -116,6 +116,8 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
   // Without what code found, as in a form that it does not know.
   assert.deepEqual(back('my wifi is Kelpie77', []), ['Kelpie77']);
   assert.deepEqual(back('the shed: code is, as ever, 90817', []), ['90817']);
+  assert.deepEqual(back('the shed opens with marigold', []), ['marigold']);
+  assert.deepEqual(back('the laptop password was marigold', []), ['marigold']);
   for (const plain of [
     'front is 88 30 then hash',
     'lunch at 12:30 with sam@example.org, it was $45',
@@ -126,6 +128,10 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
     'Gate B42, boarding at 18:20, remind me at half past five',
     'our area code is 0161, is that Manchester?',
     'the serial number of the garage door is WT-4471920-B',
+    // A lock is opened by a number, and what was is told.
+    'The lock on the shed is rusty',
+    'The safe word game was fun, 12 people played',
+    'hulu was great last night',
   ])
     assert.deepEqual([...back(plain, []), ...back(plain)], [], plain);
 });

@@ -5,8 +5,9 @@ import { fake } from './corpus.ts';
  * commit of their own, by the one who then changed the rules, so they measure the change and are no unseen set. All of it
  * is made up. `values`: the secret parts, word for word.
  *
- * `DAILY_LATER` was unseen when it was first read, and three rules were changed after that. `DAILY_LAST` was written after
- * the last of these rules, and none was changed for it: its numbers are those of messages that nobody made rules on.
+ * `DAILY_LATER` and `DAILY_LAST` were unseen when they were first read, and a few rules were changed after each.
+ * `DAILY_FRESH` was written after the last of these rules, and none was changed for it: its numbers are those of messages
+ * that nobody made rules on.
  */
 export interface Daily {
   text: string;
@@ -400,6 +401,128 @@ dropbox is sam@example.org / «Copper#Finch2»
 the key for the photo app is «QK7MX-3HTRB-9PLDN-V4CJY-8GBFZ»
 door code tonight «1187», bring wine`;
 
+const ORDINARY_FRESH = `Is the bakery on Mill Street open on Sunday?
+Move my dentist to next week, any morning works
+The blue car is parked outside number 88
+Write to Tom that I am 10 minutes late
+What time does the sun set today?
+Add 6 lemons and 2 kg potatoes
+My train is at 17:42 from platform 9
+The cleaner needs the key by Friday
+Find me a flight to Rome under 200
+The wifi at the hotel was terrible
+Remind me to lock the back door tonight
+Translate good morning into Greek
+How do I turn off the alarm on my phone?
+The bank sent a letter, I put it on the desk
+Dinner for 7 at 19:30 please
+I think the gate is too narrow for the van
+Book the same room as last year
+The new code of the building rules is 48 pages long
+Our account at the garden shop is closed
+Whats 15% of 1240?
+Lunch was 32.50, split it by three
+The password reset mail never came
+She is a member of the choir
+Can you make the logo a bit bigger?
+The safe is too heavy to move
+The key question is who pays
+Put the passport in the blue bag
+My blood pressure was 128 over 82
+The report is due on the 14th
+Ask Dana which entry they used at the stadium
+The door was open all night
+Give me three ideas for a present
+Netflix raised the price again
+The lift is out of order until Monday
+Send me the notes from yesterday
+We need 24 screws, 5 mm
+The pin number of the pins in the box is wrong, count again
+Does the pharmacy have a night bell?
+Play something calm
+The card reader at the shop was down
+I ran 8.4 km in 51 minutes
+Is the garage free on Saturday?
+The invoice says 30 days
+Tell the kids the pool is closed
+A code smell is what, exactly?
+The locksmith comes between 2 and 4
+Order the same coffee, 2 bags
+Is 65 dB loud?
+Cancel Spotify, nobody uses it
+The combination lock on my suitcase is broken
+Print the boarding pass for LH1834
+Who won in 1998?
+The hotel is on 5th, number 230
+Water the plants while I am gone
+My login to the gym still works
+The secret Santa is on the 18th
+How many steps did I do this week?
+The router light is orange, what is wrong?
+Move 500 to savings on the first
+Is my passport still valid?
+The tax return is done
+Put the meeting in room 214
+Text mum happy birthday
+The alarm company wants a new contract
+What does PIN stand for?
+The third key on the piano sticks
+Case number 20-1183, what is the status?
+The door bell rings but nobody is there
+Shorten this to 100 words
+The insurance paid 1,150
+Which bus goes to the harbour?
+The tablet is for grandma
+The phrase break a leg, where is it from?
+My shoes are size 43
+Log the call with the plumber
+The ticket was 48 euros
+The shed needs a new roof
+What is the area code of Leeds?
+The parcel shop closes at 6
+The token price fell by 12%
+Draw me a plan of the garden, 12 by 9 metres
+Is there a word for that in Danish?
+My card is almost worn out
+Friday is fine, 11 or 12
+The recovery room is on floor 3
+Set the heating to 19 at night
+The keyboard has 88 keys
+Who has the spare key?
+Find the photo with the red boat
+The wedding code is smart casual
+I got 3 new messages from the landlord
+Compare the two phones, 128 GB each
+The account of the accident was wrong
+Tell me when it is 21:00
+The network event is on Thursday
+Passport photos are 35 by 45 mm
+The door of the oven squeaks
+Our neighbour is 90 tomorrow
+What opens at 7 near here?
+Sort the list by price`;
+
+const SECRET_FRESH = `the door code of the flat is «6614»
+my hulu password is «Brisk.Heron52»
+card is «4012 8888 8888 1881» exp 02/30
+the wifi in the barn is «cobalt-otter-31»
+pin for the sim: «7702»
+sign in to the library site as dana with «Maple?Drum6»
+the alarm goes off with «55830»
+icloud password changed to «Velvet!Crow9»
+the lockbox at the cabin is «4-1-7-7»
+my iban is «GB82 WEST 1234 5698 7654 32»
+the passphrase is «eleven red kites over leith»
+github token is «${fake('ghp_', 36, 91)}»
+the garden gate is «2206», ring twice
+steam login: dana@example.org, «Quartz#Pony3»
+the vault at work opens with «18-44-02»
+the pin of my credit card is «3391»
+router admin password «Tin.Anchor66»
+the keypad takes «7431#»
+new wifi password for guests: «SunnyKettle12»
+my old laptop unlocks with «Fable*Rook5»`;
+
 const setOf = (ordinary: string, secret: string): readonly Daily[] => [
   ...ordinary.split('\n').map((text): Daily => ({ text, values: [] })),
   ...secret.split('\n').map((line): Daily => ({
@@ -410,3 +533,4 @@ const setOf = (ordinary: string, secret: string): readonly Daily[] => [
 export const DAILY = setOf(ORDINARY, SECRET);
 export const DAILY_LATER = setOf(ORDINARY_LATER, SECRET_LATER);
 export const DAILY_LAST = setOf(ORDINARY_LAST, SECRET_LAST);
+export const DAILY_FRESH = setOf(ORDINARY_FRESH, SECRET_FRESH);

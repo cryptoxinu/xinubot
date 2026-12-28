@@ -39,7 +39,7 @@ import { pinnedReader } from '../../daemon/src/vault/reader/pinned.ts';
 import { signInCodes } from '../../daemon/src/vault/recognise.ts';
 import { FakeVault } from '../../daemon/test/support/fake-vault.ts';
 import { CHECK_CASES } from './corpus-check.ts';
-import { DAILY, DAILY_LAST, DAILY_LATER } from './corpus-daily.ts';
+import { DAILY, DAILY_FRESH, DAILY_LAST, DAILY_LATER } from './corpus-daily.ts';
 import { EVERYDAY_CASES } from './corpus-everyday.ts';
 import { FRESH_CASES } from './corpus-fresh.ts';
 import { type Step4, isGone, remains } from './gone.ts';
@@ -90,7 +90,7 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code|--failing|--slow] [--steps]\nSets: daily daily-later daily-last dev kept hard hard-kept last round round-kept fresh everyday orders old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code|--failing|--slow] [--steps]\nSets: daily daily-later daily-last daily-fresh dev kept hard hard-kept last round round-kept fresh everyday orders old-dev old-held check\n`,
   );
   process.exit(2);
 };
@@ -122,6 +122,7 @@ function messagesOf(name: string): Message[] {
           ['d', 'daily', DAILY],
           ['e', 'daily-later', DAILY_LATER],
           ['f', 'daily-last', DAILY_LAST],
+          ['g', 'daily-fresh', DAILY_FRESH],
         ] as const
       ).flatMap(([letter, set, days]) =>
         days.map((c, i) => ({ id: `${letter}${i + 1}`, ...c, cut: c.values, before: [], set })),

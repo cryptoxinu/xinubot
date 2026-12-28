@@ -1,5 +1,15 @@
 import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
-import { LINK, OTHER_AFTER, OTHER_BEFORE, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
+import {
+  LINK,
+  OPENS,
+  OTHER_AFTER,
+  OTHER_BEFORE,
+  SAID_OF_IT,
+  STILL,
+  UNIT,
+  cueOf,
+  isPasswordWord,
+} from '../cues.ts';
 import { givenBehind, goesOn } from '../doubt.ts';
 import { isClockOrSize } from '../locks.ts';
 import { opensNothing } from '../opens-nothing.ts';
@@ -104,6 +114,22 @@ const isOnTheWay = (word: string): boolean =>
 const JUST = /^(?:just|simply|einfach|nur|bloß|simplement|juste|solo|gewoon)$/;
 
 /**
+ * Whether a plain word behind this "is" can be the secret. "The lock on the shed is rusty": what opens a lock is a number.
+ * "The word game was fun": what was is told, unless it is a password.
+ */
+function canBeAWord(said: string, link: string): boolean {
+  const list = tokens(said);
+  if (link === 'was' && !list.some((t) => isPasswordWord(bare(t.text)))) return false;
+  const isALock = (word: string): boolean => cueOf(word)?.place === true && !OPENS.test(word);
+  return isNamed(
+    list
+      .filter((t) => !isALock(bare(t.text)))
+      .map((t) => t.text)
+      .join(' '),
+  );
+}
+
+/**
  * "My hulu one is marigold and lunch was great": the words behind an "is" that a sentence has for the name of a secret,
  * when nothing in them looks like a value. `hold`: one word behind the last of them, and only one that people do not say
  * all day, "netflix is still on dads mail, the word is pumpernickel".
@@ -128,7 +154,8 @@ function behindName(
     const word = bare(list[i]!.text);
     // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
     const said = text.slice(how === 'ask' ? 0 : list[begin]!.start, list[i]!.end);
-    const isLink = i > from && LINK.test(word) && (isKnown || isNamed(said));
+    const isNamedThere = how === 'ask' ? isNamed(said) : canBeAWord(said, word);
+    const isLink = i > from && LINK.test(word) && (isKnown || isNamedThere);
     const isTold = TOLD.test(word) && (how === 'ask' || !REPORTS.test(word));
     if (isLink || (isTold && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
       let next = i + 1;
