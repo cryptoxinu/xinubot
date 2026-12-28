@@ -6,15 +6,46 @@ import XinuSync
 /// What the app says about plug-ins. Every word of their authors stands apart from these.
 enum PlugInWords {
   static let title = "Plug-ins"
-  static let card = "Skills that others wrote"
+  static let card = "More that your bots can do"
   static let promise = "Nothing in it runs, and nothing is on before you say so."
+  static let stopped = "You stopped it. Nothing was installed."
+  static let noBot = "You have no bot yet that you could ask."
+  /// What stands in the field of the chat with a bot. The owner says the rest, or sends it as it is.
+  static func asks(for link: String) -> String {
+    link.isEmpty ? "Find me a plug-in that can " : "Add this plug-in for me: \(link)"
+  }
   static let answered = "This was answered already, or it is no longer asked."
   static let notYet = "Not yet: programs run only once Xinu Bot has a closed-off place for them."
 
   // MARK: How one is
 
-  /// The line under its name in the list.
-  static func line(_ one: ExtensionShown) -> String {
+  /// What the bots can do with it, in one sentence: the first of its author's, or else what it brings by name.
+  static func sentence(_ one: ExtensionShown) -> String {
+    if let said = first(of: one.description) { return said }
+    let skills = skills(one.items)
+    let said = skills.compactMap { first(of: $0.description) }
+    if skills.count == 1, let only = said.first { return only }
+    guard !skills.isEmpty else { return "It says nothing about itself." }
+    return "For \(skills.map { named($0.name).lowercased() }.formatted(.list(type: .and)))"
+  }
+  private static func first(of words: String?) -> String? {
+    guard let words, !words.isEmpty else { return nil }
+    var sentence: String?
+    words.enumerateSubstrings(in: words.startIndex..., options: .bySentences) { found, _, _, stop in
+      sentence = found
+      stop = true
+    }
+    let trimmed = (sentence ?? words).trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+  /// `weekly-report` as somebody would write it.
+  static func named(_ name: String) -> String {
+    let words = name.replacing("-", with: " ").replacing("_", with: " ")
+    return words.prefix(1).uppercased() + words.dropFirst()
+  }
+
+  /// How it is, under its name on its page.
+  static func state(_ one: ExtensionShown) -> String {
     switch one.state {
     case .offered: return "Waits for your yes"
     case .filesChanged: return one.proposalId == nil ? "Off" : "Off. Waits for your yes"
@@ -22,12 +53,24 @@ enum PlugInWords {
       if let update = one.update {
         return update.way == .back ? "The version before waits for your yes" : "A new version waits"
       }
-      let skills = skills(one.items)
-      guard !skills.isEmpty else { return "Nothing in it can be turned on yet" }
-      let on = skills.count(where: \.enabled)
-      if on == 0 { return "Nothing is on" }
-      return "\(on) of \(several(skills.count, "skill", "skills")) on"
+      return isOn(one)
     }
+  }
+  /// The same in a word or two, at the end of its row.
+  static func short(_ one: ExtensionShown) -> String {
+    switch (one.state, one.update?.way) {
+    case (.offered, _): "New"
+    case (.filesChanged, _): "Off"
+    case (_, .back?): "Go back"
+    case (_, .some): "Update"
+    default: isOn(one)
+    }
+  }
+  private static func isOn(_ one: ExtensionShown) -> String {
+    let skills = skills(one.items)
+    let on = skills.count(where: \.enabled)
+    if skills.isEmpty { return "Nothing to turn on" }
+    return on == 0 ? "Off" : on == skills.count ? "On" : "\(on) of \(skills.count) on"
   }
 
   static func skills(_ items: [ExtensionItem]) -> [ExtensionSkill] {
@@ -63,13 +106,41 @@ enum PlugInWords {
 
   // MARK: What it brings
 
+  /// What it may touch, in plain words. What leads out of here has a row of its own beside these.
+  static func touches(_ one: ExtensionShown) -> [String] {
+    var all: [String] = []
+    if !skills(one.items).isEmpty {
+      all.append(
+        "It gives your bots written instructions. What they may read, send or spend stays as you set it."
+      )
+    }
+    let hasPrograms = one.items.contains {
+      switch $0 {
+      case .script, .localServer: true
+      default: false
+      }
+    }
+    if hasPrograms
+      || one.unsupported.contains(where: { [.hook, .agent, .program].contains($0.kind) })
+    {
+      all.append("It also holds programs. They stay off.")
+    }
+    return all
+  }
+  static func servers(_ items: [ExtensionItem]) -> [ExtensionRemoteServer] {
+    items.compactMap { if case .remoteServer(let server) = $0 { server } else { nil } }
+  }
+  static func reaches(_ server: ExtensionRemoteServer) -> String {
+    let place =
+      server.origin.hasPrefix("https://")
+      ? String(server.origin.dropFirst(8)) : server.origin
+    return "It wants to reach \(place). It cannot until you connect it."
+  }
+
   /// What only shows when somebody looks into the file.
   static func notes(_ skill: ExtensionSkill) -> [String] {
     var all: [String] = []
     if skill.command == true { all.append("Only you start it, with /\(skill.name)") }
-    if skill.scripts > 0 {
-      all.append("\(several(skill.scripts, "program in it stays", "programs in it stay")) off")
-    }
     if skill.hidden.characters > 0 {
       all.append(
         "Holds \(several(skill.hidden.characters, "character", "characters")) that nobody sees")
@@ -111,12 +182,13 @@ enum PlugInWords {
     let version = update.version.map { " \($0)" } ?? ""
     return update.way == .back ? "Back to version\(version)" : "New version\(version)"
   }
-  /// What the update does to the skills and all else, by the names of the things.
+  /// What the update does to what the bots can do. Every file of it stands in the technical details and in what is signed.
   static func changes(_ update: ExtensionUpdate, of now: ExtensionShown) -> [String] {
     let names = Dictionary(
-      (now.items + update.items).map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
+      (now.items + update.items).compactMap { item in item.plainName.map { (item.id, $0) } },
+      uniquingKeysWith: { $1 })
     func line(_ what: String, _ ids: [String]) -> String? {
-      listed(what, ids.map { names[$0] ?? $0 })
+      listed(what, ids.compactMap { names[$0] })
     }
     return [
       line("New, and off", update.added), line("Changed, and off", update.changed),
@@ -157,12 +229,25 @@ enum PlugInWords {
 
   static func problem(_ error: any Error) -> String {
     switch error {
-    case let failure as PlugInFailure:
-      sentence(failure.message) ?? "Your Mac could not go through it. Try it once more."
+    case let failure as PlugInFailure: why(failure)
+    case is PlugInTooSlow:
+      "Your Mac did not come to an end with it. Nothing was installed. Try again later."
     // Only the daemon knows what is wrong with an address or a file, and says it in plain words.
     case DaemonError.refused(let body) where body.code == .invalidArgument:
       sentence(body.message) ?? Words.problem(error)
     default: ImportWords.problem(error)
+    }
+  }
+  /// What the Mac says of a repository, in the words of somebody who has pasted a link.
+  private static func why(_ failure: PlugInFailure) -> String {
+    switch (failure.code, failure.field, failure.reason) {
+    case (_, _, "no_plug_in"): "There is nothing at this link that a bot can use."
+    case ("not_found", "version", _), ("not_found", "commit", _):
+      "It has no such version. Check the link, or take the newest."
+    case ("not_found", "subdir", _): "It has no such folder. Check the link."
+    case ("not_found", "url", _):
+      "Nothing at this link is open to everybody. Check that it is written right."
+    default: sentence(failure.message) ?? "Your Mac could not go through it. Try it once more."
     }
   }
   private static func sentence(_ words: String?) -> String? {
@@ -186,13 +271,12 @@ extension ExtensionItem {
     case .unknown(let kind, _): kind
     }
   }
-  var name: String {
+  /// Nil for a file and a program, which only somebody who knows them can tell by name.
+  var plainName: String? {
     switch self {
-    case .skill(let one): one.name
-    case .script(let one): one.path
-    case .localServer(let one): one.name
+    case .skill(let one): PlugInWords.named(one.name)
     case .remoteServer(let one): one.name
-    case .unknown(let kind, _): kind
+    case .script, .localServer, .unknown: nil
     }
   }
 }

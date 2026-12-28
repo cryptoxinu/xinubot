@@ -9,15 +9,16 @@ extension Workspace {
   }
 
   /// The same with what can be chosen of one account, such as its conversations. The service itself is asked for them.
+  /// `conversation`: its id there, or a part of its name.
   public func connections(choicesOf id: AccountId, conversation: String? = nil) async throws
     -> AccountsAnswer
   {
     var path = "/accounts?choices=\(id)"
     if let conversation {
-      guard conversation.wholeMatch(of: /[CDG][A-Z0-9]{1,30}/) != nil else {
-        throw DaemonError.unreadable
-      }
-      path += "&conversation=\(conversation)"
+      // Only letters and digits stay as they are, so no name ends the word or adds another one.
+      guard let word = conversation.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+      else { throw DaemonError.unreadable }
+      path += "&conversation=\(word)"
     }
     return try await accounts(path)
   }

@@ -37,13 +37,6 @@ struct ConversationsPage: View {
   }
 
   @ViewBuilder private func list(_ choices: ConversationChoices) -> some View {
-    if choices.incomplete {
-      Say(
-        "Slack shows up to 2,000 conversations here. "
-          + "Enter a conversation ID to find one outside the list.",
-        font: Letters.second, colour: Tint.text2)
-      if let missing = flow.missing { Say(missing, colour: Tint.ink) }
-    }
     if choices.places.isEmpty && !choices.incomplete {
       Say(ConnectionWords.noConversations, colour: Tint.ink)
     } else {
@@ -52,24 +45,42 @@ struct ConversationsPage: View {
           ? ConnectionWords.tooManyConversations : ConnectionWords.conversationsCount,
         font: Letters.second, colour: choices.isTooMuch ? Tint.danger : Tint.text2)
       if choices.places.count > Self.fewEnough || choices.incomplete {
+        if choices.incomplete {
+          Say(ConnectionWords.notAllConversations, font: Letters.second, colour: Tint.text2)
+        }
         SearchField(
           text: $words, isTyping: $isTyping, in: .page, id: "conversations.search",
-          label: "Search conversations")
+          label: "Search conversations"
+        )
+        .task(id: words) { await flow.search(words) }
       }
-      if let id = choices.lookupID(for: words) {
-        WordButton("Look up this ID in Slack", id: "conversations.lookup") {
-          Task { await flow.findConversation(id) }
-        }
-      } else if !choices.incomplete,
-        Self.order.allSatisfy({ choices.places(now: $0, named: words).isEmpty })
-      {
-        Say(ConnectionWords.noSuchConversation, font: Letters.second)
-          .accessibilityIdentifier("conversations.not_found")
-      }
+      state(of: choices)
       ForEach(Self.order, id: \.self) { access in
         let places = choices.places(now: access, named: words)
         if !places.isEmpty { group(access, places) }
       }
+    }
+  }
+
+  /// What the search is at, or that it came to nothing.
+  @ViewBuilder private func state(of choices: ConversationChoices) -> some View {
+    let isEmpty = Self.order.allSatisfy { choices.places(now: $0, named: words).isEmpty }
+    if flow.isSearching {
+      Say(ConnectionWords.searching, font: Letters.second, colour: Tint.text2)
+        .accessibilityIdentifier("conversations.searching")
+    } else if let problem = flow.searchProblem {
+      Say(problem, font: Letters.second, colour: Tint.ink)
+        .accessibilityIdentifier("conversations.not_searched")
+      WordButton("Search again", id: "conversations.search_again") {
+        Task { await flow.search(words, after: .zero) }
+      }
+    } else if isEmpty, choices.isAnswered(words, by: flow.searched) {
+      Say(
+        ConversationChoices.linked(words) == nil
+          ? ConnectionWords.noSuchConversation : ConnectionWords.noConversationThere,
+        font: Letters.second
+      )
+      .accessibilityIdentifier("conversations.not_found")
     }
   }
 

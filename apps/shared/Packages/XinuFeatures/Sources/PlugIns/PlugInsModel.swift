@@ -18,6 +18,8 @@ final class PlugInsModel {
   /// Why the last tap did not go through.
   private(set) var problem: String?
   private(set) var isBusy = false
+  /// What the page has the Mac look for. It ends with the page.
+  @ObservationIgnored private var looking: Task<PlugInImport.Report, any Error>?
 
   init(_ workspace: Workspace, _ stage: Stage, pause: Duration = .seconds(2)) {
     self.workspace = workspace
@@ -102,14 +104,21 @@ final class PlugInsModel {
   /// Asks for a version by an import, as a new plug-in comes, and then for the signature.
   func bring(_ source: JSONValue) async {
     await attempt {
-      let report = try await PlugInImport(self.workspace, pause: self.pause).run(source)
+      let work = PlugInImport(self.workspace, pause: min(self.pause, .milliseconds(500)))
+      let looking = Task { try await work.run(source) }
+      self.looking = looking
+      defer { self.looking = nil }
+      let report = try await looking.value
       await self.read()
       guard case .plugIn(_, let proposal?) = report,
-        let asked = try await self.workspace.suggestion(proposal)
+        let asked = try await self.workspace.suggestion(proposal), !looking.isCancelled
       else { return }
       await self.stage.perform(.sign(.owner(asked.yes)), card: nil)
     }
   }
+
+  /// The page is gone, so no sheet may come up for it any more.
+  func leave() { looking?.cancel() }
 
   private func attempt(_ work: () async throws -> Void) async {
     guard !isBusy else { return }
@@ -120,88 +129,5 @@ final class PlugInsModel {
       problem = PlugInWords.problem(error)
     }
     await read()
-  }
-}
-
-/// One import of a plug-in, from the request to its end. A connection that goes away meanwhile stops nothing on the Mac.
-@MainActor
-struct PlugInImport {
-  enum Report: Equatable {
-    /// `proposal`: what waits for the signature.
-    case plugIn(id: String, proposal: ProposalId?)
-    case catalogue(PlugInCatalogue)
-  }
-
-  let workspace: Workspace
-  let pause: Duration
-
-  init(_ workspace: Workspace, pause: Duration) {
-    self.workspace = workspace
-    self.pause = pause
-  }
-
-  /// `began`: is told the name of the import, with which it can be stopped.
-  func run(_ source: JSONValue, began: (String) -> Void = { _ in }) async throws -> Report {
-    let started = try await workspace.now(
-      Mutation(
-        kind: .other, route: "POST /imports",
-        body: ["kind": .string("extension"), "input": .object(["source": source])]),
-      reading: ImportStarted.self)
-    began(started.importId)
-    while true {
-      do {
-        let now: ImportAnswer = try await workspace.load("/imports/\(started.importId)")
-        if now.state == .ready { return try Report(now.report) }
-        if now.state == .failed { throw PlugInFailure(now.report) }
-      } catch let error where error is TransportError || !workspace.link.isLive {
-        if error is PlugInFailure { throw error }
-        try Task.checkCancellation()
-      }
-      try await Task.sleep(for: pause)
-    }
-  }
-}
-
-extension PlugInImport.Report {
-  init(_ report: JSONValue) throws {
-    guard case .object(let fields) = report else { throw DaemonError.unreadable }
-    if let list = fields["catalogue"] {
-      self = .catalogue(try list.read(PlugInCatalogue.self))
-    } else if case .string(let id)? = fields["id"] {
-      let proposal: ProposalId? =
-        if case .string(let asked)? = fields["proposalId"] { asked } else { nil }
-      self = .plugIn(id: id, proposal: proposal)
-    } else {
-      throw DaemonError.unreadable
-    }
-  }
-}
-
-/// What a list of plug-ins offers. Nothing of it is here yet.
-struct PlugInCatalogue: Codable, Equatable, Sendable {
-  struct Entry: Codable, Equatable, Sendable {
-    let name: String
-    let description: String
-    let version: String?
-    let state: String
-    /// What the daemon says of it, for the owner.
-    let text: String
-
-    var canImport: Bool { state == "can_import" }
-  }
-  let name: String
-  let entries: [Entry]
-}
-
-/// Why the Mac did not take it, in its own sentence.
-struct PlugInFailure: Error, Equatable {
-  let message: String?
-
-  init(_ report: JSONValue) {
-    if case .object(let fields) = report, case .string(let message)? = fields["message"] {
-      self.message = message
-    } else {
-      message = nil
-    }
   }
 }
