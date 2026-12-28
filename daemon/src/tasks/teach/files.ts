@@ -74,12 +74,26 @@ export const spaceIn = (text: string): string | null => /^ {2}xinu-spaces: (\S+)
 /** The tasks of a bot in one space, by name. */
 export function tasksOf(view: HomeView | null, bot: string, space?: string): TaskJson[] {
   if (view === null) return [];
-  const names = view
-    .list(rootOf(bot))
-    .flatMap((path) => /^bots\/[^/]+\/skills\/([^/]+)\/task\.json$/.exec(path)?.[1] ?? []);
-  return names
+  return namesOf(view, bot)
     .filter((name) => space === undefined || spaceOf(view, bot, name) === space)
     .flatMap((name) => taskAt(view, bot, name) ?? []);
+}
+/** The names of a bot's tasks, also of one whose file nobody can read. */
+const namesOf = (view: HomeView, bot: string): string[] =>
+  view
+    .list(rootOf(bot))
+    .flatMap((path) => /^bots\/[^/]+\/skills\/([^/]+)\/task\.json$/.exec(path)?.[1] ?? []);
+/** Whether this task may be there in a file that cannot be read. One that the owner has taken away is not. */
+export function isUnreadable(view: HomeView, bot: string, id: string): boolean {
+  return namesOf(view, bot).some((name) => {
+    if (taskAt(view, bot, name) !== null) return false;
+    try {
+      const found = JSON.parse(view.read(taskFile(bot, name)) ?? '') as { id?: unknown } | null;
+      return typeof found?.id !== 'string' || found.id === id;
+    } catch {
+      return true;
+    }
+  });
 }
 /** A task by its id, under whatever name its folder has. */
 export const taskOf = (view: HomeView | null, bot: string, id: string): TaskJson | null =>

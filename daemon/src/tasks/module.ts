@@ -2,21 +2,23 @@ import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import { isGuest } from '../store/guests.ts';
 import type { EventRow, Tx } from '../store/index.ts';
-import type { QuestionPort } from '../tools/cards/ask-owner.ts';
+import type { QuestionPort, TaskAnswer } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
-import { answeredEnd, answeredEnds, closeOldEnds } from './ends/offer.ts';
-import { valuesFrom } from './inputs/ask.ts';
+import { answeredEnd, answeredEnds, closeOldEnds, onTaskEnd, withdrawEnd } from './ends/offer.ts';
+import { replyInputs } from './inputs/reply.ts';
 import {
   type InputValue,
   headOf,
@@ -25,7 +27,6 @@ import {
   resolveInputs,
   shownValue,
 } from './inputs/resolve.ts';
-import { valueIn } from './inputs/values.ts';
 import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
@@ -36,7 +37,7 @@ import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
-import { type Doubted, Teacher } from './teach/teacher.ts';
+import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
@@ -45,6 +46,10 @@ import { ownerZone } from '../engine/zone.ts';
 /** The first answer of a teaching comes within five seconds (rule 11). */
 const FIRST_MS = 5_000;
 const NAME = 'tasks';
+const provenanceOf = (i: InputValue): JsonObject => ({
+  from: i.from,
+  ...(i.isOpen === true ? { notSettled: true } : {}),
+});
 
 /** Where the sentences of the owner go, what is written of them, and how it is taken back (section 26 of the rulings). */
 export interface Teaching {
@@ -116,6 +121,8 @@ export function tasksModule(): DaemonModule {
             ...h.store.readTx((r) => namesOfVault(r, space)),
           }),
       });
+      onQuestion(TAUGHT, teacher.question);
+      onTaskEnd();
       const ready = (): Promise<unknown> => h.need(NAME);
 
       const view = (r: Reader) => home().view(r);
@@ -176,11 +183,6 @@ export function tasksModule(): DaemonModule {
         },
         { ms: FIRST_MS },
       );
-      const blockForPart = (r: Reader, runId: string): string | null => {
-        const view = home().view(r);
-        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOf(view, x.bot, x.task) ?? []));
-      };
-      h.provide('taskBlock', (runId) => h.store.readTx((r) => blockForPart(r, runId)));
       promptPart(
         'volatile',
         async ({ runId }) => {
@@ -198,10 +200,11 @@ export function tasksModule(): DaemonModule {
             const read = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
-            // Here and not in its order, so that they stand in each of its requests and no notes shorten them.
-            const giver = run.link === 'spawn' ? run.parentId : undefined;
+            // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
+            // the owner has called into a talk does nothing of its work.
+            const above = isGuest(run) ? [] : h.port('taskRules').above(r, runId, clock.now());
             return {
-              task: giver === undefined ? note : noteOfPart(blockForPart(r, giver), note),
+              task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),
             };
           });
@@ -230,8 +233,9 @@ export function tasksModule(): DaemonModule {
       function notThis(
         t: Tx,
         m: { id: string; threadId: string; bot: string; runId: string },
-        last: { task: string; words: string },
+        last: { runId: string; task: string; words: string },
       ): undefined {
+        withdrawEnd(t, last.runId);
         const deviceId = String(
           t.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id])?.['device_id'],
         );
@@ -297,10 +301,7 @@ export function tasksModule(): DaemonModule {
           });
           if (row === null) return null;
           const inputs: JsonObject = Object.fromEntries(
-            row.inputs.map((i) => [
-              i.name,
-              { value: i.value, from: i.from, ...(i.isOpen === true ? { notSettled: true } : {}) },
-            ]),
+            row.inputs.map((i) => [i.name, { value: i.value, ...provenanceOf(i) }]),
           );
           const labels = labelsOfInputs(row.inputs, ctx.space);
           return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
@@ -366,39 +367,12 @@ export function tasksModule(): DaemonModule {
         const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
         return x === undefined ? null : tasksOf(home().view(r), String(x['bot']), String(x['space']));
       }
-      async function answered(ctx: ToolContext, answer: string): Promise<JsonObject | null> {
+      async function answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null> {
         const now = h.store.readTx((r) => open(r, ctx.runId));
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        // The question of code asked for these too. One of the bot was about something else.
-        const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
-        const names = [...run.missing, ...inDoubt.map((i) => i.name)];
-        const wanted = task.inputs.filter((i) => names.includes(i.name));
-        const found = new Map(
-          wanted.flatMap((i) => {
-            const value = valueIn(i, answer, today);
-            return value === null ? [] : [[i.name, value] as const];
-          }),
-        );
-        const left = wanted.filter((i) => !found.has(i.name));
-        const [only] = left;
-        const isFree = only !== undefined && ['text', 'place', 'person'].includes(only.type);
-        // With one thing to say, the sentence is the answer to it.
-        if (left.length === 1 && wanted.length === 1 && isFree && answer.trim() !== '')
-          found.set(
-            only.name,
-            answer
-              .trim()
-              .replace(/[.!]+$/u, '')
-              .slice(0, 200),
-          );
-        else if (left.length > 0) {
-          const of = { runId: ctx.runId, bot: ctx.bot, space: ctx.space, threadId: ctx.threadId };
-          for (const [name, value] of await valuesFrom(writer, of, answer, left, ctx.signal))
-            found.set(name, value);
-        }
-        const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
+        const known = await replyInputs(writer, ctx, task.inputs, run, answer, today);
         const after = h.store.tx((t) => {
           const { bot, space, threadId, runId } = ctx;
           const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
@@ -409,13 +383,15 @@ export function tasksModule(): DaemonModule {
           return next;
         });
         ctx.progress(headOf(task.title, after.inputs));
-        return {
+        const taskResult = {
           inputs: Object.fromEntries(after.inputs.map((i) => [i.name, shownValue(i.value)])),
+          provenance: Object.fromEntries(after.inputs.map((i) => [i.name, provenanceOf(i)])),
           leftOpen: after.missing,
           ...(after.missing.length === 0
             ? {}
             : { note: 'Do not ask again: leave it out and say so in the result.' }),
         };
+        return { task: taskResult, labels: labelsOfInputs(after.inputs, ctx.space) };
       }
 
       // -- After a turn

@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
 import { asksCheckpoint, checkpoint, withShortLegs } from '../support/checkpoints.ts';
+import { signed } from '../support/engine-start.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type Decides, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { fakeTool } from '../support/tool-start.ts';
 
 // A task that goes on in a later leg keeps the owner's bans, the order of its steps and how far they were.
 
@@ -32,6 +34,45 @@ const teaches: Decides = (words) => (words.startsWith('Whenever') ? { as: 'task'
 const fetches = (...urls: string[]): Turn => calls('web_fetch', { op: 'fetch', urls });
 const legsOf = (stepLimit: number) => ({
   swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m),
+});
+
+test('order-in-legs: consecutive sends in different legs each have their own receipt', async (t) => {
+  const when = 'Whenever I ask for a dispatch';
+  const steps = ['send the summary', 'then send the details'].map((words) => ({ words, source: null }));
+  const outbox = fakeTool('outbox', { send: { effect: 'external_effect' } });
+  const turns: Turn[] = [];
+  const talk = decidesBy(teaches, () => turns.shift() ?? says('All right.'));
+  let stretch = 0;
+  const d = await teachDay(t, {
+    ...legsOf(2),
+    tools: [outbox],
+    writes: () => proposal({ title: 'Dispatch', when, steps, exact: true }),
+    chat: (seen) => (asksCheckpoint(seen) ? says(checkpoint(`Stretch ${++stretch} is over.`)) : talk(seen)),
+  });
+  d.store.tx((tx) =>
+    signed(tx, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything', at: Date.now() }),
+  );
+  const words = `${when}, do it in exactly this order: send the summary, then send the details.`;
+  assert.equal(await d.ask(await d.thread(), words), 'succeeded');
+  assert.equal(d.task('dispatch')?.exact, true);
+  turns.push(...['Summary', 'Details'].map((text) => calls('outbox', { op: 'send', text })), says('Done.'));
+  const { runId: id } = await d.phone.send(await d.thread(), 'Dispatch, please.');
+  assert.ok(typeof id === 'string');
+  assert.equal(await d.settled(id), 'succeeded', d.lines.slice(-8).join(''));
+  const acts = d.rows(
+    `SELECT a.id, s.leg FROM actions a JOIN steps s ON s.id = a.step_id
+     WHERE a.run_id = ? AND a.tool = 'outbox' AND a.state = 'confirmed' ORDER BY s.n`,
+    id,
+  );
+  assert.equal(acts.length, 2);
+  assert.notEqual(acts[0]?.['leg'], acts[1]?.['leg']);
+  const [row] = d.rows('SELECT end, plan FROM task_runs WHERE run_id = ?', id);
+  const plan = JSON.parse(String(row?.['plan'])) as { steps: { state: string; action?: string }[] };
+  assert.deepEqual(
+    plan.steps.map((s) => [s.state, s.action]),
+    acts.map((a) => ['done', a['id']]),
+  );
+  assert.equal(row?.['end'], 'done');
 });
 
 test('order-in-legs: a later leg keeps the bans, the order and what was done', async (t) => {

@@ -1,7 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { liveRows } from '../trackers/rows.ts';
-import type { Collection, FieldDef, Values } from '../trackers/types.ts';
+import type { Collection, FieldDef, RowOf, Values } from '../trackers/types.ts';
 import { shown } from '../trackers/values.ts';
 import { measureOf } from './tables.ts';
 
@@ -19,8 +19,8 @@ export interface Entry {
   at: number;
   data: Values;
 }
-/** The entries of a tracker in the order in which they were written. */
-export function entriesOf(r: Reader, c: Collection): Entry[] {
+/** The entries of a tracker in the order in which they were written. `rows`: only these of them. */
+export function entriesOf(r: Reader, c: Collection, rows: readonly RowOf[] = liveRows(r, c)): Entry[] {
   const zone = ownerZone(r);
   const written = new Map(
     r
@@ -29,7 +29,7 @@ export function entriesOf(r: Reader, c: Collection): Entry[] {
       .map((x) => [String(x['id']), Number(x['created_at'])] as const),
   );
   const field = c.schema.fields.find((f) => f.type === 'date' || f.type === 'datetime')?.name;
-  return liveRows(r, c).map(({ id, data, updatedAt }) => {
+  return rows.map(({ id, data, updatedAt }) => {
     const at = written.get(id) ?? updatedAt;
     const v = field === undefined ? null : data[field];
     const said = typeof v === 'string' ? v : (v as { local?: unknown } | null | undefined)?.local;

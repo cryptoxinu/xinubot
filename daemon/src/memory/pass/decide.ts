@@ -226,7 +226,8 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const there = byBot ? said : own;
   const due = i.due === undefined ? undefined : dueIn(i.due, there);
   const isReason = i.reason !== undefined && isBorneOut(t.words, i.reason, { ...where, at: null }, t.today);
-  const times = i.kind === 'fact' || i.kind === 'preference' ? statedTimes(around(t, valueAt), t.today) : {};
+  const times =
+    i.kind === 'fact' || i.kind === 'preference' ? statedTimes(timeClause(t.words, valueAt), t.today) : {};
   const isOpen = (spot: Spot): boolean => !others.some((o) => o !== null && overlap(o, spot));
   const full = byBot || again !== undefined ? i.value : inWords(now, t.words, valueAt, isOpen);
   const statement: Statement = {
@@ -403,8 +404,8 @@ const dueIn = (due: string, words: string): string | undefined => {
 };
 
 /** The clause of a value, in which a time is said of it, with those beside it that say only a time. */
-function around(t: Turn, at: Spot | null): string {
-  const sentence = at === null ? undefined : sentencesOf(t.words).find((s) => overlap(s, at));
+export function timeClause(words: string, at: Spot | null): string {
+  const sentence = at === null ? undefined : sentencesOf(words).find((s) => overlap(s, at));
   if (at === null || sentence === undefined) return '';
   const clauses = timesOf(sentence.text).map((c) => ({
     ...{

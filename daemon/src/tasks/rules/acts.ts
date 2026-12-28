@@ -1,9 +1,10 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { sendTargetOf } from '../../policy/case.ts';
 import { mcpServer } from '../../policy/settings.ts';
 import type { ProposedAction } from '../../policy/types.ts';
 import type { Act } from '../schema/types.ts';
 import { ACTS, inOrder } from '../teach/bans.ts';
+import { goneBy, isMove, wordsOf } from './gone.ts';
 
 /** What code knows of one call before it is done. Nothing in it is the model's word for what the call is. */
 export type Proposed = Pick<
@@ -13,7 +14,7 @@ export type Proposed = Pick<
   Partial<
     Pick<
       ProposedAction,
-      'address' | 'typed' | 'sink' | 'recipients' | 'reach' | 'trashes' | 'audience' | 'eachAddress'
+      'address' | 'typed' | 'sink' | 'recipients' | 'reach' | 'deletes' | 'audience' | 'eachAddress'
     >
   >;
 
@@ -30,25 +31,14 @@ const doing = (is: readonly Act[], maybe: readonly Act[] = []): Doing => ({
 });
 
 /**
- * Our own tools whose effects are none of these acts, but for the operations named here. A tool that is in neither list
- * may be any of them, so a new one asks where a rule stands until somebody has put it here.
+ * Our own tools whose effects outside are none of these acts but for what their facts say. One that is not here is read by
+ * the name of its operation, so a new one asks where a rule stands until somebody has put it here. Whether something is
+ * deleted no name of ours says: each operation states it (`Operation.deletes`).
  */
-const OURS: Readonly<Record<string, Readonly<Record<string, readonly Act[]>>>> = {
-  files_write: { trash: ['delete'] },
-  ...{ sheet: {}, doc: {}, shell: {}, house: {}, bot_admin: {}, schedule: {}, skill: {}, skill_admin: {} },
-  sign_in: {},
-};
-/** What changes only things in here, and takes away something that the owner sees. */
-const TAKES_AWAY: ReadonlySet<string> = new Set(['tracker.remove']);
-
-/** A Trash of a Mac, in the home folder or on another disk: what is moved there is deleted to its owner. */
-const IN_TRASH = /\/\.Trash(?:es)?(?:\/|$)/iu;
-/** What our own tool does by where it puts a thing (R-606, point 9). */
-const isIntoTrash = ({ tool, operation, target }: Proposed): boolean =>
-  tool === 'files_write' &&
-  operation === 'move' &&
-  typeof target['to'] === 'string' &&
-  IN_TRASH.test(target['to']);
+const OURS: ReadonlySet<string> = new Set([
+  ...['files_write', 'sheet', 'doc', 'file_job', 'shell', 'house', 'bot_admin', 'schedule', 'skill'],
+  ...['skill_admin', 'sign_in'],
+]);
 
 const set = (words: string): ReadonlySet<string> => new Set(words.trim().split(/\s+/));
 type Row = readonly [ReadonlySet<string>, Doing];
@@ -111,20 +101,10 @@ const HARMLESS =
   set(`get list read search find fetch view show describe count query look check lookup browse open close
   edit rename move copy duplicate label tag star unstar pin unpin mark archive save sort filter append create add insert
   write update set change modify patch upload download import export sync refresh follow like merge suchen anzeigen
-  speichern umbenennen rechercher afficher buscar guardar`);
-
-/** "createDraftMessage", "gmail.send-mail" and "Jetzt buchen" as words. */
-const wordsOf = (text: string): string[] =>
-  text
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replaceAll(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w !== '');
+  speichern umbenennen rechercher afficher buscar guardar relocate refile verschieben deplacer mover spostare`);
 
 const INTO_TRASH =
-  /(?:^| )(?:(?:to|into) (?:the )?(?:trash|recycle bin)|in den papierkorb|a la papelera)(?: |$)/u;
+  /(?:^| )(?:(?:to|into) (?:the )?(?:trash|bin|recycle bin)|in den papierkorb|(?:a|vers|dans) la (?:corbeille|papelera)|nel cestino)(?: |$)/u;
 
 /** What a name says that a call does. Null: it says nothing that code knows. */
 export function doingIn(name: string): Doing | null {
@@ -158,7 +138,7 @@ const isFull = (v: Json | undefined): boolean =>
 const WHAT = ['action', 'operation', 'op', 'method', 'command'];
 const TO = ['to', 'cc', 'bcc', 'recipient', 'recipients', 'attendees', 'invitees', 'guests'];
 /** The arguments of a call to a tool of a server, which are its payload. */
-function argsOf(payload: Uint8Array): Record<string, Json | undefined> {
+function argsOf(payload: Uint8Array): JsonObject {
   try {
     const v = JSON.parse(new TextDecoder().decode(payload)) as Json;
     return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
@@ -166,16 +146,29 @@ function argsOf(payload: Uint8Array): Record<string, Json | undefined> {
     return {};
   }
 }
-/** By the name that the owner has signed, and by the argument with which one tool does several things. */
+/**
+ * By the name that the owner has signed, by the argument with which one tool does several things, and by where it puts a
+ * thing: "move" into a Trash deletes, whatever the tool is called (R-606, point 9).
+ */
 function ofServer(p: Proposed): Doing {
   const args = argsOf(p.payload);
-  const what = WHAT.flatMap((k) => (typeof args[k] === 'string' ? [doingIn(args[k].slice(0, 80))] : []));
-  const all = [doingIn(p.tool.split(':').slice(2).join(':')), ...what];
+  const what = WHAT.flatMap((k) => (typeof args[k] === 'string' ? [args[k].slice(0, 80)] : []));
+  const names = [p.tool.split(':').slice(2).join(':'), ...what];
+  const all = names.map(doingIn);
   const known = all.filter((d) => d !== null);
-  const people = TO.some((k) => isFull(args[k])) ? (['send'] as const) : [];
+  const words = names.flatMap(wordsOf);
+  // Where a thing is moved to is a place, unless it is the address of somebody.
+  const isPlace = (k: string): boolean =>
+    k === 'to' && isMove(words) && !JSON.stringify(args[k]).includes('@');
+  const people = TO.some((k) => isFull(args[k]) && !isPlace(k)) ? (['send'] as const) : [];
+  const gone = goneBy(words, args);
   return doing(
-    known.flatMap((d) => d.is),
-    known.length < all.length ? ALL : [...known.flatMap((d) => d.maybe), ...people],
+    [...known.flatMap((d) => d.is), ...(gone === true ? (['delete'] as const) : [])],
+    [
+      ...(known.length < all.length ? ALL : known.flatMap((d) => d.maybe)),
+      ...people,
+      ...(gone === undefined ? (['delete'] as const) : []),
+    ],
   );
 }
 
@@ -202,17 +195,22 @@ export function doingOf(p: Proposed): Doing {
     ...(risks.includes('sign') ? ['submit' as const] : []),
     ...(risks.includes('permanent_delete') || risks.includes('bulk_trash') ? ['delete' as const] : []),
   ];
-  const { tool, operation, effect } = p;
-  if (effect === 'read' || effect === 'internal_write')
-    return doing([...stated, ...(TAKES_AWAY.has(`${tool}.${operation}`) ? ['delete' as const] : [])]);
-  const ours = Object.hasOwn(OURS, tool) ? OURS[tool] : undefined;
-  if (ours !== undefined)
-    return doing([...stated, ...(ours[operation] ?? []), ...(isIntoTrash(p) ? ['delete' as const] : [])]);
+  const { tool, operation, effect, deletes } = p;
+  const isServer = mcpServer(tool) !== null;
+  if (effect === 'read' || (effect === 'internal_write' && isServer)) return doing(stated);
+  // Our own say it themselves. One that did not may delete, for all that anybody knows.
+  const isOurs = !isServer && tool !== BROWSER;
+  const own: Doing = !isOurs
+    ? NOTHING
+    : doing(deletes === true ? ['delete'] : [], deletes === undefined ? ['delete'] : []);
+  if (effect === 'internal_write' || OURS.has(tool)) return doing([...stated, ...own.is], own.maybe);
   if (tool === BROWSER && isHarmlessThere(p)) return doing(stated);
   const control = target['control'];
-  const named =
-    mcpServer(tool) !== null ? ofServer(p) : doingIn(typeof control === 'string' ? control : operation);
+  const named = isServer ? ofServer(p) : doingIn(typeof control === 'string' ? control : operation);
   // Code could not tell what the control does, so its name is no proof that it does nothing else.
   const isOpen = named === null || risks.includes('unclassified_control') || risks.includes('desktop_commit');
-  return doing([...stated, ...(named?.is ?? [])], isOpen ? ALL : named.maybe);
+  const [is, maybe] = [named?.is ?? [], isOpen ? ALL : named.maybe];
+  if (!isOurs) return doing([...stated, ...is], maybe);
+  const others = (acts: readonly Act[]): Act[] => acts.filter((act) => act !== 'delete');
+  return doing([...stated, ...others(is), ...own.is], [...others(maybe), ...own.maybe]);
 }

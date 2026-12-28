@@ -75,6 +75,8 @@ const reads: Omit<Operation, 'schema'> = {
 };
 const CHANGES: ReadonlySet<string> = new Set(['create', 'update', 'delete', 'respond']);
 
+const DELETES: Readonly<Record<string, Operation['deletes']>> = { delete: true, update: 'by_call' };
+
 /** The owner's calendars: what is in them, when there is time, and changes of them that the policy allows one by one. */
 export function calendarTool(p: CalendarParts): Tool {
   const planner = new Planner(p);
@@ -99,6 +101,7 @@ export function calendarTool(p: CalendarParts): Tool {
   const changes = (op: string, schema: JSONSchema): Operation => ({
     // Each change says itself when somebody else sees or hears of it. An answer always goes to somebody.
     ...{ effect: effectOf(op), reach: op === 'respond' ? 'others' : 'own' },
+    deletes: DELETES[op] ?? false,
     ...{ labels: 'per_result', timeoutMs: TIMEOUT_MS, schema },
   });
 

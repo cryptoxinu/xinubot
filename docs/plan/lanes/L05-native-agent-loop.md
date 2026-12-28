@@ -142,7 +142,7 @@ operations, `engineOnly` ones left out) and every operation's fields as optional
 | system 3 | `SOUL.md`, then the conversation voice card | after it |
 | system 4 | `MEMORY.md` for this space, the space index (L11's text: the space and the slugs of its bots), then skill index, then connector lines, each line a local summary of at most 100 characters | after it |
 | messages | what the session opened with, then the session so far, append-only | two: where the last request that was answered had its last mark, and after the newest block of this one. The first stands over the same bytes as before, so a service that looks back 20 blocks from a mark finds it however much the step added; a mark 15 blocks before the end finds it only up to about 35 blocks. Neither stands behind a picture that is about to go (rule 37) |
-| newest | date and time line, the task block (R-388: the owner's rules for this job, at most 700 tokens, set by code), recall, open loops, then the input | never |
+| newest | date and time line, the task block (R-388: the owner's rules for this job, set by code: at most 700 tokens for the run's own task and 4,000 for the rules of work that was given to it), recall, open loops, then the input | never |
 
 **Stored context.** A `sessions` row holds `reason`, `prefix_sha` and `prefix_blob` (the exact prefix), after a
 compaction or a quiet time `observation_blob` (`{ v: 1, notes, until, log, throughStepId, messages }` or `{ v: 1, notes,

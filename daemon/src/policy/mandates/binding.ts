@@ -1,6 +1,7 @@
 import { attendedTime } from '../../engine/periods.ts';
 import { type Reader, findRun, meta } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { onQuestion, putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
 import type { MandateParts } from './parts.ts';
 import { type Mandate, inForce, mandateOf, readMandate } from './rows.ts';
@@ -97,16 +98,39 @@ export function choose(
     const name = `${m.purpose} (until ${until})`;
     options[Object.hasOwn(options, name) ? `${name}, ${m.id.slice(-4)}` : name] = m.id;
   }
-  const cardId = t.putCard({
-    ...{ kind: 'question', threadId: o.threadId, createdBy: 'engine' },
+  const cardId = putQuestion(t, {
+    ...{ kind: WHICH_MANDATE, asks: JSON.stringify(work), threadId: o.threadId },
     labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
-    body: {
-      prompt: `Several mandates allow "${o.job}". Which one shall it use, and spend from?`,
-      ...{ options: Object.keys(options), allowFreeText: false },
-    },
+    prompt: `Several mandates allow "${o.job}". Which one shall it use, and spend from?`,
+    options: Object.keys(options),
   });
   write(t, { ...all, [cardId]: { work, options } }, p.clock.now());
   return { cardId };
+}
+
+const WHICH_MANDATE = 'mandate_choice';
+/** In `wire`. Over when the work is gone or has its mandate, and when none of those that it named counts any more. */
+export function onMandateChoice(p: Pick<MandateParts, 'clock'>): void {
+  onQuestion(WHICH_MANDATE, {
+    over: (r, { cardId, answer }) => {
+      const choice = read(r)[cardId];
+      if (choice === undefined) return null;
+      const { automation, runId } = choice.work;
+      const job =
+        automation === undefined
+          ? r.prepare('SELECT mandate AS m FROM runs WHERE id = ? AND ended_at IS NULL').get([runId ?? ''])
+          : r
+              .prepare('SELECT mandate_id AS m FROM automations WHERE bot = ? AND slug = ?')
+              .get([automation.bot, automation.slug]);
+      if (job === undefined) return 'That work is not there any more, so it needs no mandate.';
+      if (job['m'] !== null) return 'That work has its mandate already, so nothing was changed.';
+      const at = attendedTime(r, p.clock.now());
+      const named = Object.entries(choice.options).filter(([o]) => answer === undefined || o === answer);
+      return named.some(([, id]) => inForce(r, id, at))
+        ? null
+        : 'That mandate has ended, so the work does not stand under it. I ask again when the work is due.';
+    },
+  });
 }
 
 /**

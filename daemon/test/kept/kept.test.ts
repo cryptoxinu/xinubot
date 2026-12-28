@@ -42,6 +42,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   { letter: 'b', part: 'trackers', does: 'DELETE FROM contact_times' },
   { letter: 'b', part: 'trackers', does: 'DELETE FROM extracted_items' },
+  { letter: 'b', part: 'trackers', does: 'DELETE FROM aims' },
   { letter: 'c', part: 'drafts', does: 'DELETE FROM handoffs' },
   // A task is a file and no row, so the new build itself takes it away.
   { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },

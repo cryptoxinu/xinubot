@@ -9,6 +9,7 @@ import {
   SECOND,
   SKIPS,
   WHOLE,
+  brokeNothing,
   filesOf,
   neededNothing,
   tell,
@@ -50,6 +51,9 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
   t.diagnostic(`its own seconds: ${said}; the first message after the start: ${cold.seconds.toFixed(2)}`);
   assert.ok(Math.max(...times) <= OURS, `the product took ${times.join(', ')} s of ${OURS}`);
 
+  // Teaching and changing it asked for nothing.
+  neededNothing(d);
+
   /** The one request that the model got for the task, in a talk that knows nothing of the teaching. */
   const asked = async (): Promise<string> => {
     requests.length = 0;
@@ -69,7 +73,14 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
   assert.deepEqual(filesOf(d), before, 'byte for byte');
   assert.ok(!(await asked()).includes(RULE), 'and it holds no more');
 
-  neededNothing(d);
+  // The model of this test looks at no place, so each request says that it is not all done. Nothing else was asked.
+  assert.deepEqual(
+    d
+      .rows("SELECT body FROM cards WHERE kind <> 'notice'")
+      .map((c) => (JSON.parse(String(c['body'])) as { prompt: string }).prompt),
+    Array.from({ length: 2 }, () => 'Not all of this was done. Shall I go on with it?'),
+  );
+  brokeNothing(d);
 });
 
 test('own-time: what waits and what works counts, and what a busy computer gives to others does not', async () => {

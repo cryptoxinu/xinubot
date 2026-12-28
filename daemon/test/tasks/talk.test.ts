@@ -82,7 +82,11 @@ test('one-question: what is missing comes in one card, a second one is refused, 
     /\\"place\\":\\"Lisbon\\"[^]*\\"day\\":\\"12 March\\"[^]*\\"leftOpen\\":\[\]/,
   );
   assert.match(results[1] ?? '', /the owner was asked once in this run already/);
-  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 1);
+  // The bot has asked once. The other one is of code, as nothing was looked up at Tablefinch.
+  const prompts = d
+    .rows("SELECT body FROM cards WHERE kind = 'question' ORDER BY rowid")
+    .map((c) => (JSON.parse(String(c['body'])) as { prompt: string }).prompt);
+  assert.deepEqual(prompts, [card.prompt, 'Not all of this was done. Shall I go on with it?']);
   assert.equal(d.said(thread).text, 'Booked.');
   const [row] = d.rows('SELECT plan FROM task_runs');
   assert.deepEqual((JSON.parse(row?.['plan'] as string) as { inputs: JsonObject[] }).inputs, [
@@ -94,6 +98,7 @@ test('one-question: what is missing comes in one card, a second one is refused, 
 
   assert.match(await tell('Not this.'), /that was not for \*\*Restaurant\*\*\. What did you mean\?/);
   assert.deepEqual(d.task('restaurant')?.notFor, ['Restaurant, please.']);
+  assert.equal(d.question(thread), null, 'nobody is asked to go on with what was not meant');
   bot.next = () => says('A restaurant?');
   await tell('Restaurant, please.');
   assert.equal(d.rows('SELECT 1 FROM task_runs').length, 1, 'the same words do not start it again');
@@ -208,6 +213,7 @@ test('loosen-in-tainted: after a page was read, a rule goes only with a tap', as
   assert.equal(d.question(thread), null);
   await tell('In the rental car, never take a van.');
   assert.equal(rules(), 1);
+  // The bot has read the page once more beside it. A rule orders nothing, so nothing was left undone.
   assert.match(d.question(thread)?.prompt ?? '', /^Shall I keep this/);
 });
 

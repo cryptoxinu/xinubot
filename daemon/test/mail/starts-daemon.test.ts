@@ -46,8 +46,7 @@ async function desk(t: TestContext): Promise<Desk> {
   return {
     ...{ ...x, app, next },
     async make(a) {
-      const made = await app.put(a);
-      if (!made.free) await app.enable(made.ref);
+      await app.on(a);
     },
     states: (slug) =>
       d.rows('SELECT state FROM occurrences WHERE automation = ? ORDER BY id', slug).map((o) => o['state']),
