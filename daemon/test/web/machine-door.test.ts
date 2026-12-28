@@ -101,6 +101,34 @@ test('relay.no_port: a credential opens its own door only', async (t) => {
   assert.equal((await tunnel(t, x.socket, chrome, 'site.example:443')).status, 407);
 });
 
+test('shell.guest_hosts: a job reaches the hosts of its project and no other, and goes on under the next daemon', async (t) => {
+  const x = lab(t);
+  const there = ['site.example', 'registry.npmjs.org', 'other.example'];
+  await site(t, x, ...there);
+  const hosts = ['site.example', 'registry.npmjs.org'];
+  const { digest, ...job } = await x.proxy.issueToWork({ runId: 'run_1', hosts });
+  const status = async (door: typeof x, who: Login, to: string): Promise<number> =>
+    (await tunnel(t, door.socket, who, to)).status;
+  assert.deepEqual(
+    [await status(x, job, 'site.example:443'), await status(x, job, 'registry.npmjs.org:443')],
+    [200, 200],
+  );
+  assert.equal(await status(x, job, 'other.example:443'), 403);
+  assert.equal(await status(x, job, 'site.example:22'), 403);
+  assert.ok(x.lines().every((l) => l['client'] === 'machine_shell'));
+
+  const next = lab(t);
+  await site(t, next, ...there);
+  await next.proxy.issueToMachine({ space: 'work' });
+  assert.equal(await status(next, job, 'site.example:443'), 407, 'nobody knows it yet');
+  await next.proxy.keepWork({ runId: 'run_1', hosts, kept: { id: job.id, digest } });
+  assert.equal(await status(next, job, 'site.example:443'), 200);
+  assert.equal(await status(next, { ...job, password: 'wrong' }, 'site.example:443'), 407);
+  assert.equal(await status(next, job, 'other.example:443'), 403);
+  next.proxy.revoke(job.id);
+  assert.equal(await status(next, job, 'site.example:443'), 407);
+});
+
 test('relay.no_port: what a crash left in its place goes, and what is no socket stays and stops it', async (t) => {
   const x = lab(t);
   writeFileSync(x.socket, 'a file of somebody');

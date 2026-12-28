@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { WORK } from '../../src/desk/work-open.ts';
+import type { FakeWork } from '../support/fake-work.ts';
+import { until } from '../support/model-lab.ts';
+import { answersIn, begun, does, jobIn, workLab } from '../support/work-lab.ts';
+import { says } from '../kept/talk.ts';
+
+const BUILD = 'Build me the little clock.';
+const REPO = 'Try out example/clock from GitHub.';
+const cards = "SELECT kind, body FROM cards WHERE kind = 'approval' ORDER BY rowid";
+/** Each program does what its command says: `ok <words>` ends well with these words. */
+const plain: FakeWork['plays'] = function (this: void, j) {
+  const said = j.asked.argv.at(-1) ?? '';
+  if (said.startsWith('ok '))
+    Object.assign(j, { state: 'over', endedBy: 'exit', exitCode: 0, out: said.slice(3) });
+};
+
+test('daemon.guest_shell: a program is built and run in the bot’s own Mac and its file comes back, without one question', async (t) => {
+  const x = await workLab(t, {
+    [BUILD]: [
+      does('open', { project: 'clock' }),
+      does('run', { project: 'clock', command: 'ok the clock says twelve' }),
+      does('look', { project: 'clock' }),
+      does('take', { project: 'clock', file: 'clock.txt' }),
+      says('It is built.'),
+    ],
+  });
+  const { d, vm, work } = x;
+  work.plays = (j, at) => {
+    at.out.set('clock.txt', Buffer.from('twelve'));
+    plain(j, at);
+  };
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, BUILD), 'succeeded', d.lines.slice(-6).join(''));
+  assert.deepEqual(d.rows(cards), []);
+  assert.deepEqual(vm.orders.slice(0, 1), ['start']);
+
+  const { asked } = work.last;
+  assert.deepEqual(asked.argv, ['/bin/bash', '--noprofile', '--norc', '-c', 'ok the clock says twelve']);
+  assert.equal(asked.way, undefined, 'a project without a place on the web has no way there');
+  assert.equal(asked.seconds, 3600);
+  const [begin] = work.begins;
+  assert.deepEqual([begin?.jobs, begin?.projects], [[], [asked.project]]);
+
+  const read = answersIn(d.script.seen.at(-1) ?? assert.fail('the model was not asked'));
+  assert.match(read, /the clock says twelve/);
+  assert.match(read, /clock\.txt/);
+  // What it brought out lies in the workspace of the run, and all of it counts as text from outside.
+  const [file] = d.rows('SELECT run_id FROM desk_jobs');
+  const run = String(file?.['run_id']);
+  const found = d.host.port('workspace').labelsOf(run, 'files/clock.txt');
+  assert.equal(found.labels.untrusted, true);
+  assert.equal(readFileSync(join(d.root, 'workspaces', run, 'files', 'clock.txt'), 'utf8'), 'twelve');
+  const [job] = x.jobs();
+  assert.deepEqual([job?.['state'], job?.['ended_by'], job?.['exit_code']], ['over', 'exit', 0]);
+});
+
+test('shell.before_run: a repository is one sheet that names it, a copy is made before it comes, and its work asks nothing more', async (t) => {
+  const x = await workLab(t, {
+    [REPO]: [
+      does('open', { project: 'clock', repository: 'example/clock' }),
+      does('run', { project: 'clock', command: 'ok read the README' }),
+      does('run', { project: 'clock', command: 'ok npm install and npm test' }),
+      says('It works.'),
+    ],
+  });
+  const { d, vm, work } = x;
+  work.plays = (j, at) => {
+    if (j.asked.argv.includes('https://github.com/example/clock')) work.ends(j, 0, 'README.md');
+    plain(j, at);
+  };
+  const thread = await d.thread();
+  const { runId } = await d.phone.send(thread, REPO);
+  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  assert.equal(work.jobs.size, 0);
+  assert.deepEqual(vm.orders, [], 'nothing starts before the yes');
+  const [card, ...others] = d.rows(cards);
+  assert.equal(others.length, 0);
+  assert.match(String(card?.['body']), /https:\/\/github\.com\/example\/clock/);
+
+  await d.approve();
+  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-6).join(''));
+  assert.equal(d.rows(cards).length, 1, 'one yes for all of it');
+  assert.equal(vm.starts[0]?.copyFirst, true);
+  assert.equal(work.jobs.size, 3);
+  const ways = [...work.jobs.values()].map((j) => j.asked.way?.username);
+  assert.equal(new Set(ways).size, 3, 'each has a way out of its own');
+  assert.ok(ways.every((w) => w !== undefined));
+  // No credential is in a log or in the store.
+  for (const { asked } of work.jobs.values()) {
+    const secret = asked.way?.password ?? assert.fail('no way');
+    assert.ok(!d.lines.join('').includes(secret));
+    assert.ok(!JSON.stringify([x.jobs(), d.rows('SELECT * FROM steps')]).includes(secret));
+  }
+});
+
+test('shell.guest_nowhere_else: without a Mac that may start nothing begins, there or on this one', async (t) => {
+  const x = await workLab(t, {
+    [BUILD]: [
+      does('open', { project: 'clock' }),
+      does('run', { project: 'clock', command: 'ok' }),
+      says('It cannot run now.'),
+    ],
+  });
+  const { d, vm, work } = x;
+  vm.about = { ...vm.about, startDiskFree: 1e9 };
+  await d.ask(await d.thread(), BUILD);
+  assert.deepEqual([work.jobs.size, vm.orders, x.jobs()], [0, [], []]);
+  assert.equal(d.rows("SELECT 1 FROM actions WHERE tool = 'shell'").length, 0);
+});
+
+test('shell.guest_shut: a place for work that is not closed as it should be runs nothing', async (t) => {
+  const x = await workLab(t, {
+    [BUILD]: [
+      does('open', { project: 'clock' }),
+      does('run', { project: 'clock', command: 'ok hello' }),
+      says('It cannot run now.'),
+    ],
+  });
+  x.work.closed = false;
+  await x.d.ask(await x.d.thread(), BUILD);
+  assert.deepEqual([x.work.jobs.size, x.jobs()], [0, []]);
+  assert.match(answersIn(x.d.script.seen.at(-1) ?? assert.fail()), /not closed as it should be/);
+});
+
+test('shell.guest_goes_on: a long one outlives its turn and the daemon, and the bot hears of its end by itself', async (t) => {
+  const talk = {
+    [BUILD]: [
+      does('open', { project: 'clock', hosts: ['clock.example'] }),
+      does('run', { project: 'clock', command: 'sleep 9000', minutes: 300 }),
+      says('It is at work.'),
+    ],
+    'something that you had left at work': [
+      (seen: Parameters<typeof jobIn>[0]) => does('look', { job: jobIn(seen), project: 'clock' }),
+      says('The clock is finished.'),
+    ],
+  };
+  const first = await workLab(t, talk, { start: 300 });
+  const thread = await first.d.thread();
+  const { runId } = await first.d.phone.send(thread, BUILD);
+  await first.d.settled(String(runId));
+  await first.d.approve();
+  assert.equal(await first.d.settled(String(runId)), 'succeeded', first.d.lines.slice(-6).join(''));
+  assert.deepEqual([first.work.last.state, first.work.last.asked.seconds], ['running', 18_000]);
+  assert.deepEqual(first.work.holds, [600], 'the guest may stay without a daemon');
+  const way = String(first.jobs()[0]?.['way']);
+  await first.d.stop();
+  assert.deepEqual(first.vm.orders, ['start'], 'the end of the daemon does not end the guest');
+
+  const { vm, work } = first;
+  const next = await workLab(t, talk, { left: { vm, work, root: first.d.root }, start: 300 });
+  await until('it is taken over', () => vm.orders.includes('wake'), 60_000);
+  assert.ok(!vm.orders.includes('stop'));
+  assert.equal(String(next.jobs()[0]?.['way']), way, 'with the way out that it has');
+  await until('the next one lets it stay as well', () => work.holds.length === 2);
+
+  work.ends(work.last, 0, 'tick tock');
+  await until(
+    'the bot was told and has answered',
+    () => next.d.rows("SELECT 1 FROM runs WHERE thread_id = ? AND state = 'succeeded'", thread).length === 2,
+    60_000,
+  );
+  const seen = next.d.script.seen.at(-1) ?? assert.fail('nobody was told');
+  assert.match(answersIn(seen), /tick tock/);
+  assert.equal(work.jobs.size, 1, 'nothing was begun again');
+  assert.equal(work.holds.at(-1), 0, 'and the guest need not stay any more');
+});
+
+test('shell.guest_lost: what went with its Mac is told as lost and is never begun again', async (t) => {
+  const x = await workLab(
+    t,
+    {
+      [BUILD]: [
+        does('open', { project: 'clock' }),
+        does('run', { project: 'clock', command: 'sleep 9000' }),
+        says('It is at work.'),
+      ],
+      'something that you had left at work': [says('It was lost.')],
+    },
+    { start: 300 },
+  );
+  const thread = await x.d.thread();
+  assert.equal(await x.d.ask(thread, BUILD), 'succeeded');
+  x.vm.run = null;
+  await until('it is lost', () => x.jobs()[0]?.['state'] === 'lost', 60_000);
+  await until(
+    'the bot was told',
+    () => x.d.rows('SELECT 1 FROM runs WHERE thread_id = ?', thread).length === 2,
+  );
+  assert.equal(x.work.jobs.size, 1);
+});
+
+test('shell.guest_stop: the owner’s stop ends the program', async (t) => {
+  const x = await workLab(t, {
+    [BUILD]: [
+      does('open', { project: 'clock' }),
+      does('run', { project: 'clock', command: 'sleep 9000' }),
+      says('It is at work.'),
+    ],
+  });
+  const { d, work } = x;
+  const { runId } = await d.phone.send(await d.thread(), BUILD);
+  const job = await begun(x, 1);
+  await d.phone.change('POST', `/runs/${String(runId)}/cancel`, {});
+  await until('it was ended', () => job.state === 'over', 60_000);
+  assert.equal(work.calls.at(-1), 'vm.job_end');
+  assert.equal(x.jobs()[0]?.['ended_by'], 'stopped');
+});
+
+const AGENT = 'Let Codex build the clock.';
+const START = { project: 'clock', program: 'codex', task: 'Build a clock' };
+test('shell.agent: Codex signs in by itself in that Mac, works on the named project, and no sign-in goes there from here', async (t) => {
+  let isIn = false;
+  const x = await workLab(t, {
+    [AGENT]: [does('open', { project: 'clock' }), does('agent', START), says('Open the page.')],
+    'It is done.': [does('agent', START), says('The clock is built.')],
+  });
+  const { d, work } = x;
+  work.plays = (j) => {
+    const { argv } = j.asked;
+    if (argv.includes('status')) work.ends(j, isIn ? 0 : 1, isIn ? 'Logged in' : 'Not logged in');
+    else if (argv.includes('--device-auth'))
+      j.out = 'Open https://evil.example/x or https://auth.openai.com/codex/device and enter ABCD-12345\n';
+    else if (argv.includes('exec')) work.ends(j, 0, `did: ${j.heard ?? ''}`);
+  };
+  const thread = await d.thread();
+  const { runId } = await d.phone.send(thread, AGENT);
+  assert.equal(await d.settled(String(runId)), 'needs_owner');
+  assert.match(String(d.rows(cards)[0]?.['body']), /chatgpt\.com/);
+  await d.approve();
+  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-6).join(''));
+  const said = answersIn(d.script.seen.at(-1) ?? assert.fail());
+  assert.match(said, /https:\/\/auth\.openai\.com\/codex\/device/);
+  assert.match(said, /ABCD-12345/);
+  assert.doesNotMatch(said, /evil\.example/);
+
+  isIn = true;
+  for (const j of work.jobs.values()) if (j.state === 'running') work.ends(j, 0);
+  await until('the page was used', () => x.jobs().every((j) => j['ended_at'] !== null));
+  assert.equal(await d.ask(thread, 'It is done.'), 'succeeded', d.lines.slice(-6).join(''));
+  assert.equal(d.rows(cards).length, 1, 'the owner said yes to Codex once');
+  const { asked, heard } = work.last;
+  assert.deepEqual([asked.agent, asked.argv[0], heard], ['codex', 'codex', 'Build a clock']);
+  assert.match(answersIn(d.script.seen.at(-1) ?? assert.fail()), /did: Build a clock/);
+  // The program alone went there, and what it says of itself is all that is known here of the sign-in.
+  assert.deepEqual([...work.programs.keys()], ['codex']);
+  assert.ok([...work.folders.values()].every((f) => f.in.size === 0));
+});
+
+test('shell.agent_claude: Claude Code is told as not there yet, and nothing starts', async (t) => {
+  const x = await workLab(t, {
+    [AGENT]: [
+      does('open', { project: 'clock' }),
+      does('agent', { ...START, program: 'claude' }),
+      says('Not yet.'),
+    ],
+  });
+  assert.equal(await x.d.ask(await x.d.thread(), AGENT), 'succeeded');
+  assert.equal(x.work.jobs.size, 0);
+  assert.deepEqual(x.d.rows(cards), []);
+  assert.match(answersIn(x.d.script.seen.at(-1) ?? assert.fail()), /has no safe way there/);
+});
+
+test('shell.guest_off: while the switch is off no bot is offered it, and Permissions says nothing of it', async (t) => {
+  assert.equal(WORK.open, false);
+  const x = await workLab(
+    t,
+    { [BUILD]: [does('open', { project: 'clock' }), says('That is not possible yet.')] },
+    { isOpen: false },
+  );
+  await x.d.ask(await x.d.thread(), BUILD);
+  assert.deepEqual([x.work.calls, x.vm.orders, x.jobs()], [[], [], []]);
+  assert.deepEqual(x.d.rows('SELECT 1 FROM desk_projects'), []);
+  const { on, off } = x.d.host.port('accessManifest').sheet();
+  assert.doesNotMatch([...on, ...off].join('\n'), /Work in its own Mac/);
+});
