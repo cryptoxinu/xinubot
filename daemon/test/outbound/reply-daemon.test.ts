@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { DigestCard, DraftCard, JsonObject } from '@xinu/proto';
+import { withFront } from '../../src/bots/front-matter.ts';
+import { cardPath, shippedVoices } from '../../src/voices/load.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
@@ -158,4 +160,102 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   assert.deepEqual([sent?.['state'], others], ['confirmed', []]);
   const [grant] = d.rows('SELECT id, uses FROM grants');
   assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
+});
+
+test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
+  const turns: Turn[] = [];
+  const subject = 'Travel';
+  let text = '';
+  let ownerText = '';
+  const questions: string[] = [];
+  const x = await mailDaemon(
+    t,
+    (seen) => {
+      const body = textOf(seen);
+      if (/^BRIEF /m.test(body)) return says(JSON.stringify({ text, missing: [] }));
+      if (!body.includes('</act>')) return turns.shift() ?? says('Done.');
+      questions.push(body);
+      const message = [...body.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
+      const quoted = { act: 'Send', receivers: [DANA], content: [subject, ownerText] };
+      return says(
+        JSON.stringify({ ordered: true, message, ...quoted, time: 'now', begins: [], invites: '' }),
+      );
+    },
+    { spaces: ['personal', 'work'] },
+  );
+  const { d, mails } = x;
+  assert.equal(await d.host.need('outbound'), 'ready');
+  const { mail: account } = await x.connect('google', samAtWork, 'work');
+  await allowMail(x, 'google', samAtWork, account);
+  knowsDana(d);
+  // No greeting or sign-off in this voice. Every word sent must be in the order itself.
+  const path = cardPath('work-partner');
+  const card = shippedVoices().get(path) ?? assert.fail('missing voice');
+  const body = withFront(withFront(card, ['features', 'greeting'], []), ['features', 'sign_off'], []);
+  d.store.tx((tx) => {
+    const actor = { kind: 'system', job: 'test' } as const;
+    const files = [{ path, text: body }];
+    d.host.port('homeRepo').commitIn(tx, { verb: 'edit', files, origin: 'owner', actor });
+    d.host.port('correspondents').confirm(tx, account, DANA);
+  });
+  const sheets = mandateApp(d, d.phone);
+  const contact = { kind: 'contact', account, handle: DANA };
+  const grant = { tool: 'draft_message', operation: 'send', subject: contact };
+  const offer = await sheets.stage({ space: 'work', everyday: true, add: [grant] });
+  await sheets.confirm(sheets.sign(offer));
+
+  const send = async (words: string, output?: string) => {
+    ownerText = words;
+    text = output ?? words;
+    const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+    const { id } = thread as { id: string };
+    const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: ['mail:box'] };
+    d.store.tx((tx) => d.host.port('labels').add(tx, id, labels, ''));
+    turns.push(
+      call('draft_message', {
+        ...{ op: 'draft', channel: 'mail', brief: text, subject, recipients: [{ handle: DANA }] },
+        intent: 'send_if_allowed',
+      }),
+    );
+    const message = output === undefined || words.startsWith('“') ? words : `“${words}”`;
+    const state = await d.ask(id, `Send ${DANA} subject: ${subject}: ${message}`);
+    const [draft] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", id);
+    const shown = JSON.parse(String(draft?.['body'])) as DraftCard;
+    assert.equal(shown.text, text);
+    assert.ok(questions.at(-1)?.includes(text), JSON.stringify([shown.flags, shown.notes, shown.lint]));
+    if (state === 'needs_owner') {
+      assert.equal(shown.state, 'open');
+      // Another open draft for this recipient would itself require review on the next turn.
+      await d.phone.answer(String(draft?.['id']), { action: 'discard', rev: shown.rev });
+    }
+    return state;
+  };
+  const plain = 'Yes, I had a lovely trip';
+  assert.equal(await send(plain), 'succeeded');
+  assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
+  const friendly = 'Yes, everyone was friendly';
+  const states = [
+    await send(friendly),
+    await send('Red only after Max agrees'),
+    await send('Red at noon'),
+    await send('Call US!', 'Call us'),
+    await send('Call US!', 'Call US!'),
+  ];
+  assert.deepEqual(states, ['succeeded', 'needs_owner', 'needs_owner', 'needs_owner', 'succeeded']);
+  const prose = 'We were all friends at one point';
+  const more = [
+    await send('Red at twenty past seven'),
+    await send('Red please send it quietly'),
+    await send('“Call US!”', '“Call us!”'),
+    await send(prose),
+    // Repeated "as" can change the language of a subsequent draft if this one gets through.
+    await send('Red as soon as Max agrees'),
+  ];
+  assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'needs_owner']);
+  assert.equal(questions.length, 12);
+  assert.deepEqual(
+    mails.taken.map((m) => m.text),
+    [plain, friendly, 'Call US!', prose],
+  );
+  assert.equal(d.rows("SELECT id FROM drafts WHERE state = 'discarded'").length, 8);
 });
