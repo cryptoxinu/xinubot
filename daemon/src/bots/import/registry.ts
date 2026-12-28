@@ -18,8 +18,8 @@ export interface ImportJob {
   /** What this program has written beside the body: by `prepare`, or by the import that this one follows. */
   more: JsonObject;
   /**
-   * Writes what the owner sees of it. `also`: after that, in the same transaction. `keepsInput`: another import of the
-   * same thing can follow, so what names it stays, with this beside it.
+   * Writes what the owner sees. In the same transaction, `also` can then queue a proposal and set its id on the
+   * report. With `keepsInput` another import of the same thing can follow, so what names it stays, with this beside it.
    */
   report(
     r: JsonObject,
@@ -361,7 +361,17 @@ export class Imports implements Importers {
           ...[JSON.stringify(value), state, id],
         ]);
         if (state !== 'reading') dropParts(t, id);
+        const before = r['proposalId'];
         also?.(t);
+        const proposalId = r['proposalId'];
+        if (typeof proposalId === 'string' && proposalId !== before) {
+          // The offer needs the stored report first. Preserve any changes made to that row by the callback.
+          const patch = this.#o.redactor().redactJson({ proposalId }, 'store', { thread: null });
+          t.prepare('UPDATE imports SET report = json_patch(report, ?) WHERE id = ?').run([
+            JSON.stringify(patch.value),
+            id,
+          ]);
+        }
         if (importer?.readOnce !== true || state === 'reading') return;
         forgetInput(t, this.#o.blobs(), id);
         if (keepsInput !== undefined && handed !== null) {
