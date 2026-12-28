@@ -66,8 +66,8 @@ test('try.found: what the vault takes out of the messages ends the copy, and a n
   const first = noteOf(d).id;
   const [m] = d.rows("SELECT id FROM messages WHERE blocks LIKE '%marigoldfield%' AND role = 'owner'");
   await d.phone.change('POST', '/vault/save', { messageId: String(m?.['id']) });
-  await until('the copy is gone', () => new TryFolder(d.root).isEmpty());
   await tryIsGone(d);
+  assert.ok(new TryFolder(d.root).isEmpty());
   await tryOut(d);
   assert.notEqual(noteOf(d).id, first);
 });
