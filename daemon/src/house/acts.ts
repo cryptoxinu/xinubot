@@ -387,6 +387,13 @@ export class Acts {
     return [...this.#pending.values(), ...this.#beside];
   }
 
+  /** A volume tap can be in front of a join or separation that still awaits the speaker's word. */
+  isGrouping(part: string): boolean {
+    return this.#underWay.some(
+      (p) => p.part === part && p.ability === 'media' && isUndoneBy('media', p.value, 'alone'),
+    );
+  }
+
   /**
    * The same again, while it is under way and nothing else was asked of the part since: it is one act. The next title and a
    * step are over once they are done, so twice is two of them.

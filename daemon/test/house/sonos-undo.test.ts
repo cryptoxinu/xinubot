@@ -7,7 +7,13 @@ import { until } from '../support/model-lab.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
-const reports = ['missing room', 'unknown companion', 'missing coordinator', 'overlapping volume', 'standalone'];
+const reports = [
+  'missing room',
+  'unknown companion',
+  'missing coordinator',
+  'overlapping volume',
+  'standalone',
+];
 for (const report of reports) {
   test(`daemon.house_speakers: Undo after a night join, ${report}`, async (t) => {
     const { d, home } = await withHouse(t, [], nearHere());

@@ -484,7 +484,9 @@ async function groupOf(p: Player, lead: Player): Promise<string[]> {
   const mine = (await lead.groups()).filter((g) => g.lead === lead.ref || refsOf([g]).includes(p.ref));
   return [...new Set([p.ref, lead.ref, ...refsOf(mine)])];
 }
-const withOf = (g: Group, ref: string): string[] => g.members.map((m) => m.ref).filter((m) => m !== ref);
+/** The coordinator plays along even when the member list omits it. */
+const withOf = (g: Group, ref: string): string[] =>
+  [...new Set([...g.members.map((m) => m.ref), g.lead])].filter((m) => m !== ref);
 
 /** Whom to ask about what plays. The speaker says itself whom it follows, so no list of groups can be an old one. */
 async function leadOf(p: Player, ask: AskPlayer): Promise<{ lead: Player; source: Source }> {
