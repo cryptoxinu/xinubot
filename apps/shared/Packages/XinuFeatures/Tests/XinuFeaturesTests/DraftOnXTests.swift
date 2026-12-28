@@ -2,13 +2,13 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
-import XinuCards
 import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// A post on X as its card shows it, and what can be tapped there (L44).

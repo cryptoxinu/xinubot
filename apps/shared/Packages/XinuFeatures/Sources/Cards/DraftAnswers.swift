@@ -419,8 +419,8 @@ struct DraftTyping: Equatable {
     }
 
     var isLost = false
-    func follow<Value: Equatable>(
-      _ field: WritableKeyPath<Fields, Value>, equal: (Value, Value) -> Bool = (==)
+    func follow<Value>(
+      _ field: WritableKeyPath<Fields, Value>, equal: (Value, Value) -> Bool
     ) {
       if equal(current[keyPath: field], card[keyPath: field]) {
         current[keyPath: field] = next[keyPath: field]
@@ -436,11 +436,11 @@ struct DraftTyping: Equatable {
     } else {
       follow(\.text, equal: sameText)
     }
-    follow(\.subject)
-    follow(\.to)
-    follow(\.copies)
-    follow(\.hidden)
-    follow(\.withSignature)
+    follow(\.subject, equal: ==)
+    follow(\.to, equal: ==)
+    follow(\.copies, equal: ==)
+    follow(\.hidden, equal: ==)
+    follow(\.withSignature, equal: ==)
     card = next
     var words = now
     words.without = []
