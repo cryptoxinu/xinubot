@@ -1,7 +1,7 @@
 import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
-import type { BlobStore, Row, Tx } from '../../store/index.ts';
+import type { BlobStore, Tx } from '../../store/index.ts';
 import { namesByKey, namesOf } from './chats/begins.ts';
 import { countedIn } from './chats/counted.ts';
 import { shortOf } from './chats/gone.ts';
@@ -37,6 +37,16 @@ function letGo(t: Tx, blobs: Blobs, imports: readonly string[]): void {
  * given. After a dry run the owner still has the import itself before them, so there it stays its day.
  */
 export function settleArchives(t: Tx, blobs: Blobs): void {
+  // Earlier confirmations kept the list's input even when only a new count could help.
+  // Only the latest attempt decides whether the list still has a retry.
+  const finished = t
+    .prepare(
+      `SELECT l.id FROM imports l JOIN imports c ON c.id = l.report ->> '$.chatsBy'
+       WHERE l.kind = 'folder' AND l.archive IS NOT NULL AND l.source_blob IS NOT NULL
+         AND l.state <> 'reading' AND c.state <> 'reading' AND c.report ->> '$.chats.needsFolder' = 1`,
+    )
+    .all();
+  for (const { id } of finished) forgetInput(t, blobs, String(id));
   const over = t
     .prepare(
       `SELECT id FROM imports WHERE archive IS NOT NULL AND state <> 'reading' AND source_blob IS NULL
@@ -113,53 +123,77 @@ function askedFor(r: Reader, refs: readonly string[]): string[] {
   return [...new Set([...named, ...written].map((x) => String(x['id'])))];
 }
 
-/**
- * A complete count can rule an archive out by key. An unchecked file, an omitted branch or a conversation
- * without room has no key in the count. In that case only a different space rules it out. Read the space
- * before the messages go, and use the report for a dry run that has already let go of its input.
- */
-function archivesHolding(r: Reader, blobs: Blobs, refs: readonly string[]): string[] {
+/** A restored copy may have the messages under other ids. The purge has already recorded their short keys. */
+function conversationsOf(r: Reader, refs: readonly string[]) {
   const rows = r
     .prepare(
-      `SELECT chat, space FROM imported_chats WHERE id IN ${REFS} OR import_id IN ${REFS}
+      `WITH missing AS (
+         SELECT value FROM json_each(?1)
+         WHERE (value GLOB 'och_*' AND NOT EXISTS (SELECT 1 FROM imported_chats WHERE id = value))
+            OR (value GLOB 'imp_*' AND NOT EXISTS (SELECT 1 FROM imported_chats WHERE import_id = value))
+       )
+       SELECT chat, space FROM imported_chats WHERE id IN ${REFS} OR import_id IN ${REFS}
        UNION SELECT key, (SELECT space FROM imported_chats WHERE chat = w.key LIMIT 1)
          FROM (SELECT substr(value, ${OLD_CHAT.length + 1}) AS key FROM json_each(?1)
-               WHERE value GLOB '${OLD_CHAT}*') w`,
+               WHERE value GLOB '${OLD_CHAT}*') w
+       UNION SELECT g.chat, (SELECT space FROM imported_chats
+         WHERE chat >= g.chat AND chat < g.chat || 'g' LIMIT 1)
+         FROM imported_chats_gone g WHERE EXISTS (SELECT 1 FROM missing) AND g.tombstone_id IN (
+           SELECT t.id FROM tombstones t, json_each(t.match, '$.refs') j
+           WHERE t.mode = 'purge' AND j.value IN (SELECT value FROM missing)
+         )`,
     )
     .all([JSON.stringify(refs)]);
   const keys = rows.map((x) => shortOf(String(x['chat'])));
   const chats = new Set([...namesByKey(r, keys)].flat(2));
-  if (chats.size === 0) return [];
   // On replay a conversation may already have lost every row that could tell its space.
   const spaces = new Set(rows.map((x) => x['space']));
-  const holds = ({ source_blob: sha256, space: reported, skipped }: Row): boolean => {
-    const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
-    const space = handed?.input['space'] ?? reported;
-    if (typeof space === 'string' && !spaces.has(null) && !spaces.has(space)) return false;
-    if (skipped === 1 || handed === null || handed.input['dryRun'] === true) return true;
-    const counted = countedIn(handed.more ?? {});
-    if (counted === null) return true;
-    for (const file of counted.values()) {
-      if (file.beyond > 0 || file.unchecked || file.omitted) return true;
-      if (file.chats.some((c) => namesOf(r, c, space).some((n) => chats.has(n)))) return true;
-    }
-    return false;
-  };
-  // A file over the entry or size limit never reached the counter.
-  return r
+  return { chats, spaces };
+}
+
+/**
+ * A matching key identifies the archive itself. An incomplete count only implicates the lists in
+ * the affected space. Close every such list for those bytes, including a second count or a dry run.
+ */
+function archivesHolding(r: Reader, blobs: Blobs, refs: readonly string[]) {
+  const { chats, spaces } = conversationsOf(r, refs);
+  const known = new Set<string>();
+  const possible = new Set<string>();
+  const local = new Map<string, string>();
+  if (chats.size === 0) return { known, ids: [] };
+  // A skipped file can have an empty entry in the count or never have reached it at all.
+  // Only changed and forgotten conversations were identified before being set aside.
+  const rows = r
     .prepare(
-      `SELECT archive, source_blob, report ->> '$.space' AS space, EXISTS (
+      `SELECT id, archive, source_blob, report ->> '$.space' AS space, EXISTS (
          SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
-           AND x.value ->> '$.reason' IN ('over_limit', 'too_large', 'unreadable', 'invalid')
+           AND x.value ->> '$.outcome' = 'skipped'
+           AND ifnull(x.value ->> '$.reason', '') NOT IN ('changed', 'forgotten')
        ) AS skipped FROM imports i WHERE archive IS NOT NULL`,
     )
-    .all()
-    .filter(holds)
-    .map((x) => String(x['archive']));
+    .all();
+  for (const { id, archive, source_blob: sha256, space: reported, skipped } of rows) {
+    const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
+    const space = handed?.input['space'] ?? reported;
+    if (typeof space === 'string' && !spaces.has(null) && !spaces.has(space)) continue;
+    const digest = String(archive);
+    local.set(String(id), digest);
+    const counted = countedIn(handed?.more ?? {});
+    if (skipped === 1 || counted === null || handed?.input['dryRun'] === true) possible.add(digest);
+    for (const file of counted?.values() ?? []) {
+      if (file.beyond > 0 || file.unchecked || file.omitted) possible.add(digest);
+      if (file.chats.some((c) => namesOf(r, c, space).some((n) => chats.has(n)))) {
+        known.add(digest);
+        break;
+      }
+    }
+  }
+  const ids = [...local].flatMap(([id, digest]) => (possible.has(digest) ? [id] : []));
+  return { known, ids };
 }
 
 /** The archives in which something of these refs stands, of whichever import. */
-function archivesWith(r: Reader, blobs: Blobs, refs: readonly string[]): string[] {
+function archivesWith(r: Reader, refs: readonly string[]): string[] {
   const asked = JSON.stringify(askedFor(r, refs));
   const these = r
     .prepare(
@@ -174,7 +208,7 @@ function archivesWith(r: Reader, blobs: Blobs, refs: readonly string[]): string[
     .all([JSON.stringify(refs), asked])
     .map((x) => x['id']);
   // A list and the imports that have kept its conversations read the same archive.
-  const named = r
+  return r
     .prepare(
       `WITH lists AS (SELECT id, archive, report ->> '$.chatsBy' AS by FROM imports l WHERE id IN ${REFS}
            OR report ->> '$.chatsBy' IN ${REFS}
@@ -184,7 +218,6 @@ function archivesWith(r: Reader, blobs: Blobs, refs: readonly string[]): string[
     )
     .all([JSON.stringify(these)])
     .map((x) => String(x['archive']));
-  return [...new Set([...named, ...archivesHolding(r, blobs, refs)])];
 }
 
 export const PICK_AGAIN =
@@ -204,8 +237,13 @@ export const withPickAgain = (items: readonly ReportItem[]): ReportItem[] =>
 export function purgeArchives(t: Tx, blobs: Blobs, refs: readonly string[]): void {
   fillArchives(t, blobs);
   if (t.prepare('SELECT 1 FROM imports WHERE archive IS NOT NULL').get() === undefined) return;
-  const archives = JSON.stringify(archivesWith(t, blobs, refs));
-  const rows = t.prepare(`SELECT id, state, report FROM imports WHERE archive IN ${REFS}`).all([archives]);
+  const { known, ids } = archivesHolding(t, blobs, refs);
+  const archives = [...archivesWith(t, refs), ...known];
+  const rows = t
+    .prepare(
+      `SELECT id, state, report FROM imports WHERE archive IN ${REFS} OR id IN (SELECT value FROM json_each(?2))`,
+    )
+    .all([JSON.stringify(archives), JSON.stringify(ids)]);
   letGo(
     t,
     blobs,
