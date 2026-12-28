@@ -126,9 +126,7 @@ for (const uncertain of [false, true]) {
     );
     assert.equal(skips(), 1);
     const cause = String(log()[0]?.['cause']);
-    const retry = (await restart(cause))
-      .slice(2)
-      .findLast((r) => r['part_id'] === follower);
+    const retry = (await restart(cause)).slice(2).findLast((r) => r['part_id'] === follower);
     assert.equal(retry?.['cause'], cause);
     assert.equal(skips(), 1, 'one physical Next across daemon restart');
     assert.equal(lead.at, 1);
@@ -144,7 +142,10 @@ for (const resume of ['retry', 'restart']) {
       const follower = id(member);
       memberLost.add('GetMediaInfo');
       await run(slug);
-      await until('the first skip finishes', () => log().length === 2 && log().every((r) => r['result'] !== 'sent'));
+      await until(
+        'the first skip finishes',
+        () => log().length === 2 && log().every((r) => r['result'] !== 'sent'),
+      );
       assert.deepEqual(
         log().map((r) => r['result']),
         ['confirmed', 'no_answer'],
@@ -162,7 +163,10 @@ for (const resume of ['retry', 'restart']) {
       const rows = resume === 'retry' ? log() : await restart(cause);
       const retry = rows.slice(2).findLast((r) => r['part_id'] === follower);
       assert.equal(retry?.['cause'], cause);
-      assert.deepEqual([lead, member, hall].map((s) => s.asked.filter((a) => a === 'Next').length), [1, 0, 0]);
+      assert.deepEqual(
+        [lead, member, hall].map((s) => s.asked.filter((a) => a === 'Next').length),
+        [1, 0, 0],
+      );
       assert.equal(retry?.['result'], 'refused');
     });
   }
@@ -183,7 +187,10 @@ test('daemon.rule_next: paused Next retries a follower volume timeout before any
   assert.equal(log()[1]?.['cause'], log()[0]?.['cause']);
   assert.equal(log()[1]?.['result'], 'confirmed');
   assert.equal(skips(), 1);
-  assert.equal(member.asked.some((a) => a.startsWith('SetVolume')), false);
+  assert.equal(
+    member.asked.some((a) => a.startsWith('SetVolume')),
+    false,
+  );
 });
 
 test('daemon.rule_next: a follower volume timeout after a reduction keeps the partial effect', async (t) => {
@@ -196,7 +203,10 @@ test('daemon.rule_next: a follower volume timeout after a reduction keeps the pa
   await until('the reduction ends', () => log().length === 1 && log()[0]?.['result'] !== 'sent');
   memberLost.clear();
   await d.waited(10_001);
-  assert.deepEqual(log().map((r) => r['result']), ['failed']);
+  assert.deepEqual(
+    log().map((r) => r['result']),
+    ['failed'],
+  );
   assert.ok(lead.volume < 90);
   assert.equal(skips(), 0);
 });
