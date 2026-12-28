@@ -87,9 +87,7 @@ import XinuSync
       Issue.record("No Notes scope")
       return
     }
-    #expect(
-      value["folders"] == .array([
-        .object(["id": .string("b"), "name": .string("Receipts (iCloud)")])
-      ]))
+    let selected: JSONValue = .object(["id": .string("b"), "name": .string("Receipts (iCloud)")])
+    #expect(value["folders"] == .array([selected]))
   }
 }
