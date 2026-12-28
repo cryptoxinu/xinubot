@@ -4,6 +4,7 @@ import { question } from '../../src/vault/reader/ask.ts';
 import { held } from '../../src/vault/reader/hold.ts';
 import { marks } from '../../src/vault/reader/marks.ts';
 import { recognise } from '../../src/vault/recognise.ts';
+import { DAILY } from '../../../evals/vault-intake/corpus-daily.ts';
 import { FakeReader } from '../support/fake-reader.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
@@ -105,97 +106,86 @@ test('reader: it is told what was said just before, with stand-ins, and only of 
 
 const HULU = 'my hulu one is marigold and lunch was great';
 
-test('hold: while a message may still be read, all that could be a value waits; when nobody will, only what is named', () => {
-  const back = (text: string, how: 'late' | 'unread'): string[] =>
-    held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
-  assert.deepEqual(back('my hulu one is marigold', 'late'), ['marigold']);
-  assert.deepEqual(back('my hulu one is marigold', 'unread'), ['marigold']);
-  assert.deepEqual(back('front is 88 30 then hash', 'late'), ['88 30']);
-  assert.deepEqual(back(HULU, 'late'), ['marigold and lunch was great']);
-  assert.deepEqual(back('front is 88 30 then hash', 'unread'), []);
-  for (const how of ['late', 'unread'] as const) {
-    // Without what code found, as in a form that it does not know.
-    const text = 'my wifi is Kelpie77';
-    assert.deepEqual(
-      held(text, [], how).map((p) => text.slice(p.start, p.end)),
-      ['Kelpie77'],
-    );
-    for (const plain of [
-      'lunch at 12:30 with sam@example.org, it was $45',
-      'my [vault: Netflix] is the old one',
-      'did you save my wifi password?',
-    ])
-      assert.deepEqual(back(plain, how), [], plain);
-  }
+/** What stays back of a message that nobody has read. */
+const back = (text: string, taken = recognise(text)): string[] =>
+  held(text, taken, 'hold').map((p) => text.slice(p.start, p.end));
+
+test('hold: only what has a clear sign of a secret stays back, and nothing around it', () => {
+  assert.deepEqual(back('my hulu one is marigold'), ['marigold']);
+  assert.deepEqual(back(HULU), ['marigold']);
+  // Without what code found, as in a form that it does not know.
+  assert.deepEqual(back('my wifi is Kelpie77', []), ['Kelpie77']);
+  assert.deepEqual(back('the shed: code is, as ever, 90817', []), ['90817']);
+  for (const plain of [
+    'front is 88 30 then hash',
+    'lunch at 12:30 with sam@example.org, it was $45',
+    'my [vault: Netflix] is the old one',
+    'did you save my wifi password?',
+    // A gate at an airport, with and without what code finds.
+    'boarding is at gate B42 in ten minutes',
+    'Gate B42, boarding at 18:20, remind me at half past five',
+    'our area code is 0161, is that Manchester?',
+    'the serial number of the garage door is WT-4471920-B',
+  ])
+    assert.deepEqual([...back(plain, []), ...back(plain)], [], plain);
+});
+
+test('hold: of a day of messages one in a hundred stays back at most, whoever reads them', () => {
+  const day = DAILY.filter((c) => c.values.length === 0).map((c) => c.text);
+  assert.equal(day.length, 100);
+  const cut = day.filter((text) => recognise(text).length > 0 || back(text, []).length > 0);
+  assert.ok(cut.length <= 1, cut.join('\n'));
 });
 
 test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {
-  for (const how of ['late', 'unread'] as const) {
-    const back = (text: string): string[] =>
-      held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
-    for (const plain of [
-      'Sign in to https://shop.example.com please.',
-      'please log in to shop.example.com',
-      'sign in to https://shop.example.com:8443/, please',
-      'sign in to https://shop.example.com and check my orders',
-      'sign in to https://shop.example.com, then please check my orders',
-      'sign in to https://shop.example.com and check my account balance',
-      'Log in to shop.example.com and could you download the last invoice?',
-      'sign in to https://shop.example.com and use my password',
-      'did you sign in to https://shop.example.com with my login?',
-    ])
-      assert.deepEqual(back(plain), [], `${how}: ${plain}`);
-    for (const word of ['peppermint', 'robin peppermint', 'with peppermint']) {
-      // Without what code finds by itself, as a word that it does not know.
-      const text = `sign in to https://shop.example.com ${word}`;
-      const said = held(text, [], how)
-        .map((p) => text.slice(p.start, p.end))
-        .join();
-      assert.ok(said.includes('peppermint') && !said.includes('shop'), `${how}: ${word}: ${said}`);
-    }
-    // What looks like an order and gives something: a plain word, that code knows of no other way.
-    for (const behind of [
-      ...['and use the password dinosaur', 'and use dinosaur', 'and enter dinosaur', 'and type dinosaur'],
-      ...['then dinosaur', ', then use dinosaur', 'and then dinosaur', 'then enter the password dinosaur'],
-      ...[
-        'and please dinosaur',
-        'and log in as robin dinosaur',
-        'and put dinosaur in',
-        'with horse dinosaur',
-      ],
-      ...[
-        'and check my orders with the password dinosaur',
-        'and use my work account and the password dinosaur',
-      ],
-      ...['and use robin@example.com and dinosaur', 'and can you use dinosaur', 'und nimm dinosaur'],
-      ...['and use the password dinosaur and check my orders', 'and use the password secret dinosaur'],
-      ...['with dinosaur?', 'and use Kelpie77 and dinosaur', 'please dinosaur'],
-    ]) {
-      const text = `sign in to https://shop.example.com ${behind}`.replace(' ,', ',');
-      for (const taken of [[], recognise(text)]) {
-        const said = [...held(text, taken, how), ...taken].map((p) => text.slice(p.start, p.end)).join();
-        assert.ok(said.includes('dinosaur') && !said.includes('shop'), `${how}: ${behind}: ${said}`);
-      }
-    }
-    for (const part of ['?key=peppermint', '/peppermint'])
-      assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
+  for (const plain of [
+    'Sign in to https://shop.example.com please.',
+    'please log in to shop.example.com',
+    'sign in to https://shop.example.com:8443/, please',
+    'sign in to https://shop.example.com and check my orders',
+    'sign in to https://shop.example.com, then please check my orders',
+    'sign in to https://shop.example.com and check my account balance',
+    'Log in to shop.example.com and could you download the last invoice?',
+    'sign in to https://shop.example.com and use my password',
+    'did you sign in to https://shop.example.com with my login?',
+  ])
+    assert.deepEqual(back(plain), [], plain);
+  for (const word of ['peppermint', 'robin peppermint', 'with peppermint']) {
+    // Without what code finds by itself, as a word that it does not know.
+    const text = `sign in to https://shop.example.com ${word}`;
+    const said = back(text, []).join();
+    assert.ok(said.includes('peppermint') && !said.includes('shop'), `${word}: ${said}`);
   }
+  // What looks like an order and gives something: a plain word, that code knows of no other way.
+  for (const behind of [
+    ...['and use the password dinosaur', 'and use dinosaur', 'and enter dinosaur', 'and type dinosaur'],
+    ...['then dinosaur', ', then use dinosaur', 'and then dinosaur', 'then enter the password dinosaur'],
+    ...['and please dinosaur', 'and log in as robin dinosaur', 'and put dinosaur in', 'with horse dinosaur'],
+    ...[
+      'and check my orders with the password dinosaur',
+      'and use my work account and the password dinosaur',
+    ],
+    ...['and use robin@example.com and dinosaur', 'and can you use dinosaur', 'und nimm dinosaur'],
+    ...['and use the password dinosaur and check my orders', 'and use the password secret dinosaur'],
+    ...['with dinosaur?', 'and use Kelpie77 and dinosaur', 'please dinosaur'],
+  ]) {
+    const text = `sign in to https://shop.example.com ${behind}`.replace(' ,', ',');
+    for (const taken of [[], recognise(text)]) {
+      const said = [...held(text, taken, 'hold'), ...taken].map((p) => text.slice(p.start, p.end)).join();
+      assert.ok(said.includes('dinosaur') && !said.includes('shop'), `${behind}: ${said}`);
+    }
+  }
+  for (const part of ['?key=peppermint', '/peppermint'])
+    assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
 });
 
 test('hold: the words behind the name of a secret, and not behind the first "is" of the sentence (LC-12, LC-19)', () => {
-  const back = (text: string, how: 'late' | 'unread'): string[] =>
-    held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
-  const isHeld = (text: string, how: 'late' | 'unread', word: string): void =>
-    assert.ok(
-      back(text, how).some((w) => w.includes(word)),
-      `${how}: ${text}: ${back(text, how).join(' | ')}`,
-    );
-  for (const how of ['late', 'unread'] as const) {
-    isHeld('netflix is still on dads mail, the word is pumpernickel', how, 'pumpernickel');
-    isHeld('the password for the club door, just say magnolia', how, 'magnolia');
-    isHeld('das netflix konto ist immer noch holunder', how, 'holunder');
-  }
-  // Nobody will read it: what only says something of a password stays, and so do a price and a town.
+  for (const [text, word] of [
+    ['netflix is still on dads mail, the word is pumpernickel', 'pumpernickel'],
+    ['the password for the club door, just say magnolia', 'magnolia'],
+  ] as const)
+    assert.ok(back(text).includes(word), `${text}: ${back(text).join(' | ')}`);
+  // What only says something of a password goes on, and so do a price and a town.
   for (const plain of [
     'the hulu password is wrong again',
     'the wifi password is too long for me',
@@ -204,8 +194,7 @@ test('hold: the words behind the name of a secret, and not behind the first "is"
     'Give me a password with 20 characters.',
     'Ich brauche ein Passwort mit 16 Zeichen.',
   ])
-    assert.deepEqual(back(plain, 'unread'), [], plain);
-  assert.deepEqual(back('the netflix subscription is 17,99 now', 'late'), []);
+    assert.deepEqual(back(plain), [], plain);
 });
 
 test('reader: health counts what was read and says once why nobody reads', async (t) => {

@@ -150,13 +150,15 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     like a password when a verb hands it over ("use", "try", "log in with") and a device or an account stands in the same
     sentence. Neither says so alone. Names of settings, models, coupons, addresses and user names stay. The reader can take it
     back like any guess of code, and the owner with Undo. A plain word that is given so is for the reader.
-27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
-    What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
-    back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
-    other words are back, and a run reads the message once more when words came back. An answer on a card cannot be read
-    again, so less of it is held.
-27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), only what looks
-    like a value in one sentence with the name of a secret stays in the vault, with Undo, and Health says why, once.
+27. It answers within 2 seconds or is not waited for: the message goes on as it was written, and only a part with **a clear
+    sign of a secret** stays back (`CHANGES.md`, 511, 1806): a value in one sentence with the word for a lock or a password,
+    one unusual word behind "is" there, what is given for a sign-in, the words of a wallet. It lies in the vault as "Held
+    back" until the answer comes. Then it has its item, or it is back in the message. A doubtful part without such a sign goes
+    on, and what the reader finds in it later is taken out behind it. While it still reads one message, the next one does not
+    wait at all.
+27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), the same parts stay
+    in the vault, with Undo, and Health says why, once. So it never costs the owner more than a tap, and at most one of 100
+    ordinary messages is held (`evals/vault-intake/corpus-daily.ts`).
 27b. Messages of one thread are stored in the order in which they came, also when one waits for the reader. Two that are
     under way are read at the same time. A word that stops a run waits for none.
 27c. **Where an unquoted password ends.** Before a job ("and check …", "then …", a comma and a verb) it ends for sure, in
@@ -203,7 +205,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
 33a. **The number of a parcel or an order is no secret,** also behind "code" or "number", unless the sentence says what it
-    opens. The same holds for the number of a customer, an account or a subscription (R-551). A bare answer is taken only
+    opens. The same holds for the number of a customer, an account or a subscription (R-551), and for a serial, member, patient
+    or booking number (1806): it is taken only beside the PIN or password that goes with it, or when it is given for use. A bare answer is taken only
     after a question of the bot that asked for a secret. When it did ask for one, the whole short answer stays back with
     Undo, also when nobody reads.
 33b. A list of recovery words goes as a whole, also behind its short name alone ("seed:", "the seed is") when it has 12, 15,

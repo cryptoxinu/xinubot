@@ -43,8 +43,6 @@ export interface LookInput {
   open?: Before;
   /** What was said just before. */
   said?: readonly Turn[];
-  /** A run goes on with these words at once and cannot begin again, so less stays back when the reader is late. */
-  isAnswer?: boolean;
 }
 
 /** What the reader said, by block: the parts that code had not found, and those that code took for a value and are none. */
@@ -88,6 +86,8 @@ const overlaps = (a: Place, b: Place): boolean => a.start < b.end && b.start < a
 /** Puts a second reader behind the code, and says what stays back while it has not read. */
 export class SecondLook {
   readonly #o: { clock: Clock; log: () => Logger; reader: () => VaultReader | null };
+  /** Messages that it still reads, though they went on without it. */
+  #behind = 0;
 
   constructor(o: { clock: Clock; log: () => Logger; reader: () => VaultReader | null }) {
     this.#o = o;
@@ -102,13 +102,19 @@ export class SecondLook {
       return answer === null ? null : { how: 'unread', hold: answer };
     }
     const answer = this.#ask(reader, m, asks);
+    // It reads one after another, so what comes behind a late one is late as well, and no message waits for that twice.
+    if (this.#behind > 0) return this.#late(m, asks, answer);
     const late = Promise.withResolvers<'late'>();
     const timer = this.#o.clock.setTimer(WAIT_MS, () => late.resolve('late'));
     const got = await Promise.race([answer, late.promise]);
     timer.cancel();
-    if (got === 'late')
-      return { how: 'late', hold: holdOf(m, asks, m.isAnswer === true ? 'unread' : 'late'), answer };
-    return got === null ? { how: 'unread', hold: holdOf(m, asks, 'unread') } : { how: 'read', ...got };
+    if (got === 'late') return this.#late(m, asks, answer);
+    return got === null ? { how: 'unread', hold: holdOf(m, asks) } : { how: 'read', ...got };
+  }
+  #late(m: LookInput, asks: readonly Ask[], answer: Promise<Read | null>): Look {
+    this.#behind += 1;
+    void answer.finally(() => (this.#behind -= 1));
+    return { how: 'late', hold: holdOf(m, asks), answer };
   }
   /** The same with all the time that it takes. Null: nobody reads it. */
   async read(m: LookInput): Promise<Read | null> {
@@ -144,7 +150,7 @@ export class SecondLook {
 const asCode = (p: Place): Found => ({ ...p, kind: 'code', field: 'code', by: 'net' });
 
 /** What stays back of a message while nobody has read it. */
-export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread'): Place[][] =>
+export const holdOf = (m: LookInput, asks: readonly Ask[]): Place[][] =>
   theAnswer(m) ??
   m.texts.map((text, block) =>
     asks
@@ -152,7 +158,7 @@ export const holdOf = (m: LookInput, asks: readonly Ask[], how: 'late' | 'unread
       .flatMap((a) => {
         const taken = [...(m.found[block] ?? []), ...(m.closed[block] ?? [])];
         const inPiece = taken.map((p) => moved({ start: p.start, end: p.end }, -a.start));
-        return held(text.slice(a.start, a.end), inPiece, how).map((p) => moved(p, a.start));
+        return held(text.slice(a.start, a.end), inPiece, 'hold').map((p) => moved(p, a.start));
       }),
   );
 /** The whole of a short answer to a question for a secret, when code found nothing in it (LC-22). */
@@ -165,8 +171,8 @@ function theAnswer({ texts, found, closed, said = [] }: LookInput): Place[][] | 
     return x.trim() === '' ? [] : [{ start, end: x.trimEnd().length }];
   });
 }
-/** Of a message that nobody can read any more: what is named as a secret. */
-export const holdUnread = (m: LookInput): Place[][] => holdOf(m, toAsk(m), 'unread');
+/** Of a message that nobody can read any more. */
+export const holdUnread = (m: LookInput): Place[][] => holdOf(m, toAsk(m));
 
 /** One part of a message: both questions, and what comes of the answers. */
 async function readOne(

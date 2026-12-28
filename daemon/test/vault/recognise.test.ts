@@ -71,10 +71,11 @@ test('intake.sets: values that belong together are named as the fields of one th
 test('intake.sets: numbers and codes of a company or a programme (R-377)', () => {
   assert.deepEqual(read('our company code for Hertz is HZ-48213'), ['membership.number=HZ-48213']);
   assert.deepEqual(read('corporate code 4821'), ['membership.number=4821']);
-  assert.deepEqual(read('frequent flyer number 88213344'), ['membership.number=88213344']);
-  assert.deepEqual(read('my gym membership no. 20031'), ['membership.number=20031']);
-  assert.deepEqual(read('member number is four four seven one two'), [
-    'membership.number=four four seven one two',
+  // The number of a member is a secret beside the PIN for it, or when a bot is to use it.
+  assert.deepEqual(read('use my frequent flyer number 88213344'), ['membership.number=88213344']);
+  assert.deepEqual(read('library card number is 2 1130 0044 7120, pin 4471'), [
+    'membership.number=2 1130 0044 7120',
+    'code.code=4471',
   ]);
   assert.deepEqual(read('discount code: STAFF20'), ['membership.number=STAFF20']);
   for (const clean of [
@@ -85,6 +86,10 @@ test('intake.sets: numbers and codes of a company or a programme (R-377)', () =>
     'the company code of conduct is on page 12',
     'the loyalty programme ends in 2027',
     'I forgot my member number',
+    'frequent flyer number 88213344',
+    'my gym membership no. 20031',
+    'member number is four four seven one two',
+    'the serial number of the dishwasher is WT-4471920-B',
   ])
     assert.deepEqual(read(clean), [], clean);
 });
@@ -287,20 +292,11 @@ test('intake.topics: what people say about passwords holds none, and a name in t
     assert.equal(secretsOf(text), value, text);
 });
 
-test('intake.members: the number of a member is found where the word for a number comes first', () => {
-  for (const [text, value] of [
-    ['mi número de socio del club es 48213', '48213'],
-    ["numéro d'adhérent 482135", '482135'],
-    ['o meu número de sócio é 48213', '48213'],
-  ] as const) {
-    const found = recognise(text);
-    assert.deepEqual(
-      found.map((f) => [f.kind, text.slice(f.start, f.end)]),
-      [['membership', value]],
-      text,
-    );
-  }
+test('intake.members: the number of a member or a customer opens nothing by itself, in any order of the words', () => {
   for (const text of [
+    'mi número de socio del club es 48213',
+    "numéro d'adhérent 482135",
+    'o meu número de sócio é 48213',
     'el cliente pidió 482135 unidades',
     // Of a customer, and no member (R-551).
     'numéro de client: 482135',

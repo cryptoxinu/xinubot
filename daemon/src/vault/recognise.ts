@@ -272,7 +272,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.
   found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));
-  found = merge(atEdges(text, merge(names(list, found))));
+  found = withoutMembers(text, merge(atEdges(text, merge(names(list, found)))));
   if (found.length === 0 && codes.length === 0) return found;
   // With one part out, what is left of the text can read as a secret again.
   for (let more = leftIn(text, [...found, ...codes]); more.length > 0;) {
@@ -280,6 +280,19 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     more = leftIn(text, [...found, ...codes]);
   }
   return found;
+}
+
+/** "Use the membership number …", "our company code is …": it is given for a bot to use, or gives a price to who has it. */
+const IS_FOR_USE =
+  /(?<!\p{L})(?:(?:use|using|enter|type)(?!\p{L})[^.!?\n]{0,60}|(?:company|corporate|corp|discount) (?:rate )?(?:code|id)(?!\p{L})[^.!?\n]{0,40})$/iu;
+/**
+ * The number of a member or of a programme is printed on letters and cards and opens nothing by itself. Beside the PIN or
+ * the password that goes with it, it is the name in a login, and the two are kept together.
+ */
+function withoutMembers(text: string, found: readonly Found[]): Found[] {
+  const isLogin = found.some((f) => f.kind !== 'membership' && isSecretField(f.kind, f.field));
+  const isKept = (f: Found): boolean => f.kind !== 'membership' || IS_FOR_USE.test(text.slice(0, f.start));
+  return isLogin ? [...found] : found.filter(isKept);
 }
 
 /** Something that looks like a value beside a word for a secret, or on its own like one. */

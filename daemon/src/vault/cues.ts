@@ -69,7 +69,6 @@ const CUES: readonly [RegExp, Cue][] = [
   [/^(?:customer)$/, { ...cue('membership', 'number', 'number'), linked: true }],
   [/^(?:insurance|tax|id)$/, IDENTITY],
   [/^(?:key|keys|token|tokens|secret)$/, cue('key', 'key', 'key')],
-  [/^(?:serial)$/, cue('licence', 'key', 'key')],
   [/^passphrase$/, cue('login', 'password', 'phrase')],
   [/^phrase$/, cue('recovery', 'codes', 'phrase')],
   [/^(?:wifi|wi-fi|wify|wlan|hotspot)$/, cue('wifi', 'password', 'key')],

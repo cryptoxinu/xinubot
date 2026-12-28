@@ -306,7 +306,6 @@ export class Intake {
     const look = await this.#second.look({
       ...m,
       ...(open === undefined ? {} : { open }),
-      isAnswer: input.asked !== undefined,
     });
     if (look !== null) this.#read[look.how] += 1;
     if (look?.how === 'read') this.#read.added += look.more.flat().length;
