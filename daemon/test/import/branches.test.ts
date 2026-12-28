@@ -9,7 +9,7 @@ import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { PurgeEntry } from '../../src/ports.ts';
-import { type ImportLab, bringAgain, importStart, purge } from '../support/import-lab.ts';
+import { type ImportLab, bringAgain, ended, importStart, purge } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -688,6 +688,9 @@ test('chats.branches: an incomplete opening lookup is explained at count and kee
   }
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Later.'"), 0);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Tomorrow.'"), 1);
+  assert.equal(tap.report.partial, true);
+  const line = (await x.list(count.id)).conversations;
+  assert.deepEqual([line?.state, line?.pickAgain, line?.leftOut], ['failed', true, 1]);
 });
 
 test('chats.branches: a verified continuation leaves a restored position for its original after restart', async (t) => {
@@ -767,9 +770,39 @@ for (const whole of [true, false]) {
     }
     assert.equal(tap.report.partial, true);
     assert.equal(history(x).length, 2);
-    assert.ok(chatOf(x, 'Tomorrow.'));
+    await purge(x, 'och:' + chatOf(x, 'Tomorrow.'));
+    assert.deepEqual(history(x), []);
+    const reports = await Promise.all([ended(x.d, count.id), ended(x.d, tap.id)]);
+    assert.deepEqual(
+      reports.map(({ report }) => report.items.find((i) => i.source === path)?.source),
+      [path, path],
+    );
   });
 }
+
+test('chats.remember: only a missing counted file can come with another tap', async (t) => {
+  const x = await importStart(t);
+  await replay(x, 'och_01JZ0000000000000000000002', [ordinal(x, 0), ordinal(x, 2)], '1-1');
+  const safe = 'sessions/safe.json';
+  const text = file(['Tomorrow.']).replace('"main"', '"other"');
+  const root = oldFolder(t, { [path]: file(full), [safe]: text });
+  const { id } = await x.bring({ root });
+  rmSync(join(root, safe));
+  const first = await x.keepChats(id);
+  assert.equal(first.report.partial, true);
+  assert.equal(first.report.chats?.needsFolder, undefined);
+  const retry = (await x.list(id)).conversations;
+  assert.deepEqual([retry?.state, retry?.pickAgain], ['failed', undefined]);
+
+  writeFileSync(join(root, safe), text);
+  const next = await x.keepChats(id);
+  assert.equal(history(x).length, 2);
+  assert.ok(chatOf(x, 'Tomorrow.'));
+  assert.equal(next.report.chats?.needsFolder, true);
+  const line = (await x.list(id)).conversations;
+  assert.deepEqual([line?.state, line?.pickAgain, line?.leftOut], ['failed', true, 1]);
+  assert.equal(line?.importId, next.id);
+});
 
 test('chats.remember: removing a name preserves why other conversations stayed out', async (t) => {
   const x = await importStart(t);
@@ -811,6 +844,7 @@ for (const change of ['missing', 'empty', 'different']) {
     assert.ok(item);
     assert.match(item.notes.join(' '), /one conversation because .*earlier deletions/);
     assert.equal(history(x).length, change === 'missing' ? 2 : 0);
+    assert.equal((await x.list(count.id)).conversations?.pickAgain, change === 'missing' ? true : undefined);
   });
 }
 
