@@ -85,3 +85,74 @@ test('tasks.settled: once the owner has said that the first is over, the task ta
   assert.match(note, /home airport: Lisbon \(from: memory\)/);
   assert.doesNotMatch(rule, /not settled/);
 });
+
+/** The phone answers the question that code asked. The model contributes no input values. */
+async function answer(t: TestContext, name: string, type: string, text: string) {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Flight search', when: 'Whenever I ask for a flight' },
+        sources: [{ label: 'Wayline', name: null, site: null }],
+        inputs: [
+          { name, type, required: true, choices: [], assume: null },
+          { name: 'hotel budget', type: 'money', required: true, choices: [], assume: null },
+        ],
+      }),
+    reads(request) {
+      const over = settledIn(request, NOT_SAID);
+      if (over instanceof Error) throw over;
+      if (over !== null) return over;
+      const said = /<owner_said>\n([^]*)\n<\/owner_said>/.exec(request)?.[1];
+      if (said === undefined) return undefined;
+      const items = ['120 euros', '150 euros'].flatMap((value) =>
+        said.includes(value)
+          ? [item({ predicate: 'hotel_budget', value, ...(value === '150 euros' ? { updates: row('120 euros') } : {}) })]
+          : [],
+      );
+      return { items: namedIn(request, items) };
+    },
+    chat: decidesBy(
+      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+      (seen) =>
+        seen.blocks.at(-1)?.text?.includes('Flight search, please') === true
+          ? calls('ask_owner', { op: 'ask', prompt: 'What else?' })
+          : says('All right.'),
+    ),
+  });
+  for (const said of [
+    `Whenever I ask for a flight, look at Wayline, with a ${name} and hotel budget.`,
+    'My hotel budget is 120 euros.',
+    'My hotel budget is 150 euros.',
+  ]) {
+    assert.equal(await d.ask(await d.thread(), said), 'succeeded', tail(d));
+    await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
+  }
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
+  const card = d.question(thread);
+  assert.ok(card !== null);
+  assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
+  const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
+  await d.phone.answer(card.id, { text });
+  assert.equal(await d.settled(String(run?.['run_id']), 'needs_owner'), 'succeeded', tail(d));
+  const [plan] = d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1');
+  return JSON.parse(String(plan?.['plan'])) as { inputs: JsonObject[]; missing: string[] };
+}
+
+const hotel = { name: 'hotel budget', value: '150 euros', from: 'memory', isOpen: true };
+
+test('tasks.budget: a single amount answers the missing budget alone', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', '900 euros');
+  assert.deepEqual(plan.inputs, [{ name: 'flight budget', value: '900 EUR', from: 'answer' }, hotel]);
+});
+
+test('tasks.text: the missing description still takes the whole answer', async (t) => {
+  const plan = await answer(t, 'trip purpose', 'text', 'A weekend with friends.');
+  assert.deepEqual(plan.inputs, [{ name: 'trip purpose', value: 'A weekend with friends', from: 'answer' }, hotel]);
+});
+
+test('tasks.named: an amount labelled for the hotel answers only that question', async (t) => {
+  const plan = await answer(t, 'flight budget', 'money', 'Hotel budget: 180 euros.');
+  assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
+  assert.deepEqual(plan.missing, ['flight budget']);
+});
