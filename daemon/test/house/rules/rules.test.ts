@@ -9,6 +9,7 @@ import { keepPresenceSmall } from '../../../src/house/rules/presence.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { accessCovers } from '../../../src/policy/access.ts';
 import { setAccessManifest } from '../../../src/policy/registries.ts';
 import { emptyRegistries } from '../../../src/registry.ts';
 import type { AutomationId } from '../../../src/scheduler/automation.ts';
@@ -488,7 +489,7 @@ test('house.rules: full access writes a rule for the home and turns none on, for
     setAccessManifest(all);
   });
   l.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
-  assert.ok(PRESENT.on.some((r) => r.rowId === 'house.rule'));
+  assert.ok(l.b.read((r) => accessCovers(r, 'primary', 'house', 'rule')), 'full access is in force');
   const { slug, id } = l.wishes('Evening', { when: MOTION, do: [power(HALL, 'on')] });
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [false, []], 'it waits for him');
