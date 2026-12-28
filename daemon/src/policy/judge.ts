@@ -16,6 +16,7 @@ import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
 import { orderOf } from './ordered-share.ts';
+import { isPurchase } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { answerOf, isAnswered, mayGoByOrder, peopleOf } from './owner-order.ts';
 import { standingOrderOf } from './standing-order.ts';
@@ -129,6 +130,16 @@ function judgeAlone(
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
   ];
 
+  if (asking.length === 0 && doubt === null && isCoveredPurchase(c) && start.rules.every(isOfMode)) {
+    const rule = { step: 6, ruleId: 'vault.always' } as const;
+    return {
+      decision: { answer: 'allow', floor: false, rules: [rule], covers: [], earlier: [], choices: [] },
+      log: [...log.filter((l) => l.answer !== 'ask'), { ...rule, answer: 'allow' }],
+      limited: null,
+      outward: tight.outward,
+    };
+  }
+
   const asks = asksOf(asking);
   const onFloor = asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
@@ -212,6 +223,19 @@ function judgeAlone(
     outward: tight.outward,
   };
 }
+
+/**
+ * A purchase that the owner has signed for beforehand: this card, "Always", at this shop, up to these sums (R-706). The gate
+ * says so by leaving out that a secret is given out, and Xinu Host holds the signature against it once more. The page of
+ * the shop has always been read by then, so that alone does not ask; the gate has seen that nothing else was.
+ */
+const isCoveredPurchase = (c: Case): boolean =>
+  isPurchase(c.where) &&
+  c.a.risks.includes('purchase') &&
+  !c.a.risks.includes('credential_release') &&
+  !c.isLeftBehind &&
+  c.run.mandate === undefined;
+const isOfMode = ({ ruleId }: Fired): boolean => ruleId === 'mode.ask' || ruleId === 'mode.run_everything';
 
 /**
  * Whether something private asks here although nobody untrusted had a word (R-023). It does where a permission stands for

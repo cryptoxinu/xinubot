@@ -30,6 +30,7 @@ export {
   registerFolderPlace,
   registerGrantLimit,
   registerHelperGated,
+  registerPurchase,
   registerRepliedTo,
   registerServerTools,
   registerStoreAccess,

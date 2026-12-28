@@ -256,7 +256,7 @@ export function wordsFor(
 /** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
 function keptThing(r: Reader, { tool, target }: Action, bot: string): string | null {
   const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };
-  if ((tool !== 'sign_in' && tool !== 'vault') || typeof item !== 'string' || place === undefined)
+  if (!['sign_in', 'vault', 'buy'].includes(tool) || typeof item !== 'string' || place === undefined)
     return null;
   const { origin, prefix, handle } = place;
   const more = keptFor(r, item, place as unknown as VaultPlace);
@@ -266,6 +266,8 @@ function keptThing(r: Reader, { tool, target }: Action, bot: string): string | n
     return `Let ${bot} send something out of your vault to ${nameOf(handle)}, in one message? The bot never sees it. Whoever gets it can read it from then on.${more}`;
   if (typeof origin !== 'string') return null;
   const at = nameOf(URL.parse(origin)?.host ?? origin);
+  if (tool === 'buy')
+    return `Let ${bot} pay at ${at} with the card that you keep? The bot never sees its number. What is bought and the whole sum stand below, as the page of the shop has them.${more}`;
   return tool === 'sign_in'
     ? `Let ${bot} sign in to ${at} with the login that you keep? The bot never sees it.${more}`
     : `Let ${bot} send something out of your vault to ${at}? The bot never sees it.${more}`;

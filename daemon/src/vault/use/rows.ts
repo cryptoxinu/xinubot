@@ -65,6 +65,12 @@ export function dropGoneUses(t: Tx, ended = ''): void {
     `DELETE FROM vault_uses WHERE item_id IN (SELECT id FROM vault_items WHERE state = 'removed')
        AND NOT EXISTS (SELECT 1 FROM runs WHERE ${OF_ACTIVE} root_id = vault_uses.root_id AND id <> ?)`,
   ).run([ended]);
+  // That something was paid stays, so that it is not paid again. Its words go once nobody has to look for it any more.
+  t.prepare(
+    `UPDATE purchases SET shop = '', cart = '{}', service_ref = NULL
+     WHERE shop <> '' AND state IN ('paid', 'failed', 'released')
+       AND item_id IN (SELECT id FROM vault_items WHERE state = 'removed')`,
+  ).run();
 }
 
 /** Whether anything of the vault may have come into the work that this run belongs to. */

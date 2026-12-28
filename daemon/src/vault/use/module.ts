@@ -11,6 +11,7 @@ import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerFacts, registerHelperGated } from '../../policy/index.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
+import { Registry } from '../../registry.ts';
 import { type Tx, openOf } from '../../store/index.ts';
 import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
@@ -21,7 +22,7 @@ import { Giver } from './give.ts';
 import { useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
-import type {} from './port.ts';
+import type { WantedBy } from './port.ts';
 import { dropGoneUses, endLeftUses, holdsValues, usesSince } from './rows.ts';
 import { scrubbed } from './scrub.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
@@ -42,9 +43,11 @@ export interface VaultUseOptions {
   ca?: string;
 }
 
+const others = new Registry<string, WantedBy>('tool that uses the vault');
 type Used = Pick<Action, 'tool' | 'target'>;
 const useIn = ({ tool, target }: Used): VaultUseTarget | null =>
-  (tool === SIGN_IN_TOOL || tool === VAULT_TOOL) && typeof target['item'] === 'string'
+  (tool === SIGN_IN_TOOL || tool === VAULT_TOOL || others.get(tool) !== undefined) &&
+  typeof target['item'] === 'string'
     ? (target as unknown as VaultUseTarget)
     : null;
 
@@ -101,14 +104,18 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
 
       h.provide('vaultUse', {
+        uses(tool, by) {
+          others.add(tool, by);
+        },
+        giver,
         isUse: (a) => useIn(a) !== null,
         async beforeCard(actionId) {
           const a = h.store.readTx((r) => readAction(r, actionId));
           const target = useIn(a);
           if (target === null) return;
-          const login = h.store.readTx((r) => wanted(r, h, a, target));
+          const login = h.store.readTx((r) => (others.get(a.tool) ?? wantedIn(h))(r, a, target));
           if (!isOpen() || login === null)
-            throw new XinuError('conflict', 'this login may not be used now: ask once more');
+            throw new XinuError('conflict', 'this may not be used now: ask once more');
           await offers.make(a, login);
         },
         shown: (r, a) => (useIn(a) === null ? null : offers.shown(r, a.id)),
@@ -174,6 +181,10 @@ function isClosed(h: Host, account: string, { id, space }: Pick<Run, 'id' | 'spa
   }
 }
 
+const wantedIn =
+  (h: Host): WantedBy =>
+  (r, a, target) =>
+    wanted(r, h, a, target);
 /** What the action uses, as it is now. */
 function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): Offered | null {
   if (a.tool === VAULT_TOOL) {

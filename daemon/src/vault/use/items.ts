@@ -1,4 +1,12 @@
-import type { Labels, VaultEnvelope, VaultHint, VaultKind, VaultPlace, VaultWrap } from '@xinu/proto';
+import type {
+  CardLimit,
+  Labels,
+  VaultEnvelope,
+  VaultHint,
+  VaultKind,
+  VaultPlace,
+  VaultWrap,
+} from '@xinu/proto';
 import { type Reader, findRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { sameJson } from '../../policy/case.ts';
@@ -39,16 +47,16 @@ export interface ItemUse extends Pick<KeptItem, 'item' | 'version' | 'kind' | 't
  * What the bots of a run may use (R-321), said to nobody else: an item of another space or for other bots is none here,
  * nor one that was given in a talk of a single device. A card is paid with at a checkout and goes nowhere else (R-324).
  */
-function rowsFor(r: Reader, run: Run): Row[] {
+function rowsFor(r: Reader, run: Run, isCard = false): Row[] {
   const bots = botsOf(r, run);
   const talk = findRun(r, run.rootId)?.threadId ?? run.threadId;
   return r
     .prepare(
       `SELECT i.*, v.envelope, v.host_wrap, v.fields FROM vault_items i
        JOIN vault_versions v ON v.item_id = i.id AND v.version = i.version
-       WHERE i.space = ? AND i.state = 'in_force' AND i.kind <> 'card' ORDER BY i.title, i.id`,
+       WHERE i.space = ? AND i.state = 'in_force' AND (i.kind = 'card') = ? ORDER BY i.title, i.id`,
     )
-    .all([run.space])
+    .all([run.space, isCard ? 1 : 0])
     .filter((row) => {
       const { everyBot, bots: named } = scopeOf(row);
       return (
@@ -101,3 +109,25 @@ export function useOf(
     hostWrap: typeof wrap === 'string' ? parsed<VaultWrap>(wrap) : null,
   };
 }
+
+/** A card of the owner's, for the one place that pays with it. */
+export interface KeptCard extends KeptItem {
+  /** What the owner signed for with "Always". Without one each purchase asks. */
+  limit?: CardLimit;
+  envelope: VaultEnvelope;
+  hostWrap: VaultWrap | null;
+  /** The work is the owner's own and nobody else had a word in it, but for pages that were read. */
+  isOwners: boolean;
+}
+export const cardsFor = (r: Reader, run: Run): KeptCard[] =>
+  rowsFor(r, run, true).map((row) => {
+    const { limit } = scopeOf(row);
+    const wrap = row['host_wrap'];
+    return {
+      ...itemOf(r, row),
+      ...(limit === undefined ? {} : { limit }),
+      envelope: parsed<VaultEnvelope>(row['envelope']),
+      hostWrap: typeof wrap === 'string' ? parsed<VaultWrap>(wrap) : null,
+      isOwners: run.origin === 'owner' && doubtOf(r, run) === null,
+    };
+  });

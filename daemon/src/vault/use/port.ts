@@ -1,10 +1,19 @@
-import type { VaultUseShown, VaultWrap } from '@xinu/proto';
+import type { VaultUseShown, VaultUseTarget, VaultWrap } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import type { ToolResult } from '../../tools/types.ts';
+import type { Giver } from './give.ts';
+import type { Offered } from './offers.ts';
+
+/** What an action uses as it is now, by the part that has the tool. Null: it may not be used any more. */
+export type WantedBy = (r: Reader, a: Action, target: VaultUseTarget) => Offered | null;
 
 /** What the policy, the gateway and the executor know of a use of the vault. */
 export interface VaultUsePort {
+  /** In `wire`: another tool that uses items, whose target is a `VaultUseTarget`. */
+  uses(tool: string, wanted: WantedBy): void;
+  /** The way to a value, for the part that takes it to its place. */
+  giver(): Giver;
   /** Whether this action uses something that the owner keeps. */
   isUse(a: Pick<Action, 'tool' | 'target'>): boolean;
   /** Before a card is drawn: Xinu Host makes the offer that the owner's device answers. Nothing for any other action. */

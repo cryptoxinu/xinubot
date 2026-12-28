@@ -18,6 +18,7 @@ import {
   SECRET_FIELDS,
   SYSTEM_SETTINGS,
 } from './hard-blocks.data.ts';
+import { isPurchase } from './registries.ts';
 
 /** Fields that hold words for a reader. They say nothing about where an action goes. */
 const WORDS = new Set([
@@ -41,7 +42,8 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 /** The name of the hard block that this action meets, or null. */
 export function hardBlock(c: Case, dataRoot: string): string | null {
   const { a } = c;
-  if (a.risks.includes('purchase') || a.reach === 'money') return 'purchase';
+  if ((a.risks.includes('purchase') || a.reach === 'money') && !(isPurchase(c.where) && a.pays !== undefined))
+    return 'purchase';
   if (a.risks.includes('sign')) return 'sign';
   if (a.risks.includes('password_change')) return 'password_change';
   const app = appBlock(a.apps ?? []) ?? appBlock(textsAt(a.target, new Set(['app', 'bundleid'])));

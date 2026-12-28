@@ -95,6 +95,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'vault_kept',
     'vault_files',
     'vault_uses',
+    'purchases',
     'vault_keys',
     'vault_asks',
   ],

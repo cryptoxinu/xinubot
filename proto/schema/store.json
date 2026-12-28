@@ -2729,6 +2729,30 @@
       },
       "primaryKey": ["id"]
     },
+    "purchases": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "intent": { "type": "text", "mark": "metadata" },
+        "cart_key": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "shop": { "type": "text", "mark": "content" },
+        "cart": { "type": "json", "mark": "content" },
+        "total": { "type": "integer", "mark": "content" },
+        "currency": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["reserved", "filled", "sent", "paid", "failed", "unknown", "released"],
+          "mark": "metadata"
+        },
+        "service_ref": { "type": "text", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "vault_files": {
       "columns": {
         "source": { "type": "text", "mark": "metadata" },
