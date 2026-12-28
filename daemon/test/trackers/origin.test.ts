@@ -307,7 +307,7 @@ test('evidence.numbers: after reading something from outside a number needs its 
     thread,
     'Note what Birch has. I counted 300 shares.',
     ['mail', { op: 'get' }],
-    put({ shares: 120, next_step: 'Call' }),
+    put({ shares: 120 }),
     put({ shares: 300 }),
     put({ shares: 70 }, MAIL_ID),
   );

@@ -46,19 +46,22 @@ test('daemon.tracker_from_a_page: an automation keeps a price with the page that
       ...(source === undefined ? {} : { source }),
     });
   const read = call('web_fetch', { op: 'fetch', urls: [url] });
-  const ended = () => d.rows('SELECT state FROM occurrences WHERE ended_at IS NOT NULL').length;
   const row = () => d.rows('SELECT id, data FROM records').map((r) => ({ ...r }))[0] ?? assert.fail('no row');
   const priceOf = (): unknown => (JSON.parse(String(row()['data'])) as JsonObject)['price'] ?? null;
 
-  d.script.add(read, put(19_900), put(19_900, url), says('Noted.'));
+  d.script.add(read, put(19_900), put(19_900, url), put(24_900, url), says('Noted.'));
   await app.run('tent-price');
-  await until('the first run has ended', () => ended() === 1);
-  assert.equal(priceOf(), null, 'a price that the page does not say, with its address and without');
-
-  d.script.add(read, put(24_900, url), says('Noted.'));
-  await app.run('tent-price');
-  await until('the second run has ended', () => ended() === 2);
+  const ended = () => d.rows('SELECT state, reason FROM occurrences WHERE ended_at IS NOT NULL');
+  await until('the run has ended', () => ended().length === 1);
   d.script.check();
+  // It has noted something and has nothing to tell.
+  assert.equal(ended()[0]?.['state'], 'nothing_to_do', JSON.stringify(ended()) + d.lines.slice(-8).join(''));
+  const answers = d.script.seen.slice(-3).map((s) => s.blocks.at(-1)?.body ?? '');
+  assert.deepEqual(
+    answers.map((a) => /empty\\*":\[\\*"price/.test(a)),
+    [true, true, false],
+    `a price that the page does not say, without its address and with it: ${answers.join('\n')}`,
+  );
   assert.deepEqual(priceOf(), eur(24_900), d.lines.slice(-8).join(''));
   const { revisions } = (await d.phone.call('GET', `/records/${String(row()['id'])}/history`)) as unknown as {
     revisions: { evidence: { says: string; ref: string }[] }[];

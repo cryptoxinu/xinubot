@@ -94,7 +94,10 @@ export interface FetchOrder {
   mayGo?: (next: URL) => void;
 }
 
-export interface SoundOrder extends Pick<FetchOrder, 'space' | 'url' | 'runId' | 'signal' | 'mayGo'> {
+export interface SoundOrder extends Pick<
+  FetchOrder,
+  'space' | 'url' | 'audience' | 'runId' | 'signal' | 'mayGo'
+> {
   maxBytes: number;
   into: (part: Buffer) => Promise<void>;
 }
@@ -258,7 +261,8 @@ export class PageFetcher {
   /** Brings a recording that a site offers to everybody, piece by piece to `into`. Nothing of it is kept here. */
   async sound(o: SoundOrder): Promise<{ url: URL; type: string }> {
     const start = openable(o.url);
-    const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
+    const own = pageOf(o.space, whose(o.audience), start.href);
+    const mayAsk = (at: URL): Promise<void> => this.#mayAsk(own, at);
     const keys = ['all:', `run:${o.runId ?? 'owner'}`, `host:${start.hostname}`];
     try {
       await mayAsk(start);
@@ -276,7 +280,7 @@ export class PageFetcher {
       );
       const { status, headers } = got;
       if (status === 404 || status === 410) throw gone(status);
-      if (status === 429 || status >= 500) throw broken(this.#rest(o.space, start, url, got));
+      if (status === 429 || status >= 500) throw broken(this.#rest(own, url, got));
       if (status !== 200) throw no('unsupported', 'the site does not give this recording to a program');
       if (!isSound(headers)) throw no('unsupported', 'this is no recording');
       return { url, type: essenceOf(headers) };

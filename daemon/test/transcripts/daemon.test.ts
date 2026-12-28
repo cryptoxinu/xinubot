@@ -99,9 +99,15 @@ test('daemon.transcript: an automation sums up the newest episode of a feed at i
     }),
   );
   await app.enable(ref);
-  d.script.add(calls('transcript', 'link', { url }), says('She says where the key is [0:03].'));
+  const card: JsonObject = { op: 'text', markdown: 'She says where the key is [0:03].' };
+  d.script.add(
+    calls('transcript', 'link', { url }),
+    { events: [{ tool_call: { name: 'send_card', args: card } }, { stop: 'tool_calls' }] },
+    says('Done.'),
+  );
   await app.run('podcast-of-the-week');
-  const ended = () => d.rows('SELECT state FROM occurrences WHERE ended_at IS NOT NULL');
+  const ended = () =>
+    d.rows('SELECT state FROM occurrences WHERE ended_at IS NOT NULL').map((r) => ({ ...r }));
   await until('the automation has ended', () => ended().length === 1);
   d.script.check();
   assert.deepEqual(ended(), [{ state: 'done' }], d.lines.slice(-8).join(''));

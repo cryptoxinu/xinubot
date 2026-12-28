@@ -198,9 +198,11 @@ export function transcriptTool(p: TranscriptParts): Tool {
     const kept = ctx.blobs.put(way, { ...about, maxBytes: MOST_SOUND });
     // What it says is heard below, whichever of the two ends first.
     kept.catch(() => undefined);
+    const web = p.web();
+    const audience = web.store().readTx((r) => audienceOfRun(r, ctx.runId));
     try {
-      await p.web().pages.sound({
-        ...{ space: ctx.space, url, runId: ctx.runId, signal: ctx.signal, maxBytes: MOST_SOUND },
+      await web.pages.sound({
+        ...{ space: ctx.space, url, audience, runId: ctx.runId, signal: ctx.signal, maxBytes: MOST_SOUND },
         ...(mayGo === undefined ? {} : { mayGo }),
         into: (part) =>
           new Promise((resolve, reject) => {
