@@ -125,6 +125,8 @@
     public internal(set) var attention: [AttentionLessRequest] = []
     /// What the owner said to a reminder.
     public internal(set) var reminded: [ReminderStateRequest] = []
+    /// What the owner said to a thing that a bot noticed.
+    public internal(set) var noticed: [FindStateRequest] = []
     var todayBefore: Today?
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
@@ -1245,6 +1247,8 @@
       case ("reminders", "dayparts"): return try json(hour(read(DayPartRequest.self, body), device))
       case ("reminders", "state"):
         return try json(remind(words, read(ReminderStateRequest.self, body), device))
+      case ("finds", _) where words.count == 3:
+        return try json(notice(words[1], read(FindStateRequest.self, body), device))
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)

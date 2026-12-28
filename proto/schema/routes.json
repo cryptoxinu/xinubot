@@ -4398,7 +4398,7 @@
         "extra": { "type": "array", "items": { "$ref": "common.json#/$defs/NoticedChoice" }, "maxItems": 3 },
         "more": {
           "type": "array",
-          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source"] },
+          "items": { "type": "string", "enum": ["later", "not_right", "less", "open_source", "undo"] },
           "maxItems": 4
         },
         "at": { "$ref": "common.json#/$defs/Millis" }

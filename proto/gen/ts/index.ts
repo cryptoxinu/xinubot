@@ -3351,7 +3351,7 @@ export interface FindCard {
   prepared: NoticedPrepared[];
   choices: NoticedChoice[];
   extra?: NoticedChoice[];
-  more: ("later" | "not_right" | "less" | "open_source")[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo")[];
 }
 
 /** A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back. */
@@ -6354,7 +6354,7 @@ export interface Noticed {
   prepared: NoticedPrepared[];
   choices: NoticedChoice[];
   extra?: NoticedChoice[];
-  more: ("later" | "not_right" | "less" | "open_source")[];
+  more: ("later" | "not_right" | "less" | "open_source" | "undo")[];
   at: Millis;
 }
 

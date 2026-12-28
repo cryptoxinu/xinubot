@@ -166,6 +166,33 @@ import XinuSync
     #expect(await desk.demo.daemon.attention.map(\.word) == [.less, .more])
   }
 
+  @Test func whatWasNoticedIsPreparedAndCanBeTakenBack() async throws {
+    let desk = try await desk()
+    defer { desk.following.cancel() }
+    let row = try desk.row(.people)
+    #expect(row.actions.map { TodayWords.name($0, of: row) } == ["Draft it", "Done"])
+    await desk.model.act(.draft, on: row, desk.stage)
+    try await eventually("it stands with what is ready") {
+      (try? desk.row(.prepared).title) == row.title
+    }
+    #expect(desk.model.mark(try desk.row(.prepared))?.isOver != true, "it can still be answered")
+    let undo = try #require(desk.stage.done?.undo)
+    try await desk.workspace.queue(undo)
+    try await eventually("it asks again") { (try? desk.row(.people).title) == row.title }
+    let said = await desk.demo.daemon.noticed
+    #expect(said.map(\.state) == [.yes, .undo] && said.first?.act == .draft)
+  }
+
+  @Test func whatIsNotRightGoes() async throws {
+    let desk = try await desk()
+    defer { desk.following.cancel() }
+    let row = try desk.row(.people)
+    await desk.model.notRight(row, desk.stage)
+    try await eventually("the row is gone") { !desk.titles().contains(row.title) }
+    #expect(await desk.demo.daemon.noticed.map(\.state) == [.notRight])
+    #expect(desk.stage.done?.undo != nil)
+  }
+
   // MARK: Reading
 
   /// Many cards at once ask twice: once for the first, and once for all that came while it was on its way.
@@ -331,6 +358,14 @@ private final class Reads: Sendable {
     for action in row.actions {
       let act = TodayAct(try #require(TodayAct.mutation(action, on: row)))
       #expect(TodayAct.keys(of: row).contains(try #require(act).key))
+    }
+    let found = TodayRow(
+      id: "f", kind: "promise", title: "f",
+      actions: [.draft, .remind, .hold, .repeat, .done, .undo],
+      more: [.notRight], on: TodayPlace(findId: "fnd_1"))
+    for action in found.actions {
+      let act = TodayAct(try #require(TodayAct.mutation(action, on: found)))
+      #expect(TodayAct.keys(of: found).contains(try #require(act).key))
     }
     let less = try #require(TodayAct(TodayAct.attention(.less, "crd_1")))
     #expect(TodayAct.keys(of: row).contains(less.key) && !less.ends)

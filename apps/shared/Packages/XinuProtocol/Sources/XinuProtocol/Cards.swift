@@ -2057,9 +2057,10 @@ public struct FindCard: Codable, Sendable, Equatable {
     case notRight
     case less
     case openSource
+    case undo
     case unknown(String)
 
-    public static let known: [Self] = [.later, .notRight, .less, .openSource]
+    public static let known: [Self] = [.later, .notRight, .less, .openSource, .undo]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2067,6 +2068,7 @@ public struct FindCard: Codable, Sendable, Equatable {
       case "not_right": self = .notRight
       case "less": self = .less
       case "open_source": self = .openSource
+      case "undo": self = .undo
       default: self = .unknown(rawValue)
       }
     }
@@ -2077,6 +2079,7 @@ public struct FindCard: Codable, Sendable, Equatable {
       case .notRight: "not_right"
       case .less: "less"
       case .openSource: "open_source"
+      case .undo: "undo"
       case .unknown(let value): value
       }
     }

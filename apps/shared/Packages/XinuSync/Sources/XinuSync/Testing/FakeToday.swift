@@ -50,6 +50,37 @@
       return answer
     }
 
+    /// What the owner says to a thing that a bot noticed. After a yes it stands with what is ready, and all else ends it.
+    func notice(
+      _ id: NoticedId, _ request: FindStateRequest, _ device: DeviceId
+    ) throws -> FindStateAnswer {
+      let isUndo = request.state == .undo
+      let days = [today, todayBefore].compactMap(\.self)
+      guard
+        let row = days.flatMap(\.parts).flatMap(\.rows).first(where: { $0.on?.findId == id })
+      else { throw refusal(.notFound) }
+      noticed.append(request)
+      if isUndo {
+        today = todayBefore ?? today
+      } else {
+        todayBefore = today
+        leave { $0.on?.findId == id }
+        if request.state == .yes, request.act != .done, var day = today {
+          var ready = row
+          (ready.actions, ready.says, ready.why) = ([.done], ["Done"], "It is ready.")
+          day.parts.insert(TodayPart(name: .prepared, rows: [ready]), at: 0)
+          today = day
+        }
+      }
+      let state: Noticed.State = request.state == .yes ? .yes : isUndo ? .told : .dismissed
+      append(.findChanged(FindChanged(findId: id, space: "personal", state: .told)), in: nil)
+      return FindStateAnswer(
+        find: Noticed(
+          id: id, kind: NoticedKind(rawValue: row.kind), space: "personal", state: state,
+          title: row.title, why: row.why ?? "", from: [], namedBy: .code, prepared: [],
+          choices: [], more: [], at: 0))
+    }
+
     /// It knows two times in words: a clear one, and an hour that could be meant in two ways.
     private func heard(
       _ request: ReminderStateRequest, _ usual: ReminderAnswer

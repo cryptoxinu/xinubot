@@ -141,11 +141,16 @@ final class TodayModel {
 
   func act(_ action: TodayAction, on row: TodayRow, _ stage: Stage) async {
     guard let mutation = TodayAct.mutation(action, on: row) else { return }
-    let undo = row.on.flatMap(TodayAct.route).flatMap { route in
-      action == .dismiss
-        ? nil : Mutation(kind: .other, route: route, body: ["state": .string("undo")])
-    }
-    await send(mutation, says: TodayWords.did(action, row), undo: undo, stage)
+    await send(
+      mutation, says: TodayWords.did(action, row), undo: TodayAct.undo(action, on: row), stage)
+  }
+
+  /// What the bot noticed is wrong. It goes with all that was prepared for it, and does not come again.
+  func notRight(_ row: TodayRow, _ stage: Stage) async {
+    guard let on = row.on, let mutation = TodayAct.notRight(on) else { return }
+    await send(
+      mutation, says: "“\(row.title)” was not right. It is gone.",
+      undo: TodayAct.undo(.done, on: row), stage)
   }
 
   /// Of all that this work finds from now on. What is there already stays.

@@ -52,12 +52,14 @@ test('finds.yes: a reminder is made at the tap, and "not right" takes it back wi
   b.tx((t2) => x.finds.act(t2, f.id, { state: 'not_right' }, by));
   assert.equal(enabled(), 0);
   assert.equal(x.cards()[0]?.state, 'resolved');
+  assert.deepEqual([x.cards()[0]?.body.choices, x.cards()[0]?.body.more], [[], ['undo']]);
   assert.deepEqual(await x.today(), []);
   // The mail is read again, and it stays away.
   x.offer();
   assert.equal(x.all()[0]?.state, 'not_right');
   b.tx((t2) => x.finds.act(t2, f.id, { state: 'undo' }, by));
-  assert.equal(x.all()[0]?.state, 'yes');
+  assert.equal(x.all()[0]?.state, 'told', 'nothing is prepared any more, so it asks again');
+  assert.deepEqual(x.cards()[0]?.body.more, []);
 });
 
 test('finds.closed: what code saw to be done stays for the day, with the way back', async (t) => {

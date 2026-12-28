@@ -52,12 +52,26 @@ enum TodayWords {
     }
   }
 
-  static func name(_ action: TodayAction) -> String? {
+  /// The row says it itself where one word does not fit all: a bill is "Paid", and a parcel "is here".
+  static func name(_ action: TodayAction, of row: TodayRow) -> String? {
+    if let place = row.actions.firstIndex(of: action), let says = row.says,
+      says.indices.contains(place), !says[place].isEmpty, name(action) != nil
+    {
+      return says[place]
+    }
+    return name(action)
+  }
+  private static func name(_ action: TodayAction) -> String? {
     switch action {
     case .done: "Done"
     case ._1h: "In an hour"
     case .tomorrow: "Tomorrow"
     case .dismiss: "Dismiss"
+    case .draft: "Draft it"
+    case .remind: "Remind me"
+    case .hold: "Hold time for it"
+    case .repeat: "Make it repeat"
+    case .undo: "Undo"
     // A tap on the row does it.
     case .open, .unknown: nil
     }
@@ -68,6 +82,10 @@ enum TodayWords {
     case ._1h: "“\(row.title)” comes again in an hour."
     case .tomorrow: "“\(row.title)” comes again tomorrow."
     case .dismiss: "“\(row.title)” is dismissed."
+    case .draft: "A draft is ready. Nothing is sent before you send it."
+    case .remind, .repeat: "You will be reminded: “\(row.title)”."
+    case .hold: "Two free hours are held in your calendar."
+    case .undo: "“\(row.title)” is taken back."
     default: "“\(row.title)” is done."
     }
   }
@@ -78,7 +96,12 @@ enum TodayWords {
     case "reminder": "bell"
     case "done": "checkmark"
     case "held_back": "moon"
-    default: "doc.text"
+    default:
+      if case let noticed = NoticedKind(rawValue: kind), NoticedKind.known.contains(noticed) {
+        FindModule.symbol(noticed)
+      } else {
+        "doc.text"
+      }
     }
   }
 

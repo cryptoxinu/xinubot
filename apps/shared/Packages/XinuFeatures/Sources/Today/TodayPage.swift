@@ -82,7 +82,7 @@ struct TodayPage: View {
 
   private func acts(_ row: TodayRow) -> [DayAct] {
     row.actions.compactMap { action in
-      TodayWords.name(action).map { words in
+      TodayWords.name(action, of: row).map { words in
         DayAct(id: "\(row.id).\(action.rawValue)", words: words) {
           Task { await model.act(action, on: row, stage) }
         }
@@ -90,14 +90,21 @@ struct TodayPage: View {
     }
   }
 
-  /// "Not right" has no way to the Mac yet, so it is not offered.
   private func more(_ row: TodayRow) -> [DayAct] {
-    guard row.more.contains(.less), let item = row.on?.cardId else { return [] }
-    return [
-      DayAct(id: "\(row.id).less", words: "Less like this") {
-        Task { await model.hear(.less, of: item, stage) }
-      }
-    ]
+    var acts: [DayAct] = []
+    if row.more.contains(.notRight), row.on?.findId != nil {
+      acts.append(
+        DayAct(id: "\(row.id).not_right", words: "Not right") {
+          Task { await model.notRight(row, stage) }
+        })
+    }
+    if row.more.contains(.less), let item = row.on?.cardId {
+      acts.append(
+        DayAct(id: "\(row.id).less", words: "Less like this") {
+          Task { await model.hear(.less, of: item, stage) }
+        })
+    }
+    return acts
   }
 
   /// Where a tap leads: to the list, to the card, to the reminder itself while it has no card, or to its talk.

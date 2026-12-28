@@ -6,6 +6,7 @@
 
   /// The day of the scenes, as `GET /today` answers it.
   struct DemoToday {
+    static let promise: NoticedId = "fnd_01JZ0000000000000000000094"
     let now: Date
 
     private func hours(_ count: Double) -> Millis { now.addingTimeInterval(count * 3600).millis }
@@ -61,6 +62,15 @@
               reminder(
                 "r-dentist", "Call the dentist back", at: hours(-0.5), came: card, in: thread),
               reminder("r-bins", "Put the bins out", at: hours(0.2), why: "Every week"),
+            ]),
+          TodayPart(
+            name: .people,
+            rows: [
+              TodayRow(
+                id: Self.promise, kind: "promise", title: "You promised Dana the plan by Friday",
+                why: "You wrote it on Monday, and no mail to Dana has gone out since.",
+                at: hours(72), actions: [.draft, .done], says: ["Draft it", "Done"],
+                more: [.notRight], on: TodayPlace(findId: Self.promise))
             ]),
           TodayPart(
             name: .space, space: "personal",

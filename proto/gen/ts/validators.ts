@@ -53597,7 +53597,7 @@ validate1361.errors = vErrors;
 return errors === 0;
 }
 
-const schema467 = {"type":"object","additionalProperties":false,"required":["findId","kind","title","why","from","namedBy","prepared","choices","more"],"properties":{"findId":{"$ref":"#/$defs/NoticedId"},"kind":{"$ref":"#/$defs/NoticedKind"},"title":{"type":"string","maxLength":200},"why":{"type":"string","maxLength":400},"quote":{"type":"string","maxLength":240},"lines":{"type":"array","items":{"type":"string","maxLength":300},"maxItems":12},"clock":{"$ref":"#/$defs/Millis"},"from":{"type":"array","items":{"$ref":"#/$defs/NoticedSource"},"maxItems":4},"namedBy":{"type":"string","enum":["code","model"]},"prepared":{"type":"array","items":{"$ref":"#/$defs/NoticedPrepared"},"maxItems":6},"choices":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":2},"extra":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":3},"more":{"type":"array","items":{"type":"string","enum":["later","not_right","less","open_source"]},"maxItems":4}}};
+const schema467 = {"type":"object","additionalProperties":false,"required":["findId","kind","title","why","from","namedBy","prepared","choices","more"],"properties":{"findId":{"$ref":"#/$defs/NoticedId"},"kind":{"$ref":"#/$defs/NoticedKind"},"title":{"type":"string","maxLength":200},"why":{"type":"string","maxLength":400},"quote":{"type":"string","maxLength":240},"lines":{"type":"array","items":{"type":"string","maxLength":300},"maxItems":12},"clock":{"$ref":"#/$defs/Millis"},"from":{"type":"array","items":{"$ref":"#/$defs/NoticedSource"},"maxItems":4},"namedBy":{"type":"string","enum":["code","model"]},"prepared":{"type":"array","items":{"$ref":"#/$defs/NoticedPrepared"},"maxItems":6},"choices":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":2},"extra":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":3},"more":{"type":"array","items":{"type":"string","enum":["later","not_right","less","open_source","undo"]},"maxItems":4}}};
 
 function validate1371(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -53943,7 +53943,7 @@ if(typeof data18 !== "string"){
 validate1371.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((data18 === "later") || (data18 === "not_right")) || (data18 === "less")) || (data18 === "open_source"))){
+if(!(((((data18 === "later") || (data18 === "not_right")) || (data18 === "less")) || (data18 === "open_source")) || (data18 === "undo"))){
 validate1371.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/enum",keyword:"enum",params:{allowedValues: schema467.properties.more.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -70885,7 +70885,7 @@ if(typeof data18 !== "string"){
 validate1729.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((data18 === "later") || (data18 === "not_right")) || (data18 === "less")) || (data18 === "open_source"))){
+if(!(((((data18 === "later") || (data18 === "not_right")) || (data18 === "less")) || (data18 === "open_source")) || (data18 === "undo"))){
 validate1729.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/enum",keyword:"enum",params:{allowedValues: schema467.properties.more.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -128447,7 +128447,7 @@ return errors === 0;
 }
 
 const checkNoticed = validate3105;
-const schema1057 = {"type":"object","additionalProperties":false,"required":["id","kind","space","state","title","why","from","namedBy","prepared","choices","more","at"],"properties":{"id":{"$ref":"#/$defs/NoticedId"},"kind":{"$ref":"#/$defs/NoticedKind"},"space":{"$ref":"#/$defs/Slug"},"state":{"type":"string","enum":["found","told","yes","closed","ended","not_right","dismissed"]},"title":{"type":"string","maxLength":200},"why":{"type":"string","maxLength":400},"quote":{"type":"string","maxLength":240},"lines":{"type":"array","items":{"type":"string","maxLength":300},"maxItems":12},"clock":{"$ref":"#/$defs/Millis"},"from":{"type":"array","items":{"$ref":"#/$defs/NoticedSource"},"maxItems":4},"namedBy":{"type":"string","enum":["code","model"]},"prepared":{"type":"array","items":{"$ref":"#/$defs/NoticedPrepared"},"maxItems":6},"choices":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":2},"extra":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":3},"more":{"type":"array","items":{"type":"string","enum":["later","not_right","less","open_source"]},"maxItems":4},"at":{"$ref":"#/$defs/Millis"}}};
+const schema1057 = {"type":"object","additionalProperties":false,"required":["id","kind","space","state","title","why","from","namedBy","prepared","choices","more","at"],"properties":{"id":{"$ref":"#/$defs/NoticedId"},"kind":{"$ref":"#/$defs/NoticedKind"},"space":{"$ref":"#/$defs/Slug"},"state":{"type":"string","enum":["found","told","yes","closed","ended","not_right","dismissed"]},"title":{"type":"string","maxLength":200},"why":{"type":"string","maxLength":400},"quote":{"type":"string","maxLength":240},"lines":{"type":"array","items":{"type":"string","maxLength":300},"maxItems":12},"clock":{"$ref":"#/$defs/Millis"},"from":{"type":"array","items":{"$ref":"#/$defs/NoticedSource"},"maxItems":4},"namedBy":{"type":"string","enum":["code","model"]},"prepared":{"type":"array","items":{"$ref":"#/$defs/NoticedPrepared"},"maxItems":6},"choices":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":2},"extra":{"type":"array","items":{"$ref":"#/$defs/NoticedChoice"},"maxItems":3},"more":{"type":"array","items":{"type":"string","enum":["later","not_right","less","open_source","undo"]},"maxItems":4},"at":{"$ref":"#/$defs/Millis"}}};
 
 function validate3105(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -128822,7 +128822,7 @@ if(typeof data20 !== "string"){
 validate3105.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((data20 === "later") || (data20 === "not_right")) || (data20 === "less")) || (data20 === "open_source"))){
+if(!(((((data20 === "later") || (data20 === "not_right")) || (data20 === "less")) || (data20 === "open_source")) || (data20 === "undo"))){
 validate3105.errors = [{instancePath:instancePath+"/more/" + i5,schemaPath:"#/properties/more/items/enum",keyword:"enum",params:{allowedValues: schema1057.properties.more.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

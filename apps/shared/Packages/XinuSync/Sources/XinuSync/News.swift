@@ -181,7 +181,9 @@ public final class News {
   /// What is purged can be in a row, too.
   private static func isOfToday(_ event: EventFrame) -> Bool {
     switch event.payload {
-    case .inboxChanged, .cardCreated, .cardUpdated, .automationChanged, .purgeApplied: true
+    case .inboxChanged, .cardCreated, .cardUpdated, .automationChanged, .purgeApplied,
+      .findChanged:
+      true
     default: false
     }
   }

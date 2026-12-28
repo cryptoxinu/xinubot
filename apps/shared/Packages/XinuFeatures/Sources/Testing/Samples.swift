@@ -1003,6 +1003,23 @@
           dueAt: 1_800_000_000_000, late: late, every: every, source: source))
     }
 
+    /// Something the bot noticed by itself.
+    public static func find(
+      _ title: String = "You promised Dana the plan by Friday",
+      why: String = "You wrote it on Monday, 4 January.", quote: String? = nil,
+      kind: NoticedKind = .promise, lines: [String]? = nil, prepared: [NoticedPrepared] = [],
+      choices: [NoticedChoice] = [
+        NoticedChoice(act: .draft, label: "Draft it"), NoticedChoice(act: .done, label: "Done"),
+      ], extra: [NoticedChoice]? = nil, more: [FindCard.More] = [.later, .notRight, .less]
+    ) -> CardRecord.Body {
+      .find(
+        FindCard(
+          findId: "fnd_01JZ0000000000000000000001", kind: kind, title: title, why: why,
+          quote: quote, lines: lines, clock: 1_800_000_000_000,
+          from: [NoticedSource(kind: .mail, label: "Dana, 4 January")], namedBy: .code,
+          prepared: prepared, choices: choices, extra: extra, more: more))
+    }
+
     // MARK: Fixtures
 
     /// Short, long, empty and hostile cards of one kind.
@@ -1232,6 +1249,26 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
           Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
           Self.offered([trick, ""]),
+        ]
+      case .find:
+        return [
+          Self.find(
+            quote: "I'll send you the plan by Friday.",
+            extra: [NoticedChoice(act: .remind, label: "Remind me")]),
+          Self.find(
+            "Weekly review at 15:00", why: "It starts in two hours.", kind: .meeting,
+            lines: ["With Dana Reed", "Where: Room 4", long],
+            choices: [NoticedChoice(act: .done, label: "I am ready")]),
+          Self.find(
+            prepared: [
+              NoticedPrepared(
+                kind: .draft, text: "A draft, in a talk of its own",
+                threadId: "thr_01JZ0000000000000000000001"),
+              NoticedPrepared(kind: .hold, text: "Two free hours before then"),
+            ], choices: [NoticedChoice(act: .done, label: "Done")]),
+          Self.find(choices: [], more: [.undo]), Self.find(long, why: long, quote: long),
+          Self.find("", why: "", choices: [], more: []),
+          Self.find(trick, why: Self.lookAlike, quote: trick, lines: [trick, ""]),
         ]
       case .screenHelp:
         return [

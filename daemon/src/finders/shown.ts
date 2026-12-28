@@ -48,7 +48,11 @@ const common = (f: Find, able: Able): Omit<FindCard, 'findId'> => {
     ],
   };
 };
-export const cardOf = (f: Find, able: Able): FindCard => ({ findId: f.id, ...common(f, able) });
+/** Once the owner has ended it, the card has no answers any more, and the way back alone. */
+export const cardOf = (f: Find, able: Able, isEnded = false): FindCard => ({
+  ...{ findId: f.id, ...common(f, able) },
+  ...(isEnded ? { choices: [], extra: [], more: ['undo'] } : {}),
+});
 export const noticedOf = (f: Find, able: Able): Noticed => ({
   ...{ id: f.id, space: f.space, state: f.state, at: f.toldAt ?? f.createdAt },
   ...common(f, able),

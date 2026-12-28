@@ -30,6 +30,7 @@ public let registrations: [Registration] = [
   .surface(VaultCopy.self),
   .card(MandateModule.self),
   .card(ReminderModule.self),
+  .card(FindModule.self),
   .card(ErrandModule.self),
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),

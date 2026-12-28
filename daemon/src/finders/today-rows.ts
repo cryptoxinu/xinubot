@@ -31,6 +31,8 @@ function rowOf(r: Reader, f: Find, able: Able): TodayRow {
   const thread =
     f.cardId === null ? undefined : r.prepare('SELECT thread_id FROM cards WHERE id = ?').get([f.cardId]);
   const more: TodayMore[] = ['not_right', 'less', ...(hasMail ? (['open_source'] as const) : [])];
+  // A draft has a talk of its own, and the row leads there.
+  const draft = f.prepared.find((p) => p.kind === 'draft' && p.threadId !== undefined)?.threadId;
   const prepared = f.prepared.map((p) => p.text).join('. ');
   return {
     ...{
@@ -43,9 +45,11 @@ function rowOf(r: Reader, f: Find, able: Able): TodayRow {
     ...{ actions: choices.map((c): TodayAction => c.act), says: choices.map((c) => c.label), more },
     on: {
       findId: f.id,
-      ...(f.cardId === null || thread === undefined
-        ? {}
-        : { cardId: f.cardId, threadId: String(thread['thread_id']) }),
+      ...(draft !== undefined
+        ? { threadId: draft }
+        : f.cardId === null || thread === undefined
+          ? {}
+          : { cardId: f.cardId, threadId: String(thread['thread_id']) }),
     },
   };
 }

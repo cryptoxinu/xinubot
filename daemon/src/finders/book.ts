@@ -270,14 +270,13 @@ export class Finds {
       return gone('there is nothing to take back');
     if (now - last.at > UNDO_MS) return gone('this is too old to be taken back');
     if (f.endsAt <= now) return gone('its time is over');
-    note(t, f, last.before, by, now);
     const back = f.state === 'yes' || f.state === 'not_right' ? this.#withoutPrepared(t, f, by) : f;
+    // A yes of which nothing is left asks once more.
+    const to = last.before === 'yes' && !back.prepared.some((p) => isKept(p)) ? 'told' : last.before;
+    note(t, f, to, by, now);
     const { closedBy: _, ...fields } = back.fields;
-    const next = this.#change(
-      t,
-      { ...back, state: last.before },
-      { state: last.before, overAt: null, fields },
-    );
+    const next = this.#change(t, { ...back, state: to }, { state: to, overAt: null, fields });
+    this.#drawEnded(t, next, false);
     this.#say(t, next, next.state);
     return next;
   }
@@ -318,6 +317,7 @@ export class Finds {
     );
     const cardState = state === 'ended' ? 'expired' : state === 'dismissed' ? 'dismissed' : 'resolved';
     const next = this.#change(t, left, { state, overAt: now, prepared, fields: left.fields });
+    if (by.who !== 'code') this.#drawEnded(t, next, true);
     this.#settleCard(t, next, cardState, by);
     this.#say(t, next, state);
     return next;
@@ -329,6 +329,12 @@ export class Finds {
     if (next.cardId !== null && this.#isOpen(t, next.cardId))
       t.updateCard(next.cardId, { body: cardOf(next, this.able(next.space)) });
     return next;
+  }
+  /** A card that has its answer keeps the way back for as long as there is one. */
+  #drawEnded(t: Tx, f: Find, hasUndo: boolean): void {
+    if (f.cardId === null || (!hasUndo && this.#isOpen(t, f.cardId))) return;
+    const body = cardOf(f, this.able(f.space), true);
+    t.updateCard(f.cardId, { body: hasUndo ? body : { ...body, more: [] } });
   }
   #settleCard(
     ...[t, f, state, by, stays]: [
