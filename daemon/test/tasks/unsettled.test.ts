@@ -876,3 +876,55 @@ test('tasks.scope: a separate flight answer survives a wrapped hotel correction'
   assert.equal(plan.requests.length, 1);
   assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
 });
+
+for (const words of [
+  '150 euros, is that the total for 2 nights? 2 passengers.',
+  '2 passengers, 150 euros, is that for 2 nights or 3?',
+  'Hotel budget: 150 euros, would that cover two nights? Passengers: 2',
+]) {
+  test(`tasks.phrases: a number inside the question in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '150 euros');
+    checkDispute(plan, [passengers, hotel], []);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const remembered of [false, true]) {
+  for (const proposal of ['900 EUR', '800 EUR', '900']) {
+    test(`tasks.phrases: a new field after an open hotel, writer ${proposal} (memory ${remembered})`, async (t) => {
+      const words = 'Hotel budget: undecided\nFlights: 900 EUR instead of 800 EUR.';
+      const plan = await answer(t, 'flight budget', 'money', words, proposal, remembered);
+      const flight = { name: 'flight budget', value: '900 EUR', from: 'answer' };
+      const accepted = proposal === '900 EUR';
+      if (remembered) checkDispute(plan, accepted ? [flight, hotel] : [hotel], accepted ? [] : [flight.name]);
+      else if (accepted) checkReply(plan, { 'flight budget': flight.value }, [hotel.name]);
+      else checkReply(plan, {}, [flight.name, hotel.name]);
+      assert.equal(plan.requests.length, 1);
+      const request = plan.requests[0] ?? '';
+      assert.match(request, /<names>\nflight budget\n<\/names>/);
+      assert.match(request, /Flights: 900 EUR instead of 800 EUR/);
+      assert.doesNotMatch(request, /hotel budget/iu);
+    });
+  }
+}
+
+for (const words of [
+  'Passengers: 3, or if necessary, 2',
+  'Passengers: 3, or, if necessary, 2',
+  'Passengers: 3, or if necessary, 2, 180 EUR.',
+]) {
+  test(`tasks.phrases: a parenthetical in "${words}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', words, '2', false);
+    if (words.includes('EUR')) checkReply(plan, { 'hotel budget': '180 EUR' }, ['passengers']);
+    else checkReply(plan, {}, bothMissing);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+for (const question of ['What is the cancellation policy?', 'Does it cost 200 EUR?']) {
+  test(`tasks.phrases: keep the count on the line before "${question}"`, async (t) => {
+    const plan = await answer(t, 'passengers', 'number', `Passengers: 2\n${question}`, '200 EUR', false);
+    checkReply(plan, { passengers: '2' }, ['hotel budget']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
