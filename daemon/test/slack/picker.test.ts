@@ -74,8 +74,9 @@ test('slack.picker_limit: a cut list says so and a member can still close a conv
 });
 
 test('slack.picker_membership: only a confirmed departure ends the signed permission', async (t) => {
-  const { account, d, web, sign } = await slackDaemon(t);
-  await sign({ in: 'C0TEAM' }, 'write');
+  const x = await slackDaemon(t);
+  const { account, d, web } = x;
+  await x.sign({ in: 'C0TEAM' }, 'write');
   const path = `/accounts?choices=${account}`;
   web.set('slack.com/api/users.conversations', {
     type: 'application/json',
@@ -83,7 +84,10 @@ test('slack.picker_membership: only a confirmed departure ends the signed permis
   });
   const list = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
   assert.equal(list.choicesIncomplete, true);
-  assert.deepEqual(list.choices?.map((c) => c.id), ['C0PLAN']);
+  assert.deepEqual(
+    list.choices?.map((c) => c.id),
+    ['C0PLAN'],
+  );
   const lookup = async (membership: JsonObject) => {
     web.set('slack.com/api/conversations.info', {
       type: 'application/json',

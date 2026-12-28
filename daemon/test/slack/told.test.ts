@@ -248,9 +248,10 @@ async function cancelDuringLookup(d: SlackDaemon['d'], release: () => void): Pro
   assert.equal(await d.settled(id), 'cancelled');
 }
 
-async function reopenTeam({ sign, d, account }: SlackDaemon) {
-  await sign({ in: 'C0TEAM' }, 'none');
-  await sign({ in: 'C0TEAM' }, 'write');
+async function reopenTeam(x: SlackDaemon) {
+  const { d, account } = x;
+  await x.sign({ in: 'C0TEAM' }, 'none');
+  await x.sign({ in: 'C0TEAM' }, 'write');
   const rights = () => ({
     config: d.rows(
       `SELECT config -> 'conversations' AS rooms, config ->> '$.reopened.C0TEAM' AS opened
