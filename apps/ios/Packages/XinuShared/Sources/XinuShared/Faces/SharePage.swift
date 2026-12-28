@@ -1,5 +1,75 @@
 import Look
 import SwiftUI
+import UIKit
+
+/// A host can become active before protected files are available, or the other way round.
+/// Hide the hosted view synchronously, before the system can take a picture of it.
+@MainActor public final class SharePrivacy: NSObject {
+  private let page: UIView
+  private let curtain: UIView
+  private let canOpen: () -> Bool
+  private var active = true
+  private var locked = false
+  public private(set) var canSave = false
+
+  public init(
+    context: NSExtensionContext, page: UIView, curtain: UIView,
+    center: NotificationCenter = .default, canOpen: @escaping () -> Bool
+  ) {
+    self.page = page
+    self.curtain = curtain
+    self.canOpen = canOpen
+    super.init()
+    let host: [Notification.Name] = [
+      .NSExtensionHostWillResignActive, .NSExtensionHostDidEnterBackground,
+      .NSExtensionHostDidBecomeActive,
+    ]
+    for name in host {
+      center.addObserver(self, selector: #selector(changed), name: name, object: context)
+    }
+    for name in [
+      UIApplication.protectedDataWillBecomeUnavailableNotification,
+      UIApplication.protectedDataDidBecomeAvailableNotification,
+    ] {
+      center.addObserver(self, selector: #selector(changed), name: name, object: nil)
+    }
+    update()
+  }
+
+  @objc private func changed(_ note: Notification) {
+    switch note.name {
+    case .NSExtensionHostWillResignActive, .NSExtensionHostDidEnterBackground: active = false
+    case .NSExtensionHostDidBecomeActive: active = true
+    case UIApplication.protectedDataWillBecomeUnavailableNotification: locked = true
+    case UIApplication.protectedDataDidBecomeAvailableNotification: locked = false
+    default: return
+    }
+    update()
+  }
+
+  private func update() {
+    canSave = active && !locked && canOpen()
+    if !canSave { page.endEditing(true) }
+    page.isUserInteractionEnabled = canSave
+    page.accessibilityElementsHidden = !canSave
+    page.isHidden = !canSave
+    curtain.isHidden = canSave
+  }
+}
+
+/// The only line shown in place of any step, even a failure.
+public struct ShareCurtain: View {
+  public init() {}
+
+  public var body: some View {
+    Text("Unlock your iPhone to continue.")
+      .font(Letters.lead).foregroundStyle(Tint.ink).multilineTextAlignment(.center)
+      .padding(.horizontal, Space.xxl)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Tint.canvas.ignoresSafeArea())
+      .unredacted()
+  }
+}
 
 /// How far the share sheet is.
 public enum ShareStep: Equatable, Sendable {
@@ -22,6 +92,7 @@ public struct SharePage: View {
   private let close: () -> Void
   @FocusState private var isWriting: Bool
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.redactionReasons) private var redaction
   /// So long the last line stands there before the sheet closes by itself.
   private static let farewell: Duration = .seconds(2)
 
@@ -39,6 +110,14 @@ public struct SharePage: View {
   }
 
   public var body: some View {
+    if redaction.isEmpty {
+      page.privacySensitive()
+    } else {
+      ShareCurtain()
+    }
+  }
+
+  private var page: some View {
     Group {
       switch step {
       case .reading:

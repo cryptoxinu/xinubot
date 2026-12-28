@@ -41,4 +41,47 @@ import XinuShared
     let open = try [drawn(.ready, first, locked: false), drawn(.ready, second, locked: false)]
     #expect(Set(open + [locked]).count == 3)
   }
+
+  @Test func theHostAndProtectedDataMustBothBeBack() {
+    let center = NotificationCenter()
+    let host = NSExtensionContext()
+    let page = UIView()
+    let curtain = UIView()
+    var available = false
+    let privacy = SharePrivacy(
+      context: host, page: page, curtain: curtain, center: center, canOpen: { available })
+    func check(covered: Bool) {
+      #expect(page.isHidden == covered)
+      #expect(page.accessibilityElementsHidden == covered)
+      #expect(page.isUserInteractionEnabled != covered)
+      #expect(curtain.isHidden != covered)
+      #expect(privacy.canSave != covered)
+    }
+
+    check(covered: true)
+    available = true
+    center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+    check(covered: false)
+    center.post(name: .NSExtensionHostWillResignActive, object: host)
+    check(covered: true)
+    center.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+    center.post(name: .NSExtensionHostDidBecomeActive, object: host)
+    check(covered: true)
+    center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+    check(covered: false)
+
+    center.post(name: .NSExtensionHostDidEnterBackground, object: host)
+    center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+    center.post(name: .NSExtensionHostWillEnterForeground, object: host)
+    center.post(name: .NSExtensionHostDidBecomeActive, object: NSExtensionContext())
+    check(covered: true)
+    available = false
+    center.post(name: .NSExtensionHostDidBecomeActive, object: host)
+    check(covered: true)
+    available = true
+    center.post(name: .NSExtensionHostDidBecomeActive, object: host)
+    check(covered: false)
+    center.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+    check(covered: true)
+  }
 }
