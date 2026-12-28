@@ -122,7 +122,8 @@ test('acts.unread: there is nothing to open, so it is held back for no reading a
 
 test('acts.offer: work that sends each day is not offered as a check, and work that finds nothing is', async (t) => {
   const offers = (lab: SchedulerLab): number =>
-    lab.b.cards('proposal').filter((c) => JSON.stringify(c.body['oneLine']).includes('A check in code')).length;
+    lab.b.cards('proposal').filter((c) => JSON.stringify(c.body['oneLine']).includes('A check in code'))
+      .length;
   const sends = await start(t);
   for (let i = 0; i < 11; i++) await day(sends, did(sends, mailTo(DANA)));
   assert.equal(offers(sends), 0);
