@@ -6,6 +6,7 @@ import { onCardAnswer } from '../gateway/mount.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import { setOwnerName } from '../policy/registries.ts';
 import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
 import type { EventRow, Store } from '../store/index.ts';
 import { draftAnswers } from './answers.ts';
@@ -25,6 +26,7 @@ import { audiencesIn } from './resolve.ts';
 import { importSamples, samplesImporter } from './samples.ts';
 import { StoredStyleEvents } from './style-events.ts';
 import { draftTool } from './tool.ts';
+import { ownerName } from './who.ts';
 
 /** Writes to other people as the owner would (L13a). What it makes are drafts: no way leads from here to a send. */
 export function voicesModule(): DaemonModule {
@@ -172,6 +174,7 @@ function build(h: Host) {
   );
   h.extend('toolRegistry', (r) => r.register(draftTool({ store, pipeline: () => pipeline })));
   registerFacts('draft_message', '*', []);
+  setOwnerName((r) => ownerName(r, home().view(r)?.read('owner/PROFILE.md') ?? null, clock.now()));
   h.extend('homeRepo', (repo) => {
     for (const [path, check] of CHECKS) repo.addCheck(path, check);
   });

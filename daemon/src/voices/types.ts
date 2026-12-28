@@ -139,6 +139,8 @@ export interface Sources {
   answers?: string;
   /** Names of the people it goes to, and of the owner. */
   names: readonly string[];
+  /** How the owner signs, when that is known. */
+  owner?: string;
 }
 
 export interface LintFailure {
