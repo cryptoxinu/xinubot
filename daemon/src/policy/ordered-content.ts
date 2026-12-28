@@ -333,6 +333,7 @@ function isPhrase(
   const isReminder = /^(?:don't|do)$/.test(first) && /^(?:not|forget)$/.test(second);
   const rest = all.slice(isReminder ? (first === 'do' ? 3 : 2) : 1);
   const habit = beforeField && isLed && l === ENGLISH && reportsHabit(raw, all);
+  const statement = beforeField && isLed && SUBJECT.has(first);
   return (
     all.length <= MOST.inside &&
     !isReserved(raw) &&
@@ -342,6 +343,8 @@ function isPhrase(
     !rest.some((w, i) => {
       // In "the revised approval process" the adjective belongs to the noun, not the act.
       if (w === 'revised' && isTopic(rest, i + 1)) return false;
+      // "Previously" modifies the receipt in a statement, even before a subject field.
+      if (statement && RECEIPT_ADVERB.has(w) && reportsReceipt(rest, i)) return false;
       return isTurn(w, l) && !(habit && i === rest.length - 1);
     }) &&
     // At the end of a dictated phrase ("Count me in"), a preposition has no detail to introduce.
