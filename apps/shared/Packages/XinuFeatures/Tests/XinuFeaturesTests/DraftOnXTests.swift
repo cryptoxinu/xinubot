@@ -641,6 +641,28 @@ import XinuSync
     host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
   }
 
+  #if os(macOS)
+    @Test func theLookSeparatesRecentPostsFromDraftsBeforeResuming() async throws {
+      let host = HarnessHost()
+      let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+      try looking(host)
+      await model.load()
+      func heard() -> String { Heard(XLookContent(model: model)).words.joined(separator: "\n") }
+      let first = heard()
+      let recent = try #require(first.range(of: "Recent posts on X"))
+      let post = try #require(first.range(of: "Hello"))
+      let drafts = try #require(first.range(of: "Drafts on this Mac"))
+      #expect(recent.upperBound <= post.lowerBound && post.upperBound <= drafts.lowerBound)
+      #expect(first.contains("0 of 2 marked as posted"))
+      #expect(first.contains("Confirm and resume posting"))
+      model.mark("drf_2")
+      #expect(heard().contains("1 of 2 marked as posted"))
+      model.mark("drf_1")
+      #expect(heard().contains("2 of 2 marked as posted"))
+      #expect(host.sentNow.count == 1)
+    }
+  #endif
+
   @Test func theOwnerLooksOnceAndNamesWhatStandsThere() async throws {
     let host = HarnessHost()
     let stage = Stage(host: host, catalog: catalog)
