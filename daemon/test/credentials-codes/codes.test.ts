@@ -8,7 +8,7 @@ import { changeAttempt, endAttempt, insertAttempt } from '../../src/credentials/
 import { epochOf } from '../../src/engine/rows.ts';
 import type { Logger } from '../../src/log.ts';
 import { registeringAs } from '../../src/registry.ts';
-import type { Store } from '../../src/store/index.ts';
+import { type Store, openOf } from '../../src/store/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
@@ -25,7 +25,7 @@ const words = (code: string): string => `Your sign-in code is ${code}. It expire
 async function lab(t: TestContext) {
   const x: MailTest = await mailStart(t);
   const source = await x.link('google', sam);
-  const w = await x.atWork({ origin: 'owner' });
+  const w = await x.atWork();
   x.tx((tx) =>
     tx
       .prepare(
@@ -39,7 +39,10 @@ async function lab(t: TestContext) {
         x.clock.now(),
       ]),
   );
-  const store = { readTx: x.read, tx: x.tx } as unknown as Store;
+  const store = {
+    readTx: (f: Parameters<typeof x.read>[0]) => x.read(f),
+    tx: (f: Parameters<typeof x.tx>[0]) => x.tx(f),
+  } as unknown as Store;
   const sources = new CodeSources({
     ...{ clock: x.clock, log: { error: () => undefined } as unknown as Logger, store: () => store },
     ...{ audit: () => x.port('audit'), readers: () => [x.mailPort.codes] },
@@ -162,6 +165,10 @@ for (const [why, first] of [
 
 test('code.offer: there is none for work that is not the owner’s, and none when the sign-in did not work', async (t) => {
   const s = await lab(t);
+  // Where a run comes from is fixed once it is said; only the test makes one of another origin.
+  s.x.tx((tx) => {
+    openOf(tx).db.exec('DROP TRIGGER runs_origin_stays');
+  });
   const other = await s.x.atWork({ origin: 'other' });
   const [theirs, failed] = [s.begins(other.ctx.run.id), s.begins()];
   s.comes();

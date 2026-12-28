@@ -39,8 +39,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
-  'POST /accounts/{id}/code-source': 'only for an offer, which comes after a sign-in with a code',
-  'DELETE /accounts/{id}/code-source': 'only for a source that the owner has signed',
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
@@ -78,6 +76,7 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',
+  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */

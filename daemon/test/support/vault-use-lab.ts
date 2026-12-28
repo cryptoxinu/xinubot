@@ -4,6 +4,7 @@ import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
+import { findRow } from '../../src/connections/rows.ts';
 import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
@@ -257,9 +258,11 @@ const withTexts = (m: DaemonModule, sent: readonly SentCode[]): DaemonModule => 
         );
         return Promise.resolve(its.find((c) => c.sender === q.sender)?.code ?? null);
       },
-      codesSince: ({ space }, proof) =>
+      codesSince: ({ space, account }, proof) =>
         Promise.resolve([
           ...asked((r) => {
+            // Every place of the space is asked, a key of a model too: only the chats have texts.
+            if (findRow(r, account)?.kind !== 'messages') return false;
             const signIn = signInOf(r, { space }, proof, { now: now(), over: true });
             return signIn !== null && codeRule()?.compares(r, { space, account: signIn.account }) === true;
           }),
