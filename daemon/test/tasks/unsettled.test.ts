@@ -570,7 +570,10 @@ for (const [words, proposal, field, accepted] of [
   test(`tasks.groups: writer offers "${proposal}" for "${words}"`, async (t) => {
     const plan = await answer(t, 'passengers', 'number', words, proposal, false);
     assert.deepEqual(plan.inputs, accepted ? [{ name: field, value: proposal, from: 'answer' }] : []);
-    assert.deepEqual(plan.missing, ['passengers', 'hotel budget'].filter((n) => !accepted || n !== field));
+    assert.deepEqual(
+      plan.missing,
+      ['passengers', 'hotel budget'].filter((n) => !accepted || n !== field),
+    );
     const { task } = plan.result();
     assert.deepEqual(task['leftOpen'], plan.missing);
     assert.deepEqual(task['provenance'], accepted ? { [field]: { from: 'answer' } } : {});

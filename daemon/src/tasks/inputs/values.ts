@@ -226,8 +226,15 @@ function numberIn(name: string, words: string, today: Day): Reading {
   const offered = found.filter((g) => !g.refused);
   if (!offered.length && found.length) return { value: null, isDoubtful: true };
   const named = offered.filter((g) => g.isNamed);
-  if (named.length > 0) return readingOf(named.flatMap((g) => g.values), named);
-  const only = readingOf(offered.flatMap((g) => g.values), offered);
+  if (named.length > 0)
+    return readingOf(
+      named.flatMap((g) => g.values),
+      named,
+    );
+  const only = readingOf(
+    offered.flatMap((g) => g.values),
+    offered,
+  );
   // "2 friends or 3 colleagues" for a number of rooms: both count something else, and nothing was said of it.
   return only.isDoubtful && !onlyOf(offered.flatMap((g) => (g.counted ? [] : g.values))).isDoubtful
     ? NOTHING
