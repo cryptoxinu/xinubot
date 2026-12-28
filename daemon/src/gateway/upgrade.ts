@@ -12,6 +12,7 @@ import { noTry } from '../try/way.ts';
 import { httpError } from './errors.ts';
 import { hexDigest, signAnswer } from './identity.ts';
 import type { Serving } from './parts.ts';
+import type { InTry } from './router.ts';
 import type { Device } from './devices.ts';
 import { type SocketRoute, type TryPort, sockets } from './ports.ts';
 import type { Caller } from './server.ts';
@@ -69,7 +70,7 @@ export class Upgrades {
 
   /** Whether somebody takes sockets on this route, and is up. */
   async ready({ match }: Caller): Promise<void> {
-    if (match.inTry !== undefined && this.#way() === null) throw noTry();
+    if (match.inTry !== undefined && this.#way(match.inTry) === null) throw noTry();
     if (match.id === 'WS /stream') return;
     const path = match.route.path as SocketRoute;
     if (sockets.get(path) === undefined)
@@ -115,7 +116,7 @@ export class Upgrades {
         }
         if (caller.match.inTry === undefined) this.#hand(ws, caller, { epoch, after });
         else {
-          const way = this.#way();
+          const way = this.#way(caller.match.inTry);
           if (way === null) return this.#close(ws, CLOSE.shutdown);
           way.join(ws, { deviceId: device.id, epoch, after, protocol });
         }
@@ -127,8 +128,8 @@ export class Upgrades {
     ws.send(JSON.stringify({ challenge }));
   }
 
-  #way(): ReturnType<TryPort['way']> {
-    return this.#h.optional('tryOut')?.way() ?? null;
+  #way({ id }: InTry): ReturnType<TryPort['way']> {
+    return this.#h.optional('tryOut')?.way(id) ?? null;
   }
 
   #hand(ws: WebSocket, { device, match }: Caller, hello: { epoch: number; after: number }): void {
