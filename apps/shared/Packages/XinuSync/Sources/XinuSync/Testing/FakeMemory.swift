@@ -89,6 +89,25 @@
         imports: start == 0 && !imports.isEmpty ? imports : nil)
     }
 
+    /// What a purge of these would take, as far as this knows them.
+    fileprivate func going(_ refs: String) -> JSONObject {
+      let named = Set(refs.split(separator: ",").map(String.init))
+      let items: [JSONValue] = imports.compactMap { one in
+        guard case .string(let ref)? = one["id"], named.contains(ref), let at = one["at"] else {
+          return nil
+        }
+        return .object([
+          "ref": .string(ref), "title": .string("Import"), "at": at,
+          "preview": .string("Your earlier assistant"),
+        ])
+      }
+      let none = JSONValue.array([])
+      return [
+        "items": .array(items), "places": none, "mayHold": none, "clearOnly": none,
+        "notSearched": none, "notOpened": none,
+      ]
+    }
+
     /// Never that of a thing that was there before: those are counted from one.
     private mutating func id(_ prefix: String) -> String {
       count += 1
@@ -167,6 +186,7 @@
         }
         return try json(talk)
       }
+      if query("places") != nil { return try json(memory.going(query("refs") ?? "")) }
       return try json(memory.page(query))
     }
 

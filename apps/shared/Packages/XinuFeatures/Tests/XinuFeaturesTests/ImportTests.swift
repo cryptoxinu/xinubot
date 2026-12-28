@@ -412,7 +412,9 @@ import XinuSync
       #expect(ImportSurface.assistant(in: [note, folder]) == folder)
       let route = ImportSurface.dropped(folder, space: "work")
       #expect(route.parameters["dropped"].map { URL(filePath: $0).hasDirectoryPath } == true)
-      let marks = [("old", "MEMORY.md"), ("export", "conversations.json"), ("holiday", "beach.txt")]
+      let marks = [
+        ("old", "MEMORY.md"), ("export", "conversations.json"), ("holiday", "beach.txt"),
+      ]
       for (name, mark) in marks {
         let isOld = name != "holiday"
         let inside = folder.appending(path: name, directoryHint: .isDirectory)

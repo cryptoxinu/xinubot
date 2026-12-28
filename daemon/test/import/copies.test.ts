@@ -338,6 +338,43 @@ for (const [what, refOf] of SINGLE)
     assert.equal(linesOf(x), 4);
   });
 
+test('copies.older_backup: an import that was taken back whole stays away, with all that the owner had kept of it', async (t) => {
+  const disk = await diskOf(t);
+  const x = await importStart(t, { root: tempRoot(t), isNew: true, backup: backupOf(disk) });
+  const root = oldFolder(t, OF_EACH);
+  const { id } = await x.bring({ root });
+  const { known, routines } = await x.list(id);
+  await x.accept(routines[0]?.proposalId ?? '', { signed: true });
+  await x.keepChats(
+    id,
+    known.map((k) => k.proposalId),
+  );
+  const notes = (y: ImportLab): string[] =>
+    y.d.store.readTx((r) => {
+      const view = y.d.host.port('homeRepo').view(r);
+      return [...(view?.list('') ?? [])].filter((p) =>
+        /We chose the oak|what is due/.test(view?.read(p) ?? ''),
+      );
+    });
+  const facts = (y: ImportLab): number => y.count("SELECT count(*) FROM facts WHERE origin = 'imported'");
+  assert.deepEqual([facts(x), notes(x).length, linesOf(x)], [1, 2, 4]);
+  const set = await firstSet(x, disk);
+  await purge(x, id);
+  assert.deepEqual([facts(x), notes(x), linesOf(x)], [0, [], 0]);
+  await x.d.host.port('backupService').idle();
+  const older = { ...disk, root: join(dirname(disk.root), 'older') };
+  cpSync(disk.root, older.root, { recursive: true });
+  await x.d.stop();
+
+  const y = await putBack(t, older, set, x.d);
+  assert.deepEqual(
+    [facts(y), notes(y), linesOf(y), y.waiting()],
+    [0, [], 0, []],
+    'the set has brought it back',
+  );
+  assert.equal(y.count('SELECT count(*) FROM automations'), 0);
+});
+
 test('copies.archive: one that went to a chat too stays there after a purge of its import, and goes with the message', async (t) => {
   const x = await importStart(t);
   const zip = oldZip(OF_EACH);

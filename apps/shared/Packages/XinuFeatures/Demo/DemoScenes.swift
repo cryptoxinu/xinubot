@@ -366,7 +366,11 @@
         Samples(now: now), await talk("poppy", "Bring my old assistant over", "9:39")
       )
       await talk.say("9:39", .owner, "Bring my old assistant over")
-      await daemon.turn { _ = $0.imports.begin(["dryRun": .bool(false)]) }
+      let at = Int64(now.timeIntervalSince1970 * 1000)
+      await daemon.turn {
+        _ = $0.imports.begin(["dryRun": .bool(false)])
+        $0.memory.imports = [["id": .string("imp_1"), "at": .integer(at)]]
+      }
       await talk.show(
         "9:40", samples,
         .notice(
