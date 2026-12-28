@@ -15,6 +15,7 @@ import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
+import { lockRows } from '../../unlock/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -330,6 +331,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...trackerRows,
   ...sheetLinkRows,
+  ...lockRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -419,16 +421,6 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     at: 'x.first_confirmed_at',
     remove: (t, _, __, rows) =>
       rows.forEach((r) => o.contact(t, String(r['account_id']), String(r['handle']))),
-  },
-  {
-    ...{ name: 'tries.who tries.asked tries.done', table: 'tries', kind: 'log', ids: 'try:' },
-    ...{ key: 'x.id', at: 'x.last_at' },
-    remove: 'DELETE FROM tries WHERE id = :key',
-  },
-  {
-    ...{ name: 'blocked_senders.who', table: 'blocked_senders', kind: 'person', ids: 'blk:' },
-    ...{ key: "x.way || '/' || x.who", at: 'x.created_at' },
-    remove: "DELETE FROM blocked_senders WHERE way || '/' || who = :key",
   },
   ...houseRows,
   ...documentRows,

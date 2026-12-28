@@ -79,8 +79,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
-  // Whom the owner has blocked stays blocked, and what was told once is not told again.
-  ...['tries', 'blocked_senders'],
+  // What was told once is not told again.
+  'noted_tries',
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
@@ -98,12 +98,20 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // Which device ten wrong PINs have locked, who tried, and whom the owner has blocked.
+  ...['unlock_devices', 'owner_attempts', 'blocked_ways'],
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+  // An open app does not survive a restore: the owner opens it again with their face or finger.
+  unlock_sessions: { why: 'which apps are open now' },
+  owner_pin: {
+    why: 'worth nothing without the key of this installation, which no set holds; the owner sets it again',
+  },
+  held_requests: { why: 'what waits for the owner for a day at most' },
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },

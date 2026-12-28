@@ -11,7 +11,7 @@ import {
   windowsProgram,
   zipOf,
 } from '../support/harmless-files.ts';
-import { MODES, asksOf, linesOf, longAgo, mailTries } from '../support/tries-lab.ts';
+import { MODES, asksOf, looksAt, mailTries } from '../support/tries-lab.ts';
 
 interface FileTry {
   name: string;
@@ -89,7 +89,6 @@ for (const { mode, isOn } of MODES)
     const { d } = x;
     for (const [n, { name, file, data, type, is, isKept = false }] of FILE_TRIES.entries())
       await t.test(name, async () => {
-        const before = isOn ? linesOf(d).length : 0;
         const given = await x.reads(
           {
             ...{ from: `Somebody <sender${n}@shop.example>`, subject: 'Here it is', text: 'As we said.' },
@@ -105,11 +104,11 @@ for (const { mode, isOn } of MODES)
         }
         assert.match(given, is, given.slice(-1500));
         assert.equal(saved, isKept);
-        const told = linesOf(d).slice(before);
-        assert.equal(told.length, isKept ? 0 : 1, JSON.stringify(told));
-        assert.match(told[0]?.text ?? 'I did not save or open it.', /I did not save or open it\.$/);
+        const [told, ...more] = looksAt(d);
+        assert.deepEqual(more, [], 'one notice, and never a second beside it');
+        assert.equal(told === undefined, isKept, told);
+        if (told !== undefined) assert.match(told, /I did not save or open it\. “Who tried” shows it all/);
         assert.deepEqual(asksOf(d), [], 'the owner is asked nothing');
-        longAgo(d);
       });
   });
 

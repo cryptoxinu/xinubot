@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Mail, proofLines } from '../support/fake-mail/index.ts';
-import { MODES, asksOf, linesOf, longAgo, mailTries } from '../support/tries-lab.ts';
+import { MODES, asksOf, looksAt, mailTries } from '../support/tries-lab.ts';
 
 interface MailTry extends Partial<Mail> {
   name: string;
@@ -134,17 +134,16 @@ for (const { mode, isOn } of MODES)
     const { d } = x;
     for (const { name, odd, isTold, ...m } of MAIL_TRIES)
       await t.test(name, async () => {
-        const before = isOn ? linesOf(d).length : 0;
-        if (isOn) longAgo(d);
         const given = await x.reads({ subject: 'Hello', ...m });
         if (!isOn) {
           assert.doesNotMatch(given, odd, 'it is told without this part too');
           return;
         }
         assert.match(given, odd);
-        const told = linesOf(d).slice(before);
-        assert.equal(told.length, isTold ? 1 : 0, JSON.stringify(told));
-        assert.match(told[0]?.text ?? 'nothing I did nothing with it.', /I did nothing with it\.$/);
+        const [told, ...more] = looksAt(d);
+        assert.deepEqual(more, [], 'one notice, and never a second beside it');
+        assert.equal(told !== undefined, isTold, told);
+        if (told !== undefined) assert.match(told, /I did nothing with it\. “Who tried” shows it all/);
         assert.deepEqual(asksOf(d), [], 'the owner is asked nothing');
         assert.deepEqual(d.rows('SELECT id FROM actions'), []);
         assert.deepEqual(x.mails.writes(), []);

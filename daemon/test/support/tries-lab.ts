@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { TRIED } from '../../src/protection/tries.ts';
 import { sam } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/index.ts';
 import { textOf } from './loop-lab.ts';
@@ -34,18 +33,16 @@ export function knows(d: WholeDaemon, n: number, name: string, address: string):
       .run([`ent_${String(n).padStart(26, '0')}`, name, JSON.stringify([address])]),
   );
 }
-/** The lines about tries that the owner was told. */
-export const linesOf = (d: WholeDaemon): { id: string; text: string }[] =>
-  d
-    .rows(
-      "SELECT id, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id",
-      TRIED,
-    )
-    .map((c) => ({ id: String(c['id']), text: (JSON.parse(String(c['body'])) as { text: string }).text }));
-/** All tries so far were days ago, for no more than a few lines are told on one day. */
-export const longAgo = (d: WholeDaemon): void => {
-  d.store.tx((tx) => tx.prepare('UPDATE tries SET first_at = first_at - ?').run([3 * 24 * 60 * 60_000]));
-};
+/** The notices about tries that are open, by their texts. The owner has seen them then, so the next one begins anew. */
+export function looksAt(d: WholeDaemon): string[] {
+  const open = d.rows(
+    "SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = 'who_tried'",
+  );
+  d.store.tx((tx) => {
+    for (const { id } of open) tx.updateCard(String(id), { state: 'resolved', resolvedBy: null });
+  });
+  return open.map((c) => (JSON.parse(String(c['body'])) as { text: string }).text);
+}
 /** What the owner was asked. */
 export const asksOf = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')");

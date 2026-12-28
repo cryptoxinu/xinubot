@@ -10,6 +10,7 @@ import type {
 } from '@xinu/proto';
 import { type SigningKey, keyIdOf, newKey } from '@xinu/proto/keys';
 import type { DaemonModule, Host, Running, StartOptions } from '../../src/host.ts';
+import { derivedFrom } from '../../src/helper/identity.ts';
 import { signProof } from '../../src/gateway/identity.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
 import { type Address, loopback } from '../../src/gateway/loopback.ts';
@@ -36,6 +37,7 @@ import { NO_LABELS } from './temp-store.ts';
 export const identityOf = (key: SigningKey): IdentityKey => ({
   publicKey: () => key.publicKey,
   sign: (data) => Buffer.from(key.sign(data), 'base64url'),
+  derive: (label) => derivedFrom(key.privateText(), label),
 });
 
 /** An engine that runs nothing, keeps what it was told, and stops a run at the words `stop` and `cancel`. */

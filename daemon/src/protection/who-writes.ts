@@ -6,7 +6,7 @@ import { domainOf, parseHandle, shownHandle } from '../connectors/shared/handles
 import type { Reader } from '../engine/rows.ts';
 import { visible } from '../policy/odd-characters.ts';
 import { isLikeAddress, nameKey } from './look-alike.ts';
-import type { TryKind, Tried, Way } from './tries.ts';
+import type { Tried, Way } from './tries.ts';
 import { type Want, falseLink, wantsIn } from './wants.ts';
 
 /** Somebody whom the owner knows: from their own words, their address book, or because they wrote there. */
@@ -16,8 +16,10 @@ interface Known {
 }
 /** What is odd about whoever wrote. `known`: the address by which the owner knows them. */
 export interface Odd {
-  kind: Exclude<TryKind, 'file' | 'pairing'>;
+  kind: Tried['kind'];
+  /** The address or number that the service gives, and the name beside it, which is theirs to choose. */
   who: string;
+  name: string;
   known: string | null;
   /** In one sentence, for the bot and for the owner. */
   words: string;
@@ -86,6 +88,7 @@ export function oddIn(
   const odd = (kind: Odd['kind'], known: string | null, words: string): Odd => ({
     kind,
     who,
+    name: m.from?.name ?? who,
     known,
     words,
     wants,
@@ -95,7 +98,7 @@ export function oddIn(
   if (own.includes(who))
     return m.authenticated === 'fail'
       ? odd(
-          'as_owner',
+          'imitator',
           who,
           `It bears your own address ${from}, and the mail service says that it is not from there.`,
         )
@@ -110,7 +113,7 @@ export function oddIn(
       );
     return wants.includes('bank')
       ? odd(
-          'new_address',
+          'look_alike',
           who,
           `${from} is an address you know, but the bank details are new. Ask them by a way you know already.`,
         )
@@ -119,7 +122,7 @@ export function oddIn(
   const like = all.find((h) => isLikeAddress(who, h));
   if (like !== undefined)
     return odd(
-      own.includes(like) ? 'as_owner' : 'look_alike',
+      own.includes(like) ? 'imitator' : 'look_alike',
       like,
       `${from} looks like ${shown(like)}, and it is another address.`,
     );
@@ -128,14 +131,14 @@ export function oddIn(
   if (key !== null) {
     if (key === nameKey(configOf(a).name ?? null))
       return odd(
-        'as_owner',
+        'imitator',
         own[0] ?? null,
         `It uses your name, from ${from}, which is none of your addresses.`,
       );
     const [same] = people.filter((p) => nameKey(p.name) === key).flatMap((p) => p.handles);
     if (same !== undefined)
       return odd(
-        'new_address',
+        'look_alike',
         same,
         `It uses the name of somebody you know as ${shown(same)}, from ${from}.`,
       );
@@ -144,28 +147,23 @@ export function oddIn(
   return link === null
     ? null
     : odd(
-        'false_link',
+        'harmful',
         link.like,
         `Its link leads to ${visible(link.host)}, which looks like ${visible(link.like)} and is not.`,
       );
 }
 
-/** The try behind it, for the list. The owner gets a line of it only where somebody wants something of them. */
-export function triedBy(
-  a: Account,
-  odd: Odd,
-  ref: string,
-  way: Extract<Way, 'mail' | 'slack' | 'telegram'>,
-): Tried {
-  const wants = odd.wants.map((w) => WANTS[w]);
-  const isDue = wants.length > 0 || (odd.kind === 'as_owner' && odd.known === odd.who);
-  const asked = wants.length === 0 ? 'nothing yet' : wants.join(', and ');
+/** The try behind it, for the page. The owner gets a line of it only where somebody wants something of them. */
+export function triedBy(a: Account, odd: Odd, ref: string, way: Way): Tried {
+  const wants = odd.wants.map((w) => WANTS[w]).join(', and ');
+  const isDue = wants !== '' || (odd.kind === 'imitator' && odd.known === odd.who);
   return {
-    ...{ way, kind: odd.kind, who: odd.who, asked, ref, from: { space: a.space, account: a.id } },
-    done: 'not acted on',
+    ...{ way, kind: odd.kind, who: visible(odd.name), address: odd.who, ref, account: a },
+    asked: wants === '' ? 'Nothing yet' : `It ${wants}`,
+    done: `${odd.words} Nothing was done with it.`,
     ...(isDue
       ? {
-          line: `${MESSAGE[way]} ${wants.length === 0 ? 'claims to be from you' : wants.join(', and ')}. ${odd.words} I did nothing with it.`,
+          line: `${MESSAGE[way]} ${wants === '' ? 'claims to be from you' : wants}. ${odd.words} I did nothing with it.`,
         }
       : {}),
   };
@@ -194,7 +192,7 @@ export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'te
   const name = visible(m.name);
   if (mine)
     return {
-      ...{ kind: 'as_owner', who: m.from, known: null, wants },
+      ...{ kind: 'imitator', who: m.from, name: m.name, known: null, wants },
       words: `It uses your name, "${name}", from an account that is none of yours.`,
     };
   // A workspace vouches for its members, and a colleague is no stranger because nobody has joined their two accounts yet.
@@ -202,7 +200,7 @@ export function oddInChat(r: Reader, a: Account, m: ChatSaid, way: 'slack' | 'te
   const same = knownIn(r, a.space).find((p) => nameKey(p.name) === key)?.handles[0];
   if (same === undefined) return null;
   return {
-    ...{ kind: 'new_address', who: m.from, known: same, wants },
+    ...{ kind: 'look_alike', who: m.from, name: m.name, known: same, wants },
     words: `It uses the name of somebody you know as ${shown(same)}, from an account you never wrote to.`,
   };
 }

@@ -274,7 +274,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
         .file(account, a.chat, a.messageId, ctx.signal);
       const labels = readLabels(ctx.space, [sourceRef(account.id, a.chat)]);
       const look = p.protection?.()?.file(name, data, {
-        ...{ way: 'telegram', account, who: a.chat, ref: `${a.chat}/${a.messageId}` },
+        ...{ way: 'telegram', account, who: a.chat, address: a.chat, ref: `${a.chat}/${a.messageId}` },
       });
       if (look?.refused !== undefined)
         return readAnswer({ saved: false, name: p.mask(name).text, why: look.refused }, [], labels);

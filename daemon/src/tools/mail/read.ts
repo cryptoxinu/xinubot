@@ -11,6 +11,7 @@ import {
   mailRow,
 } from '../../connectors/mail/index.ts';
 import { withinThread } from '../../connectors/mail/message.ts';
+import type { Whole } from '../../connectors/mail/types.ts';
 import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
@@ -121,7 +122,9 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
     const m = p.mail.message(account, w);
     const odd = p.protection?.()?.mails(account, [{ w, m }]).get(w.id);
     const saved =
-      a.saveAttachments === undefined ? {} : { saved: await save(p, account, m, a.saveAttachments, ctx) };
+      a.saveAttachments === undefined
+        ? {}
+        : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
     const { facts, texts } = messageFacts(m, 0);
     return answer(
       { mail: { ...facts, ...oddFacts(odd) }, ...saved },
@@ -156,7 +159,7 @@ export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolConte
 async function save(
   p: MailToolParts,
   account: Account,
-  m: MailMessage,
+  { m, w }: { m: MailMessage; w: Pick<Whole, 'from'> },
   ids: readonly string[],
   ctx: ToolContext,
 ): Promise<JsonObject[]> {
@@ -186,7 +189,13 @@ async function save(
       continue;
     }
     const look = p.protection?.()?.file(file.name, data, {
-      ...{ way: 'mail', account, who: m.from, ref: `${m.ref.messageId}/${id}` },
+      ...{
+        way: 'mail',
+        account,
+        who: m.from,
+        address: w.from?.handle.value,
+        ref: `${m.ref.messageId}/${id}`,
+      },
     });
     if (look?.refused !== undefined) {
       out.push({ ...about, saved: false, why: look.refused });
