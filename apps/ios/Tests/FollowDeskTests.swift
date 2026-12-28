@@ -150,6 +150,108 @@ import XinuStore
     try await holdAcrossSnapshots(twoPending: true)
   }
 
+  enum EarlierReply: Sendable { case refused, accepted, lateCallback }
+
+  @Test(arguments: [EarlierReply.refused, .accepted, .lateCallback])
+  func aRetryCannotSendThroughAnUnfinishedRecovery(_ earlier: EarlierReply) async throws {
+    defer { clean() }
+    let demo = try await Demo(.empty)
+    let daemon = demo.daemon
+    await daemon.turn { $0.holds = "/hello" }
+    await demo.client.start()
+    await demo.client.unlock()
+    guard case .open(let workspace) = demo.client.phase else {
+      await daemon.letGo()
+      Issue.record("The paired phone did not open")
+      return
+    }
+    let late = AsyncStream<Void>.makeStream()
+    var callbacks: [Task<Void, Never>] = []
+    func waitFor(_ count: Int, held: Int) async throws {
+      let limit = ContinuousClock.now + .seconds(5)
+      while ContinuousClock.now < limit {
+        if callbacks.count == count, await daemon.waiting == held { return }
+        await Task.yield()
+      }
+      try #require(callbacks.count == count)
+      try #require(await daemon.waiting == held)
+    }
+    func tokens() async throws -> [String] {
+      struct Registration: Decodable { let token: String }
+      let sent = await daemon.seen.filter { $0.path == "/push/register" }
+      return try sent.map {
+        try JSONDecoder().decode(Registration.self, from: $0.body).token
+      }
+    }
+    do {
+      let phone = Phone()
+      phone.device = workspace.deviceId
+      let desk = FollowDesk(client: demo.client, defaults: try defaults(), screen: phone.screen)
+      await desk.look().value
+      phone.follow(desk, id: "old", token: "aa")
+      phone.follow(desk, id: "other", token: "bb", run: "run_2")
+      let connected = try #require(workspace.onActivityConnection)
+      workspace.onActivityConnection = {
+        let delay = earlier == .lateCallback && callbacks.isEmpty
+        let callback = Task {
+          if delay { for await _ in late.stream {} }
+          await connected()
+        }
+        callbacks.append(callback)
+        await callback.value
+      }
+      let refusal = ErrorBody(code: .conflict, message: "", retryable: false)
+      await daemon.turn {
+        $0.letGo()
+        if earlier != .lateCallback { $0.holds = "/push/register" }
+        if earlier == .accepted {
+          let other = $0.beside
+          $0.beside = { method, path, body in
+            if path == "/push/register" { return Data("{}".utf8) }
+            return try other?(method, path, body)
+          }
+        } else {
+          $0.refusals["/push/register"] = refusal
+        }
+      }
+      let held = earlier == .lateCallback ? 0 : 1
+      try await waitFor(1, held: held)
+      try await workspace.store.askForSnapshot()
+      await daemon.turn {
+        $0.holds = "/snapshot?"
+        $0.cut(TransportError.closed(4409))
+      }
+      try await waitFor(1, held: held + 1)
+      // Release both requests, but keep the new connection short of its live callback.
+      await daemon.turn {
+        $0.letGo()
+        $0.holds = "/state?"
+      }
+      if earlier != .lateCallback { await callbacks[0].value }
+      try await waitFor(1, held: 1)
+      #expect(workspace.link.isLive)
+      #expect(try await tokens() == (earlier == .lateCallback ? [] : ["aa"]))
+      await daemon.turn {
+        $0.refusals["/push/register"] = refusal
+        $0.letGo()
+      }
+      try await waitFor(2, held: 0)
+      await callbacks[1].value
+      // A callback that reaches the desk only now still belongs to the old connection.
+      late.continuation.finish()
+      await callbacks[0].value
+      let expected = earlier == .refused ? ["aa", "aa", "bb"] : ["aa", "bb"]
+      #expect(try await tokens() == expected)
+      #expect(desk.followed == ["run_1", "run_2"])
+    } catch {
+      late.continuation.finish()
+      await daemon.letGo()
+      await workspace.close()
+      throw error
+    }
+    await workspace.close()
+  }
+
   private func holdAcrossSnapshots(twoPending: Bool) async throws {
     defer { clean() }
     let kept = try defaults()
