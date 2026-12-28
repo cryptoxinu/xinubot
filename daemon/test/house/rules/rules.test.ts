@@ -6,6 +6,7 @@ import type { Value } from '../../../src/house/model.ts';
 import { textOf } from '../../../src/house/rules/pills.ts';
 import { houseOf } from '../../../src/house/rules/place.ts';
 import { keepPresenceSmall } from '../../../src/house/rules/presence.ts';
+import { pastOf, replay } from '../../../src/house/rules/replay.ts';
 import { sentence } from '../../../src/house/rules/sentence.ts';
 import { nextSun } from '../../../src/house/rules/sun.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
@@ -500,26 +501,31 @@ test('house.rules: full access writes a rule for the home and turns none on, for
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });
 
-test('house.presence: an old away report expires before cleanup when another phone leaves', async (t) => {
-  const l = await lab(t);
-  const mine = l.enrolled('Mine');
-  const other = l.enrolled('Other');
-  const says = (device: string, state: 'home' | 'away') =>
-    l.b.route(
-      'POST /house/presence',
-      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
-      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+for (const days of [30, 38])
+  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence`, async (t) => {
+    const l = await lab(t);
+    const mine = l.enrolled('Mine');
+    const other = l.enrolled('Other');
+    const says = (device: string, state: 'home' | 'away') =>
+      l.b.route(
+        'POST /house/presence',
+        { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+        { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+      );
+    await l.tells(HALL, 'power', 'on', 'switch');
+    await says(mine, 'away');
+    l.b.clock.set(days * DAY);
+    await says(other, 'home');
+    const rule: HouseRule = { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] };
+    const slug = await l.on('Leaving', rule);
+    l.b.clock.set(MINUTE);
+    await says(other, 'away');
+    await l.passes(5_000, 500);
+    assert.deepEqual(l.acts(), []);
+    assert.deepEqual(
+      l.lab.all(slug).map((o) => [o.state, o.reason]),
+      [['skipped', 'unseen']],
     );
-  await says(mine, 'away');
-  l.b.clock.set(30 * DAY);
-  await says(other, 'home');
-  const slug = await l.on('Leaving', { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] });
-  l.b.clock.set(MINUTE);
-  await says(other, 'away');
-  await l.passes(5_000, 500);
-  assert.deepEqual(l.acts(), []);
-  assert.deepEqual(
-    l.lab.all(slug).map((o) => [o.state, o.reason]),
-    [['skipped', 'unseen']],
-  );
-});
+    const history = l.b.read((r) => pastOf(r, { now: l.b.clock.now(), place: null }));
+    assert.deepEqual(replay(rule, history), { looked: 7, runs: [] });
+  });
