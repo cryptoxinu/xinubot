@@ -1226,12 +1226,13 @@ test('policy.ordered: a list keeps qualifiers outside each item unless marked', 
     ['Add', 'to Tickets:', '\n', 'Red please send it quietly'],
   ] as const) {
     const read = truth(several(act, 'Blue', text));
-    for (const marked of [true, false]) {
-      const row = join === '\n' ? '\nBlue\n' : ` Blue ${join} `;
-      const words = `${act} ${lead}${row}${marked ? `"${text}"` : text}`;
-      const [answer] = await x.answers(words, x.call('Blue'), read);
-      if (answer !== (marked ? 'allow' : 'ask')) wrong.push(words);
-    }
+    const rows = join === '\n' ? ['\nBlue\n', '\n- Blue\n- '] : [` Blue ${join} `];
+    for (const row of rows)
+      for (const marked of [true, false]) {
+        const words = `${act} ${lead}${row}${marked ? `"${text}"` : text}`;
+        const [answer] = await x.answers(words, x.call('Blue'), read);
+        if (answer !== (marked ? 'allow' : 'ask')) wrong.push(words);
+      }
   }
   assert.deepEqual(wrong, []);
 });
