@@ -23,19 +23,10 @@ export interface Known {
   by: KnownBy;
 }
 
-/**
- * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
- * those since then.
- */
-export function ownerWords(r: Reader, runId: string, after = -1): string {
-  return r
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
-         AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
-       ORDER BY m.rowid`,
-    )
-    .all([runId, after])
+/** A message of the owner themself, on a device of theirs that is in their hand. */
+const BY_HAND = "m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1";
+const typedIn = (rows: readonly Record<string, unknown>[]): string =>
+  rows
     .flatMap(
       (row) => JSON.parse(String(row['blocks'])) as { type: string; text?: string; inputKind?: string }[],
     )
@@ -43,7 +34,33 @@ export function ownerWords(r: Reader, runId: string, after = -1): string {
       b.type === 'text' && ['typed', 'spoken'].includes(b.inputKind ?? '') ? [b.text ?? ''] : [],
     )
     .join('\n');
-}
+/**
+ * The words of the owner themself in what a run was asked, on a device of theirs that is in their hand. `after`: only
+ * those since then.
+ */
+export const ownerWords = (r: Reader, runId: string, after = -1): string =>
+  typedIn(
+    r
+      .prepare(
+        `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+         WHERE ${BY_HAND} AND m.run_id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?) AND m.created_at > ?
+         ORDER BY m.rowid`,
+      )
+      .all([runId, after]),
+  );
+/** All that they have said in the talk that this run is of, whichever run heard it, after the event with this number. */
+export const ownerWordsSince = (r: Reader, runId: string, seq: number): string =>
+  typedIn(
+    r
+      .prepare(
+        `SELECT m.blocks FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id')
+           JOIN devices d ON d.id = m.device_id
+         WHERE e.type = 'message.created' AND e.seq > ?2 AND ${BY_HAND}
+           AND e.thread_id = (SELECT thread_id FROM runs WHERE id = (SELECT coalesce(root_id, id) FROM runs WHERE id = ?1))
+         ORDER BY e.seq`,
+      )
+      .all([runId, seq]),
+  );
 
 type Word = { word: string; audience: string };
 /** The longest first: "sister-in-law" is no "sister". */

@@ -26,6 +26,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
+import { mayBeReplaced, lastEvent, wantsToSee } from './owner-acts.ts';
 import { ownerWords, peopleOf, toldToWrite } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { isSeenFirst, repliesTo } from './reply-to.ts';
@@ -330,6 +331,12 @@ export class Pipeline {
     if (d.space !== by.space || d.threadId !== by.threadId)
       throw new XinuError('not_found', 'there is no such draft in this chat');
     this.#p.drafts.mustBeAt(r, d, q.rev);
+    if (!mayBeReplaced(r, d, by.runId))
+      throw new XinuError(
+        'policy_blocked',
+        'the owner has had a hand in this draft on its card, and has not asked for another text since. Leave it as it is',
+        { reason: 'owners' },
+      );
     return d;
   }
   /**
@@ -407,8 +414,11 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
       ...samplesIn(w, place.old),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
+      ...(excerpt?.newest.own === true ? { afterOwn: true as const } : {}),
     };
-    const people = withPeople(t, account.id, base, target, place.resolved);
+    const isShown = a.intent !== 'send_if_allowed' || wantsToSee(t, by.runId, { space: by.space, context: base });
+    const seen = isShown ? { ...base, shown: lastEvent(t) } : base;
+    const people = withPeople(t, account.id, seen, target, place.resolved);
     const { claims, context, needsFigure } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
       if (needsFigure === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
@@ -434,9 +444,7 @@ export class Pipeline {
       return made(d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
-    const seen = drafts.read(t, place.old.id);
-    drafts.mustBeAt(t, seen, place.old.rev);
-    const old = drafts.changes(t, seen, 'edit');
+    const old = drafts.changes(t, this.#replaced(t, { draftId: place.old.id, rev: place.old.rev }, by), 'edit');
     // What they said before they saw this text is what they asked for, and says nothing about it. Nor do the words with
     // which they send it to somebody else: those are about the people.
     const words = areSame(old.context.recipients, place.recipients)
@@ -461,6 +469,12 @@ export class Pipeline {
             ...(old.context.was === undefined ? {} : { was: old.context.was }),
             ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
             ...(old.context.seeFirst === true ? { seeFirst: true as const } : {}),
+            // What the owner did with it before holds for this text too, until words of theirs ask for it (rule 32).
+            ...(old.context.touched === true ? { touched: true as const, rewritten: true as const } : {}),
+            ...(old.context.acted === undefined ? {} : { acted: old.context.acted }),
+            ...(kept.shown === undefined && old.context.shown !== undefined
+              ? { shown: old.context.shown }
+              : {}),
           },
           rev: old.rev + 1,
         },
