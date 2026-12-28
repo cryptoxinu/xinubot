@@ -38,10 +38,18 @@ function countOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
   return countedIn(handed?.more ?? {});
 }
 
-/** Only a list or an attempt that could not open the folder reports directly from the count.
- * A keep can omit an already kept file and see a new one in its place, even with matching totals. */
-function summaries(items: ReportItem[], counted: Counted | null, talksOf: (path: string) => Talks) {
-  const hidden = new Set(counted?.keys());
+/** Only a list or an attempt that could not open the folder reports directly from the count. */
+function summaries(
+  items: ReportItem[],
+  counted: Counted | null,
+  talksOf: (path: string) => Talks,
+  source: 'list' | 'unread' | 'keep',
+) {
+  const hidden = new Set<string>();
+  for (const [path, seen] of counted ?? []) {
+    // OldChats.unread does not report files without a counted conversation.
+    if (source !== 'unread' || seen.chats.length > 0) hidden.add(path);
+  }
   const needed = new Map<string, { total: number; first: ReportItem }>();
   for (const item of items) {
     if (item.kind !== 'conversation') continue;
@@ -64,6 +72,14 @@ function summaries(items: ReportItem[], counted: Counted | null, talksOf: (path:
     if (paths === undefined || first.talks !== undefined) continue;
     const marks = paths.map(talksOf);
     const complete = paths.length === total;
+    // A keep can omit a file and see an arrival in its place. Never assign the remaining
+    // paths to a changed group. They can cover an unchanged group as a whole, once per folder.
+    if (source === 'keep') {
+      if (complete && marks.every((m) => m.length > 0 && m !== 'many')) {
+        covered.set(folder, { first, tail: [marks.flat()] });
+      }
+      continue;
+    }
     if (complete && first.files === total + MOST_FILE_NAMES) {
       covered.set(folder, { first, tail: marks });
       continue;
@@ -95,20 +111,25 @@ function linksOf(t: Tx, report: Earlier, blob: unknown, blobs: Pick<BlobStore, '
     if (seen === undefined || seen.beyond > 0) return 'many';
     return seen.chats.map((c) => talkOf(t, c, report.space));
   };
-  const fromCount = typeof blob === 'string' || report.error !== undefined;
-  const covered = summaries(report.items, fromCount ? counted : null, talksOf);
+  const origin = typeof blob === 'string' ? 'list' : report.error === undefined ? 'keep' : 'unread';
+  const covered = summaries(report.items, counted, talksOf, origin);
   const items = report.items.map((item): ReportItem => {
-    if (item.kind !== 'conversation' || item.talks !== undefined) return item;
+    if (item.kind !== 'conversation') return item;
+    // A previous recovery shared all surviving marks but also counted an empty file as a vacancy.
+    if (origin === 'unread' && item.talks !== undefined && item.of?.[MOST_FILE_NAMES]?.length === 0) {
+      return { ...item, of: item.of.slice(0, MOST_FILE_NAMES) };
+    }
+    if (item.talks !== undefined) return item;
     const { source, files } = item;
+    const summary = origin === 'keep' && item.outcome !== 'unchanged' ? undefined : covered.get(source);
     if (upgrade) {
       // Keep every visible mark, even if an earlier purge has since cleared its label.
-      if (files === undefined || files <= MOST_FILE_NAMES || !covered.has(source)) return item;
+      if (files === undefined || files <= MOST_FILE_NAMES || summary === undefined) return item;
       if (item.of?.length !== MOST_FILE_NAMES + 1 || item.of[MOST_FILE_NAMES] !== 'many') return item;
     } else if (item.of !== undefined) return item;
     if (files === undefined) return { ...item, talks: talksOf(source) };
     const of = item.of?.slice(0, MOST_FILE_NAMES) ?? shown(item).map(talksOf);
     if (of.length === files) return { ...item, of };
-    const summary = covered.get(source);
     if (summary === undefined) return { ...item, of: [...of, 'many'] };
     const { tail, first, shared } = summary;
     if (item === first && shared?.length) return { ...item, of: [...of, ...tail], talks: shared };
@@ -130,12 +151,14 @@ export function recoverReports(t: Tx, blobs: Pick<BlobStore, 'readNow'>): boolea
              AND json_type(x.value, '$.talks') IS NULL AND json_type(x.value, '$.of') IS NULL)
              OR (ifnull(report ->> '$.dryRun', 0) = 0 AND NOT EXISTS (
                SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'))))
-           OR (json_type(report, '$.earlierKeys') = 'array'
-             AND (source_blob IS NOT NULL OR report ->> '$.error' IS NOT NULL) AND EXISTS (
+           OR (json_type(report, '$.earlierKeys') = 'array' AND EXISTS (
              SELECT 1 FROM json_each(i.report, '$.items') x WHERE x.value ->> '$.kind' = 'conversation'
-               AND json_type(x.value, '$.talks') IS NULL
                AND x.value ->> '$.files' > ?1 AND json_array_length(x.value, '$.of') = ?1 + 1
-               AND x.value ->> ?2 = 'many')))
+               AND ((json_type(x.value, '$.talks') IS NULL AND x.value ->> ?2 = 'many'
+                 AND (source_blob IS NOT NULL OR report ->> '$.error' IS NOT NULL
+                   OR x.value ->> '$.outcome' = 'unchanged'))
+                 OR (report ->> '$.error' IS NOT NULL AND json_type(x.value, '$.talks') = 'array'
+                   AND x.value -> ?2 = '[]')))))
        ORDER BY created_at, id`,
     )
     .all([MOST_FILE_NAMES, `$.of[${MOST_FILE_NAMES}]`]);

@@ -97,12 +97,13 @@ function inReports(t: Tx, blobs: Blobs, gone: ReadonlyMap<string, number>): void
     for (const { source, of, talks } of was.items) {
       if (of !== undefined && talks !== undefined && !isGone(talks)) waiting.add(source);
     }
-    const arrivals = was.earlierKeys !== undefined && (was.chats?.since ?? 0) > 0;
+    // The tap's keys only cover files it kept. An unknown mark in another group can be
+    // an earlier conversation or a late arrival, whether the file name is shown or hidden.
+    const byFile: IsGone = (talks) => talks !== 'many' && isGone(talks);
     const items = was.items.map((item) => {
-      // The keys of a partial keep cannot speak for a new file that it left out.
-      const unknown = arrivals && item.reason === 'changed' && item.of?.[MOST_FILE_NAMES] === 'many';
+      const covered = was.earlierKeys === undefined || item.outcome === 'proposed';
       const shared = (item.files ?? 0) > MOST_FILE_NAMES && waiting.has(item.source);
-      return withoutFiles(withoutNames(item, names), isGone, shared || unknown);
+      return withoutFiles(withoutNames(item, names), covered ? isGone : byFile, shared);
     });
     const changed = items.some((item, n) => item !== was.items[n]);
     const allGone = isGone('many');
