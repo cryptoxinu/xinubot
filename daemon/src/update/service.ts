@@ -511,7 +511,17 @@ export class Updates {
       });
     });
   }
+  /** The Mac is about to go down, which would cut a change of the build off in the middle (R-665). */
+  #macStays(t: Tx): void {
+    if (isHeldBy(t, 'restart'))
+      throw new XinuError(
+        'conflict',
+        'the Mac is about to be restarted: do this after it, or say first that it is not restarted',
+        { reason: 'restart' },
+      );
+  }
   #free(t: Tx): void {
+    this.#macStays(t);
     const busy = this.#work !== null || rows.isUnderWay(rows.stateIn(t));
     if (busy || this.files.back() !== null) throw running();
     // Its files and ours would be of two times.
@@ -872,7 +882,8 @@ export class Updates {
   acceptBack(t: Tx, body: Rollback, authority: OwnerSigned): void {
     // In its trial a build may be left at any time. What watches it then lets go.
     const isTrial = this.#trial !== null && !this.#leaves && this.files.back() === null;
-    if (!isTrial) this.#free(t);
+    if (isTrial) this.#macStays(t);
+    else this.#free(t);
     const to = this.#previous(t);
     if (to === null)
       throw new XinuError('not_found', 'there is no build to go back to', { reason: 'no_previous' });

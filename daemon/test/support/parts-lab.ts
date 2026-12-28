@@ -10,8 +10,11 @@ import { says } from '../vault/catch-lab.ts';
 const bot = () => says('Here I am.');
 /** Without these no model is asked: the owner's words are kept, and the run says that nobody can answer it now. */
 const ANSWERS: ReadonlySet<string> = new Set(['models']);
-/** How a part can be away: it fails while it is wired, it fails when it begins, or it is not there at all. */
-export const WAYS = ['unwired', 'broken', 'missing'] as const;
+/**
+ * How a part can be away: it fails while it is wired, it fails after that, when the others have all that it gives them, it
+ * fails when it begins, or it is not there at all.
+ */
+export const WAYS = ['unwired', 'torn', 'broken', 'missing'] as const;
 type Way = (typeof WAYS)[number];
 
 /** The parts of this file of the table: the n-th of `of`, so that each file ends soon. */
@@ -25,12 +28,17 @@ const rowOf = async (d: WholeDaemon, part: string): Promise<HealthComponent | un
 };
 
 /** The same data and the same phone in the next start. */
-async function next(t: TestContext, old: WholeDaemon, o: Partial<Record<Way, string>>): Promise<WholeDaemon> {
+export async function next(
+  t: TestContext,
+  old: WholeDaemon,
+  o: Parameters<typeof wholeDaemon>[2] = {},
+  turns: Parameters<typeof wholeDaemon>[1] = bot,
+): Promise<WholeDaemon> {
   await old.phone.sync();
   await old.stop();
   old.phone.cursor = Number(old.rows('SELECT max(seq) AS n FROM events')[0]?.['n']);
   const memory = HostMemory.from(old.mac.memory.kept());
-  const d = await wholeDaemon(t, bot, {
+  const d = await wholeDaemon(t, turns, {
     again: {
       ...{ root: old.root, secrets: Object.fromEntries(old.mac.secrets) },
       mac: { memory, vault: old.mac.vault },
@@ -66,17 +74,19 @@ async function isAway(d: WholeDaemon, o: { part: string; way: Way; thread: strin
 
 /** One test for each part, which is away in each of the ways, one start after the other, and then is there again. */
 export function table(parts: readonly string[]): void {
-  for (const part of parts)
+  for (const part of parts) {
+    // It is switched off until somebody asks for it.
+    const has = part === 'importer' ? { importer: true as const } : {};
     test(`parts.away: without ${part} the daemon starts, answers and says so, and all is back at the next good start`, async (t) => {
-      let d = await wholeDaemon(t, bot);
+      let d = await wholeDaemon(t, bot, has);
       const thread = await d.thread();
       assert.equal(await d.ask(thread, 'Are you there?'), 'succeeded');
       for (const way of WAYS) {
-        d = await next(t, d, { [way]: part });
+        d = await next(t, d, { ...has, [way]: part });
         await isAway(d, { part, way, thread });
       }
       const kept = messages(d);
-      d = await next(t, d, {});
+      d = await next(t, d, has);
       // Asked for, it begins at once. A clock that jumps would end its ten seconds before it has read a file.
       assert.equal(await d.host.need(part), 'ready', d.lines.slice(-6).join(''));
       assert.deepEqual(d.host.without(), []);
@@ -94,4 +104,5 @@ export function table(parts: readonly string[]): void {
         d.lines.slice(-6).join(''),
       );
     });
+  }
 }

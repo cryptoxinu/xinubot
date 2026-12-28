@@ -9,7 +9,7 @@ import { inheritedTransport } from './helper/transport.ts';
 import { type Host, type ModuleEntry, type Running, start } from './host.ts';
 import { type Logger, createLogger } from './log.ts';
 import { modules, rescueModules } from './modules.ts';
-import { PARTS } from './parts.ts';
+import { partsOf } from './parts.ts';
 import type { Clock } from './ports.ts';
 import { placeRestore } from './restore/place.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
@@ -140,7 +140,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
       modules({ ...shared, dir, toTrash, ...(waits === null ? {} : { waits }), ...o.outside }),
     ),
     // One that waits for the owner's word is without most of them on purpose.
-    ...(waits === null ? { expects: Object.keys(PARTS) } : {}),
+    ...(waits === null ? { expects: partsOf(o.outside ?? {}) } : {}),
     steps: {
       guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);

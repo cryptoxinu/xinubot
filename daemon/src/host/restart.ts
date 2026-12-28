@@ -153,8 +153,9 @@ export class HostRestart {
     const expectedBackAt = timeOf(signed, now);
     if (isHeldBy(t, 'update'))
       throw new XinuError('conflict', 'a new build is being put in place', { reason: 'update' });
-    const before = hostState(t, 'restart');
-    setHostState(t, 'restart', { ...(before ?? {}), expectedBackAt, phase: 'stopping', at: now }, now);
+    const cardId = hostState(t, 'restart')?.cardId;
+    const card = cardId === undefined ? {} : { cardId };
+    setHostState(t, 'restart', { ...card, expectedBackAt, phase: 'stopping', at: now }, now);
     this.#h.port('pauseSwitch').write(t, true, PAUSED_BY_RESTART, expectedBackAt);
     // From here on it is looked at, whatever becomes of the request.
     openOf(t).afterCommit.push(() => this.watch());
@@ -277,6 +278,7 @@ export class HostRestart {
       const prepared = hostState(t, 'restart');
       const from = Math.min(lastUp ?? boot, boot);
       const isPlanned = prepared !== null;
+      if (prepared !== null) setHostState(t, 'restart', { ...prepared, isBack: true }, now);
       t.append({ type: 'host.returned', payload: { from, until: now, isPlanned } });
       const cardId = prepared?.cardId;
       setHostState(
@@ -288,10 +290,13 @@ export class HostRestart {
     });
   }
 
-  /** In the transaction in which the engine puts right what the last process left, so that no run is lost between. */
+  /**
+   * In the transaction in which the engine puts right what the last process left, so that no run is lost between. Only
+   * once the Mac has restarted since that signature: a daemon that starts anew by itself changes nothing, whatever is
+   * still to be told of an earlier return.
+   */
   letGo(t: Tx): void {
-    const back = hostState(t, 'returned');
-    if (back === null || back.isTold || hostState(t, 'restart') === null) return;
+    if (hostState(t, 'restart')?.isBack !== true) return;
     setHostState(t, 'restart', null, this.#h.clock.now());
     this.#h.port('pauseSwitch').write(t, false, PAUSED_BY_RESTART);
   }
