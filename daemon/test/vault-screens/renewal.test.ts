@@ -54,6 +54,13 @@ test('daemon.vault_version_view: two openers see the shared version and only one
   await assert.rejects(other.change('POST', `/vault/items/${id}/choice`, { choice: 'never' }), {
     code: 'not_found',
   });
+  // A snapshot rebuilds the chips of older messages from the version in force.
+  const chips = async (device: ScriptedDevice): Promise<string[]> =>
+    (await device.snapshot()).messages
+      .filter((m) => m.threadId === threadId)
+      .flatMap((m) => (m.chips ?? []).map((c) => c.item));
+  assert.deepEqual(await chips(d.phone), [id]);
+  assert.deepEqual(await chips(other), []);
 });
 
 test('choice.version_events: live and replay keep each choice with its own version', async (t) => {
