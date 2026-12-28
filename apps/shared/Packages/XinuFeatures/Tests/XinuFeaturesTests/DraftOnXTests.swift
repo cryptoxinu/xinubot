@@ -41,6 +41,24 @@ import XinuSync
     #expect(Addressed(.x(target)).to.isEmpty)
   }
 
+  @Test func changedWordsWaitForTheNewPriceBeforeSigning() throws {
+    let plain = "At nine."
+    let link = "At https://garden.org/a"
+    for (before, after) in [(plain, link), (link, plain)] {
+      let body = Samples.onX([before], price: before == link ? 200_000 : nil)
+      var typing = DraftTyping(try draft(body))
+      typing.now.text = after
+      let card = samples.card(body)
+      #expect(typing.actions(card, CardStatus(), catalog: catalog).isEmpty)
+      var saved = try draft(Samples.onX([after], price: after == link ? 200_000 : nil))
+      saved.rev += 1
+      typing.meet(saved)
+      let refreshed = samples.card(.draft(saved))
+      let next = typing.actions(refreshed, CardStatus(), catalog: catalog)
+      #expect(next.contains { $0.id == "send" })
+    }
+  }
+
   /// X lets no program do it: the page opens with a tap and nothing is sent from here.
   @Test func whatOnlyTheOwnerCanDoOpensThere() throws {
     let answer = Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x)

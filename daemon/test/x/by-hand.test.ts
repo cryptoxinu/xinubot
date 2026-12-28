@@ -131,7 +131,14 @@ test('x.hand_off: it is there with an account that nobody has signed in to yet, 
   const asked = x.x.requests.length;
   const args: JsonObject = { what: 'reply', postId: '4242', text: TEXT, account: id };
   const { thread, heard } = await x.talk([calls('hand_off', args)], 'Answer 4242 there.');
-  const given = await x.open(cardIn(x, thread, heard));
+  const initial = cardIn(x, thread, heard);
+  await refused(x.open(initial), 'conflict');
+  assert.deepEqual(holds(x), []);
+  await until('the destination is shown for review', () => x.card(initial).rev > initial.rev);
+  const reviewed = x.card(initial);
+  assert.match(reviewed.x?.says.join(' ') ?? '', /https:\/\/x\.com\/i\/status\/4242/);
+  await refused(x.open(initial), 'conflict');
+  const given = await x.open(reviewed);
   assert.match(given.url ?? '', /in_reply_to=4242/);
   assert.equal(x.x.requests.length, asked);
 });
@@ -188,5 +195,29 @@ test('x.review: a known edit refreshes the hand-off card before another press', 
   const reviewed = x.card(s);
   assert.equal(reviewed.x?.answers?.text, now.text);
   await refused(x.open(s), 'conflict');
+  assert.equal(new URL((await x.open(reviewed)).url ?? '').searchParams.get('in_reply_to'), now.id);
+});
+
+test('x.review: opening a reply with a link by hand carries no posting charge', async (t) => {
+  const x = await xDesk(t);
+  const { s } = await offered(x, 'See https://garden.org/a');
+  assert.equal(s.byHand, 'x');
+  assert.equal(s.x?.priceMicro, undefined);
+  await x.open(s);
+  assert.equal(postings(x.x), 0);
+});
+
+test('x.review: after restart an expired question cannot open an older destination', async (t) => {
+  const x = await xDesk(t);
+  const { s, postId } = await offered(x);
+  const now = x.x.edit(postId, 'What about Sunday?');
+  await x.draft('A new answer.', { answers: now.id });
+  await x.d.phone.snapshot();
+  await x.process();
+  await refused(x.open(s), 'conflict');
+  const reviewed = await onPhone(x.d, s.cardId, 'the destination to check', (c) => c.rev > s.rev);
+  assert.equal(reviewed.target.channel === 'x' && reviewed.target.replyTo?.postId, now.id);
+  assert.equal(reviewed.x?.answers, undefined);
+  assert.ok(reviewed.x?.says.some((line) => line.includes(`https://x.com/i/status/${now.id}`)));
   assert.equal(new URL((await x.open(reviewed)).url ?? '').searchParams.get('in_reply_to'), now.id);
 });

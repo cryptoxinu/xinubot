@@ -77,3 +77,30 @@ test('x.review: balanced parentheses stay inside an address', () => {
   assert.equal(p.links[0]?.text, url);
   assert.equal(p.length, 26);
 });
+
+test('x.review: a comma between two addresses counts once and each address counts separately', () => {
+  const first = 'https://garden.org/a';
+  for (const second of ['https://example.com/b', 'http://example.com/b', 'example.com/b']) {
+    const p = looksOf(`${first},${second}`);
+    assert.deepEqual(p.links, [
+      { text: first, host: 'garden.org' },
+      { text: second, host: 'example.com' },
+    ]);
+    assert.equal(p.length, 47);
+  }
+  const path = 'https://garden.org/rose,red?tags=a,b';
+  assert.deepEqual(looksOf(path).links, [{ text: path, host: 'garden.org' }]);
+});
+
+test('x.review: the edited card and the prepared post show the charge for the same words', async (t) => {
+  const x = await xDesk(t);
+  const s = await x.draft('At nine.');
+  assert.equal(s.x?.priceMicro, undefined);
+  const text = 'At https://garden.org/a';
+  await x.d.phone.answer(s.cardId, { action: 'edit', rev: s.rev, text });
+  const edited = x.card(s);
+  assert.equal(edited.x?.priceMicro, 200_000);
+  await x.prepare(edited);
+  assert.equal(x.card(s).x?.priceMicro, 200_000);
+  assert.deepEqual(x.x.writes(), []);
+});

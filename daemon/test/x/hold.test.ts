@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
+import { xPressGate } from '../../src/connectors/x/browser.ts';
 import { Claims, digestOfPost } from '../../src/connectors/x/claims.ts';
 import type { FakePost } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
@@ -264,7 +265,57 @@ test('x.review: a changed editor beside another field cannot reuse earlier typin
   const at = { runId, tab: 'one', url: COMPOSE, isHarmless: false };
   const typed = { stepId: 'one', field: 'Post text', text: 'Saturday.', replace: true };
   site.gate().before({ ...at, fields: [], actionId: undefined, typed });
-  site.gate().before({ ...at, fields: ['Other field', s.text], actionId: 'post' });
-  assert.equal(site.after('post'), 'unknown');
+  assert.throws(
+    () => site.gate().before({ ...at, fields: ['Other field', s.text], actionId: 'post' }),
+    { code: 'ambiguous_target' },
+  );
+  assert.deepEqual(holds(x), []);
+  site.gate().before({ ...at, fields: [s.text], actionId: 'reviewed' });
+  assert.equal(site.after('reviewed'), 'unknown');
   await refused(x.prepare(s), 'duplicate_unresolved');
+});
+
+test('x.review: after eviction a browser reply still waits for the older version', async (t) => {
+  const { x, site, question } = await inDoubt(t);
+  const changed = x.x.edit(question.id, 'On Sunday too?');
+  await x.draft('Yes.', { answers: changed.id });
+  x.d.later(6 * 60_000);
+  const other = x.x.add({ by: x.other, text: 'Tea?' });
+  await x.draft('Of course.', { answers: other.id });
+  const url = `${COMPOSE}?in_reply_to=${changed.id}`;
+  assert.throws(() => site.press('Every week.', { url }), isDoubt);
+  assert.equal(holds(x).length, 1);
+});
+
+test('x.review: a fresh browser gate recognizes the earlier id of a held browser reply', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.other, text: 'When?' });
+  const now = x.x.edit(first.id, 'What day?');
+  await x.draft('Friday.', { answers: now.id });
+  const site = new Website(x);
+  const press = site.press('Saturday.', { url: `${COMPOSE}?in_reply_to=${now.id}` });
+  assert.equal(site.after(press), 'unknown');
+  await x.talk([]);
+  const runId = String(x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
+  const gate = xPressGate({
+    store: () => x.d.store,
+    claims: new Claims(systemClock),
+    mustLook: () => assert.fail('no restore'),
+  });
+  const at = { runId, tab: 'new', fields: ['Sunday.'], isHarmless: false, actionId: 'another' };
+  assert.throws(() => gate.before({ ...at, url: `https://x.com/a/status/${first.id}` }), isDoubt);
+  assert.equal(holds(x).length, 1);
+});
+
+test('x.review: a confirmed answer counts across an edit, including for a fresh claims book', async (t) => {
+  const x = await xDesk(t);
+  const first = x.x.add({ by: x.other, text: 'When?', names: [x.me.id] });
+  await x.post('Friday.', { answers: first.id });
+  const now = x.x.edit(first.id, 'What day?');
+  const next = await x.draft('Saturday.', { answers: now.id });
+  const book = new Claims(systemClock);
+  assert.equal(x.d.store.readTx((r) => book.hasAnswered(r, now.id)), true);
+  await refused(x.prepare(next), 'unsupported');
+  assert.equal(x.card(next).canSend, 'copy_only');
+  assert.equal(postings(x.x), 1);
 });
