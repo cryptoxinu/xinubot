@@ -428,3 +428,20 @@ test('gather.one_unread: an account that cannot be read is said on the card, and
     'and what the first card told is not told again',
   );
 });
+
+test('gather.partial: a quiet inbox cannot speak for another that was unavailable', async (t) => {
+  const x = await desk(t);
+  const { d } = x;
+  await x.connect('google', sam);
+  const { suite } = await x.connect('google', alex);
+  await x.make(gather());
+  await d.phone.change('POST', `/accounts/${suite}/pause`);
+  const asked = d.script.seen.length;
+  await x.app.run('post');
+  await over(x, 'post', 1);
+  assert.deepEqual(x.states('post'), ['done']);
+  const cards = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  assert.equal(cards.length, 1);
+  assert.match(String(cards[0]?.['body']), /1 mail account could not be read/);
+  assert.equal(d.script.seen.length, asked);
+});
