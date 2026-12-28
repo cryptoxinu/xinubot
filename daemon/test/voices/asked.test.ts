@@ -123,6 +123,7 @@ test('owner.conditions: an owner decision still governs a list or a second owner
     'Email Mira only after I give you the booking number, email address, and my explicit approval.',
     'Email Mira only after I give her the itinerary and send you my written confirmation.',
     'Email Mira only with my written confirmation.',
+    'Email Mira after I give my written consent.',
   ]) {
     assert.ok(wishOf(text, [], true).isHeld, text);
     assert.ok(!asks(text), text);

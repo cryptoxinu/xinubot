@@ -51,9 +51,10 @@ const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly
 // Read the whole condition, excluding references and requests for someone else's approval.
 const GIVING = new RegExp(`${CONDITION}(?:given?|grant(?:ed)?|send|sent) `, 'iu');
 const REFERENCE = /\b(?:booking|reservation) confirmation\b|\bconfirmation (?:pdf|file|document)\b/giu;
-const OTHER = /\bask (?:her|him|them) for (?:their |his |her )?(?:approval|permission|confirmation)\b/giu;
+const OTHER =
+  /\bask (?:her|him|them) for (?:their |his |her )?(?:approval|consent|permission|confirmation)\b/giu;
 const ASSENT =
-  /\b(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
+  /\b(?:ok|okay|approval|confirmation|consent|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)/iu;
 
 function givesApproval(sentence: string): boolean {
   const giving = GIVING.exec(sentence);
