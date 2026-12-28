@@ -12,7 +12,7 @@ import {
 import { nextSun } from './sun.ts';
 import type { HouseRule, Place, Press } from './types.ts';
 import { type Armed, type News, abilityOf, crossed, holds, isSo, isStartedBy } from './when.ts';
-import { isYes } from './types.ts';
+import { WINDOW, isYes } from './types.ts';
 
 const DAY = 86_400_000;
 /** So many days a proposal is tried on. */
@@ -90,9 +90,9 @@ export function replay(rule: HouseRule, past: Past): Replayed {
   /** When it has been so for the time that the rule says. */
   let since: number | null = null;
   const runs: number[] = [];
-  const run = (at: number): void => {
+  const run = (at: number, heard = at): void => {
     if (at < from || at > now) return;
-    const isHome = asksWho ? isSomebodyHome(phonesAt(at)) : null;
+    const isHome = asksWho ? isSomebodyHome(phonesAt(heard)) : null;
     const isFit = onlyIf.every((c) =>
       holds(c, {
         ...{ at, place: past.place, zone: past.zone, isHome },
@@ -116,11 +116,13 @@ export function replay(rule: HouseRule, past: Past): Replayed {
   const points: Point[] = [
     ...(past.times ?? sunTimes(rule, past, from)).map((at) => ({ at, do: () => run(at) })),
     ...past.presence.map((p) => ({
-      at: p.at,
+      at: p.receivedAt,
       do: () => {
-        const means = meansOf(phonesAt(p.at), p.device, p.state);
+        // As on the live route, age the other phones on receipt, but keep the time of the crossing.
+        const means = meansOf(phonesAt(p.receivedAt), p.device, p.state);
         reports.set(p.device, p);
-        if (when !== null && 'presence' in when && means.includes(when.presence)) run(p.at);
+        if (p.receivedAt - p.at > (rule.window ?? WINDOW) * 1000) return;
+        if (when !== null && 'presence' in when && means.includes(when.presence)) run(p.at, p.receivedAt);
       },
     })),
     ...changes.map((c) => ({

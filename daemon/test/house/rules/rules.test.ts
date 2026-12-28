@@ -501,25 +501,30 @@ test('house.rules: full access writes a rule for the home and turns none on, for
   assert.deepEqual([l.lab.stored(slug).enabled, l.acts()], [true, ['act power "on"']]);
 });
 
-for (const days of [30, 38])
-  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence`, async (t) => {
+for (const { days, delay } of [
+  { days: 30, delay: 0 },
+  { days: 38, delay: 0 },
+  // Leave one second before the other phone expires, but report it one second after.
+  { days: 30, delay: 2_000 },
+])
+  test(`house.replay: last_leaves agrees with unseen after ${days} days of silence and a ${delay} ms delay`, async (t) => {
     const l = await lab(t);
     const mine = l.enrolled('Mine');
     const other = l.enrolled('Other');
-    const says = (device: string, state: 'home' | 'away') =>
+    const says = (device: string, state: 'home' | 'away', at = l.b.clock.now()) =>
       l.b.route(
         'POST /house/presence',
-        { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+        { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at } },
         { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
       );
     await l.tells(HALL, 'power', 'on', 'switch');
     await says(mine, 'away');
-    l.b.clock.set(days * DAY);
+    l.b.clock.set(days * DAY - MINUTE);
     await says(other, 'home');
     const rule: HouseRule = { when: { presence: 'last_leaves' }, do: [power(READING, 'off')] };
     const slug = await l.on('Leaving', rule);
-    l.b.clock.set(MINUTE);
-    await says(other, 'away');
+    l.b.clock.set(MINUTE + 1_000);
+    await says(other, 'away', l.b.clock.now() - delay);
     await l.passes(5_000, 500);
     assert.deepEqual(l.acts(), []);
     assert.deepEqual(
