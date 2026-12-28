@@ -19,15 +19,19 @@ const stringsIn = (v: Json): string[] =>
       ? []
       : Object.entries(v).flatMap(([k, x]) => (Array.isArray(v) ? stringsIn(x) : [k, ...stringsIn(x)]));
 
+/** A mail address, a name on a service, or as many figures as a phone, a card, an account or a full date has. */
+const REACHES =
+  /[^\s@]+@[^\s@]+\.\p{L}{2,}|(?<![\p{L}\p{N}@])@[\p{L}\p{N}_.-]{2,}|\p{N}(?:[\s()./-]?\p{N}){6,}/u;
+
 /**
- * Whether a file that is to leave holds something of the owner: a value of the vault or the mark that stands for one, or
- * what a row of memory says, in force or not. It names the kind alone, for the answer goes to a bot.
+ * Whether a file that is to leave holds something of the owner: a value of the vault or the mark that stands for one, what
+ * a row of memory says, in force or not, or how somebody is reached. It names the kind alone, for the answer goes to a bot.
  */
 export function personalIn(
   r: Reader,
   o: { redactor: Pick<Redactor, 'redactJson'>; space: string },
   file: Json,
-): 'secret' | 'memory' | null {
+): 'secret' | 'memory' | 'address' | null {
   const texts = stringsIn(file);
   if (texts.some((x) => x.search(STAND_INS) >= 0)) return 'secret';
   if (o.redactor.redactJson(file, 'provider', { thread: null }).hits.length > 0) return 'secret';
@@ -37,8 +41,14 @@ export function personalIn(
     .flatMap((x) => [String(x['value']), String(x['subject'])])
     .filter((x) => x !== 'owner' && wordsOnly(x).length >= LEAST_CHARS);
   const all = texts.map((x) => x.toLowerCase()).join('\n');
-  return said.some((x) => holds(all, x.toLowerCase())) ? 'memory' : null;
+  if (said.some((x) => holds(all, x.toLowerCase()))) return 'memory';
+  return texts.some((x) => REACHES.test(x)) ? 'address' : null;
 }
+const WHY = {
+  secret: 'something of the vault',
+  memory: 'something that the owner said of themselves',
+  address: 'an address, an account or a long number',
+} as const;
 
 interface From {
   redactor: Pick<Redactor, 'redactJson'>;
@@ -48,13 +58,13 @@ interface From {
 /** A task as it may travel. It throws when even its steps hold something of the owner: a file with a hole is no task. */
 export function taskToShare(r: Reader, task: TaskJson, o: From): PlainTask {
   const plain = plainTask(task, { at: o.at });
-  const why = personalIn(r, o, plain.task as unknown as Json);
+  // Its id and its day are made by code, and hold as many figures as an account has.
+  const words = Object.entries(plain.task).filter(([field]) => field !== 'id' && field !== 'taughtAt');
+  const why = personalIn(r, o, Object.fromEntries(words) as unknown as Json);
   if (why !== null)
     throw new XinuError(
       'policy_blocked',
-      why === 'secret'
-        ? 'this task holds something of the vault in its steps, so it does not leave'
-        : 'this task holds something in its steps that the owner said of themselves, so it does not leave. Change that step first',
+      `this task holds ${WHY[why]} in its name or its steps, so it does not leave. Change that first`,
       { reason: why },
     );
   return plain;
