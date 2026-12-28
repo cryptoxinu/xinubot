@@ -48,6 +48,9 @@ enum HouseWords {
     if let play = part.sound["play"]?.word {
       return others.map { music(part, play, $0) } ?? [capital(play)]
     }
+    if part.isSpeaker, let volume = part.volume {
+      return ["Volume \(Percent.words(volume))"] + (part.sound["muted"]?.isTrue == true ? ["muted"] : [])
+    }
     if let vacuum = part.told(.vacuum)?.word { return [capital(vacuum)] }
     return readings(part)
   }
