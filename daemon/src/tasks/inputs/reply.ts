@@ -66,13 +66,17 @@ function partsOf(answer: string, inputs: TaskInput[]): string[] {
     }
     if (m.index < through) continue;
     if (subject !== undefined && /^[?？]/u.test(m[0])) cuts.length = subject;
-    const previous = spans[index - 1];
-    const next = spans[index];
-    const newAnswer = next?.start === m.index || next?.start === m.index + m[0].length;
-    if (!m[0].startsWith(',') || newAnswer) {
-      subject = undefined;
-    } else if (previous && previous.kind !== 'stop') {
-      subject ??= cuts.length;
+    const stop = spans[index]?.start === m.index;
+    const next = spans[stop ? index + 1 : index];
+    const atStart = next?.start === m.index + m[0].length;
+    if (m[0].startsWith(',') && !stop && !atStart) {
+      const previous = spans[index - 1];
+      if (previous && previous.kind !== 'stop') subject ??= cuts.length;
+    } else {
+      // Keep conjunctions as cuts for statements, but let a question span "taxes and fees"
+      // or "2 nights and 3 meals". A new field always ends the preceding question's scope.
+      const conjunction = /^\s+(?:and|und)\s+$/iu.test(m[0]);
+      if (!conjunction || (atStart && next.kind === 'label')) subject = undefined;
     }
     cuts.push(m);
   }

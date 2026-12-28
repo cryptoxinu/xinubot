@@ -97,9 +97,10 @@ const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L}
 /** A part of a time, a range, a share or a name is no number by itself. */
 const isPart = (words: string, n: Pick<Amount, 'start' | 'end'>): boolean =>
   /[\p{L}\p{N}:/–-]$/u.test(words.slice(0, n.start)) || /^(?:[\p{L}:%]| %|[/–-]\d)/u.test(words.slice(n.end));
-// Commas can set off the qualifier in "or, if necessary, 2". A field separator still ends the link.
+// Commas can set off the qualifier in "or, if it's cheaper, 2". Keep punctuation inside
+// words, but stop at field separators and independent answers.
 const LINK =
-  /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?:,? (?!(?:and|und)\b)[\p{L}\p{M}]+)*,? $/iu;
+  /^(?:[ -](\p{L}+(?: \p{L}+)?))? ?,? ?\b(or|nor|oder|instead of|rather than|statt)(?:,? (?!(?:and|und)\b)[\p{L}\p{M}]+(?:['’‐‑-][\p{L}\p{M}]+)*)*,? $/iu;
 const COMMA = /^\s*,\s*$/u;
 
 /** Join the numbers before deciding what they count. A currency, bound or noun may be said only once. */
