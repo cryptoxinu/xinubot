@@ -789,3 +789,20 @@ test('chats.branches: the tap remembers both an unresolved branch and an older o
   assert.equal(history(x).length, 2);
   assert.ok(chatOf(x, 'Tomorrow.'));
 });
+
+test('chats.branches: a retained ending before a restored blank cannot resolve the continuation', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(sibling) });
+  await bringAgain(x, { root });
+  const kept = history(x);
+  const removed = ordinal(x, 2);
+  await replay(x, 'och_01JZ0000000000000000000002', [removed], '2-2');
+  writeFileSync(join(root, path), file([...sibling, 'And tomorrow?']));
+  await bringAgain(x, { root });
+  const after = history(x);
+  writeFileSync(join(root, path), file(full));
+  await bringAgain(x, { root });
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Which pier?'"), 0);
+  assert.deepEqual(after, kept);
+  assert.equal(chatOf(x, 'North pier.'), removed);
+});
