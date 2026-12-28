@@ -4,6 +4,7 @@ import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { sourceRef } from '../connections/registry.ts';
+import { isLooked } from '../connectors/x/looked.ts';
 import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -570,6 +571,7 @@ export class Pipeline {
       d.state === 'open' && d.context.stale === true && d.context.untouched;
     const now = store().readTx((r) => {
       const d = drafts.read(r, id);
+      if (!isDue(d) || refreshPaused(r, d)) return null;
       const account = accountOf(r, d.accountId);
       return {
         d,
@@ -578,8 +580,8 @@ export class Pipeline {
         resolved: placing.voiceFor(r, d, d.context.recipients),
       };
     });
+    if (now === null) return;
     const { d, account, resolved, labels } = now;
-    if (!isDue(d)) return;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
     const excerpt =
@@ -638,10 +640,13 @@ export class Pipeline {
   /** Reads the thread of a draft again, for the flags on its card (R-109). `whole`: also where it goes. */
   async look(id: string, whole = false): Promise<void> {
     const { store, drafts } = this.#p;
-    const { d, account } = store().readTx((r) => {
-      const found = drafts.read(r, id);
-      return { d: found, account: accountOf(r, found.accountId) };
+    const now = store().readTx((r) => {
+      const d = drafts.read(r, id);
+      if (refreshPaused(r, d)) return null;
+      return { d, account: accountOf(r, d.accountId) };
     });
+    if (now === null) return;
+    const { d, account } = now;
     const { thread, recipients, subject } = d.context;
     const replyOnX = d.channel === 'x' && thread !== undefined && thread['as'] !== 'correction';
     const failed =
@@ -684,6 +689,10 @@ export class Pipeline {
     });
   }
 }
+
+/** Both the card refresh and a later rewrite can pay X to read the thread. */
+const refreshPaused = (r: Reader, d: Draft): boolean =>
+  d.channel === 'x' && d.context.thread !== undefined && !isLooked(r, d.accountId);
 
 /** Under which a reading for a draft counts that its run has not asked for. */
 const forStep = (d: Draft): { runId: string; stepId: string } => ({ runId: d.runId, stepId: d.id });
