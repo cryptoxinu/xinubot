@@ -150,14 +150,14 @@ both('mail.change_unknown: a broken answer is looked up, and nothing is done twi
   const c = await x.alone('archive', { ref: refOf(id, done) });
   assert.notEqual(c.isError, true, textOf(c));
   assert.deepEqual([done.folder, tries()], ['archive', 1]);
-  // It broke before that.
+  // The service broke before saying what it did. The inbox can still be showing yesterday’s mail.
   x.mails.refuse({ status: 503, body: '' }, { when: at });
   assert.equal((await x.alone('archive', { ref: refOf(id, never) })).isError, true);
   // It said no.
   x.mails.refuse({ status: 400, body: '{}' }, { when: at });
   assert.equal((await x.alone('archive', { ref: refOf(id, refused) })).isError, true);
   assert.deepEqual([never.folder, refused.folder, tries()], ['inbox', 'inbox', 3]);
-  assert.deepEqual(states(x), ['archive confirmed', 'archive failed', 'archive failed']);
+  assert.deepEqual(states(x), ['archive confirmed', 'archive unconfirmed', 'archive failed']);
 });
 
 both(

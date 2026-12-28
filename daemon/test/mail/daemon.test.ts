@@ -135,36 +135,46 @@ for (const p of ['google', 'microsoft'] as const)
 
 for (const p of ['google', 'microsoft'] as const)
   for (const op of ['label', 'archive'] as const)
-    test(`daemon.mail_taken: a delayed ${op} is looked for until it appears: ${p}`, async (t) => {
-      const x = await played(t);
-      const { d, mails, next } = x;
-      const box = mails.box(sam);
-      box.put({ labels: ['Later'] });
-      const m = box.put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
-      const { mail: account } = await x.connect(p, sam);
-      await signIn(d, x.auth[p], sam, account, { use: 'read_write' });
-      const ref = { account, threadId: m.thread, messageId: m.id };
-      // The service takes the change but does not carry it out until after the first looks.
-      mails.before = (one) => {
-        if (one.method !== 'GET') mails.refuse({ status: op === 'label' ? 202 : 200, body: '' });
-        return Promise.resolve();
-      };
-      next.push(
-        () => mail(op, op === 'label' ? { ref, add: ['Later'] } : { ref }),
-        () => says('I cannot confirm the change.'),
-      );
-      const run = await d.ask(await d.thread(), 'Put the offer away for later.');
-      const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
-      assert.deepEqual(state(), [['unconfirmed', null]]);
-      assert.equal(run, 'outcome_unknown');
-      assert.deepEqual([m.labels, m.folder], [[], 'inbox']);
-      if (op === 'label') m.labels = ['Later'];
-      else m.folder = 'archive';
-      await d.waited(61_000);
-      await until('the next look finds it', () => state()[0]?.[0] === 'confirmed');
-      assert.deepEqual(state(), [['confirmed', 'read_back']]);
-      assert.equal(mails.writes().length, 1);
-    });
+    for (const reply of ['accepted', 'interrupted', ...(p === 'microsoft' && op === 'archive' ? ['same id'] : [])])
+      test(`daemon.mail_taken: a delayed ${op} is looked for until it appears: ${p} ${reply}`, async (t) => {
+        const x = await played(t);
+        const { d, mails, next } = x;
+        const box = mails.box(sam);
+        box.put({ labels: ['Later'] });
+        const m = box.put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+        const { mail: account } = await x.connect(p, sam);
+        await signIn(d, x.auth[p], sam, account, { use: 'read_write' });
+        const ref = { account, threadId: m.thread, messageId: m.id };
+        // The service takes the change but does not carry it out until after the first looks.
+        mails.before = (one) => {
+          if (one.method === 'GET') return Promise.resolve();
+          if (reply === 'interrupted') mails.refuse({ status: 200, stall: 'cut', body: ' '.repeat(100) });
+          else if (reply === 'same id')
+            mails.refuse({ status: 200, body: JSON.stringify({ id: m.id, parentFolderId: 'AAfolder-inbox=' }) });
+          else mails.refuse({ status: op === 'label' ? 202 : 200, body: '' });
+          return Promise.resolve();
+        };
+        next.push(
+          () => mail(op, op === 'label' ? { ref, add: ['Later'] } : { ref }),
+          () => says('I cannot confirm the change.'),
+        );
+        const run = await d.ask(await d.thread(), 'Put the offer away for later.');
+        const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
+        assert.deepEqual(state(), [['unconfirmed', null]]);
+        assert.equal(run, 'outcome_unknown');
+        assert.deepEqual([m.labels, m.folder], [[], 'inbox']);
+        if (reply === 'same id') {
+          m.folder = 'bin';
+          const [row] = d.rows('SELECT id FROM actions');
+          assert.equal((await d.host.port('effects').reconcile(String(row?.['id']))).state, 'unconfirmed');
+        }
+        if (op === 'label') m.labels = ['Later'];
+        else m.folder = 'archive';
+        await d.waited(61_000);
+        await until('the next look finds it', () => state()[0]?.[0] === 'confirmed');
+        assert.deepEqual(state(), [['confirmed', 'read_back']]);
+        assert.equal(mails.writes().length, 1);
+      });
 
 test('mail.account_rung: a search that names the mail account is sent to its tool, or nowhere', async (t) => {
   const x = await played(t);
@@ -248,4 +258,31 @@ test('mail.remove_offers_purge: a removal ends the access, what was read stays, 
   assert.deepEqual(held(), []);
   assert.deepEqual(files(), []);
   assert.deepEqual(mails.writes(), []);
+});
+
+test('daemon.mail_destination: undo waits for the inbox even when Graph echoes the immutable id', async (t) => {
+  const x = await played(t);
+  const { d, mails, next } = x;
+  const m = mails.box(sam).put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+  const { mail: account } = await x.connect('microsoft', sam);
+  await signIn(d, x.auth.microsoft, sam, account, { use: 'read_write' });
+  const ref = { account, threadId: m.thread, messageId: m.id };
+  next.push(
+    () => mail('search', { query: { subject: 'offer' } }),
+    () => mail('archive', { ref }),
+    () => says('Archived.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'Find and archive the offer.'), 'succeeded', heard(x));
+  const notices = () =>
+    d.rows("SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND body LIKE '%mail_%'");
+  const [card] = notices();
+  assert.ok(card);
+  assert.equal(m.folder, 'archive');
+  mails.refuse({ status: 200, body: JSON.stringify({ id: m.id }) }, { when: /\/move$/ });
+  await d.phone.change('POST', `/cards/${String(card['id'])}/answer`, { answer: { action: 'undo' } });
+  await until('undo has an answer', () => notices().some((c) => c['id'] !== card['id']));
+  const [answer] = notices();
+  assert.match(String(answer?.['body']), /could not be put back/);
+  assert.equal(m.folder, 'archive');
+  assert.equal(mails.writes().length, 2);
 });
