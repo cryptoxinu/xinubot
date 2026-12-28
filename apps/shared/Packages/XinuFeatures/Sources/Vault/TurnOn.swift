@@ -122,8 +122,8 @@ struct TurnOnView: View {
   /// All that is signed again: each bot and each place by name (VK-7).
   static func line(_ item: VaultItem, _ name: (Slug) -> String) -> String {
     guard let signed = item.lastSigned else {
-      return
-        "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again."
+      return "Your previous permissions couldn’t be recovered. "
+        + "Go back to the Vault list and open this item to set up “Always” again."
     }
     let bots = signed.everyBot ? ["Every bot, later ones too"] : signed.bots.map(name)
     let places = signed.places.map(VaultWords.name)

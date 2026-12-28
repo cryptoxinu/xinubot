@@ -191,8 +191,8 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     card.lastSigned = nil
     #expect(
       TurnOnView.line(card, \.capitalized)
-        == "Your previous permissions couldn’t be recovered. Open this item to set up “Always” again."
-    )
+        == "Your previous permissions couldn’t be recovered. "
+        + "Go back to the Vault list and open this item to set up “Always” again.")
   }
 
   @Test func aRefreshCannotChangeWhichItemsAreTurnedOn() throws {
