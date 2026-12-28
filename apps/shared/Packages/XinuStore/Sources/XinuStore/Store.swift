@@ -286,6 +286,14 @@ public final class Store: Sendable {
           INSERT INTO vault_state (id) VALUES (1);
           """)
     }
+    migrator.registerMigration("thread action events") { db in
+      // A page asks for the latest acts even in a talk with no acts and thousands of messages.
+      try db.execute(
+        sql: """
+          CREATE INDEX events_actions ON events (thread_id, seq)
+          WHERE type = 'action.state' AND json IS NOT NULL
+          """)
+    }
     return migrator
   }
 }
