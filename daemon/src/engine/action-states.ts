@@ -9,7 +9,14 @@ import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import { type Action, type ActionStates, EffectNotApplied, type Gen, type Receipt, openEnd } from './types.ts';
+import {
+  type Action,
+  type ActionStates,
+  EffectNotApplied,
+  type Gen,
+  type Receipt,
+  openEnd,
+} from './types.ts';
 
 /** Superseded with one of these, the same content is asked for again, or the run is over: it has nothing to read. */
 const UNTOLD = new Set(['stricter', 'duplicate_unresolved', 'run_ended']);

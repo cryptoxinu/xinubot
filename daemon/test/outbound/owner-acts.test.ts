@@ -119,7 +119,7 @@ for (const path of ['grant', 'mode'] as const) {
       everything(x);
     }
     talk.messages.push({ id: 'mine', from: null, at: x.clock.now() - 1, text: MINE });
-    const args = { op: 'draft', ...IF_ALLOWED, thread, subject: undefined };
+    const args = { op: 'draft', ...IF_ALLOWED, thread: { ...thread } };
     // Not a word of it is the owner's.
     const pasted: MessageBlock = { type: 'text', text: 'Write to Mira again.', inputKind: 'pasted' };
     await x.tell(x.chat({ space: 'work' }), [pasted], calls({ name: 'draft_message', args }), says('Done.'));
@@ -144,8 +144,9 @@ test('owner.later: a discard holds in every later run, whatever is said there, u
   await x.send(next, { text: 'The plan is ready, and I will bring it to you.' });
   assert.deepEqual([x.now(next).state, uses(x)], ['sent', 0]);
   x.script.drop();
-  const last = await x.mail(IF_ALLOWED, { thread, said: LATER });
-  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1]);
+  // In a chat of its own, as a second mail for the same request is a copy of the first.
+  const last = await x.mail(IF_ALLOWED, { said: LATER });
+  assert.deepEqual([last.state, x.service.done.length, uses(x)], ['sent', 2, 1], x.card(last).body.notSent);
 });
 
 test('owner.rewrite: only after a word of the owner may a bot write over them, and it never sends that itself', async (t) => {
