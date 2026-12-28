@@ -158,8 +158,7 @@ export async function doWork(
   const asked = await confirmed(p, s, a, keys, signal);
   if (asked === null || asked.unknown === true) return { is: 'unknown' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
-  const later = asked.later === undefined ? {} : { later: asked.later };
-  if (asked.isGone) return { is: 'gone', ...later };
+  if (asked.isGone) return { is: 'gone', later: asked.later ?? [] };
   const kept: ConfirmedEvent[] = [];
   for (const source of sources) {
     const { key, eventBlob } = source;
@@ -182,7 +181,15 @@ export async function doWork(
   if (checked === null) return { is: 'held' };
   const { still, state, together } = checked;
   if (!together || still.unknown === true) return { is: 'unknown' };
-  if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
+  const later = [...(asked.later ?? []), ...(still.later ?? [])];
+  if (later.length === keys.length || (prior !== undefined && later.length > 0)) return { is: 'unknown' };
+  if (still.isGone && !asked.events?.length) return { is: 'gone', later };
+  // Keyed inputs must survive both checks. Each replacement brings only the keys it stands for.
+  // A booking retry has its own key, separate from those it confirmed.
+  const worked = new Set([...still.keys, ...(asked.eventKeys ?? []), ...(still.eventKeys ?? [])]);
+  const now = prior === undefined ? all.filter(({ key }) => worked.has(key)) : all;
+  const [first] = now;
+  if (first === undefined) return { is: 'gone', later };
   signal.throwIfAborted();
   const live = kept.filter(({ source }) => still.keys.includes(source.key));
   const events = live.some((k) => k.before !== undefined)
@@ -196,14 +203,8 @@ export async function doWork(
     events,
     ...(prior === undefined ? {} : { retryOf: prior }),
   };
-  // A replacement event without a key stands for the inputs to that check. A booking retry
-  // has its own key, separate from those it confirmed.
-  const confirmedKeys = still.events?.length ? asked.keys : still.keys;
-  const now = all.filter(({ key }) =>
-    prior !== undefined || asked.events?.length ? !asked.later?.includes(key) : confirmedKeys.includes(key),
-  );
-  const batch = { ...later, worked: now.map((x) => x.key) };
-  const forJob: JobInput = { ...input, missed: now.length - 1, key: (now[0] ?? o).key };
+  const batch = { later, worked: now.map((x) => x.key) };
+  const forJob: JobInput = { ...input, missed: now.length - 1, key: first.key };
   let found: Extract<Answer, { is: 'gate' | 'job' }>;
   try {
     found = await answerOf(p, s, a, { input, forJob }, signal);

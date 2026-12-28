@@ -144,6 +144,13 @@ const laterOf = (all: readonly (readonly [FiredMember, StillTrue])[]): Pick<Stil
 const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTrue => ({
   keys: all.flatMap(([f, now]) => now.keys.map((k) => `${f.prefix}${k}`)),
   events: all.flatMap(([, now]) => now.events ?? []),
+  // A replacement stands for this member alone. Keys passed on as they are still need the start check.
+  eventKeys: all.flatMap(([f, now]) => {
+    if (!now.events?.length) return [];
+    return f.own
+      .filter((k) => !now.keys.includes(k) && !now.later?.includes(k) && (now.eventKeys?.includes(k) ?? true))
+      .map((k) => `${f.prefix}${k}`);
+  }),
   labels: all
     .flatMap(([{ name, w }, { labels }]) =>
       name === null || labels === undefined ? [] : [labelsFrom(name, w, labels)],
@@ -276,7 +283,8 @@ export function watchedParts(o: {
             onGone?.(f.prefix + key);
           };
           try {
-            return [f, (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own }];
+            const now = (await source?.confirm?.(w, own, signal, lost)) ?? { keys: own };
+            return [gone.size === 0 ? f : { ...f, own: own.filter((key) => !gone.has(key)) }, now];
           } catch (e) {
             // A member that does not answer keeps no other from its work.
             errors.push(e);

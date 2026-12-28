@@ -212,6 +212,30 @@ for (const retired of ['excluded', 'replacement']) {
   });
 }
 
+test('confirmation.events: a start replacement leaves deferred keys for their own check', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'message:slack': feed });
+  const { b } = lab;
+  await lab.make(watches('waiting', bySlack));
+  feed.holds = () => ({ keys: [], events: [{ latest: true }], eventKeys: ['live'], later: ['waiting'] });
+  lab.scripts.answer = () => {
+    b.tx((tx) => retireQueued(tx, 'message:slack', ACCOUNTS.slack, (k) => k === 'gone', b.clock.now()));
+    feed.holds = (keys) => ({ keys });
+    lab.scripts.answer = () => ({ result: 'nothing' });
+    return { result: 'nothing', state: 'finished' };
+  };
+  for (const key of ['gone', 'live', 'waiting']) feed.add(key);
+  await lab.tell('message:slack');
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => [j.input.events, j.input.state]),
+    [
+      [[{ latest: true }], null],
+      [[{ key: 'waiting' }], 'finished'],
+    ],
+  );
+  assert.partialDeepStrictEqual(lab.scripts.seen[0]?.input, { key: 'live', missed: 0 });
+});
+
 test('confirmation.retire: losing a live input invalidates the result before deferred work runs', async (t) => {
   const feed = new Feed();
   const lab = await triggersLab(t, { 'message:slack': feed });
