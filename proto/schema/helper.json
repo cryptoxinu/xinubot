@@ -2262,12 +2262,7 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": {
-          "type": "string",
-          "pattern": "^[0-9a-f-]{36}$",
-          "maxLength": 36,
-          "examples": ["00000000-0000-4000-8000-000000000001"]
-        },
+        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
         "most": { "type": "integer", "minimum": 1 }
       }
     },

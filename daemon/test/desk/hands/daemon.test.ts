@@ -2,16 +2,18 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
+import type { Json } from '@xinu/proto';
 import { HANDS_MANIFEST, PRESENT } from '../../../src/access/rows.ts';
 import { MAC_HANDS } from '../../../src/desk/hands-open.ts';
 import { macModule } from '../../../src/desk/module.ts';
 import { macId } from '../../../src/desk/source.ts';
 import { finds, says, uses } from '../../kept/talk.ts';
 import { Line } from '../../support/computer-line.ts';
-import { FakeGuest, thing } from '../../support/fake-guest.ts';
+import { FakeGuest, jpeg, thing } from '../../support/fake-guest.ts';
 import { FakeProxy } from '../../support/fake-mac.ts';
 import { until } from '../../support/scripted-client.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
+import { typed } from '../../support/temp-store.ts';
 import { fakeTool, words } from '../../support/tool-start.ts';
 import { VmHost, allowed } from '../../support/vm-host.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -259,6 +261,38 @@ test('hands.files: a file goes from the workspace into the Mac and another one c
   const place = d.host.port('pathGuard').resolve(path, runId as string);
   assert.deepEqual([place.zone, existsSync(join(place.real))], ['workspace', true]);
   assert.equal(d.host.port('computers').get(MAC).info()?.work, undefined, 'it is free again');
+});
+
+test('hands.point: the owner points at a thing on the screen and says "press this", and the bot finds which one it is', async (t) => {
+  const { x: left, y: top } = { x: 140 / 1440, y: 410 / 900 };
+  const x = await lab(t, [
+    (seen) => {
+      const at = /\{\\*"x\\*":(\d+),\\*"y\\*":(\d+)\}/.exec(said(seen)) ?? assert.fail('no place was told');
+      return mac('see', { at: { x: Number(at[1]), y: Number(at[2]) } });
+    },
+    (seen) => {
+      const [, ref] =
+        /\[(\d+\.\d+)\][^\n]*<- the place/.exec(said(seen)) ?? assert.fail('nothing lies there');
+      return mac('act', { step: 'click', ref });
+    },
+    () => says('Pressed.'),
+  ]);
+  const { d, guest } = x;
+  guest.front.things = ['First', 'Second', 'Third'].map((l, i) => thing('button', l, { y: 200 + i * 100 }));
+  const bytes = Buffer.from(jpeg('the screen'), 'base64');
+  const { body } = await d.phone.raw('POST', '/blobs', new Uint8Array(bytes), {
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  const file = {
+    ...{ type: 'attachment', blob: (body as { sha256: string }).sha256, name: 'Screen.jpg' },
+    ...{ mediaType: 'image/jpeg', size: bytes.length, inputKind: 'attached' },
+    point: { x: left, y: top, computer: MAC },
+  };
+  const blocks = [...typed('Press this.'), file] as unknown as Json;
+  const { runId } = await d.phone.change('POST', `/threads/${await d.thread()}/messages`, { blocks });
+  await reachesDesktop(x);
+  assert.equal(await d.settled(runId as string), 'done', d.lines.slice(-10).join(''));
+  assert.deepEqual(guest.steps, ['click Third']);
 });
 
 test('hands.off: a build that ships offers no bot the tool, and Permissions says nothing of it', async (t) => {
