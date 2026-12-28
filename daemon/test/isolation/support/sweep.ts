@@ -203,7 +203,11 @@ const SIGNED: Record<Own, JsonObject> = {
   },
   answering: {
     sheet: {
-      ...{ service: { accountId: 'acc_1', generation: 1 }, name: 'Robin Lark', greeting: 'Hi, this is Robin.' },
+      ...{
+        service: { accountId: 'acc_1', generation: 1 },
+        name: 'Robin Lark',
+        greeting: 'Hi, this is Robin.',
+      },
       callback: { number: '+13125550167', provedAt: 0 },
       ...{ mostSeconds: 300, mostMicro: 1, monthMicro: 1 },
     },

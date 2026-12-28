@@ -209,7 +209,8 @@ public final class Workspace {
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
-      notifier: platform.notifier, live: live, news: news, house: house, calls: calls, uploads: uploads,
+      notifier: platform.notifier, live: live, news: news, house: house, calls: calls,
+      uploads: uploads,
       whereabouts: platform.whereabouts, notes: platform.notes, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)

@@ -151,7 +151,8 @@
           at: now().millis,
           payload: .callNow(
             CallNow(
-              callId: call, before: before, rev: line.rev, lines: [line], over: over ? true : nil))))
+              callId: call, before: before, rev: line.rev, lines: [line], over: over ? true : nil)))
+      )
     }
 
     /// One piece of the sound, to every app that listens.
