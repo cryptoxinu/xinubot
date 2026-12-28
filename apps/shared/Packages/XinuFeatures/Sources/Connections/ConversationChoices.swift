@@ -188,9 +188,10 @@ extension ConversationChoices.Place {
 }
 
 extension ConnectionWords {
-  static func conversations(_ s: String) -> String { "Conversations in \(s)" }
+  /// Short, so that no word of it breaks at the largest type.
+  static func conversations(_ s: String) -> String { "Your bots in \(s)" }
   static let whatConversations =
-    "Your bots read these unless you close them. They post only where you let them."
+    "They read every conversation unless you close it, and post only where you let them."
   static let conversationsCount = "What you change here counts once you have signed it."
   static let noConversations = "You are in no conversation there yet."
   static let noSuchConversation = "No conversation has this name."

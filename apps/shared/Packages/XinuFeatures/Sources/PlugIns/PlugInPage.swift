@@ -160,7 +160,7 @@ struct PlugInView: View {
   let remove: () -> Void
 
   var body: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
       VStack(spacing: Space.card) {
         VaultFace(service: one.name)
         HeroWords(
@@ -169,10 +169,11 @@ struct PlugInView: View {
         Text(verbatim: PlugInWords.state(one)).font(Letters.second).foregroundStyle(Tint.text2)
           .accessibilityIdentifier("plug_in.state")
         Text(MarkedText.attributed(PlugInWords.cameFrom(one.source, one.git))).exactly()
-          .font(Letters.second).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+          .font(Letters.second).foregroundStyle(Tint.text2)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("plug_in.from")
       }
+      .multilineTextAlignment(.center)
       .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
       if let off = one.off { note(PlugInWords.off(off, one.source), id: "plug_in.off") }
       if let update = one.update { PlugInUpdateView(update: update, now: one) }
