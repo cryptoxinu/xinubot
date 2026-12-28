@@ -148,14 +148,15 @@ const isKnownSince = ({ receipt }: Action, ran: Outcome): boolean =>
   (isUnseen(ran.receipt) || openEnd(ran.receipt) !== null);
 
 const inPart = (of: string): string => {
-  const limit = of === '' ? '' : `. This was a comparison${of}`;
+  const limit = of === '' ? '' : `. That is the result of a comparison of ${of}`;
   return `only a part of it is there: the rest was not done, or somebody has changed it since${limit}. Read it again, and tell the owner what is missing`;
 };
+const qualified = (done: string, of: string): string => (of === '' ? done : `${done}, of ${of}`);
 /** What alone was looked at, where that was not all of it. */
 const LOOKED_AT: Readonly<Record<string, string | undefined>> = {
-  text: ', of its text alone',
-  cells: ', of its cells alone',
-  own: ', of its own places alone: nobody can say whether something beside them was changed',
+  text: 'its text alone',
+  cells: 'its cells alone',
+  own: 'its own places alone: nobody can say whether something beside them was changed',
 };
 function partSeen({ receipt }: Action): string {
   const of = receipt?.ref['compared'];
@@ -174,7 +175,8 @@ function withStrayed(a: Action, out: Outcome): Outcome {
 const seenSince = (a: Action, ran: Outcome): Outcome => {
   const of = partSeen(a);
   const isIn = a.target['online'] === true || of !== '';
-  const how = a.receipt?.ref['part'] === true ? inPart(of) : `${isIn ? 'it is there' : 'it was done'}${of}`;
+  const done = isIn ? 'it is there' : 'it was done';
+  const how = a.receipt?.ref['part'] === true ? inPart(of) : qualified(done, of);
   const text = `it was looked up since: ${how}`;
   return withStrayed(a, { ...ran, content: [...ran.content, { type: 'text', text }] });
 };
@@ -326,10 +328,9 @@ function outcomeOf(a: Action): Outcome {
       if (end !== null) return { ...said(OPEN[end]), isError: false };
       if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
-      const done =
-        ref?.part === true
-          ? inPart(partSeen(a))
-          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${partSeen(a)}`;
+      const of = partSeen(a);
+      const level = a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`;
+      const done = ref?.part === true ? inPart(of) : qualified(`done${level}`, of);
       return withStrayed(a, { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false });
     }
     case 'refused':

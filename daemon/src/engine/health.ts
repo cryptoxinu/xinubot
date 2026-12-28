@@ -1,4 +1,4 @@
-import type { JsonObject, NoticeAction, NoticeCard, VaultChip } from '@xinu/proto';
+import type { NoticeAction, NoticeCard, VaultChip } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
@@ -195,7 +195,10 @@ function foundIn(a: Action): { how: keyof typeof FOUND; text: string } {
   const lines = [FOUND[how], 'Xinu Bot was not sure at first and has looked it up.'];
   if (how === 'none') lines.push('It does not do it again by itself.');
   else {
-    if (how === 'part') lines.push('It does not do the rest by itself, so look at it before you go on.');
+    if (how === 'part') {
+      lines.push('It does not do the rest by itself.');
+      if (of === 'own') lines.push('It compared its own places alone.');
+    }
     if (of !== 'whole' && how !== 'gone') lines.push(LIMIT[of]);
   }
   return { how, text: lines.join(' ') };
