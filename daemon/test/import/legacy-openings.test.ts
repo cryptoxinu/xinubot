@@ -55,8 +55,8 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
   const root = oldFolder(t, { [path]: file(first) });
   await bringAgain(before, { root });
   writeFileSync(join(root, path), file(first, ['Later.'], ['Dusk.']));
-  const { chatCount } = LIMITS;
-  t.after(() => void Object.assign(LIMITS, { chatCount }));
+  const { chatCount, chatsCounted } = LIMITS;
+  t.after(() => void Object.assign(LIMITS, { chatCount, chatsCounted }));
   Object.assign(LIMITS, { chatCount: 1 });
   const count = await before.bring({ root });
   assert.equal(count.report.chats?.leftOut, 2);
@@ -67,6 +67,8 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
   const sibling = ordinal(before, 2);
   const [row] = before.d.rows("SELECT id FROM imported_chats WHERE chat = ? AND text = 'Noon.'", blank);
   assert.ok(row);
+  const other = oldFolder(t, { [path]: file(['Dusk.']) });
+  await bringAgain(before, { root: other, space: 'personal' });
   // A backup with transcript digests but no opening marks. Migration 0209 leaves both families null.
   before.d.store.tx((tx) =>
     tx.prepare('UPDATE import_items SET said_begins = NULL, said_family = NULL').run([]),
@@ -75,8 +77,10 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
   await before.d.stop();
   const x = await importStart(t, { root: before.d.root });
   assert.equal(x.count('SELECT count(*) FROM import_items WHERE key = ?', ordinal(x, 1)), 0);
-  assert.equal(x.count('SELECT count(*) FROM import_items WHERE said_family IS NULL AND said_count > 0'), 2);
+  assert.equal(x.count('SELECT count(*) FROM import_items WHERE said_family IS NULL AND said_count > 0'), 3);
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE chat = ? AND text = 'Dusk.'", sibling), 1);
+  // The identical transcript in another space must not prolong the search beyond the local keys.
+  Object.assign(LIMITS, { chatsCounted: 64_000 });
   writeFileSync(join(root, path), file(['Dusk.', 'Which pier?']));
   await bringAgain(x, { root });
   assert.deepEqual(
@@ -90,7 +94,9 @@ test('chats.legacy: a retained answer across a sorted gap gets position two afte
     ],
   );
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
-  assert.equal(x.count('SELECT count(*) FROM import_items WHERE key = ? AND said_family = ?', sibling, blank), 1);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE space = 'personal'"), 2);
+  const linked = 'SELECT count(*) FROM import_items WHERE key = ? AND said_family = ?';
+  assert.equal(x.count(linked, sibling, blank), 1);
 });
 
 test('chats.legacy: cached and indexed candidates share one allowance across files', async (t) => {
@@ -107,6 +113,7 @@ test('chats.legacy: cached and indexed candidates share one allowance across fil
   const root = oldFolder(t, { [newest]: file(['Noon.']), [older]: file(['Noon.']) });
   const { report } = await x.bring({ root });
   assert.equal(report.items.find((i) => i.source === newest)?.outcome, 'unchanged');
-  assert.equal(report.items.find((i) => i.source === older)?.reason, 'over_limit');
-  assert.equal(report.chats?.leftOut, 1);
+  const skipped = report.items.find((i) => i.source === older);
+  assert.equal(skipped?.reason, 'over_limit');
+  assert.match(skipped.notes.join(' '), /earlier deletions/);
 });
