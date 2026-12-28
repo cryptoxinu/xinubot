@@ -368,3 +368,31 @@ test('chats.branches: matching shorter answers does bounded work per branch', as
   );
   assert.ok(reads <= 25 * size, `${reads} inspections for ${size} branches`);
 });
+
+test('chats.branches: conflicting continuations cannot claim one historical blank by order', async (t) => {
+  const x = await importStart(t);
+  const root = oldFolder(t, { [path]: file(full, sibling) });
+  await bringAgain(x, { root });
+  const key = chatOf(x, 'North pier.');
+  const [one] = x.d.rows("SELECT id FROM imported_chats WHERE text = 'Noon.'");
+  assert.ok(one);
+  x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_begins = NULL').run([]));
+  await replay(x, String(one['id']), [key], '1-1');
+  const saved = history(x);
+  const other = [...full, 'A different ending.'];
+  const survivor = [...sibling, 'And tomorrow?'];
+  for (const answers of [
+    [extended, survivor, other],
+    [other, survivor, extended],
+  ]) {
+    writeFileSync(join(root, path), file(...answers));
+    const { id, report } = await x.bring({ root });
+    assert.equal((await x.list(id)).conversations?.count, 1);
+    assert.equal(report.chats?.leftOut, 2);
+    assert.deepEqual(history(x), saved);
+  }
+  await bringAgain(x, { root });
+  assert.equal(chatOf(x, 'And tomorrow?'), chatOf(x, 'Dusk.'));
+  assert.equal(history(x).length, saved.length + 1);
+  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Noon.'"), 0);
+});
