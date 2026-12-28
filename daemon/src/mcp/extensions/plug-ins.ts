@@ -598,7 +598,8 @@ export class PlugIns {
       if (!store().tx((t) => countFetch(t, p, 1))) {
         // Xinu Bot would never come up again. The owner can still import it anew.
         log().info('plug_ins.not_fetched', { id: p.id, code: 'ended_twice' });
-        this.#saw(p, 'unreachable');
+        this.#notLater(p);
+        this.#saw(p, 'import_again');
         return;
       }
       try {
