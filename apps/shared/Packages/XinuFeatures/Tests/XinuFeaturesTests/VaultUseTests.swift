@@ -74,6 +74,25 @@ import XinuVerify
     let place = VaultPlace.command(CommandPlace(prefix: ["gpg", "--import"]))
     #expect(UseWords.always(place) == "Always for “gpg --import”")
     #expect(UseWords.unseen(place).contains("without any network"))
+    #expect(UseWords.unseen(place).contains("thrown away"))
+    let there = VaultPlace.command(CommandPlace(prefix: ["gpg"], cwd: "keys", folders: ["fld_1"]))
+    #expect(UseWords.always(there) == "Always for “gpg in keys with 1 folder”")
+  }
+
+  /// The place that the owner keeps it for stands beside one that only looks like it.
+  @Test func anotherPlaceIsNamedBesideTheOwn() {
+    func use(_ kept: [VaultPlace]?) -> VaultUseShown {
+      VaultUseShown(
+        item: "itm_1", version: 1, kind: .key, title: "Robot service", hint: VaultHint(),
+        fields: ["key"],
+        place: .service(ServicePlace(origin: "https://api.examp1e.org", field: "x-key")),
+        keptFor: kept)
+    }
+    let own = VaultPlace.service(ServicePlace(origin: "https://api.example.org", field: "x-key"))
+    #expect(
+      UseWords.elsewhere(use([own]))
+        == "You keep it for api.example.org. This is another place: api.examp1e.org.")
+    #expect(UseWords.elsewhere(use(nil)) == nil)
   }
 
   /// What is unusual about an address stays on it.

@@ -9,7 +9,6 @@ import type { Sink } from '../use/give.ts';
 
 const TOTAL_MS = 60_000;
 const MAX_BYTES = 2_000_000;
-const MAX_CHARS = 60_000;
 
 export interface RequestArgs {
   url: string;
@@ -125,7 +124,7 @@ export function requestSink(http: Http, planned: PlannedRequest, ctx: ToolContex
         type,
         ...(typeof got.headers.location === 'string' ? { sendsOnTo: hostOf(got.headers.location, url) } : {}),
         ...(isText(type)
-          ? { text: got.body.toString('utf8').slice(0, MAX_CHARS) }
+          ? { text: got.body.toString('utf8') }
           : { note: 'the answer is no text, so it is left out' }),
       });
     } catch (e) {

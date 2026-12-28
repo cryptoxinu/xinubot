@@ -2209,23 +2209,31 @@ public struct ServicePlace: Codable, Sendable, Equatable {
 public struct CommandPlace: Codable, Sendable, Equatable {
   public let kind: String
   public var prefix: [String]
+  public var cwd: String?
+  public var folders: [String]?
 
-  public init(prefix: [String]) {
+  public init(prefix: [String], cwd: String? = nil, folders: [String]? = nil) {
     self.kind = "command"
     self.prefix = prefix
+    self.cwd = cwd
+    self.folders = folders
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, prefix
+    case kind, prefix, cwd, folders
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["kind", "prefix"])
+    try decoder.allowOnly(["kind", "prefix", "cwd", "folders"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try values.decode(String.self, forKey: .kind)
     try decoder.require(self.kind == "command", "kind")
     self.prefix = try values.decode([String].self, forKey: .prefix)
     try decoder.require(self.prefix.count <= 64 && self.prefix.allSatisfy { $0.utf16.count <= 4096 }, "prefix")
+    self.cwd = try values.decodeIfPresent(String.self, forKey: .cwd)
+    try decoder.require(self.cwd == nil || (self.cwd!.utf16.count <= 4096), "cwd")
+    self.folders = try values.decodeIfPresent([String].self, forKey: .folders)
+    try decoder.require(self.folders == nil || (self.folders!.count <= 4 && self.folders!.allSatisfy { $0.utf16.count <= 64 }), "folders")
   }
 }
 

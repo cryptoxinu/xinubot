@@ -298,7 +298,7 @@
       }
     },
     "VaultUseShown": {
-      "description": "What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use.",
+      "description": "What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item", "version", "kind", "title", "hint", "fields", "place"],
@@ -310,6 +310,7 @@
         "hint": { "$ref": "entities.json#/$defs/VaultHint" },
         "fields": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
         "place": { "$ref": "signing.json#/$defs/VaultPlace" },
+        "keptFor": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
         "offer": { "$ref": "signing.json#/$defs/VaultWord" }
       }
     },

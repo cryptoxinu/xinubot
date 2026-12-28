@@ -1,6 +1,6 @@
 import type { JsonObject, VaultPlace } from '@xinu/proto';
 import type { RunOrigin } from '../../engine/origin.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { OF_ACTIVE, type Reader } from '../../engine/rows.ts';
 import type { FlowStep } from '../../credentials/fill.ts';
 import type { Tx } from '../../store/index.ts';
 
@@ -54,6 +54,17 @@ export function endLeftUses(t: Tx, at: number, before: number): void {
     `UPDATE vault_uses SET outcome = iif(phase = 'asked', '${REFUSED}', 'unconfirmed'), phase = 'over', ended_at = ?
      WHERE phase <> 'over' AND created_at <= ?`,
   ).run([at, before]);
+}
+
+/**
+ * The uses of items that are no longer in the vault. The work that was given one can still read it somewhere, so its line
+ * stays until no run of that work goes on. `ended`: a run that is ending now.
+ */
+export function dropGoneUses(t: Tx, ended = ''): void {
+  t.prepare(
+    `DELETE FROM vault_uses WHERE item_id IN (SELECT id FROM vault_items WHERE state = 'removed')
+       AND NOT EXISTS (SELECT 1 FROM runs WHERE ${OF_ACTIVE} root_id = vault_uses.root_id AND id <> ?)`,
+  ).run([ended]);
 }
 
 /** Whether anything of the vault may have come into the work that this run belongs to. */

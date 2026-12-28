@@ -598,7 +598,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   }
 }
 
-/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use.
+/// What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it.
 public struct VaultUseShown: Codable, Sendable, Equatable {
   public var item: ItemId
   public var version: Int
@@ -607,9 +607,10 @@ public struct VaultUseShown: Codable, Sendable, Equatable {
   public var hint: VaultHint
   public var fields: [String]
   public var place: VaultPlace
+  public var keptFor: [VaultPlace]?
   public var offer: VaultWord?
 
-  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, offer: VaultWord? = nil) {
+  public init(item: ItemId, version: Int, kind: VaultKind, title: String, hint: VaultHint, fields: [String], place: VaultPlace, keptFor: [VaultPlace]? = nil, offer: VaultWord? = nil) {
     self.item = item
     self.version = version
     self.kind = kind
@@ -617,6 +618,7 @@ public struct VaultUseShown: Codable, Sendable, Equatable {
     self.hint = hint
     self.fields = fields
     self.place = place
+    self.keptFor = keptFor
     self.offer = offer
   }
 }

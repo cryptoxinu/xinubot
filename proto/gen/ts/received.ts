@@ -2107,7 +2107,7 @@ export interface DraftCard {
   earlier: EarlierCopy[];
 }
 
-/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. */
+/** What an approval card says of the item that is used, never a value. `offer`: a `VaultOffer` that Xinu Host has signed; without it nobody can allow this use. `keptFor`: what the owner keeps the item for, when `place` is none of it. */
 export interface VaultUseShown {
   item: ItemId;
   version: number;
@@ -2116,6 +2116,7 @@ export interface VaultUseShown {
   hint: VaultHint;
   fields: string[];
   place: VaultPlace;
+  keptFor?: VaultPlace[];
   offer?: VaultWord;
 }
 

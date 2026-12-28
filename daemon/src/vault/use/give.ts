@@ -168,7 +168,10 @@ export class Giver {
       const { item, place } = use;
       const now = useOf(r, readRun(r, runId), { item, field: use.fields[0], place });
       if (now === null || !stillMay(r, use, needsAlways) || (needsAlways && !now.isAlways))
-        throw new XinuError('policy_blocked', 'the owner has changed what may be used. Nothing was sent');
+        throw new XinuError(
+          'policy_blocked',
+          'this may not be used without the owner any more. Nothing was sent; ask once more',
+        );
     });
   }
 }

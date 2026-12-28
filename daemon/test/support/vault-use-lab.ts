@@ -9,6 +9,7 @@ import { type SentCode, codeRule, signInOf } from '../../src/connectors/shared/c
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import type { DaemonModule } from '../../src/host.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
 import { openSites, testChrome } from './browser-lab.ts';
@@ -117,6 +118,11 @@ export const finds = (query = ''): Turn => ({
 export const reads = (text = ''): Turn => ({
   events: [{ tool_call: { name: 'read_test_text', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
 });
+/** The bot looks at a picture of a page. */
+export const PICTURE = 'image/png';
+export const sees = (): Turn => ({
+  events: [{ tool_call: { name: 'read_test_text', args: { op: 'see' } } }, { stop: 'tool_calls' }],
+});
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
 export interface UseLab {
@@ -157,8 +163,20 @@ export async function useLab(
   openSites(t);
   const page = o.again?.page ?? newPage();
   const before = o.again?.d;
+  let seen = 0;
   const look = fakeTool('read_test_text', {
     read: { does: ({ text }) => words(typeof text === 'string' && text !== '' ? text : (o.shows?.() ?? '')) },
+    see: {
+      async does(_, { blobs }) {
+        // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+        const bytes = (async function* () {
+          yield Buffer.from(`a picture of the page, ${String((seen += 1))}`);
+        })();
+        const about = { mediaType: PICTURE, origin: 'untrusted', labels: NONE, maxBytes: 100 } as const;
+        const { sha256: blob } = await blobs.put(bytes, about);
+        return { content: [{ type: 'image', blob, mediaType: PICTURE }], origin: 'untrusted', labels: NONE };
+      },
+    },
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],

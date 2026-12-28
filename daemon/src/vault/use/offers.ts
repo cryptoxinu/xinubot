@@ -1,4 +1,4 @@
-import type { VaultKind, VaultUseShown, VaultWord, VaultWrap } from '@xinu/proto';
+import type { VaultKind, VaultPlace, VaultUseShown, VaultWord, VaultWrap } from '@xinu/proto';
 import { parseVaultOffer } from '@xinu/proto/signing';
 import type { Reader } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -15,6 +15,7 @@ interface Held {
 /** What is used, as the card shows it. */
 export type Offered = Pick<VaultUseShown, 'item' | 'version' | 'title' | 'hint' | 'fields' | 'place'> & {
   kind?: VaultKind;
+  keptFor?: VaultPlace[];
 };
 
 /**
@@ -82,4 +83,5 @@ export class Offers {
 const shownOf = (u: Offered, offer: VaultWord): VaultUseShown => ({
   ...{ item: u.item, version: u.version, kind: u.kind ?? 'login', title: u.title, hint: u.hint },
   ...{ fields: u.fields, place: u.place, offer },
+  ...(u.keptFor === undefined || u.keptFor.length === 0 ? {} : { keptFor: u.keptFor }),
 });

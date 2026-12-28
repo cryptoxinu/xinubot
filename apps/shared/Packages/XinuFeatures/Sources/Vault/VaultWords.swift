@@ -254,8 +254,17 @@ enum VaultWords {
     case .site(let site): address(site.origin)
     case .person(let person): person.handle
     case .service(let service): address(service.origin)
-    case .command(let command): command.prefix.joined(separator: " ")
+    case .command(let command): self.command(command)
     }
+  }
+
+  /// With where it starts and how many folders it may read, for "Always" holds for these alone.
+  private static func command(_ place: CommandPlace) -> String {
+    let folders = place.folders?.count ?? 0
+    return [
+      place.prefix.joined(separator: " "), place.cwd.map { "in \($0)" },
+      folders == 0 ? nil : "with \(folders) \(folders == 1 ? "folder" : "folders")",
+    ].compactMap(\.self).joined(separator: " ")
   }
 
   private static func address(_ origin: String) -> String {

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -13,7 +13,8 @@ import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
 import { interpreters, jobEnvironment } from './developer.ts';
-import { isInFile, takeOutput } from './output.ts';
+import { type Standing, removeMade, standingIn } from './made.ts';
+import { takeOutput } from './output.ts';
 import type { Coming } from '../packages/types.ts';
 import { type Installing, approvedIn, bring, comingWith, hadBefore } from './installs.ts';
 import type { ShellParser } from './parse.ts';
@@ -56,11 +57,12 @@ const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   disk: 'it wrote more than 1 GB to the disk',
 };
 
-/** Something of the owner's that a command reads from its standard input, and that nobody may read afterwards (L82b). */
+/**
+ * Something of the owner's that a command reads from its standard input (L82b). It can print it or write it down in any
+ * form, so nobody hears more of such a command than how it ended.
+ */
 export interface CommandInput {
   value: Uint8Array;
-  /** What stands in its place. */
-  standIn: string;
   /** Right before the command begins. When it throws, nothing was run. */
   begins(): void;
 }
@@ -157,7 +159,8 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     await placeAttachments(p, ctx);
     const plan = await planJob(p, parser(), args, ctx);
     if (plan.report.class === 'install') requireAllowed(plan, ctx);
-    const reads = plan.report.class === 'read_only';
+    // With something of the vault it writes only in the folder of the job, which goes however it ends, also after a crash.
+    const reads = input !== undefined || plan.report.class === 'read_only';
     if (!reads) p.room();
 
     const root = await p.workspaces.open(ctx.runId);
@@ -233,7 +236,8 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
     const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, isInstall ? OF_PACKAGES : OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
-    let taken: string[] = [];
+    let made = { files: 0, bytes: 0 };
+    const stood: Standing | null = input === undefined ? null : standingIn([files, tmp]);
     requireGoing(ctx);
     input?.begins();
     try {
@@ -255,20 +259,21 @@ export function shellTool(p: ShellParts): Tool & { commands: Commands } {
           origin: strange ? 'untrusted' : 'agent',
           labels: joined([p.labels(ctx.threadId), read]),
         });
-      if (input !== undefined) taken = withoutValue(root, changed, input.value);
+      // Where no sandbox held it, that goes as well.
+      if (stood !== null) made = removeMade([files, tmp], stood);
       rmSync(own, { recursive: true, force: true });
     }
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
     const isClosed = closed.aborted && result.status === 'cancelled';
     // The sandbox may not have been up yet, and then there is no output.
     if (isClosed && !existsSync(result.output)) throw folderClosed();
+    if (input !== undefined) return onlyHow({ result, made, labels }, ctx);
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
       threadId: ctx.threadId,
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
-      ...(input === undefined ? {} : { input }),
     });
-    return told({ plan, result, output, changed, taken, labels, isClosed }, ctx);
+    return told({ plan, result, output, changed, labels, isClosed }, ctx);
   }
 
   return {
@@ -344,16 +349,6 @@ export function commandSubjects({ argv }: JsonObject): Subject[] {
   return [offered, ...others].map((n) => ({ kind: 'command', prefix: argv.slice(0, n) }));
 }
 
-/** A file in which the value stands as it is would be read later by whoever opens it, so it does not stay. */
-function withoutValue(root: string, changed: readonly string[], value: Uint8Array): string[] {
-  const held = changed.filter((name) => {
-    const path = join(root, name);
-    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true && isInFile(path, value);
-  });
-  for (const name of held) rmSync(join(root, name), { force: true });
-  return held;
-}
-
 function targetOf(plan: JobPlan): JsonObject {
   const { packages } = plan.report;
   const skills = skillsOf(plan);
@@ -415,16 +410,13 @@ function told(
     result: JobResult;
     output: Awaited<ReturnType<typeof takeOutput>>;
     changed: string[];
-    /** Those of `changed` that held what it was given. They are gone. */
-    taken: string[];
     labels: Labels;
     /** The owner took a folder back while it ran. */
     isClosed: boolean;
   },
   ctx: ToolContext,
 ): ToolResult {
-  const { result, output, taken, plan, isClosed } = o;
-  const changed = o.changed.filter((x) => !taken.includes(x));
+  const { result, output, changed, plan, isClosed } = o;
   const { status, exitCode, limit, durationMs } = result;
   const finished = status === 'exited';
   const refused = finished && exitCode !== 0 && /operation not permitted/i.test(output.text);
@@ -437,8 +429,7 @@ function told(
         ]
       : []),
   ];
-  const nameOf = (x: string): string => (x.startsWith('files/') ? x.slice('files/'.length) : `../${x}`);
-  const names = changed.map(nameOf);
+  const names = changed.map((x) => (x.startsWith('files/') ? x.slice('files/'.length) : `../${x}`));
   return {
     ...{ origin: 'untrusted', labels: o.labels, isError: !finished },
     content: facts(
@@ -448,20 +439,41 @@ function told(
         ...(output.outputPath === undefined ? {} : { outputPath: output.outputPath }),
         ...(names.length === 0 ? {} : { changed: names.slice(0, MOST_CHANGED) }),
         ...(names.length > MOST_CHANGED ? { changedInAll: names.length } : {}),
-        ...(taken.length === 0 ? {} : { deletedAsTheyHeldTheSecret: taken.map(nameOf) }),
         ...(plan.runs.length === 0 ? {} : { runs: plan.runs as unknown as Json }),
         ...(hints.length === 0 ? {} : { hint: hints.join(' ') }),
       },
       output.text,
     ),
-    // One that was stopped may have done a part of its work, so it gets none and is never run again (rule 25).
-    ...(finished
-      ? {
-          receipt: {
-            ...{ level: 'read_back' as const, at: ctx.clock.now() },
-            ref: { stepId: ctx.stepId, exitCode: exitCode ?? null },
-          },
-        }
-      : {}),
+    ...receiptOf(result, ctx),
+  };
+}
+
+/** One that was stopped may have done a part of its work, so it gets none and is never run again (rule 25). */
+const receiptOf = ({ status, exitCode }: JobResult, ctx: ToolContext): Pick<ToolResult, 'receipt'> =>
+  status === 'exited'
+    ? {
+        receipt: {
+          ...{ level: 'read_back' as const, at: ctx.clock.now() },
+          ref: { stepId: ctx.stepId, exitCode: exitCode ?? null },
+        },
+      }
+    : {};
+
+/** Of a command that read something of the vault: how it ended, and how much it printed and wrote. */
+function onlyHow(
+  o: { result: JobResult; made: { files: number; bytes: number }; labels: Labels },
+  ctx: ToolContext,
+): ToolResult {
+  const { status, exitCode, limit, output } = o.result;
+  const outputBytes = statSync(output, { throwIfNoEntry: false })?.size ?? 0;
+  return {
+    ...{ origin: 'untrusted', labels: o.labels, isError: status !== 'exited' },
+    content: facts({
+      ...{ status, ...(exitCode === undefined ? {} : { exitCode }) },
+      ...(limit === undefined ? {} : { limit }),
+      ...{ outputBytes, deletedFiles: o.made.files, deletedBytes: o.made.bytes },
+      note: 'It read a secret, so what it printed or wrote is thrown away. The workspace is read-only for it.',
+    }),
+    ...receiptOf(o.result, ctx),
   };
 }

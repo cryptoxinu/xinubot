@@ -5,7 +5,18 @@ import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
 import { codeOf } from '../support/fake-release.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
-import { NAME, PASSWORD, SHOP, type UseLab, reads, says, signsIn, useLab } from '../support/vault-use-lab.ts';
+import {
+  NAME,
+  PASSWORD,
+  PICTURE,
+  SHOP,
+  type UseLab,
+  reads,
+  says,
+  sees,
+  signsIn,
+  useLab,
+} from '../support/vault-use-lab.ts';
 
 const ASK = `Sign in to ${SHOP} and tell me about my orders.`;
 const place = { kind: 'site', origin: SHOP } as const;
@@ -177,6 +188,40 @@ test('scrub.after_use: when Xinu Host cannot look for the login any more, the re
   assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
   assert.match(x.heard(), /held back: a login of the owner was used/);
   assert.deepEqual(finds(PASSWORD, places(x)), []);
+});
+
+test('scrub.after_removal: a login that is removed while a run has it is looked for until that run is over', async (t) => {
+  const shows = (): string => `Your password is ${PASSWORD}.`;
+  const x = await useLab(t, [signsIn(), reads(), says('You are in.')], { shows });
+  const item = await x.keep();
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
+  assert.equal(await x.d.settled(run), 'needs_owner');
+  x.page.sent = async () => {
+    await x.d.phone.change('POST', `/vault/items/${item}/forget`, {});
+  };
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+  assert.deepEqual(
+    x.d.rows('SELECT state FROM vault_items WHERE id = ?', item).map((r) => r['state']),
+    ['removed'],
+  );
+  assert.match(x.heard(), /Your password is \[vault: Shop\]\./);
+  assert.deepEqual(finds(PASSWORD, places(x)), []);
+  assert.deepEqual(x.d.mac.vault.releases.ended, [run], 'Xinu Host hears that the work is over');
+  assert.deepEqual(x.uses(), [], 'and then nothing is left of the item');
+});
+
+test('scrub.no_picture: a picture that is held back is not kept either', async (t) => {
+  const x = await useLab(t, [sees(), signsIn(), sees(), says('I cannot see it.')]);
+  await x.keep();
+  const pictures = (): number => x.d.rows('SELECT 1 FROM blobs WHERE media_type = ?', PICTURE).length;
+  const run = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
+  assert.equal(await x.d.settled(run), 'needs_owner', x.d.lines.slice(-6).join(''));
+  assert.equal(pictures(), 1, 'one from before the login stays with its talk');
+  await x.allow();
+  assert.equal(await x.d.settled(run, 'needs_owner'), 'succeeded', x.d.lines.slice(-6).join(''));
+  assert.match(x.heard(), /a picture is held back/);
+  assert.equal(pictures(), 1);
 });
 
 test('daemon.vault_use: a daemon that dies while the site has the login types it no second time', async (t) => {
