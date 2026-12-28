@@ -211,9 +211,9 @@ export class Ledger {
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
     const isSaidAgain = there !== null && this.same(t, there.value, clean.value) && isTwin(there);
     if (there !== null && clean.validTo === undefined && isSaidAgain) {
+      if (there.origin === 'owner' && (!owner || clean.unsure)) return { status: 'duplicate', id: there.id };
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
-      if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
       // Said once more, and not only read once more, it is in no doubt any longer: the new row has no such mark.
       const isSure = saidAt > this.saidAt(t, there) && inDoubt(t, [there.id]).size > 0;
       const isNews = !older && (hasNews(there, clean) || (owner && (isSure || this.#isBehind(t, there))));

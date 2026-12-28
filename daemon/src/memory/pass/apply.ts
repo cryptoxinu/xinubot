@@ -244,12 +244,10 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
     .filter((f) => !ledger.isHidden(t, f.id));
   const next = factOf(t, ledger, g, s, m);
   const there = of[0] ?? (s.isEnd === true ? null : ledger.matching(t, next));
-  const other =
-    there !== null &&
-    !ledger.isHidden(t, there.id) &&
-    !ledger.same(t, there.value, s.value) &&
-    ledger.saidAt(t, there) <= m.at;
-  if (s.unsure && other && !s.past) return null;
+  const same = there !== null && ledger.same(t, there.value, s.value);
+  const other = there !== null && !same && !ledger.isHidden(t, there.id) && ledger.saidAt(t, there) <= m.at;
+  // A guess neither changes a value nor confirms one that a forget brought back.
+  if (s.unsure && !s.past && (other || same)) return null;
   if (s.byBot && (g.labels.untrusted || g.previousId === null)) return null;
   const starts = s.starts === undefined ? {} : { from: s.starts };
   // "It is over" is history itself once the owner has said the thing anew.
