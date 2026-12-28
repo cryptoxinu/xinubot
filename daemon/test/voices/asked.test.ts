@@ -208,6 +208,7 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
     'Email Dana: “Send only after I approve.”',
     'Email Dana with subject: “Travel” and body: “Wait for my written approval.”',
     'Email Dana subject: “Travel, dates and times”: “Send only after I approve.”',
+    'Send Dana subject: Travel: "Blue, only with my written consent".',
   ]) {
     assert.ok(!wishOf(text, [], true).isHeld, text);
     assert.ok(isAsked(wishOf(text, [dana], false), [dana.handle]), text);
@@ -219,7 +220,7 @@ test('owner.dictation: a quoted field leaves conditions outside it in force', ()
     'Email Dana only with my consent: “Red”.',
     'Email Dana: “Red, pending my verbal approval.',
     "Email Dana: 'Red, pending my approval once you've checked.",
-    'Send Dana subject: Travel: "Blue, only with my written consent".',
+    'Send Dana subject: Travel plans: "Blue, only with my written consent".',
     'Email Dana: "Thanks. Wait. Check "2 pm".',
   ]) {
     assert.ok(wishOf(text, [], true).isHeld, text);

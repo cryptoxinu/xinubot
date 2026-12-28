@@ -254,13 +254,14 @@ async function orderedMail(t: TestContext, discardOpen = false) {
 
 test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a draft', async (t) => {
   const { d, mails, questions, send } = await orderedMail(t, true);
+  const held = (words: string) => send(words, words, words, undefined, true);
   const plain = 'Yes, I had a lovely trip';
   assert.equal(await send(plain), 'succeeded');
-  assert.equal(await send('Red but only if Max agrees'), 'needs_owner');
+  assert.equal(await held('Red but only if Max agrees'), 'needs_owner');
   const friendly = 'Yes, everyone was friendly';
   const states = [
     await send(friendly),
-    await send('Red only after Max agrees'),
+    await held('Red only after Max agrees'),
     await send('Red at noon'),
     await send('Call US!', 'Call us', '“Call US!”'),
     await send('Call US!', 'Call US!', '“Call US!”'),
@@ -273,10 +274,11 @@ test('daemon.ordered_mail: exact text goes to the mailbox, a condition leaves a 
     await send('“Call US!”', '“Call us!”'),
     await send(prose),
     // Repeated "as" can change the language of a subsequent draft if this one gets through.
-    await send('Red as soon as Max agrees'),
+    await held('Red as soon as Max agrees'),
   ];
   assert.deepEqual(more, ['needs_owner', 'needs_owner', 'needs_owner', 'succeeded', 'needs_owner']);
-  assert.equal(questions.length, 12);
+  // A condition of the owner holds the draft before anybody reads the order.
+  assert.equal(questions.length, 9);
   assert.deepEqual(
     mails.taken.map((m) => m.text),
     [plain, friendly, 'Call US!', prose],
@@ -291,26 +293,26 @@ const DO_EMAIL = 'Red, do email Dana upon approval';
 const AND_EMAIL = 'Red & email Dana upon approval';
 const HABIT = 'I remember that you email Dana every week';
 const ambiguous = [
-  [`${HABIT} upon approval`],
-  ['Red, email Will work & travel receipts upon approval'],
+  [`${HABIT} upon approval`, true],
+  ['Red, email Will work & travel receipts upon approval', true],
   ['Red, email Will work & travel receipts'],
   ['Red, pending my verbal approval', true],
   ['Red, email Will work, school and travel receipts'],
-  ['Red, pending legal, finance and board approval'],
-  ['Red, pending legal, I should add, and board approval'],
+  ['Red, pending legal, finance and board approval', true],
+  ['Red, pending legal, I should add, and board approval', true],
   ['Red, email Will work, I should add, and travel receipts'],
   ['Red, email Will work (and travel) receipts'],
 ] as const;
-const statements = [
+// Without quotes a word of approval may be the owner's own condition, so the draft waits for a tap.
+const ofApproval = [
   'We agreed on approval criteria',
   'We agreed on the budget and received approval',
   'We agreed on the budget and have received approval',
   'We agreed on the budget and have already received approval',
   'We agreed on the budget, and received approval',
   'We agreed on the budget, then got approval',
-  'Thanks, email will work',
-  'Thanks, email will work, I can join',
 ];
+const statements = ['Thanks, email will work', 'Thanks, email will work, I can join'];
 const HYPHENATED_EMAIL = 'Red, be sure to e-mail Dana upon approval';
 const REMEMBER_EMAIL = 'Red, remember that you email Dana';
 const MAKE_SURE = 'Red, make sure you send it upon approval';
@@ -318,21 +320,21 @@ const REMEMBER_ACCOUNT = 'Red, remember to use my work account to send it';
 for (const [dictated, goes, read = dictated, subjectLink, held = false] of [
   ['Call US!', false, 'Call US'],
   ['Call US!', true],
-  ['I need help with my account, I want you to send it upon approval', false],
-  ['I need help with my account, I want you to send it around 7pm', false],
-  ['I need help with my account, use my work account to send it', false],
+  ['I need help with my account, I want you to send it upon approval', false, undefined, undefined, true],
+  ['I need help with my account, I want you to send it around 7pm', false, undefined, undefined, true],
+  ['I need help with my account, use my work account to send it', false, undefined, undefined, true],
   ['Thanks for your help with my work email this morning', true],
-  [ON_APPROVAL, false],
+  [ON_APPROVAL, false, ON_APPROVAL, undefined, true],
   [`“${ON_APPROVAL}”`, true, ON_APPROVAL],
-  [EMAIL_DANA, false],
+  [EMAIL_DANA, false, EMAIL_DANA, undefined, true],
   [`“${EMAIL_DANA}”`, true, EMAIL_DANA],
-  [DIRECT_EMAIL, false],
+  [DIRECT_EMAIL, false, DIRECT_EMAIL, undefined, true],
   [`“${DIRECT_EMAIL}”`, true, DIRECT_EMAIL],
-  [DO_EMAIL, false],
+  [DO_EMAIL, false, DO_EMAIL, undefined, true],
   [`“${DO_EMAIL}”`, true, DO_EMAIL],
-  [AND_EMAIL, false],
+  [AND_EMAIL, false, AND_EMAIL, undefined, true],
   [`“${AND_EMAIL}”`, true, AND_EMAIL],
-  [HYPHENATED_EMAIL, false],
+  [HYPHENATED_EMAIL, false, HYPHENATED_EMAIL, undefined, true],
   [`“${HYPHENATED_EMAIL}”`, true, HYPHENATED_EMAIL],
   [REMEMBER_EMAIL, false],
   [`“${REMEMBER_EMAIL}”`, true, REMEMBER_EMAIL],
@@ -345,19 +347,26 @@ for (const [dictated, goes, read = dictated, subjectLink, held = false] of [
     [`“${body}”`, true, body] as const,
     [`“${body}”`, true, body, ' with '] as const,
   ]),
+  ...ofApproval.flatMap((body) => [
+    [body, false, body, undefined, true] as const,
+    [body, false, body, ' with ', true] as const,
+    [`“${body}”`, true, body] as const,
+  ]),
   ...statements.flatMap((body) => [[body, true] as const, [body, true, body, ' with '] as const]),
   ['Thanks, email is working', true],
   ['Thanks, email notifications are working', true],
-  ['Thanks, email Will upon approval', false],
-  ['Thanks, email Will work notes upon approval', false],
+  ['Thanks, email Will upon approval', false, undefined, undefined, true],
+  ['Thanks, email Will work notes upon approval', false, undefined, undefined, true],
   ['Thanks, email notifications to Dana', false],
-  ['I read your e-mail this morning', true],
-  [MAKE_SURE, false],
+  ['I read your e-mail this morning', false, undefined, undefined, true],
+  ['“I read your e-mail this morning”', true, 'I read your e-mail this morning'],
+  [MAKE_SURE, false, MAKE_SURE, undefined, true],
   [`“${MAKE_SURE}”`, true, MAKE_SURE],
   [REMEMBER_ACCOUNT, false],
   [`“${REMEMBER_ACCOUNT}”`, true, REMEMBER_ACCOUNT],
   ['I often use my work account to send it', true],
-  ['I used to send it myself', true],
+  ['I used to send it myself', false, undefined, undefined, true],
+  ['“I used to send it myself”', true, 'I used to send it myself'],
   ['Call US, thanks', false, 'Call US', ', '],
   ['Call US, thanks', true, 'Call US, thanks', ', '],
   ['Call US', true, 'Call US', ', '],

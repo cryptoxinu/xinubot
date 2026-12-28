@@ -126,13 +126,14 @@ const clausesOf = (sentence: string): string[] => sentence.split(NEXT).map((c) =
 /*
  * What the owner dictates is no instruction. It is taken out only where it surely is dictated: in quotes, behind the colon
  * of an address or of a named field, and never past the first mark that can close them. What is left in counts as said.
+ * A subject of one word needs no quotes, as one word holds no condition.
  */
 const QUOTED =
   /: *(?:“[^"“”«»\n]*”|«[^"“”«»\n]*»|"[^"“”«»\n]*(?<!\s)"(?![\p{L}\p{N}])|[‘'](?:[^'‘’\n]|(?<=\p{L})['’](?=\p{L}))*(?<!\s)['’](?![\p{L}\p{N}]))/gu;
 const FIELD = '(?:subject|body|text|message)';
 const DICTATES = new RegExp(
   `${ASKING}${VERB}(?: to)?(?: (?:[^\\s,:]+@[^\\s,:]+|(?!(?:with|and|the|${FIELD}|saying)\\b)[\\p{L}'-]+(?: (?-i:\\p{Lu})[\\p{L}'-]*)?))?` +
-    `(?:,?(?: and)?(?: with)?(?: the)? (?:${FIELD}|saying)(?:: "")?|: "")*$`,
+    `(?:,?(?: and)?(?: with)?(?: the)? (?:${FIELD}|saying)(?:: (?:""|[\\p{L}\\p{N}'-]+))?|: "")*$`,
   'iu',
 );
 function outsideFields(said: string): string {

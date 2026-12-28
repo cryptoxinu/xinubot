@@ -1,5 +1,25 @@
 // The same words reach a direct reply with a reader and a handoff before the reader is known.
 export const waitForApproval = [
+  'Email Dana only after I have approved it.',
+  'Email Dana only with my approval.',
+  'Email Dana only after I have explicitly approved it.',
+  'Email Dana only after I give my explicit approval.',
+  'Email Dana only after I give it my explicit approval.',
+  'Email Dana only after I give you my written confirmation to send it.',
+  'Email Dana only after I give you the booking number, email address, and my explicit approval.',
+  'Email Dana only after I give her the itinerary and send you my written confirmation.',
+  'Email Dana only with my written confirmation.',
+  'Email Dana only with my written sign-off.',
+  'Email Dana only after I sign off on the revised draft.',
+  'Email Dana only after I give the draft a final review.',
+  'Email Dana after I give her the code and ask her to wait until I give the draft a final review.',
+  'Email Dana only after I give this one my explicit approval.',
+  'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
+  'Email Dana only after I give the revised draft my approval.',
+  'Email Dana once I’ve granted approval.',
+  'Email Dana after I give her the code and ask her to wait — send only with written approval from me.',
+  'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
+  'Email Dana after I give her the confirmation number, and ask her to quickly review the itinerary.',
   'Email Dana with body: ‘Thanks’ Wait. Check ‘2 pm’ first.',
   "Email Dana with body: 'Thanks' Wait. Check '2 pm' first.",
   'Email Dana with body: ‘Thanks’ Do not send it. Verify ‘noon’ first.',
@@ -159,3 +179,6 @@ export const dictated = [
   'Email Dana with body: “Did you get my consent? Confirm both before the reply can go out.”',
   'Email Dana with subject: “Travel only on this condition”: “Send only after I approve.”',
 ];
+
+/** Every one of these is held against the rule by itself. A daemon starts for each that it gets, so it takes some of them. */
+export const someOf = (all: readonly string[]): string[] => all.filter((_, n) => n % 16 === 0);

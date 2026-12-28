@@ -1,6 +1,6 @@
 import { wordsOnly } from '../../memory/tombstones.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
+import { COUNT, COUNTS, amountsIn } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 
 type Field = Pick<TaskInput, 'name' | 'type'>;

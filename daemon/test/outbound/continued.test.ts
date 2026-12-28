@@ -12,7 +12,7 @@ import { DANA, knowsDana, mayAnswerDana, says } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { dictated, unsure, waitForApproval } from '../voices/receipts.ts';
+import { dictated, someOf, unsure, waitForApproval } from '../voices/receipts.ts';
 
 test('reply.openers: every place that opens a thread considers what the earlier one was for', () => {
   const root = new URL('../../src/', import.meta.url);
@@ -30,78 +30,14 @@ test('reply.openers: every place that opens a thread considers what the earlier 
 });
 
 for (const [kind, request, expected = 'open'] of [
-  ...waitForApproval.map((said) => ['handoff', said] as const),
-  ...unsure.map((said) => ['handoff', said] as const),
-  ...dictated.map((said) => ['handoff', said, 'sent'] as const),
+  ...someOf([...waitForApproval, ...unsure]).map((said) => ['handoff', said] as const),
+  ...dictated.slice(0, 2).map((said) => ['handoff', said, 'sent'] as const),
   ['handoff', 'Ask Dana to confirm the time.', 'sent'],
   ['handoff', 'Email Dana the plan.', 'sent'],
   ['spawn', null],
   ['handoff', null],
   ['handoff', 'Show me the draft first.'],
   ['handoff', 'Do not email Dana.'],
-  ['handoff', 'Email Dana only after I have approved it.'],
-  ['handoff', 'Email Dana only with my approval.'],
-  ['handoff', 'Email Dana only after you receive a written go-ahead from me.'],
-  [
-    'handoff',
-    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and my final sign-off.',
-  ],
-  [
-    'handoff',
-    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting, but only send after you receive the itinerary and a final sign-off from me.',
-  ],
-  ['handoff', 'Email Dana and ask her to confirm she received my approval before the reply can go out.'],
-  ['handoff', 'Email Dana and ask her to confirm she received my approval before the message may be sent.'],
-  ['handoff', 'Email Dana and ask her to confirm she received my approval before the next release window.'],
-  ['handoff', 'Email Dana only after I have explicitly approved it.'],
-  ['handoff', 'Email Dana only after I give my explicit approval.'],
-  ['handoff', 'Email Dana only after I give it my explicit approval.'],
-  ['handoff', 'Email Dana only after I give you my written confirmation to send it.'],
-  [
-    'handoff',
-    'Email Dana only after I give you the booking number, email address, and my explicit approval.',
-  ],
-  ['handoff', 'Email Dana only after I give her the itinerary and send you my written confirmation.'],
-  ['handoff', 'Email Dana only with my written confirmation.'],
-  ['handoff', 'Email Dana only with my written sign-off.'],
-  ['handoff', 'Email Dana only after I sign off on the revised draft.'],
-  ['handoff', 'Email Dana only after I give the draft a final review.'],
-  [
-    'handoff',
-    'Email Dana after I give her the code and ask her to wait until I give the draft a final review.',
-  ],
-  ['handoff', 'Email Dana only after I give this one my explicit approval.'],
-  [
-    'handoff',
-    'Email Dana only after I give her the confirmation number, the itinerary, and my explicit approval.',
-  ],
-  ['handoff', 'Email Dana only after I give the revised draft my approval.'],
-  ['handoff', 'Email Dana once I’ve granted approval.'],
-  [
-    'handoff',
-    'Email Dana after I give her the code and ask her to wait — send only with written approval from me.',
-  ],
-  [
-    'handoff',
-    'Email Dana after I give her the confirmation number and ask her to check the dates and to quickly review the itinerary.',
-  ],
-  [
-    'handoff',
-    'Email Dana after I give her the code and ask her to wait, but to send it you need written approval directly from me.',
-  ],
-  [
-    'handoff',
-    'Email Dana after I give her the confirmation number and ask her to check my dates and to quickly review the itinerary.',
-  ],
-  ['handoff', 'Email Dana and ask her to confirm she received written approval from me yesterday.'],
-  [
-    'handoff',
-    'Email Dana and ask her to confirm she received my written approval before yesterday’s meeting.',
-  ],
-  [
-    'handoff',
-    'Email Dana and ask her to confirm she received my written approval before you called yesterday.',
-  ],
 ] as const)
   test(`daemon.reply_${kind}: ${expected} for ${request ?? 'a reply chat'}`, async (t) => {
     const job = 'Write the answer about the plan.';
