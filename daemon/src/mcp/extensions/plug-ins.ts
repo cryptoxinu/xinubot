@@ -464,7 +464,9 @@ export class PlugIns {
   async #offerAgain(p: PlugIn, got?: Fetched): Promise<void> {
     const { copies, store, log } = this.#p;
     const isAsked = this.#read((r) => this.#isAsked(r, p));
-    if (this.#isOver(p) || this.#read((r) => this.#isAskedOther(r, p))) return;
+    if (this.#isOver(p)) return;
+    // The older copy may just have failed its check. Keep only what the open question still needs.
+    if (this.#read((r) => this.#isAskedOther(r, p))) return this.#sweep(p.id);
     if (isAsked && (await copies.check(p.id, p.digest, null))) return this.#saw(p, 'same_files');
     const report = this.#read((r) => reportOf(r, p.importId));
     let isOffered = false;
