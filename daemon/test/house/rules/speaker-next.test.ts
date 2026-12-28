@@ -178,7 +178,7 @@ for (const resume of ['retry', 'restart']) {
     });
   }
 
-  for (const change of ['leader', 'membership']) {
+  for (const change of ['leader', 'membership', 'source']) {
     test(`daemon.rule_next: stale ${change} on ${resume} cannot confirm a former group's skip`, async (t) => {
       const { d, speakers, lead, member, id, make, run, log, memberLost, restart } = await rooms(t);
       const slug = await make('Arrival music', 'i_arrive');
@@ -194,9 +194,10 @@ for (const resume of ['retry', 'restart']) {
         ['confirmed', 'no_answer'],
       );
       const cause = String(log()[0]?.['cause']);
-      // The follower's source still points at Kitchen. Only one of the other reports has caught up.
+      // Only one report has changed. Even a room that appears to lead must agree with the group.
       const hall = speakers.speaker('Hall');
       if (change === 'leader') lead.uri = `x-rincon:${hall.ref}`;
+      else if (change === 'source') member.uri = `x-rincon-queue:${member.ref}#0`;
       else member.lead = hall.ref;
       memberLost.clear();
       if (resume === 'retry') {

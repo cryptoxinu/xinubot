@@ -97,7 +97,7 @@ const involved = (groups: readonly Membership[]): string[] => groups.flatMap((g)
 /** Only a rule can resume the same request in another daemon. */
 export class RuleSkips {
   readonly previous: (leader: string) => 'confirmed' | 'no_answer' | undefined;
-  readonly record: (leader: string, result: 'confirmed' | 'no_answer') => void;
+  readonly record: (refs: readonly string[], result: 'confirmed' | 'no_answer') => void;
 
   constructor(previous: RuleSkips['previous'], record: RuleSkips['record']) {
     this.previous = previous;
@@ -448,35 +448,39 @@ export class Sonos {
     }
     const rule = request instanceof RuleSkips ? request : undefined;
     let writing = false;
-    const beforeWrite = (): void => {
-      if (!writing) rule?.record(lead.ref, 'no_answer');
+    const beforeWrite = (refs: readonly string[]): void => {
+      if (!writing) rule?.record(refs, 'no_answer');
       writing = true;
     };
     const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
       const previous = rule?.previous(lead.ref);
-      if (previous !== undefined) return previous;
+      if (previous !== undefined) {
+        // A former follower can inherit the queue. Check its claim to lead before sharing the result.
+        if (p.ref === lead.ref) await this.#group(p, lead);
+        return previous;
+      }
       // Some begin to play with it.
       const playing = (await lead.transport()) === 'playing';
       const refs = playing ? undefined : (await this.#group(p, lead)).refs;
       const check = () => this.#group(p, lead, refs);
       if (refs !== undefined) {
         const guarded: AskPlayer = (ref, q, what, affected) => {
-          if (what === 'act') beforeWrite();
+          if (what === 'act') beforeWrite(refs);
           return ask(ref, q, what, affected);
         };
         await this.#allWithin(refs, guarded, w, check);
       }
       const { mark } = await lead.track();
-      const { affected } = await check();
+      const { affected, refs: members } = await check();
       const isOther = async (): Promise<boolean> => (await lead.track()).mark !== mark;
-      beforeWrite();
+      beforeWrite(members);
       const result = await this.#sure(
         () => lead.next(affected),
         () => this.#soon(isOther),
       );
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
       if (result !== 'sent' && result !== 'confirmed') return result;
-      rule?.record(lead.ref, 'confirmed');
+      rule?.record(members, 'confirmed');
       return 'confirmed';
     }).catch((e: unknown) => {
       // Share an in-flight read, but let the next attempt make its own after a timeout.
