@@ -367,6 +367,12 @@ test('evidence_list: an interpolated Swift URL cannot hide a dependency after it
     );
     assert.throws(() => swiftParts(root), /literal/, url);
   }
+  put(
+    join(root, 'apps/a/Package.swift'),
+    `let text = "\\\\(literal)" // "\\(mirror ?? "https://example.org")"\n` +
+      `.package(url: "${pin.location}", from: "1.0.0")`,
+  );
+  assert.equal(swiftParts(root).length, 1);
 });
 
 test('evidence_list: Swift comments cannot hide a source beside a locked one', (t) => {

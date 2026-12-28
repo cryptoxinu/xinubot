@@ -61,7 +61,8 @@ const MANIFESTS = 'apps/**/Package.swift';
 /** Treat comments as whitespace, including nested block comments. A quoted URL is a single token. */
 function swiftTokens(manifest: string): string[] {
   const tokens: string[] = [];
-  const token = /\/\/[^\r\n]*|\/\*|"(?:[^"\\\r\n]|\\.)*"|`\w+`|\w+|\S/g;
+  // An interpolation can itself quote a URL. Refuse its opening string before // can become a comment.
+  const token = /\/\/[^\r\n]*|\/\*|#"|"""|"(?:[^"\\\r\n]|\\[^\r\n(])*"|`\w+`|\w+|\S/g;
   const boundary = /\/\*|\*\//g;
   for (let match = token.exec(manifest); match !== null; match = token.exec(manifest)) {
     const word = match[0];
@@ -76,7 +77,8 @@ function swiftTokens(manifest: string): string[] {
       }
       token.lastIndex = boundary.lastIndex;
     } else {
-      if (word === '"') throw new Error('a Swift package must have a literal source');
+      if (word === '"' || word === '#"' || word === '"""')
+        throw new Error('a Swift package must have a literal source');
       tokens.push(word.startsWith('`') ? word.slice(1, -1) : word);
     }
   }
