@@ -177,6 +177,7 @@ function archivesHolding(
   const possible = new Set<string>();
   const local = new Map<string, string>();
   if (chats.size === 0) return { known, ids: [] };
+  const reportOf = r.prepare('SELECT report FROM imports WHERE id = ?');
   // A skipped file can have an empty entry in the count or never have reached it at all.
   // Only changed and forgotten conversations were identified before being set aside.
   const rows = r
@@ -189,9 +190,10 @@ function archivesHolding(
     )
     .all();
   for (const { id, archive, source_blob: sha256, space: reported, skipped } of rows) {
+    const digest = String(archive);
+    if (known.has(digest)) continue;
     const handed = typeof sha256 === 'string' ? handedIn(blobs, sha256) : null;
     const space = handed?.input['space'] ?? reported;
-    const digest = String(archive);
     // A verified key is evidence even when only another key's space survived.
     const inScope = affected(space);
     if (inScope) local.set(String(id), digest);
@@ -203,6 +205,11 @@ function archivesHolding(
         known.add(digest);
         break;
       }
+    }
+    // A completed dry run keeps the archive and report but drops its count.
+    if (!known.has(digest)) {
+      const report = reportOf.get([String(id)])?.['report'];
+      if (typeof report === 'string' && mentions(report, chats)) known.add(digest);
     }
     if (incomplete && inScope) possible.add(digest);
   }

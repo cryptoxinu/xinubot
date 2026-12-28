@@ -121,6 +121,31 @@ test('chats.archives: a known transcript retires every list for the same upload'
   for (const { id } of [work, personal]) await assert.rejects(x.keepChats(id), conflict('folder_gone'));
 });
 
+test('chats.archives: a completed dry run identifies only the matching shared upload', async (t) => {
+  const x = await importStart(t);
+  await bringAgain(x, { root: oldFolder(t, { [path]: originalFile }) });
+  const archive = await x.upload(oldZip({ [path]: originalFile, [other]: file(safe) }));
+  const personal = await x.bring({ archive, space: 'personal' });
+  const dry = await x.bring({ archive, dryRun: true });
+  assert.equal(dry.state, 'ready');
+  const retained = 'SELECT count(*) FROM imports WHERE id = ? AND archive = ? AND source_blob IS NULL';
+  assert.equal(x.count(retained, dry.id, archive), 1);
+  const separate = await x.upload(oldZip({ [other]: file(safe) }));
+  const waiting = await x.bring({ archive: separate, space: 'personal' });
+  await x.bring({ archive: separate, dryRun: true });
+
+  await purge(x, answer(x, 0));
+  assert.deepEqual(hasArchive(x, archive), [0, false]);
+  assert.equal((await x.list(personal.id)).conversations?.pickAgain, true);
+  await assert.rejects(x.keepChats(personal.id), conflict('folder_gone'));
+  assert.deepEqual(hasArchive(x, separate), [1, true]);
+  await x.d.stop();
+  const y = await importStart(t, { root: x.d.root });
+  assert.deepEqual(hasArchive(y, archive), [0, false]);
+  await assert.rejects(y.keepChats(personal.id), conflict('folder_gone'));
+  assert.equal((await y.keepChats(waiting.id)).report.chats?.kept, 1);
+});
+
 async function replay(
   x: ImportLab,
   ref: string,
