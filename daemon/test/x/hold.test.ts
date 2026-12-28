@@ -455,3 +455,35 @@ test('x.correction: a completed correction joins two partial histories even befo
   book.recover(x.d.store);
   for (const id of first.history) assert.deepEqual(history(id), first.history);
 });
+
+for (const startup of ['before', 'after'])
+  test(`x.correction: a retained question reunites a split history ${startup} startup`, async (t) => {
+    const x = await xDesk(t);
+    const first = x.x.add({ by: x.me, text: 'Friday.' });
+    const draft = await x.draft('At noon.', { answers: first.id });
+    const second = x.x.edit(first.id, 'Saturday.');
+    await x.post('Sunday.', { corrects: second.id });
+    const latest = first.history[2] ?? assert.fail('no correction');
+    const full = await x.draft('At dawn.', { answers: latest });
+    const site = new Website(x);
+    const press = site.press('At dusk.', { url: `${COMPOSE}?in_reply_to=${latest}` });
+    assert.equal(site.after(press), 'unknown');
+    // A full history survived in the draft, but the two ends of the receipt already share a group.
+    const [row] = x.d.rows("SELECT context -> '$.shown.versions' AS ids FROM drafts WHERE id = ?", full.draftId);
+    assert.deepEqual(JSON.parse(String(row?.['ids'])), first.history);
+    x.d.store.tx((tx) => {
+      tx.prepare('UPDATE x_post_versions SET original_id = ?, revision = revision - 1 WHERE post_id <> ?').run([
+        second.id,
+        first.id,
+      ]);
+    });
+    if (startup === 'before') {
+      const book = new Claims(systemClock);
+      for (const id of first.history)
+        assert.deepEqual(x.d.store.readTx((r) => book.versionsOf(r, id)), first.history);
+      return;
+    }
+    await x.d.phone.snapshot();
+    await x.process();
+    await refused(x.open(draft), 'duplicate_unresolved');
+  });
