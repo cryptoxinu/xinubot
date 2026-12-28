@@ -70,7 +70,8 @@ test('vault.repeat: the pending save stays private live and on replay after a co
     const same = events.find((e) => e.type === 'vault.saved' && e.payload.messageId === repeat.messageId);
     assert.ok(same?.type === 'vault.saved' && same.payload.how === 'same');
     assert.equal(same.payload.chip.title, title);
-    assert.equal(events.find((e) => e.seq === legacy.seq)?.type, 'vault.saved');
+    // An event that does not say for whom its chip was is shown to nobody.
+    assert.equal(events.find((e) => e.seq === legacy.seq)?.type, 'withheld');
   }
 });
 
@@ -93,35 +94,24 @@ test('vault.repeat: shared message blocks and the replacement receipt keep no pr
   );
 });
 
-test('vault.repeat: a legacy threadless pending direct change cannot establish a shared chip', async (t) => {
-  const { x, mac, id } = await pair(t);
-  await x.phone.change('POST', '/secrets/vault', {
-    item: {
-      kind: 'login',
-      space: 'work',
-      site: 'https://netflix.com',
-      fields: [
-        { name: 'user', value: 'sam@example.com' },
-        { name: 'password', value: 'Salmon88!y' },
-      ],
-    },
-  });
-  await x.phone.sync();
-  const change = x.phone.applied().find((e) => e.type === 'vault.changed' && e.payload.version === 2);
-  assert.ok(change?.type === 'vault.changed');
+test('vault.repeat: an event that does not say for whom its chip was is shown to no device', async (t) => {
+  const { x, mac, shared, id, original } = await pair(t, false);
   assert.equal(x.items()[0]?.version, 1);
-  const legacy = x.g.host.store.tx((tx) => tx.append({ type: 'vault.changed', payload: change.payload }));
-  await mac.sync();
-  const live = mac.applied().find((e) => e.seq === legacy.seq)?.type;
-  // 0197 leaves a lost message's provenance unknown. The pending direct version still has an empty origin.
-  x.g.host.store.tx((tx) =>
-    tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]),
-  );
-  const replay = (await mac.call(
-    'GET',
-    `/sync?after=${legacy.seq - 1}&epoch=${mac.epoch}`,
-  )) as unknown as SyncPage;
-  assert.deepEqual([live, replay.events[0]?.type], ['withheld', 'withheld']);
+  const label = { item: id, kind: 'login' as const, title, hint: {} };
+  x.g.host.store.tx((tx) => {
+    const payload = { chip: label, version: 1 };
+    for (const talk of [undefined, ''] as const) {
+      const how = talk === undefined ? {} : { vaultChipThread: talk };
+      const change = tx.append({ type: 'vault.changed', payload, ...how });
+      const save = tx.append({
+        ...{ type: 'vault.saved', threadId: shared, ...how },
+        payload: { ...payload, how: 'new', messageId: original.messageId },
+      });
+      for (const device of [x.phone, mac])
+        for (const e of [change, save])
+          assert.equal(new Visibility(tx, device.id).event(e), talk === '', `${e.type} for ${device.id}`);
+    }
+  });
 });
 
 for (const privateFirst of [true, false])
@@ -200,7 +190,7 @@ test('vault.repeat: a recorded stand-in stays private in history, edits and snap
   assert.ok(!JSON.stringify(later).includes(title));
 });
 
-test('vault.repeat: Put Back cannot widen a legacy pending event or its stand-in', async (t) => {
+test('vault.repeat: Put Back cannot widen a pending event or its stand-in', async (t) => {
   const { x, mac, shared, id, original, path, name, sees } = await pair(t);
   name();
   const { messageId } = await x.say(shared, next);
@@ -209,15 +199,12 @@ test('vault.repeat: Put Back cannot widen a legacy pending event or its stand-in
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
   const text = `Before [vault: ${title}] after`;
   const ranges = [{ kind: 'vault' as const, item: id, start: 7, end: text.indexOf(']') + 1 }];
-  const legacy = x.g.host.store.tx((tx) => {
-    tx.rewriteMessage(messageId, [{ type: 'text', text, ranges }]);
-    return tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload });
-  });
+  x.g.host.store.tx((tx) => tx.rewriteMessage(messageId, [{ type: 'text', text, ranges }]));
   await mac.sync();
   const read = async (device: typeof mac) => {
     const replay = (await device.call(
       'GET',
-      `/sync?after=${legacy.seq - 1}&epoch=${device.epoch}`,
+      `/sync?after=${saved.seq - 1}&epoch=${device.epoch}`,
     )) as unknown as SyncPage;
     const message = (await device.snapshot()).messages.find((m) => m.id === messageId);
     return [replay.events[0]?.type, JSON.stringify(message).includes(title)];
@@ -280,20 +267,17 @@ test('daemon.vault_repeat: a shared pending label follows the shared replacement
   );
 });
 
-test('vault.repeat: a confirmed legacy repeat survives promotion to the original take', async (t) => {
+test('vault.repeat: a confirmed repeat survives promotion to the original take', async (t) => {
   const { x, mac, shared, id, original, path } = await pair(t);
   await x.choose(id, 'always');
   const { messageId } = await x.say(shared, first);
   await x.phone.sync();
   const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
-  const legacy = x.g.host.store.tx((tx) =>
-    tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload }),
-  );
   await x.phone.change('POST', `${path}/put-back`, { messageId: original.messageId });
   assert.deepEqual(x.g.rows('SELECT how FROM vault_takes WHERE source = ?', messageId), [{ how: 'new' }]);
   await mac.sync();
-  const event = mac.applied().find((e) => e.seq === legacy.seq);
+  const event = mac.applied().find((e) => e.seq === saved.seq);
   const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
   assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
 });
@@ -323,40 +307,25 @@ test('daemon.vault_repeat: a shared repeat survives promotion between private de
   await d.phone.sync();
   const saved = d.phone.applied().find((e) => e.type === 'vault.saved' && e.threadId === threadId);
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
-  const { chip, version, messageId } = saved.payload;
+  const { messageId } = saved.payload;
   assert.ok(messageId);
-  const legacy = d.store.tx((tx) => {
-    const repeat = tx.append({ type: 'vault.saved', threadId, payload: saved.payload });
-    const change = tx.append({ type: 'vault.changed', payload: { chip, version } });
-    return { repeat, change };
-  });
   await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: original['messageId'] });
   const promoted = d.rows('SELECT source_thread FROM vault_versions WHERE item_id = ?', item);
   assert.equal(promoted[0]?.['source_thread'], b);
   for (const device of [d.phone, other]) {
     const replay = (await device.call(
       'GET',
-      `/sync?after=${legacy.repeat.seq - 1}&epoch=${device.epoch}`,
+      `/sync?after=${saved.seq - 1}&epoch=${device.epoch}`,
     )) as unknown as SyncPage;
     const messages = (await device.snapshot()).messages;
     assert.ok(messages.some((m) => m.threadId === (device === other ? b : a)));
     assert.ok(!messages.some((m) => m.threadId === (device === other ? a : b)));
-    assert.equal(replay.events.find((e) => e.seq === legacy.change.seq)?.type, 'withheld');
-    assert.equal(replay.events.find((e) => e.seq === legacy.repeat.seq)?.type, 'vault.saved');
+    assert.equal(replay.events.find((e) => e.seq === saved.seq)?.type, 'vault.saved');
     assert.deepEqual(
       messages.find((m) => m.id === messageId)?.chips?.map((c) => c.item),
       [item],
     );
   }
-  // A save whose original talk is lost cannot establish that the repeat was confirmed.
-  d.store.tx((tx) => {
-    tx.append({ type: 'vault.saved', payload: { chip, version, how: 'new' } });
-    for (const device of [d.phone, other]) {
-      const view = new Visibility(tx, device.id);
-      assert.equal(view.event(legacy.repeat), false);
-      assert.equal(view.standIn(item, messageId), false);
-    }
-  });
 });
 
 test('vault.repeat: same-version confirmations visit a bounded number of takes', async (t) => {
@@ -373,6 +342,7 @@ test('vault.repeat: same-version confirmations visit a bounded number of takes',
         type: 'vault.saved',
         threadId: i === count - 1 ? shared : own,
         payload: { chip, version: 1, how: 'same', messageId },
+        vaultChipThread: own,
       }),
     ),
   );
@@ -402,22 +372,26 @@ test('vault.repeat: same-version confirmations visit a bounded number of takes',
   assert.ok(visits > 0 && visits <= 6 * count, `${visits} takes visited for ${count} repeats`);
 });
 
-test('vault.repeat: the same read serves two devices and a missing origin ends the evidence', async (t) => {
-  const { x, mac, shared, id } = await pair(t);
-  const { messageId } = await x.say(shared, next);
-  await x.phone.sync();
-  const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
-  assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'pending');
+test('vault.repeat: what a savepoint takes back is not what a later read goes by', async (t) => {
+  const { x, mac, id } = await pair(t, false);
   x.g.host.store.tx((tx) => {
-    const legacy = tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload });
-    const read = () => [x.phone, mac].map((device) => new Visibility(tx, device.id).event(legacy));
-    assert.deepEqual(read(), [true, false]);
-    tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ? AND version = 1').run([id]);
-    assert.deepEqual(read(), [false, false]);
+    const read = () => [x.phone, mac].map((device) => new Visibility(tx, device.id).vault(id));
+    assert.deepEqual(read(), [true, true]);
+    const away = new Error('taken back');
+    assert.throws(
+      () =>
+        tx.savepoint(() => {
+          tx.prepare('UPDATE vault_versions SET source_thread = NULL WHERE item_id = ?').run([id]);
+          assert.deepEqual(read(), [false, false]);
+          throw away;
+        }),
+      away,
+    );
+    assert.deepEqual(read(), [true, true]);
   });
 });
 
-test('vault.repeat: projecting legacy changes reads a bounded number of rows per version', async (t) => {
+test('vault.repeat: projecting many changes reads a bounded number of rows per version', async (t) => {
   const { x, mac, id } = await pair(t, false);
   const count = 32;
   const changes = x.g.host.store.tx((tx) => {
@@ -429,7 +403,7 @@ test('vault.repeat: projecting legacy changes reads a bounded number of rows per
       const version = i + 2;
       add.run([id, version]);
       const chip = { item: id, kind: 'login' as const, title, hint: {} };
-      return tx.append({ type: 'vault.changed', payload: { chip, version } });
+      return tx.append({ type: 'vault.changed', payload: { chip, version }, vaultChipThread: '' });
     });
   });
   x.g.host.store.readTx((r) => {
@@ -463,13 +437,10 @@ test('vault.repeat: a confirmed shared repeat stays readable after shared replac
   await x.phone.sync();
   const saved = x.phone.applied().find((e) => e.type === 'vault.saved' && e.payload.messageId === messageId);
   assert.ok(saved?.type === 'vault.saved' && saved.payload.how === 'same');
-  const legacy = x.g.host.store.tx((tx) =>
-    tx.append({ type: 'vault.saved', threadId: shared, payload: saved.payload }),
-  );
   await x.say(shared, next);
   assert.equal(x.items()[0]?.version, 2);
   await mac.sync();
-  const event = mac.applied().find((e) => e.seq === legacy.seq);
+  const event = mac.applied().find((e) => e.seq === saved.seq);
   const message = (await mac.snapshot()).messages.find((m) => m.id === messageId);
   assert.deepEqual([event?.type, message?.chips?.map((c) => c.item)], ['vault.saved', [id]]);
 });

@@ -14,6 +14,10 @@ enum VaultCall: Equatable, Identifiable {
   case waits(byDevice: Bool, byPaper: Bool)
   /// Nothing opens the vault any more.
   case closed
+  /// So many can’t be seen on any device any more.
+  case unseen(Int)
+  /// So many came from a device that was never the owner's.
+  case notYours(Int)
   /// So many were on "Always".
   case turnOn(Int, Why)
   /// The recovery key is there and opens nothing yet.
@@ -23,11 +27,15 @@ enum VaultCall: Equatable, Identifiable {
 
   /// Why bots ask for something that was on "Always".
   enum Why: Equatable {
-    case restore, newValue, both
+    case restore, newValue, both, deviceGone, several
 
-    init(_ items: [ItemId], renewed: Set<ItemId>) {
+    init(_ items: [ItemId], renewed: Set<ItemId>, deviceGone: Set<ItemId> = []) {
       let new = items.count { renewed.contains($0) }
-      self = new == 0 ? .restore : new == items.count ? .newValue : .both
+      let gone = items.count { deviceGone.contains($0) }
+      self =
+        gone > 0
+        ? (gone == items.count ? .deviceGone : .several)
+        : new == 0 ? .restore : new == items.count ? .newValue : .both
     }
 
     func line(_ count: Int) -> String {
@@ -37,6 +45,10 @@ enum VaultCall: Equatable, Identifiable {
       case .newValue: "They have new values, so bots ask you each time now."
       case .both:
         "Your Mac was restored, and some have a new value, so bots ask you each time now."
+      case .deviceGone:
+        "The device you approved \(count == 1 ? "it" : "them") on was removed or set up again, so bots ask you each time now."
+      case .several:
+        "Something changed since you approved them, so bots ask you each time now."
       }
     }
   }
@@ -46,6 +58,8 @@ enum VaultCall: Equatable, Identifiable {
     case .asks(let device, _): "asks.\(device)"
     case .waits: "waits"
     case .closed: "closed"
+    case .unseen: "unseen"
+    case .notYours: "not_yours"
     case .turnOn: "turn_on"
     case .paper: "paper"
     case .removed: "removed"
@@ -57,7 +71,14 @@ enum VaultCall: Equatable, Identifiable {
     removed: StillInBackups? = nil
   ) -> [VaultCall] {
     let last = removed.map { VaultCall.removed($0.title, $0.backups) }
-    return (last.map { [$0] } ?? []) + waiting(content, devices, canApprove)
+    // Also before the set-up, and on a device that opens nothing: those things are saved all the same.
+    let hidden =
+      content.isRead
+      ? [
+        content.notYours.map { VaultCall.notYours($0.items) },
+        content.unseen.map { VaultCall.unseen($0.items) },
+      ] : []
+    return ([last] + hidden).compactMap { $0 } + waiting(content, devices, canApprove)
   }
 
   private static func waiting(
@@ -75,7 +96,9 @@ enum VaultCall: Equatable, Identifiable {
     }
     let off = content.wereAlways
     return asks
-      + (off.isEmpty ? [] : [.turnOn(off.count, Why(off, renewed: content.renewed))])
+      + (off.isEmpty
+        ? []
+        : [.turnOn(off.count, Why(off, renewed: content.renewed, deviceGone: content.deviceGone))])
       + (content.paper == .waits ? [.paper] : [])
   }
 
@@ -97,6 +120,19 @@ enum VaultCall: Equatable, Identifiable {
         "Nothing opens your vault any more",
         "Every device and recovery key that could is gone. What is in it stays closed.", "Look",
         "lock"
+      )
+    case .unseen(let count):
+      (
+        UnseenView.title(count),
+        count == 1
+          ? "It is still saved. You can show it on all of them."
+          : "They are still saved. You can show them on all of them.", "Review", "eye.slash"
+      )
+    case .notYours(let count):
+      (
+        UnseenView.title(count, isStrange: true),
+        "None of your devices shows \(count == 1 ? "it" : "them"). You can throw \(count == 1 ? "it" : "them") away.",
+        "Review", "eye.slash"
       )
     case .turnOn(let count, let why):
       (
@@ -148,6 +184,9 @@ enum VaultCall: Equatable, Identifiable {
   var route: SurfaceRoute? {
     switch self {
     case .asks, .waits, .closed, .paper: SurfaceRoute(surface: VaultOpeners.id)
+    case .notYours: SurfaceRoute(surface: VaultUnseenSheet.id)
+    case .unseen:
+      SurfaceRoute(surface: VaultUnseenSheet.id, parameters: [VaultUnseenSheet.own: "true"])
     case .turnOn: SurfaceRoute(surface: VaultTurnOn.id)
     case .removed: nil
     }

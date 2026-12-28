@@ -2474,7 +2474,7 @@
         "choice_asked": { "type": "integer", "mark": "metadata" },
         "choice_reminder": {
           "type": "text",
-          "values": ["vault_were_always", "vault_new_value"],
+          "values": ["vault_were_always", "vault_new_value", "vault_device_gone"],
           "optional": true,
           "mark": "metadata"
         },
