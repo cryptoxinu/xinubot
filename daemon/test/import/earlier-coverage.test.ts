@@ -138,3 +138,93 @@ test('chats.earlier: an empty file is absent from the summary of a failed attemp
     assert.equal(group?.source, removed);
   }
 });
+
+test('chats.earlier: a hidden unchanged replacement survives an equal file count', async (t) => {
+  const before = await importStart(t);
+  const original = { ...piers(200), [hidden]: talkOf(2, 'the cove') };
+  const replacement = 'sessions/2025-11-01 inlet.jsonl';
+  const inlet = talkOf(2, 'the inlet');
+  await bringAgain(before, { root: oldFolder(t, { ...original, [replacement]: inlet }) });
+  const missing = 'sessions/2025-12-01 quay.jsonl';
+  const root = oldFolder(t, { ...original, [missing]: talkOf(2, 'the quay') });
+  const list = await before.bring({ root });
+  rmSync(join(root, missing));
+  rmSync(join(root, hidden));
+  writeFileSync(join(root, replacement), inlet);
+  const keep = await before.keepChats(list.id);
+  assert.equal(keep.report.partial, true);
+  const group = keep.report.items.find((i) => i.outcome === 'unchanged');
+  assert.equal(group?.files, 201);
+  assert.equal(group.notes[200], 'and 1 more');
+  assert.ok(group.notes.slice(0, 200).every((name) => name.includes('pier')));
+  earlier(before, keep.id);
+  const x = await restart(t, before);
+  const counted = chats(x, 'Line 0 of the inlet.');
+  assert.equal(counted.length, 201);
+  await purge(x, ...counted);
+  assert.equal(chats(x).length, 1);
+  const after = (await ended(x.d, keep.id)).report.items.find((i) => i.outcome === 'unchanged');
+  assert.equal(after?.source, 'sessions/');
+  assert.deepEqual(after.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+});
+
+test('chats.earlier: unread siblings share hidden marks across restarts and successive purges', async (t) => {
+  const before = await importStart(t);
+  const old = piers(201);
+  await bringAgain(before, { root: oldFolder(t, old) });
+  const later = Object.fromEntries(
+    Object.keys(old).map((path, n) => [path.replace('pier', 'boat'), talkOf(2, `boat ${n}`)]),
+  );
+  const root = oldFolder(t, { ...old, ...later, 'sessions/empty.jsonl': '' });
+  const list = await before.bring({ root });
+  assert.equal(list.report.files, 403);
+  rmSync(root, { recursive: true });
+  const failed = await before.keepChats(list.id);
+  assert.ok(failed.report.error);
+  assert.deepEqual(
+    failed.report.items.map((i) => i.files),
+    [201, 201],
+  );
+  // The first recovery stored both hidden marks once, but added an empty slot to each group.
+  before.d.store.tx((tx) => {
+    const row = tx.prepare('SELECT report FROM imports WHERE id = ?').get([failed.id]);
+    const report = JSON.parse(String(row?.['report'])) as ImportReport;
+    report.earlierKeys = [];
+    const [first] = report.items;
+    assert.ok(first);
+    first.talks = report.items.flatMap((i) => i.of?.[200] ?? []);
+    assert.equal(first.talks.length, 2);
+    for (const item of report.items) {
+      assert.ok(item.of);
+      item.of[200] = [];
+    }
+    tx.prepare('UPDATE imports SET known_by = NULL, report = ? WHERE id = ?').run([
+      JSON.stringify(report),
+      failed.id,
+    ]);
+  });
+  const x = await restart(t, before);
+  const original = chats(x);
+  assert.equal(original.length, 201);
+  await bringAgain(x, { root: oldFolder(t, later) });
+  await purge(x, ...original);
+  const waiting = (await ended(x.d, failed.id)).report.items;
+  assert.deepEqual(
+    waiting.map((i) => i.source),
+    ['sessions/', 'sessions/'],
+  );
+  assert.deepEqual(waiting.find((i) => i.outcome === 'unchanged')?.notes, [
+    ...Array<string>(200).fill(removed),
+    'and 1 more',
+  ]);
+  const y = await restart(t, x);
+  const remaining = chats(y);
+  assert.equal(remaining.length, 201);
+  await purge(y, ...remaining);
+  const done = (await ended(y.d, failed.id)).report.items;
+  assert.deepEqual(
+    done.map((i) => i.source),
+    [removed, removed],
+  );
+  for (const item of done) assert.deepEqual(item.notes, [...Array<string>(200).fill(removed), 'and 1 more']);
+});
