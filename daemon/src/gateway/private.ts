@@ -199,7 +199,10 @@ export const hidden = (what: string): never => {
 /** An event as this device gets it: whole, or `withheld` under the same `seq`. */
 export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: string): Json {
   if (!v.event(e)) return { seq: e.seq, type: 'withheld', payload: {}, at: e.at };
-  if ((e.type === 'card.created' || e.type === 'card.updated') && isObject(e.payload)) {
+  if (
+    (e.type === 'card.created' || e.type === 'card.updated' || e.type === 'card.seen') &&
+    isObject(e.payload)
+  ) {
     const stored = e.payload['card'];
     if (isObject(stored) && isObject(stored['body'])) {
       const card = v.cardForDevice(stored as unknown as CardRecord);
