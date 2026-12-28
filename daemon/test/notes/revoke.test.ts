@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { PolicyPendingAnswer } from '@xinu/proto';
+import type { Json, PolicyPendingAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { parseDocument, stringify } from 'yaml';
 import { jobs } from '../../src/engine/registry.ts';
 import { notesKey } from '../../src/policy/notes-items.ts';
 import {
   CLOUD,
+  HOUSE,
   type NotesDesk,
   allow,
   connectNotes,
@@ -24,21 +25,26 @@ interface Policy {
   items: { key: string; counts: boolean; value: { mac: { id: string } } }[];
 }
 const policy = async (x: NotesDesk) => (await x.d.phone.call('GET', '/policy')) as unknown as Policy;
-const device = async (x: NotesDesk, id: string) => {
-  const items = [{ kind: 'thing_setting', key: notesKey(id), value: null }];
+const device = async (x: NotesDesk, id: string, value: Json = null) => {
+  const items = [{ kind: 'thing_setting', key: notesKey(id), value }];
   return (await x.d.phone.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
 };
+
+async function earlierRemoval(x: NotesDesk, id: string): Promise<PolicyPendingAnswer> {
+  const old = await device(x, id);
+  const earlier = "Your bots in Personal read nothing of Apple's Notes any more.";
+  const diff = [old.diff.split('\n')[0], earlier].join('\n');
+  x.d.store.tx((tx) => tx.prepare('UPDATE proposals SET diff = ? WHERE id = ?').run([diff, old.pendingId]));
+  return { ...old, diff, diffDigest: sha256Hex(diff) };
+}
 
 test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh request can be signed', async (t) => {
   const x = await notesDesk(t);
   const id = await connectNotes(x);
-  const old = await device(x, id);
+  const old = await earlierRemoval(x, id);
   const current = await device(x, id);
   const before = (await policy(x)).items.find((i) => i.key === notesKey(id));
   assert.ok(before?.counts);
-  const earlier = "Your bots in Personal read nothing of Apple's Notes any more.";
-  const diff = [old.diff.split('\n')[0], earlier].join('\n');
-  x.d.store.tx((tx) => tx.prepare('UPDATE proposals SET diff = ? WHERE id = ?').run([diff, old.pendingId]));
 
   await x.d.asProcess();
   const after = await policy(x);
@@ -51,7 +57,7 @@ test('notes.revoke_upgrade: startup retires only the earlier wording and a fresh
     after.items.find((i) => i.key === notesKey(id)),
     before,
   );
-  await assert.rejects(allow(x, { ...old, diffDigest: sha256Hex(diff) }), { code: 'conflict' });
+  await assert.rejects(allow(x, old), { code: 'conflict' });
   const fresh = await device(x, id);
   assert.notEqual(fresh.pendingId, old.pendingId);
   assert.equal(fresh.diff, current.diff);
@@ -71,6 +77,53 @@ function fileEditor(x: NotesDesk) {
 }
 
 for (const from of ['device', 'file']) {
+  test(`notes.revoke_recovery_${from}: a pending removal survives until Host answers`, async (t) => {
+    const x = await notesDesk(t);
+    const id = await connectNotes(x);
+    const old = await earlierRemoval(x, id);
+    const current = from === 'device' ? await device(x, id) : await fileEditor(x)(id);
+    assert.match(current.diff, /"iCloud" on the Mac "Desk"/);
+    const grant = await device(x, id, {
+      v: 1,
+      mac: { id: x.mac.device.id, name: 'Desk' },
+      accounts: [{ ...CLOUD }],
+      folders: [{ id: HOUSE.id, name: HOUSE.name }],
+    });
+    x.d.store.tx((tx) =>
+      tx
+        .prepare("UPDATE proposals SET source = json_remove(source, '$.notesChecked') WHERE id = ?")
+        .run([grant.pendingId]),
+    );
+
+    const unavailable = t.mock.method(x.d.mac.memory, 'known', () => {
+      throw new Error('Host is unavailable');
+    });
+    await x.d.asProcess();
+    const waiting = (await policy(x)).pending;
+    assert.ok(unavailable.mock.callCount() > 0);
+    assert.ok(!waiting.some((p) => p.pendingId === grant.pendingId));
+    const kept = waiting.find((p) => p.pendingId === current.pendingId);
+    assert.ok(kept, 'the original removal is still pending at startup');
+    assert.equal(kept.diffDigest, current.diffDigest);
+    assert.equal(kept.diff, current.diff);
+    assert.ok(waiting.some((p) => p.pendingId === old.pendingId));
+    await assert.rejects(allow(x, current), { code: 'approval_mismatch' });
+
+    // Declining a separate request asks Host again without changing the policy version.
+    const other = await device(x, id);
+    unavailable.mock.restore();
+    await x.d.phone.change('POST', `/policy/pending/${other.pendingId}/decline`, {});
+    const after = (await policy(x)).pending;
+    assert.ok(!after.some((p) => p.pendingId === old.pendingId));
+    const recovered = after.find((p) => p.pendingId === current.pendingId);
+    assert.ok(recovered, 'the original removal is still pending after recovery');
+    assert.equal(recovered.diffDigest, current.diffDigest);
+    assert.equal(recovered.diff, current.diff);
+    await assert.rejects(allow(x, old), { code: 'conflict' });
+    await allow(x, current);
+    assert.ok(!(await policy(x)).items.some((i) => i.key === notesKey(id)));
+  });
+
   test(`notes.revoke_twins_${from}: identical names have distinct signed words and only one signature ends`, async (t) => {
     const x = await notesDesk(t);
     const first = await connectNotes(x);
