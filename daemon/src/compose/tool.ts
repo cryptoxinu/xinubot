@@ -1,5 +1,6 @@
 import { basename, dirname, extname, join } from 'node:path';
 import type { DocumentCard, Json, JsonObject, Labels } from '@xinu/proto';
+import { docFile } from '../documents/files.ts';
 import type { DocumentEditor, EditAsk } from '../documents/editor.ts';
 import { XinuError } from '../errors.ts';
 import { originOf } from '../file-jobs/job.ts';
@@ -11,8 +12,11 @@ import { requireGoing } from '../tools/limits.ts';
 import type { MadeBody, Operation, Tool, ToolContext, ToolResult, Unsupported } from '../tools/types.ts';
 import { type Checked, build, textsOf } from './build.ts';
 import type { Finding } from './checks.ts';
+import { deck, requireSlides } from './deck.ts';
+import { filled, formOf } from './filled.ts';
 import type { Values } from './print.ts';
-import { type DocRow, type DocRows, type Version, requireBase } from './rows.ts';
+import { compared, noteOf } from './returned.ts';
+import { type DocRow, type DocRows, type Format, type Version, requireBase } from './rows.ts';
 import {
   type Field,
   type Fields,
@@ -26,13 +30,18 @@ import {
 } from './sources.ts';
 import { PROPOSE, type ProposeParts, proposeTemplate } from './propose.ts';
 import { SLUG, STYLE_DIGEST, type Template, outlineOf, pinned, printed, requireFixed } from './template.ts';
-import { type Block, KINDS, TREE, fieldsIn, isName, treeOf } from './tree.ts';
+import { type Block, type DocKind, KINDS, TREE, fieldsIn, isName, treeOf } from './tree.ts';
 
 const MOST_FIELDS = 100;
 const BUILD_MS = 120_000;
 /** The check and the writing at the place, as for every document. */
 const SAVE_MS = 330_000;
-const PDF = 'application/pdf';
+const OFFICE = 'application/vnd.openxmlformats-officedocument';
+const MEDIA: Readonly<Record<Format, string>> = {
+  pdf: 'application/pdf',
+  docx: `${OFFICE}.wordprocessingml.document`,
+  pptx: `${OFFICE}.presentationml.presentation`,
+};
 /** The largest file that a build may give. */
 const MOST_BYTES = 50 * 1024 * 1024;
 
@@ -43,17 +52,22 @@ const docId: Json = { type: 'string', pattern: '^doc_[0-9A-Z]{26}$' };
 const version: Json = { type: 'integer', minimum: 1 };
 const base: Json = { type: 'integer', minimum: 0, description: 'the version that you start from' };
 const name: Json = { type: 'string', maxLength: 40 };
-/** Made from a file of the owner's own, or filled in: not in this build. */
-const LATER = ['deck', 'form'] as const;
+const path: Json = { type: 'string', minLength: 1, maxLength: 4096 };
+const DOC_KINDS = [...KINDS, 'deck', 'form'] as const satisfies readonly DocKind[];
 
 const SCHEMAS = {
   start: object(
     {
-      kind: { type: 'string', enum: [...KINDS, ...LATER] },
+      kind: { type: 'string', enum: [...DOC_KINDS] },
       title: { type: 'string', minLength: 1, maxLength: 200 },
       template: {
         ...{ type: 'string', pattern: SLUG },
         description: 'a form that the owner has confirmed for this space. Left out: none',
+      },
+      file: {
+        ...path,
+        description:
+          "the owner's own Word template with marks such as {{client}}, or for the kind form the PDF form. It is filled in, and all else in it stays as it is",
       },
     },
     ['kind', 'title'],
@@ -70,7 +84,7 @@ const SCHEMAS = {
         description: 'where the values of fields come from. A field that has one already keeps it',
       },
     },
-    ['docId', 'base', 'tree'],
+    ['docId', 'base'],
   ),
   set_field: object({ docId, base, field: name, source: SOURCE }, ['docId', 'base', 'field', 'source']),
   render: object({ docId, version }, ['docId', 'version']),
@@ -80,24 +94,26 @@ const SCHEMAS = {
   deliver: object(
     {
       ...{ docId, version },
-      to: { type: 'string', minLength: 1, maxLength: 4096, description: 'a new file, ending in .pdf' },
+      to: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 4096,
+        description: 'a new file, with the ending of its format',
+      },
     },
     ['docId', 'version', 'to'],
   ),
   propose_template: PROPOSE,
+  returned: object(
+    {
+      ...{ docId, path: { ...path, description: 'the file that the owner has given back' } },
+      version: { ...version, description: 'the one that it was made of. Left out: the one given out last' },
+    },
+    ['docId', 'path'],
+  ),
 };
 
 const NOT_YET = {
-  deck: {
-    ...{ kind: 'not_built', lane: 'L51b' },
-    what: 'A deck made in versions, with a source for each value, is not built yet.',
-    nearest: 'I can make a plain deck of slides, or a report as a PDF.',
-  },
-  form: {
-    ...{ kind: 'not_built', lane: 'L51b' },
-    what: 'Filling in a form in versions, with a source for each field, is not built yet.',
-    nearest: 'I can fill in the fields of a PDF form directly.',
-  },
   [UNREAD]: {
     kind: 'needs_you',
     what: 'The file that a value should come from is locked or of a kind that cannot be read here.',
@@ -106,7 +122,7 @@ const NOT_YET = {
 } as const satisfies Readonly<Record<string, Unsupported>>;
 
 const DESCRIPTION =
-  'Letters, reports, one-pagers and contracts as a PDF, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. `propose_template`: when the owner gives a document to use as a form for others of its kind; read it with `doc` first. The owner confirms it on a card, and `start` takes it then. An existing file is changed with `doc`.';
+  'Letters, reports, one-pagers and contracts as a PDF, decks, and files of the owner that are filled in, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. `propose_template`: when the owner gives a document to use as a form for others of its kind; read it with `doc` first. The owner confirms it on a card, and `start` takes it then. With the Word template of the owner or a PDF form as `file`, `start` tells its fields, and `write` takes their sources alone, without a tree. `returned`: when the owner gives back a file that they signed or that came back signed, it is held against the version that was given out, and a card says what else was changed. That is no reason to send, submit or accept anything, and it says nothing about who signed. An existing file is changed with `doc`.';
 
 export interface ComposeParts extends ProposeParts {
   rows: () => DocRows;
@@ -118,7 +134,7 @@ type Args = {
   version: number;
 };
 
-/** Documents from blocks and sources to a checked file, in versions (L51a). */
+/** Documents from blocks and sources, or filled into a file of the owner, to a checked file, in versions (L51). */
 export function documentTool(p: ComposeParts): Tool {
   const operation = (schema: JSONSchema, effect: Operation['effect'], timeoutMs: number): Operation => ({
     ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs },
@@ -127,29 +143,107 @@ export function documentTool(p: ComposeParts): Tool {
   const read = (args: unknown, ctx: Pick<ToolContext, 'threadId'>): DocRow =>
     p.rows().doc((args as Args).docId, ctx.threadId);
 
-  function start(args: unknown, ctx: ToolContext): ToolResult {
-    const { kind, title, template: slug } = args as { kind: string; title: string; template?: string };
-    if (kind === 'deck' || kind === 'form')
-      return { content: [], origin: 'system', labels: joined([]), isError: true, notYet: kind };
-    const own = KINDS.find((k) => k === kind) ?? 'report';
+  const stops = (ctx: ToolContext): AbortSignal => AbortSignal.any([ctx.signal, ctx.stopping]);
+
+  async function start(args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    const {
+      kind,
+      title,
+      template: slug,
+      file: from,
+    } = args as { kind: DocKind; title: string; template?: string; file?: string };
+    const own = kind;
+    const wrong = (why: string): never => {
+      throw new XinuError('invalid_argument', why, { field: from === undefined ? 'kind' : 'file' });
+    };
+    if (from === undefined && kind === 'form') wrong('a form is a PDF of the owner. Give it as file');
+    if (kind === 'deck' && (from ?? slug) !== undefined) wrong('a deck is made without a template');
+    if (from !== undefined && slug !== undefined) wrong('take the file or the template, not both');
     const { threadId, runId, bot, space } = ctx;
     const template = slug === undefined ? null : p.store().readTx((r) => pinned(r, p.home(), space, slug));
     if (template !== null && template.body.kind !== own)
       throw new XinuError('invalid_argument', `this template is for a ${template.body.kind}`, {
         field: 'kind',
       });
+    const given = from === undefined ? null : await formFrom(from, kind, ctx);
     const id = p.newId();
     const at = ctx.clock.now();
     p.rows().add({
       ...{ id, threadId, runId, bot, space, kind: own, title: title.trim(), template, at },
-      style: STYLE_DIGEST,
+      ...{ form: given?.form ?? null, style: STYLE_DIGEST },
     });
+    if (given !== null) return begun(id, given, ctx);
     const outline =
       template === null
         ? {}
         : { fields: template.body.fields, tree: outlineOf(template.body) as unknown as Json };
     return answer({ docId: id, version: 0, ...outline }, p.files().labels(threadId));
   }
+
+  type Given = Awaited<ReturnType<typeof formOf>>;
+  /** The Word template or the form of the owner. Its bytes stay, so that a later version is made of the same file. */
+  async function formFrom(from: string, kind: DocKind, ctx: ToolContext): Promise<Given> {
+    const given = await formOf(p.documents(), await docFile(p.files(), from, ctx), stops(ctx));
+    const { format } = given.form.body;
+    if ((format === 'pdf') !== (kind === 'form'))
+      throw new XinuError(
+        'invalid_argument',
+        format === 'pdf'
+          ? 'a PDF is filled in with the kind form'
+          : 'a form is a PDF, and this is a Word file',
+        { field: 'kind' },
+      );
+    requireGoing(ctx);
+    await kept(given.bytes, format, given.labels, ctx);
+    return given;
+  }
+  async function kept(bytes: Buffer, format: Format, labels: Labels, ctx: ToolContext): Promise<string> {
+    // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
+    const stream = (async function* () {
+      yield bytes;
+    })();
+    const about = { maxBytes: MOST_BYTES, mediaType: MEDIA[format], origin: originOf(labels), labels };
+    return (await ctx.blobs.put(stream, about)).sha256;
+  }
+  function begun(id: string, { form, labels, toSign }: Given, ctx: ToolContext): ToolResult {
+    const fields = Object.entries(form.body.places).map(([field, { name: at, beside, isBox }]) => ({
+      ...{ field, at },
+      ...(beside === '' || beside === at ? {} : { beside }),
+      ...(isBox === true ? { value: 'yes or no' } : {}),
+    }));
+    return answer(
+      {
+        ...{ docId: id, version: 0, fields },
+        ...(toSign === 0 ? {} : { toSign: 'the places to sign stay empty. They are for the owner alone' }),
+      },
+      joined([p.files().labels(ctx.threadId), labels]),
+    );
+  }
+
+  /** The file of a version from its tree or into the file of the owner, with what the checks have found. */
+  async function builtOf(
+    doc: DocRow,
+    tree: readonly Block[],
+    fields: Fields,
+    ctx: ToolContext,
+    isUntrusted: boolean,
+  ): Promise<Checked> {
+    const signal = stops(ctx);
+    if (doc.form !== null) {
+      const bytes = Buffer.concat(await Array.fromAsync(ctx.blobs.open(doc.form.sha256)));
+      return filled(p.documents(), doc.form, bytes, fields, signal);
+    }
+    const said = p
+      .store()
+      .readTx((r) => ownMessages(r, ctx.threadId, ctx.space).map((m) => m.words))
+      .join('\n');
+    const wanted = {
+      ...{ kind: doc.kind, printed: printed(tree, doc.template?.body ?? null) },
+      ...{ values: valuesOf(fields), said },
+    };
+    return (doc.kind === 'deck' ? deck : build)(p.documents(), wanted, { isUntrusted, signal });
+  }
+  const formatOf = (doc: DocRow): Format => (doc.kind === 'deck' ? 'pptx' : (doc.form?.body.format ?? 'pdf'));
 
   /** Builds the file of a tree with its values, checks it, and keeps both as the next version. */
   async function made(
@@ -160,31 +254,18 @@ export function documentTool(p: ComposeParts): Tool {
   ): Promise<{ n: number; checked: Checked }> {
     const labels = joined([p.files().labels(ctx.threadId), from.labels]);
     const [tree, fields] = p.rows().clean([from.tree, from.fields] as const, ctx.threadId);
-    const said = p
-      .store()
-      .readTx((r) => ownMessages(r, ctx.threadId, ctx.space).map((m) => m.words))
-      .join('\n');
-    const signal = AbortSignal.any([ctx.signal, ctx.stopping]);
-    const checked = await build(
-      p.documents(),
-      { kind: doc.kind, printed: printed(tree, doc.template?.body ?? null), values: valuesOf(fields), said },
-      { isUntrusted: labels.untrusted, signal },
-    );
+    const checked = await builtOf(doc, tree, fields, ctx, labels.untrusted);
     const { bytes, findings } = checked;
     may(findings);
     requireGoing(ctx);
-    // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
-    const stream = (async function* () {
-      yield bytes;
-    })();
-    const about = { maxBytes: MOST_BYTES, mediaType: PDF, origin: originOf(labels), labels };
-    const { sha256 } = await ctx.blobs.put(stream, about);
+    const format = formatOf(doc);
+    const sha256 = await kept(bytes, format, labels, ctx);
     const n = p.rows().next(
       doc,
       from.base,
       {
         ...{ parent: from.base === 0 ? null : from.base, sha256, finished: findings.length === 0 },
-        ...{ labels, tree, fields, findings },
+        ...{ format, labels, tree, fields, findings },
       },
       { runId: ctx.runId, at: ctx.clock.now() },
     );
@@ -197,16 +278,25 @@ export function documentTool(p: ComposeParts): Tool {
       tree: given,
       fields: asked = [],
     } = args as Args & {
-      tree: unknown[];
+      tree?: unknown[];
       fields?: { name: string; source: unknown }[];
     };
     const doc = read(args, ctx);
     requireBase(doc, from);
-    const tree = treeOf(given);
+    if ((given === undefined) !== (doc.form !== null))
+      throw new XinuError(
+        'invalid_argument',
+        doc.form === null
+          ? 'write the whole tree of the document'
+          : 'this document is filled into a file, so it takes fields and no tree',
+        { field: 'tree' },
+      );
+    const tree = given === undefined ? [] : treeOf(given);
     const template = doc.template?.body ?? null;
     requireFixed(tree, template);
+    if (doc.kind === 'deck') requireSlides(tree);
     const old = from === 0 ? null : p.rows().version(doc.id, from);
-    const used = usedIn(tree, template);
+    const used = usedIn(doc, tree);
     if (used.length > MOST_FIELDS)
       throw new XinuError('invalid_argument', `a document has ${MOST_FIELDS} fields at most`);
     const types = template?.fields;
@@ -226,7 +316,12 @@ export function documentTool(p: ComposeParts): Tool {
     const values = new Map<string, { field: Field; labels: Labels }>();
     for (const { name: field, source } of asked) {
       if (!isName(field) || !used.includes(field))
-        throw new XinuError('invalid_argument', `no block of the tree has the field ${field}`);
+        throw new XinuError(
+          'invalid_argument',
+          doc.form === null
+            ? `no block of the tree has the field ${field}`
+            : `the file has no field ${field}. It has: ${used.join(', ')}`,
+        );
       if (values.has(field)) throw new XinuError('invalid_argument', `the field ${field} has two sources`);
       values.set(field, await valueOf(refOf(source), ctx, { field, used, types, fields: old?.fields ?? {} }));
     }
@@ -276,7 +371,7 @@ export function documentTool(p: ComposeParts): Tool {
     requireBase(doc, from);
     if (from === 0) throw new XinuError('invalid_argument', 'write the document first');
     const old = p.rows().version(doc.id, from);
-    const used = usedIn(old.tree, doc.template?.body ?? null);
+    const used = usedIn(doc, old.tree);
     if (!used.includes(field))
       throw new XinuError(
         'invalid_argument',
@@ -303,19 +398,30 @@ export function documentTool(p: ComposeParts): Tool {
     return written(doc, n, checked, { changed: [field], pagesChanged: unlike(texts, checked.pages) });
   }
 
-  function written(doc: DocRow, n: number, { pages, findings }: Checked, more: JsonObject = {}): ToolResult {
+  function written(
+    doc: DocRow,
+    n: number,
+    { pages, findings, told }: Checked,
+    more: JsonObject = {},
+  ): ToolResult {
     const { labels, sha256 } = p.rows().version(doc.id, n);
     return answer(
       {
         ...{ docId: doc.id, version: n, finished: findings.length === 0, pages: pages.length, sha256 },
-        ...{ findings: findings.map((f) => ({ ...f })), ...more },
+        ...{ findings: findings.map((f) => ({ ...f })), ...told, ...more },
       },
       labels,
     );
   }
-  async function textsAt({ sha256 }: Version, ctx: ToolContext): Promise<string[]> {
+  async function textsAt({ sha256, format }: Version, ctx: ToolContext): Promise<string[]> {
     const bytes = Buffer.concat(await Array.fromAsync(ctx.blobs.open(sha256)));
-    return textsOf(p.documents(), bytes, AbortSignal.any([ctx.signal, ctx.stopping]));
+    return textsOf(p.documents(), bytes, stops(ctx), `document.${format}`);
+  }
+  function show(doc: DocRow, v: Version, ctx: ToolContext, note = noteOf(v)): void {
+    if (p.rows().isShown(doc, v.n)) return;
+    const body = cardOf(doc, v, note);
+    const make = (): MadeBody => ({ body: body as unknown as Json, fallback: cardWords(body) });
+    ctx.cards.create('document', make, v.labels);
   }
 
   /** What stands in a version. The owner sees it on a card, once for each. */
@@ -323,11 +429,7 @@ export function documentTool(p: ComposeParts): Tool {
     const doc = read(args, ctx);
     const v = p.rows().version(doc.id, (args as Args).version);
     const pages = await textsAt(v, ctx);
-    if (!p.rows().isShown(doc, v.n)) {
-      const body = cardOf(doc, v);
-      const make = (): MadeBody => ({ body: body as unknown as Json, fallback: cardWords(body) });
-      ctx.cards.create('document', make, v.labels);
-    }
+    show(doc, v, ctx);
     return answer(
       {
         ...{ docId: doc.id, version: v.n, finished: v.finished, pages: pages.length, sha256: v.sha256 },
@@ -397,10 +499,67 @@ export function documentTool(p: ComposeParts): Tool {
   function restore(args: unknown, ctx: ToolContext): ToolResult {
     const doc = read(args, ctx);
     const v = p.rows().version(doc.id, (args as Args).version);
+    requireBuilt(v);
     requireGoing(ctx);
     const by = { runId: ctx.runId, at: ctx.clock.now() };
     const n = p.rows().next(doc, doc.current, { ...v, parent: v.n }, by);
     return answer({ docId: doc.id, version: n, finished: v.finished, sameAs: v.n }, v.labels);
+  }
+
+  /**
+   * A file that the owner gave back, held against the version that was given out (rules 30 to 32). It is kept as a version
+   * of the owner's, and one card says what else was changed. Nothing is sent, submitted or accepted for it.
+   */
+  async function returned(args: unknown, ctx: ToolContext): Promise<ToolResult> {
+    const doc = read(args, ctx);
+    const { path: from, version: named } = args as { path: string; version?: number };
+    const n = named ?? doc.givenOut ?? p.rows().lastShown(doc);
+    if (n === null) throw new XinuError('invalid_argument', 'no version of this document was given out yet');
+    const old = p.rows().version(doc.id, n);
+    if (old.isOwners)
+      throw new XinuError(
+        'invalid_argument',
+        `version ${n} came back itself. Name the one that was given out`,
+      );
+    const labelled = printed(old.tree, doc.template?.body ?? null).flatMap(({ block }) =>
+      block.t === 'sign_here' ? [block.who] : [],
+    );
+    const file = await docFile(p.files(), from, ctx);
+    const got = await compared(p.documents(), { old, ctx, file, labels: labelled }, stops(ctx));
+    const labels = joined([p.files().labels(ctx.threadId), old.labels, got.labels]);
+    // The same file once more has its card already.
+    const same = p
+      .rows()
+      .versions(doc.id)
+      .find((v) => v.isOwners && v.sha256 === got.sha256 && v.parent === n);
+    let at = same?.n;
+    if (at === undefined) {
+      requireGoing(ctx);
+      await kept(got.bytes, got.format, labels, ctx);
+      const { sha256, format, findings } = got;
+      const { tree, fields } = old;
+      at = p.rows().next(
+        doc,
+        doc.current,
+        {
+          ...{ parent: n, sha256, format, finished: findings.length === 0 },
+          ...{ labels, tree, fields, findings },
+        },
+        { owner: true, at: ctx.clock.now() },
+      );
+    }
+    show(doc, p.rows().version(doc.id, at), ctx, got.note);
+    return answer(
+      {
+        ...{ docId: doc.id, version: at, comparedWith: n, nothingElseChanged: got.findings.length === 0 },
+        ...{
+          findings: got.findings.map((f) => ({ ...f })),
+          ...(got.note === undefined ? {} : { note: got.note }),
+        },
+        says: 'The card shows it. It does not say who signed or whether the signature is valid',
+      },
+      labels,
+    );
   }
 
   /** Exactly the file of a finished version that the owner has seen (rules 20 and 21). */
@@ -408,12 +567,13 @@ export function documentTool(p: ComposeParts): Tool {
     const doc = read(args, ctx);
     const { to } = args as { to: string };
     const v = p.rows().version(doc.id, (args as Args).version);
+    requireBuilt(v);
     if (!v.finished)
       throw new XinuError('conflict', 'this version is not finished: its checks have found something');
     if (!p.rows().isShown(doc, v.n))
       throw new XinuError('conflict', 'the owner has not seen this version. Show it with render first');
     return {
-      ...{ op: 'given', to: withVersion(to, v.n), tag: v.sha256, kind: 'pdf', labels: v.labels },
+      ...{ op: 'given', to: withVersion(to, v), tag: v.sha256, kind: v.format, labels: v.labels },
       ...{ origin: originOf(v.labels), isAltered: false },
       says: [
         `"${insideQuotes(doc.title)}", version ${v.n}, as its card showed it`,
@@ -438,6 +598,7 @@ export function documentTool(p: ComposeParts): Tool {
       compare: operation(SCHEMAS.compare, 'read', BUILD_MS),
       restore: operation(SCHEMAS.restore, 'internal_write', BUILD_MS),
       propose_template: operation(SCHEMAS.propose_template, 'internal_write', BUILD_MS),
+      returned: operation(SCHEMAS.returned, 'internal_write', BUILD_MS),
       deliver: operation(
         SCHEMAS.deliver,
         (args, ctx) => {
@@ -470,6 +631,8 @@ export function documentTool(p: ComposeParts): Tool {
           const { said, labels } = await proposeTemplate(p, args, ctx);
           return answer(said, labels);
         }
+        case 'returned':
+          return returned(args, ctx);
         default:
           return deliver(args, ctx);
       }
@@ -496,14 +659,24 @@ const SUMMARIES: Readonly<Record<string, string>> = {
   },
   ...{ restore: 'Going back to an earlier version', deliver: 'Saving a document' },
   propose_template: 'Making a template of a document',
+  returned: 'Comparing the file that came back',
 };
 const answer = (value: JsonObject, labels: Labels, files: string[] = []): ToolResult => ({
   ...{ content: facts(value), origin: originOf(labels), labels },
   ...(files.length === 0 ? {} : { files }),
 });
-const usedIn = (tree: readonly Block[], template: Template | null): string[] => [
-  ...new Set(printed(tree, template).flatMap(({ block }) => fieldsIn(block))),
-];
+const usedIn = ({ form, template }: DocRow, tree: readonly Block[]): string[] =>
+  form !== null
+    ? Object.keys(form.body.places)
+    : [...new Set(printed(tree, template?.body ?? null).flatMap(({ block }) => fieldsIn(block)))];
+/** What came back is the owner's already. It is never given out again, and no bot says that it made it. */
+function requireBuilt(v: Version): void {
+  if (v.isOwners)
+    throw new XinuError(
+      'invalid_argument',
+      `the owner gave back version ${v.n}. Take the one that it was made of`,
+    );
+}
 const valuesOf = (fields: Fields): Values =>
   Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value]));
 /** The longest value that a card takes. A longer one is cut there with a mark, and stands whole in the document. */
@@ -525,31 +698,45 @@ function changedBlocks(a: readonly Block[], b: readonly Block[]): string[] {
   return [...new Set([...one.keys(), ...two.keys()])].filter((id) => one.get(id) !== two.get(id));
 }
 /** `Offer.pdf` as `Offer v3.pdf`: nothing is replaced by a later version. */
-function withVersion(to: string, n: number): string {
+function withVersion(to: string, { n, format }: Version): string {
   const end = extname(to);
   const stem = basename(to, end);
   const named = stem.endsWith(` v${n}`) ? stem : `${stem} v${n}`;
-  return join(dirname(to), `${named}${end === '' ? '.pdf' : end}`);
+  return join(dirname(to), `${named}${end === '' ? `.${format}` : end}`);
 }
 
 const MOST_FINDINGS = 50;
-function cardOf(doc: DocRow, v: Version): DocumentCard {
+function cardOf(doc: DocRow, v: Version, note: string | undefined): DocumentCard {
   return {
     ...{ docId: doc.id, version: v.n, title: doc.title.slice(0, 200), finished: v.finished },
-    ...{ digest: v.sha256, pages: [] },
+    ...{ digest: v.sha256, format: v.format, pages: [] },
+    ...(note === undefined ? {} : { note }),
+    ...(v.isOwners && v.parent !== null ? { comparedWith: v.parent } : {}),
     findings: v.findings.slice(0, MOST_FINDINGS).map(({ check, page, detail }) => ({
       ...{ check, detail: detail.slice(0, 300) },
       ...(page === undefined ? {} : { page }),
     })),
-    fields: fieldsOf(v.fields)
+    // In a file that came back nobody has read them again.
+    fields: (v.isOwners ? [] : fieldsOf(v.fields))
       .slice(0, MOST_FIELDS)
       .map((f) => ({ ...f, value: cut(f.value) })),
   };
 }
 /** For an app that does not know the card. */
-const cardWords = ({ title, version: n, finished, findings, fields }: DocumentCard): string =>
+const cardWords = ({
+  title,
+  version: n,
+  finished,
+  findings,
+  fields,
+  note,
+  comparedWith,
+}: DocumentCard): string =>
   [
-    `${title}, version ${n}: ${finished ? 'finished' : 'not finished'}`,
+    comparedWith === undefined
+      ? `${title}, version ${n}: ${finished ? 'finished' : 'not finished'}`
+      : `${title}: what came back, held against version ${comparedWith}`,
+    ...(note === undefined ? [] : [note]),
     ...findings.map((f) => `- ${f.detail}`),
     ...fields.map((f) => `${f.name}: ${f.value} (${f.from})`),
   ].join('\n');

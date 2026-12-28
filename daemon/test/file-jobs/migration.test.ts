@@ -91,12 +91,12 @@ test('redaction.migration: every job and every card survives with its place, its
   });
 });
 
-test('redaction.migration_late: a home that has had every other migration takes both, with its cards', (t) => {
+test('redaction.migration_late: a home that has had every other migration takes them, with its cards', (t) => {
   const shipped = shippedMigrations();
   const isMine = ({ name }: { name: string }): boolean =>
-    /_(?:redaction|cards_of_files)_and_documents\.sql$/.test(name);
+    /_(?:redaction_and_documents|cards_of_files_and_documents|documents_from_files)\.sql$/.test(name);
   const others = shipped.filter((m) => !isMine(m));
-  assert.equal(others.length, shipped.length - 2);
+  assert.equal(others.length, shipped.length - 3);
   const old = tempStore(t, { migrations: others });
   const thread = old.thread();
   const before = old.raw((db) => {
@@ -118,13 +118,62 @@ test('documents.migration: a version stands as it was made, and goes with its do
          spent, created_at) VALUES (?, 'thr', 'run', 'main', 'work', 'contract', 'The lease', 'd', 1, 'draft', 0, 0, 0)`,
     ).run(id('doc', 1));
     db.prepare(
-      `INSERT INTO doc_versions (doc_id, n, made_by, sha256, finished, labels, tree, fields, findings, created_at)
-       VALUES (?, 1, 'run', ?, 1, '{}', '[]', '[]', '[]', 0)`,
+      `INSERT INTO doc_versions (doc_id, n, made_by, sha256, format, finished, labels, tree, fields, findings,
+         created_at) VALUES (?, 1, 'run', ?, 'pdf', 1, '{}', '[]', '[]', '[]', 0)`,
     ).run(id('doc', 1), 'a'.repeat(64));
-    for (const change of ['n = 2', "sha256 = 'b'", 'finished = 0'])
+    for (const change of ['n = 2', "sha256 = 'b'", 'finished = 0', "made_by = 'owner'", "format = 'docx'"])
       assert.throws(() => db.exec(`UPDATE doc_versions SET ${change}`), /never changed/, change);
     // Words that went into the vault leave a version too.
     db.exec(`UPDATE doc_versions SET fields = '[1]'`);
+    db.exec('PRAGMA foreign_keys = ON; DELETE FROM documents');
+    assert.deepEqual(rows(db, 'SELECT * FROM doc_versions'), []);
+  });
+});
+
+test('filled.migration: documents and versions of before keep their rows, places and rules', (t) => {
+  const shipped = shippedMigrations();
+  const at = shipped.findIndex((m) => m.name.endsWith('_documents_from_files.sql'));
+  assert.ok(at > 0);
+  const old = tempStore(t, { migrations: shipped.slice(0, at) });
+  const state = (n: number): string => ['draft', 'finished', 'delivered'][n % 3] ?? '';
+  const before = old.raw((db) => {
+    for (const n of [5, 4, 3, 2]) {
+      db.prepare(
+        `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, style_digest, current, state, rounds,
+           spent, created_at) VALUES (?, 'thr', 'run', 'main', 'work', 'contract', ?, 'd', 2, ?, 1, 7, ?)`,
+      ).run(id('doc', n), `Lease ${n}`, state(n), n);
+      for (const v of [2, 1])
+        db.prepare(
+          `INSERT INTO doc_versions (doc_id, n, parent, made_by, sha256, finished, labels, tree, fields, findings,
+             created_at) VALUES (?, ?, ?, 'run', ?, 1, '{}', '[]', '[]', '[]', ?)`,
+        ).run(id('doc', n), v, v === 2 ? 1 : null, String(v).repeat(64), v);
+    }
+    db.prepare('DELETE FROM documents WHERE id = ?').run(id('doc', 4));
+    return ['documents', 'doc_versions'].map((name) =>
+      rows(db, `SELECT rowid AS at, * FROM ${name} ORDER BY at`),
+    );
+  });
+  old.close();
+  tempStore(t, { dir: old.dir, migrations: shipped.slice(0, at + 1) }).raw((db) => {
+    const after = ['documents', 'doc_versions'].map((name) =>
+      rows(db, `SELECT rowid AS at, * FROM ${name} ORDER BY at`),
+    );
+    assert.equal(before[1]?.length, 6);
+    assert.deepEqual(after, [
+      before[0]?.map((r) => ({
+        ...r,
+        ...{ form_sha: null, form_body: null, given_out: r['state'] === 'delivered' ? 2 : null },
+      })),
+      before[1]?.map((r) => ({ ...r, format: 'pdf' })),
+    ]);
+    assert.deepEqual(rows(db, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(
+      rows(
+        db,
+        "SELECT name FROM sqlite_schema WHERE instr(sql, 'documents_next') OR instr(sql, 'doc_versions_next')",
+      ),
+      [],
+    );
     db.exec('PRAGMA foreign_keys = ON; DELETE FROM documents');
     assert.deepEqual(rows(db, 'SELECT * FROM doc_versions'), []);
   });

@@ -27,7 +27,8 @@ function marked(piece: Inline, values: Values): string {
   const [before, after] = [text.startsWith(' ') ? ' ' : '', text.endsWith(' ') ? ' ' : ''];
   return `${before}${mark}${plain(inside)}${mark}${after}`;
 }
-const line = (pieces: readonly Inline[], values: Values): string =>
+/** One line of a text with its values. No sign in it is a mark of the maker, but bold and italic are. */
+export const lineIn = (pieces: readonly Inline[], values: Values): string =>
   pieces
     .map((p) => marked(p, values))
     .join('')
@@ -40,9 +41,9 @@ const BOX = '<br><br><br>';
 function markdownOf(b: FreeBlock, values: Values): string {
   switch (b.t) {
     case 'heading':
-      return `${'#'.repeat(b.level)} ${line(b.text, values)}`;
+      return `${'#'.repeat(b.level)} ${lineIn(b.text, values)}`;
     case 'para': {
-      const text = line(b.text, values);
+      const text = lineIn(b.text, values);
       // The maker takes it for the sign of a list, and there is no way to say that it is none.
       if (text.startsWith('•'))
         throw new XinuError('invalid_argument', `the block ${b.id} begins with •. Make it a list`, {
@@ -51,9 +52,9 @@ function markdownOf(b: FreeBlock, values: Values): string {
       return text;
     }
     case 'list':
-      return b.items.map((item, i) => `${b.ordered ? `${i + 1}.` : '-'} ${line(item, values)}`).join('\n');
+      return b.items.map((item, i) => `${b.ordered ? `${i + 1}.` : '-'} ${lineIn(item, values)}`).join('\n');
     case 'table': {
-      const cells = (all: readonly Inline[][]): string => row(all.map((c) => line(c, values)));
+      const cells = (all: readonly Inline[][]): string => row(all.map((c) => lineIn(c, values)));
       return [cells(b.head), row(b.head.map(() => '---')), ...b.rows.map(cells)].join('\n');
     }
     case 'page_break':

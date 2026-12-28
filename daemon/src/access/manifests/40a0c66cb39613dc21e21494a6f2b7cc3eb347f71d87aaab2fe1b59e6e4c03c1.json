@@ -425,6 +425,15 @@
       "lane": "L51a"
     },
     {
+      "rowId": "compose.returned",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "returned",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51b"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",

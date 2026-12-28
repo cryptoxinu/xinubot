@@ -684,6 +684,21 @@ function marksIn(all: readonly Paragraph[], fill: Readonly<Record<string, string
   };
 }
 
+/** The marks of the form `{{name}}` in a Word file, each once, with the text around the first place where it stands. */
+export function marksOfWord(bytes: Buffer): { name: string; beside: string }[] {
+  const parts = new Parts(bytes);
+  const main = parts.links('').find((l) => l.type === 'officeDocument')?.part;
+  if (main === undefined) throw broken('it is no Office file');
+  const found = new Map<string, { name: string; beside: string }>();
+  for (const paragraph of wordOf(parts, main, true).flatMap((f) => f.flow.paragraphs)) {
+    if (paragraph.isTwin) continue;
+    const text = textOf(paragraph);
+    for (const [, name = ''] of text.matchAll(MARK))
+      if (!found.has(nameOf(name))) found.set(nameOf(name), { name, beside: short(text.trim(), 120) });
+  }
+  return [...found.values()];
+}
+
 /** A text box stands twice in the file, for new and for old programs. Both get the new text. */
 function twinsOf(all: readonly Paragraph[], matches: readonly Match[]): Match[] {
   return matches.flatMap((m) => {

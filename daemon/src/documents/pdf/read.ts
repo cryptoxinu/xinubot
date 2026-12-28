@@ -19,7 +19,7 @@ import {
   judgePage,
 } from './by-hand.ts';
 import { printed } from './captions.ts';
-import { drawPart } from './draw.ts';
+import { type Dots, type Pen, dotsOf, drawPart } from './draw.ts';
 import { textsInOlder } from './older.ts';
 import { type PageMark, type Picture, type Rect, type StepNames, type Steps, marksOf } from './marks.ts';
 import { Ground } from './near.ts';
@@ -137,7 +137,7 @@ async function heard<T>(work: () => Promise<T>): Promise<{ got: T; isDamaged: bo
 }
 
 /** The lines of a page. A wide gap in a line, as between the columns of a table, becomes a tab. */
-function linesOf(items: readonly (Item | { type: string })[]): string {
+export function linesOf(items: readonly (Item | { type: string })[]): string {
   let [text, line] = ['', ''];
   let last: { x: number; y: number; height: number } | null = null;
   const end = (): void => {
@@ -415,13 +415,21 @@ const NONE: Judged = { sure: [], doubts: [], looks: new Map() };
 async function onDrawn<T>(
   pdf: Pdf,
   n: number,
-  work: (marks: PageMark[], pictureOf: PictureOf, page: Page) => Promise<T>,
+  work: (
+    marks: PageMark[],
+    pictureOf: PictureOf,
+    page: Page,
+    drawn: { fnArray: readonly number[]; isDamaged: boolean },
+  ) => Promise<T>,
 ): Promise<T> {
   const [page, { OPS: names }] = [await pageOf(pdf, n), await load()];
   const held = new Set<ArrayBuffer>();
   try {
-    const { got: steps } = await heard(() => page.getOperatorList({ annotationMode: 1 }));
-    return await work(marksOf(steps, names), picturesOn(page, held), page);
+    const { got: steps, isDamaged } = await heard(() => page.getOperatorList({ annotationMode: 1 }));
+    return await work(marksOf(steps, names), picturesOn(page, held), page, {
+      fnArray: steps.fnArray,
+      isDamaged,
+    });
   } finally {
     page.cleanup();
     await pdf.cleanup();
@@ -484,6 +492,47 @@ function picturesOn(page: Page, held: Set<ArrayBuffer>): PictureOf {
   };
 }
 
+/** All that stands on a page: its texts with their places, what lies over it, and what it draws. */
+export interface SeenPage {
+  /** From 1. */
+  page: number;
+  view: Rect;
+  items: (Item | { type: string })[];
+  over: Annotation[];
+  marks: PageMark[];
+  steps: ReadonlySet<string>;
+  isDamaged: boolean;
+  dots: Dots;
+}
+/** Reads and draws these pages, one after the other. Gives how many the file has. */
+export async function seenPages(
+  bytes: Buffer,
+  pages: (count: number) => readonly number[],
+  hear: (seen: SeenPage) => void,
+): Promise<number> {
+  const { got: pdf, isDamaged: isListDamaged, end } = await opened(bytes, true);
+  const { OPS: names } = await load();
+  const known = new Map(Object.entries(names).map(([name, n]) => [n, name]));
+  for (const n of pages(pdf.numPages)) {
+    const { items, over, view } = await partsOf(pdf, n);
+    await onDrawn(pdf, n, async (marks, pictureOf, page, { fnArray, isDamaged }) => {
+      const steps = new Set(fnArray.map((fn) => known.get(fn) ?? ''));
+      const dots = await dotsOf(marks, view, penOf(page, pictureOf));
+      hear({ ...{ page: n, view, items, over, marks, steps, dots }, isDamaged: isDamaged || isListDamaged });
+    });
+  }
+  const count = pdf.numPages;
+  await end();
+  return count;
+}
+const penOf = (page: Page, pictureOf: PictureOf): Pen => ({
+  pictureOf,
+  outlineOf: (font, letter) => {
+    const name = `${font}_path_${letter}`;
+    return page.commonObjs.has(name) ? (page.commonObjs.get(name).path ?? null) : null;
+  },
+});
+
 /** What the owner is shown of a page around a place, in points. */
 const [SIDE, ABOVE, MOST_SHOWN] = [60, 24, 4];
 /** All of them together have to fit into one answer. */
@@ -504,13 +553,7 @@ export async function cutOuts(
         ...([Math.max(left, rect[0] - SIDE), Math.max(bottom, rect[1] - ABOVE)] as const),
         ...([Math.min(right, rect[2] + SIDE), Math.min(top, rect[3] + ABOVE)] as const),
       ];
-      return drawPart(marks, part, {
-        pictureOf,
-        outlineOf: (font, letter) => {
-          const name = `${font}_path_${letter}`;
-          return page.commonObjs.has(name) ? (page.commonObjs.get(name).path ?? null) : null;
-        },
-      });
+      return drawPart(marks, part, penOf(page, pictureOf));
     });
     size += png.length;
     if (size > MOST_BYTES) break;

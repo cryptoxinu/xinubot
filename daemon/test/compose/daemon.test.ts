@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { DocumentCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import { madeFile } from '../documents/support/made.ts';
+import { partsOf, withPart } from '../documents/support/signed-office.ts';
 import { calls, seen, then } from '../documents/support/talk.ts';
 import { textPdf } from '../file-jobs/support/pdfs.ts';
 import { ownerRoot } from '../support/folders.ts';
@@ -49,6 +51,8 @@ const asked = (d: WholeDaemon): string =>
   d.script.seen
     .map((s, i) => `${i + 1}. ${s.tools.length} tools, ${s.blocks.length} blocks: ${textOf(s).slice(-700)}`)
     .join('\n');
+const blobOf = async (d: WholeDaemon, digest = ''): Promise<Buffer> =>
+  Buffer.concat(await Array.fromAsync(d.host.port('blobs').open(digest)));
 const versions = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows('SELECT n, sha256, finished FROM doc_versions ORDER BY n');
 
@@ -183,4 +187,75 @@ test('daemon.document: a document that the owner gives becomes a template with o
     [true, ['Blue Boats']],
     seen().slice(-800),
   );
+});
+
+test('daemon.signed_back: the offer on the owner’s template, a signed copy with nothing else changed, and one with another sum', async (t) => {
+  const law = 'The law of the place applies.';
+  const template = await madeFile({
+    kind: 'docx',
+    markdown: `# Offer\n\nDear {{firm}},\n\nthe work begins on {{start}}. It costs 900 EUR.\n\n${law}`,
+  });
+  const d = await trackerDay(t, nothingToKeep);
+  const start = await withRow(d);
+  const { tracker } = start as { tracker: JsonObject };
+  const thread = await d.thread();
+  const path = (name: string): RegExp => new RegExp(`in/[\\w.-]*${name}[\\w.-]*`, 'g');
+  const named = (all: string, name: string): string =>
+    all.match(path(name))?.at(-1) ?? assert.fail(all.slice(-500));
+  d.script.add(
+    then((all) =>
+      calls('document', { op: 'start', kind: 'letter', title: 'Offer', file: named(all, 'template') }),
+    ),
+    next('write', {
+      base: 0,
+      fields: [
+        { name: 'firm', source: { tracker: { ...tracker, field: 'firm' } } },
+        { name: 'start', source: start },
+      ],
+    }),
+    next('render', { version: 1 }),
+    next('deliver', { version: 1, to: 'Offer.docx' }),
+    says('Here is the offer.'),
+  );
+  await d.gives(thread, 'Write the offer for the fixture client on my template', 'template.docx', template);
+  const [offer, ...more] = cards(d);
+  assert.deepEqual([offer?.finished, offer?.format, more], [true, 'docx', []], asked(d));
+  const made = await blobOf(d, offer?.digest);
+  const [old, filled] = [partsOf(template), partsOf(made)];
+  assert.deepEqual(
+    [...filled].filter(([name, text]) => old.get(name) !== text).map(([name]) => name),
+    ['word/document.xml'],
+  );
+  const text = filled.get('word/document.xml') ?? '';
+  for (const words of ['Heron Works', '1 February 2027', law]) assert.ok(text.includes(words), words);
+
+  // The owner signs it by hand in Word, and in another copy one sum is not the same.
+  const signs = (from: string, to: string): Buffer =>
+    withPart(made, 'word/document.xml', text.replace(from, to));
+  const back = async (name: string, bytes: Buffer): Promise<DocumentCard | undefined> => {
+    d.script.add(
+      then((all) =>
+        calls('document', {
+          op: 'returned',
+          docId: /doc_[0-9A-Z]{26}/.exec(all)?.[0] ?? assert.fail(all.slice(-500)),
+          path: named(all, name),
+        }),
+      ),
+      says('I have looked at it.'),
+    );
+    await d.gives(thread, 'This came back', `${name}.docx`, bytes);
+    return cards(d).at(-1);
+  };
+  const acts = (): unknown[] => d.rows("SELECT operation FROM actions WHERE operation <> 'returned'");
+  const before = acts();
+  const signed = await back('signed', made);
+  assert.deepEqual([signed?.comparedWith, signed?.finished, signed?.findings], [1, true, []], asked(d));
+  assert.match(signed?.note ?? '', /^Nothing else changed/);
+  const other = await back('other', signs('900 EUR', '9900 EUR'));
+  assert.deepEqual([other?.comparedWith, other?.finished], [1, false], asked(d));
+  assert.match(other?.findings.map((f) => f.detail).join() ?? '', /"9900"/);
+  assert.equal(cards(d).length, 3);
+  assert.deepEqual(acts(), before, 'neither copy caused anything');
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
+  assert.doesNotMatch(d.lines.join(''), /Heron|Offer|9900/, 'the log holds no word of it');
 });

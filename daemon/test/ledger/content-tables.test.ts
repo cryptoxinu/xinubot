@@ -84,7 +84,7 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the documents that a bot composes (L51a, their own rows in the list of L12)': {
-    documents: 'title template_body',
+    documents: 'title template_body form_body',
     doc_versions: 'tree fields findings',
   },
   'the house (L92a, its own rows in the list of L12)': {

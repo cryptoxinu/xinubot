@@ -253,13 +253,10 @@ describe('sign_here.empty', () => {
 });
 
 describe('document.start', () => {
-  it('says of a deck and a form that they are not built, and knows no template that is not in force', async (t) => {
+  it('wants the file of a form, and knows no template that is not in force', async (t) => {
     const x = await docLab(t);
     const w = await x.p.atWork();
-    for (const kind of ['deck', 'form']) {
-      const c = await x.doc(w, 'start', { kind, title: 'A' });
-      assert.deepEqual([c.unsupported?.kind, c.unsupported?.lane], ['not_built', 'L51b']);
-    }
+    refusedWith(await x.doc(w, 'start', { kind: 'form', title: 'A' }), 'invalid_argument', /file/);
     const args = { kind: 'contract', title: 'A', template: 'service' };
     refusedWith(await x.doc(w, 'start', args), 'not_found', /no such template/);
     x.home.set(`spaces/${w.run.space}/templates/service/template.yaml`, 'kind: contract\nblocks: 3\n');

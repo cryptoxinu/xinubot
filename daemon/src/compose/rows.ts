@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import { inWords } from '../file-jobs/rows.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import type { Finding } from './checks.ts';
+import type { FormFile, PinnedForm } from './filled.ts';
 import type { Fields } from './sources.ts';
 import type { Pinned, Template } from './template.ts';
 import type { Block, DocKind } from './tree.ts';
@@ -16,14 +17,22 @@ export interface DocRow {
   title: string;
   /** The form that it was begun with. A later change of that does not reach it (rule 2). */
   template: Pinned | null;
+  /** The file of the owner that it is filled into. Its bytes lie in the store (L51b). */
+  form: PinnedForm | null;
   /** 0: nothing was written yet. */
   current: number;
   state: 'draft' | 'finished' | 'delivered';
+  /** The version that was given out last. */
+  givenOut: number | null;
 }
+export type Format = 'pdf' | 'docx' | 'pptx';
 export interface Version {
   n: number;
   parent: number | null;
   sha256: string;
+  format: Format;
+  /** The owner gave it back. No bot has built it. */
+  isOwners: boolean;
   finished: boolean;
   labels: Labels;
   tree: Block[];
@@ -31,6 +40,8 @@ export interface Version {
   findings: Finding[];
 }
 export const MOST_VERSIONS = 50;
+/** Who has made a version that came back. */
+const OWNER = 'owner';
 /** Of a conversation, the newest. */
 const MOST_LISTED = 20;
 
@@ -44,6 +55,11 @@ function docOf(r: Record<string, unknown>): DocRow {
     ...{ id: String(r['id']), threadId: String(r['thread_id']), space: String(r['space']) },
     ...{ kind: String(r['kind']) as DocKind, title: String(r['title']), current: Number(r['current']) },
     state: String(r['state']) as DocRow['state'],
+    givenOut: r['given_out'] === null ? null : Number(r['given_out']),
+    form:
+      typeof r['form_sha'] === 'string'
+        ? { sha256: r['form_sha'], body: parsed<FormFile>(r['form_body']) }
+        : null,
     template:
       r['template'] === null
         ? null
@@ -56,6 +72,7 @@ function docOf(r: Record<string, unknown>): DocRow {
 function versionOf(r: Record<string, unknown>): Version {
   return {
     ...{ n: Number(r['n']), parent: r['parent'] === null ? null : Number(r['parent']) },
+    ...{ format: String(r['format']) as Format, isOwners: r['made_by'] === OWNER },
     ...{ sha256: String(r['sha256']), finished: r['finished'] === 1, labels: parsed<Labels>(r['labels']) },
     ...{ tree: parsed<Block[]>(r['tree']), fields: parsed<Fields>(r['fields']) },
     findings: parsed<Finding[]>(r['findings']),
@@ -77,19 +94,26 @@ export class DocRows {
   }
 
   add(
-    row: Omit<DocRow, 'current' | 'state'> & { runId: string; bot: string; style: string; at: number },
+    row: Omit<DocRow, 'current' | 'state' | 'givenOut'> & {
+      runId: string;
+      bot: string;
+      style: string;
+      at: number;
+    },
   ): void {
-    const { id, threadId, runId, bot, space, kind, title, template, style, at } = row;
+    const { id, threadId, runId, bot, space, kind, title, template, form, style, at } = row;
     this.#store().tx((t) => {
       t.prepare(
         `INSERT INTO documents (id, thread_id, run_id, bot, space, kind, title, template, template_digest,
-           template_body, style_digest, current, state, rounds, spent, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'draft', 0, 0, ?)`,
+           template_body, form_sha, form_body, style_digest, current, state, rounds, spent, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'draft', 0, 0, ?)`,
       ).run([
         ...[id, threadId, runId, bot, space, kind, t.clean(title, threadId)],
         ...[template?.slug ?? null, template?.digest ?? null],
-        ...[template === null ? null : json(cleaned(t, template.body, threadId)), style, at],
+        ...[template === null ? null : json(cleaned(t, template.body, threadId))],
+        ...[form?.sha256 ?? null, form === null ? null : json(cleaned(t, form.body, threadId)), style, at],
       ]);
+      if (form !== null) this.#blobs().addRef(t, form.sha256);
       said(t, threadId, id, 0, 'draft');
     });
   }
@@ -119,19 +143,27 @@ export class DocRows {
   }
 
   /** Writes the next version. `base`: the one that it was made from, which has to be the newest still. */
-  next(doc: DocRow, base: number, v: Omit<Version, 'n'>, by: { runId: string; at: number }): number {
+  next(
+    doc: DocRow,
+    base: number,
+    v: Omit<Version, 'n' | 'isOwners'>,
+    by: { runId: string; at: number } | { owner: true; at: number },
+  ): number {
     return this.#store().tx((t) => {
       const now = docIn(t, doc.id);
       if (now === null) throw new XinuError('not_found', 'this document is gone');
       requireBase(now, base);
       const n = base + 1;
-      const state = v.finished ? 'finished' : 'draft';
+      const isOwners = 'owner' in by;
+      // What came back says nothing about the state of the document.
+      const state = isOwners ? now.state : v.finished ? 'finished' : 'draft';
       t.prepare(
-        `INSERT INTO doc_versions (doc_id, n, parent, made_by, sha256, finished, labels, tree, fields, findings,
-           created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO doc_versions (doc_id, n, parent, made_by, sha256, format, finished, labels, tree, fields,
+           findings, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
-        ...[doc.id, n, v.parent, by.runId, v.sha256, v.finished ? 1 : 0, json(v.labels)],
+        ...[doc.id, n, v.parent, isOwners ? OWNER : by.runId, v.sha256, v.format, v.finished ? 1 : 0],
+        json(v.labels),
         ...[v.tree, v.fields, v.findings].map((x) => json(cleaned(t, x, doc.threadId))),
         by.at,
       ]);
@@ -154,9 +186,15 @@ export class DocRows {
           .get([doc.threadId, doc.id, n]) !== undefined,
     );
   }
+  /** The newest version that the owner has a card of and that a bot has built. */
+  lastShown(doc: DocRow): number | null {
+    const all = this.versions(doc.id).filter((v) => !v.isOwners && this.isShown(doc, v.n));
+    return all.at(-1)?.n ?? null;
+  }
   /** The file of this version has been given out. */
   delivered(doc: DocRow, n: number): void {
     this.#store().tx((t) => {
+      t.prepare('UPDATE documents SET given_out = ? WHERE id = ?').run([n, doc.id]);
       const change = "UPDATE documents SET state = 'delivered' WHERE id = ? AND current = ?";
       if (t.prepare(change).run([doc.id, n]).changes > 0) said(t, doc.threadId, doc.id, n, 'delivered');
     });

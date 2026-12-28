@@ -79,6 +79,7 @@ const ON: OnRow[] = [
   op('compose.restore', 'document.restore', 'internal_write', 'L51a'),
   op('compose.deliver', 'document.deliver', 'by_call', 'L51a'),
   op('compose.propose_template', 'document.propose_template', 'internal_write', 'L51a'),
+  op('compose.returned', 'document.returned', 'internal_write', 'L51b'),
   op('files.write', 'files_write.write', 'by_call', 'L07'),
   op('files.edit', 'files_write.edit', 'by_call', 'L07'),
   op('files.move', 'files_write.move', 'by_call', 'L07'),

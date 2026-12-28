@@ -90,7 +90,7 @@ export type EditAsk =
       op: 'given';
       to: string;
       tag: string;
-      kind: 'pdf' | 'png' | 'docx' | 'xlsx';
+      kind: 'pdf' | 'png' | 'docx' | 'xlsx' | 'pptx';
       labels: Labels;
       origin: Origin;
       isAltered: boolean;

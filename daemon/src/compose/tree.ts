@@ -3,7 +3,8 @@ import { XinuError } from '../errors.ts';
 import type { JSONSchema } from '../models/types.ts';
 
 export const KINDS = ['letter', 'report', 'one_pager', 'contract'] as const;
-export type DocKind = (typeof KINDS)[number];
+/** A deck has a tree of its own, and a form is a file of the owner that is filled in (L51b). */
+export type DocKind = (typeof KINDS)[number] | 'deck' | 'form';
 
 export type Inline = string | { field: string } | { style: 'b' | 'i'; text: string };
 /** What a document is made of. A model writes these, and never a file or the value of a field (rule 1). */
@@ -59,7 +60,7 @@ export const TREE: JSONSchema = {
     },
   },
   description:
-    'heading: level, text. para: text. list: ordered, items. table: head, rows. fixed: ref, a fixed block of the template. sign_here: who, stays empty. text, an item and a cell are lists of "words", {field} for a value and {style: "b"|"i", text}',
+    'heading: level, text. para: text. list: ordered, items. table: head, rows. fixed: ref, a fixed block of the template. sign_here: who, stays empty. In a deck a heading begins a slide, a list is its bullets, a table its table, and a para is what is said to it. text, an item and a cell are lists of "words", {field} for a value and {style: "b"|"i", text}',
 };
 
 const OF: Readonly<Record<Block['t'], readonly string[]>> = {

@@ -159,6 +159,20 @@ private let makers: [String: [String]] = {
       all.answer == .object(["action": .string("all"), "digest": .string(review.digest)]))
   }
 
+  /// What came back is never called finished, and a file opens as what it is.
+  @Test func aDocumentSaysWhatItsFileIs() {
+    func shown(_ format: DocumentCard.Format?, _ against: Int? = nil) -> [String?]? {
+      guard case .document(let model) = Samples.document(format: format, comparedWith: against)
+      else { return nil }
+      return [DocumentModule.line(model), DocumentModule.file(model)?.name]
+    }
+    #expect(shown(nil) == ["Version 2 · Finished", "Lease for the boathouse v2.pdf"])
+    #expect(shown(.docx) == ["Version 2 · Finished", "Lease for the boathouse v2.docx"])
+    #expect(shown(.pptx) == ["Version 2 · Finished", "Lease for the boathouse v2.pptx"])
+    #expect(shown(.unknown("odt")) == ["Version 2 · Finished", "Lease for the boathouse v2.file"])
+    #expect(shown(.pdf, 1) == ["Given back · compared with version 1", "Lease for the boathouse v2.pdf"])
+  }
+
   @Test func aPlaceIsMarkedInPartsOfItsPage() {
     let size = CGSize(width: 200, height: 400)
     let area = RedactReviewModule.area(

@@ -24,7 +24,7 @@ import { type Opened, open } from './parse.ts';
 import { loadsIn } from './patch/loads.ts';
 import { readMain } from './patch/workbook.ts';
 import { Parts } from './patch/zip.ts';
-import { patchText } from './patch/text.ts';
+import { marksOfWord, patchText } from './patch/text.ts';
 import { waysLeft } from './pdf/by-itself.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
 import { library, loaded } from './pdf/library.ts';
@@ -37,6 +37,7 @@ import { besidePages } from './pdf/beside.ts';
 import { laidOver } from './pdf/laid.ts';
 import { checkAlone, picturesAlone } from './pdf/pictures.ts';
 import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
+import { returnedPages, returnedWords } from './pdf/returned.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type OnlineAsk, onlineWork } from './online/work.ts';
 import { type Given, type InputName, type Request, SOURCES } from './request.ts';
@@ -97,7 +98,11 @@ export type Work =
   /** Of a PDF that somebody else has blacked out: what it holds beside its pages. `gone`: what may stand nowhere in it (L50b). */
   | { is: 'beside'; gone: string[] }
   /** Of the same, whether something of these pages lies under something else. Pages from 1. */
-  | { is: 'laid'; from: number; to: number };
+  | { is: 'laid'; from: number; to: number }
+  /** What of a Word file or of the form in a PDF somebody fills in, and what the file loads from outside (L51b). */
+  | { is: 'places' }
+  /** What in `other` is not as in `input`, which was given out. `labels`: the words over its places to sign (L51b). */
+  | { is: 'returned'; labels: string[] };
 
 /** What the writer states of its work. Whoever checks it believes nothing of it. */
 export interface Stated {
@@ -150,6 +155,17 @@ export async function carryOut(
     return { kind: 'pdf', answer: json(await besidePages(read('input').bytes, work.gone)) };
   if (work.is === 'laid')
     return { kind: 'pdf', answer: json({ pages: await laidOver(read('input').bytes, work.from, work.to) }) };
+  if (work.is === 'places') return placesOf(read('input'));
+  if (work.is === 'returned') {
+    const [old, next] = [read('input'), read('other')];
+    if (isPdf(old.bytes) && isPdf(next.bytes)) {
+      const found = await returnedPages(old.bytes, next.bytes, work.labels);
+      return { kind: 'pdf', answer: json({ ...found, format: 'pdf' }) };
+    }
+    const [a, b] = [docOf(await opened(old)), docOf(await opened(next))];
+    const [{ pages: was }, { pages: now }] = [await textsOf(a), await textsOf(b)];
+    return { kind: b.kind, answer: json({ ...returnedWords(was, now), format: b.kind }) };
+  }
   if (work.is === 'check')
     return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
       // The old file was read before, so it is ours that is not sound.
@@ -160,6 +176,27 @@ export async function carryOut(
   if ((done.made?.length ?? 0) > LIMITS.madeBytes)
     throw new DocFault('too_large', `the new file would be larger than ${LIMITS.madeBytes / 1024 / 1024} MB`);
   return done;
+}
+
+/** Each place by its name in the file. `isBox`: it is ticked, or it is not. The owner's own part of a form is none. */
+async function placesOf(input: ReturnType<Read>): Promise<Done> {
+  if (isPdf(input.bytes)) {
+    await requirePlain(input.bytes);
+    const [values, { owners, beside }] = [await valuesIn(input.bytes), await ownersPart(input.bytes)];
+    const l = await library();
+    const form = (await loaded(l, input.bytes, true)).getForm();
+    const isBox = (name: string): boolean => form.getFieldMaybe(name) instanceof l.PDFCheckBox;
+    const places = [...values]
+      // A field for a signature is never written by anybody here (rule 33), whatever it is called.
+      .filter(([name]) => !owners.has(name) && !(form.getFieldMaybe(name) instanceof l.PDFSignature))
+      .map(([name, now]) => ({ name, beside: beside.get(name) ?? '', now, isBox: isBox(name) }));
+    return { kind: 'pdf', answer: json({ format: 'pdf', places, loads: [], toSign: owners.size }) };
+  }
+  const file = await opened(input);
+  const { kind } = 'book' in file ? file.book : file.doc;
+  if (kind !== 'docx') throw wrong(`this is a ${kind} file. A document is filled into a .docx or a PDF form`);
+  const [places, loads] = [marksOfWord(input.bytes), loadsIn(input.bytes)];
+  return { kind, answer: json({ format: 'docx', places, loads, toSign: 0 }) };
 }
 
 type Read = (name: InputName) => { bytes: Buffer; given: Given; today: string };

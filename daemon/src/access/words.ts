@@ -129,6 +129,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'compose.restore': COMPOSE,
   'compose.deliver': COMPOSE,
   'compose.propose_template': COMPOSE,
+  'compose.returned': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,

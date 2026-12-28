@@ -15,8 +15,10 @@ export const CHECKS = [
   ] as const),
   ...(['field_place', 'unsourced_figure', 'outside_reference', 'fixed_text'] as const),
 ] as const;
+/** Of a file that the owner gave back (L51b): what is not as it was, and what nobody could hold against it. */
+type OfReturned = 'returned_change' | 'returned_unsure';
 export interface Finding {
-  check: (typeof CHECKS)[number];
+  check: (typeof CHECKS)[number] | OfReturned;
   /** From 1. */
   page?: number;
   block?: string;
@@ -66,7 +68,7 @@ function withoutNumber(text: string, i: number, count: number): string {
   return count > 1 && text.endsWith(number) ? text.slice(0, -number.length) : text;
 }
 
-function placeholders({ printed, values }: Wanted): Finding[] {
+export function placeholders({ printed, values }: Wanted): Finding[] {
   return printed.flatMap(({ block, isFixed }): Finding[] => {
     const open = fieldsIn(block).filter((f) => values[f] === undefined);
     // A form of the owner may have brackets of its own. What it left open are its fields.
@@ -181,7 +183,7 @@ function length(kind: DocKind, count: number): Finding[] {
 }
 
 /** A figure that a model wrote itself needs a source: a field, or the owner's own words (rule 8). */
-function figures({ printed, said }: Wanted): Finding[] {
+export function figures({ printed, said }: Wanted): Finding[] {
   return printed.flatMap(({ block, isFixed }): Finding[] => {
     if (isFixed) return [];
     const without = figuresIn(block).find((figure) => !isSaid(said, figure));

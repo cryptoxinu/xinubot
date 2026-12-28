@@ -2604,13 +2604,16 @@ export interface DocumentField {
   from: string;
 }
 
-/** One version of a document that a bot composed (L51a). digest and pages: of the file that was built; without them nothing was. finished: every check has passed. */
+/** One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed. */
 export interface DocumentCard {
   docId: DocId;
   version: number;
   title: string;
   finished: boolean;
   digest?: Sha256;
+  format?: "pdf" | "docx" | "pptx" | "unknown";
+  note?: string;
+  comparedWith?: number;
   pages: Sha256[];
   findings: DocumentFinding[];
   fields: DocumentField[];

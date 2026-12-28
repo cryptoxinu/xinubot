@@ -189,7 +189,10 @@
       "required": ["flag", "text"],
       "properties": { "flag": { "$ref": "#/$defs/DraftFlag" }, "text": { "type": "string" } }
     },
-    "DraftFactKind": { "type": "string", "enum": ["calls_everyone", "other_company", "first_post", "readers"] },
+    "DraftFactKind": {
+      "type": "string",
+      "enum": ["calls_everyone", "other_company", "first_post", "readers"]
+    },
     "DraftFact": {
       "description": "One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go.",
       "type": "object",
@@ -1123,7 +1126,7 @@
       }
     },
     "DocumentCard": {
-      "description": "One version of a document that a bot composed (L51a). digest and pages: of the file that was built; without them nothing was. finished: every check has passed.",
+      "description": "One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["docId", "version", "title", "finished", "pages", "findings", "fields"],
@@ -1133,6 +1136,21 @@
         "title": { "type": "string", "maxLength": 200 },
         "finished": { "type": "boolean" },
         "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "format": {
+          "description": "The ending of the file. Left out: pdf.",
+          "type": "string",
+          "enum": ["pdf", "docx", "pptx"]
+        },
+        "note": {
+          "description": "What the owner has to know of it beside the findings, as that its pages were not looked at.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "comparedWith": {
+          "description": "The owner gave this file back. The version that was given out, which it was held against: the findings are what else is not as it was.",
+          "type": "integer",
+          "minimum": 1
+        },
         "pages": { "type": "array", "items": { "$ref": "common.json#/$defs/Sha256" }, "maxItems": 6 },
         "findings": { "type": "array", "items": { "$ref": "#/$defs/DocumentFinding" }, "maxItems": 50 },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/DocumentField" }, "maxItems": 100 }

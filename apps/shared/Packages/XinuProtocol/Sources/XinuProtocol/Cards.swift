@@ -2251,26 +2251,59 @@ public struct DocumentField: Codable, Sendable, Equatable {
   }
 }
 
-/// One version of a document that a bot composed (L51a). digest and pages: of the file that was built; without them nothing was. finished: every check has passed.
+/// One version of a document that a bot composed (L51), or with comparedWith the file that the owner gave back. digest and pages: of the file; without them nothing was built. finished: every check has passed, or nothing else in the file was changed.
 public struct DocumentCard: Codable, Sendable, Equatable {
   public var docId: DocId
   public var version: Int
   public var title: String
   public var finished: Bool
   public var digest: Sha256?
+  public var format: Format?
+  public var note: String?
+  public var comparedWith: Int?
   public var pages: [Sha256]
   public var findings: [DocumentFinding]
   public var fields: [DocumentField]
 
-  public init(docId: DocId, version: Int, title: String, finished: Bool, digest: Sha256? = nil, pages: [Sha256], findings: [DocumentFinding], fields: [DocumentField]) {
+  public init(docId: DocId, version: Int, title: String, finished: Bool, digest: Sha256? = nil, format: Format? = nil, note: String? = nil, comparedWith: Int? = nil, pages: [Sha256], findings: [DocumentFinding], fields: [DocumentField]) {
     self.docId = docId
     self.version = version
     self.title = title
     self.finished = finished
     self.digest = digest
+    self.format = format
+    self.note = note
+    self.comparedWith = comparedWith
     self.pages = pages
     self.findings = findings
     self.fields = fields
+  }
+
+  public enum Format: OpenEnum {
+    case pdf
+    case docx
+    case pptx
+    case unknown(String)
+
+    public static let known: [Self] = [.pdf, .docx, .pptx]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pdf": self = .pdf
+      case "docx": self = .docx
+      case "pptx": self = .pptx
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pdf: "pdf"
+      case .docx: "docx"
+      case .pptx: "pptx"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

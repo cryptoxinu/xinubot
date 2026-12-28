@@ -195,13 +195,15 @@
       findings: [DocumentFinding] = [],
       fields: [DocumentField] = [
         DocumentField(name: "Rent", value: "€640", from: "The row “Boathouse” in Rents")
-      ]
+      ], format: DocumentCard.Format? = nil, note: String? = nil, comparedWith: Int? = nil
     ) -> CardRecord.Body {
       .document(
         DocumentCard(
           docId: "doc_01JZ0000000000000000000001", version: 2, title: title, finished: finished,
-          digest: String(repeating: "f", count: 64),
-          pages: [String(repeating: "d", count: 64), String(repeating: "e", count: 64)],
+          digest: String(repeating: "f", count: 64), format: format, note: note,
+          comparedWith: comparedWith,
+          pages: format == nil
+            ? [String(repeating: "d", count: 64), String(repeating: "e", count: 64)] : [],
           findings: findings, fields: fields))
     }
 
@@ -1313,6 +1315,15 @@
               DocumentFinding(check: trick, page: 2, detail: trick),
             ], fields: [DocumentField(name: trick, value: long, from: word)]),
           Self.document(trick),
+          Self.document(
+            format: .docx, note: "Its pages were not looked at. Open it in Word to see them."),
+          Self.document(fields: [], format: .pdf, note: "Nothing else changed.", comparedWith: 1),
+          Self.document(
+            finished: false,
+            findings: [
+              DocumentFinding(
+                check: "returned_change", page: 1, detail: "“€640” now says “€460”")
+            ], fields: [], format: .pdf, comparedWith: 1),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

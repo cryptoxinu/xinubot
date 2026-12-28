@@ -63,7 +63,7 @@ const TEXTS: readonly Texts[] = [
     ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
   },
   {
-    ...{ table: 'documents', columns: ['x.title', 'x.template_body'] },
+    ...{ table: 'documents', columns: ['x.title', 'x.template_body', 'x.form_body'] },
     ...{ at: 'x.created_at', thread: 'x.thread_id' },
   },
   {

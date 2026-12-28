@@ -208,7 +208,7 @@ Ends with the milestone "Extended".
 | L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
 | L25e | Phone app: four health numbers | open | | | | | | | | R-642; brief in `lanes/W18-plans-to-calls.md`, section 4. Gate: no cloud model and no backup holds one |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | R-589; brief in `lanes/W18-plans-to-calls.md`, section 2 |
-| L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
+| L51b | Documents: Word templates, decks, forms, the returned signed file | in_audit | | | | | |  | | `CHANGES.md`, entry 1808 |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
 | L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
