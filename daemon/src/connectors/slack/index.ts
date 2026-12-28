@@ -345,8 +345,15 @@ export class SlackConnector {
     try {
       said = await this.#p.api.read(c, a.id, 'conversations.info', query, options);
     } catch (e) {
-      if (e instanceof SlackRoomGone) left();
-      throw e;
+      if (!(e instanceof SlackRoomGone)) throw e;
+      // One such answer may be a slip of Slack, and it would end what the owner signed. So it has to say it twice.
+      try {
+        await this.#p.api.read(c, a.id, 'conversations.members', { channel: id, limit: 1 }, options);
+      } catch (again) {
+        if (again instanceof SlackRoomGone) left();
+        throw again;
+      }
+      throw new MembershipUncertain();
     }
     const channel = objectIn(said, 'channel');
     if (channel === undefined || textIn(channel, 'id') !== id) throw new MembershipUncertain();

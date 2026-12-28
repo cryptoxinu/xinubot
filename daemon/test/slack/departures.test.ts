@@ -132,7 +132,7 @@ for (const check of ['canSend', 'open']) {
       const room = there.rooms.get('C0TEAM') ?? assert.fail();
       const start = there.asked.length;
       if (answer === 'is_member false') room.members = [DANA];
-      else there.refuse({ error: 'channel_not_found' }, { when: /conversations\.info/, times: 1 });
+      else there.refuse({ error: 'channel_not_found' }, { when: /conversations\.(info|members)/, times: 2 });
       if (draft) {
         assert.equal(await d.host.port('slack').sender.canSend(draft.target), 'no_right');
       } else {
@@ -141,7 +141,8 @@ for (const check of ['canSend', 'open']) {
       }
       assert.deepEqual(
         there.asked.slice(start).map((a) => a.method),
-        ['conversations.info'],
+        // Before the right to post ends, Slack has to say it to another question too.
+        answer === 'is_member false' ? ['conversations.info'] : ['conversations.info', 'conversations.members'],
       );
       if (!room.members.includes(OWNER)) room.members.push(OWNER);
       const path = `/accounts?choices=${account}&conversation=C0TEAM`;
@@ -150,6 +151,25 @@ for (const check of ['canSend', 'open']) {
     });
   }
 }
+
+test('daemon.slack_answer: one “not found” that Slack does not repeat ends no right to post', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, account, there } = x;
+  await x.mayPost();
+  const draft = await x.draft('C0TEAM');
+  const { sender } = d.host.port('slack');
+  const access = () => d.store.readTx((r) => accessOf(r, rowOf(r, account), 'C0TEAM'));
+  const before = access();
+  there.refuse({ error: 'channel_not_found' }, { when: /conversations\.info/, times: 1 });
+  await assert.rejects(sender.canSend(draft.target), /could not confirm membership/);
+  assert.equal(access(), before);
+  // Nor does one after which Slack says nothing at all.
+  there.refuse({ error: 'channel_not_found' }, { when: /conversations\.info/, times: 1 });
+  there.refuse({ error: 'access_denied' }, { when: /conversations\.members/, times: 1 });
+  await assert.rejects(sender.canSend(draft.target));
+  assert.equal(access(), before);
+  assert.equal(await sender.canSend(draft.target), 'ok');
+});
 
 for (const change of ['departure', 'arrival']) {
   test(`daemon.slack_answer: ${change} while naming leaves the picker incomplete`, async (t) => {
@@ -178,6 +198,8 @@ for (const change of ['departure', 'arrival']) {
       type: 'application/json',
       body: JSON.stringify(reply),
     });
+    if (left)
+      web.set('slack.com/api/conversations.members', { type: 'application/json', body: JSON.stringify(reply) });
     const list = connector.channelList(a);
     try {
       await until('the name lookup', () => naming);
