@@ -11,7 +11,7 @@ import XinuSync
 
 @MainActor protocol ActivityConnection: AnyObject, Sendable {
   var deviceId: DeviceId { get }
-  var onActivityConnection: FollowDesk.Change? { get set }
+  var onLive: FollowDesk.Change? { get set }
 }
 
 extension Workspace: ActivityConnection {}
@@ -70,7 +70,6 @@ final class FollowDesk {
   private var owner: Pairing?
   @ObservationIgnored private var watches: [String: (run: RunId, task: Task<Void, Never>)] = [:]
   @ObservationIgnored private let addresses: FollowedAddresses
-  @ObservationIgnored private var latestRetry: UUID?
 
   init(
     defaults: UserDefaults, screen: Screen,
@@ -145,10 +144,10 @@ final class FollowDesk {
   func look() -> Task<Void, Never> {
     guard let workspace = open()?.workspace else { return Task {} }
     let pairing = begin(workspace.deviceId)
-    // A snapshot can reconnect without changing the displayed link. Only the original workspace may retry.
-    workspace.onActivityConnection = { [weak self, weak workspace] in
-      guard let self, let workspace else { return }
-      await self.send(pairing, retrying: workspace)
+    // An address that the Mac did not take is told again with each connection, by the workspace that is open then.
+    workspace.onLive = { [weak self, weak workspace] in
+      guard let self, let workspace, self.open()?.workspace === workspace else { return }
+      await self.send(pairing)
     }
     let shown = screen.shown()
     let ids = Set(shown.map(\.id))
@@ -234,25 +233,15 @@ final class FollowDesk {
     await send(pairing)
   }
 
-  /// Read ownership again when the queued call runs. A token can change while dismissal is still in progress.
-  private func send(_ pairing: Pairing, retrying workspace: (any ActivityConnection)? = nil) async {
+  /// Which activities are ours is read when the turn of this comes: a token can change while a dismissal still goes on.
+  private func send(_ pairing: Pairing) async {
     guard addresses.isCurrent(pairing), let current = open(), current.device == pairing.device
     else { return }
-    // A delayed callback must not supersede the retry for a newer stream.
-    if let workspace {
-      guard current.workspace === workspace, SyncEngine.activityRetryIsCurrent else { return }
-      latestRetry = UUID()
-    }
     await addresses.settle(
       { [addresses, screen] in
         let ours = addresses.activities(for: pairing)
         return screen.shown().filter { ours.contains($0.id) }
-      }, with: current.mac, for: pairing,
-      while: { [latestRetry] in
-        guard let workspace else { return true }
-        return SyncEngine.activityRetryIsCurrent && self.latestRetry == latestRetry
-          && self.open()?.workspace === workspace
-      })
+      }, with: current.mac, for: pairing)
   }
 
   /// "Stop following". A later tap can start another activity for the same run before the system has answered.

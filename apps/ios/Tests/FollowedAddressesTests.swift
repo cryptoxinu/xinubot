@@ -103,6 +103,39 @@ import XinuProtocol
     #expect(follows == mac.said.count - follows, "no address is left at the Mac")
   }
 
+  /// The first call hangs. The next one does not wait for it to go through all addresses, and says none twice.
+  @Test func aLaterCallEndsTheOneBefore() async throws {
+    defer { clean() }
+    let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
+    let live = [
+      Live(id: "a1", run: "run_1", token: "aa"), Live(id: "a2", run: "run_2", token: "bb"),
+    ]
+    let pause = Pause()
+    mac.pause = pause
+    let first = Task { await addresses.settle({ live }, with: mac.way) }
+    for await _ in pause.heard.stream {}
+    // Nobody ever lets the first one go.
+    let next = Mac()
+    await addresses.settle({ live }, with: next.way)
+    await first.value
+    #expect(mac.said == ["follow run_1 aa"])
+    #expect(next.said == ["follow run_2 bb"])
+  }
+
+  @Test func whatWasRefusedIsToldAgainOnlyWithTheNextCall() async throws {
+    defer { clean() }
+    let (mac, addresses) = (Mac(), FollowedAddresses(defaults: try defaults()))
+    let live = [
+      Live(id: "a1", run: "run_1", token: "aa"), Live(id: "a2", run: "run_2", token: "bb"),
+    ]
+    mac.losesAnswer = true
+    await addresses.settle({ live }, with: mac.way)
+    #expect(mac.said == ["follow run_1 aa", "follow run_2 bb"])
+    mac.losesAnswer = false
+    for _ in 0..<2 { await addresses.settle({ live }, with: mac.way) }
+    #expect(mac.said.count == 4)
+  }
+
   @Test func anUpgradeRetiresUnscopedWithdrawalsWithoutSendingThem() async throws {
     defer { clean() }
     let kept = try defaults()

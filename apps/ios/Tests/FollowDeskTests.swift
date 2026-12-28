@@ -16,7 +16,7 @@ import XinuStore
 
   @MainActor private final class Link: ActivityConnection {
     let deviceId: DeviceId
-    var onActivityConnection: FollowDesk.Change?
+    var onLive: FollowDesk.Change?
 
     init(_ device: DeviceId) { deviceId = device }
   }
@@ -142,121 +142,12 @@ import XinuStore
     await workspace.close()
   }
 
-  @Test func twoSnapshotsBehindAHeldRegistrationRetryOnlyOnTheLatestConnection() async throws {
-    try await holdAcrossSnapshots(twoPending: false)
-  }
+  enum EarlierReply: Sendable { case refused, accepted, lost }
 
-  @Test func aSupersededRetryLeavesTheSecondAddressForTheLatestConnection() async throws {
-    try await holdAcrossSnapshots(twoPending: true)
-  }
-
-  enum EarlierReply: Sendable { case refused, accepted, lost, lateCallback }
-
-  @Test(arguments: [EarlierReply.refused, .accepted, .lost, .lateCallback])
-  func aRetryCannotSendThroughAnUnfinishedRecovery(_ earlier: EarlierReply) async throws {
+  /// The first address hangs while the connection is lost twice. Only the last connection goes on, with what is open.
+  @Test(arguments: [EarlierReply.refused, .accepted, .lost])
+  func onlyTheLastOfSeveralConnectionsGoesOn(_ earlier: EarlierReply) async throws {
     defer { clean() }
-    let demo = try await Demo(.empty)
-    let daemon = demo.daemon
-    await daemon.turn { $0.holds = "/hello" }
-    await demo.client.start()
-    await demo.client.unlock()
-    guard case .open(let workspace) = demo.client.phase else {
-      await daemon.letGo()
-      Issue.record("The paired phone did not open")
-      return
-    }
-    let late = AsyncStream<Void>.makeStream()
-    var callbacks: [Task<Void, Never>] = []
-    func waitFor(_ count: Int, held: Int) async throws {
-      let limit = ContinuousClock.now + .seconds(5)
-      while ContinuousClock.now < limit {
-        if callbacks.count == count, await daemon.waiting == held { return }
-        await Task.yield()
-      }
-      try #require(callbacks.count == count)
-      try #require(await daemon.waiting == held)
-    }
-    func tokens() async throws -> [String] {
-      struct Registration: Decodable { let token: String }
-      let sent = await daemon.seen.filter { $0.path == "/push/register" }
-      return try sent.map {
-        try JSONDecoder().decode(Registration.self, from: $0.body).token
-      }
-    }
-    do {
-      let phone = Phone()
-      phone.device = workspace.deviceId
-      let desk = FollowDesk(client: demo.client, defaults: try defaults(), screen: phone.screen)
-      await desk.look().value
-      phone.follow(desk, id: "old", token: "aa")
-      phone.follow(desk, id: "other", token: "bb", run: "run_2")
-      let connected = try #require(workspace.onActivityConnection)
-      workspace.onActivityConnection = {
-        let delay = earlier == .lateCallback && callbacks.isEmpty
-        let callback = Task {
-          if delay { for await _ in late.stream {} }
-          await connected()
-        }
-        callbacks.append(callback)
-        await callback.value
-      }
-      let refusal = ErrorBody(code: .conflict, message: "", retryable: false)
-      await daemon.turn {
-        $0.letGo()
-        if earlier != .lateCallback { $0.holds = "/push/register" }
-        if earlier == .accepted || earlier == .lost {
-          if earlier == .lost { $0.lostRoutes["/push/register"] = 1 }
-          let other = $0.beside
-          $0.beside = { method, path, body in
-            if path == "/push/register" { return Data("{}".utf8) }
-            return try other?(method, path, body)
-          }
-        } else {
-          $0.refusals["/push/register"] = refusal
-        }
-      }
-      let held = earlier == .lateCallback ? 0 : 1
-      try await waitFor(1, held: held)
-      try await workspace.store.askForSnapshot()
-      await daemon.turn {
-        $0.holds = "/snapshot?"
-        $0.cut(TransportError.closed(4409))
-      }
-      try await waitFor(1, held: held + 1)
-      // Release both requests, but keep the new connection short of its live callback.
-      await daemon.turn {
-        $0.letGo()
-        $0.holds = "/state?"
-      }
-      if earlier != .lateCallback { await callbacks[0].value }
-      try await waitFor(1, held: 1)
-      #expect(workspace.link.isLive)
-      #expect(try await tokens() == (earlier == .lateCallback ? [] : ["aa"]))
-      await daemon.turn {
-        $0.refusals["/push/register"] = refusal
-        $0.letGo()
-      }
-      try await waitFor(2, held: 0)
-      await callbacks[1].value
-      // A callback that reaches the desk only now still belongs to the old connection.
-      late.continuation.finish()
-      await callbacks[0].value
-      let retryFirst = earlier == .refused || earlier == .lost
-      let expected = retryFirst ? ["aa", "aa", "bb"] : ["aa", "bb"]
-      #expect(try await tokens() == expected)
-      #expect(desk.followed == ["run_1", "run_2"])
-    } catch {
-      late.continuation.finish()
-      await daemon.letGo()
-      await workspace.close()
-      throw error
-    }
-    await workspace.close()
-  }
-
-  private func holdAcrossSnapshots(twoPending: Bool) async throws {
-    defer { clean() }
-    let kept = try defaults()
     let demo = try await Demo(.empty)
     let daemon = demo.daemon
     await daemon.turn { $0.holds = "/hello" }
@@ -269,49 +160,49 @@ import XinuStore
     }
     let phone = Phone()
     phone.device = workspace.deviceId
-    let desk = FollowDesk(client: demo.client, defaults: kept, screen: phone.screen)
+    let desk = FollowDesk(client: demo.client, defaults: try defaults(), screen: phone.screen)
     await desk.look().value
     phone.follow(desk, id: "old", token: "aa")
-    if twoPending { phone.follow(desk, id: "other", token: "bb", run: "run_2") }
+    phone.follow(desk, id: "other", token: "bb", run: "run_2")
 
-    // Observe each real callback after it has joined the queue, and keep its handle to drain it.
-    var callbacks: [Task<Void, Never>] = []
+    var calls: [Task<Void, Never>] = []
+    func waitFor(_ count: Int) async throws {
+      let limit = ContinuousClock.now + .seconds(5)
+      while calls.count < count, ContinuousClock.now < limit { await Task.yield() }
+      try #require(calls.count == count)
+    }
     do {
-      let connected = try #require(workspace.onActivityConnection)
-      workspace.onActivityConnection = {
-        let callback = Task.immediate { await connected() }
-        callbacks.append(callback)
-        await callback.value
+      let connected = try #require(workspace.onLive)
+      workspace.onLive = {
+        let call = Task.immediate { await connected() }
+        calls.append(call)
+        await call.value
       }
       await daemon.turn {
         $0.letGo()
-        if !twoPending { $0.holds = "/push/register" }
-        $0.refusals["/push/register"] = ErrorBody(code: .conflict, message: "", retryable: false)
+        $0.holds = "/push/register"
+        switch earlier {
+        case .refused:
+          $0.refusals["/push/register"] = ErrorBody(
+            code: .conflict, message: "", retryable: false)
+        case .accepted: break
+        case .lost: $0.lostRoutes["/push/register"] = 1
+        }
+        let other = $0.beside
+        $0.beside = { method, path, body in
+          if path == "/push/register" { return Data("{}".utf8) }
+          return try other?(method, path, body)
+        }
       }
-      if twoPending {
-        // Refuse both initial registrations. Hold the first address on the next real retry.
-        let deadline = ContinuousClock.now + .seconds(5)
-        while callbacks.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
-        let initial = try #require(callbacks.first)
-        await initial.value
-        let refused = await daemon.seen.filter { $0.path == "/push/register" }
-        try #require(refused.count == 2)
-        await daemon.turn { $0.holds = "/push/register" }
-        try await workspace.store.askForSnapshot()
-        await daemon.cut(TransportError.closed(4409))
-      }
+      try await waitFor(1)
       let limit = ContinuousClock.now + .seconds(5)
       while await daemon.waiting == 0, ContinuousClock.now < limit { await Task.yield() }
       try #require(await daemon.waiting == 1)
-      let held = twoPending ? 2 : 1
-      try #require(callbacks.count == held)
-      for expected in (held + 1)...(held + 2) {
+      for count in 2...3 {
         try await workspace.store.askForSnapshot()
         await daemon.cut(TransportError.closed(4409))
-        let deadline = ContinuousClock.now + .seconds(5)
-        while callbacks.count < expected, ContinuousClock.now < deadline { await Task.yield() }
-        try #require(callbacks.count == expected)
-        try #require(await daemon.waiting == 1)
+        try await waitFor(count)
+        #expect(await daemon.waiting == 1, "one address at a time")
       }
     } catch {
       await daemon.letGo()
@@ -319,57 +210,59 @@ import XinuStore
       throw error
     }
     await daemon.letGo()
-    for callback in callbacks { await callback.value }
+    for call in calls { await call.value }
+    #expect(calls.count == 3, "what the Mac says to an old call ends no connection")
     let sent = await daemon.seen.filter { $0.path == "/push/register" }
     await workspace.close()
-    let first = try #require(sent.first).greeting
-    if twoPending {
-      let tokens = try sent.map {
-        try JSONDecoder().decode(JSONObject.self, from: $0.body)["token"]
-      }
-      #expect(
-        tokens == [.string("aa"), .string("bb"), .string("aa"), .string("aa"), .string("bb")])
-      #expect(sent.map(\.greeting) == [first, first, first + 1, first + 3, first + 3])
-      #expect(desk.followed == ["run_1", "run_2"])
-    } else {
-      #expect(sent.map(\.greeting) == [first, first + 2])
-      #expect(desk.followed == ["run_1"])
+    let tokens = try sent.map {
+      try JSONDecoder().decode(JSONObject.self, from: $0.body)["token"]
     }
+    let first = try #require(sent.first).greeting
+    let again: [JSONValue?] = earlier == .accepted ? [] : [.string("aa")]
+    #expect(tokens == [.string("aa")] + again + [.string("bb")])
+    #expect(sent.dropFirst().allSatisfy { $0.greeting == first + 2 })
+    #expect(desk.followed == ["run_1", "run_2"])
   }
 
-  @Test func aReplacedWorkspaceKeepsItsReplyButSendsNoMoreAddresses() async throws {
+  /// The app looks again as soon as another workspace is open, and that look ends what the old one was at.
+  @Test func anotherWorkspaceTakesOverWhatIsStillToSay() async throws {
     defer { clean() }
     let phone = Phone()
     var sent: [String] = []
-    let desk = FollowDesk(defaults: try defaults(), screen: phone.screen) {
-      .init(
+    var looks: [Task<Void, Never>] = []
+    var desk: FollowDesk?
+    func say(_ words: String) {
+      sent.append(words)
+      guard words.hasSuffix(" aa") else { return }
+      phone.workspace = Link(phone.device)
+      if let desk { looks.append(desk.look()) }
+    }
+    let one = FollowDesk(defaults: try defaults(), screen: phone.screen) {
+      let name = ObjectIdentifier(phone.workspace)
+      return .init(
         workspace: phone.workspace, isTryOut: false,
         mac: .init(
           follow: { _, token in
-            sent.append("follow \(token)")
-            if token == "aa" { phone.workspace = Link(phone.device) }
+            #expect(ObjectIdentifier(phone.workspace) == name)
+            say("follow \(token)")
           },
           unfollow: { token in
-            sent.append("unfollow \(token)")
-            if token == "aa" { phone.workspace = Link(phone.device) }
+            #expect(ObjectIdentifier(phone.workspace) == name)
+            say("unfollow \(token)")
           }))
     }
-    await desk.look().value
-    phone.follow(desk, id: "old", token: "aa")
-    phone.follow(desk, id: "other", token: "bb", run: "run_2")
-    let register = try #require(phone.workspace.onActivityConnection)
-    await register()
-    #expect(sent == ["follow aa"])
-    await desk.look().value
+    phone.follow(one, id: "old", token: "aa")
+    phone.follow(one, id: "other", token: "bb", run: "run_2")
+    desk = one
+    await one.look().value
+    while !looks.isEmpty { await looks.removeFirst().value }
     #expect(sent == ["follow aa", "follow bb"])
 
-    // Both old addresses must go before registering the replacement token.
+    // Both old addresses go before the new one is told.
     sent.removeAll()
     phone.shown = [.init(id: "old", run: "run_1", token: "cc")]
-    let withdraw = try #require(phone.workspace.onActivityConnection)
-    await withdraw()
-    #expect(sent == ["unfollow aa"])
-    await desk.look().value
+    await one.look().value
+    while !looks.isEmpty { await looks.removeFirst().value }
     #expect(sent == ["unfollow aa", "unfollow bb", "follow cc"])
   }
 
@@ -380,7 +273,7 @@ import XinuStore
     phone.refuses = true
     phone.follow(desk, id: "old", token: "aa")
     await desk.look().value
-    let connected = try #require(phone.workspace.onActivityConnection)
+    let connected = try #require(phone.workspace.onLive)
     // Enqueue on the old workspace, then replace it before the main actor runs the work.
     let queued = Task.immediate { await connected() }
     phone.workspace = Link(phone.device)
@@ -409,7 +302,7 @@ import XinuStore
     func changeLink(_ live: Bool) async {
       guard phone.live != live else { return }
       phone.live = live
-      if live { await phone.workspace.onActivityConnection?() }
+      if live { await phone.workspace.onLive?() }
     }
     phone.refuses = true
     await changeLink(true)
@@ -441,9 +334,9 @@ import XinuStore
     await desk.look().value
     let attempts = phone.attempts
     phone.trying = true
-    await old.onActivityConnection?()
+    await old.onLive?()
     #expect(phone.attempts == attempts)
-    let connected = try #require(phone.workspace.onActivityConnection)
+    let connected = try #require(phone.workspace.onLive)
     await connected()
     #expect(phone.attempts == attempts + 1)
     phone.refuses = false

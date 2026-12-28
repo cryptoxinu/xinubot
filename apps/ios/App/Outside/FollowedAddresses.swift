@@ -45,7 +45,7 @@ final class FollowedAddresses {
   /// The vault can clear the defaults off the main actor. Check the pairing and write under the same lock.
   private nonisolated static let pairings = Mutex<[ObjectIdentifier: Pairing]>([:])
   private let defaults: UserDefaults
-  private var last: (pairing: Pairing, task: Task<Void, Never>)?
+  private var last: Task<Void, Never>?
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
@@ -122,27 +122,29 @@ final class FollowedAddresses {
     update(pairing) { $0.given = addresses }
   }
 
-  /// Makes the Mac know the addresses of these and no others. One call after the other, so that no address arrives
-  /// behind the word that takes it back.
+  /// Makes the Mac know the addresses of these and no others. It looks at all of them, so a later call ends the one before
+  /// and waits until that is over: no address arrives behind the word that takes it back. What the Mac refuses or does not
+  /// answer stays in the book, for the next call.
   func settle(
-    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil,
-    while wanted: @escaping @MainActor () -> Bool = { true }
+    _ live: @escaping @MainActor () -> [Live], with mac: Mac, for owner: Pairing? = nil
   ) async {
     let pairing = owner ?? self.pairing(for: nil)
-    let work = Task { [last] in
-      if let last, last.pairing == pairing { await last.task.value }
-      guard isCurrent(pairing), wanted() else { return }
-      await self.work(live(), mac, pairing, while: wanted)
+    let before = last
+    before?.cancel()
+    let work = Task {
+      await before?.value
+      await self.work(live, mac, pairing)
     }
-    last = (pairing, work)
+    last = work
     await work.value
   }
 
-  // A retry can be superseded during either call. Keep its reply for this pairing, then check
-  // again before sending the next address.
   private func work(
-    _ live: [Live], _ mac: Mac, _ pairing: Pairing, while wanted: @MainActor () -> Bool
+    _ find: @MainActor () -> [Live], _ mac: Mac, _ pairing: Pairing
   ) async {
+    func goesOn() -> Bool { !Task.isCancelled && isCurrent(pairing) }
+    guard goesOn() else { return }
+    let live = find()
     for old in book(pairing).given {
       let isLive = live.contains { one in
         guard one.run == old.run else { return false }
@@ -151,7 +153,7 @@ final class FollowedAddresses {
         return one.id == old.activity
       }
       if isLive { continue }
-      guard isCurrent(pairing), wanted() else { return }
+      guard goesOn() else { return }
       guard (try? await mac.unfollow(old.token)) != nil else { continue }
       guard save(book(pairing).given.filter { $0.token != old.token }, for: pairing) else { return }
     }
@@ -160,7 +162,7 @@ final class FollowedAddresses {
       let given = book(pairing).given
       let confirmed = Given(token: token, run: one.run, activity: one.id, isThere: true)
       if given.contains(confirmed) { continue }
-      guard isCurrent(pairing), wanted() else { return }
+      guard goesOn() else { return }
       let others = given.filter { $0.token != token }
       // A matching token on an owned activity identifies an older device-scoped registration.
       if given.contains(where: { $0.token == token && $0.run == one.run && $0.isThere }) {
@@ -171,6 +173,7 @@ final class FollowedAddresses {
       let pending = Given(token: token, run: one.run, activity: one.id, isThere: false)
       guard save(others + [pending], for: pairing) else { return }
       guard (try? await mac.follow(one.run, token)) != nil else { continue }
+      // An answer counts, also when nobody waits for it any more.
       let updated = book(pairing).given.map { $0 == pending ? confirmed : $0 }
       guard save(updated, for: pairing) else { return }
     }

@@ -62,20 +62,20 @@ import XinuVerify
     await workspace.close()
   }
 
-  @Test func thePhoneHearsEachActivityConnectionOnceIncludingSnapshotRecovery() async throws {
+  @Test func thePhoneHearsOfEachConnectionOnceAlsoAfterASnapshot() async throws {
     let daemon = FakeDaemon()
     let device = try await Device(daemon, id: "dev_1")
     await daemon.turn { $0.holds = "/hello" }
     await device.client.start()
     let workspace = try opened(device.client)
     var connections = 0
-    workspace.onActivityConnection = { connections += 1 }
+    workspace.onLive = { connections += 1 }
     await daemon.letGo()
     try await eventually("the first connection") { connections == 1 && workspace.link.isLive }
 
     // Another visit replaces the listener. It must not register a second engine callback.
     var later = 0
-    workspace.onActivityConnection = { later += 1 }
+    workspace.onLive = { later += 1 }
     for expected in 1...2 {
       try await workspace.store.askForSnapshot()
       await daemon.cut(TransportError.closed(4409))
@@ -86,7 +86,7 @@ import XinuVerify
       #expect(await daemon.openings == expected + 1)
     }
     await workspace.close()
-    #expect(workspace.onActivityConnection == nil)
+    #expect(workspace.onLive == nil)
   }
 
   @Test func aCursorThatIsTooOldReadsASnapshot() async throws {
