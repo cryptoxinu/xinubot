@@ -28,6 +28,7 @@ import {
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
+import { PLAN_BUSY } from './plan-busy.ts';
 import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
@@ -203,7 +204,9 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
-      if (wait.needs === 'limit' && (waiting.leg !== undefined || wait.ref === PROVIDER)) {
+      // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
+      const isLong = waiting.leg !== undefined && wait.ref !== PLAN_BUSY;
+      if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
         // Read first: the word of the owner gives it new time, and that sets when it waited.
         const since = waitsSince(t, runId);
         const became = endOfHold(e, t, waiting, wait);
@@ -445,7 +448,7 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') {
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && outcome.ref !== PLAN_BUSY) {
         const over = endOfFiring(e, t, run, outcome.ref);
         if (over !== null) {
           endRun(e, t, run, over);
