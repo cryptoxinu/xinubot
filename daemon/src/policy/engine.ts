@@ -222,10 +222,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
   }
   /** The order for many such acts that has been read, where this act is one of them. */
   #ofSet(t: Tx, p: ProposedAction, keys: SendKeys | null, q: OwnerAsked): OwnOrder | null {
-    if (q.refusedId !== undefined || isReadEach(p, q.labels.untrusted)) return null;
     const own = this.#orders.get(kindOf(q));
-    if (own === undefined || typeof own === 'string') return null;
-    return answerOf(this.#caseOf(t, { ...p, own }, keys)).answer === 'ordered' ? own : null;
+    if (own === undefined || typeof own === 'string' || q.refusedId !== undefined) return null;
+    const c = this.#caseOf(t, { ...p, own }, keys);
+    return !isReadEach(c) && answerOf(c).answer === 'ordered' ? own : null;
   }
 
   #ownQuestionOf(
@@ -248,7 +248,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
         return 'not';
     }
     const { id: runId, bot, space, threadId } = c.run;
-    const { kept, pays, installs, tells } = p;
+    const { kept, pays, installs, tells, figures = [] } = p;
     const newest = said.findLast((m) => m.isHere)?.id ?? '';
     const people = peopleOf(c);
     const whom = people.length === 0 ? null : new Whom(c);
@@ -268,6 +268,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(installs === undefined ? {} : { installs }),
       ...(place === null ? {} : { place }),
       ...(tells === undefined ? {} : { tells }),
+      ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined
         ? {}
         : { refusedId: refused.id, refused: [refused, ...before].map((x) => x.target) }),

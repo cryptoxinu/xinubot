@@ -126,6 +126,8 @@ export interface OwnOrder {
   isAgreed?: true;
   /** The order itself is for several such acts: "write to each of them". */
   isSet?: true;
+  /** Of a draft with open figures: those that the owner pointed to or plainly accepted. */
+  figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
 }
@@ -200,8 +202,10 @@ export interface StoredFacts extends EffectFacts {
   installs?: Installed[];
   /** Of an act at a site that code has found: the owner's own name for it, and the others that fit their words as well. */
   sites?: Place;
-  /** Of an act that tells another bot something: which one, and in short what. */
+  /** Of an act that tells another bot something private: which one, and only the sentences that tell it. */
   tells?: { bot: string; what: string };
+  /** Of a draft: the amounts, days and numbers in it that nothing of the owner's backs. */
+  figures?: string[];
   /** Of an act that makes or changes a routine: what the routine is to do each time (`standing-order.ts`). */
   standing?: StandingAct[];
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
@@ -291,7 +295,10 @@ export interface Which {
  * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
  */
 export type OrderAnswer =
-  { answer: 'ordered'; message: string } | { answer: 'not'; which?: Which } | { answer: 'nobody could say' };
+  /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
+  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'not'; which?: Which }
+  | { answer: 'nobody could say' };
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
 export interface OwnerOrder {
   /**
@@ -389,6 +396,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.installs === undefined ? {} : { installs: p.installs }),
     ...(p.sites === undefined ? {} : { sites: p.sites }),
     ...(p.tells === undefined ? {} : { tells: p.tells }),
+    ...(p.figures === undefined ? {} : { figures: p.figures }),
   };
 }
 
