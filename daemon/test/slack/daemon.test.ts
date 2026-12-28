@@ -561,7 +561,8 @@ for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found', 
 }
 
 test('daemon.slack_reply_grant: a departure ends write access signed during the reply check', async (t) => {
-  const { d, there, web, account, sign } = await watchingMentions(t);
+  const x = await watchingMentions(t);
+  const { d, there, web, account } = x;
   const key = slackConversationKey(account, 'C0TEAM');
   const signed = () => d.rows("SELECT id FROM policy_items WHERE key = ? AND state = 'in_force'", key).length;
   const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
@@ -576,7 +577,7 @@ test('daemon.slack_reply_grant: a departure ends write access signed during the 
     await d.waited(MINUTE + 1000);
     await until('the reply lookup', () => asked === post.ts);
     assert.equal(signed(), 0);
-    await sign({ in: 'C0TEAM' }, 'write');
+    await x.sign({ in: 'C0TEAM' }, 'write');
     assert.equal(signed(), 1);
   } finally {
     reply.resolve();
