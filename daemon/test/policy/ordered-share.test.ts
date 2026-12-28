@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { registerAudience, registerServerTools } from '../../src/policy/index.ts';
@@ -641,6 +642,28 @@ test('policy.ordered: everyday ways to say it go without a card', async (t) => {
   assert.deepEqual(asks, []);
 });
 
+test('policy.ordered: an extra word is no part of an order, even with the exact quotation', async (t) => {
+  const x = await lab(t);
+  for (const [words, item, ...more] of [
+    ['Add Red, Blue to Tickets.', 'Red', 'Blue'],
+    ['Add Red and Blue, to Tickets.', 'Red', 'Blue'],
+    ['Add Red and tomorrow to Tickets.', 'Red', 'tomorrow'],
+    ['Add to Tickets:\nRed\nTomorrow', 'Red', 'Tomorrow'],
+    ['Add Red tomorrow to Tickets.', 'Red tomorrow'],
+    ['Add Red Tickets.', 'Red'],
+  ] as const) {
+    const read = truth(several('Add', item, ...more));
+    assert.deepEqual(await x.answers(words, x.call(item), read), ['ask'], words);
+  }
+  for (const text of ['Red. But ask me first.', 'Red. Blue', 'Red, tomorrow', 'tomorrow', 'morgen']) {
+    const words = `Send ${ANN}: ${text}`;
+    const read = truth(quotes('Send', text, ANN));
+    assert.deepEqual(await x.answers(words, x.call(text, ANN), read), ['ask'], words);
+  }
+  const call = mcp(x.p.server, { ...RED_NOTE, pin_4500_note: 'Red' });
+  assert.deepEqual(await x.answers('Add Red to Tickets.', call, truth(quotes('Add'))), ['ask']);
+});
+
 test('policy.ordered: what adds or sends nothing, or not this, asks whatever a model says', async (t) => {
   const x = await lab(t);
   const goes: string[] = [];
@@ -868,11 +891,15 @@ test('policy.ordered: a new order in the same work goes, whatever was refused, a
       assert.equal(await answer(), 'allow');
       // Older data says nothing of what came first, and then all of it counts.
       const note = p.read((r) => r.prepare('SELECT max(n) AS n, work_note FROM messages').get([]));
-      const set = (v: string | null): unknown =>
-        p.tx((tx) => tx.prepare('UPDATE messages SET work_note = ? WHERE n = ?').run([v, Number(note?.['n'])]));
-      set(null);
-      assert.equal(await answer(), 'ask');
-      set(String(note?.['work_note']));
+      const db = new DatabaseSync(p.f.dir.database);
+      try {
+        const set = db.prepare('UPDATE messages SET work_note = ? WHERE n = ?');
+        set.run(null, Number(note?.['n']));
+        assert.equal(await answer(), 'ask');
+        set.run(String(note?.['work_note']), Number(note?.['n']));
+      } finally {
+        db.close();
+      }
       assert.equal(await answer(), 'allow');
       // And what happens from now on takes this one back as well.
       await happens(before);
