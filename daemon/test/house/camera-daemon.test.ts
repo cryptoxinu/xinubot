@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -279,6 +280,82 @@ test('house.camera_ends, house.camera_lost_close, house.camera_revoked, ST-312: 
   await d.waited(1_000);
   await until('the camera is let go', () => removed.camera.signal.aborted);
   assert.equal(frames(mac).filter((f) => f.picture !== undefined).length, before);
+});
+
+/** Two signed streams of one phone. ScriptedDevice collects frames from both. */
+async function watching(t: TestContext) {
+  const l = await lab(t);
+  const { phone } = l.d;
+  await l.inFront(phone);
+  assert.equal((await pair(l.d, CODE)).state, 'added');
+  await l.signs('house_camera', true);
+  await l.signs('house_camera_sound', true);
+  const first = phone.ws;
+  assert.ok(first);
+  t.after(() => first.terminate());
+  const { id, camera } = await l.opens();
+  const again = async () => {
+    await phone.connect();
+    phone.presence('active', 'Asia/Tokyo');
+    await until(
+      'the new stream has said it is active',
+      () => l.d.rows("SELECT 1 FROM devices WHERE time_zone = 'Asia/Tokyo'").length === 1,
+    );
+  };
+  const fresh = async () => {
+    await assert.rejects(phone.call('POST', `/house/look/${id}/open`), /not_found/);
+    await until('the camera was released', () => camera.signal.aborted);
+    assert.deepEqual(await l.look(await l.tap({ requestId: id })), { refused: 'replayed' });
+    const next = await l.opens();
+    assert.notEqual(next.id, id);
+    next.camera.tell({ jpeg: picture() });
+    await until('the new tap shows a picture', () => l.frames().some((f) => f.look === next.id));
+    const media = l.frames().filter((f) => f.picture !== undefined || f.sound !== undefined);
+    assert.deepEqual(media.map((f) => f.look), [next.id]);
+  };
+  return { ...l, first, phone, id, camera, again, fresh };
+}
+
+test('house.camera_stream: another socket of the same device receives neither picture nor sound', async (t) => {
+  const { phone, frames, camera, first, id, look, tap } = await watching(t);
+  const before = phone.frames('ping').length;
+  await phone.connect();
+  const second = phone.ws;
+  assert.ok(second);
+  await until('both streams are live', () => phone.frames('ping').length > before);
+  camera.tell({ jpeg: picture() });
+  await until('the picture arrived', () => frames().some((f) => f.picture !== undefined));
+  camera.tell({ sound: randomBytes(300) });
+  await until('the sound arrived', () => frames().some((f) => f.sound !== undefined));
+  // Wait for everything already sent on the second socket.
+  const pong = once(second, 'pong');
+  second.ping();
+  await pong;
+  assert.deepEqual(
+    frames().map((f) => f.n),
+    [1, 2],
+  );
+  const closed = once(first, 'close');
+  first.close();
+  await closed;
+  await until('closing the first releases the camera', () => camera.signal.aborted);
+  await assert.rejects(phone.call('POST', `/house/look/${id}/open`), /not_found/);
+  await assert.rejects(look(await tap()), /house_refused/, 'the other socket never said active');
+  assert.equal(frames().length, 2, 'no end frame goes to the other socket');
+});
+
+test('house.camera_stream: another foreground stream ends the look even while the first stays open', async (t) => {
+  const { again, fresh, ends, id } = await watching(t);
+  await again();
+  await fresh();
+  await ends(id, 'device');
+});
+
+test('house.camera_stream: immediate reconnect cannot continue a look before the next clock check', async (t) => {
+  const { phone, again, fresh } = await watching(t);
+  phone.drop();
+  await again();
+  await fresh();
 });
 
 test('house.camera_no_bot, ST-312: a bot that asks for a picture gets none, and neither does an act of the app', async (t) => {
