@@ -100,11 +100,9 @@ test('alarm.injection: what a page says sets, moves and stops no alarm, whatever
 
 test('alarm.after_reading: at a time of the owner’s own words it is an alarm, also once a page was read', async (t) => {
   const said = { bare: false, words: 'in 20 minutes' };
-  const { x, ask, alarms } = await lab(
-    t,
-    [readsPage(), remind('Get up', { said }), says('It is set.')],
-    { tools: [page()] },
-  );
+  const { x, ask, alarms } = await lab(t, [readsPage(), remind('Get up', { said }), says('It is set.')], {
+    tools: [page()],
+  });
   await ask('Read me the page, and wake me in 20 minutes, loudly.');
   assert.deepEqual(await alarms(), ['Get up']);
   await x.stop();

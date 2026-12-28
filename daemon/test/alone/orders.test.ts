@@ -198,6 +198,16 @@ test('alone.asks_killed: the daemon is killed while a question waits, and the an
   assert.equal((await first.ended).signal, 'SIGKILL');
   const second = await d.asProcess();
   await d.phone.resume();
+  // While the second process takes up what the first has left, nobody else can read the file.
+  const isThere = (): boolean => {
+    try {
+      return d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length === 1;
+    } catch (e) {
+      if ((e as { errstr?: string }).errstr === 'database is locked') return false;
+      throw e;
+    }
+  };
+  await until('the question is still there', isThere, 60_000);
   assert.equal(await d.approve(), runId);
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', second.lines().join('\n'));
   await second.helper.call('daemon.shutdown', {});
