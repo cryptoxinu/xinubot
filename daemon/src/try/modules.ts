@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import { accessModule } from '../access/module.ts';
 import { attentionModule } from '../attention/module.ts';
+import { attentionRulesModule } from '../attention/rules.ts';
 import { delegationModule } from '../bots/delegation/module.ts';
 import { botsModule } from '../bots/module.ts';
 import { BUILD_KIND } from '../build-info.ts';
@@ -79,6 +80,7 @@ export const tryModules = (o: {
     { module: policyModule({ dir }), ...always },
     { module: accessModule(), ...always },
     { module: silenceModule() },
+    { module: attentionRulesModule() },
     { module: engineModule({ folder }), ...always, stopMs: GRACE_MS + 1000 },
     { module: ledgerModule({ dir, isCopy: true }), ...always },
     { module: purgeModule({ dir }), ...always },
@@ -91,7 +93,7 @@ export const tryModules = (o: {
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },
     { module: retentionModule({ dir }), ...always },
-    { module: featuresModule({ root: folder }), ...always },
+    { module: featuresModule(), ...always },
     {
       module: gatewayModule({
         // Its socket is beside the door (`wayIn`). One for a code cannot be opened there, and no device is paired here.

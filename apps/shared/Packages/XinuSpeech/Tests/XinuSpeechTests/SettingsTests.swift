@@ -47,7 +47,9 @@ import XinuProtocol
     #expect(bench.field.set == [.slower] && bench.field.text.isEmpty)
     #expect(bench.talk.state == .idle && !bench.talk.isLeaving && bench.field.sent.isEmpty)
     try await bench.says("Speak slower than last time, he said")
-    #expect(bench.field.set == [.slower] && bench.field.reviewed.count == 1)
+    // This one is a message: it waits until its Undo has run out.
+    #expect(bench.field.set == [.slower] && bench.talk.isLeaving)
+    #expect(bench.field.kept == "Speak slower than last time, he said")
   }
 
   @Test func besideOtherWordsItIsAMessage() async throws {
@@ -70,10 +72,34 @@ import XinuProtocol
     #expect(TalkSettings(device: "dev_a", defaults: defaults).values == TalkValues())
     let settings = TalkSettings(device: "dev_a", defaults: defaults)
     settings.values.set(.speakReplies(.always))
-    settings.values.voices["sage"] = "two"
+    settings.values.pick("two", for: "sage")
     let again = TalkSettings(device: "dev_a", defaults: defaults)
     #expect(again.values == settings.values && again.values.hasAsked)
+    #expect(again.values.voice(of: "sage") == "two" && again.values.voice(of: "scout") == nil)
     #expect(TalkSettings(device: "dev_b", defaults: defaults).values == TalkValues())
+  }
+
+  @Test func nothingOfThemStaysWhenThePairingIsOver() throws {
+    let defaults = try scratch()
+    TalkSettings(device: "dev_a", defaults: defaults).values.set(.speakReplies(.always))
+    TalkSettings.forget(in: defaults)
+    #expect(TalkSettings(device: "dev_a", defaults: defaults).values == TalkValues())
+    #expect(defaults.data(forKey: "talking") == nil)
+  }
+
+  /// They lie outside the protected store.
+  @Test func noWordOfTheOwnerIsWrittenDown() throws {
+    let defaults = try scratch()
+    let settings = TalkSettings(device: "dev_a", defaults: defaults)
+    let ears = SoundDevice(id: "00-11-22-33-44-55", name: "Quokka's ears")
+    settings.values.pick("two", for: "quokka")
+    settings.values.say(isWorn: true, ears)
+    settings.values.set(.speakReplies(.always))
+    let kept = try #require(defaults.data(forKey: "talking"))
+    let text = String(decoding: kept, as: UTF8.self).lowercased()
+    #expect(text.contains("always") && !text.contains("quokka") && !text.contains("22-33"))
+    let again = TalkSettings(device: "dev_a", defaults: defaults).values
+    #expect(again.wears(ears) == true && again.voice(of: "quokka") == "two")
   }
 
   @Test func whatAnotherVersionWroteIsReadAsFarAsItGoes() throws {
@@ -95,7 +121,7 @@ import XinuProtocol
     SystemVoice(id: "f", name: "Flo", language: "de-DE", quality: .plain),
   ]
 
-  private static func voice(_ bot: Slug, _ locale: Locale = here, _ picked: [Slug: String] = [:])
+  private static func voice(_ bot: Slug, _ locale: Locale = here, _ picked: String? = nil)
     -> String?
   { VoiceChoice.voice(for: bot, in: locale, picked: picked, among: all)?.id }
 
@@ -109,8 +135,8 @@ import XinuProtocol
   }
 
   @Test func theOwnerPicksAndAVoiceThatIsGoneIsReplaced() {
-    #expect(Self.voice("sage", Self.here, ["sage": "c"]) == "c")
-    #expect(["a", "b"].contains(Self.voice("sage", Self.here, ["sage": "gone"])))
+    #expect(Self.voice("sage", Self.here, "c") == "c")
+    #expect(["a", "b"].contains(Self.voice("sage", Self.here, "gone")))
   }
 
   @Test func theLanguageDecidesFirst() {

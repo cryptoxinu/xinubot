@@ -194,7 +194,8 @@
             "view",
             "errand",
             "files",
-            "screen_help"
+            "screen_help",
+            "call"
           ],
           "mark": "metadata"
         },
@@ -390,6 +391,7 @@
         "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "limit_seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "plan_account": { "type": "text", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
         "link": {
@@ -455,6 +457,15 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "mac_holds": {
+      "columns": {
+        "seq": { "type": "integer", "mark": "metadata" },
+        "resource": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["seq"]
     },
     "actions": {
       "columns": {
@@ -1323,6 +1334,41 @@
       },
       "primaryKey": ["id"]
     },
+    "made_pictures": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "root_id": { "type": "text", "mark": "metadata" },
+        "step_id": { "type": "text", "mark": "metadata" },
+        "op": { "type": "text", "values": ["make", "change"], "mark": "metadata" },
+        "prompt": { "type": "text", "mark": "content" },
+        "shape": {
+          "type": "text",
+          "optional": true,
+          "values": ["square", "wide", "tall"],
+          "mark": "metadata"
+        },
+        "source_blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "provider": { "type": "text", "mark": "metadata" },
+        "model": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["asked", "made", "refused", "failed", "lost"],
+          "mark": "metadata"
+        },
+        "blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "why": { "type": "text", "optional": true, "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "after_n": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "doc_edits": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1864,7 +1910,9 @@
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
-        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" }
+        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "unknown_tries": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
@@ -2416,6 +2464,14 @@
       "primaryKey": ["id"],
       "unique": [["run_id", "step_id", "attempt"]]
     },
+    "plan_waits": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id"]
+    },
     "vault_items": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -2455,7 +2511,7 @@
         "choice_asked": { "type": "integer", "mark": "metadata" },
         "choice_reminder": {
           "type": "text",
-          "values": ["vault_were_always", "vault_new_value"],
+          "values": ["vault_were_always", "vault_new_value", "vault_device_gone"],
           "optional": true,
           "mark": "metadata"
         },
@@ -3002,6 +3058,76 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["errand_id", "n"]
+    },
+    "calls": {
+      "columns": {
+        "action_id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": [
+            "preparing",
+            "offered",
+            "signed",
+            "checked",
+            "dialling",
+            "connected",
+            "done",
+            "failed",
+            "unknown",
+            "closed"
+          ],
+          "mark": "metadata"
+        },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "request": { "type": "json", "mark": "content" },
+        "sheet": { "type": "json", "optional": true, "mark": "content" },
+        "authority": { "type": "json", "optional": true, "mark": "content" },
+        "looked": { "type": "json", "mark": "content" },
+        "signed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "dialling_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "service_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "reservation_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "outcome": {
+          "type": "text",
+          "values": ["done", "busy", "no_answer", "failed", "not_called", "closed", "unknown"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "seconds": { "type": "integer", "optional": true, "mark": "metadata" },
+        "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "look_ups": { "type": "integer", "mark": "metadata" },
+        "look_ups_micro": { "type": "integer", "mark": "metadata" },
+        "note": { "type": "text", "optional": true, "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["action_id"]
+    },
+    "call_callbacks": {
+      "columns": {
+        "state": { "type": "text", "values": ["asked", "proved"], "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "number": { "type": "text", "mark": "content" },
+        "code_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["state"]
+    },
+    "call_stops": {
+      "columns": {
+        "salt": { "type": "text", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["salt"]
     }
   },
   "fts": {

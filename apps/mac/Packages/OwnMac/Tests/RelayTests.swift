@@ -69,6 +69,29 @@ import Testing
     close(guest)
   }
 
+  /// A socket hands over what has come so far, and that can be a part of the line.
+  @Test(arguments: [("200 OK", 1), ("503 Service Unavailable", 0)])
+  func anAnswerInPiecesSaysTheSame(_ said: String, _ answered: Int) throws {
+    let guest = call()
+    say(String(decoding: ProbePage.request, as: UTF8.self), to: guest)
+    let end = try #require(proxy.next())
+    _ = proxy.head(of: end)
+    var piece = [UInt8](repeating: 0, count: 6)
+    for part in ["HTTP/1", ".1 \(said.prefix(2))"] {
+      say(part, to: end)
+      // It has come out at the guest, so the relay has read it, and the rest is another read.
+      #expect(recv(guest, &piece, part.utf8.count, MSG_WAITALL) == part.utf8.count)
+      #expect(relay.answered == 0, "half a line says nothing")
+    }
+    let rest = "\(said.dropFirst(2))\r\n\r\n"
+    say(rest, to: end)
+    shutdown(end, SHUT_WR)
+    #expect(everything(from: guest) == rest)
+    #expect(relay.answered == answered)
+    close(end)
+    close(guest)
+  }
+
   @Test func whatIsNoRequestReachesNobody() throws {
     for text in [
       "\0\0\0\u{1}garbage\r\n\r\n", "GET\r\n\r\n", "GET / HTTP/1.1\r\n folded: x\r\n\r\n",

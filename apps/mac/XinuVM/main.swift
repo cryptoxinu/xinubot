@@ -33,8 +33,7 @@ let run = GuestRun(
     }, clock: clock, report: report, leave: leave))
 let maker = GuestMaker(
   .init(
-    tools: FrameworkTools(clock: clock), clock: clock,
-    hostOs: ProcessInfo.processInfo.operatingSystemVersion, report: report, leave: leave))
+    tools: FrameworkTools(clock: clock), clock: clock, report: report, leave: leave))
 
 Task { @MainActor in
   var isApp = false

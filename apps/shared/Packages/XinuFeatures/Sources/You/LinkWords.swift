@@ -21,7 +21,7 @@ struct LinkWords {
   /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
   /// way of saying it.
   @MainActor static func banner(_ workspace: Workspace) -> LinkWords? {
-    LinkWords(workspace) ?? emptied(workspace.link, at: workspace.news.emptyAt)
+    LinkWords(workspace) ?? emptied(workspace.link, by: workspace.news.emptied)
       ?? banner(workspace.link)
   }
   static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
@@ -38,7 +38,7 @@ struct LinkWords {
     {
       self = restart
     } else if workspace.link != .paused,
-      let empty = Self.emptied(workspace.link, at: workspace.news.emptyAt)
+      let empty = Self.emptied(workspace.link, by: workspace.news.emptied)
     {
       self = empty
     } else {
@@ -46,9 +46,12 @@ struct LinkWords {
     }
   }
 
-  /// The battery of the Mac was nearly empty when it was heard last. Nil when it was not, or the silence is on this side.
-  static func emptied(_ link: LinkState, at percent: Int?) -> LinkWords? {
-    guard let percent else { return nil }
+  /// The battery of the Mac, or its UPS, was nearly empty when it was heard last. Nil when it was not, or the silence is on
+  /// this side.
+  static func emptied(_ link: LinkState, by low: HostLowPower?) -> LinkWords? {
+    guard let low else { return nil }
+    let percent = low.percent
+    if low.source == .ups { return emptiedBox(link, at: percent) }
     switch link {
     case .paused:
       return Self(
@@ -61,6 +64,23 @@ struct LinkWords {
         title: "The battery of your Mac is probably empty",
         words:
           "It was at \(percent) percent and not plugged in when it was heard last. Plug it in and start it. What you write is sent when it is there.",
+        symbol: "battery.0percent")
+    default: return nil
+    }
+  }
+  private static func emptiedBox(_ link: LinkState, at percent: Int) -> LinkWords? {
+    switch link {
+    case .paused:
+      return Self(
+        title: "The UPS of your Mac is nearly empty",
+        words:
+          "It was at \(percent) percent, so everything has stopped before the Mac switches off. Once the power is back, your bots go on by themselves.",
+        symbol: "battery.25percent")
+    case .hostSilent, .daemonDown, .unreachable:
+      return Self(
+        title: "The UPS of your Mac is probably empty",
+        words:
+          "It was at \(percent) percent and without power when it was heard last. Once the power is back, start the Mac if it does not start by itself. What you write is sent when it is there.",
         symbol: "battery.0percent")
     default: return nil
     }
@@ -185,21 +205,9 @@ struct LinkHelp: View {
   var body: some View {
     switch workspace.link {
     case .daemonDown, .clock: retry(.main)
-    case .hostSilent, .unreachable:
-      if workspace.connection.view?.only != nil {
-        if let problem {
-          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
-            .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
-        }
-        Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
-          .disabled(workspace.connection.trying != nil)
-        retry(.pale)
-      } else {
-        retry(.main)
-      }
-      // A Mac in its place has another address, and only its code leads there.
-      WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
-        .frame(minHeight: Size.touch)
+    // A choice that got nowhere connects anew, and its page keeps what it says meanwhile.
+    case .connecting where problem != nil || workspace.connection.trying != nil: away
+    case .hostSilent, .unreachable: away
     case .notVerified, .notListed:
       Pill("Pair again", size: .large, id: "link.pair_again", action: pairAgain)
       retry(.pale)
@@ -210,6 +218,23 @@ struct LinkHelp: View {
       }
     default: EmptyView()
     }
+  }
+
+  @ViewBuilder private var away: some View {
+    if workspace.connection.view?.only != nil {
+      if let problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.center).accessibilityIdentifier("link.problem")
+      }
+      Pill("Use Automatic", size: .large, id: "link.automatic", action: automatic)
+        .disabled(workspace.connection.trying != nil)
+      retry(.pale)
+    } else {
+      retry(.main)
+    }
+    // A Mac in its place has another address, and only its code leads there.
+    WordButton("My Mac was replaced or restored", id: "link.pair_again", action: pairAgain)
+      .frame(minHeight: Size.touch)
   }
 
   /// The other relay may take over from now on. It goes over the first one that leads to the Mac (R-355, point 4).

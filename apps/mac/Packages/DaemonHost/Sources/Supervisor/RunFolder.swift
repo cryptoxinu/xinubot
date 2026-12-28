@@ -32,6 +32,35 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
   }
 }
 
+/// Why a process of ours could not be written down. Stop would not find it, so it may not run.
+public struct Unrecorded: Error, Equatable {
+  /// What the system answered. Nil when it does not say which process it is, or when the reason is none of the system's.
+  let code: Int32?
+  let said: String
+  static let unseen = Unrecorded(code: nil, said: "it does not say when the program began")
+
+  init(code: Int32) { self.init(code: code, said: "\(String(cString: strerror(code))) (\(code))") }
+  private init(code: Int32?, said: String) {
+    self.code = code
+    self.said = said
+  }
+  /// Foundation carries the answer of the system inside of its own error.
+  init(_ error: any Error) {
+    let all = sequence(first: error as NSError) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }
+    if let one = all.first(where: { $0.domain == NSPOSIXErrorDomain }) {
+      self.init(code: Int32(clamping: one.code))
+    } else {
+      self.init(code: nil, said: error.localizedDescription)
+    }
+  }
+
+  var isFull: Bool { code == ENOSPC }
+  var sentence: String {
+    "Xinu Host could not write down what it runs, which Stop needs. "
+      + "So Xinu Bot was not started. This Mac says: \(said)."
+  }
+}
+
 /// What became of the last Stop.
 public enum StopMark: Sendable, Equatable {
   /// The owner stopped nothing.
@@ -62,14 +91,28 @@ public struct RunFolder: Sendable {
   private func write(_ data: Data, to file: URL) throws {
     let new = folder.appending(path: ".\(UUID().uuidString)")
     let path = new.path(percentEncoded: false)
-    guard
-      FileManager.default.createFile(
-        atPath: path, contents: data, attributes: [.posixPermissions: 0o600]),
-      rename(path, file.path(percentEncoded: false)) == 0
-    else {
-      try? FileManager.default.removeItem(at: new)
-      throw CocoaError(.fileWriteUnknown)
+    let end = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+    guard end >= 0 else { throw Self.failure() }
+    do {
+      defer { close(end) }
+      try data.withUnsafeBytes { all in
+        var sent = 0
+        while sent < all.count {
+          let count = Darwin.write(end, all.baseAddress! + sent, all.count - sent)
+          if count < 0 && errno == EINTR { continue }
+          guard count > 0 else { throw Self.failure() }
+          sent += count
+        }
+      }
+      guard rename(path, file.path(percentEncoded: false)) == 0 else { throw Self.failure() }
+    } catch {
+      unlink(path)
+      throw error
     }
+  }
+  /// What the system answered last.
+  private static func failure() -> POSIXError {
+    POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
   }
 
   private static func isMissing(_ file: URL) -> Bool {
@@ -111,14 +154,19 @@ public struct RunFolder: Sendable {
     let file = processes.appending(path: "\(record.pid).json")
     try write(JSONEncoder().encode(record), to: file)
   }
-  /// Writes down a program that was just started. Nil when Stop would not find it, and then it may not run.
+  /// Writes down a program that was just started. Where that fails Stop would not find it, and then it may not run.
   func add(_ child: HostChild, _ process: any RunningDaemon, _ table: any ProcessTable)
-    -> ProcessRecord?
+    throws(Unrecorded) -> ProcessRecord
   {
-    guard case .there(let facts) = table.look(process.pid) else { return nil }
-    let record = ProcessRecord(
-      pid: process.pid, facts, role: child.rawValue, group: true, boot: table.boot())
-    return (try? add(record)) == nil ? nil : record
+    try add(pid: process.pid, role: child.rawValue, group: true, table)
+  }
+  func add(pid: Int32, role: String, group: Bool, _ table: any ProcessTable)
+    throws(Unrecorded) -> ProcessRecord
+  {
+    guard case .there(let facts) = table.look(pid) else { throw .unseen }
+    let record = ProcessRecord(pid: pid, facts, role: role, group: group, boot: table.boot())
+    do { try add(record) } catch { throw Unrecorded(error) }
+    return record
   }
   /// False when it is still there. Whoever says that everything ended has to look at the answer.
   @discardableResult
