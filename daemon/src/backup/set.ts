@@ -114,12 +114,12 @@ export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
   doc_edits: {
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
-    // What went out to a service and is not known yet: without its row nobody could look for it after a restore, and the same
-    // rows would go into a sheet twice. The file as it was before stays out.
+    // Keep the lines needed for a look, what a look found and which repeats were used. The earlier file and Undo stay out.
     keeps: {
-      where: `online IS NOT NULL AND action_id IN (
-        SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed'))`,
-      without: 'earlier = NULL',
+      where: `online IS NOT NULL AND (
+        action_id IN (SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed'))
+        OR online ->> '$.isFound' = 1 OR json_array_length(online, '$.again') > 0)`,
+      without: "earlier = NULL, online = json_set(online, '$.canUndo', json('false'))",
     },
   },
   // After a restore a conversation reads the file again before it changes it.
