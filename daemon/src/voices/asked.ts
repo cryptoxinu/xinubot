@@ -47,8 +47,9 @@ const NO_MORE = new RegExp(
 const TEXT =
   '(?:(?:the|your|every|each|that|this) )?(?:draft|text|mail|e-?mail|message|reply|answer|it|them)';
 const CONDITION = "\\b(?:after|once|when|if|until) i(?: have|'ve)? (?:explicitly )?";
-const APPROVAL_TARGET = `(?:you|him|her|us|this|that|${TEXT})`;
-const ASSENT = '(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)';
+// The draft or recipient between "give" and "my approval" can have a name of any length.
+// In "the confirmation number" the owner gives a reference, not permission to send.
+const ASSENT = String.raw`(?:ok|okay|approval|confirmation|permission|go[- ]ahead|sign[- ]?off)\b(?! (?:number|code|id|link|receipt)\b)`;
 const LOOKS = [
   `\\bshow me (?:${TEXT}|first|before|what you)\\b`,
   `\\bshow ${TEXT} to me\\b`,
@@ -57,7 +58,7 @@ const LOOKS = [
   '\\bbefore (?:it|they|you|anything|this|that) (?:goes?|leaves?|(?:is|are|gets?) sent|sends?|answer|write|reply)\\b',
   '\\b(?:check with me|ask me (?:first|before)|run (?:it|this|them) (?:by|past) me|for my (?:ok|okay|approval|review))\\b',
   `${CONDITION}(?:approved?|confirm(?:ed)?|review(?:ed)?|check(?:ed)?|read|seen?|agreed?)\\b`,
-  `${CONDITION}(?:given?|grant(?:ed)?) (?:${APPROVAL_TARGET} )?(?:(?:my|the) )?(?:(?:explicit|final) )?${ASSENT}\\b`,
+  `${CONDITION}(?:given?|grant(?:ed)?) (?:[^,;:!?]*? )?${ASSENT}`,
   '\\b(?:after|once|when|if|until|with|without) my (?:explicit )?(?:ok|okay|approval|confirmation|review)\\b',
   '\\b(?:only|just) (?:a |the )?draft\\b|\\bdraft only\\b',
 ].map((form) => new RegExp(form, 'iu'));
