@@ -469,20 +469,19 @@ for (const startup of ['before', 'after'])
     const press = site.press('At dusk.', { url: `${COMPOSE}?in_reply_to=${latest}` });
     assert.equal(site.after(press), 'unknown');
     // A full history survived in the draft, but the two ends of the receipt already share a group.
-    const [row] = x.d.rows(
-      "SELECT context -> '$.shown.versions' AS ids FROM drafts WHERE id = ?",
-      full.draftId,
-    );
+    const question = "SELECT context -> '$.shown.versions' AS ids FROM drafts WHERE id = ?";
+    const [row] = x.d.rows(question, full.draftId);
     assert.deepEqual(JSON.parse(String(row?.['ids'])), first.history);
     x.d.store.tx((tx) => {
-      tx.prepare(
-        'UPDATE x_post_versions SET original_id = ?, revision = revision - 1 WHERE post_id IN (?, ?)',
-      ).run([second.id, second.id, latest]);
+      const split = 'UPDATE x_post_versions SET original_id = ?, revision = ? WHERE post_id = ?';
+      tx.prepare(split).run([second.id, 0, second.id]);
+      tx.prepare(split).run([second.id, 1, latest]);
     });
     if (startup === 'before') {
       const book = new Claims(systemClock);
-      for (const id of first.history)
+      for (const id of first.history) {
         assert.deepEqual(x.d.store.readTx((r) => book.versionsOf(r, id)), first.history);
+      }
       return;
     }
     await x.d.phone.snapshot();
