@@ -89,6 +89,17 @@ interface Changes {
 type Attempt = SonosWish & { changes: Changes };
 type Skip = { said: Promise<Said>; changes: Changes };
 
+/** Only a rule can resume the same request in another daemon. */
+export class RuleSkips {
+  readonly previous: (leader: string) => 'confirmed' | 'no_answer' | undefined;
+  readonly record: (leader: string, result: 'confirmed' | 'no_answer') => void;
+
+  constructor(previous: RuleSkips['previous'], record: RuleSkips['record']) {
+    this.previous = previous;
+    this.record = record;
+  }
+}
+
 function changed(c: Changes): boolean {
   return c.lower.size + c.unsure.size > 0 || c.station !== undefined;
 }
@@ -384,18 +395,39 @@ export class Sonos {
         for (const [ref, name] of last.changes.unsure) w.changes.unsure.set(ref, name);
       });
     }
-    const said = this.#inTurn(`${lead.ref} plays`, async () => {
+    const rule = request instanceof RuleSkips ? request : undefined;
+    let writing = false;
+    const beforeWrite = (): void => {
+      if (!writing) rule?.record(lead.ref, 'no_answer');
+      writing = true;
+    };
+    const said = this.#inTurn<Said>(`${lead.ref} plays`, async () => {
+      const previous = rule?.previous(lead.ref);
+      if (previous !== undefined) return previous;
       // Some begin to play with it.
       const playing = (await lead.transport()) === 'playing';
       const refs = playing ? undefined : await this.#group(p, lead);
       const check = () => this.#group(p, lead, refs);
-      if (refs !== undefined) await this.#allWithin(refs, ask, w, check);
+      if (refs !== undefined) {
+        const guarded: AskPlayer = (ref, q, what) => {
+          if (what === 'act') beforeWrite();
+          return ask(ref, q, what);
+        };
+        await this.#allWithin(refs, guarded, w, check);
+      }
       const { mark } = await lead.track();
       await check();
       const isOther = async (): Promise<boolean> => (await lead.track()).mark !== mark;
+      beforeWrite();
       const result = await this.#sure(lead.next, () => this.#soon(isOther));
       // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
-      return result === 'sent' ? 'confirmed' : result;
+      if (result !== 'sent' && result !== 'confirmed') return result;
+      rule?.record(lead.ref, 'confirmed');
+      return 'confirmed';
+    }).catch((e: unknown) => {
+      // Share an in-flight read, but let the next attempt make its own after a timeout.
+      if (!writing && isSilent(e)) skips.delete(lead.ref);
+      throw e;
     });
     skips.set(lead.ref, { said, changes: w.changes });
     this.#skips.set(request, skips);
