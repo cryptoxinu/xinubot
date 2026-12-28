@@ -127,16 +127,18 @@ function startsStatement(all: readonly string[], at: number): boolean {
   return PREDICATE.has(verb) || RECEIVED.has(verb) || verb.endsWith('ed');
 }
 
-/** Punctuation can start an instruction without ending the preceding list of objects
- * or modifiers. Only a separate statement after a comma settles that reading. */
+/** A comma or semicolon may introduce another statement or continue a list. An
+ * aside can itself be a statement while the list carries on after it. */
 function partsOf(text: string) {
   const clauses = clausesOf(text);
   const parts = clauses.map(wordsIn);
   const last = parts.findLastIndex((all) => all.length > 0);
-  return clauses.map((clause, i) => ({
-    all: parts[i] ?? [],
-    ends: i === last || (clause.endsWith(',') && startsStatement(parts[i + 1] ?? [], 0)),
-  }));
+  return clauses.map((clause, i) => {
+    const next = parts[i + 1] ?? [];
+    const separate = i + 1 === last || /[,;]$/u.test(clause);
+    const ends = i === last || (separate && startsStatement(next, next[0] === 'and' ? 1 : 0));
+    return { all: parts[i] ?? [], ends };
+  });
 }
 
 const TOPIC_HEAD = words(
@@ -199,8 +201,8 @@ const qualifies = (raw: string): boolean =>
 function isAside(clause: string, l: Language): boolean {
   return isReserved(clause) || wordsIn(clause).some((w) => isTurn(w, l));
 }
-// Keep a comma with the preceding clause. It may separate objects of the same verb.
-const clausesOf = (raw: string): string[] => raw.split(/(?<=,)|[;:–—()&]|\s-\s/u);
+// Keep list separators with the preceding clause.
+const clausesOf = (raw: string): string[] => raw.split(/(?<=[,;])|[:–—()&]|\s-\s/u);
 const withoutFirst = (raw: string): string => raw.replace(/^\s*\S+\s*/u, '');
 
 /** An explicit role still chooses the sender in "help with my account as sender". */
