@@ -157,6 +157,7 @@ export class Activities {
     const stand = this.#stand(f);
     if (stand === null) return this.#forget(f);
     const now = this.#h().clock.now();
+    if (now - f.since >= LONGEST_MS + FAREWELL_MS) return this.#forget(f);
     const last = this.#told.get(f.token);
     const isOver = !GOES_ON.has(stand.state) || now - f.since >= LONGEST_MS;
     const isDue =
@@ -180,7 +181,7 @@ export class Activities {
   #hasWaited(f: Followed, now: number): boolean {
     const since = this.#over.get(f.token) ?? now;
     this.#over.set(f.token, since);
-    return now - since >= FAREWELL_MS || now - f.since >= LONGEST_MS + FAREWELL_MS;
+    return now - since >= FAREWELL_MS;
   }
 
   /** Null: there is no key yet. The next round tries again. */
