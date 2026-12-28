@@ -21,6 +21,7 @@ import {
   advance,
   begin,
   foldedIn,
+  giveBack,
   markKnown,
   move,
   setNext,
@@ -34,7 +35,7 @@ import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
-import { type Refusal, isBotThere, judge } from './right.ts';
+import { type Refusal, isBotThere, judge, mayRepeat } from './right.ts';
 import {
   type Occurrence,
   type Stored,
@@ -571,7 +572,7 @@ export class Scheduler {
         // Nothing of it was written, so it is taken up again.
         this.#p.log().error('scheduler.work', e, { automation: nameOf(s) });
         this.#wakes.set(`retry:${occurrence}`, this.#p.clock.now() + RETRY_MS, () => {
-          this.#p.store().tx((t) => this.#giveBack(t, occurrence));
+          this.#p.store().tx((t) => giveBack(t, occurrence));
           this.pulse();
         });
       })
@@ -581,10 +582,6 @@ export class Scheduler {
         this.pulse();
       });
   }
-  #giveBack(t: Tx, occurrence: string): void {
-    t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([occurrence]);
-  }
-
   /** Nobody could say whether it holds. It keeps its place, so what comes meanwhile is one with it. */
   #notKnown(f: Fired, occurrence: string): void {
     const waits = this.#p.store().tx((t) => {
@@ -593,7 +590,7 @@ export class Scheduler {
       // Of one that somebody stopped meanwhile nothing is told.
       const isOn = s?.enabled === true && s.holds.length === 0;
       if (isOn && !this.#outcomes.notKnown(t, { ...f, s })) return false;
-      this.#giveBack(t, occurrence);
+      giveBack(t, occurrence);
       return true;
     });
     if (!waits) return void this.#unknown.delete(occurrence);
@@ -616,9 +613,9 @@ export class Scheduler {
     const batch = store.readTx((r) => remaining(r, asked, result));
     if (batch === null) {
       this.#unknown.delete(occurrence);
-      return void store.tx((t) => this.#giveBack(t, occurrence));
+      return void store.tx((t) => giveBack(t, occurrence));
     }
-    if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
+    if (signal.aborted) return void store.tx((t) => giveBack(t, occurrence));
     const { f, found } = batch;
     if (found.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
@@ -667,8 +664,8 @@ export class Scheduler {
   }
 }
 
-/** A changed batch needs confirmation again unless only keys left out of the work retired.
- * Retirement can swap the head's key, so settle against the rows as they stand now. */
+/** A changed batch needs confirmation again unless only keys left out of the work retired, or the work has effects:
+ * that is never done twice. Retirement can swap the head's key, so settle against the rows as they stand now. */
 function remaining(
   r: Reader,
   f: Fired,
@@ -682,10 +679,14 @@ function remaining(
   if (head.state !== 'due') return null;
   const all = foldedIn(r, head);
   const keys = new Set(all.map((o) => o.key));
-  if (found.worked.some((key) => !keys.has(key))) return null;
+  const hasLost = found.worked.some((key) => !keys.has(key));
+  // A check before a run has done nothing yet, whatever the run will do.
+  if (hasLost && (found.is === 'gate' || mayRepeat(f.a))) return null;
   if (!keys.isSubsetOf(new Set(f.all.map((o) => o.key)))) return null;
   const later = found.later?.filter((key) => keys.has(key)) ?? [];
-  return { f: { ...f, all }, found: { ...found, later } };
+  // Of the work itself nothing is left when all that it was for has gone. What it left out waits for its own turn.
+  if (hasLost && later.length === all.length) return null;
+  return { f: { ...f, all }, found: { ...found, later, ...(hasLost ? { hasLost } : {}) } };
 }
 
 /** Code may wait a little for a quieter Mac (rule 59). */

@@ -183,7 +183,7 @@ for (const kind of ['alone', 'group']) {
     assert.equal(lab.scripts.seen.length, grouped ? 2 : 1, 'the folded creations never run again');
   });
 
-  test(`tracker.report: a contributing change disappears during the script (${kind})`, async (t) => {
+  test(`tracker.report: one change disappears during the script, and the other is told by a new look (${kind})`, async (t) => {
     const { lab, slack } = await watchingCreations(t);
     if (grouped) {
       slack.confirm = (_, keys) => Promise.resolve({ keys: [], later: keys });
@@ -192,28 +192,40 @@ for (const kind of ['alone', 'group']) {
     }
 
     const changeId = lab.b.port('trackers').newChange();
-    const [ash] = lab.b.tx((x) => [lab.put(x, 'Ash', {}, { changeId }), lab.put(x, 'Birch')] as const);
+    const [ash, birch] = lab.b.tx((x) => [lab.put(x, 'Ash', {}, { changeId }), lab.put(x, 'Birch')] as const);
+    const names = (events: readonly JsonObject[]): string[] =>
+      events.flatMap((e) => namesIn(e as unknown as Handed, true).map(String)).sort();
     lab.scripts.answer = () => {
       lab.remove(ash.id);
       slack.confirm = (_, keys) => Promise.resolve({ keys });
-      lab.scripts.answer = () => ({ result: 'nothing' });
-      return { result: 'report', text: 'Ash and Birch arrived.', state: 'reported' };
+      lab.scripts.answer = ({ input }) => {
+        const told = names(input.events);
+        return told.length === 0
+          ? { result: 'nothing' }
+          : { result: 'report', text: `${told.join(' and ')} arrived.`, state: 'reported' };
+      };
+      return { result: 'report', text: 'Ash and Birch arrived.', state: 'stale' };
     };
     await rest();
     if (grouped) await lab.pass(MINUTE);
 
     const at = grouped ? 1 : 0;
-    assert.deepEqual(namesIn(lab.handed('new')[at]?.[0], true).sort(), ['Ash', 'Birch']);
-    const key = `${grouped ? 'm1:' : ''}r:personal/deals/${changeId}/`;
-    assert.partialDeepStrictEqual(lab.scripts.seen[at]?.input, { key, missed: 1 });
-    assert.deepEqual(lab.told('text'), []);
-    const head = lab.all('new').find((o) => o.key === key);
-    assert.deepEqual([head?.state, head?.reason], ['gated_out', 'changed']);
-    assert.equal(lab.scripts.seen.length, grouped ? 3 : 1);
-    if (grouped) {
-      const next = lab.scripts.seen[2]?.input;
-      assert.partialDeepStrictEqual(next, { key: 'm0:waiting', missed: 0, state: null });
-    }
+    const own = lab.scripts.seen.slice(at).map((j) => names(j.input.events));
+    assert.deepEqual(own.slice(0, 2), [['Ash', 'Birch'], ['Birch']]);
+    assert.equal(lab.scripts.seen[at + 1]?.input.state, null, 'nothing of the first look is kept');
+    assert.deepEqual(lab.told('text'), ['Birch arrived.']);
+    const row = (part: string) => lab.all('new').find((o) => o.key.includes(part));
+    const lost = row(changeId);
+    assert.deepEqual([lost?.state, lost?.reason], ['gated_out', 'changed']);
+    const told = lab.all('new').find((o) => o.state === 'done');
+    assert.ok(told !== undefined && told.key !== lost?.key && birch.id !== ash.id);
+    assert.equal(lab.scripts.seen.length, grouped ? 4 : 2);
+    if (grouped)
+      assert.partialDeepStrictEqual(lab.scripts.seen[3]?.input, { key: 'm0:waiting', state: 'reported' });
+
+    await lab.b.crash();
+    await lab.pass(5 * MINUTE, MINUTE);
+    assert.deepEqual(lab.told('text'), ['Birch arrived.'], 'once');
   });
 }
 

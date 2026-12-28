@@ -64,6 +64,9 @@ export function isFree(a: Automation, bot: string, given: readonly { url: string
 
 const effectOf = ({ runner, params }: Job): 'free' | 'tap' | 'asks' =>
   findJob(runner)?.effectOf?.(params) ?? 'asks';
+/** Its code does nothing outside, so it may look once more. A task and a job that is not free may have done something. */
+export const mayRepeat = ({ job, task }: Pick<Automation, 'job' | 'task'>): boolean =>
+  task === undefined && (job === undefined || effectOf(job) === 'free');
 /** It runs without a signature like one that is free, and no bot turns it on: that takes a tap of the owner's (R-478). */
 export const takesTap = (a: Automation, bot: string): boolean =>
   a.job !== undefined && effectOf(a.job) === 'tap' && isFree(a, bot, []);

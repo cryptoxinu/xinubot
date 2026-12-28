@@ -16,6 +16,7 @@ import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
   foldedIn,
+  giveBack,
   labelsOfAll,
   markKnown,
   markUnknown,
@@ -30,7 +31,7 @@ import {
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
-import { REFUSED, type Refusal, isOurs } from './right.ts';
+import { REFUSED, type Refusal, isOurs, mayRepeat } from './right.ts';
 import {
   type Occurrence,
   type OccurrenceState,
@@ -129,7 +130,7 @@ export class Outcomes {
       const context = found.context === undefined ? {} : { context: found.context };
       return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...state });
     }
-    if (found.wake !== undefined)
+    if (found.wake !== undefined && found.hasLost !== true)
       return this.#ask(t, f, { task: JUDGE, context: found.wake.context, ...state });
     const job = findJob(f.a.job?.runner ?? '');
     const may = job?.before?.(t, o, f.a.job?.params ?? {}) ?? 'fire';
@@ -139,6 +140,10 @@ export class Outcomes {
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
+    if (found.hasLost === true && (cards.length > 0 || found.wake !== undefined)) {
+      this.#doneUntold(t, f, found.state);
+      return null;
+    }
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
       // A static report cannot drop just the part about a lost input. A rebuilt card can.
       // Booking retries have their own key, separate from the firings checked at delivery.
@@ -148,8 +153,15 @@ export class Outcomes {
         this.#keptBack(t, f);
         return null;
       }
-      const lost = inputs?.some((key) => !still.keys.includes(key) && !still.eventKeys?.includes(key));
-      const made = still.isGone || lost ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      const isLost = (key: string): boolean => !still.keys.includes(key) && !still.eventKeys?.includes(key);
+      if (!still.isGone && inputs?.some(isLost) === true) {
+        // The others are told of all the same, by a new look that knows nothing of the one that has gone.
+        f.all = this.#without(t, f.all, f.all.map((x) => x.key).filter(isLost));
+        if (mayRepeat(f.a) && found.over === undefined) giveBack(t, f.all[0]?.id ?? o.id);
+        else this.#doneUntold(t, f, found.state);
+        return null;
+      }
+      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
         return null;
@@ -157,12 +169,7 @@ export class Outcomes {
       if (made !== undefined) {
         // A folded card can omit even the first booking. Keep its delivery on a key it actually showed.
         const missing = f.all.filter((x) => !made.keys.includes(x.key)).map((x) => x.key);
-        if (missing.length > 0) {
-          const shown = splitOff(t, f.all, missing);
-          const omitted = f.all.find((x) => !shown.some((y) => y.id === x.id));
-          if (omitted !== undefined) move(this.#p, t, omitted.id, 'gated_out', { reason: CHANGED });
-          f.all = shown;
-        }
+        if (missing.length > 0) f.all = this.#without(t, f.all, missing);
         cards.push(made.card);
         const head = f.all[0] ?? o;
         head.labels = unionLabels(unionLabels(head.labels ?? NONE, found.labels ?? NONE), made.labels);
@@ -181,6 +188,25 @@ export class Outcomes {
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
+  }
+
+  /** These have gone and are over. The others stay one firing, in the row that is at work. */
+  #without(t: Tx, all: readonly Occurrence[], gone: readonly string[]): Occurrence[] {
+    const stay = splitOff(t, all, gone);
+    const head = all.find((x) => !stay.some((y) => y.id === x.id));
+    if (head !== undefined) move(this.#p, t, head.id, 'gated_out', { reason: CHANGED });
+    return stay;
+  }
+  /** Its work is done and is not done twice, and its words may speak of something that has gone since. */
+  #doneUntold(t: Tx, f: Fired, state: Json | undefined): void {
+    this.tell(
+      t,
+      f.s,
+      'automation_failed',
+      `“${f.a.name}” is done, but part of what started it is gone since. So its result was not sent.${namesIn(t, f, ' Look for yourself: ')}`,
+      labelsOfAll(f.all, NONE),
+    );
+    this.#well(t, f, 'done', 0, state);
   }
 
   /**

@@ -62,6 +62,8 @@ interface WorkKeys {
   later?: readonly string[];
   /** The keys the work depended on, once it began. */
   worked?: readonly string[];
+  /** One of those has gone while work was on that is not done twice. What it says may speak of that one. */
+  hasLost?: true;
 }
 export type Found = Answer & WorkKeys;
 export type WorkResult =
