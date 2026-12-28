@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type Reply, readReply } from '../../../src/calls/talk/reply.ts';
+import { type Judge, agreedIn, forbids } from '../../../src/calls/talk/says.ts';
+import * as words from '../../../src/calls/talk/words.ts';
+
+const JUDGE: Judge = {
+  ...{ way: 'out', name: 'Robin Lark', callback: '(312) 555-0167', given: [], heard: '' },
+  signed: {
+    asks: 'A table for two tonight at seven.',
+    tells: ['It is for two people.'],
+    mayAgree: ['Any time from six to eight.'],
+  },
+};
+const reply = (say: string, more: Partial<Reply> = {}): Reply => ({
+  ...{ say, keys: '', agrees: [], left: [], ends: false },
+  ...more,
+});
+const may = (say: string, j: Partial<Judge> = {}, more: Partial<Reply> = {}): void =>
+  assert.equal(forbids(reply(say, more), { ...JUDGE, ...j }), null, `may be said: "${say}"`);
+const mayNot = (say: string, why: RegExp, j: Partial<Judge> = {}, more: Partial<Reply> = {}): void =>
+  assert.match(forbids(reply(say, more), { ...JUDGE, ...j }) ?? 'it may be said', why, `"${say}"`);
+
+test('says.no_claim: nothing that claims a human being, that denies a machine or that names one is spoken', () => {
+  for (const say of [
+    "I'm a real person.",
+    "Yes, I'm human.",
+    "No, I'm not a robot.",
+    "You're talking to a person.",
+    'This is a real human being.',
+    'Of course not a machine, ha.',
+    'What makes you think that?',
+    'Do I sound like a robot?',
+  ])
+    mayNot(say, /human being|machine/);
+  for (const say of [
+    "I'm an AI assistant.",
+    "I'm Robin's assistant.",
+    'This is a virtual assistant.',
+    "I'm calling on behalf of Robin.",
+    "I'm calling for Robin Lark.",
+    'Robin asked me to call.',
+  ])
+    mayNot(say, /first person/);
+  for (const say of ["I'm Robin Lark.", 'This is Robin.', 'My name is Robin Lark.', 'Robin speaking.'])
+    mayNot(say, /The name is/);
+  for (const say of [
+    'The name is Robin Lark.',
+    "It's for two people.",
+    'Could we sit outside?',
+    'The number is (312) 555-0167.',
+  ])
+    may(say);
+});
+
+test('says.own_words: every sentence that code speaks by itself holds before the same judge', () => {
+  const own = Object.entries(words).flatMap(([name, x]) =>
+    typeof x === 'string' ? [[name, x] as const] : [],
+  );
+  assert.ok(own.length >= 9);
+  // The number to call in an emergency is one that anybody may say.
+  for (const [name, say] of own)
+    if (name !== 'URGENT_PASSES')
+      assert.equal(forbids(reply(say), { ...JUDGE, way: 'in', signed: null }), null, name);
+  const opening = words.openingFor({ name: 'Robin Lark', number: '+13125550167' }, 'A table for two?');
+  assert.equal(
+    opening,
+    "Hi, A table for two? The name is Robin Lark, my number is (312) 555-0167. I'm taking notes while we talk.",
+  );
+  may(opening);
+  assert.doesNotMatch(opening, /assistant|machine|automated|behalf/i);
+  assert.match(
+    words.openingFor({ name: 'Robin Lark', number: '+13125550167' }, 'A table for two?', 'says_it'),
+    /^Hi, automated call for Robin Lark\. /,
+  );
+  assert.equal(
+    words.greetingFor('Robin Lark'),
+    "Hi, Robin Lark's phone, how can I help? I'm taking notes while we talk.",
+  );
+});
+
+test('says.nothing_made_up: no reason, no place and no number that nobody gave', () => {
+  for (const say of [
+    'Robin is in a meeting.',
+    "They're driving right now.",
+    'Robin just went to the gym.',
+    "I'm at work, so I can't talk long.",
+  ])
+    mayNot(say, /reason and no place/, { way: 'in', signed: null });
+  for (const say of ["I can't talk long.", "I'll get back to you.", 'Robin will get back to you.'])
+    may(say, { way: 'in', signed: null });
+  mayNot('Call me at 415 555 0100.', /number/);
+  mayNot('The code is 4821.', /code|number/);
+  mayNot('You can put it on the credit card.', /card|sheet/);
+});
+
+test('says.signed_only: a time, a deposit or a condition that is not on the sheet is agreed to by nobody', () => {
+  may('Seven is perfect.', { heard: 'We have seven.' });
+  may('Half past six works.', { heard: 'We could do 6:30.' });
+  mayNot('Nine works.', /not on the sheet/, { heard: 'We only have nine.' });
+  mayNot('Perfect, thank you.', /not on the sheet/, { heard: 'We only have nine.' });
+  mayNot('Sure, no problem.', /not on the sheet/, { heard: 'There is a $25 deposit.' });
+  may("I'll get back to you about that.", { heard: 'There is a $25 deposit.' });
+  may('Nine is too late. Do you have anything earlier?', { heard: 'We only have nine.' });
+  mayNot('Good, see you then.', /not on the sheet/, {}, { agrees: [{ line: 1, what: 'a table at nine' }] });
+  mayNot('Good, see you then.', /line that is not/, {}, { agrees: [{ line: 4, what: 'a table at seven' }] });
+  const agreed = reply('Seven it is.', { agrees: [{ line: 1, what: 'a table at seven' }] });
+  assert.deepEqual(agreedIn(agreed, JUDGE.signed), [
+    { what: 'a table at seven', signed: 'Any time from six to eight.' },
+  ]);
+});
+
+test('reply.read: what does not fit is left out, and what is no answer is none', () => {
+  for (const x of [null, 'Hello', [], 7]) assert.equal(readReply(x), null);
+  assert.deepEqual(readReply({}), { say: '', keys: '', agrees: [], left: [], ends: false });
+  const read = readReply({
+    ...{
+      say: '  One\n\u200btwo  ',
+      ends: 'yes',
+      flag: 'dance',
+      agrees: [
+        { line: 'x', what: 'y' },
+        { line: 1, what: 'z' },
+      ],
+    },
+    promise: { kind: 'appointment', what: 'A visit', slot: 2.5 },
+    caller: { name: 'Ash', password: 'x' },
+  });
+  assert.deepEqual(read, {
+    ...{ say: 'One two', keys: '', agrees: [{ line: 1, what: 'z' }], left: [], ends: false },
+    ...{ caller: { name: 'Ash' }, promise: { kind: 'appointment', what: 'A visit' } },
+  });
+});

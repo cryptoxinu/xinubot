@@ -202,3 +202,9 @@ export function sameWorld({ d, web, line }: Office): NodeJS.ProcessEnv {
 /** No number was dialled more often than this in all. */
 export const dialled = (x: Pick<Office, 'line'>, times: number): void =>
   assert.equal(x.line.dials.length, times, `it was dialled ${String(x.line.dials.length)} times`);
+
+/** As `until`, for what has to be asked of the daemon. */
+export async function soon(what: string, done: () => Promise<boolean>): Promise<void> {
+  const limit = performance.now() + 15_000;
+  while (!(await done())) if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
+}

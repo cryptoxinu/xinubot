@@ -86,6 +86,8 @@ export class Talk {
   #thinking: AbortController | null = null;
   #needs: CallNeed | null = null;
   #n = 0;
+  /** Rises whenever the other side has said something whole. */
+  #turn = 0;
   #whispers: string[] = [];
   #heard: string[] = [];
   #heardMenu = false;
@@ -329,6 +331,7 @@ export class Talk {
     this.#thinking?.abort();
     this.#thinking = null;
     if (!isWhole) return;
+    this.#turn += 1;
     this.#heard.push(text);
     this.#heardMenu ||= hears.isMenu(text);
     this.#patience = hears.asksToWait(text);
@@ -461,12 +464,18 @@ export class Talk {
       return isSecond ? this.#giveUp(reply) : this.#think(why);
     }
     if (reply.promise !== undefined && this.#o.keep !== undefined) {
-      const mode = this.#n;
+      const [n, turn] = [this.#n, this.#turn];
       const not = await this.#o
         .keep(reply.promise)
         .catch(() => 'It could not be done. Say that you will get back to them.');
       // They have said something meanwhile, or the owner has come: these words are out of date.
-      if (mode !== this.#n || this.#stop.signal.aborted) return;
+      if (this.#stop.signal.aborted) return;
+      if (n !== this.#n || turn !== this.#turn) {
+        // What was done stays done, and whoever thinks next has to know it.
+        if (not === null)
+          this.#whispers.push(`Done already, and they have not heard it yet: ${reply.promise.what}`);
+        return;
+      }
       if (not !== null) return isSecond ? this.#giveUp(reply) : this.#think(not);
     }
     this.#settle(agreedIn(reply, this.#o.signed), reply.left);
