@@ -1,5 +1,4 @@
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
-import { findRow, stateOf } from '../../connections/rows.ts';
 import { requireFirstWords } from '../../bots/designer/opening.ts';
 import { registerSystemJob } from '../../engine/registry.ts';
 import type { DaemonModule } from '../../host.ts';
@@ -51,9 +50,7 @@ export function notesModule(): DaemonModule {
       });
       /** The owner has signed, which was the last thing asked of them. What is left of the set-up is done here. */
       async function goOn(id: string): Promise<void> {
-        const row = store().readTx((r) => findRow(r, id));
-        // One that works goes on with what was signed.
-        if (row === null || (row.state === 'ok' && stateOf(row).guide === undefined)) return;
+        // A working row proved the previous selection. Check the newly signed ids too.
         const by = { deviceId: 'host', clientOpId: '' };
         for (let at = 0; at <= notesGuide.steps.length; at += 1)
           if ((await connections().check(id, by)).status !== 'ready') return;

@@ -1,4 +1,4 @@
-import type { FoundNote, NotesAnswer, NotesFolder } from '@xinu/proto';
+import type { ConnectionChoice, FoundNote, NotesAnswer, NotesFolder } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import { findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
@@ -9,7 +9,9 @@ import { type NotesScope, scopeValue } from '../../policy/notes-items.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { type AccountWork, accountsOf } from '../shared/account-work.ts';
-import { APPLE_NOTES, signedScope } from './signing.ts';
+import type { MaskSecrets } from '../shared/mask.ts';
+import { notesChoices } from './choices.ts';
+import { APPLE_NOTES, accountsOfOthers, signedScope } from './signing.ts';
 
 /** The rows of `Tool.notYet` that say why the notes cannot be read now. */
 export type Why = 'mac_away' | 'mac_asks' | 'notes_closed' | 'private_talk';
@@ -67,37 +69,56 @@ export class NotesReader {
 
   /** What the Mac says, without anything that lies outside of what was signed. */
   ask(a: Account, question: Bare, by: Asker): Promise<NotesAnswer> {
-    return this.#p.work.at(a, (c) => this.#said(a, question, { ...by, signal: c.signal ?? by.signal }), {
-      signal: by.signal,
-      binding: by.binding,
-    });
-  }
-
-  /** The accounts and folders of the signed accounts as they are now, those that no bot may read among them. */
-  look(a: Account, by: Asker): Promise<NotesAnswer> {
     return this.#p.work.at(
       a,
-      (c) => this.#said(a, { what: 'look' }, { ...by, signal: c.signal ?? by.signal }, true),
+      async (c) => {
+        const scope = this.scope(a);
+        const { accounts, folders } = scope;
+        const scoped = {
+          ...question,
+          accounts: accounts.map((x) => x.id),
+          ...(folders === undefined ? {} : { folders: folders.map((f) => f.id) }),
+        };
+        const said = await this.#said(a, scope, scoped, { ...by, signal: c.signal ?? by.signal });
+        return onlySigned(said, scope);
+      },
+      { signal: by.signal, binding: by.binding },
+    );
+  }
+
+  /** Consent needs all names to spot collisions, but only the signed accounts can supply candidates. */
+  look(
+    a: Account,
+    by: Asker,
+    mask: MaskSecrets,
+  ): Promise<{ scope: NotesScope; rows: ConnectionChoice[]; folders: NotesFolder[] }> {
+    return this.#p.work.at(
+      a,
+      async (c) => {
+        const scope = this.scope(a);
+        const said = await this.#said(a, scope, { what: 'look' }, { ...by, signal: c.signal ?? by.signal });
+        const { mac, taken } = this.#p.store().readTx((r) => ({
+          mac: this.#p.notes().macs(r).find((m) => m.id === scope.mac.id),
+          taken: accountsOfOthers(r, a.id, scope.mac.id),
+        }));
+        if (mac === undefined) throw new ConnectionError('setup_incomplete');
+        const rows = notesChoices(mask, mac, said, taken, null);
+        const ids = new Set(scope.accounts.map((x) => x.id));
+        const folders = (said.folders ?? []).filter((f) => ids.has(f.account));
+        return { scope, rows, folders };
+      },
       { signal: by.signal, binding: by.binding },
     );
   }
 
   async #said(
     a: Account,
-    question: Bare,
+    scope: NotesScope,
+    question: NotesQuestion,
     { threadId, signal }: Pick<Asker, 'threadId' | 'signal'>,
-    everyFolder = false,
   ): Promise<NotesAnswer> {
-    const scope = this.scope(a);
-    const { mac, accounts, folders } = scope;
-    const said = await this.#p.notes().ask({
-      ...{ mac: mac.id, threadId, signal },
-      question: {
-        ...question,
-        accounts: accounts.map((x) => x.id),
-        ...(folders === undefined || everyFolder ? {} : { folders: folders.map((f) => f.id) }),
-      },
-    });
+    const { mac } = scope;
+    const said = await this.#p.notes().ask({ mac: mac.id, threadId, signal, question });
     const { name } = mac;
     switch (said) {
       case 'stopped':
@@ -118,7 +139,7 @@ export class NotesReader {
     if (reason === undefined) {
       if (!sameJson(scopeValue(scope), scopeValue(this.scope(a))))
         throw new XinuError('superseded', 'which notes may be read changed during this question');
-      return onlySigned(said, everyFolder ? { mac, accounts } : scope);
+      return said;
     }
     switch (reason) {
       case 'refused':

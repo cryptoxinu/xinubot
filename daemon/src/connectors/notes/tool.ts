@@ -23,7 +23,7 @@ import type { Operation, Tool, ToolContext, ToolResult, Unsupported } from '../.
 import { type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
 import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
-import { matchesChoices, notesChoices } from './choices.ts';
+import { matchesChoices } from './choices.ts';
 import type { Asker, NotesReader, Why } from './reader.ts';
 import { APPLE_NOTES } from './signing.ts';
 
@@ -237,10 +237,15 @@ export function notesTool(p: NotesToolParts): Tool {
         field: 'account',
       });
     try {
-      const said = await reader.look(account, askerOf(account, ctx));
-      const { mac, accounts } = reader.scope(account);
-      const rows = notesChoices(mask, mac, said, new Set(), null);
-      const ids = a.folders?.map((x) => named(x, said.folders ?? []).id);
+      const { scope: prior, rows, folders: all } = await reader.look(account, askerOf(account, ctx), mask);
+      if (rows[0]?.kind === 'mac_partial')
+        throw new XinuError('invalid_argument', 'The Mac sent only part of the Notes list. Check again.');
+      const selected = a.folders?.map((x) => named(x, all));
+      const accounts =
+        selected === undefined
+          ? prior.accounts
+          : prior.accounts.filter((x) => selected.some((f) => f.account === x.id));
+      const ids = selected?.map((f) => f.id);
       const folders =
         ids === undefined
           ? undefined
@@ -249,7 +254,7 @@ export function notesTool(p: NotesToolParts): Tool {
               if (row === undefined) throw ambiguous();
               return { id, name: row.title };
             });
-      const scope = { mac, accounts, ...(folders === undefined ? {} : { folders }) };
+      const scope = { mac: prior.mac, accounts, ...(folders === undefined ? {} : { folders }) };
       if (!matchesChoices(rows, scope)) throw ambiguous();
       const value = scopeValue(scope);
       const item = { kind: 'thing_setting', key: notesKey(account.id), value };
