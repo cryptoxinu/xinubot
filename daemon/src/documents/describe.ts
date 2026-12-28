@@ -142,7 +142,7 @@ export async function readWhole(book: Book): Promise<Whole> {
     sheets.push({
       tables: found.tables,
       info: {
-        ...{ name: entry.name, hidden: entry.hidden, protected: facts.protected },
+        ...{ name: entry.name, hidden: entry.visibility !== 'visible', protected: facts.protected },
         ...{ used: grid.used === null ? '' : rangeText(grid.used), tables: found.tables.map(infoOf) },
         ...{
           merges: grid.merges.length,

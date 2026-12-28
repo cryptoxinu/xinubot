@@ -213,6 +213,7 @@ struct RoutineFacts: View {
       }
       if let last = view.last {
         Text(verbatim: RoutineWords.last(last, now: now))
+        ForEach(last.did ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
         ForEach(last.standIns ?? [], id: \.self) { Text(MarkedText.attributed($0)) }
       }
       if let waitsFor = view.waitsFor {

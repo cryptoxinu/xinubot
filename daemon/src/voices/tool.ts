@@ -8,6 +8,7 @@ import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
 import { isOwners } from './drafts.ts';
+import { toldFree } from './from-samples.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import { Ambiguous } from './who.ts';
@@ -202,7 +203,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         },
         text,
       ),
-      ...{ origin: 'agent', labels },
+      ...{ origin: 'agent', labels: toldFree(d, labels) },
     };
   }
   /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */

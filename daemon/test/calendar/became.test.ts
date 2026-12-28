@@ -442,7 +442,10 @@ for (const legacy of [false, true])
     s.release();
     await soon(x, x.port('engine').lookAgain(fresh.id));
     assert.equal(x.action(fresh.id).state, 'confirmed');
-    assert.deepEqual(x.action(fresh.id).receipt?.ref, { ...original.receipt?.ref, by: 'lookup' });
+    // Whoever only finds it later cannot say that nobody has put anything into it, so it counts as private (CHANGES 1402).
+    const { ofChat, version, contents, ...ref } = original.receipt?.ref ?? {};
+    assert.deepEqual([ofChat, typeof version, typeof contents], [true, 'string', 'string']);
+    assert.deepEqual(x.action(fresh.id).receipt?.ref, { ...ref, by: 'lookup' });
   });
 
 each('calendar.one_event, recreation needs a known deletion or a reusable number', async (s, p) => {

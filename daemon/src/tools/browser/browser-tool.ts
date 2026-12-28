@@ -379,7 +379,8 @@ export function browserTool(p: BrowserToolParts): Tool {
       const { name, size, mediaType, sha256: digest } = f;
       const out = result(labels, { path, name, size, mediaType, sha256: digest });
       if (ctx.approved === undefined) return out;
-      return { ...out, receipt: { level: 'submitted', ref: { sha256: digest }, at: ctx.clock.now() } };
+      // The whole file is here, and this is the digest of what is here.
+      return { ...out, receipt: { level: 'read_back', ref: { sha256: digest }, at: ctx.clock.now() } };
     } finally {
       await rm(f.path, { force: true });
     }

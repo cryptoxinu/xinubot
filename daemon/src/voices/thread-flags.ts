@@ -28,9 +28,13 @@ export function readAgain(r: Reader, d: Draft, now: Pick<Excerpt, 'newest'> | nu
   const when = momentIn(newest.at, ownerZone(r));
   const isNewer = newest.id !== d.newestMessageId;
   const replied = isNewer && newest.own;
+  const context: DraftContext = {
+    ...without(d.context, 'afterOwn'),
+    ...(newest.own && !isNewer ? { afterOwn: true as const } : {}),
+  };
   const source: DraftContext = replied
-    ? { ...d.context, replySource: `message:${newest.id}` }
-    : without(d.context, 'replySource');
+    ? { ...context, replySource: `message:${newest.id}` }
+    : without(context, 'replySource');
   const own = flagged(source, 'you_replied', replied, `You wrote there yourself, ${when}.`);
   const text = `A newer message has come, ${when}.`;
   const next = flagged(own, 'thread_moved', isNewer && !newest.own, text);

@@ -11,6 +11,7 @@ import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
+import { lastEvent } from '../voices/owner-acts.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
 import type { Draft, DraftState } from '../voices/types.ts';
@@ -60,10 +61,10 @@ export class DraftStates {
       case 'proposed':
         return;
       case 'approved':
-        return void this.#o.drafts().save(t, { ...d, state: 'prepared' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'prepared' });
       case 'dispatched':
         mustBeAsShown(t, this.#o.drafts(), d, a);
-        return void this.#o.drafts().save(t, { ...d, state: 'sending' });
+        return void this.#o.drafts().save(t, { ...atSignature(t, d, a), state: 'sending' });
       case 'unconfirmed':
         return void this.#o.drafts().save(t, { ...d, state: 'sending' });
       case 'confirmed':
@@ -79,7 +80,10 @@ export class DraftStates {
   /** The draft is the owner's again. When they had said yes to it, its card says why it did not go. */
   #over(t: Tx, d: Draft, a: Action): void {
     const why = a.authorisedBy === undefined ? null : whyNot(a, d.context);
-    const context = why === null ? d.context : { ...d.context, notSent: why };
+    const said = why === null ? d.context : { ...d.context, notSent: why };
+    // A send that the owner refused, took back or let lie is a no to it, and what they said before that asks for nothing.
+    const isBots = a.authorisedBy !== undefined && !byOwner(a);
+    const context = isBots ? said : { ...said, acted: lastEvent(t) };
     this.#o.drafts().save(t, { ...d, context, state: 'open', actionId: null });
   }
 
@@ -156,9 +160,26 @@ export class DraftStates {
   }
 }
 
+/** One signature, even when pausing and releasing Undo announce the approved state again. */
+function approvalOf(r: Reader, a: Action) {
+  if (a.authorisedBy?.startsWith('approval:') !== true) return undefined;
+  return r
+    .prepare(
+      `SELECT device_id, seq FROM approvals WHERE id = ? AND action_id = ?
+       AND decision IN ('once', 'task', 'always')`,
+    )
+    .get([a.authorisedBy.slice('approval:'.length), a.id]);
+}
+
+/** Dispatch also covers a draft signed before the upgrade or one whose approval hook failed. */
+function atSignature(r: Reader, d: Draft, a: Action): Draft {
+  const row = approvalOf(r, a);
+  if (row === undefined) return d;
+  return { ...d, context: { ...d.context, acted: Number(row['seq']) } };
+}
+
 /** The device on which the owner said yes to it. */
 function approvedOn(r: Reader, a: Action): string | null {
-  const id = a.authorisedBy?.startsWith('approval:') === true ? a.authorisedBy.slice('approval:'.length) : '';
-  const row = r.prepare('SELECT device_id FROM approvals WHERE id = ?').get([id]);
+  const row = approvalOf(r, a);
   return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
 }
