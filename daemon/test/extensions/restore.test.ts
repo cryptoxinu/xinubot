@@ -3,7 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { countFetch, currentOf } from '../../src/mcp/extensions/rows.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
@@ -281,6 +283,52 @@ async function startAgain(t: TestContext, x: Lab, web: FixtureWeb): Promise<Lab>
   assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
   return { ...x, d };
 }
+
+test('restore.import_again: a catalogue archive is gone but the owner can review its saved commit', async (t) => {
+  const web = await startFixtureWeb(t);
+  const dir = newFolder(t);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  serveGit(web, GARDEN, dir);
+  const url = `https://${GARDEN}`;
+  const subdir = 'more/beds';
+  put(dir, { [`${subdir}/SKILL.md`]: skill('beds') });
+  gitIn(dir, 'add', subdir);
+  gitIn(dir, 'commit', '-qm', 'beds');
+  const commit = gitIn(dir, 'rev-parse', 'HEAD');
+  const plugins = [{ name: 'beds', source: { source: 'git-subdir', url, path: subdir, sha: commit } }];
+  const archive = zipOf([{ name: 'marketplace.json', data: JSON.stringify({ name: 'List', plugins }) }]);
+  const { d } = await onNewMac(
+    t,
+    async ({ d }) => {
+      const file = { kind: 'archive', blob: await upload(d, archive) };
+      const { report } = await readImport(d, { kind: 'catalogue', in: file, entry: 'beds' });
+      await accept(d, report.proposalId);
+      web.asked.length = 0;
+    },
+    web,
+  );
+  // Leave the same two unfinished fetches as git.crash, before the restored daemon resumes.
+  d.store.tx((x) => {
+    const part = currentOf(x, 'beds') ?? assert.fail('no restored plug-in');
+    assert.equal(part.state, 'files_changed');
+    assert.ok(countFetch(x, part, 1));
+    assert.ok(countFetch(x, part, 1));
+  });
+  await resume(d.phone);
+  await until('automatic recovery stopped', () => d.lines.some((l) => l.includes('ended_twice')));
+  const [one] = await shown(d);
+  assert.ok(one);
+  assert.equal(one.off?.found, 'import_again');
+  assert.deepEqual([web.asked.length, await waiting(d)], [0, []]);
+  assert.deepEqual(one.source, { kind: 'git', url, commit, subdir });
+  const { state, report } = await readImport(d, one.source as unknown as JsonObject);
+  assert.equal(state, 'ready', JSON.stringify(report));
+  assert.equal(report.digest, one.digest);
+  assert.deepEqual(await states(d), ['beds files_changed asked']);
+  const review = await accept(d, report.proposalId);
+  assert.ok(review.includes(`${url}, commit ${commit}, the folder ${subdir}`));
+  assert.deepEqual(await states(d), ['beds installed']);
+});
 
 test('restore.tried_later: a source that was away is looked at again after an hour, after six and then daily, without a word', async (t) => {
   const HOUR = 60 * 60_000;
