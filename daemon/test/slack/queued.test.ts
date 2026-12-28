@@ -229,6 +229,10 @@ for (const group of [false, true]) {
     );
     const count = group ? 2 : old.length;
     let back = false;
+    /** No look and no check is under way. Time that passes during one would run into its limit. */
+    const rests = () =>
+      d.rows('SELECT next_at FROM watches').every((w) => Number(w['next_at']) > d.host.clock.now()) &&
+      rows().every((r) => r['state'] !== 'due' || r['started_at'] === null);
     web.set('slack.com/api/conversations.info', async () => {
       // Both watches must have queued their events before the first answer comes back.
       if (!back) await until('all the old mentions', () => rows().length === count);
@@ -237,10 +241,10 @@ for (const group of [false, true]) {
     await d.waited(LOOK);
     await until('the old mentions', () => rows().length === count);
     await until('the departure', () => {
-      const due = rows().filter((r) => r['state'] === 'due');
+      if (rows().every((r) => r['state'] !== 'due')) return true;
       // What does not fit in one check gets its own, and waits a minute for that.
-      if (due.length > 0 && due.every((r) => r['started_at'] === null)) void d.waited(LOOK);
-      return due.length === 0;
+      if (rests()) void d.waited(LOOK);
+      return false;
     });
     assert.ok(rows().every((r) => r['state'] === 'gated_out'));
     back = true;
@@ -253,7 +257,11 @@ for (const group of [false, true]) {
       at: d.host.clock.now() + 1000,
     });
     await d.waited(LOOK);
-    await until('the fresh question', () => rows().some((r) => r['state'] === 'done'));
+    await until('the fresh question', () => {
+      if (rows().some((r) => r['state'] === 'done')) return true;
+      if (rows().length === count && rests()) void d.waited(LOOK);
+      return false;
+    });
     assert.deepEqual(replies(), [fresh.ts]);
     assert.equal(rows().length, count + 1);
     ranOnce();
