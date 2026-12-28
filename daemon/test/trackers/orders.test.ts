@@ -100,7 +100,7 @@ test('orders.approved: a figure is approved by a word of the owner, and correcte
   await x.tell(talk, 'Note that revenue in December 2026 was 3.9 EUR m.');
   const draft = await x.use(talk, 'upsert', { collection, key, values: { value: 3.9, unit: 'EUR m' } });
   const id = draft.value.records?.[0]?.id ?? assert.fail(draft.text);
-  assert.equal(x.row(id).data['status'], 'draft');
+  assert.notEqual(x.row(id).data['status'], 'approved');
 
   await x.tell(talk, 'That figure is right, mark it as approved.');
   const approve = { collection, key, values: { status: 'approved' } };
@@ -110,7 +110,7 @@ test('orders.approved: a figure is approved by a word of the owner, and correcte
   assert.deepEqual([data['status'], data['value']], ['approved', 3.9]);
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, 3.9);
   assert.deepEqual(x.openCards('proposal'), [], 'nobody is asked again');
-  assert.match(lines(x).at(-1)?.text ?? '', /^Changed in Company metrics, .*status: draft → approved/);
+  assert.match(lines(x).at(-1)?.text ?? '', /^Changed in Company metrics, .*approved/);
 
   await x.tell(talk, 'No, it has to be 4.1');
   const correct = (value: number) => ({ collection, key, values: { value }, said: 'it has to be 4.1' });

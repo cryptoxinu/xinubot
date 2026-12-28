@@ -375,9 +375,9 @@ test('said.owner: a sentence of the owner makes a row that is theirs, in the cha
   assert.equal(x.row(record.id).rev, 2);
   assert.equal(x.records('answers-of-mine').length, 0);
 
-  // The tool has no such word.
+  // The tool takes the words of the owner, and no message by its id.
   const [odd] = await x.does(x.chat(), words, ['tracker', { op: 'upsert', ...LEAD, said }]);
-  assert.match(odd?.text ?? '', /invalid_argument/);
+  assert.match(odd?.text ?? '', /has not written these words/);
   assert.equal(x.row(record.id).rev, 2);
 });
 

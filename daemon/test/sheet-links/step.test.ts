@@ -102,7 +102,7 @@ test('step.said_once: a file from elsewhere is not followed, and the answer says
     await x.use(x.talk, 'fill', { collection: 'pipeline', source: PLACE.relPath });
     assert.deepEqual(x.notices('tracker_filled').at(-1)?.actions, ['undo', 'ack'], says);
     assert.equal(
-      await x.refused(x.talk, 'link', { collection: 'pipeline' }),
+      await x.refused(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' }),
       'invalid_argument: source',
       says,
     );
@@ -151,7 +151,7 @@ test('step.whose_value: the first look fills what the list had to leave empty, a
     'a list fills no protected field from a file in a folder',
   );
   await x.hand('Birch', { stage: 'passed', next_step: null });
-  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep the pipeline in step' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'keep it in step' });
   await x.look();
   const { Alder, Birch } = x.now();
   assert.deepEqual(
@@ -346,7 +346,7 @@ test('step.ended: the words of the owner end it and the rows stay', async (t) =>
   assert.equal(await x.refused(x.talk, 'unlink', { collection: 'pipeline' }), 'conflict: not_followed');
   // Said again it goes on, and what the sheet has changed meanwhile comes in.
   await x.tell(x.talk, 'Follow it again.');
-  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Keep the pipeline in step' });
+  await x.use(x.talk, 'link', { collection: 'pipeline', said: 'Follow it again' });
   await x.look();
   assert.equal(x.now()['Alder']?.['stage'], 'passed');
 });
