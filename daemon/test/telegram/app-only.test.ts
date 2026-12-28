@@ -87,3 +87,29 @@ test('tg.app_only: health, money, whole digests and what an approval says stay i
     for (const text of texts) assert.equal(holds(text), true, `${name}: ${text}`);
   for (const text of GOES) assert.equal(holds(text), false, text);
 });
+
+test('tg.app_only: the newest approval stays in the app when its id sorts before the others', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const only = new AppOnly();
+  t.after(() => only.close());
+  const approval = sample<ApprovalCard>('ApprovalCard');
+  const words = 'Move the meeting with the designers to Thursday afternoon.';
+  const held = () => s.store.readTx((r) => only.holds(r, words));
+  assert.equal(held(), false);
+  s.store.tx((tx) => {
+    // Fill the window, then put the clock back before the final card.
+    for (let n = 100; n >= 0; n--) {
+      if (n === 0) s.clock.set(-60_000);
+      tx.putCard({
+        id: `crd_${String(n).padStart(26, '0')}`,
+        threadId,
+        createdBy: 'engine',
+        labels: NO_LABELS,
+        kind: 'approval',
+        body: { ...approval, summary: n === 0 ? words : 'Review the latest notes from the office.' },
+      });
+    }
+  });
+  assert.equal(held(), true, 'the last approval is still private');
+});

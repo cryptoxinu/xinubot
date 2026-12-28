@@ -72,7 +72,7 @@ export class AppOnly {
 
 const bodiesOf = (r: Reader, kind: 'digest' | 'approval'): unknown[] =>
   r
-    .prepare('SELECT body FROM cards WHERE kind = ? ORDER BY id DESC LIMIT ?')
+    .prepare('SELECT body FROM cards WHERE kind = ? ORDER BY rowid DESC LIMIT ?')
     .all([kind, CARDS])
     .map((x) => JSON.parse(String(x['body'])) as unknown);
 const textIn = (v: unknown): string => (typeof v === 'string' ? plain(v) : '');
