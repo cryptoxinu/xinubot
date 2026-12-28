@@ -12,6 +12,7 @@ import type {
 import { XinuError } from '../../errors.ts';
 import type { XApi, XPerson } from './api.ts';
 import { X, whoIn, whoOf } from './index.ts';
+import { askToLook } from './looked.ts';
 import { XRefused } from './refusals.ts';
 
 /** The addresses that X publishes for its sign-in. */
@@ -155,6 +156,7 @@ export function xDescriptor(p: { api: () => XApi; ask: () => AskService }): Conn
           t.prepare("UPDATE accounts SET config = json_set(config, '$.x', json(?)) WHERE id = ?").run([
             ...[JSON.stringify(now), a.id],
           ]);
+          if (known?.id !== me.id) askToLook(t);
         },
       };
     },

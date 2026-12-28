@@ -82,8 +82,8 @@ for (const kind of ['reply', 'correction'] as const) {
 
     const path = `/accounts/${x.account}/x-looked`;
     const page = (await d.phone.change('POST', path, {})) as unknown as XLookedAnswer;
-  const { reviewId } = page;
-  assert.ok(reviewId);
+    const { reviewId } = page;
+    assert.ok(reviewId);
     assert.ok(page.posts?.some((p) => p.postId === own.id));
     assert.equal(counts(x).reads, before.reads + 1);
     await d.phone.change('POST', path, { right: { epoch: page.epoch, reviewId, there: [] } });

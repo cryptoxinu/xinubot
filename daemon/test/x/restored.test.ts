@@ -99,11 +99,20 @@ test('x.restored: an edit on another device invalidates the whole selection', as
   assert.equal(fresh.looked, false);
   const current = fresh.drafts.find((d) => d.draftId === two.draftId);
   assert.equal(current?.rev, x.card(two).rev);
-  await refused(looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there, revs: [one.rev] }), 'conflict');
-  await refused(looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there: [one.draftId, one.draftId], revs }), 'conflict');
+  await refused(
+    looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there, revs: [one.rev] }),
+    'conflict',
+  );
+  await refused(
+    looked(x, { epoch: seen.epoch, reviewId: seen.reviewId, there: [one.draftId, one.draftId], revs }),
+    'conflict',
+  );
   await looked(x, { epoch: fresh.epoch, reviewId: fresh.reviewId, there: [one.draftId], revs: [one.rev] });
   assert.deepEqual([x.card(one).state, x.card(two).state], ['sent', 'open']);
-  await refused(looked(x, { epoch: fresh.epoch, reviewId: fresh.reviewId, there: [one.draftId], revs: [one.rev] }), 'conflict');
+  await refused(
+    looked(x, { epoch: fresh.epoch, reviewId: fresh.reviewId, there: [one.draftId], revs: [one.rev] }),
+    'conflict',
+  );
 });
 
 test('x.restored: an older app without the review ID cannot confirm even an empty selection', async (t) => {
@@ -221,7 +230,12 @@ test('x.restored: a backup made before a post whose answer was lost: on the new 
   );
   const rev = seen.drafts[0]?.rev;
   assert.ok(rev !== undefined);
-  const said = await looked(now, { epoch: seen.epoch, reviewId: seen.reviewId, there: [s.draftId], revs: [rev] });
+  const said = await looked(now, {
+    epoch: seen.epoch,
+    reviewId: seen.reviewId,
+    there: [s.draftId],
+    revs: [rev],
+  });
   assert.equal(said.looked, true);
   assert.equal(card().state, 'sent');
   const held = d.rows('SELECT "from", state, ended FROM x_holds').map((h) => Object.values(h));

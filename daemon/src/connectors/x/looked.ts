@@ -1,6 +1,9 @@
+import { createHmac } from 'node:crypto';
 import type { DraftCard, Json, NoticeCard, XLookedAnswer, XLookedRequest } from '@xinu/proto';
+import { findRow } from '../../connections/rows.ts';
+import type { Account } from '../../connections/types.ts';
 import { putNotice } from '../../engine/health.ts';
-import { type Reader, epochOf } from '../../engine/rows.ts';
+import { type Reader, epochOf, meta } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -22,16 +25,35 @@ export const MUST_LOOK = 'x_must_look';
 export const MUST_LOOK_THERE = 'x_must_look_browser';
 const NEWEST = 10;
 const MOST_DRAFTS = 200;
+// A hand-off for a reply is a post. Likes and follows have only their own hand-off controls.
+const POST = "channel = 'x' AND target -> 'byHand' IS NULL";
 /** What the owner can change so that the posts are read. After a restore their limits wait for them, too. */
 const OWNERS: ReadonlySet<string> = new Set(['price_unknown', 'out_of_budget', 'paused']);
 
+// First sign-in need not raise binding. A placeholder and a known principal must never share a review.
+// Keep the account key separate from the ID echoed by a page. Neither contains a handle or post text.
+function reviewer(r: Reader, row: Account): string {
+  const identity = [row.id, row.binding, row.identityKey, whoOf(row)?.id ?? null];
+  return createHmac('sha256', meta(r, 'digest_key') ?? '')
+    .update(JSON.stringify(['x-look', ...identity]))
+    .digest('hex');
+}
+function reviewId(r: Reader, who: string): string {
+  return createHmac('sha256', meta(r, 'digest_key') ?? '')
+    .update(JSON.stringify(['x-review', who, epochOf(r)]))
+    .digest('hex');
+}
 const isLookedBy = (r: Reader, who: string): boolean => {
   const epoch = epochOf(r);
   if (epoch <= FIRST_EPOCH) return true;
   const row = r.prepare('SELECT epoch FROM x_looks WHERE who = ?').get([who]);
-  return row !== undefined && Number(row['epoch']) >= epoch;
+  return row !== undefined && Number(row['epoch']) === epoch;
 };
-export const isLooked = (r: Reader, account: string): boolean => isLookedBy(r, account);
+export function isLooked(r: Reader, account: string): boolean {
+  if (epochOf(r) <= FIRST_EPOCH) return true;
+  const row = findRow(r, account);
+  return row?.kind === X && isLookedBy(r, reviewer(r, row));
+}
 const accountsIn = (r: Reader): string[] =>
   r
     .prepare("SELECT id FROM accounts WHERE kind = ? AND state <> 'removing' ORDER BY id")
@@ -40,7 +62,7 @@ const accountsIn = (r: Reader): string[] =>
 /** A browser may be signed in as anybody, so it waits for every account here, and for a word of its own where there is none. */
 export function mustBeLookedEverywhere(r: Reader): void {
   const all = accountsIn(r);
-  if (!(all.length === 0 ? [BROWSER] : all).every((who) => isLookedBy(r, who))) notLooked();
+  if (all.length === 0 ? !isLookedBy(r, BROWSER) : !all.every((id) => isLooked(r, id))) notLooked();
 }
 export function mustBeLooked(r: Reader, account: string): void {
   if (!isLooked(r, account)) notLooked();
@@ -49,7 +71,7 @@ export const LOOK_FIRST = 'Review your recent posts on X after the restore. Othe
 function notLooked(): never {
   throw new XinuError('policy_blocked', LOOK_FIRST, { why: MUST_LOOK });
 }
-export function setLooked(t: Tx, who: string, deviceId: string | null, now: number): void {
+function setLooked(t: Tx, who: string, deviceId: string | null, now: number): void {
   t.prepare(
     `INSERT INTO x_looks (who, epoch, device_id, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (who) DO UPDATE SET epoch = excluded.epoch, device_id = excluded.device_id, created_at = excluded.created_at`,
@@ -130,7 +152,8 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
     return r
       .prepare(
         // A restore ends what was open, and says of each such draft that it may have gone.
-        `SELECT id FROM drafts WHERE account_id = ? AND (state IN ('open', 'prepared', 'handed_off', 'sending')
+        `SELECT id FROM drafts WHERE account_id = ? AND ${POST}
+           AND (state IN ('open', 'prepared', 'handed_off', 'sending')
              OR (state = 'expired' AND context ->> 'mayHaveGone' = 1))
            AND text_blob NOT LIKE 'purged:%' ORDER BY edited_at DESC, id LIMIT ?`,
       )
@@ -141,16 +164,21 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       });
   };
   const page = (r: Reader, account: string): XLookedAnswer => {
-    const me = whoOf(xRow(r, account));
+    const row = xRow(r, account);
+    const me = whoOf(row);
+    const who = reviewer(r, row);
     return {
-      ...{ epoch: epochOf(r), looked: isLooked(r, account), drafts: drafts(r, account) },
+      ...{ epoch: epochOf(r), looked: isLookedBy(r, who), drafts: drafts(r, account) },
+      reviewId: reviewId(r, who),
       url: me === null ? 'https://x.com' : `https://x.com/${me.handle}`,
     };
   };
   /** A reading counts under the work for which a post was last written there. */
   const payerOf = (r: Reader, account: string): Payer | null => {
     const row = r
-      .prepare('SELECT id, run_id FROM drafts WHERE account_id = ? ORDER BY created_at DESC, id DESC LIMIT 1')
+      .prepare(
+        `SELECT id, run_id FROM drafts WHERE account_id = ? AND ${POST} ORDER BY created_at DESC, id DESC LIMIT 1`,
+      )
       .get([account]);
     return row === undefined ? null : { runId: String(row['run_id']), stepId: String(row['id']) };
   };
@@ -176,16 +204,20 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
   return {
     async run({ params, body }, c) {
       const account = params['id'] ?? '';
-      const { right } = body;
+      const { right, clientOpId } = body;
+      const op = { deviceId: c.deviceId, clientOpId, route: 'POST /accounts/{id}/x-looked' } as const;
       if (right === undefined) {
         const seen = p.store().readTx((r) => page(r, account));
+        p.store().setOp(op, { status: 'viewed', accountId: account, generation: seen.epoch });
         return { status: 200, response: { ...seen, ...(await newest(account)) } as unknown as Json };
       }
       const said = p.store().tx((t) => {
-        xRow(t, account);
+        const who = reviewer(t, xRow(t, account));
         if (right.epoch !== epochOf(t))
           throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
-        // Older apps can still confirm without marking anything. Never infer a revision from the current draft.
+        if (right.reviewId !== reviewId(t, who) || isLookedBy(t, who))
+          throw new XinuError('conflict', 'Review the current X account before confirming.');
+        // Never infer a revision from the current draft.
         const { there, revs = [] } = right;
         const open = new Map(drafts(t, account).map((d) => [d.draftId, d.rev]));
         if (
@@ -194,18 +226,31 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
           there.some((id, index) => open.get(id) !== revs[index])
         )
           throw new XinuError('conflict', 'Review the latest drafts before marking them as posted.');
-        setLooked(t, account, c.deviceId, p.clock.now());
+        setLooked(t, who, c.deviceId, p.clock.now());
         for (const id of there) p.stands(t, id, c.deviceId);
         refreshCards(t, account);
         askToLook(t, c.deviceId);
         return page(t, account);
       });
+      // Record success only after commit. A failed or interrupted operation must never borrow another's success.
+      p.store().setOp(op, { status: 'confirmed', accountId: account, generation: said.epoch });
       return { status: 200, response: said as unknown as Json };
     },
-    /** It can have been done or not: what stands now says it. */
-    present: (_op, _c, { params }) => ({
-      status: 200,
-      response: p.store().readTx((r) => page(r, params['id'] ?? '')) as unknown as Json,
-    }),
+    present(op, _c, { params, body }) {
+      const account = params['id'] ?? '';
+      const { right } = body;
+      const seen = p.store().readTx((r) => page(r, account));
+      if (right !== undefined && right.epoch !== seen.epoch)
+        throw new XinuError('stale_epoch', 'the data was restored once more since you looked');
+      if (
+        op.accountId !== account ||
+        op.generation !== seen.epoch ||
+        (right === undefined
+          ? op.status !== 'viewed'
+          : op.status !== 'confirmed' || !seen.looked || right.reviewId !== seen.reviewId)
+      )
+        throw new XinuError('conflict', 'Review your latest posts and drafts.');
+      return { status: 200, response: seen as unknown as Json };
+    },
   };
 }

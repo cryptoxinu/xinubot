@@ -159,7 +159,12 @@ async function restoreSeries(t: TestContext, when: 'open' | 'sending') {
     );
   }
   const review = async (posted: boolean): Promise<void> => {
-    const right = { epoch: seen.epoch, reviewId, there: posted ? [s.draftId] : [], revs: posted ? [rev] : [] };
+    const right = {
+      epoch: seen.epoch,
+      reviewId,
+      there: posted ? [s.draftId] : [],
+      revs: posted ? [rev] : [],
+    };
     const said = (await phone.change('POST', path, { right })) as unknown as XLookedAnswer;
     assert.equal(said.looked, true);
   };
