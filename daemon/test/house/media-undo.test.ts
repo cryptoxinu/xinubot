@@ -186,3 +186,12 @@ test('house.media.undo: a muted volume match cannot finish an audible restore', 
   await h.clock.advance(20);
   assert.equal(h.last().body.line, 'Set back as it was.');
 });
+
+test('house.media.undo: regrouping before the restore keeps the night volume', async (t) => {
+  const h = await byNight(t, 'alone', 'sent');
+  h.driver.tells(1, 'media', { ...h.playing, with: [] });
+  h.driver.tells(1, 'media', h.playing);
+  await h.clock.advance(20);
+  assert.deepEqual(h.asked, ['alone']);
+  assert.doesNotMatch(h.last().body.line, /Set back as it was/);
+});
