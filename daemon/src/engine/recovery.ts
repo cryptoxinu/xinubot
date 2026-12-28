@@ -9,6 +9,7 @@ import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
+import { sweepPlanWaits } from './plan-busy.ts';
 import { sentByEngine } from './registry.ts';
 import { PARKED, PARKING, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
@@ -40,6 +41,8 @@ export function recover(e: Engine, t: Tx): Recovered {
   // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
   // never run again by itself below.
   const crashedOnPlan = new Set(reconcilePlanTurns(t));
+  // An owner-first wait mark whose run has ended or is gone will never wake again, so it goes here too (R-637 point 5).
+  sweepPlanWaits(t);
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {

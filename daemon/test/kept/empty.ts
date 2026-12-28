@@ -25,6 +25,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
+  plan_waits:
+    'only once a run the owner did not start waits for a plan sign-in that his own work holds, which needs a leave',
   vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
   vault_asks: 'only until that device is let into the vault',
 };
