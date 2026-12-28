@@ -2,7 +2,7 @@ import Foundation
 
 /// Device names arrive as one visible line of at most 64 characters (shownText in the daemon).
 /// Match outsideName for punctuation and quotation marks. The owner's names never come here.
-enum HouseName {
+enum DeviceName {
   private static let marks =
     #"(?:[\p{Quotation_Mark}\u0060\u00b4\u02b9-\u02bf\u02c8-\u02cf\u02dd\u02ee"#
     + #"\u02f4-\u02f6\u0374\u0384\u055a\u055d\u05f3\u05f4\u07f4\u07f5\u1fbd\u1fbf"#
