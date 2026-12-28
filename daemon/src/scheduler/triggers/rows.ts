@@ -108,15 +108,16 @@ export function retireQueued(
     `UPDATE occurrences SET state = 'gated_out', folded_into = NULL, reason = 'changed',
        ended_at = ?, unknown_since = NULL WHERE bot = ? AND automation = ? AND trigger_key = ?`,
   );
+  const watches = t.prepare(
+    'SELECT member FROM watches WHERE bot = ? AND automation = ? AND source = ? AND account_id = ?',
+  );
   for (const head of heads) {
-    const members = watchedOfOne(t, head).filter((w) => w.source === source && w.accountId === account);
+    const members = watches.all([head.bot, head.slug, source, account]).map((w) => Number(w['member']));
     const all = foldedIn(t, head);
     const gone = all.flatMap(({ key }) => {
       const prefix = /^m(\d+):/.exec(key);
       const member = Number(prefix?.[1] ?? 0);
-      return members.some((w) => w.member === member) && matches(key.slice(prefix?.[0].length ?? 0))
-        ? [key]
-        : [];
+      return members.includes(member) && matches(key.slice(prefix?.[0].length ?? 0)) ? [key] : [];
     });
     if (gone.length === 0) continue;
     // If the head leaves, the first survivor takes its place, including the lease of an active check.

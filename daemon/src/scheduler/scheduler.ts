@@ -613,8 +613,9 @@ export class Scheduler {
     const store = this.#p.store();
     // A source may have settled part of the batch while another request was in flight. The old
     // answer cannot settle the survivors, even when a hold or a pause interrupted that request.
-    if (signal.aborted || !store.readTx((r) => stillTogether(r, f.all)))
-      return void store.tx((t) => this.#giveBack(t, occurrence));
+    const changed = !store.readTx((r) => stillTogether(r, f.all));
+    if (changed) this.#unknown.delete(occurrence);
+    if (signal.aborted || changed) return void store.tx((t) => this.#giveBack(t, occurrence));
     if (found?.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
