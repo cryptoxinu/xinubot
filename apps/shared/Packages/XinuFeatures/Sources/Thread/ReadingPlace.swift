@@ -113,29 +113,15 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 }
 
 extension View {
-  /// Says where this row lies in the talk, when somebody wants to know.
-  func told(as row: String, to rows: RowsInView?) -> some View {
-    modifier(ToldRow(row: row, rows: rows))
-  }
-}
-
-private struct ToldRow: ViewModifier {
-  let row: String
-  let rows: RowsInView?
-
-  func body(content: Content) -> some View {
-    if let rows {
-      content
-        .onGeometryChange(for: RowsInView.Span.self) { geometry in
-          let frame = geometry.frame(in: .scrollView)
-          return RowsInView.Span(
-            top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
-        } action: {
-          rows.moved(row, to: $0)
-        }
-        .onDisappear { rows.remove(row) }
-    } else {
-      content
+  /// Says where this row lies in the talk.
+  func told(as row: String, to rows: RowsInView) -> some View {
+    onGeometryChange(for: RowsInView.Span.self) { geometry in
+      let frame = geometry.frame(in: .scrollView)
+      return RowsInView.Span(
+        top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
+    } action: {
+      rows.moved(row, to: $0)
     }
+    .onDisappear { rows.remove(row) }
   }
 }

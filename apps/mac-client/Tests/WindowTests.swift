@@ -481,6 +481,39 @@ final class TestWindow {
     #expect(pages >= 2)
   }
 
+  /// The key Home, right after older words came in. The talk goes to the first of them and is not pulled back.
+  @Test func aJumpToTheTopAfterAPageStaysAtTheTop() async throws {
+    let app = try await TestWindow { demo in await Self.fill(demo, 600) }
+    try await app.settle()
+    let talk = try #require(app.talk)
+    func go(to y: CGFloat) async throws {
+      talk.contentView.scroll(to: CGPoint(x: 0, y: y))
+      talk.reflectScrolledClipView(talk.contentView)
+      try await app.settle(.milliseconds(16))
+    }
+    func length() -> CGFloat { talk.documentView?.frame.height ?? 0 }
+    /// The number of the first message in view.
+    func first() -> Int? {
+      app.words().keys.compactMap { words in
+        Int(words.drop { !$0.isNumber }.prefix { $0.isNumber })
+      }.min()
+    }
+    for _ in 0..<12 { try await go(to: max(0, talk.contentView.bounds.minY - 60)) }
+    let before = length()
+    for _ in 0..<120 where length() < before + 1000 {
+      try await go(to: max(0, talk.contentView.bounds.minY - 60))
+    }
+    try await app.settle()
+    let read = try #require(first())
+    let pages = Int(((length() - before) / before).rounded())
+    #expect(pages > 0, "no page came")
+    try await go(to: -talk.contentInsets.top)
+    try await app.settle()
+    // A page has 60 messages, and what was read lay at the end of one.
+    let now = try #require(first())
+    #expect(now <= read - 60 * pages + 10, "from \(read) to \(now) over \(pages) pages")
+  }
+
   static func fill(_ demo: Demo, _ count: Int, isUneven: Bool = false) async {
     let threads = await demo.daemon.threads
     guard let thread = threads.first(where: { $0.bot == "poppy" })?.id else { return }

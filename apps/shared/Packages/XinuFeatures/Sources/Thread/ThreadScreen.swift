@@ -213,7 +213,7 @@ public struct ThreadScreen: View {
             face: face, goOn: goOn
           )
           .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
-          .told(as: item.id, to: desk == nil ? nil : inView)
+          .told(as: item.id, to: inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
         }
@@ -295,6 +295,9 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
+      if phase != .decelerating, let off = place.endCoasting(atRest: phase == .idle) {
+        shift(to: context.geometry.contentOffset.y + context.geometry.contentInsets.top + off)
+      }
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
@@ -356,7 +359,7 @@ public struct ThreadScreen: View {
     let next = place.move(
       KeptPlace.Look(y: old.y, length: old.length),
       KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.all.first?.id, isAtEnd: follows
+      oldest: model.content.all.first?.id, isAtEnd: follows, isRunning: isMoved
     ) { inView.row(in: model.items, room: old.room) }
     guard let next else { return }
     if let row = place.row { inView.watch(row.id, correctPlace) }
@@ -367,7 +370,9 @@ public struct ThreadScreen: View {
   private func correctPlace() {
     guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
     inView.unwatch()
-    if let off = place.correct(now) { shift(to: inView.offset + off) }
+    if let off = place.correct(now, isCoasting: scroll == .decelerating) {
+      shift(to: inView.offset + off)
+    }
   }
 
   /// Under a scroll that may still be running.

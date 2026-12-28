@@ -12,14 +12,14 @@ import XinuProtocol
 
   /// Where the scroll is asked to go at each look.
   private func moves(
-    _ looks: [(KeptPlace.Look, oldest: MessageId)], isAtEnd: Bool = false
+    _ looks: [(KeptPlace.Look, oldest: MessageId)], isAtEnd: Bool = false, isRunning: Bool = false
   ) -> [CGFloat?] {
     var place = KeptPlace()
     var last = Self.before
     _ = place.move(last, last, oldest: "m2", isAtEnd: isAtEnd)
     return looks.map { look, oldest in
       defer { last = look }
-      return place.move(last, look, oldest: oldest, isAtEnd: isAtEnd)
+      return place.move(last, look, oldest: oldest, isAtEnd: isAtEnd, isRunning: isRunning)
     }
   }
 
@@ -36,7 +36,27 @@ import XinuProtocol
 
   @Test func aMoveThatTheFingerUndidIsAskedForAgain() {
     #expect(
-      moves([(Self.grown, "m1"), (Self.landed, "m1"), (Self.grown, "m1")]) == [4600, nil, 4600])
+      moves([(Self.grown, "m1"), (Self.landed, "m1"), (Self.grown, "m1")], isRunning: true)
+        == [4600, nil, 4600])
+  }
+
+  /// The key Home, or a tap at the top of the phone, right after a page came in.
+  @Test func aJumpFarUpIsNotTakenForAMoveThatWasUndone() {
+    let top = KeptPlace.Look(y: -87, length: 7900)
+    #expect(moves([(Self.grown, "m1"), (Self.landed, "m1"), (top, "m1")]) == [4600, nil, nil])
+  }
+
+  /// The row was not drawn where the talk landed, and the owner went on. Meeting it later must not move the talk.
+  @Test func aCorrectionThatComesTooLateIsLeftOut() {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+    _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    _ = place.move(Self.grown, Self.landed, oldest: "m1", isAtEnd: false)
+    let further = KeptPlace.Look(y: 4000, length: 7900)
+    _ = place.move(Self.landed, further, oldest: "m1", isAtEnd: false)
+    #expect(place.correct(KeptPlace.Row(id: "read", at: 5000)) == nil)
   }
 
   @Test func atTheEndTheEndStays() {
@@ -58,6 +78,43 @@ import XinuProtocol
     let more = place.correct(now)
     if abs(off) < 0.5 { #expect(more == nil) } else { #expect(more == off) }
     #expect(place.correct(now) == nil, "once is enough")
+  }
+
+  /// A place that landed while the talk coasts, with a correction of 160 just asked for.
+  private static func coasting() -> KeptPlace {
+    var place = KeptPlace()
+    _ = place.move(before, before, oldest: "m2", isAtEnd: false, isRunning: true)
+    _ = place.move(before, grown, oldest: "m1", isAtEnd: false, isRunning: true) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    _ = place.move(grown, landed, oldest: "m1", isAtEnd: false, isRunning: true)
+    let off = place.correct(KeptPlace.Row(id: "read", at: 800 + 3910 + 160), isCoasting: true)
+    #expect(off == 160)
+    return place
+  }
+
+  private static let coasted = KeptPlace.Look(y: 4553, length: 7900)
+
+  @Test func aCorrectionThatACoastingTalkSwallowedIsAskedForAgain() {
+    var place = Self.coasting()
+    let again = place.move(
+      Self.landed, Self.coasted, oldest: "m1", isAtEnd: false, isRunning: true)
+    #expect(again == 4713)
+    let taken = place.move(
+      Self.coasted, KeptPlace.Look(y: 4712.7, length: 7900), oldest: "m1", isAtEnd: false,
+      isRunning: true)
+    #expect(taken == nil)
+    #expect(place.endCoasting(atRest: true) == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func whatWasSwallowedToTheEndIsPutRightAtRestAndNotUnderAFinger(isAtRest: Bool) {
+    var place = Self.coasting()
+    _ = place.move(Self.landed, Self.coasted, oldest: "m1", isAtEnd: false, isRunning: true)
+    let last = place.endCoasting(atRest: isAtRest)
+    let wanted: CGFloat? = isAtRest ? 160 : nil
+    #expect(last == wanted)
+    #expect(place.endCoasting(atRest: true) == nil)
   }
 
   /// A second page before the scroll has made up for the first one: the row is still the one that was read.
