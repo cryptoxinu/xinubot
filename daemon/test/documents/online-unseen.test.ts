@@ -242,7 +242,10 @@ for (const kind of ['cells', 'text'])
     assert.equal(await d.ask(await d.thread(), 'Make a changed copy.'), 'succeeded');
     const reply = resultsIn(d.script.seen.at(-1)).at(-1)?.replaceAll('\\', '') ?? '';
     assert.match(reply, /"state":"partial"/);
-    assert.match(reply, kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/);
+    assert.match(
+      reply,
+      kind === 'cells' ? /cells alone were compared/ : /text that a bot can read.*nothing else/,
+    );
     assert.match(reply, /Nobody has compared the rest/);
     assert.doesNotMatch(reply, /each value and formula is there|That is the same/);
   });

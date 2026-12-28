@@ -239,7 +239,10 @@ test('online.repeat: naming just the last of two recovered appends cannot repeat
   assert.equal(await d.ask(await d.thread(), `${BOTH} Repeat ${String(last?.['id'])}`), 'succeeded');
   assert.equal(sheet.batches.length, 2, toldBy(d));
   assert.match(toldBy(d), /more than one earlier edit/);
-  for (const [order, edit] of [[MILK, first], [JAM, last]] as const) {
+  for (const [order, edit] of [
+    [MILK, first],
+    [JAM, last],
+  ] as const) {
     assert.equal(await d.ask(await d.thread(), order), 'succeeded');
     assert.ok(toldBy(d).includes(`again: "${String(edit?.['id'])}"`), toldBy(d));
   }
@@ -247,7 +250,8 @@ test('online.repeat: naming just the last of two recovered appends cannot repeat
 });
 
 async function purgeThread(d: WholeDaemon, thread: string): Promise<void> {
-  const refs = [thread];
+  const refs = d.rows('SELECT id FROM messages WHERE thread_id = ?', thread).map((r) => String(r['id']));
+  assert.ok(refs.length > 0);
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await d.host.port('purger').idle();
@@ -259,12 +263,15 @@ test('online.repeat: purging the second conversation leaves the first edit used'
   opens();
   assert.equal((await d.host.port('effects').reconcile(id)).state, 'confirmed');
   const edit = String(d.rows('SELECT id FROM doc_edits WHERE action_id = ?', id)[0]?.['id']);
+  const content = () =>
+    d.rows("SELECT id, path, diff, earlier, json_remove(online, '$.isRepeated') AS detail FROM doc_edits");
+  const before = content();
   const second = await d.thread();
   const repeat = `Repeat ${edit}`;
   assert.equal(await d.ask(second, repeat), 'succeeded');
   assert.equal(milk(sheet), 2, toldBy(d));
   await purgeThread(d, second);
-  assert.deepEqual(d.rows('SELECT id FROM doc_edits').map((r) => r['id']), [edit]);
+  assert.deepEqual(content(), before, 'none of the second conversation was kept with the first edit');
   assert.equal(await d.ask(await d.thread(), repeat), 'succeeded');
   assert.deepEqual([sheet.batches.length, milk(sheet)], [2, 2], toldBy(d));
   assert.match(toldBy(d), /nothing to repeat/);
