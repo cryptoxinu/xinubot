@@ -33,11 +33,12 @@ interface Desk extends MailDaemon {
 /** A conversation with Dana, whom the bot may answer there without the owner: they have signed that. */
 async function desk(t: TestContext): Promise<Desk> {
   const turns: Turn[] = [];
+  let wrote = WROTE;
   const x = await mailDaemon(
     t,
     (seen) =>
       /^BRIEF /m.test(textOf(seen))
-        ? says(JSON.stringify({ text: WROTE, missing: [] }))
+        ? says(JSON.stringify({ text: wrote, missing: [] }))
         : (turns.shift() ?? says('Done.')),
     { spaces: ['personal', 'work'] },
   );
@@ -61,6 +62,7 @@ async function desk(t: TestContext): Promise<Desk> {
   return {
     ...{ ...x, account },
     answers(messageId) {
+      if (messageId === 'm-3') wrote = 'The plan is ready too, and you can have it tomorrow.';
       const ref = { channel: 'mail', account, threadId: 't-1', messageId };
       const letter = {
         ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', intent: 'send_if_allowed' },
@@ -210,4 +212,22 @@ test('daemon.trigger_denied: work whose answer the owner puts away has done noth
   await x.d.phone.answer(card.cardId, { action: 'discard', rev: card.rev });
   assert.deepEqual(await x.over('named', 1), ['nothing_to_do'], x.d.lines.slice(-8).join(''));
   assert.deepEqual([x.mails.taken, await x.wentOut('named')], [[], undefined]);
+});
+
+test('daemon.second_reply: a new question in the same conversation gets its own answer', async (t) => {
+  const x = await desk(t);
+  const { d, mails } = x;
+  await comes(x);
+  assert.deepEqual(await x.over('named', 1), ['done']);
+  wentAlone(x, 'named');
+  x.answers('m-3');
+  mails.box(samAtWork).put({
+    id: 'm-3', thread: 't-1', at: d.host.clock.now() + 10_000, subject: 'Re: The plan',
+    text: 'Is the plan ready too?', headers: proofLines('google', 'firm.example'),
+  });
+  await d.waited(MINUTE + 1000);
+  await until('the second draft is there', () => d.rows('SELECT id FROM drafts').length === 2);
+  await until('the second answer has gone or asks', () => d.rows("SELECT id FROM drafts WHERE state = 'sent' OR context ->> 'notSent' IS NOT NULL").length === 2);
+  assert.deepEqual([mails.taken.length, d.rows('SELECT uses FROM grants')[0]?.['uses']], [2, 2], JSON.stringify(d.rows("SELECT state, context ->> 'notSent' AS why FROM drafts")));
+  assert.ok(mails.taken[1]?.text.includes('The plan is ready too'));
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
@@ -32,7 +33,7 @@ for (const kind of ['spawn', 'handoff'] as const)
     let account = '';
     let started = false;
     let written = false;
-    const call = (name: string, args: Parameters<typeof import('../support/slack-daemon.ts').call>[1]): Turn => ({
+    const call = (name: string, args: JsonObject): Turn => ({
       events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
     });
     const ref = () => ({ channel: 'mail', account, threadId: 't-1', messageId: 'm-1' });
