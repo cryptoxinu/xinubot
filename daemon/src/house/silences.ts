@@ -37,7 +37,12 @@ export class Silences {
   /** The server has just started. `silentSince`: of a thing that could not be heard before that either. */
   starts(part: string, silentSince: number | null): void {
     const from = silentSince ?? this.#o.clock.now();
-    this.#open.set(part, { from, until: null, startedAt: silentSince === null ? from : null, said: new Set() });
+    this.#open.set(part, {
+      from,
+      until: null,
+      startedAt: silentSince === null ? from : null,
+      said: new Set(),
+    });
   }
   /** `from`: when it was last heard. That may be known better the second time. */
   begins(part: string, from: number): void {

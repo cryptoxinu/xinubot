@@ -286,14 +286,11 @@ test('house.habit: rejection while the house job is missing still ends that subj
   for (const day of [MON, TUE, WED]) await evening(HALL, day, '18:40');
   const [offer] = offers();
   assert.ok(offer);
-  const get = Registry.prototype.get;
-  const missing = t.mock.method(
-    Registry.prototype,
-    'get',
-    function (this: Registry<string, unknown>, key: string) {
-      return this.what === 'job of an automation' && key === 'house' ? undefined : get.call(this, key);
-    },
-  );
+  const missing = t.mock.method(Registry.prototype, 'get');
+  missing.mock.mockImplementation(function (this: Registry<string, unknown>, key: string): unknown {
+    if (this.what === 'job of an automation' && key === 'house') return undefined;
+    return missing.mock.original.call(this, key);
+  });
   assert.equal(findJob('house'), null);
   await l.b.reject(offer.id);
   missing.mock.restore();
