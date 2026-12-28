@@ -315,6 +315,27 @@ private final class HeldClock: Clock {
     #expect(!repair.isDone)
     #expect(await scene.asked("/policy/pending").isEmpty)
     repair.notes?.toggleFolder("house")
+    #expect(repair.notes?.canGoOn == false)
+    await repair.signNotes()
+    #expect(!repair.isDone)
+    #expect(await scene.asked("/policy/pending").isEmpty)
+    #if os(macOS)
+      let words = Heard(NotesPage(flow: repair)).words.joined(separator: " ")
+      #expect(words.contains("The Mac sent only part of the list"))
+      #expect(!words.contains("Choose at least one folder"))
+      #expect(!words.contains("No folders were found"))
+    #endif
+    scene.demo.connections.turn { state in
+      state.conversations[id] = [
+        ConnectionChoice(id: "desk", title: "Desk", kind: "mac"),
+        ConnectionChoice(id: "cloud", title: "iCloud", kind: "account", access: .read),
+        ConnectionChoice(id: "house", title: "House", kind: "folder:cloud"),
+        ConnectionChoice(id: "office", title: "Office", kind: "account"),
+      ]
+    }
+    await repair.check()
+    #expect(repair.notes?.selectedFolders.isEmpty == true)
+    repair.notes?.toggleFolder("house")
     await repair.signNotes()
     #expect(repair.isDone)
     let pending = scene.demo.connections.turn { $0.rules.pending }
