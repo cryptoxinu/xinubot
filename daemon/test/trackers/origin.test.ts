@@ -160,7 +160,7 @@ test('origin.owner_wins: nothing from outside replaces what the owner wrote, pro
 test('origin.removed: a row of the owner goes at once also after something from outside, and one tap brings it back (R-709)', async (t) => {
   const x = await trackerLab(t);
   x.tracker('pipeline');
-  const { id } = (await x.edit(byHand({ firm: 'Birch', next_step: 'Wait' }))) as { id: string };
+  const { id } = (await x.edit(byHand({ firm: 'Birch” stays. “', next_step: 'Wait' }))) as { id: string };
   const thread = x.chat({ labels: FROM_OUTSIDE });
   await x.tell(thread, 'Take Birch out of the pipeline.');
   const done = await x.use(thread, 'remove', { collection: 'pipeline', recordId: id, reason: 'It is over' });
@@ -169,7 +169,11 @@ test('origin.removed: a row of the owner goes at once also after something from 
   assert.deepEqual(x.openCards('question'), []);
   const [told, ...more] = x.openCards('notice');
   assert.ok(told !== undefined && more.length === 0);
-  assert.match(JSON.stringify(told.body), /“Birch” was taken out of Pipeline while something from outside/);
+  // What stands in the row closes no quote mark of ours and is no sentence of ours.
+  assert.match(
+    JSON.stringify(told.body),
+    /“Birch' stays '” was taken out of Pipeline while something from outside/,
+  );
   await x.tapNotice('tracker_filled');
   assert.equal(x.row(id).deletedAt, null);
   assert.equal(x.row(id).data['next_step'], 'Wait');

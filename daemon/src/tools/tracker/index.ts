@@ -21,6 +21,7 @@ import { XinuError } from '../../errors.ts';
 import { keptElsewhere } from '../../memory/pass/turns.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
@@ -495,7 +496,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         { isTold },
       );
       if (isTold) {
-        const text = `“${row}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
+        const text = `“${outsideName(row)}” was taken out of ${nameOf(c.slug)} while something from outside was being read.`;
         tell(t, c, { text, changeId, ctx, canFollow: false });
       }
       return answer({ ok: true }, labelsOfRows(t, c, []));
