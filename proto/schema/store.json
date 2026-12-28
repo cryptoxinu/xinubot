@@ -1406,6 +1406,49 @@
       },
       "primaryKey": ["thread_id", "source", "tag"]
     },
+    "desk_projects": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "repository": { "type": "text", "optional": true, "mark": "content" },
+        "hosts": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "desk_jobs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "project_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["command", "part", "agent", "sign_in"], "mark": "metadata" },
+        "command": { "type": "text", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["starting", "running", "over", "lost"],
+          "mark": "metadata"
+        },
+        "attempt": { "type": "integer", "mark": "metadata" },
+        "way": { "type": "json", "optional": true, "mark": "metadata" },
+        "ended_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "exit_code": { "type": "integer", "optional": true, "mark": "metadata" },
+        "left_over": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "is_told": { "type": "flag", "mark": "metadata" },
+        "until_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "file_jobs": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -3148,6 +3191,7 @@
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
     "run/mac-files/": { "mark": "content", "tools": "none" },
+    "run/mac-work/": { "mark": "content", "tools": "none" },
     "previous/": { "mark": "content", "tools": "none" },
     "try/": { "mark": "content", "tools": "none" },
     "update/": { "mark": "content", "tools": "none" },

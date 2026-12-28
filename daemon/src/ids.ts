@@ -7,6 +7,8 @@ export const ID_PREFIXES = [
   ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
   ...(['trn', 'dfl', 'dce', 'fjb', 'itm', 'vw', 'wsh', 'mnd', 'ern', 'fpk', 'pic', 'och', 'exp'] as const),
   ...(['mpc'] as const),
+  // Work in the bot's own Mac.
+  ...(['dpr', 'djb'] as const),
   // The house.
   ...(['rm', 'hl', 'prt', 'grp'] as const),
 ] as const;

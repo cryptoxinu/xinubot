@@ -1999,7 +1999,11 @@
         "space": { "type": "string", "maxLength": 64 },
         "attempt": { "type": "integer", "minimum": 0 },
         "size": { "$ref": "#/$defs/VmSize" },
-        "proxy": { "$ref": "#/$defs/VmProxy" }
+        "proxy": { "$ref": "#/$defs/VmProxy" },
+        "copyFirst": {
+          "description": "The copy before_run is taken anew before it starts, as code of strangers is about to run in it. When it cannot be taken nothing starts.",
+          "type": "boolean"
+        }
       }
     },
     "VmStopParams": {
@@ -2138,7 +2142,12 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "most": { "type": "integer", "minimum": 1 }
       }
     },
@@ -2160,7 +2169,172 @@
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "VmHoldParams": {
+      "description": "Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "seconds"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "seconds": { "type": "integer", "minimum": 0, "maximum": 900 }
+      }
+    },
+    "VmWorkBeginParams": {
+      "description": "Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "jobs", "projects"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "jobs": { "type": "array", "items": { "$ref": "common.json#/$defs/DeskJobId" }, "maxItems": 16 },
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/VmWorkFolder" }, "maxItems": 500 }
+      }
+    },
+    "VmWorkReady": {
+      "description": "What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["closed", "jobs"],
+      "properties": {
+        "closed": { "type": "boolean" },
+        "jobs": { "type": "array", "items": { "$ref": "common.json#/$defs/DeskJobId" }, "maxItems": 16 }
+      }
+    },
+    "VmWorkFolder": {
+      "description": "The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place.",
+      "type": "string",
+      "pattern": "^dpr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dpr_01JZ0000000000000000000000"]
+    },
+    "VmJobStartParams": {
+      "description": "Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "job", "project", "argv", "seconds", "diskBytes"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "job": { "$ref": "common.json#/$defs/DeskJobId" },
+        "project": { "$ref": "#/$defs/VmWorkFolder" },
+        "argv": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 65536 },
+          "maxItems": 64
+        },
+        "way": { "$ref": "#/$defs/VmProxy" },
+        "talks": { "type": "boolean" },
+        "agent": {
+          "description": "The program of this vendor is started, as it was laid there, and it alone may open the folder in which it keeps its own sign-in.",
+          "type": "string",
+          "enum": ["codex"]
+        },
+        "seconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "diskBytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VmJobParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "job"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "job": { "$ref": "common.json#/$defs/DeskJobId" }
+      }
+    },
+    "VmJobLookParams": {
+      "description": "from: the first byte of its output that is asked for. most: 0 asks only how it stands.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "job", "from", "most"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "job": { "$ref": "common.json#/$defs/DeskJobId" },
+        "from": { "type": "integer", "minimum": 0 },
+        "most": { "type": "integer", "minimum": 0, "maximum": 262144 }
+      }
+    },
+    "VmJobSeen": {
+      "description": "How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "bytes"],
+      "properties": {
+        "state": { "type": "string", "enum": ["running", "over", "gone"] },
+        "endedBy": {
+          "type": "string",
+          "enum": ["exit", "signal", "time", "memory", "processes", "disk", "output", "stopped"]
+        },
+        "exitCode": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "left": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 20 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "data": { "type": "string", "maxLength": 349528 }
+      }
+    },
+    "VmJobSayParams": {
+      "description": "data: bytes for its input, in base64. last: nothing comes after them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "job", "data"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "job": { "$ref": "common.json#/$defs/DeskJobId" },
+        "data": { "type": "string", "maxLength": 349528 },
+        "last": { "type": "boolean" }
+      }
+    },
+    "VmWorkListParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "project"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "project": { "$ref": "#/$defs/VmWorkFolder" }
+      }
+    },
+    "VmWorkGetParams": {
+      "description": "One plain file out of the folder out of a project. hand and most: as for vm.file_get.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "project", "name", "hand", "most"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "project": { "$ref": "#/$defs/VmWorkFolder" },
+        "name": { "type": "string", "maxLength": 1024 },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
+        "most": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VmWorkPutParams": {
+      "description": "One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "project", "name", "hand", "bytes", "sha256"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "project": { "$ref": "#/$defs/VmWorkFolder" },
+        "name": { "type": "string", "maxLength": 1024 },
+        "program": { "type": "boolean" },
+        "hand": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "maxLength": 36,
+          "examples": ["00000000-0000-4000-8000-000000000001"]
+        },
         "bytes": { "type": "integer", "minimum": 0 },
         "sha256": { "$ref": "common.json#/$defs/Sha256" }
       }
@@ -2944,6 +3118,60 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/VmFilePutParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.hold": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmHoldParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.work_begin": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmWorkBeginParams" },
+      "result": { "$ref": "#/$defs/VmWorkReady" }
+    },
+    "vm.job_start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmJobStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.job_look": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmJobLookParams" },
+      "result": { "$ref": "#/$defs/VmJobSeen" }
+    },
+    "vm.job_say": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmJobSayParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.job_end": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmJobParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.work_list": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmWorkListParams" },
+      "result": { "$ref": "#/$defs/VmFiles" }
+    },
+    "vm.work_get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmWorkGetParams" },
+      "result": { "$ref": "#/$defs/VmFileWhole" }
+    },
+    "vm.work_put": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmWorkPutParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.status": {

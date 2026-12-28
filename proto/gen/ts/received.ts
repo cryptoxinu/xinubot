@@ -117,6 +117,8 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DeskJobId = string;
+
 export type FindId = string;
 
 export type RoomId = string;
@@ -7978,6 +7980,7 @@ export interface VmStartParams {
   attempt: number;
   size: VmSize;
   proxy: VmProxy;
+  copyFirst?: boolean;
 }
 
 export interface VmStopParams {
@@ -8080,6 +8083,97 @@ export interface VmFileWhole {
 export interface VmFilePutParams {
   attempt: number;
   name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** Work goes on in the guest. When the channel of the daemon ends, the guest stays for so long, without a way out, and is shut down after that. 0: it ends with the channel, as before. A Stop and the end of Xinu Host wait for nothing. */
+export interface VmHoldParams {
+  attempt: number;
+  seconds: number;
+}
+
+/** Before each job. jobs: those that may still run; every other one is ended. projects: those that are still known; the folder of every other one is removed. */
+export interface VmWorkBeginParams {
+  attempt: number;
+  jobs: DeskJobId[];
+  projects: VmWorkFolder[];
+}
+
+/** What the helper of the account for work has tried out before it lets anything run. closed: neither the account of the desktop nor the way out of the guest can be reached from a job. Without it nothing is started. jobs: those of the named ones that it knows. */
+export interface VmWorkReady {
+  closed: boolean;
+  jobs: DeskJobId[];
+}
+
+/** The name of the folder of one project below ~/projects of the account for work. Our own id, so no word of a bot names a place. */
+export type VmWorkFolder = string;
+
+/** Starts a program in the account for work, inside the sandbox of that project. argv: the program and its arguments, as they are. way: the credential with which it reaches the hosts that the owner's word was for; absent, it has no network. talks: it reads what vm.job_say brings; else its input is empty. seconds, diskBytes: what it may take. The same job once more starts nothing. */
+export interface VmJobStartParams {
+  attempt: number;
+  job: DeskJobId;
+  project: VmWorkFolder;
+  argv: string[];
+  way?: VmProxy;
+  talks?: boolean;
+  agent?: "codex" | "unknown";
+  seconds: number;
+  diskBytes: number;
+}
+
+export interface VmJobParams {
+  attempt: number;
+  job: DeskJobId;
+}
+
+/** from: the first byte of its output that is asked for. most: 0 asks only how it stands. */
+export interface VmJobLookParams {
+  attempt: number;
+  job: DeskJobId;
+  from: number;
+  most: number;
+}
+
+/** How a job stands, as the guest says it. gone: nobody there knows it. endedBy: exit, it ended by itself; the others name the limit, or who ended it. left: names of programs that it had left running and that were ended with it. bytes: all that it has written so far. data: a piece of that in base64. */
+export interface VmJobSeen {
+  state: "running" | "over" | "gone" | "unknown";
+  endedBy?: "exit" | "signal" | "time" | "memory" | "processes" | "disk" | "output" | "stopped" | "unknown";
+  exitCode?: number;
+  left?: string[];
+  bytes: number;
+  data?: string;
+}
+
+/** data: bytes for its input, in base64. last: nothing comes after them. */
+export interface VmJobSayParams {
+  attempt: number;
+  job: DeskJobId;
+  data: string;
+  last?: boolean;
+}
+
+export interface VmWorkListParams {
+  attempt: number;
+  project: VmWorkFolder;
+}
+
+/** One plain file out of the folder out of a project. hand and most: as for vm.file_get. */
+export interface VmWorkGetParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  hand: string;
+  most: number;
+}
+
+/** One file into the folder in of a project, in the place of what had that name. program: it is the program of a vendor instead, which goes where every project may start it and none may change it. hand, bytes and sha256: as for vm.file_put. */
+export interface VmWorkPutParams {
+  attempt: number;
+  project: VmWorkFolder;
+  name: string;
+  program?: boolean;
   hand: string;
   bytes: number;
   sha256: Sha256;
@@ -8348,6 +8442,7 @@ export interface ReceivedTypes {
   "ExportState": ExportState;
   "DocEditId": DocEditId;
   "FileJobId": FileJobId;
+  "DeskJobId": DeskJobId;
   "FindId": FindId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
@@ -9542,6 +9637,18 @@ export interface ReceivedTypes {
   "VmFileGetParams": VmFileGetParams;
   "VmFileWhole": VmFileWhole;
   "VmFilePutParams": VmFilePutParams;
+  "VmHoldParams": VmHoldParams;
+  "VmWorkBeginParams": VmWorkBeginParams;
+  "VmWorkReady": VmWorkReady;
+  "VmWorkFolder": VmWorkFolder;
+  "VmJobStartParams": VmJobStartParams;
+  "VmJobParams": VmJobParams;
+  "VmJobLookParams": VmJobLookParams;
+  "VmJobSeen": VmJobSeen;
+  "VmJobSayParams": VmJobSayParams;
+  "VmWorkListParams": VmWorkListParams;
+  "VmWorkGetParams": VmWorkGetParams;
+  "VmWorkPutParams": VmWorkPutParams;
   "MacFrame": MacFrame;
   "MacFrameAnswer": MacFrameAnswer;
   "MacLookParams": MacLookParams;
