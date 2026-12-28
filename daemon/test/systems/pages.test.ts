@@ -334,16 +334,13 @@ test('page.private: a log that a private talk has changed is drawn in that talk 
   await y.kept(2);
   assert.ok(runsOf(await app.view('log')).some(([, km]) => km === 9));
 
-  // What was shown to both stays as it was, and nothing new comes into it.
-  const theirs = await asOther();
-  assert.match(textOf(theirs, 'sys_top'), /not there any more/);
-  assert.ok(!hasBlock(theirs, 'send'));
-  assert.deepEqual(runsOf(theirs), [['r1', 7]]);
+  // For the other one it is not there any more: not what both have seen, and nothing new.
+  assert.match(await refused(asOther()), /not_found/);
   const places = (await other.call('GET', '/views'))['views'] as unknown as KeptView[];
   assert.deepEqual(places, [], 'and it has its place beside the bot no more');
   const at = '/systems/primary/running-log/pages/log';
   assert.match(await refused(other.call('GET', at)), /not_found/);
-  const act = { rev: theirs.rev, action: 'add', values: { km: 1 } };
+  const act = { rev: was.rev, action: 'add', values: { km: 1 } };
   assert.match(
     await refused(other.change('POST', `/views/${was.id}/act`, act)),
     /not_found|invalid_argument/,
