@@ -124,7 +124,9 @@ export class PageViews {
     const all = viewsOf(r, s).filter((x) => seen?.thread(x.threadId) !== false);
     return pages.map(({ name, title, step }) => {
       const own = all.filter((x) => x.page === name);
-      const view = own.find((x) => x.removedAt === null) ?? own.find((x) => x.isKept);
+      // The one beside the bot goes before the newer card of a draft: the page stays the same screen.
+      const stands = own.filter((x) => x.removedAt === null);
+      const view = stands.find((x) => x.isKept) ?? stands[0] ?? own.find((x) => x.isKept);
       const row = findPage(r, s, s.digest, name);
       return {
         ...{ name, title, step },
