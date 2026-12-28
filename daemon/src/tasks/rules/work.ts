@@ -1,8 +1,8 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { sentByEngine } from '../../engine/registry.ts';
-import { type Reader, atReset, findRun, readRun } from '../../engine/rows.ts';
-import { type Action, type Run, endedUnseen, openEnd } from '../../engine/types.ts';
+import { type Reader, readRun } from '../../engine/rows.ts';
+import { type Action, endedUnseen, openEnd } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
@@ -14,72 +14,14 @@ import type { Act, TaskJson } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
 import { isUnreadable, taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
+import { rowsAtWork } from './at-work.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
 import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
 import { standing } from './so-far.ts';
 
-/** So long after a task the messages of its chat may still be about what it found. */
-const LATER_MS = 24 * 60 * 60_000;
-
 interface AtWork extends HeldTask {
   row: TaskRun;
-}
-
-/** The runs from this one up to the one that a message began. */
-function familyOf(r: Reader, runId: string): Run[] {
-  const all = [readRun(r, runId)];
-  for (let up = all[0]?.parentId; up !== undefined;) {
-    const above = findRun(r, up);
-    if (above === null) break;
-    all.push(above);
-    up = above.parentId;
-  }
-  return all;
-}
-
-/**
- * The talk of a task that another bot has handed on is about that work alone. What the owner says there ("go on") begins a
- * run with nothing above it, and the work is the same: the rules of the one that gave it hold until it is over.
- */
-function handedTo(r: Reader, threadId: string, now: number): { by: string; isOver: boolean } | null {
-  const row = r
-    .prepare(
-      `SELECT x.parent_id, x.created_at AS at,
-         EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = ?1 AND k.root_run_id IS NOT NULL
-           AND k.state IN ('open', 'claimed')) AS is_open
-       FROM runs x WHERE x.thread_id = ?1 AND x.link = 'handoff' AND x.parent_id IS NOT NULL
-       ORDER BY x.rowid DESC LIMIT 1`,
-    )
-    .get([threadId]);
-  if (typeof row?.['parent_id'] !== 'string') return null;
-  const isOver = row['is_open'] !== 1;
-  return isOver && Number(row['at']) <= now - LATER_MS ? null : { by: row['parent_id'], isOver };
-}
-
-/** The task runs whose rules hold for a run: its own, those of the runs above it, else what the chat did right before. */
-function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLater: boolean }[] {
-  const family = familyOf(r, runId);
-  const own = family.flatMap((run) => taskRunsOf(r, run.id));
-  const top = family.at(-1);
-  const handed = top?.source === 'owner' ? handedTo(r, top.threadId, now) : null;
-  const given = handed === null ? [] : familyOf(r, handed.by).flatMap((run) => taskRunsOf(r, run.id));
-  const held = [...own, ...(handed?.isOver === false ? given : [])];
-  if (held.length > 0) return held.map((row) => ({ row, isLater: false }));
-  if (given.length > 0) return given.map((row) => ({ row, isLater: true }));
-  if (top?.source !== 'owner') return [];
-  // A reset starts anew, as for whatever else a chat has heard.
-  const last = r
-    .prepare(
-      `SELECT t.run_id FROM task_runs t JOIN runs x ON x.id = t.run_id
-       WHERE x.thread_id = ?1 AND x.id <> ?2 AND t.created_at > ?3
-         AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = x.id AND m.n > ${atReset('?1')})
-       ORDER BY t.rowid DESC LIMIT 1`,
-    )
-    .get([top.threadId, top.id, now - LATER_MS]);
-  return last === undefined
-    ? []
-    : taskRunsOf(r, String(last['run_id'])).map((row) => ({ row, isLater: true }));
 }
 
 /** The rule and, where it wants to be asked once for a place, a digest of that place. No id has a dot in it. */
@@ -128,7 +70,7 @@ function noteCame(t: Tx, tasks: readonly AtWork[], p: Proposed, how: WorkCame, a
   }
 }
 /** What the end of an action says of the step that it was for. Undefined: it is not over, or it was taken back. */
-function cameOf(a: Action): WorkCame | undefined {
+export function cameOf(a: Action): WorkCame | undefined {
   switch (a.state) {
     case 'confirmed': {
       // Of one that was done in part nobody knows here whether the step is over.

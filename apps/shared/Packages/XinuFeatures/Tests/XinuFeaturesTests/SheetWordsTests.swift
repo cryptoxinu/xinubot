@@ -99,7 +99,7 @@ import XinuProtocol
     #expect(OwnerWords.title(login(false, alike)) == "Sign in to \(alike)")
     #expect(
       OwnerWords.fields(login(true, plain)).map(\.value) == [
-        "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
+        "accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
       ])
     #expect(OwnerWords.fields(login(false, plain)).last?.value == "No")
   }
@@ -111,7 +111,8 @@ import XinuProtocol
     }
     let new = relay("https://relay.example/")
     #expect(OwnerWords.act(new) == "Use this relay")
-    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    #expect(OwnerWords.fields(new).first?.value == "relay.example")
+    #expect(OwnerWords.technical(new).map(\.value) == ["https://relay.example/"])
     let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
     #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")

@@ -103,6 +103,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'find_picks',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
+  // With what words a model made a picture, and what it cost. The picture lies with its card.
+  'made_pictures',
 ]);
 
 /** Of a table whose rows are deleted in the copy. */

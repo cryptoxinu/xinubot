@@ -356,3 +356,27 @@ test('export.doubt: a value brought back by forgetting is uncertain in both copi
   assert.equal(facts.find((f) => f.id === id)?.unsure, true);
   assert.match(files.get('What I Know.html') ?? '', /the green gate[^]*Not settled/);
 });
+
+test('export.contents: a picture that a model made has the words for it beside its file', async (t) => {
+  const lab = await exportLab(t);
+  const chat = lab.chat('work', 'At the mill');
+  await lab.say(chat, 'Draw the mill.');
+  const made = card(lab, chat, 'file', { blob: 'c'.repeat(64), name: 'The mill.png' });
+  card(lab, chat, 'file', { blob: 'd'.repeat(64), name: 'Plan.png' });
+  insert(lab.store, 'made_pictures', [
+    {
+      ...{ id: lab.newId('mpc'), space: 'work', thread_id: chat, run_id: 'r', root_id: 'r', step_id: 's' },
+      ...{ op: 'make', prompt: 'A mill by a stream', provider: 'openai', model: 'm', state: 'made' },
+      ...{
+        blob: 'c'.repeat(64),
+        card_id: made,
+        labels: JSON.stringify(NO_LABELS),
+        after_n: 0,
+        created_at: 0,
+      },
+    },
+  ]);
+  const all = everythingIn((await lab.export('work')).files);
+  assert.equal(all.split('Made by a model: ').length - 1 >= 1, true, 'the words are not there');
+  assert.match(all, /Made by a model: A mill by a stream/);
+});

@@ -3,12 +3,13 @@ import type { CardRecord, Labels, RunState } from '@xinu/proto';
 import { CHECKED_AT_START, type Checked } from '../audit/chain.ts';
 import { StoredAuditLog } from '../audit/log.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
-import { onMandateLimit, registerSystemJob } from '../engine/registry.ts';
+import { onActionState, onMandateLimit, registerSystemJob } from '../engine/registry.ts';
 import { isActive, readRun } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type EventRow, type Tx, openOf } from '../store/index.ts';
+import { UNREAD_RULES, oweAction } from '../tasks/rules/unread.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
@@ -32,7 +33,7 @@ import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
 import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { registerFacts, setBotNames } from './registries.ts';
+import { isWorkRead, registerFacts, setBotNames, setUnreadWork } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
 import { ownerOutcome } from './owner-outcome.ts';
@@ -86,13 +87,20 @@ export function policyModule(o: {
     name: 'policy',
     core: true,
     requires: ['labels', 'actionStates', 'signals', 'effects'],
+    wants: ['taskRules'],
     wire(h) {
       parts = build(h, o.dir, o.readOrder);
+      const isUnread = (): boolean => !isWorkRead() && h.without().includes('task-rules');
+      setUnreadWork(() => (isUnread() ? UNREAD_RULES : null));
+      onActionState('*', '*', (t, a) => {
+        if (isUnread()) oweAction(t, a, h.clock.now());
+      });
     },
     async reconcile(h) {
       const p = built();
       await p.whenBroken(p.auditLog.verifyLast(CHECKED_AT_START));
       h.store.tx((t) => {
+        h.optional('taskRules')?.payOwed(t);
         for (const run of endedRuns(t)) p.grants.endRun(t, run);
         p.changes.dropOlder(t);
         p.mandates.settleChoices(t);

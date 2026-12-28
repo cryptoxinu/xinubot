@@ -9,7 +9,7 @@ import Testing
 private final class Box: Sendable {
   let notices = Mutex<[String]>([])
   let ours = Mutex(true)
-  let isRecorded = Mutex(true)
+  let unrecorded = Mutex<Unrecorded?>(nil)
   let staysDown = Mutex<String?>(nil)
   let mayNotStart = Mutex<String?>(nil)
 }
@@ -42,7 +42,7 @@ private final class Bench: Sendable {
         },
         askToEnd: { askToEnd(launcher) },
         notify: { code, _ in box.notices.withLock { $0.append(code) } },
-        isRecorded: { box.isRecorded.withLock { $0 } },
+        unrecorded: { box.unrecorded.withLock { $0 } },
         staysDown: { box.staysDown.withLock { $0 } },
         beforeStart: { box.mayNotStart.withLock { $0 } }, run: run, table: launcher.table,
         clock: clock))
@@ -98,6 +98,72 @@ private final class Bench: Sendable {
     await b.supervisor.stop()
     #expect(await b.supervisor.condition == .stopped)
     #expect(b.run.records().all.isEmpty)
+  }
+
+  /// Whoever makes room waits ten minutes at most, however long the disk was full.
+  @Test func onAFullDiskItSaysSoAndIsTriedAgainEveryTenMinutes() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    let failure = DaemonExit.Failure(
+      step: "restore", message: "the disk is full", error: "disk_low")
+    await b.supervisor.start()
+    var count = 0
+    for _ in 1...4 {
+      await fallsFiveTimes(b, before: count, DaemonExit(code: 1, failure: failure))
+      count += 6
+      await until { [count] in launcher.count == count }
+      await b.reaches(.down(Supervisor.fullDisk))
+      await until { clock.waits(600) }
+      clock.advance(600)
+      await until { [count] in launcher.count == count + 1 }
+      #expect(launcher.rescues.withLock { $0.last } == false)
+    }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    await b.supervisor.stop()
+  }
+
+  /// Only a full disk is called one. Everything else has its own words, and its own pauses.
+  @Test(.timeLimit(.minutes(1))) func whyItCouldNotBeWrittenDownIsSaidAsItIs() async throws {
+    let refused = Unrecorded(code: EACCES)
+    #expect(refused.sentence.hasSuffix("This Mac says: Permission denied (13)."))
+    let cases: [(Unrecorded, String, [Double])] = [
+      (Unrecorded(code: ENOSPC), Supervisor.fullDisk, [600, 600]),
+      (refused, refused.sentence, [600, 1200]),
+      (.unseen, Unrecorded.unseen.sentence, [600, 1200]),
+    ]
+    for (why, words, lasts) in cases {
+      let b = try Bench()
+      let clock = b.clock
+      b.box.unrecorded.withLock { $0 = why }
+      await b.supervisor.start()
+      // Twice, as only the second time shows whether the pause has grown.
+      for last in lasts {
+        for pause in [1.0, 2, 4, 8] {
+          await until { clock.waits(pause) }
+          clock.advance(pause)
+        }
+        await b.reaches(.down(words))
+        await until { clock.waits(last) }
+        clock.advance(last)
+      }
+      #expect(b.launcher.count == 0)
+      await b.supervisor.stop()
+    }
+  }
+
+  @Test func theAnswerOfTheSystemIsKept() throws {
+    let b = try Bench()
+    let processes = b.run.folder.appending(path: "processes").path(percentEncoded: false)
+    try b.run.add(.init(pid: 7, startedAt: 1, role: "job", group: true))
+    #expect(chmod(processes, 0o500) == 0)
+    defer { chmod(processes, 0o700) }
+    #expect(throws: Unrecorded(code: EACCES)) {
+      try b.run.add(pid: getpid(), role: "host", group: false, SystemProcesses())
+    }
+    let inside = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+    let full = CocoaError(.fileWriteOutOfSpace, userInfo: [NSUnderlyingErrorKey: inside])
+    #expect(Unrecorded(full).isFull)
+    #expect(!Unrecorded(CocoaError(.fileWriteUnknown)).isFull)
   }
 
   @Test func alsoTheOneThatSaysWhatIsWrongIsStartedAgainWhenItFalls() async throws {
@@ -324,7 +390,7 @@ private final class Bench: Sendable {
   @Test func whatStopCouldNotFindDoesNotRun() async throws {
     // Xinu Host itself is not written down: nothing starts.
     let first = try Bench()
-    first.box.isRecorded.withLock { $0 = false }
+    first.box.unrecorded.withLock { $0 = .unseen }
     await first.supervisor.start()
     await first.reaches(.retrying)
     #expect(first.launcher.count == 0)
