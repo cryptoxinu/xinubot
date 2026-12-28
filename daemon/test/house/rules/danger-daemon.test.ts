@@ -39,6 +39,7 @@ test('daemon.house_danger: the phone accepts a rule and a leak after a long sile
   const house = d.host.port('house');
   d.store.tx((x) => house.confirm(x, 'home'));
   await house.keeper.settle();
+  await d.phone.change('POST', '/house/find', {});
   await until('both devices are known', () => now(d).parts.length === 2);
 
   const thread = await d.thread();
