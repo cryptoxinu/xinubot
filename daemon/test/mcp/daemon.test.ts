@@ -105,7 +105,7 @@ test('mcp.daemon_ordered: what the owner says word for word goes by "Always", an
   // The id has the name in the configuration and the word of the owner.
   const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
   const made = [find('make a task'), make, says('It is made.')];
-  const turns = [...made, ...made, ...made];
+  const turns = [...made, ...made, find('make a task'), make];
   const questions: string[] = [];
   // It says yes to whatever it is asked about an order.
   const d = await wholeDaemon(
