@@ -189,6 +189,7 @@ async function answer(
   assert.equal(await d.ask(thread, 'Flight search, please.'), 'needs_owner', tail(d));
   const card = d.question(thread);
   assert.ok(card !== null);
+  if (type === 'choice') assert.match(card.prompt, /Hertz or Sixt/);
   if (remembered === true) assert.match(card.prompt, /hotel budget \(is it 150 euros\?\)/);
   if (typeof remembered === 'string') assert.ok(!card.prompt.includes(`${remembered} budget`));
   const [run] = d.rows('SELECT run_id FROM cards WHERE id = ?', card.id);
@@ -268,11 +269,46 @@ for (const choice of [
   'Not for Hertz and Sixt',
   'Not for “Hertz”, or for Sixt',
   'Neither Hertz, nor Sixt',
+  'Neither Hertz\nnor Sixt',
+  'Not for “Hertz”,\nor for Sixt',
 ]) {
   test(`tasks.boundaries: "${choice}" stays open beside a labelled amount`, async (t) => {
     const plan = await answer(t, 'company', 'choice', `${choice}. Hotel budget: 180 EUR.`, undefined, false);
     assert.deepEqual(plan.inputs, [{ name: 'hotel budget', value: '180 EUR', from: 'answer' }]);
     assert.deepEqual(plan.missing, ['company']);
+    assert.deepEqual(plan.result().task['leftOpen'], ['company']);
+    assert.deepEqual(plan.requests, []);
+  });
+}
+
+test('tasks.boundaries: a continued refusal leaves just the labelled amount for the writer', async (t) => {
+  const words = 'Neither Hertz\nnor Sixt. Hotel budget: now 180 EUR instead of 220 EUR.';
+  const plan = await answer(t, 'company', 'choice', words, '180 EUR', false);
+  assert.deepEqual(plan.result().task['inputs'], { 'hotel budget': '180 EUR' });
+  assert.deepEqual(plan.missing, ['company']);
+  assert.equal(plan.requests.length, 1);
+  assert.match(plan.requests[0] ?? '', /<names>\nhotel budget\n<\/names>/);
+});
+
+for (const [words, chosen] of [
+  ['Not for Hertz, Sixt please with my usual hotel budget.', true],
+  ['Not for Hertz\nSixt please with my usual hotel budget.', true],
+  ['Neither Hertz\nnor Sixt with my usual hotel budget.', false],
+  ['Not for Hertz or Sixt with my usual hotel budget.', false],
+  ['Hertz or Sixt with my usual hotel budget.', false],
+] as const) {
+  test(`tasks.boundaries: "${words}" with the hotel budget settled`, async (t) => {
+    const plan = await answer(t, 'company', 'choice', words, undefined, 'hotel');
+    const room = { name: 'hotel budget', value: '120 euros', from: 'memory' };
+    const company = { name: 'company', value: 'Sixt', from: 'answer' };
+    assert.deepEqual(plan.inputs, chosen ? [company, room] : [room]);
+    assert.deepEqual(plan.missing, chosen ? [] : ['company']);
+    const { task } = plan.result();
+    assert.deepEqual(task['leftOpen'], plan.missing);
+    assert.deepEqual(task['provenance'], {
+      ...(chosen ? { company: { from: 'answer' } } : {}),
+      'hotel budget': { from: 'memory' },
+    });
     assert.deepEqual(plan.requests, []);
   });
 }
