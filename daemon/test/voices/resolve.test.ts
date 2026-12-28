@@ -202,8 +202,9 @@ test('voice.separation: the work voices and the personal ones differ in all that
 });
 
 test('grant.may_send: only a clean first pass of a voice that knows the owner, with nothing open', () => {
-  const d = (o: { first?: boolean; accepted?: number; flags?: Flag[]; mayHaveGone?: true }) =>
+  const d = (o: { first?: boolean; accepted?: number; flags?: Flag[]; mayHaveGone?: true; channel?: 'x' }) =>
     grantMaySend({
+      channel: o.channel ?? 'mail',
       lint: { firstPass: o.first ?? true } as never,
       context: {
         ...{ accepted: o.accepted ?? 5, flags: o.flags ?? [] },
@@ -211,6 +212,7 @@ test('grant.may_send: only a clean first pass of a voice that knows the owner, w
       },
     });
   assert.equal(d({}), null);
+  assert.equal(d({ channel: 'x' }), 'public', 'everybody reads a post');
   assert.equal(d({ first: false }), 'lint');
   assert.equal(d({ accepted: 4 }), 'exemplars');
   assert.equal(d({ flags: ['other_language'] }), 'language');
