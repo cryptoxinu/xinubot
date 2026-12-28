@@ -234,8 +234,8 @@ test('alone.killed: the daemon is killed in the middle of an order, and the next
       shown += 1;
       return calls({ name: 'send_card', args: { op: 'text', markdown: 'The first half.' } });
     },
-    // It stands still, so what waits for it is never answered.
-    { modelClock: new FakeClock() },
+    // It stands still, so what waits for it is never answered. A daemon of its own process has the time of the machine.
+    { modelClock: new FakeClock(), clockOff: 0 },
   );
   const { d } = x;
   const thread = await d.thread();

@@ -180,13 +180,17 @@ test('alone.asks_killed: the daemon is killed while a question waits, and the an
     why: 'It writes a short piece about the day, and each day is another.',
     trigger: { kind: 'cron', expr: '0 21 * * *', tz: 'owner' },
   };
-  const x = await alone(t, (seen) =>
-    seen.blocks.some((b) => b.type === 'tool_result')
-      ? says('It comes every evening.')
-      : calls({
-          name: 'tool_call',
-          args: { op: 'call', name: 'schedule', operation: 'create', args: { automation: routine } },
-        }),
+  const x = await alone(
+    t,
+    (seen) =>
+      seen.blocks.some((b) => b.type === 'tool_result')
+        ? says('It comes every evening.')
+        : calls({
+            name: 'tool_call',
+            args: { op: 'call', name: 'schedule', operation: 'create', args: { automation: routine } },
+          }),
+    // A daemon of its own process has the time of the machine.
+    { clockOff: 0 },
   );
   const { d } = x;
   const thread = await d.thread();
