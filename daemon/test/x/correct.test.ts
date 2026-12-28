@@ -111,44 +111,48 @@ const openCard = (x: XDesk): ApprovalCard & { text: string } =>
     String(x.d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'")[0]?.['body']),
   ) as ApprovalCard & { text: string };
 
-test('x.delete_own: within the hour and after a yes a post from here is taken back, for up to a cent; after it, or by hand, not', async (t) => {
+test('x.delete_own: any post of the owner is deleted after one yes, an old one and one by hand too, and nobody else’s', async (t) => {
   const x = await xDesk(t);
+  const deletes = (): number => x.x.writes().filter((r) => r.method === 'DELETE').length;
+  const deletesIt = async (postId: string, ...shows: string[]): Promise<string> => {
+    const asked = await takesBack(x, postId);
+    assert.equal(asked.state, 'needs_owner', asked.heard);
+    const card = JSON.stringify(openCard(x));
+    for (const words of [...shows, 'Others may have seen it']) assert.ok(card.includes(words), words);
+    const before = deletes();
+    assert.equal(await x.d.settled(await x.d.approve(), 'needs_owner'), 'succeeded');
+    assert.equal(deletes(), before + 1);
+    return card;
+  };
   await x.post(OLD);
   const [post] = x.x.standing(x.me);
+  const byHand = x.x.add({ by: x.me, text: 'By hand.' });
+  x.d.later(180 * MINUTE);
   const id = post?.id ?? '';
-  x.d.later(59 * MINUTE);
-  const asked = await takesBack(x, id);
-  assert.equal(asked.state, 'needs_owner', asked.heard);
-  const card = JSON.stringify(openCard(x));
-  for (const words of [OLD, 'Others may have seen it', 'up to 1 cent'])
-    assert.ok(card.includes(words), words);
-  assert.equal(x.x.writes().filter((r) => r.method === 'DELETE').length, 0);
   const booked = x.booked().length;
-  assert.equal(await x.d.settled(await x.d.approve(), 'needs_owner'), 'succeeded');
-  assert.deepEqual(standing(x), []);
-  assert.deepEqual(x.booked().slice(booked).at(-1)?.units, { x_delete: 1 });
+  await deletesIt(id, OLD, 'up to 1 cent');
+  assert.deepEqual(standing(x), ['By hand.']);
+  // It is read once for the card, and both are paid for.
+  assert.deepEqual(
+    x
+      .booked()
+      .slice(booked)
+      .map((b) => b.units),
+    [{ x_read: 1 }, { x_delete: 1 }],
+  );
   assert.ok((x.booked().at(-1)?.micro ?? 0) <= 10_000);
   assert.match((await takesBack(x, id)).heard, /was taken back already/);
 
-  // The price is accepted by now, so the next card does not say it again.
-  await x.post(NEW);
-  // Full access leaves that question as it is.
+  // Full access leaves that question as it is. The card has the words that stand there by now, and no price again.
   await turnOn(x.d);
-  const [second] = x.x.standing(x.me);
-  assert.equal((await takesBack(x, second?.id ?? '')).state, 'needs_owner');
-  assert.doesNotMatch(JSON.stringify(openCard(x)), /up to 1 cent/);
-  // The hour ends while the card waits.
-  x.d.later(61 * MINUTE);
-  const [waits] = x.d.rows("SELECT run_id FROM cards WHERE kind = 'approval' AND state = 'open'");
-  await x.d.approve().catch(() => undefined);
-  await x.d.settled(String(waits?.['run_id']), 'needs_owner');
-  assert.deepEqual(standing(x), [NEW]);
-  assert.match((await takesBack(x, second?.id ?? '')).heard, /within an hour/);
+  x.x.edit(byHand.id, 'By hand, and better.');
+  assert.doesNotMatch(await deletesIt(byHand.id, 'By hand, and better.'), /up to 1 cent/);
+  assert.deepEqual(standing(x), []);
 
-  const byHand = x.x.add({ by: x.me, text: 'By hand.' });
-  assert.match((await takesBack(x, byHand.id)).heard, /went out from here/);
-  assert.equal(x.x.writes().filter((r) => r.method === 'DELETE').length, 1);
-  assert.equal(postings(x.x), 2);
+  const theirs = x.x.add({ by: x.other, text: 'Not yours.', names: [x.me.id] });
+  assert.match((await takesBack(x, theirs.id)).heard, /Somebody else wrote this post/);
+  assert.match((await takesBack(x, '4242')).heard, /no such post on X/);
+  assert.deepEqual([deletes(), postings(x.x)], [2, 1]);
 });
 
 for (const when of ['before signing', 'after five minutes', 'after signing'] as const)

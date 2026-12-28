@@ -10,7 +10,6 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type Drafts, replyIntent } from '../../voices/drafts.ts';
-import { ownerWords } from '../../voices/relations.ts';
 import type { DraftContext, Excerpt, LintReport } from '../../voices/types.ts';
 import { facts } from '../files/parts.ts';
 import { argsText } from '../schema.ts';
@@ -55,22 +54,13 @@ function accountFor(r: Reader, id: string | undefined, space: string): Account |
   return one ?? null;
 }
 
-/**
- * Whether the owner's own words name just this one. A text from outside can ask for a card as well, and what only such a
- * text has named is shown to the owner before there is one.
- */
 export function handOffFacts(p: HandOffParts, a: HandOffArgs, ctx: ToolContext): ActionFacts {
-  const { account, said } = p.store().readTx((r) => ({
-    account: accountFor(r, a.account, ctx.space),
-    said: ownerWords(r, ctx.runId).toLowerCase(),
-  }));
-  const names = [a.postId ?? '', a.handle?.replace(/^@/, '') ?? ''].filter((x) => x !== '');
-  const isNamed = names.length > 0 && names.every((n) => said.split(/[^a-z0-9_]+/).includes(n.toLowerCase()));
+  const account = p.store().readTx((r) => accountFor(r, a.account, ctx.space));
   return {
     ...{ subject: null, risks: [], account: account?.id ?? null, machine: 'host' },
     target: {
       ...(account === null ? { x: ctx.space } : { account: account.id }),
-      ...{ what: a.what, isNamed },
+      what: a.what,
       ...(a.postId === undefined ? {} : { postId: a.postId }),
       ...(a.handle === undefined ? {} : { handle: a.handle }),
     },

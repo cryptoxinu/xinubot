@@ -10,7 +10,7 @@ const description = 'Two roses beside the garden gate.';
 const text = 'A spring morning.';
 const labels = { spaces: ['personal'], private: true, privateSources: ['files'], untrusted: false };
 
-async function picture(t: Parameters<typeof xDaemon>[0], origin: 'agent' | 'owner') {
+async function picture(t: Parameters<typeof xDaemon>[0], origin: 'agent' | 'owner' | 'untrusted') {
   let file: JsonObject = {};
   let asked = false;
   const x = await xDaemon(t, (seen) => {
@@ -78,4 +78,12 @@ test('x.picture: origin and description are shown, signed and sent, with each pr
     x.booked().map((b) => b.micro),
     [40_000, 50_000, 15_000],
   );
+});
+
+test('x.picture: one that somebody sent the owner goes along too, and is not called made with AI', async (t) => {
+  const { x, card, send } = await picture(t, 'untrusted');
+  assert.doesNotMatch(card.x?.says.join(' ') ?? '', /made with AI/i);
+  await send();
+  const [post] = x.x.standing();
+  assert.deepEqual([post?.text, post?.media.length, post?.madeWithAi], [text, 1, false]);
 });

@@ -131,7 +131,7 @@ export class XDrafting implements ThreadSource, TargetBuilder {
 
   /**
    * A post of its own is written to nobody, so nobody waits for it. Of an answer, `excerpt` has read the post that it is
-   * for. X is asked for no more: it takes money for each post, and all that goes there is signed by the owner anyway.
+   * for. X is asked for no more: it takes money for each post.
    */
   waiting(): Promise<Waiting[]> {
     return Promise.resolve([]);

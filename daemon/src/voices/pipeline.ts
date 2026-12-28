@@ -378,13 +378,10 @@ export class Pipeline {
         );
       const file = { name: f.name, sha256: f.sha256, size: Number(kept['size']) };
       if (a.channel !== 'x') return file;
-      const origin = kept['origin'];
-      if (origin !== 'agent' && origin !== 'owner')
-        throw new XinuError('unsupported', 'use a picture you gave or a bot made here');
       const description = f.description?.trim();
       if (!description || description.length > 1000)
         throw new XinuError('invalid_argument', 'give each X picture a short description');
-      return { ...file, xPicture: { description, madeWithAi: origin === 'agent' } };
+      return { ...file, xPicture: { description, madeWithAi: kept['origin'] === 'agent' } };
     });
   }
 

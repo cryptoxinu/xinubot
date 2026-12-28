@@ -6,11 +6,9 @@ import { mountTransient, onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerHandoff } from '../../outbound/handoff.ts';
 import { registerSender } from '../../outbound/senders.ts';
-import { registerAudience, registerFacts, registerFloor, signature } from '../../policy/index.ts';
+import { registerAudience, registerFacts, registerSubjectRule } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
-import { HAND_OFF } from '../../tools/x/hand-off.ts';
 import { X_TOOL, xTool } from '../../tools/x/index.ts';
-import { DELETE_OWN } from '../../tools/x/take-back.ts';
 import {
   registerCardPart,
   registerSampleSource,
@@ -21,7 +19,7 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { Http } from '../../web/http.ts';
 import { masker } from '../shared/mask.ts';
 import { XApi } from './api.ts';
-import { pressesOnX, xPressGate } from './browser.ts';
+import { xPressGate } from './browser.ts';
 import { xCardPart } from './card.ts';
 import { Claims } from './claims.ts';
 import { xDescriptor, xGuide } from './descriptor.ts';
@@ -113,10 +111,9 @@ export function xModule(o: {
       registerAudience('draft_message', 'send', (target) =>
         target['channel'] === X ? { recipients: [], group: false, public: true } : null,
       );
-      // The owner sees each post, whatever the mode, a permission or full access says, and also one that the browser makes.
-      registerFloor('draft_message', 'send', X, () => [signature('public_post')]);
-      registerFloor('browser', 'act', null, ({ target }) =>
-        pressesOnX(target) ? [signature('public_post')] : [],
+      // A post names nobody, so what the owner can allow beforehand is the account that it goes out from.
+      registerSubjectRule('draft_message', 'send', X, ({ account }) =>
+        account === null ? [] : [{ kind: 'account', account }],
       );
       onActionState('draft_message', 'send', (t, a, from) => {
         if (
@@ -151,10 +148,6 @@ export function xModule(o: {
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(X_TOOL, '*', []);
-      registerFloor(X_TOOL, DELETE_OWN, null, () => [signature('takes_post_back')]);
-      registerFloor(X_TOOL, HAND_OFF, null, ({ labels, target }) =>
-        labels?.untrusted === true && target['isNamed'] !== true ? [signature('not_named')] : [],
-      );
       registerAccountTool(X, X_TOOL);
 
       mountTransient(

@@ -32,10 +32,6 @@ export const FLOOR_CONDITIONS = {
   'floor.answers_invitation': 'This answers an invitation in your name.',
   'floor.leaves_list':
     'This asks a mailing list to take you off, and tells it that somebody reads this mailbox.',
-  'floor.public_post': 'Everybody can read what is posted on X, so you are asked each time.',
-  'floor.takes_post_back': 'This takes a post of yours back, and others may have seen it.',
-  'floor.not_named':
-    'Something that was read has named this, and you have not. This makes a card with which you could do it on X.',
   'floor.whole_series': 'This makes, changes or deletes a whole series.',
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',

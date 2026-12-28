@@ -284,8 +284,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'mail.leave_list': 'Asking a mailing list to take you off',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
-  x_post: 'Posting on X. You see each post first, also with everything public set to "send"',
-  'x.delete_own': 'Taking back a post on X',
+  'x.delete_own': 'Deleting a post of yours on X',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };

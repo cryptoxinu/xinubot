@@ -182,7 +182,6 @@ export const noneSends = (): string =>
   sendIfAllowed() === null
     ? `${NOT_BY_ACCESS}: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. ${STAYS_SO}`
     : `${NOT_BY_ACCESS}. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. ${STAYS_SO}`;
-const POSTS_ASK = 'A post on X is not among this: you see each one first.';
 const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
@@ -223,7 +222,6 @@ export function accessText(
     return value === 'send'
       ? [
           `${PEOPLE[kind]}: send without showing you first.`,
-          ...(kind === 'public' ? [POSTS_ASK] : []),
           ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [noneSends()]), COUNTS_LATER]),
         ]
       : [`${PEOPLE[kind]}: show me first.`];

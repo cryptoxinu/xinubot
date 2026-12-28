@@ -231,8 +231,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
-  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`, `x_post` in
-  // `test/x/asks.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`, `x.delete_own` in `test/x/correct.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   // `system.full_access` in `test/systems/daemon.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
@@ -245,7 +244,6 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'browser.act',
     'calendar.respond',
     'mail.leave_list',
-    'x_post',
     'x.delete_own',
     ...planning,
   ];

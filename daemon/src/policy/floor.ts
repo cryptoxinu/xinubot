@@ -62,7 +62,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
   let copies: Copy[] = [];
   if (c.sends && c.keys !== null) {
     const strangers = c.recipients.some((p) => isFirstContact(t, p.account, p.handle, a.repliedTo ?? []));
-    // A post on X names nobody, and its own rule asks each time.
+    // A post on X names nobody who could be new.
     if (strangers || (c.recipients.length === 0 && c.send?.channel !== 'x')) add('first_contact');
     const id = {
       ...{ ...c.keys, bare: a.bare ?? null, intentId: a.intentId ?? '' },
