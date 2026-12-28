@@ -106,7 +106,7 @@ struct XLookContent: View {
       if let problem = model.problem { Banner(Text(verbatim: problem)) }
       if let seen = model.seen {
         if seen.looked {
-          Text("You have looked already. Xinu Bot posts again.").font(Letters.second)
+          Text("You’ve already reviewed this account.").font(Letters.second)
         } else {
           look(seen)
         }
@@ -147,10 +147,10 @@ struct XLookContent: View {
         Text("\(model.there.count) of \(seen.drafts.count) marked as posted")
           .font(Letters.second).foregroundStyle(Tint.text2)
       }
-      Text("This button resumes posting. It doesn’t publish a draft.")
-        .font(Letters.second).fixedSize(horizontal: false, vertical: true)
     }
-    Pill("Confirm and resume posting", size: .large, id: "x_look.right") {
+    Text("This lifts the restore pause for this account only. It doesn’t publish a draft.")
+      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+    Pill("Confirm review", size: .large, id: "x_look.right") {
       Task { await model.areRight() }
     }
     .disabled(model.isBusy || !model.stage.host.link.isLive)

@@ -679,7 +679,8 @@ import XinuSync
       #expect(!first.contains("Drafts to check"))
       try looking(host, true)
       await model.areRight()
-      #expect(host.sentNow.last?.body["right"] == .object(["epoch": .integer(2), "there": .array([])]))
+      let right: JSONValue = .object(["epoch": .integer(2), "there": .array([])])
+      #expect(host.sentNow.last?.body["right"] == right)
       #expect(heard().contains("You’ve already reviewed this account."))
     }
   #endif
