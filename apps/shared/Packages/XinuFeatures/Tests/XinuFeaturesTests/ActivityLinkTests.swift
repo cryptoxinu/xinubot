@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+import XinuCards
+import XinuDemo
+import XinuProtocol
+
+@testable import XinuFeatures
+@testable import XinuSync
+
+@MainActor @Suite struct ActivityLinkTests {
+  private func tap(_ run: RunId, in thread: ThreadId) throws -> AppLink {
+    let url = try #require(URL(string: "xinubot://thread/\(thread)/run/\(run)"))
+    let link = try #require(AppLink(url))
+    #expect(link.url == url)
+    return link
+  }
+
+  @Test func theAddressNamesOnlyATalkAndARun() throws {
+    let link = try tap("run_1", in: "thr_1")
+    #expect(link != .thread("thr_1"))
+    #expect(link != .card("run_1", in: "thr_1"))
+    for wrong in [
+      "xinubot://thread/thr_1/run", "xinubot://thread/thr_1/run/crd_1",
+      "xinubot://thread/crd_1/run/run_1", "xinubot://thread/thr_1/run/run_1/approve",
+      "xinubot://thread/thr_1/run/run_1?answer=yes", "xinubot://thread/thr_1/run/run_1#deny",
+      "xinubot://thread/thr_1/run/run_%2F", "https://thread/thr_1/run/run_1",
+    ] {
+      #expect(URL(string: wrong).flatMap(AppLink.init) == nil, "\(wrong)")
+    }
+  }
+
+  #if os(macOS)
+    /// Drive the same destination that onOpenURL sets, including a cold roster after unlock.
+    @Test func onlyTheFollowedRunsCardOpensAfterUnlock() async throws {
+      let (demo, _) = try await open()
+      let threads = await demo.daemon.threads.filter { $0.archivedAt == nil }
+      let thread = try #require(threads.first?.id)
+      let other = try #require(threads.dropFirst().first?.id)
+      var samples = Samples()
+      samples.thread = thread
+      let first = await demo.daemon.id("run")
+      let second = await demo.daemon.id("run")
+      let action = await demo.daemon.id("act")
+      var earlier = samples.card(
+        samples.approval(action, expiresIn: 10), id: await demo.daemon.id("crd"))
+      earlier.runId = first
+      var target = samples.card(
+        samples.approval(await demo.daemon.id("act")), id: await demo.daemon.id("crd"))
+      target.runId = second
+      await demo.daemon.add(card: earlier)
+      await demo.daemon.add(card: target)
+      await demo.daemon.run(second, .needsOwner, needs: .approval, in: thread)
+      await demo.client.take(.locked)
+      let desk = Desk()
+      let link = try tap(second, in: thread)
+      demo.client.destination = link
+      let window = Heard(
+        AppView(client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens))
+      defer { withExtendedLifetime(window) {} }
+      #expect(desk.stage == nil && demo.client.destination == link)
+      await demo.client.unlock()
+      try await eventually("the second approval opens over its own talk") {
+        desk.spot == .thread(thread) && desk.panel == CardPanel.route(to: target.id, in: thread)
+      }
+      #expect(desk.stage?.signing == nil && !desk.isSigning)
+      #expect(demo.client.destination == nil)
+
+      func expectTalk(_ run: RunId, in talk: ThreadId) async throws {
+        desk.go(.inbox)
+        demo.client.destination = try tap(run, in: talk)
+        try await eventually("the tap opens only this talk") {
+          demo.client.destination == nil && desk.spot == .thread(talk)
+        }
+        #expect(desk.panel == nil && desk.stage?.signing == nil)
+      }
+
+      try await expectTalk(second, in: other)
+      try await expectTalk(await demo.daemon.id("run"), in: thread)
+      await demo.daemon.update(target.id) { $0.state = .resolved }
+      try await eventually("the first approval still waits alone") {
+        let waiting = desk.roster?.needs.filter { $0.runId == first || $0.runId == second }
+        return waiting?.map(\.id) == [earlier.id]
+      }
+      try await expectTalk(second, in: thread)
+      let expired = samples.approval(action, expiresIn: -1)
+      await demo.daemon.update(earlier.id) { $0.body = expired }
+      try await eventually("the deadline passed before the status changed") {
+        desk.roster?.needs.first { $0.id == earlier.id }?.body == expired
+      }
+      try await expectTalk(first, in: thread)
+      let requests = await demo.daemon.seen
+      #expect(!requests.contains { $0.path.hasSuffix("/decision") || $0.path.hasSuffix("/answer") })
+    }
+  #endif
+}
