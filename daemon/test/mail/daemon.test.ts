@@ -4,9 +4,10 @@ import type { JsonObject } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { json } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon, signIn } from '../support/mail-daemon.ts';
+import { type MailDaemon, mailDaemon, mayConnect, signIn } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -187,7 +188,7 @@ async function gmailLabels(t: TestContext) {
     return d.ask(await d.thread(), 'Change the labels on the offer.');
   };
   const state = () => d.rows('SELECT state, receipt_level FROM actions').map((a) => Object.values(a));
-  return { d, mails, m, box, ask, state };
+  return { d, mails, m, box, ask, state, web: x.web };
 }
 
 const userLabel = (id: number, name?: string): JsonObject => ({
@@ -200,6 +201,9 @@ const old = userLabel(2, 'Old');
 const later = userLabel(3, 'Later');
 
 for (const [reason, at, labels, add, remove] of [
+  ['attached Work changes id before adding New', 2, [userLabel(5, 'Work'), old], ['work', 'New'], []],
+  ['absent Later changes id before adding New', 2, [work, old, userLabel(5, 'Later')], ['New'], ['Later']],
+  ['Work changes id before dispatch', 1, [userLabel(1, 'Other'), old, userLabel(4, 'Work')], ['Work', 'New'], []],
   ['Old takes the id of Work', 2, [userLabel(1, 'Old')], ['New'], ['old']],
   ['Old changes id', 2, [work, userLabel(5, 'Old')], [], ['Old']],
   ['Later takes the id of Work', 2, [userLabel(1, 'Later'), old], ['Later'], []],
@@ -228,6 +232,63 @@ for (const [reason, at, labels, add, remove] of [
     assert.deepEqual(state(), [['failed', null]]);
     assert.deepEqual(m.labels, ['Work', 'Old']);
     assert.deepEqual(box.labels, ['Work', 'Old', 'Later', 'Other']);
+  });
+
+for (const [reason, reply, add] of [
+  ['another name', userLabel(5, 'Else'), ['New']],
+  ['no name', userLabel(5), ['New']],
+  ['a blank id', { name: 'New', id: '  ' }, ['New']],
+  ['an existing id', userLabel(4, 'New'), ['New']],
+  ['a system id', { name: 'New', id: 'INBOX' }, ['New']],
+  ['the first creation again', userLabel(5, 'Next'), ['New', 'Next']],
+] satisfies [string, JsonObject, string[]][])
+  test(`daemon.mail_label: Gmail stops when creation returns ${reason}`, async (t) => {
+    const { mails, ask, state, m } = await gmailLabels(t);
+    mails.before = ({ method, path }) => {
+      if (method === 'POST' && path === '/labels' && mails.writes().length === add.length)
+        mails.refuse(json(reply));
+      return Promise.resolve();
+    };
+    await ask(add, []);
+    assert.deepEqual(mails.writes().map((w) => w.path), add.map(() => '/labels'));
+    assert.deepEqual(state(), [['failed', null]]);
+    assert.deepEqual(m.labels, ['Work', 'Old']);
+  });
+
+for (const change of ['remove', 'add', 'create'] as const)
+  test(`daemon.mail_label: Gmail remembers the requested id across restart for ${change}`, async (t) => {
+    const { d, mails, m, box, ask, state, web } = await gmailLabels(t);
+    const name = change === 'remove' ? 'Old' : change === 'add' ? 'Later' : 'New';
+    mails.before = ({ path }) => {
+      if (path.endsWith('/modify')) mails.refuse({ status: 202, body: '' });
+      if (path === '/labels' && mails.writes().some((w) => w.path.endsWith('/modify'))) d.later(31_000);
+      return Promise.resolve();
+    };
+    const run = change === 'remove' ? await ask([], [name]) : await ask([name], []);
+    assert.equal(run, 'outcome_unknown');
+    assert.deepEqual(state(), [['unconfirmed', null]]);
+    const [row] = d.rows('SELECT id FROM actions');
+    await d.stop();
+    mails.before = () => Promise.resolve();
+    // The fake numbers labels by position. Old's original id stays on the message under a new name.
+    const index = box.labels.indexOf(name);
+    assert.ok(index >= 0);
+    box.labels[index] = 'Renamed';
+    box.labels.push(name);
+    m.labels = change === 'remove' ? ['Work', 'Renamed'] : ['Work', 'Old', name];
+    const next = await wholeDaemon(t, [], {
+      again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), mac: d.mac },
+      web,
+      rules: mayConnect,
+    });
+    assert.equal(await next.host.need('mail'), 'ready');
+    const reconcile = () => next.host.port('effects').reconcile(String(row?.['id']));
+    assert.equal((await reconcile()).state, 'unconfirmed');
+    box.labels.pop();
+    box.labels[index] = name;
+    if (change === 'remove') m.labels = ['Work'];
+    assert.equal((await reconcile()).state, 'confirmed');
+    assert.equal(mails.writes().filter((w) => w.path.endsWith('/modify')).length, 1);
   });
 
 test('daemon.mail_label: Gmail confirms a known no-op without writing', async (t) => {
