@@ -458,27 +458,30 @@ test('slack.defer: only the temporarily refused key waits for confirmation', asy
   }
 });
 
-for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
-  test(`slack.confirm_late: a departure after ${stop} leaves room settings alone`, async (t) => {
-    const { x, w, account, settings } = await reopenedWatch(t);
-    x.there.say('C0TEAM', DANA, 'Question');
-    const keys = await w.look();
-    assert.equal(keys.length, 1);
-    const before = settings();
-    const controller = new AbortController();
-    const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
-    room.members = [DANA];
-    x.there.before = (method) => {
-      if (method !== 'conversations.info') return;
-      if (stop === 'cancel') controller.abort();
-      if (stop === 'pause') x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
-      if (stop === 'sign-in') x.tx((tx) => changeRow(tx, x.clock, account, { binding: 22 }));
-      if (stop === 'switch off') x.may(account, 'starts_work', null);
-    };
-    const check = w.source.confirm?.(w.watch, keys, controller.signal) ?? assert.fail();
-    await assert.rejects(x.soon(check));
-    assert.deepEqual(settings(), before);
-  });
+for (const method of ['conversations.info', 'conversations.replies']) {
+  for (const stop of ['cancel', 'pause', 'sign-in', 'switch off']) {
+    test(`slack.confirm_late: ${method} after ${stop} leaves room settings alone`, async (t) => {
+      const { x, w, account, settings } = await reopenedWatch(t);
+      x.there.say('C0TEAM', DANA, 'Question');
+      const keys = await w.look();
+      assert.equal(keys.length, 1);
+      const before = settings();
+      const controller = new AbortController();
+      const room = x.there.rooms.get('C0TEAM') ?? assert.fail();
+      if (method === 'conversations.info') room.members = [DANA];
+      else x.there.refuse({ error: 'not_in_channel' }, { when: /conversations\.replies/ });
+      x.there.before = (asked) => {
+        if (asked !== method) return;
+        if (stop === 'cancel') controller.abort();
+        if (stop === 'pause') x.tx((tx) => changeRow(tx, x.clock, account, { paused: true }));
+        if (stop === 'sign-in') x.tx((tx) => changeRow(tx, x.clock, account, { binding: 22 }));
+        if (stop === 'switch off') x.may(account, 'starts_work', null);
+      };
+      const check = w.source.confirm?.(w.watch, keys, controller.signal) ?? assert.fail();
+      await assert.rejects(x.soon(check));
+      assert.deepEqual(settings(), before);
+    });
+  }
 }
 
 test('slack.confirm_membership: only an unresolved message waits after the watch advances', async (t) => {

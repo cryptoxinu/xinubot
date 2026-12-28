@@ -439,9 +439,57 @@ test('daemon.slack_folded: only the unresolved mention runs after the other room
   assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'text' AND state = 'open'").length, 1);
 });
 
-test('daemon.slack_confirm_left: a rejoin before inventory requires a new signature', async (t) => {
+for (const delay of ['429', 'deadline']) {
+  test(`daemon.slack_interrupted: a rejoin during a ${delay} retries only the other room`, async (t) => {
+    const { d, there, web, next, account } = await watchingMentions(t);
+    const at = d.host.clock.now() + 5000;
+    const left = there.say('C0PLAN', DANA, '<@U0SAM> Old request', { at });
+    const pending = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: at + 1000 });
+    const rows = () =>
+      d.rows(
+        `SELECT trigger_key, state, unknown_since, run_id, folded_into FROM occurrences
+         WHERE automation = 'watch' ORDER BY trigger_key`,
+      );
+    const checked: string[] = [];
+    web.set('slack.com/api/conversations.info', (_, request) => {
+      const id = new URL(request.path, 'https://slack.com').searchParams.get('channel') ?? '';
+      checked.push(id);
+      if (checked.length === 2)
+        return delay === '429' ? { status: 429, headers: { 'retry-after': '45' } } : { stall: 'start' };
+      // The owner is back before the very next question, even if splitting wakes the scheduler at once.
+      const channel = { id, is_member: checked.length > 1 };
+      return { type: 'application/json', body: JSON.stringify({ ok: true, channel }) };
+    });
+    next.push(call('send_card', { op: 'text', markdown: 'Dana has a question.' }), says('Done.'));
+    await d.waited(MINUTE + 1000);
+    await until('the second room', () => checked.length >= 2);
+    assert.deepEqual(checked.slice(0, 2), ['C0PLAN', 'C0TEAM']);
+    if (delay === 'deadline') await d.waited(31_000);
+    await until('the interrupted check', () =>
+      rows().some((o) => o['unknown_since'] !== null || o['state'] === 'gated_out'),
+    );
+    await d.waited(MINUTE + 1000);
+    await until('the recovered mention', () => rows().some((o) => o['state'] === 'done'));
+    assert.deepEqual(
+      rows().map((o) => [o['trigger_key'], o['state'], o['run_id'] !== null, o['folded_into']]),
+      [
+        [`slack:${account}:C0PLAN:${left.ts}`, 'gated_out', false, null],
+        [`slack:${account}:C0TEAM:${pending.ts}`, 'done', true, null],
+      ],
+    );
+    assert.deepEqual(checked, ['C0PLAN', 'C0TEAM', 'C0TEAM']);
+    assert.deepEqual(
+      there.asked.filter((a) => a.method === 'conversations.replies').map((a) => a.args['ts']),
+      [pending.ts],
+    );
+    assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 1);
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'text' AND state = 'open'").length, 1);
+  });
+}
+
+async function signedRoom(t: TestContext) {
   const x = await watchingMentions(t);
-  const { d, account, there, web } = x;
+  const { d, account } = x;
   await x.sign({ in: 'C0TEAM' }, 'none');
   await x.sign({ in: 'C0TEAM' }, 'write');
   const key = slackConversationKey(account, 'C0TEAM');
@@ -455,6 +503,11 @@ test('daemon.slack_confirm_left: a rejoin before inventory requires a new signat
   };
   assert.equal(typeof rights().opened, 'number');
   assert.equal(rights().signed, 1);
+  return { ...x, rights };
+}
+
+test('daemon.slack_confirm_left: a rejoin before inventory requires a new signature', async (t) => {
+  const { d, account, there, web, rights } = await signedRoom(t);
   there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
   let back = false;
   web.set('slack.com/api/conversations.info', () => ({
@@ -472,6 +525,61 @@ test('daemon.slack_confirm_left: a rejoin before inventory requires a new signat
     { opened: null, signed: 0, access: 'read' },
   );
 });
+
+for (const error of ['not_in_channel', 'message_not_found', 'thread_not_found']) {
+  test(`daemon.slack_reply_access: ${error} after membership`, async (t) => {
+    const { d, account, there, rights } = await signedRoom(t);
+    const before = rights();
+    const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
+    there.refuse({ error }, { when: /^conversations\.replies$/ });
+    await d.waited(MINUTE + 1000);
+    const states = () => d.rows("SELECT state FROM occurrences WHERE automation = 'watch'");
+    await until('the reply check', () => states().some((o) => o['state'] === 'gated_out'));
+    assert.ok(there.asked.some((a) => a.method === 'conversations.replies' && a.args['ts'] === post.ts));
+    const path = `/accounts?choices=${account}&conversation=C0TEAM`;
+    const picked = (await d.phone.call('GET', path)) as unknown as AccountsAnswer;
+    assert.deepEqual(
+      { ...rights(), access: picked.choices?.[0]?.access },
+      error === 'not_in_channel' ? { opened: null, signed: 0, access: 'read' } : { ...before, access: 'write' },
+    );
+  });
+}
+
+for (const [name, bad] of Object.entries({
+  missing: {},
+  malformed: { messages: {} },
+  unreadable: { messages: [null] },
+  unidentified: { messages: [{ text: 'Question' }] },
+})) {
+  test(`daemon.slack_reply_retry: ${name} messages wait and recover once`, async (t) => {
+    const { d, there, web, next, place } = await watchingMentions(t);
+    const post = there.say('C0TEAM', DANA, '<@U0SAM> Question', { at: d.host.clock.now() + 5000 });
+    const asked: string[] = [];
+    web.set('slack.com/api/conversations.replies', (_, request) => {
+      asked.push(new URL(request.path, 'https://slack.com').searchParams.get('ts') ?? '');
+      const page = asked.length === 1 ? bad : { messages: [post] };
+      return { type: 'application/json', body: JSON.stringify({ ok: true, ...page }) };
+    });
+    const rows = () => d.rows("SELECT state, unknown_since, run_id FROM occurrences WHERE automation = 'watch'");
+    await d.waited(MINUTE + 1000);
+    await until('the uncertain reply', () =>
+      rows().some((o) => o['unknown_since'] !== null || o['state'] !== 'due'),
+    );
+    assert.equal(rows()[0]?.['state'], 'due');
+    assert.equal(rows()[0]?.['run_id'], null);
+    assert.equal(place(), post.ts);
+    next.push(call('send_card', { op: 'text', markdown: 'Dana has a question.' }), says('Done.'));
+    await d.waited(MINUTE + 1000);
+    await until('the recovered reply', () => rows()[0]?.['state'] === 'done');
+    const after = there.say('C0TEAM', OWNER, 'Done');
+    await d.waited(MINUTE + 1000);
+    await until('another look', () => place() === after.ts);
+    assert.deepEqual(asked, [post.ts, post.ts]);
+    assert.equal(rows().length, 1);
+    assert.equal(d.rows("SELECT id FROM runs WHERE automation = 'watch'").length, 1);
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'text' AND state = 'open'").length, 1);
+  });
+}
 
 test('daemon.reading_health: three unavailable checks appear in Health until Slack answers again', async (t) => {
   const x = await slackDaemon(t);
