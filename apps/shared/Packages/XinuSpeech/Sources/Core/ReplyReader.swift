@@ -40,10 +40,12 @@ public struct ReplyReader {
     var waiting: [ClientOpId: Date]
     var isLive: Bool
     var at: Date
+    /// The answer that is being written, when it is read as it comes.
+    var running: Running?
 
     public init(
       messages: [MessageRecord], cards: [CardRecord], runs: [ClientOpId: RunId],
-      waiting: [ClientOpId: Date] = [:], isLive: Bool, at: Date
+      waiting: [ClientOpId: Date] = [:], isLive: Bool, at: Date, running: Running? = nil
     ) {
       self.messages = messages
       self.cards = cards
@@ -51,6 +53,25 @@ public struct ReplyReader {
       self.waiting = waiting
       self.isLive = isLive
       self.at = at
+      self.running = running
+    }
+  }
+
+  /// Words that a bot is writing now. Only a live talk is read from them, for there the first word matters most. What is
+  /// never read of a stored text is not read of them either.
+  public struct Running: Sendable, Equatable {
+    /// The run that is at work in the talk, if one is.
+    public let run: RunId?
+    public let messageId: MessageId?
+    public let blocks: [Int: String]
+    /// Grows whenever an answer is taken back and begins anew.
+    public let restarts: Int
+
+    public init(run: RunId?, messageId: MessageId?, blocks: [Int: String], restarts: Int) {
+      self.run = run
+      self.messageId = messageId
+      self.blocks = blocks
+      self.restarts = restarts
     }
   }
 
@@ -62,6 +83,9 @@ public struct ReplyReader {
   private var newest: Millis = 0
   /// How many blocks of a message were read.
   private var blocks: [MessageId: Int] = [:]
+  /// How many words were read of a block, by its message and its place there.
+  private var words: [String: Int] = [:]
+  private var restarts = 0
   private var question: MessageId?
   private var writtenAt: [ClientOpId: Date] = [:]
   /// What is named and not read, as far as this reply has named it.
@@ -100,20 +124,32 @@ public struct ReplyReader {
     look(at: now)
     guard let run = asked.runId ?? asked.clientOpId.flatMap({ now.runs[$0] }) else { return [] }
 
+    if let running = now.running, running.restarts != restarts {
+      (restarts, words) = (running.restarts, [:])
+    }
     var lines: [Line] = []
     let start = now.messages.lastIndex { $0.id == asked.id } ?? 0
     for message in now.messages[start...] where isReply(message, of: run) {
       let done = blocks[message.id, default: 0]
       blocks[message.id] = max(done, message.blocks.count)
-      for case .text(let block) in message.blocks.dropFirst(done) {
-        lines += new(PlainSpeech.sentences(block.text), of: message.id)
+      for (at, block) in message.blocks.enumerated().dropFirst(done) {
+        guard case .text(let block) = block else { continue }
+        lines += new(rest(PlainSpeech.sentences(block.text), message.id, at), of: message.id)
+      }
+    }
+    if let running = now.running, running.run == run, let id = running.messageId {
+      for (at, text) in running.blocks.sorted(by: { $0.key < $1.key })
+      where at >= blocks[id, default: 0] {
+        let settled = PlainSpeech.settled(text, isFirst: words["\(id) \(at)"] == nil)
+        lines += new(rest(PlainSpeech.sentences(settled), id, at), of: id)
       }
     }
     for card in now.cards where card.runId == run && !known.contains(card.id) {
       known.insert(card.id)
       if card.state == .open { lines += new(CardLine.words(card), of: card.id) }
     }
-    return isLate ? [] : lines
+    // In a live talk the owner is still there, however long it took.
+    return isLate && now.running == nil ? [] : lines
   }
 
   /// The clock runs from the moment when the line went away, whether anything changes in the talk or not.
@@ -121,6 +157,26 @@ public struct ReplyReader {
     if !now.isLive { lostAt = lostAt ?? now.at }
     if let lostAt, now.at.timeIntervalSince(lostAt) > Self.longestGap { isLate = true }
     if now.isLive { lostAt = nil }
+  }
+
+  /// Without the words that were read while the block was written. By words and not by sentences: one of them may have
+  /// become longer since.
+  private mutating func rest(_ sentences: [String], _ id: MessageId, _ at: Int) -> [String] {
+    let place = "\(id) \(at)"
+    let known = words[place, default: 0]
+    var (count, new) = (0, [String]())
+    for sentence in sentences {
+      let parts = sentence.split(whereSeparator: \.isWhitespace)
+      let left = parts.dropFirst(max(0, known - count))
+      count += parts.count
+      if left.count == parts.count {
+        new.append(sentence)
+      } else if !left.isEmpty {
+        new.append(left.joined(separator: " "))
+      }
+    }
+    if count > 0 { words[place] = max(known, count) }
+    return new
   }
 
   private mutating func new(_ sentences: [String], of id: String) -> [Line] {

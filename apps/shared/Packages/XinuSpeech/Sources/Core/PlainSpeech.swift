@@ -15,6 +15,57 @@ public enum PlainSpeech {
     return reader.read()
   }
 
+  // MARK: While it is written
+
+  /// The part of an unfinished text whose sentences stay as they are, whatever comes behind it. With `isFirst` a part of a
+  /// long first sentence will do, so that nobody waits for its end.
+  static func settled(_ running: String, isFirst: Bool) -> String {
+    var lines = running.components(separatedBy: "\n")
+    let last = lines.removeLast()
+    // The line after it says whether this one is the head of a table.
+    if let line = lines.last, line.contains("|") {
+      return lines.dropLast().map { $0 + "\n" }.joined()
+    }
+    return lines.map { $0 + "\n" }.joined() + ended(last, isFirst: isFirst && lines.isEmpty)
+  }
+
+  /// What comes after one of these can change what the line is, so from there on the whole line is waited for.
+  private static let undecided: Set<Character> = [
+    "|", "`", "<", "[", "*", "_", "~", "\"", "“", "”", "„", "«", "»", "‹", "「", "『",
+  ]
+  /// Fewer words sound cut off.
+  private static let fewestWords = 8
+
+  private static func ended(_ line: String, isFirst: Bool) -> String {
+    let letters = Array(line)
+    let end = letters.firstIndex(where: undecided.contains) ?? letters.count
+    var (now, cut) = ("", 0)
+    for at in 0..<end {
+      now.append(letters[at])
+      let rest = letters[(at + 1)...]
+      guard endsHere(now, before: rest), rest.contains(where: { !$0.isWhitespace }) else {
+        continue
+      }
+      (now, cut) = ("", at + 1)
+    }
+    if cut == 0, isFirst { cut = pause(in: letters[..<end], of: letters) }
+    return String(letters[..<cut])
+  }
+
+  /// Where a voice breathes. Beside a digit it may stand inside a number.
+  private static func pause(in letters: ArraySlice<Character>, of line: [Character]) -> Int {
+    var words = 1
+    for (at, letter) in letters.enumerated() {
+      if letter.isWhitespace { words += 1 }
+      if letter.isNumber { return 0 }
+      guard ",;:–".contains(letter), words >= fewestWords, at + 2 < line.count,
+        line[at + 1].isWhitespace, !line[at + 2].isNumber
+      else { continue }
+      return at + 1
+    }
+    return 0
+  }
+
   /// Without what nobody sees: it could stand between the digits of a number.
   private static func lines(_ markdown: String) -> [String] {
     let hidden: Set<Unicode.Scalar> = [

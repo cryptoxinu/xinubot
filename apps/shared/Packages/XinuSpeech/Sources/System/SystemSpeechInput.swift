@@ -48,8 +48,14 @@ public actor SystemSpeechInput: SpeechInput {
   private var tentative = ""
   private var hasFailed = false
   private var wish = TalkWish()
+  /// Where the bot speaks while the owner is heard. Without one there is a microphone alone.
+  private let room: SoundRoom?
 
-  public init() {}
+  public init(in room: SoundRoom? = nil) { self.room = room }
+
+  public nonisolated var voice: AsyncStream<Bool> {
+    room?.voices.stream() ?? AsyncStream { $0.finish() }
+  }
 
   public func availability(for locale: Locale) async -> SpeechAvailability {
     guard AVAudioApplication.shared.recordPermission != .denied else { return .microphoneDenied }
@@ -124,7 +130,7 @@ public actor SystemSpeechInput: SpeechInput {
     do {
       try await analyzer.start(inputSequence: inputs)
       // Each wait above was long enough for the owner to let go, or for the app to go away.
-      try listen()
+      if let room { try await room.open(hearing: sound) } else { try listen() }
       guard wish.isWanted, self.analyzer === analyzer else { throw Problem.notWanted }
     } catch {
       if self.analyzer === analyzer { await cancel() }
@@ -215,9 +221,20 @@ public actor SystemSpeechInput: SpeechInput {
     (engine, watching) = (nil, nil)
   }
 
+  /// What the analyser still held back is on its way when this returns.
+  public func settle() async {
+    guard let analyzer else { return }
+    try? await analyzer.finalize(through: nil)
+    for _ in 0..<Self.looks where self.analyzer === analyzer && !tentative.isEmpty {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+  }
+  private static let looks = 30
+
   public func finish() async throws -> String {
     // The microphone goes off before anything is waited for.
     silence()
+    await room?.close()
     sound?.finish()
     guard let analyzer else { throw Problem.notStarted }
     try await feeding?.value
@@ -232,6 +249,7 @@ public actor SystemSpeechInput: SpeechInput {
 
   public func cancel() async {
     silence()
+    await room?.close()
     sound?.finish()
     updates?.finish()
     feeding?.cancel()

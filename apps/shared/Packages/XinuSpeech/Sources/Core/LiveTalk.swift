@@ -1,0 +1,639 @@
+import Foundation
+import Observation
+import XinuProtocol
+
+/// A talk by voice that goes on until the owner ends it: they speak freely, the bot answers aloud, and whoever speaks
+/// silences the bot. What they say goes the way of every spoken message, so its work goes on when this is over.
+@MainActor @Observable
+public final class LiveTalk {
+  public enum State: Sendable, Equatable {
+    case off
+    case opening
+    /// The owner's turn.
+    case listening
+    /// The bot is at work. Whatever the owner says goes to it at once.
+    case thinking
+    case speaking(messageId: String)
+    case held(Hold)
+    case failed(TalkFailure)
+  }
+
+  /// Why nobody listens and nobody speaks for a while.
+  public enum Hold: Sendable, Equatable {
+    case byOwner
+    /// A page lies over the talk. It goes on when that is gone.
+    case covered
+    case inCall
+    /// Another app took the sound.
+    case interrupted
+  }
+
+  public enum Note: Sendable, Equatable {
+    case noConnection
+    /// It could not be sent, and stands in the field.
+    case inField
+    case notStopped
+    case noVoice
+    case fellSilent
+    /// The headphones went away in the middle of an answer.
+    case outLoud
+  }
+
+  /// After so long without a word the owner is done with their sentence.
+  public nonisolated static let pause: Duration = .milliseconds(700)
+  /// So long the last words may take until they are certain.
+  public nonisolated static let longestSettle: Duration = .seconds(4)
+  /// The same while a voice or a noise goes on that brings no word.
+  public nonisolated static let loudPause: Duration = .seconds(2)
+  /// The bot waits so long for a word after it heard a voice. Then it was a cough, or its own echo.
+  public nonisolated static let doubt: Duration = .milliseconds(600)
+  /// After so long without a word of the answer the owner hears that it is on its way, and later that it goes on.
+  public nonisolated static let patience: Duration = .seconds(4)
+  public nonisolated static let longWork: Duration = .seconds(45)
+  /// Nobody said anything for so long, and there is nothing to wait for.
+  public nonisolated static let longestSilence: Duration = .seconds(180)
+  /// A line that is gone for a moment is not worth a word.
+  public nonisolated static let shortGap: Duration = .seconds(3)
+  /// So often a bot that falls silent for nothing does it at the first sound. After that it takes a word.
+  private static let falseAlarms = 2
+
+  public private(set) var state: State = .off
+  public private(set) var note: Note?
+  /// What the owner is saying now. It becomes a message when they pause.
+  public private(set) var said = ""
+  /// From the end of the owner's last sentence to the first word of the answer.
+  public private(set) var firstWord: Duration?
+
+  /// Somebody listens or speaks, or will again.
+  public var isOn: Bool {
+    switch state {
+    case .off, .failed: false
+    default: true
+    }
+  }
+  public var isHearing: Bool {
+    switch state {
+    case .listening, .thinking, .speaking: true
+    default: false
+    }
+  }
+  public var isSpeaking: Bool { if case .speaking = state { true } else { false } }
+  public var canGoOn: Bool { if case .held = state { true } else { false } }
+
+  private let input: any SpeechInput
+  private let output: any SpeechOutput
+  private let audio: any AudioSessionController
+  private let talk: Talk
+  private let settings: TalkSettings
+  private let clock: any Clock<Duration>
+  /// What the app says by itself, with the voice of the bot of this talk.
+  private let lines: LiveLines
+  @ObservationIgnored private weak var sink: (any TurnSink)?
+  @ObservationIgnored private var speaks: (String) -> SpokenText? = { _ in nil }
+
+  /// What belongs to an earlier session finds another number here.
+  @ObservationIgnored private var session = 0
+  @ObservationIgnored private var wish = TalkWish()
+  @ObservationIgnored private var works: [Task<Void, Never>] = []
+  /// Taking microphone and loudspeaker. Whoever gives them back waits for that first.
+  @ObservationIgnored private var opening:
+    Task<AsyncThrowingStream<TranscriptUpdate, any Error>, any Error>?
+  @ObservationIgnored private var closing: Task<Void, Never>?
+
+  @ObservationIgnored private var heard = TranscriptUpdate.nothing
+  /// So many letters of what is certain belong to sentences that are over.
+  @ObservationIgnored private var over = 0
+  @ObservationIgnored private var isVoiceOn = false
+  /// Somebody began to speak while nothing sounded, so it was not the bot.
+  @ObservationIgnored private var hasSpoken = false
+  /// The last words are being made certain, or an echo is being taken away.
+  @ObservationIgnored private var isSettling = false
+  @ObservationIgnored private var settling: Task<Void, Never>?
+  @ObservationIgnored private var pausing: Task<Void, Never>?
+  @ObservationIgnored private var silence: Task<Void, Never>?
+  @ObservationIgnored private var waits: [Task<Void, Never>] = []
+
+  @ObservationIgnored private var waiting: [SpokenText] = []
+  /// What sounds now, and what was said just before it. It is still heard for a moment when it is over.
+  @ObservationIgnored private var spoken: [SpokenText] = []
+  @ObservationIgnored private var speaker: Task<Void, Never>?
+  /// The voice is being stopped. The next sentence waits for it.
+  @ObservationIgnored private var quieting: Task<Void, Never>?
+  @ObservationIgnored private var isPaused = false
+  @ObservationIgnored private var alarms = 0
+  @ObservationIgnored private var doubting: Task<Void, Never>?
+  /// The rest of this answer is not read: the owner spoke over it.
+  @ObservationIgnored private var isCutIn = false
+  @ObservationIgnored private var way: SoundWay = .open
+  /// How long ago the owner said their last word.
+  @ObservationIgnored private var sinceWord: (() -> Duration)?
+  @ObservationIgnored private var isLive = true
+  /// The owner has sent something and has heard nothing of the answer yet.
+  @ObservationIgnored private var isAwaited = false
+  @ObservationIgnored private var breaks = 0
+
+  public init(
+    input: any SpeechInput, output: any SpeechOutput, audio: any AudioSessionController,
+    talk: Talk, settings: TalkSettings, lines: LiveLines = LiveLines(),
+    clock: any Clock<Duration> = ContinuousClock()
+  ) {
+    self.input = input
+    self.output = output
+    self.audio = audio
+    self.talk = talk
+    self.settings = settings
+    self.lines = lines
+    self.clock = clock
+  }
+
+  /// Runs for as long as the app has a talk on screen.
+  public func follow() async { for await event in audio.events { take(event) } }
+
+  // MARK: Beginning and ending
+
+  /// `speaks` gives a sentence of the app the voice of the bot.
+  public func begin(with sink: any TurnSink, speaks: @escaping (String) -> SpokenText?) {
+    guard !isHearing, state != .opening, !audio.isInCall, !audio.isShut else { return }
+    (self.sink, self.speaks, note) = (sink, speaks, nil)
+    open()
+  }
+
+  /// After a hold of any kind.
+  public func goOn() {
+    guard canGoOn, sink != nil, !audio.isInCall, !audio.isShut else { return }
+    note = isLive ? nil : .noConnection
+    open()
+  }
+
+  /// The owner is done. What they were saying is sent, for they ended it themselves.
+  public func end() {
+    guard isOn else {
+      state = .off
+      return
+    }
+    guard isHearing, !said.isEmpty else { return close(.off) }
+    silenceReply()
+    let session = session
+    works.append(
+      Task {
+        await self.settling?.value
+        await self.settle(session, isLast: true)
+        guard session == self.session else { return }
+        self.close(.off)
+      })
+  }
+
+  public func hold(_ why: Hold) {
+    guard isOn else { return }
+    // A page over the talk is no reason to go on by itself after the owner has paused it.
+    if case .held(let before) = state, before != .covered { return }
+    interrupt()
+    close(.held(why))
+  }
+
+  /// The page is gone.
+  public func uncover() { if state == .held(.covered) { goOn() } }
+
+  /// The talk is not on the screen any more, or the device is locked. Nothing begins again by itself.
+  public func leave() {
+    guard isOn else { return }
+    interrupt()
+    close(.off)
+    sink = nil
+  }
+
+  /// What was being said goes into the field, and the owner sends it or not.
+  private func interrupt() {
+    let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty else { return }
+    sink?.write(words)
+    note = .inField
+  }
+
+  private func open() {
+    session += 1
+    let (session, before) = (session, closing)
+    wish = TalkWish()
+    state = .opening
+    (heard, over, said, isSettling) = (.nothing, 0, "", false)
+    (isVoiceOn, hasSpoken, sinceWord) = (false, false, nil)
+    (isCutIn, isPaused, alarms, isAwaited) = (false, false, 0, false)
+    works.append(
+      Task {
+        await before?.value
+        await self.listen(session)
+      })
+  }
+
+  private func listen(_ session: Int) async {
+    // Whatever is missing stands over the field then, and this begins anew with the answer.
+    let isFree = await talk.givesWay { [weak self] in
+      if let self, let sink = self.sink { self.begin(with: sink, speaks: self.speaks) }
+    }
+    guard session == self.session else { return }
+    guard isFree else { return close(.off) }
+    let (locale, wish) = (settings.locale, wish)
+    let opening = Task { [input, audio] in
+      try await audio.beginCall(speaks: true)
+      guard wish.isWanted else { throw CancellationError() }
+      return try await input.start(locale: locale, for: wish)
+    }
+    self.opening = opening
+    do {
+      let updates = try await opening.value
+      guard session == self.session else { return }
+      way = audio.way
+      sink?.begin()
+      works.append(Task { for await isOn in self.input.voice { self.take(voice: isOn, session) } })
+      state = .listening
+      rest()
+      if !isLive {
+        note = .noConnection
+        sayOwn(lines.noConnection)
+      }
+      for try await update in updates { take(update, session) }
+      guard session == self.session, isHearing else { return }
+      again()
+    } catch {
+      guard session == self.session else { return }
+      if isHearing { again() } else { close(.failed(.audioUnavailable)) }
+    }
+  }
+
+  /// The analyser gave up by itself. Once in a while that is worth another try, and what was said is not lost.
+  private func again() {
+    interrupt()
+    breaks += 1
+    guard breaks <= 2 else { return close(.failed(.interrupted)) }
+    let note = note
+    close(.held(.interrupted))
+    open()
+    self.note = note
+  }
+
+  private func close(_ state: State) {
+    let wasOpen = self.state == .opening || isHearing
+    session += 1
+    wish.end()
+    silenceReply()
+    for work in works + waits { work.cancel() }
+    (works, waits) = ([], [])
+    pausing?.cancel()
+    silence?.cancel()
+    (self.state, said, heard, over) = (state, "", .nothing, 0)
+    if state == .off { breaks = 0 }
+    guard wasOpen else { return }
+    closing = Task { [input, output, audio, closing, opening] in
+      await output.stopNow()
+      await input.cancel()
+      if let opening, (try? await opening.value) != nil { await input.cancel() }
+      await closing?.value
+      await audio.endCall()
+    }
+    opening = nil
+  }
+
+  // MARK: Hearing
+
+  private func take(voice isOn: Bool, _ session: Int) {
+    guard session == self.session, isHearing else { return }
+    isVoiceOn = isOn
+    if isOn, isPaused || !isSpeaking { hasSpoken = true }
+    if isOn, isSpeaking, !isPaused, alarms < Self.falseAlarms { doubt() }
+    if !said.isEmpty { waitForPause() }
+  }
+
+  private func take(_ update: TranscriptUpdate, _ session: Int) {
+    guard session == self.session, isHearing, update != heard else { return }
+    let isMore = update.stable != heard.stable
+    heard = update
+    guard !isSettling else { return }
+    let words = unsent
+    guard Self.hasWord(words) else { return }
+    if said.isEmpty, OwnVoice.isOwn(words, of: spoken.map(\.text)) {
+      if isSpeaking { return isPaused ? () : doubt() }
+      if !hasSpoken { return forgetEcho() }
+    }
+    if isSpeaking { cutIn() }
+    says(words)
+    if isMore { sink?.keep(String(update.stable.dropFirst(over))) }
+  }
+
+  /// What was heard since the last sentence that is over.
+  private var unsent: String { String(heard.stable.dropFirst(over)) + heard.tentative }
+
+  /// The full stop of a sentence that is over can come after it.
+  private static func hasWord(_ text: String) -> Bool {
+    text.contains { $0.isLetter || $0.isNumber }
+  }
+
+  private func says(_ words: String) {
+    said = words
+    sinceWord = stamp(clock)
+    waitForPause()
+  }
+
+  /// The sound waits until it is clear whether somebody speaks.
+  private func doubt() {
+    isPaused = true
+    works.append(Task { [output] in await output.hold() })
+    doubting?.cancel()
+    doubting = after(Self.doubt) { live in
+      guard live.isPaused, live.isSpeaking else { return }
+      // Nothing sounds, and somebody speaks on: it is the owner.
+      if live.isVoiceOn {
+        live.cutIn()
+        if Self.hasWord(live.unsent) { live.says(live.unsent) }
+        return
+      }
+      live.isPaused = false
+      live.alarms += 1
+      live.forgetEcho()
+      live.works.append(Task { await live.output.goOn() })
+    }
+  }
+
+  /// Whoever speaks silences the bot, and the rest of that answer stays on the screen.
+  private func cutIn() {
+    silenceReply()
+    isCutIn = true
+    rest()
+  }
+
+  private func forgetEcho() {
+    guard !isSettling, !unsent.isEmpty else { return }
+    let session = session
+    isSettling = true
+    settling = Task {
+      await self.makeCertain()
+      guard session == self.session else { return }
+      (self.isSettling, self.over) = (false, self.heard.stable.count)
+      if Self.hasWord(self.unsent) { self.says(self.unsent) }
+    }
+  }
+
+  /// What was said until now does not change any more, or the analyser took too long over it.
+  private func makeCertain() async {
+    let (ends, end) = AsyncStream<Void>.makeStream()
+    let work = Task { [input] in
+      await input.settle()
+      end.finish()
+    }
+    let limit = after(Self.longestSettle) { _ in end.finish() }
+    for await _ in ends {}
+    work.cancel()
+    limit.cancel()
+    // The last words are on their way here.
+    for _ in 0..<50 where !heard.tentative.isEmpty { await Task.yield() }
+  }
+
+  /// While it is loud around the owner nobody can tell when they pause, but the words end all the same.
+  private func waitForPause() {
+    silence?.cancel()
+    pausing?.cancel()
+    let session = session
+    pausing = after(isVoiceOn ? Self.loudPause : Self.pause) { live in
+      live.settling = Task { await live.settle(session, isLast: false) }
+    }
+  }
+
+  /// The sentence is over: its last words become certain, and it goes.
+  private func settle(_ session: Int, isLast: Bool) async {
+    guard session == self.session, !isSettling, !said.isEmpty else { return }
+    let before = said
+    isSettling = true
+    await makeCertain()
+    guard session == self.session else { return }
+    isSettling = false
+    let isMore = Said.plain(unsent) != Said.plain(before)
+    // They went on meanwhile, and it is one sentence.
+    if !isLast, isMore, isVoiceOn || !heard.tentative.isEmpty { return says(unsent) }
+    let words = unsent.trimmingCharacters(in: .whitespacesAndNewlines)
+    over = heard.stable.count + heard.tentative.count
+    said = ""
+    guard Self.hasWord(words) else { return rest() }
+    await deliver(words)
+  }
+
+  private func deliver(_ words: String) async {
+    guard let sink else { return }
+    let isStop = stopWords.contains(Said.plain(words))
+    if isStop, StopWord.stops(words, sink.work) {
+      silenceReply()
+      (isCutIn, isAwaited) = (true, false)
+      sink.drop()
+      do { try await sink.stop(words) } catch { note = .notStopped }
+      return rest()
+    }
+    // There was nothing to stop but the voice, and that is silent already.
+    if isStop, isCutIn {
+      sink.drop()
+      return rest()
+    }
+    if sink.took(setting: words) {
+      sink.drop()
+      isCutIn = false
+      return rest()
+    }
+    let asked = sinceWord
+    (isCutIn, isAwaited, alarms) = (false, true, 0)
+    rest()
+    guard await sink.send(words) else {
+      sink.write(words)
+      (note, isAwaited) = (.inField, false)
+      return rest()
+    }
+    answered = asked
+    if note != .noConnection { note = nil }
+    waitForAnswer()
+  }
+  /// How long ago the question was asked that is being answered.
+  @ObservationIgnored private var answered: (() -> Duration)?
+
+  /// The way from the last word to the first one of the answer can be long, and silence sounds like a fault.
+  private func waitForAnswer() {
+    for wait in waits { wait.cancel() }
+    waits = [
+      after(Self.patience) { live in
+        if live.isAwaited, live.isLive { live.sayOwn(live.lines.moment) }
+      },
+      after(Self.longWork) { live in
+        if live.isAwaited, live.isLive { live.sayOwn(live.lines.goesOn) }
+      },
+    ]
+  }
+
+  // MARK: Answering
+
+  /// What a bot has said, a sentence each, in its order.
+  public func read(_ sentences: [SpokenText]) {
+    guard isHearing, !isCutIn, !sentences.isEmpty else { return }
+    if isAwaited {
+      isAwaited = false
+      for wait in waits { wait.cancel() }
+      if let answered { firstWord = answered() }
+      answered = nil
+    }
+    waiting += sentences
+    speak()
+  }
+
+  /// The answer was taken back and comes anew.
+  public func takeBack() {
+    guard isHearing, !isCutIn else { return }
+    silenceReply()
+    rest()
+  }
+
+  private func sayOwn(_ words: String) {
+    guard isHearing, said.isEmpty, let line = speaks(words) else { return }
+    waiting.append(line)
+    speak()
+  }
+
+  private func speak() {
+    // Whoever is in the middle of a sentence is let finish.
+    guard speaker == nil, said.isEmpty, !waiting.isEmpty else { return }
+    speaker = Task { [output, quieting] in
+      await quieting?.value
+      while !Task.isCancelled, !self.waiting.isEmpty, self.said.isEmpty {
+        let next = self.waiting.removeFirst()
+        self.spoken = Array((self.spoken + [next]).suffix(3))
+        self.state = .speaking(messageId: next.messageId)
+        self.silence?.cancel()
+        self.hasSpoken = false
+        if let after = self.waiting.first { Task { await output.prepare(after) } }
+        do { try await output.speak(next) } catch {
+          guard !Task.isCancelled else { return }
+          (self.note, self.waiting) = (.noVoice, [])
+        }
+      }
+      guard !Task.isCancelled else { return }
+      self.speaker = nil
+      // Its last words are still on their way through the microphone.
+      self.waits.append(
+        self.after(Self.pause) { live in if live.speaker == nil { live.spoken = [] } })
+      self.rest()
+    }
+  }
+
+  private func silenceReply() {
+    doubting?.cancel()
+    (waiting, spoken, isPaused) = ([], [], false)
+    guard let speaker else { return }
+    speaker.cancel()
+    self.speaker = nil
+    quieting = Task { [output, quieting] in
+      await quieting?.value
+      await output.stopNow()
+    }
+  }
+
+  /// Whose turn it is when nobody speaks.
+  private func rest() {
+    guard isHearing, speaker == nil else { return }
+    if !waiting.isEmpty, said.isEmpty { return speak() }
+    let work = sink?.work ?? .nothing
+    let next: State = isAwaited || work == .atWork ? .thinking : .listening
+    if state != next { state = next }
+    silence?.cancel()
+    guard next == .listening, said.isEmpty else { return }
+    silence = after(Self.longestSilence) { live in
+      live.close(.off)
+      live.note = .fellSilent
+    }
+  }
+
+  /// The run began, asked something or ended. `isOver`: that of the owner's last message has ended.
+  public func look(isOver: Bool) {
+    guard isHearing else { return }
+    if isAwaited, isOver {
+      isAwaited = false
+      for wait in waits { wait.cancel() }
+      if !isCutIn { sayOwn(lines.onScreen) }
+    }
+    if speaker == nil { rest() }
+  }
+
+  // MARK: What happens around
+
+  public func link(isLive: Bool) {
+    guard isLive != self.isLive else { return }
+    self.isLive = isLive
+    guard isOn else { return }
+    if isLive {
+      if note == .noConnection { note = nil }
+      return
+    }
+    works.append(
+      after(Self.shortGap) { live in
+        guard !live.isLive else { return }
+        live.note = .noConnection
+        live.sayOwn(live.lines.noConnection)
+      })
+  }
+
+  private func take(_ event: AudioEvent) {
+    guard isOn else { return }
+    switch event {
+    case .away: if audio.isShut { leave() }
+    case .interrupted: if isHearing || state == .opening { hold(.interrupted) }
+    case .callChanged: if audio.isInCall { hold(.inCall) }
+    case .inputLost:
+      interrupt()
+      close(.failed(.audioUnavailable))
+    case .routeChanged: moved()
+    case .inputChanged: break
+    }
+  }
+
+  /// Other headphones, the car, or the loudspeaker. What was meant for the owner's ears alone is not finished in the room.
+  private func moved() {
+    let before = way
+    way = audio.way
+    guard isHearing, before != .open, way == .open else { return }
+    if isSpeaking || !waiting.isEmpty {
+      cutIn()
+      note = .outLoud
+    }
+  }
+
+  @discardableResult
+  private func after(_ time: Duration, _ act: @escaping @MainActor (LiveTalk) -> Void) -> Task<
+    Void, Never
+  > {
+    let (session, clock) = (session, clock)
+    return Task { [weak self] in
+      guard (try? await clock.sleep(for: time)) != nil, !Task.isCancelled, let self,
+        session == self.session
+      else { return }
+      act(self)
+    }
+  }
+}
+
+/// Sentences that the app says by itself in a live talk.
+public struct LiveLines: Sendable {
+  public let moment: String
+  public let goesOn: String
+  public let noConnection: String
+  /// It ended without a sentence that could be read.
+  public let onScreen: String
+
+  public init(
+    moment: String = "One moment.",
+    goesOn: String = "I am still at it. You can close this, and I go on.",
+    noConnection: String =
+      "There is no connection. What you say is kept, and goes when it is back.",
+    onScreen: String = "There is nothing to read out. Please look at the screen."
+  ) {
+    (self.moment, self.goesOn) = (moment, goesOn)
+    (self.noConnection, self.onScreen) = (noConnection, onScreen)
+  }
+}
+
+/// How long it is since now.
+private func stamp<Time: Clock>(_ clock: Time) -> () -> Duration where Time.Duration == Duration {
+  let from = clock.now
+  return { from.duration(to: clock.now) }
+}

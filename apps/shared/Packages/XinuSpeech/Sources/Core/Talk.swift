@@ -49,6 +49,8 @@ public final class Talk: TalkSession {
   /// Letting go of the microphone. The next turn waits for it.
   @ObservationIgnored private var closing: Task<Void, Never>?
   @ObservationIgnored private var download: Task<Void, Never>?
+  /// What the owner wanted when they were asked for the microphone. Nil: to dictate.
+  @ObservationIgnored private var wanted: (() -> Void)?
 
   @ObservationIgnored private var waiting: [SpokenText] = []
   @ObservationIgnored private var speaker: Task<Void, Never>?
@@ -161,33 +163,52 @@ public final class Talk: TalkSession {
     (note, question) = (nil, downloadGoesOn ? question : nil)
     (heard, isLongPress, isHandsFree) = (.nothing, false, false)
     sink?.begin()
-    state = .preparing
+    (state, wanted) = (.preparing, nil)
     let (turn, wish) = (turn, wish)
     after(Self.tap) { $0.isLongPress = true }
     works.append(Task { await self.prepare(turn, wish) })
   }
 
-  private func prepare(_ turn: Int, _ wish: TalkWish) async {
+  /// Whether somebody can listen here now. If not, it says over the field what is missing, or asks for it.
+  private func isReady(_ turn: Int) async -> Bool {
+    func refuse(_ state: TalkState, asking question: TalkQuestion? = nil) -> Bool {
+      self.refuse(turn, state, asking: question)
+      return false
+    }
     switch microphone.permission {
-    case .denied: return refuse(turn, .failed(.microphoneDenied))
-    case .notAsked: return refuse(turn, .idle, asking: .microphone)
+    case .denied: return refuse(.failed(.microphoneDenied))
+    case .notAsked: return refuse(.idle, asking: .microphone)
     case .granted: break
     }
-    let locale = settings.locale
-    let availability = await input.availability(for: locale)
-    guard turn == self.turn else { return }
+    let availability = await input.availability(for: settings.locale)
+    guard turn == self.turn else { return false }
     switch availability {
     case .ready: break
-    case .needsDownload(let bytes):
-      return refuse(turn, .idle, asking: .download(bytes: bytes))
+    case .needsDownload(let bytes): return refuse(.idle, asking: .download(bytes: bytes))
     case .downloading:
-      return refuse(turn, .idle, asking: downloadGoesOn ? question : .downloading(nil))
-    case .unsupportedLocale: return refuse(turn, .failed(.languageUnsupported))
-    case .unsupportedDevice: return refuse(turn, .failed(.modelMissing))
-    case .microphoneDenied: return refuse(turn, .failed(.microphoneDenied))
+      return refuse(.idle, asking: downloadGoesOn ? question : .downloading(nil))
+    case .unsupportedLocale: return refuse(.failed(.languageUnsupported))
+    case .unsupportedDevice: return refuse(.failed(.modelMissing))
+    case .microphoneDenied: return refuse(.failed(.microphoneDenied))
     }
     await closing?.value
-    guard turn == self.turn else { return }
+    return turn == self.turn
+  }
+
+  /// Gives microphone and loudspeaker to a live talk, once nothing is missing for it. `again` begins it anew when the owner
+  /// has allowed the microphone.
+  func givesWay(again: @escaping () -> Void) async -> Bool {
+    leave()
+    (state, note, question) = (.idle, nil, downloadGoesOn ? question : nil)
+    wanted = again
+    let isFree = await isReady(turn)
+    if isFree { wanted = nil }
+    return isFree
+  }
+
+  private func prepare(_ turn: Int, _ wish: TalkWish) async {
+    let locale = settings.locale
+    guard await isReady(turn) else { return }
     let opening = Task { [input, audio] in
       try await audio.beginListening()
       guard wish.isWanted else { throw CancellationError() }
@@ -394,7 +415,11 @@ public final class Talk: TalkSession {
       return
     }
     // They meant to speak, and need not press again, unless they have gone elsewhere meanwhile.
-    if turn == self.turn, !audio.isAway { toggle() } else { note = .allowed }
+    guard turn == self.turn, !audio.isAway else {
+      note = .allowed
+      return
+    }
+    if let wanted { wanted() } else { toggle() }
   }
 
   public func startDownload() {

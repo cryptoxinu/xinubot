@@ -59,6 +59,7 @@ final class MacAudio: AudioSessionController {
   /// A call of another app takes no microphone away on a Mac.
   var isInCall: Bool { false }
   var isAway: Bool { away.isAway }
+  var isShut: Bool { away.isShut }
 
   func beginListening() async throws {
     guard Self.device(kAudioHardwarePropertyDefaultInputDevice) != nil else {
@@ -68,6 +69,8 @@ final class MacAudio: AudioSessionController {
   func endListening() async {}
   func beginSpeaking() async {}
   func endSpeaking() async {}
+  func beginCall(speaks: Bool) async throws { if speaks { try await beginListening() } }
+  func endCall() async {}
 
   /// Headphones by wire, as the device says. Over Bluetooth a loudspeaker can say the same of itself, so there the owner
   /// has the word. What says nothing of itself is a loudspeaker.
