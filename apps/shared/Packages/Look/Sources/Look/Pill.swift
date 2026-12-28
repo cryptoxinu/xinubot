@@ -110,6 +110,7 @@ struct PillStyle: ButtonStyle {
   let size: PillSize
   @Environment(\.isBehind) private var isBehind
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.liesOverWords) private var liesOverWords
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
@@ -121,10 +122,21 @@ struct PillStyle: ButtonStyle {
       .background(
         kind.ground(isOn: isEnabled || isBehind), in: .rect(cornerRadius: size.height / 2)
       )
+      .background(liesOverWords ? Tint.canvas : .clear, in: .rect(cornerRadius: size.height / 2))
       .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()
   }
+}
+
+extension EnvironmentValues {
+  @Entry var liesOverWords = false
+}
+
+extension View {
+  /// For pills that float over a page that scrolls. A pale one is mostly clear, and what passes below would be read
+  /// through it.
+  public func overWords() -> some View { environment(\.liesOverWords, true) }
 }
 
 public enum WordKind: Sendable {

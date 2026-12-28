@@ -11,7 +11,7 @@ import XinuVerify
 
 /// A Mac and a phone of one owner on one daemon, each with its own store and its own engine (L35, slice a). What both
 /// do with unsent words and with read marks is in `OwnerStateTests`, and what may take a second in `OneSecondTests`.
-@MainActor @Suite struct TwoClientTests: TwoClients {
+@MainActor @Suite(.closesFirst) struct TwoClientTests: TwoClients {
   let daemon = FakeDaemon()
 
   private func approval() throws -> CardRecord {
@@ -157,8 +157,7 @@ import XinuVerify
 
   /// It is written down on both devices, so an app that starts again offers nothing that could send it twice.
   @Test func aTextStaysWithOneDeviceAfterARestart() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let target = TextTarget(
       account: "Messages", chat: "chat_1", participants: ["+12125550112"], membersDigest: "",
       attachments: [])

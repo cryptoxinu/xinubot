@@ -77,17 +77,18 @@ struct NewMac {
     self.mirror = mirror
     (desks, road) = (Desks(isHere: hasHost), Road(host))
     let (places, desks, road) = (places, desks, road)
-    client = Client(
-      platform: Platform(
-        keys: EndingKeys(inner: vault, end: end), mirror: mirror, notifier: TestNotifier(),
-        links: TestLinks(), session: TestSession()),
-      identities: EndingIdentities(inner: identities, end: end),
-      transport: { place, _ in
-        place == .link(FakeDaemon.place) ? road.transport : nil
-      },
-      offers: OfferWays(
-        place: { try places.open($0) }, hasHost: { desks.isHere.withLock { $0 } },
-        hand: { try desks.open($0, $1, host) }), clock: clock)
+    client = Opened.note(
+      Client(
+        platform: Platform(
+          keys: EndingKeys(inner: vault, end: end), mirror: mirror, notifier: TestNotifier(),
+          links: TestLinks(), session: TestSession()),
+        identities: EndingIdentities(inner: identities, end: end),
+        transport: { place, _ in
+          place == .link(FakeDaemon.place) ? road.transport : nil
+        },
+        offers: OfferWays(
+          place: { try places.open($0) }, hasHost: { desks.isHere.withLock { $0 } },
+          hand: { try desks.open($0, $1, host) }), clock: clock))
   }
 
   func relaunched() -> NewMac { NewMac(host, vault, identities, false, mirror) }
@@ -131,7 +132,7 @@ struct NewMac {
   }
 }
 
-@MainActor @Suite struct OfferTests {
+@MainActor @Suite(.closesFirst) struct OfferTests {
   private let host = FakeDaemon()
 
   @Test func aHostThatProvesItselfGetsTheMac() async throws {
@@ -170,8 +171,7 @@ struct NewMac {
 
   /// Both apps and the host. The phone reads the code, the owner signs once, and the Mac believes the host that calls.
   @Test func thePhoneLetsTheMacIn() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let phone = Phone([host], folder: folder)
     await phone.client.start()
     let there = try await phone.pair(.first, host)

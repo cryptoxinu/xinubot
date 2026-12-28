@@ -159,7 +159,9 @@ extension Store {
       }
       // The daemon clears its copy of the text with the message. One that waits for its files can take a day, and until
       // then another device would offer words that were sent. So this device puts the empty text itself.
-      let isCleared = composer?.thread == mutation.threadId && mutation.files.isEmpty
+      // Without a composer nothing is emptied, and the daemon refuses a field that the route does not have.
+      let isCleared =
+        composer.map { $0.thread == mutation.threadId && mutation.files.isEmpty } ?? false
       try put(mutation, id: id, at: now, namesRevision: isCleared, db)
       if let composer {
         try emptyComposer(composer.thread, of: composer.text, isCleared: isCleared, db)
@@ -264,14 +266,18 @@ extension Store {
   /// Until then a put of the same text can still be on its way. Words typed since are left alone, and later tries have
   /// the same bytes.
   private func nameRevision(_ item: OutboxItem, _ db: Database) throws -> OutboxItem {
-    guard item.mutation.body[revisionKey] == .null, let thread = item.mutation.threadId else {
-      return item
-    }
-    let composer = try XinuStore.composer(thread, db)
+    guard item.mutation.body[revisionKey] == .null else { return item }
     var body = item.mutation.body
     body.removeValue(forKey: revisionKey)
-    if composer.text.isEmpty, composer.baseRev > 0 {
-      body[revisionKey] = .integer(Int64(composer.baseRev))
+    if let thread = item.mutation.threadId {
+      let composer = try XinuStore.composer(thread, db)
+      if composer.text.isEmpty, composer.baseRev > 0 {
+        body[revisionKey] = .integer(Int64(composer.baseRev))
+      }
+    } else {
+      // Older apps also left this marker on actions without a thread. Only fix one still waiting
+      // for its first send. A lost reply leaves it in 'sending' and the next try owes the same bytes.
+      guard item.state == .queued, item.mutation.kind != .message else { return item }
     }
     let row = try Row.fetchOne(
       db,

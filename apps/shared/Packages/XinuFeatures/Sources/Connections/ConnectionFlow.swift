@@ -92,6 +92,10 @@ final class ConnectionFlow {
   private(set) var isBusy = false
   /// What the last check of a guide missed, in the words of the daemon.
   private(set) var missing: String?
+  /// What it found so far, while nothing is wrong and something is still to come.
+  private(set) var found: String?
+  /// Of which something is kept, the newest first.
+  private(set) var chats: [ConnectionChoice] = []
   /// A page that the service made for this one set-up.
   private(set) var ownPage: URL?
   /// The parts of a suite that the owner took out of the sentence.
@@ -107,6 +111,8 @@ final class ConnectionFlow {
   @ObservationIgnored private var hasBegun = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
+  /// The guide goes on where it was once the signature is given or put away.
+  @ObservationIgnored private var comesBack = false
   /// The last sign-in that began, for whoever wants it once more.
   @ObservationIgnored private var last: (id: AccountId, use: OAuthStartRequest.Use?)?
   /// Sites that the owner looked at and called right, for this sheet.
@@ -380,8 +386,26 @@ final class ConnectionFlow {
     show(.service(AddByAddress.service))
   }
 
-  func signStep(_ key: String) async {
-    await run { try await self.sign(key, value: true) }
+  /// Without a key it is what waits for a signature of this connection.
+  func signStep(_ key: String?) async {
+    comesBack = true
+    await run {
+      if let key { return try await self.sign(key, value: true) }
+      let waiting = try await self.host.policy()
+      guard self.host.canApprove else { throw WorkspaceError.cannotApprove }
+      guard let change = waiting.pending.first(where: { $0.pendingId == self.row?.pendingId })
+      else { return try await self.look() }
+      self.signNext(
+        PolicyPendingAnswer(
+          pendingId: change.pendingId, diff: change.diff, diffDigest: change.diffDigest,
+          policyVersion: change.policyVersion ?? waiting.policyVersion,
+          automations: change.automations))
+    }
+  }
+
+  /// Something happened at the service, or the owner is back: the guide looks how far it is.
+  func lookAgain() async {
+    if page == .guide, !isBusy, !isDone { await check() }
   }
 
   func remove(_ part: AccountId?) async {
@@ -436,6 +460,21 @@ final class ConnectionFlow {
     close()
   }
 
+  /// The sheet that shows what goes, and is signed, comes when this one is gone.
+  func forget(_ chat: ConnectionChoice) {
+    after = MessageAct.purge(chat.id)
+    close()
+  }
+
+  /// Telegram offers chats to forget. Slack loads its choices only from the Conversations button.
+  var showsChats: Bool { row?.service == "telegram" && row?.words == .working }
+
+  /// When the Mac cannot be asked, the sheet says so already, and what was read before stays.
+  func readChats() async {
+    guard showsChats, let id, let answer = try? await host.connections(choicesOf: id) else { return }
+    chats = (answer.choices ?? []).filter { $0.kind == "chat" }
+  }
+
   func browse(_ url: URL?) async {
     if let url { _ = await host.browse(url) }
   }
@@ -446,7 +485,7 @@ final class ConnectionFlow {
   }
 
   func show(_ page: Page) {
-    missing = nil
+    (missing, found) = (nil, nil)
     self.page = page
   }
   /// What the app itself found missing, as in a file that is another one.
@@ -469,8 +508,14 @@ final class ConnectionFlow {
     }
     guard let after else { return }
     self.after = nil
-    let stage = stage
-    Task { await stage.perform(after, card: nil) }
+    let (stage, id) = (stage, comesBack ? id : nil)
+    Task {
+      await stage.perform(after, card: nil)
+      guard let id else { return }
+      await stage.signingEnds()
+      await stage.perform(
+        .open(surface: ConnectionsSurface.id, ConnectionsSurface.repairing(id)), card: nil)
+    }
   }
 
   // MARK: The way
@@ -481,10 +526,15 @@ final class ConnectionFlow {
     if row.pendingId != nil { return try await lookAtWhatWaits() }
     let service = model.service(of: row)
     switch row.next {
-    case .guide: show(.guide)
+    case .guide, .signature:
+      // The daemon still names the signing step until we check it after the signature.
+      let isSigned = row.step.flatMap { service?.guide?.kind(at: $0) } == .sign
+      if isSigned || (row.next == .signature && row.step == nil) {
+        try await look()
+      } else {
+        show(.guide)
+      }
     case .key: show(.key)
-    // With nothing to sign, only the daemon knows what is wrong.
-    case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
     case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
@@ -589,6 +639,7 @@ final class ConnectionFlow {
   private struct Looked: Decodable {
     let status: String
     let missing: String?
+    let found: String?
     let url: String?
   }
 
@@ -602,11 +653,16 @@ final class ConnectionFlow {
     switch looked.status {
     case "step":
       page = .guide
-      missing = looked.missing
-      ownPage = looked.url.flatMap { URL(string: $0) }
-    // The set-up is done, and the sign-in follows by itself.
+      (missing, found) = (looked.missing, looked.found)
+      // It stays for the steps after it, which lead to the same place.
+      if let page = looked.url.flatMap({ URL(string: $0) }) { ownPage = page }
+    // The set-up is done, and the sign-in follows by itself. Where the guide has asked for the key, that is tried.
     case "ready":
-      if let row { try await go(on: row) }
+      if isGuide, service?.signIn == .key {
+        try await look()
+      } else if let row {
+        try await go(on: row)
+      }
     default: settle(try answer.read(SignInAnswer.self))
     }
   }

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -217,6 +218,26 @@ import XinuProtocol
     #expect(await plain.next()?.notes.isEmpty == true)
   }
 
+  /// An act that is done names the message that ordered it. When that message is purged the act stays, and names none.
+  @Test func anActKeepsItsOrderWhenTheMessageIsGone() async throws {
+    let id = ulid("msg", 1)
+    func act(_ seq: Int, _ state: ActionState) -> EventFrame {
+      let by = OrderedBy(messageId: id, text: "You ordered this")
+      return event(
+        seq, .actionState(ActionStateChanged(actionId: "act_1", state: state, ordered: by)))
+    }
+    try await store.apply([said(1), act(2, .dispatched)])
+    #expect(try await store.thread(thread).orders.isEmpty, "it is not done yet")
+    try await store.apply([act(3, .confirmed), said(4)])
+    let order = try #require(try await store.thread(thread).orders.first)
+    #expect(order.message?.id == id && order.back == 2 && order.at == 3)
+    let purge = XinuProtocol.PurgeApplied(
+      n: 1, tombstoneId: "tmb_1", refs: [id], seqs: [1], proof: proof)
+    try await store.apply([event(5, .purgeApplied(purge), in: nil)])
+    let after = try await store.thread(thread).orders
+    #expect(after.map(\.text) == ["You ordered this"] && after.first?.message == nil)
+  }
+
   /// Every part of long work comes with its thread, and a wait says until when.
   @Test func thePartsOfLongWorkComeWithTheThread() async throws {
     func part(_ seq: Int, _ number: Int) -> EventFrame {
@@ -409,6 +430,49 @@ import XinuProtocol
     try store.close()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
+  }
+}
+
+@Suite struct OrderUpgradeTests {
+  /// A page still names earlier orders, even after more than 400 events of other kinds.
+  @Test func olderOrdersStayInReachAfterUpgrade() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let location = StoreLocation(folder: folder, key: Data(repeating: 7, count: 32))
+    let old = try Store(location, of: "one")
+    try await old.db.write { db in
+      try db.execute(
+        sql: """
+          DROP INDEX IF EXISTS events_actions;
+          DELETE FROM grdb_migrations WHERE identifier = 'thread action events';
+          """)
+    }
+    func act(_ seq: Int, in talk: ThreadId = thread) -> EventFrame {
+      let by = OrderedBy(messageId: ulid("msg", seq - 1), text: "Ordered")
+      let change = ActionStateChanged(actionId: ulid("act", seq), state: .confirmed, ordered: by)
+      return event(seq, .actionState(change), in: talk)
+    }
+    let first = message(1, "First", role: .owner)
+    let second = message(3, "Second", role: .owner)
+    try await old.replace(
+      with: snapshot(
+        seq: 3, threads: [threadRecord(), threadRecord(otherThread)], messages: [first, second]))
+    try await old.backfill([act(2)], of: thread)
+    try await old.apply([act(4), act(5, in: otherThread)])
+    try await old.apply((6...2_000).map { event($0, .unknown("sample.kept", .object([:]))) })
+    let before = try await old.link()
+    try old.close()
+
+    let upgraded = try Store(location, of: "one")
+    #expect(try await upgraded.link() == before)
+    let steps = try await upgraded.countSteps()
+    let page = try await upgraded.thread(thread, limit: 1)
+    #expect(steps.take() < 5_000)
+    #expect(page.messages == [second])
+    #expect(page.orders.map(\.at) == [2, 4])
+    #expect(page.orders.compactMap(\.message) == [first, second])
+    #expect(page.orders.map(\.back) == [2, 1])
+    try upgraded.close()
   }
 }
 

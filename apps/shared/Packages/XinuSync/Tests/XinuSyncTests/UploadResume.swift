@@ -10,7 +10,7 @@ import XinuStore
 @testable import XinuSync
 
 /// A transfer that breaks off begins again by itself, and ends in one file and one message (L48, rule 6).
-@MainActor @Suite struct UploadResume {
+@MainActor @Suite(.closesFirst) struct UploadResume {
   @Test func threeHundredCutsLoseAndDoubleNothing() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
@@ -54,8 +54,7 @@ import XinuStore
 
   /// One part breaks off, the answer to the joining is lost, and each part still goes once.
   @Test func aLargeFileGoesInPartsAndOnlyTheMissingOneGoesAgain() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
@@ -79,8 +78,7 @@ import XinuStore
 
   /// The app is ended with one part missing, and starts again away from home. What is there does not cost data again.
   @Test func afterARestartOnMobileDataOnlyTheMissingPartGoes() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let device = try await Device(
@@ -110,8 +108,7 @@ import XinuStore
   /// The phone locks itself behind the owner, and from then on nothing new can be signed. So all of a film has begun by
   /// then, and the system goes on with it (FP-20).
   @Test func allOfAFilmIsUnderWayWhereTheSystemCarriesItOn() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     await daemon.turn { $0.line.isHeld = true }
@@ -137,8 +134,7 @@ import XinuStore
   /// Fourteen parts wait, and each is signed when it leaves: a signature counts for a minute (FP-14). The films of the
   /// tests of the link have seventy; here so many would hold up all other tests.
   @Test func sevenFilmsLeaveAFewPartsAtATimeAndStandInNobodysWay() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let shown = Data("a picture of another device".utf8)

@@ -130,7 +130,7 @@ test('tg.service_delete: what is deleted in Telegram goes here too, and the line
     readFileSync(join(dataDir(d.root).root, 'ledger', 'revocations.jsonl'), 'utf8');
   assert.ok(ledger().includes(`tgd:${link.id}:${n}`));
   assert.doesNotMatch(ledger(), new RegExp(`canary|${idOf(LEE)}`, 'i'));
-  // A deletion in a chat of a connection that is not this one, or of what was never here, writes nothing.
+  // A deletion from another connection writes nothing.
   const other = api.delete(bot, 'con-other', LEE, stays);
   await quiet(x, bot);
   assert.deepEqual(texts(d), ['It was changed.']);

@@ -29,3 +29,11 @@ struct Pauses {
   var longest: Duration { steps.last! }
   var isFirst: Bool { tries == 0 }
 }
+
+extension Clock where Duration == Swift.Duration {
+  /// How much time has gone by on this clock since now.
+  func stopwatch() -> @Sendable () -> Duration {
+    let start = now
+    return { start.duration(to: now) }
+  }
+}

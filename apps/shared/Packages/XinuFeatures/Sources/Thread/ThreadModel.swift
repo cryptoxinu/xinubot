@@ -27,6 +27,9 @@ public final class ThreadModel {
   var models: ModelPickerAnswer?
   var changingStrong = false
   private(set) var latestOffer: MessageId?
+  /// The message that a tap goes to, until the owner has seen which one it is.
+  private(set) var sought: TalkFind.Hit?
+  @ObservationIgnored private var soughtBefore = 0
   private(set) var isLoaded = false
   var hasSecondOpinion = false
   private(set) var askingOpinion = false
@@ -162,6 +165,16 @@ public final class ThreadModel {
 
   /// Shows at least so many of the last messages, all of which this device has.
   func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+
+  /// Goes to the message that ordered an act.
+  func seek(_ order: OwnersOrder) {
+    guard let message = order.message else { return }
+    soughtBefore += 1
+    sought = TalkFind.Hit(
+      row: TimelineRow.message(message).id, back: order.back, step: soughtBefore)
+  }
+
+  func endSeeking() { sought = nil }
 
   private func fetchOlder() async -> Bool {
     guard workspace.link.isLive else { return false }

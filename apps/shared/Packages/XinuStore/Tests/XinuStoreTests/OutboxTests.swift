@@ -193,6 +193,63 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().map(\.state) == [.queued])
   }
 
+  /// The daemon refuses a field that a route does not have, and then nothing would have come of it.
+  @Test(arguments: [Mutation.Kind.revoke, .denial, .answer, .other])
+  func whatBelongsToNoTalkSaysNothingOfAComposer(kind: Mutation.Kind) async throws {
+    let id = UUID()
+    try await store.enqueue(
+      Mutation(kind: kind, route: "POST /grants/grt_1/revoke", body: ["own": .bool(true)]),
+      id: id, at: 0)
+    // Check before the upgrade repair has an opportunity to remove the old marker.
+    let queued = try #require(try await store.outbox().first)
+    #expect(queued.mutation.body["composerRev"] == nil)
+    let sent = try #require(try await store.nextToSend(at: 1))
+    #expect(
+      sent.mutation.body == [
+        "own": .bool(true), "clientOpId": .string(id.uuidString.lowercased()),
+      ])
+  }
+
+  /// An older app wrote a null revision even when there was no composer. The first try fixes the stored body too.
+  @Test func aRevocationQueuedBeforeTheUpdateKeepsItsId() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let place = StoreLocation(folder: folder, key: Data(repeating: 7, count: 32))
+    let old = try Store(place, of: "one")
+    let id = UUID()
+    let revoke = Mutation(
+      kind: .revoke, route: "POST /grants/grt_1/revoke", body: ["composerRev": .null])
+    try await old.enqueue(revoke, id: id, at: 0)
+    try old.close()
+
+    let updated = try Store(place, of: "one")
+    let queued = try #require(try await updated.outbox().first)
+    #expect(queued.state == .queued && queued.mutation.body["composerRev"] == .null)
+    let first = try #require(try await updated.nextToSend(at: 1, only: Mutation.Kind.urgent))
+    #expect(first.id == id.uuidString.lowercased())
+    #expect(first.mutation.body == ["clientOpId": .string(first.id)])
+    #expect(try await updated.outbox() == [first])
+    try updated.close()
+
+    let again = try Store(place, of: "one")
+    #expect(try await again.nextToSend(at: 2) == first)
+    try again.close()
+  }
+
+  @Test func anUpdateLeavesEarlierTriesAndRefusalsAlone() async throws {
+    for state in [OutboxState.refused, .sending] {
+      let id = UUID()
+      let revoke = Mutation(
+        kind: .revoke, route: "POST /grants/grt_\(state.rawValue)/revoke",
+        body: ["composerRev": .null])
+      try await store.enqueue(revoke, id: id, at: 0)
+      try await store.settle(id.uuidString.lowercased(), state)
+    }
+    let before = try await store.outbox()
+    #expect(try await store.nextToSend(at: 1) == before.last)
+    #expect(try await store.outbox() == before)
+  }
+
   /// The page said that the permission ends when the two connect again. So it does, also on a Mac that came back from a
   /// backup and for a device with new keys.
   @Test func whatWasTakenBackGoesToARestoredMacToo() async throws {

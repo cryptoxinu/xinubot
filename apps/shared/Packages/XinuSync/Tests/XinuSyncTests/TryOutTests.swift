@@ -12,10 +12,12 @@ import XinuStore
   private let mac = FakeDaemon()
   private let copy = FakeDaemon()
 
-  private func open(locks: LockRules = .phone) async throws -> (Device, Workspace) {
+  private func open(
+    locks: LockRules = .phone, clock: any Clock<Duration> = QuickClock()
+  ) async throws -> (Device, Workspace) {
     await mac.turn { $0.add(thread: plainThread()) }
     await copy.turn { $0.add(thread: plainThread("thr_copy")) }
-    let device = try await Device(mac, id: "dev_1", locks: locks)
+    let device = try await Device(mac, id: "dev_1", clock: clock, locks: locks)
     let real = try await device.open()
     try await eventually("live") { real.link.isLive }
     return (device, real)
@@ -69,6 +71,11 @@ import XinuStore
 
   @Test func whatItTellsReachesNothingOfThisDevice() async throws {
     let (device, _) = try await open()
+    // The bots' own link writes these down soon after it is there, and that has nothing to do with the try-out.
+    try await eventually("what the app notes itself") {
+      let own = try device.identities.identity()
+      return own?.gaveSecret == true && own?.knownDevices != nil && own?.auditN != nil
+    }
     let before = try #require(try device.identities.identity())
     let state = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
     let tryOut = try await openTryOut(device)
@@ -86,7 +93,8 @@ import XinuStore
 
   /// The link stays the one of the app, so the bots go on when the try-out is closed.
   @Test func theWayBackLeadsToTheBotsAsTheyWere() async throws {
-    let (device, real) = try await open()
+    // Nobody touches anything here, and after a while that would count as away.
+    let (device, real) = try await open(clock: StoppedClock())
     let tryOut = try await openTryOut(device)
     #expect(!real.isAttended && tryOut.isAttended)
     await device.client.closeTryOut()

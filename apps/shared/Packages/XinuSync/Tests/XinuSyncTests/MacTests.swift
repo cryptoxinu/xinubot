@@ -8,7 +8,7 @@ import XinuStore
 @testable import XinuSync
 
 /// What this device keeps of the Mac beside the talks: its log, the other devices, and what may not leave it.
-@MainActor @Suite struct MacTests {
+@MainActor @Suite(.closesFirst) struct MacTests {
   let daemon = FakeDaemon()
 
   // MARK: AuditHead
@@ -181,8 +181,7 @@ import XinuStore
   /// There is a password in the draft, so the Mac did not keep it. The words of the owner stay, and those of another
   /// device are offered beside them.
   @Test func aDraftThatTheMacDidNotKeepIsNotLost() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     await daemon.add(thread: plainThread())
     await daemon.set { $0.keepsDraftsApart = true }
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
@@ -213,8 +212,7 @@ import XinuStore
 
   /// A file goes up with its message and not before. Until then this device alone has it, also when it starts anew.
   @Test func aFileOfYesterdaysDraftStillArrives() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
@@ -325,8 +323,7 @@ import XinuStore
 
   /// A secret goes to the Mac and is in no store and no error here.
   @Test func aSecretIsKeptNowhereHere() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    let folder = Opened.folder()
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     let secret = "not-a-real-key-\(UUID().uuidString)"

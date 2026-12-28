@@ -842,7 +842,7 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     #expect(
       scene.model.services.map(\.id)
-        == ["google", "microsoft", "imap", "notes", "lists", "mcp.address"])
+        == ["google", "microsoft", "imap", "telegram", "notes", "lists", "mcp.address"])
   }
 
   // MARK: Search

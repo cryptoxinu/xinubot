@@ -176,7 +176,7 @@ struct OfferScreen: View {
 }
 
 /// Dark on light in both modes: many cameras read no other code.
-private struct CodePicture: View {
+struct CodePicture: View {
   let text: String
 
   var body: some View {
