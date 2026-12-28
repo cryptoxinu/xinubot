@@ -139,6 +139,16 @@ import XinuSync
   }
 
   @Test func aConflictingRetryWaitsForTheFirstSavedPost() async throws {
+    try await checkRefusedRetry(.conflict)
+  }
+
+  @Test func aRefusedRetryCannotClearAnEarlierAcceptedPost() async throws {
+    // Validation can refuse the new words before the daemon checks the revision.
+    try await checkRefusedRetry(.invalidArgument, words: String(repeating: "x", count: 20_001))
+    try await checkRefusedRetry(.staleEpoch)
+  }
+
+  private func checkRefusedRetry(_ error: ErrorCode, words: String? = nil) async throws {
     let card = samples.card(Samples.onX(["At nine."]))
     let model = try DraftModule.model(card)
     let original = model.draft
@@ -161,19 +171,24 @@ import XinuSync
 
     // Save again before the accepted revision has reached this device.
     let gap = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+    if let words { typing.now.text = words }
     let second = typing.edit(model, gap)
     await stage.perform(try #require(second), card: card)
     let retry = UUID()
     let request = try #require(host.queued.dropFirst().first)
     try await store.enqueue(request, id: retry, at: 2)
-    try await store.settle(retry.uuidString.lowercased(), .refused, error: .conflict)
+    var duringRetry = DraftTyping(original)
+    duringRetry.goOn(from: try #require(typing.kept))
+    try await store.settle(retry.uuidString.lowercased(), .refused, error: error)
     content.outbox = try await store.outbox()
-    let conflict = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
-    #expect(conflict.refusedEdit?.id == retry.uuidString.lowercased())
-    typing = typing.afterRefusal(conflict)
+    let refused = Timeline.status(of: card, content, link: .live, canApprove: true, now: Date())
+    #expect(refused.refusedEdit?.id == retry.uuidString.lowercased())
+    duringRetry.now.text = original.text
+    #expect(duringRetry.actions(card, refused, catalog: catalog).isEmpty)
+    typing = typing.afterRefusal(refused)
     typing.now.text = original.text
     #expect(typing.needsXReview(original))
-    #expect(typing.actions(card, conflict, catalog: catalog).isEmpty)
+    #expect(typing.actions(card, refused, catalog: catalog).isEmpty)
     let kept = try #require(typing.kept)
     var reopened = DraftTyping(original)
     reopened.goOn(from: kept)
@@ -182,19 +197,57 @@ import XinuSync
     typingDuringRead.goOn(from: kept)
     #expect(typingDuringRead.now.text == "Later.")
     typingDuringRead.now.text = original.text
-    for var editor in [typing, reopened.afterRefusal(conflict), typingDuringRead] {
+    for var editor in [
+      typing, reopened.afterRefusal(refused), duringRetry.afterRefusal(refused), typingDuringRead,
+    ] {
       #expect(editor.needsXReview(original))
       #expect(editor.actions(card, gap, catalog: catalog).isEmpty)
       editor.meet(saved)
       #expect(editor.now.text == original.text && editor.needsXReview(saved))
-      #expect(editor.actions(refreshed, conflict, catalog: catalog).isEmpty)
+      #expect(!editor.isBehind && editor.actions(refreshed, refused, catalog: catalog).isEmpty)
       editor.now.text = saved.text
       #expect(editor.kept == nil && !editor.needsXReview(saved))
-      #expect(editor.actions(refreshed, conflict, catalog: catalog).map(\.id) == ["send"])
+      #expect(editor.actions(refreshed, refused, catalog: catalog).map(\.id) == ["send"])
     }
     var later = DraftTyping(saved)
     later.goOn(from: kept)
     #expect(later.now.text == original.text && later.needsXReview(saved))
+  }
+
+  @Test func returningToTheOriginalWordsDuringRestoreIsStillAnEdit() throws {
+    let card = samples.card(Samples.onX(["Caf\u{E9}"]))
+    let model = try DraftModule.model(card)
+    let original = model.draft
+    var saved = try draft(Samples.onX(["See https://garden.org/a"], price: 200_000))
+    saved.rev = original.rev + 1
+    var first = DraftTyping(original)
+    first.now.text = saved.text
+    let edit = first.edit(model, CardStatus())
+    _ = try #require(edit)
+    let kept = try #require(first.kept)
+
+    for interim in ["Later.", "Cafe\u{301}"] {
+      var typing = DraftTyping(original)
+      typing.now.text = interim
+      typing.now.text = original.text
+      var earlyCard = typing
+      earlyCard.meet(saved)
+      earlyCard.goOn(from: kept)
+      typing.goOn(from: kept)
+      #expect(typing.now.text.utf8.elementsEqual(original.text.utf8))
+      #expect(typing.needsXReview(original))
+      #expect(typing.actions(card, CardStatus(), catalog: catalog).isEmpty)
+      var reopened = DraftTyping(original)
+      reopened.goOn(from: try #require(typing.kept))
+      typing.meet(saved)
+      reopened.meet(saved)
+      let refreshed = samples.card(.draft(saved))
+      for editor in [typing, reopened, earlyCard] {
+        #expect(editor.now.text.utf8.elementsEqual(original.text.utf8))
+        #expect(editor.needsXReview(saved) && !editor.isBehind)
+        #expect(editor.actions(refreshed, CardStatus(), catalog: catalog).isEmpty)
+      }
+    }
   }
 
   @Test func reopeningKeepsTheExactBytesOfAnUnsubmittedPost() throws {
@@ -217,6 +270,11 @@ import XinuSync
     #expect(typing.now.text.utf8.elementsEqual(edited.utf8))
     var changed = try draft(Samples.onX(["New words."]))
     changed.rev = original.rev + 1
+    // A card update during the read is not typing.
+    var untouched = DraftTyping(original)
+    untouched.meet(changed)
+    untouched.goOn(from: kept)
+    #expect(untouched.isBehind && untouched.now.text.utf8.elementsEqual(edited.utf8))
     reopened.meet(changed)
     #expect(reopened.isBehind && reopened.now.text.utf8.elementsEqual(edited.utf8))
   }
