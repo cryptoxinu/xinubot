@@ -489,7 +489,7 @@ export class OldChats {
       return this.#lost(f, skip(aboutOf(f), 'empty', 'nobody says anything in it'));
     }
     if (room <= 0) return await take(f, [], talks.length, 0);
-    this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r));
+    this.#sparse ??= this.#p.store().readTx((r) => new SparseKeys(r, this.#p.space));
     if (!(await this.#sparse.check(talks, entry.path, dayOfName(entry.path), this.#p.space, this.#p.turn))) {
       throw new IdentityLimit(talks.length);
     }
