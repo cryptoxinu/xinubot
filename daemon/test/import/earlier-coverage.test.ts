@@ -101,7 +101,10 @@ test('chats.earlier: a visible arrival keeps its file name after the last key of
   assert.equal(chats(x).length, 2);
   const { items } = (await ended(x.d, keep.id)).report;
   assert.equal(items.find((i) => i.outcome === 'proposed')?.source, removed);
-  assert.deepEqual(items.find((i) => i.reason === 'changed'), changed);
+  assert.deepEqual(
+    items.find((i) => i.reason === 'changed'),
+    changed,
+  );
 });
 
 test('chats.earlier: an empty file is absent from the summary of a failed attempt', async (t) => {
