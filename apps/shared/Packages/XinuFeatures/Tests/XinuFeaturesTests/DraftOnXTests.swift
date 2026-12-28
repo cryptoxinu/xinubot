@@ -636,7 +636,8 @@ import XinuSync
       epoch: 2, looked: looked,
       posts: [XNewestPost(postId: "9", text: "Hello", url: "https://x.com/a/status/9")],
       drafts: looked
-        ? [] : ["drf_1", "drf_2"].enumerated().map {
+        ? []
+        : ["drf_1", "drf_2"].enumerated().map {
           XOpenDraft(draftId: $1, rev: $0 + 4, text: $1, at: 1)
         },
       url: "https://x.com/a")
